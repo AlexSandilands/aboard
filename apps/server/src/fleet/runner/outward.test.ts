@@ -33,7 +33,7 @@ import { openDatabase } from "../../db/database.ts";
 import { startServer, type RunningServer } from "../../server.ts";
 import { STAND_IN_OWNER } from "../../signInConfig.ts";
 import { createGitFixture, git } from "../../test/gitRepo.ts";
-import { defaultRunGit } from "../../integrations/backup.ts";
+import { defaultRunGit } from "../../integrations/backup/backup.ts";
 import { withoutProcesses } from "../../test/harness.ts";
 import { serverConfig, TEST_SIGN_IN } from "../../test/serverConfig.ts";
 import { asRequester } from "../../services/requester.ts";

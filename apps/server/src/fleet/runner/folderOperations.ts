@@ -11,7 +11,7 @@ import {
 } from "@repo/contracts";
 import { browseDirectory } from "../../fs.ts";
 import { findIconCandidatesCached, resolveIconFile } from "../../projectIcons.ts";
-import type { RunGit } from "../../integrations/backup.ts";
+import type { RunGit } from "../../integrations/backup/backup.ts";
 import { defineOperation, type MachineOperation } from "./operations.ts";
 
 // The machine's side of the board's folder and icon pickers (docs/features/fleet.md#projects-on-a-machine): Cortex has

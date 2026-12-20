@@ -9,10 +9,10 @@ import {
   type TaskLink,
 } from "@repo/contracts";
 import { AppError, needsRunner } from "../errors.ts";
-import { defaultRunGit } from "./backup.ts";
-import { headlessDriverFor } from "./headlessDrivers.ts";
+import { defaultRunGit } from "./backup/backup.ts";
+import { headlessDriverFor } from "./agents/headlessDrivers.ts";
 import type { IntegrationOverrides } from "./index.ts";
-import { noMachineRecorded } from "./sessionTranscript.ts";
+import { noMachineRecorded } from "./agents/sessionTranscript.ts";
 import { copyCommand } from "./terminal.ts";
 import type { Integrations } from "./types.ts";
 

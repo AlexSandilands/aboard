@@ -2,7 +2,7 @@ import { z } from "zod";
 import { RunPr, taskLabel, type PrSnapshot } from "@repo/contracts";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { AppError } from "../errors.ts";
-import { packPages, pickPage, type HostCheck, type HostCiRun } from "../integrations/gitHost.ts";
+import { packPages, pickPage, type HostCheck, type HostCiRun } from "../integrations/git/gitHost.ts";
 import type { Services } from "../services/types.ts";
 import { run, textResult } from "./shared.ts";
 import type { BridgeChannel } from "../fleet/runner/bridgeChannel.ts";

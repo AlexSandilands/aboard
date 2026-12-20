@@ -33,7 +33,7 @@ import { BOARD_DB_FILE, BOARDS_FOLDER, SERVER_DB_FILE } from "../boards/onDisk.t
 import { oldBoardHomeOf } from "../config.ts";
 import { openDatabase, unknownMigrations, type Db } from "../db/database.ts";
 import { serverDatabaseIsNewer } from "../db/serverDatabase.ts";
-import type { RunGit } from "../integrations/backup.ts";
+import type { RunGit } from "../integrations/backup/backup.ts";
 import { readInstanceId } from "../instance.ts";
 import { combinedProjects, projectsOfDump } from "./fit.ts";
 import { boardImages } from "./build.ts";

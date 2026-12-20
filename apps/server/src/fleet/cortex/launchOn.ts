@@ -16,8 +16,8 @@ import {
 } from "@repo/contracts";
 import { defaultBranchOf } from "../../sail/worktrees.ts";
 import { AppError } from "../../errors.ts";
-import type { RunGit } from "../../integrations/backup.ts";
-import { codeStateRefusal, taskCodeState } from "../../integrations/codeState.ts";
+import type { RunGit } from "../../integrations/backup/backup.ts";
+import { codeStateRefusal, taskCodeState } from "../../integrations/git/codeState.ts";
 import { taskRunsOn } from "../../services/machines/runOn.ts";
 import type { Services } from "../../services/types.ts";
 import { logInfo, messageOf, type Logger } from "../../integrations/util.ts";

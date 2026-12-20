@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BRAND } from "@repo/contracts";
 import { describe, expect, it, vi } from "vitest";
-import { BOARD_TOKEN_ENV } from "../../integrations/headlessAgent.ts";
+import { BOARD_TOKEN_ENV } from "../../integrations/agents/headlessAgent.ts";
 import {
   cantStart,
   cliStatuses,

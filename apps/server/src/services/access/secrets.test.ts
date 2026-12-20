@@ -8,7 +8,7 @@ import { loadConfig } from "../../config.ts";
 import { COOKIE_SECRET_FILE } from "../../signInConfig.ts";
 import { scrub } from "../../logging.ts";
 import { createTestHarness, TEST_SIGN_IN } from "../../test/harness.ts";
-import { createKeyPair } from "../../integrations/deployKey.ts";
+import { createKeyPair } from "../../integrations/backup/deployKey.ts";
 import { createCore } from "../core.ts";
 import { createRepos } from "../../db/repos/index.ts";
 import { createSecretsService, createServerSecretsService } from "./secrets.ts";

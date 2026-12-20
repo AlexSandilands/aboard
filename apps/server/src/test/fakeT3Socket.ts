@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { SocketLike } from "../integrations/t3Rpc.ts";
+import type { SocketLike } from "../integrations/t3/t3Rpc.ts";
 
 export interface SentFrame {
   id: string;

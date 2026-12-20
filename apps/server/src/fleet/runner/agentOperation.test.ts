@@ -4,8 +4,8 @@ import { join } from "node:path";
 import { MACHINE_IMAGE_PREFIX, type ReviewImage } from "@repo/contracts";
 import { afterAll, describe, expect, it } from "vitest";
 import { z } from "zod";
-import type { AgentJob } from "../../integrations/headlessAgent.ts";
-import { createHeadlessExecutor } from "../../integrations/headlessExecutor.ts";
+import type { AgentJob } from "../../integrations/agents/headlessAgent.ts";
+import { createHeadlessExecutor } from "../../integrations/agents/headlessExecutor.ts";
 import { runAgentOperation, type AgentOperationJob, type AgentRun } from "./agentOperation.ts";
 
 // The machine's side of an operation that runs an agent for Cortex: the job's lockdown and schema reach the CLI, the

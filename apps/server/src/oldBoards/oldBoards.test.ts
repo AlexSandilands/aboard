@@ -39,7 +39,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { loadConfig, serviceConfigs } from "../config.ts";
 import { openDatabase, migrationNames } from "../db/database.ts";
-import { defaultRunGit } from "../integrations/backup.ts";
+import { defaultRunGit } from "../integrations/backup/backup.ts";
 import { boardsServer, stopServers, type BoardsServer } from "../test/boards.ts";
 import { TEST_SIGN_IN, withoutProcesses } from "../test/harness.ts";
 import { computer, freePort, ownerBrowser, PNG, type MovingContext } from "../test/moves.ts";

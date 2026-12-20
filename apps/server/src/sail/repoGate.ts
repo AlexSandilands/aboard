@@ -1,5 +1,5 @@
 import { normalizeWorkspaceKey } from "@repo/contracts";
-import type { RunGit } from "../integrations/backup.ts";
+import type { RunGit } from "../integrations/backup/backup.ts";
 
 // One `git fetch origin` at a time per repository (docs/features/sail.md#runners). Two fetches in one checkout
 // race for its ref locks and the loser fails, which is how parallel T3 launches lost their workspaces: each one's

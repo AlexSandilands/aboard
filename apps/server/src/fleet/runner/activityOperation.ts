@@ -13,7 +13,7 @@ import {
 import type { UsageService } from "../../services/usage.ts";
 import { defaultBranchOf } from "../../sail/worktrees.ts";
 import { isPlainFolder } from "../../services/projects.ts";
-import type { RunGit } from "../../integrations/backup.ts";
+import type { RunGit } from "../../integrations/backup/backup.ts";
 import { childEnvironment } from "../../integrations/childEnv.ts";
 import { defineOperation, type MachineOperation } from "./operations.ts";
 

@@ -11,8 +11,8 @@ import {
   type FoundVerifyFile,
 } from "@repo/contracts";
 import { z } from "zod";
-import type { HeadlessExecutor } from "../../integrations/headlessExecutor.ts";
-import { stackFingerprint } from "../../integrations/stackFingerprint.ts";
+import type { HeadlessExecutor } from "../../integrations/agents/headlessExecutor.ts";
+import { stackFingerprint } from "../../integrations/git/stackFingerprint.ts";
 import { runAgentOperation, type AgentRunner } from "./agentOperation.ts";
 import { defineOperation, type MachineOperation } from "./operations.ts";
 

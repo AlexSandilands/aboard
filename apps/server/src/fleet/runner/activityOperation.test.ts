@@ -5,7 +5,7 @@ import { ACTIVITY_READ_OPERATION, ACTIVITY_ROWS_MAX, ActivityReport, type Activi
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createGitFixture, git } from "../../test/gitRepo.ts";
 import type { UsageReport, UsageService } from "../../services/usage.ts";
-import { defaultRunGit } from "../../integrations/backup.ts";
+import { defaultRunGit } from "../../integrations/backup/backup.ts";
 import { activityReadOperation } from "./activityOperation.ts";
 import { operationExec } from "./operations.ts";
 

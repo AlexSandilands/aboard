@@ -14,10 +14,10 @@ on:
       - apps/server/src/bucketConfig.ts
       - apps/server/src/config.ts
       - apps/server/src/db/**
-      - apps/server/src/integrations/backup.ts
+      - apps/server/src/integrations/backup/backup.ts
       - apps/server/src/integrations/bucket/**
-      - apps/server/src/integrations/cloudBackup.ts
-      - apps/server/src/integrations/deployKey.ts
+      - apps/server/src/integrations/backup/cloudBackup.ts
+      - apps/server/src/integrations/backup/deployKey.ts
       - apps/server/src/run.ts
       - apps/server/src/services/attachments.ts
       - apps/server/src/services/imageCopies.ts

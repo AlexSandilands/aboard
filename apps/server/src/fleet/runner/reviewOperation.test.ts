@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createBoardAndRunner } from "../../test/boardAndRunner.ts";
 import { asOwner } from "../../test/signIn.ts";
-import type { HeadlessJob } from "../../integrations/headlessReview.ts";
+import type { HeadlessJob } from "../../integrations/agents/headlessReview.ts";
 import { reviewOnMachine } from "../cortex/reviewOnMachine.ts";
 
 const stops: Array<() => void> = [];

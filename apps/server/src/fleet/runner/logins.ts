@@ -10,7 +10,7 @@ import {
   remoteRepo,
 } from "@repo/contracts";
 import { childEnvironment } from "../../integrations/childEnv.ts";
-import { resolveExecutable } from "../../integrations/claudeCli.ts";
+import { resolveExecutable } from "../../integrations/agents/claudeCli.ts";
 import { logInfo, type Logger } from "../../integrations/util.ts";
 
 // What a runner can log in to (docs/features/fleet.md#status-and-logins): the agent CLIs it runs and what

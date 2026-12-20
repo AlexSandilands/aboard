@@ -49,8 +49,8 @@ const files = sources(SRC).map((path) => ({
 const RELAYS = new Set([
   "sail/engine.ts",
   "sail/actions.ts",
-  "integrations/headlessExecutor.ts",
-  "integrations/structuredRun.ts",
+  "integrations/agents/headlessExecutor.ts",
+  "integrations/agents/structuredRun.ts",
   "fleet/runner/runnerWork.ts",
   "fleet/runner/agentOperation.ts",
 ]);

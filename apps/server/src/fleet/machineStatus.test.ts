@@ -9,7 +9,7 @@ import { canonicalPath } from "../sail/worktrees.ts";
 import { createBoardAndRunner } from "../test/boardAndRunner.ts";
 import { asOwner } from "../test/signIn.ts";
 import { machineStatusText } from "../mcp/runTools.ts";
-import { codeStateRefusal, taskCodeState } from "../integrations/codeState.ts";
+import { codeStateRefusal, taskCodeState } from "../integrations/git/codeState.ts";
 
 // What the machine a Cortex task runs on has of its code (Orchestrate's machine_status): Cortex asks, carrying the task,
 // and the machine reads its own git, with no copy of the task there (ADR 0042).

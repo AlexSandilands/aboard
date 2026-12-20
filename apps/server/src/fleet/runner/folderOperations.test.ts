@@ -14,7 +14,7 @@ import { afterAll, afterEach, describe, expect, it } from "vitest";
 import { createBoardAndRunner } from "../../test/boardAndRunner.ts";
 import { testEnv } from "../../test/gitEnv.ts";
 import { signInBrowser } from "../../test/signIn.ts";
-import { redact } from "../../integrations/claudeTranscript.ts";
+import { redact } from "../../integrations/agents/claudeTranscript.ts";
 import { iconCandidatesWithBytes } from "./folderOperations.ts";
 
 // The folder and icon pickers on Cortex, which has no disk of the user's: `fs.browse` lists a machine's folders and

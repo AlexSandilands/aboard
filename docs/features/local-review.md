@@ -330,7 +330,7 @@ The board-run reviewer survives as fallback 3, where it fits: rounds nobody else
 | `apps/server/src/mcp/tools/reviews.ts` | `start_review`, `submit_review`, `resolve_finding` |
 | `apps/server/src/skills.ts` | Skill discovery |
 | `apps/server/src/integrations/reviewFallbacks.ts` | The watchdog and fallback chain |
-| `apps/server/src/integrations/headlessReview.ts` | The board reviewer (`claude -p`, or another driver) |
+| `apps/server/src/integrations/agents/headlessReview.ts` | The board reviewer (`claude -p`, or another driver) |
 | `apps/web/src/components/review/` | Card badge and the panel's Local review section |
 | `apps/web/src/components/settings/ReviewSettingsSection.tsx` | The Review settings, the project's review skill, and `ReviewSkillSelect`, the skill picker Sail and the planning skill use too |
 | `apps/web/src/components/settings/HeadlessReviewerRows.tsx` | The Board reviewer and its budget |

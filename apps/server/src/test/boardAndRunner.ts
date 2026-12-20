@@ -1,8 +1,8 @@
 import { mkdirSync } from "node:fs";
 import { CopiedProject } from "@repo/contracts";
 import type { IntegrationOverrides } from "../integrations/index.ts";
-import type { SessionDirs } from "../integrations/agentSessions.ts";
-import type { GitResult } from "../integrations/backup.ts";
+import type { SessionDirs } from "../integrations/agents/agentSessions.ts";
+import type { GitResult } from "../integrations/backup/backup.ts";
 import { createTestHarness } from "./harness.ts";
 import { machineLine, type MachineLine } from "./machineSocket.ts";
 

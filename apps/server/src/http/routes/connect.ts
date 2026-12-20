@@ -17,7 +17,7 @@ import {
   redirectMatches,
   redirectUriAllowed,
   type ClientMetadataReader,
-} from "../../integrations/clientMetadata.ts";
+} from "../../integrations/signIn/clientMetadata.ts";
 import { messageOf } from "../../integrations/util.ts";
 import { scrub } from "../../logging.ts";
 import { OAuthError, TooManyClientsError, type ConnectorAccess } from "../../services/access/connectorAccess.ts";

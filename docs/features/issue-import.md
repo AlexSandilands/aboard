@@ -37,7 +37,7 @@ Imported tasks land in Backlog like any task created without a plan, and a sourc
 ([On a machine](#on-a-machine)): Cortex reads a GitHub issue itself, writes the prompt, picks the provider and model,
 and sends the run there as a task-less job; the machine runs its own CLI and answers what the agent returned.
 
-- **GitHub.** The git host the issue is on reads it (`getIssue` through `gitHostIssues`, `integrations/gitHosts.ts`;
+- **GitHub.** The git host the issue is on reads it (`getIssue` through `gitHostIssues`, `integrations/git/gitHosts.ts`;
   GitHub's reads REST `repos/{o}/{r}/issues/{n}`), and its state is stored as the `issue`
   link's snapshot (with Cortex's GitHub App instead of `gh`, [GitHub PRs](github-prs.md#hosts-and-sign-in)). Without a
   login for the host, the import fails saying so. A headless CLI on the issue import operation's model and provider (the light tier by
@@ -347,13 +347,13 @@ over as that model on Claude Code; an install that never saved one now runs the 
 | `apps/server/src/services/imports.ts`        | Import state: begin, claim, complete, fail, retry; `fillEpic`         |
 | `apps/server/src/services/tasks.ts`          | `create` with `sourceUrl`; `makeEpic`                                 |
 | `apps/server/src/integrations/issueImport.ts`| The background job on Cortex: reads, picks the machine, sends the run |
-| `apps/server/src/integrations/headlessImport.ts` | Prompt, `claude` arguments, `runImportAgent`, output, the write-tool deny rules |
+| `apps/server/src/integrations/agents/headlessImport.ts` | Prompt, `claude` arguments, `runImportAgent`, output, the write-tool deny rules |
 | `apps/server/src/fleet/runner/importOperations.ts` | `import.ticket` and `import.summarise` on the machine     |
 | `apps/server/src/fleet/cortex/importMachine.ts` | `pickImportMachine`                                          |
 | `packages/contracts/src/importJobs.ts`       | The two operations, `ImportAnswer`, `MachineImport`                   |
-| `apps/server/src/integrations/claudeCli.ts`  | Running `claude -p` and reading its result, shared with the reviewer  |
-| `apps/server/src/integrations/gitHosts.ts`   | `gitHostIssues`: `getIssue`, `listSubIssues`, `getMilestone`, `listMilestoneIssues` on the issue's host |
-| `apps/server/src/integrations/githubReads.ts`, `githubHost.ts` | GitHub's issue, sub-issue and milestone reads        |
+| `apps/server/src/integrations/agents/claudeCli.ts`  | Running `claude -p` and reading its result, shared with the reviewer  |
+| `apps/server/src/integrations/git/gitHosts.ts`   | `gitHostIssues`: `getIssue`, `listSubIssues`, `getMilestone`, `listMilestoneIssues` on the issue's host |
+| `apps/server/src/integrations/git/githubReads.ts`, `githubHost.ts` | GitHub's issue, sub-issue and milestone reads        |
 | `apps/server/src/db/migrations/008_issue_imports.sql` | `task_imports`, and `issue` in `task_links`'s kinds          |
 | `apps/server/src/db/migrations/047_milestone_imports.sql` | `milestone` in `task_imports`' source kinds              |
 | `apps/server/src/db/migrations/095_import_machine.sql` | `machine_name` and `waiting` on `task_imports`              |

@@ -2,7 +2,7 @@ import { existsSync, readdirSync, realpathSync, statSync, type Dirent } from "no
 import { readdir, readFile } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { MachineCheckoutCheck } from "@repo/contracts";
-import type { RunGit } from "../../integrations/backup.ts";
+import type { RunGit } from "../../integrations/backup/backup.ts";
 import { canonicalPath } from "../../sail/worktrees.ts";
 import { remoteIdentity } from "../shared/repositoryOf.ts";
 

@@ -21,7 +21,7 @@ import { createSignInFlow, registerAuthRoutes } from "./http/routes/auth.ts";
 import { registerPasskeyRoutes } from "./http/routes/passkey.ts";
 import type { PasskeysService } from "./services/access/passkeys.ts";
 import { registerConnectRoutes } from "./http/routes/connect.ts";
-import { createClientMetadataReader, type ClientMetadataReader } from "./integrations/clientMetadata.ts";
+import { createClientMetadataReader, type ClientMetadataReader } from "./integrations/signIn/clientMetadata.ts";
 import { createAppSignInCodes, type AppSignInCodes } from "./services/access/appSignIn.ts";
 import type { ConnectorAccess } from "./services/access/connectorAccess.ts";
 import { registerBoardRoutes, registerBoardRules } from "./http/routes/boards.ts";

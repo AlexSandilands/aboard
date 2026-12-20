@@ -63,10 +63,10 @@ import {
 } from "../../sail/types.ts";
 import { AppError } from "../../errors.ts";
 import type { Services } from "../../services/types.ts";
-import type { RunGit } from "../../integrations/backup.ts";
+import type { RunGit } from "../../integrations/backup/backup.ts";
 import { InterpreterMissingError, type ScriptRequest, type ScriptResult } from "../../integrations/scriptRunner.ts";
-import type { TranscriptRead, TranscriptRef } from "../../integrations/sessionTranscript.ts";
-import type { CarriedThreadLaunch, TaskThreadLaunch } from "../../integrations/t3.ts";
+import type { TranscriptRead, TranscriptRef } from "../../integrations/agents/sessionTranscript.ts";
+import type { CarriedThreadLaunch, TaskThreadLaunch } from "../../integrations/t3/t3.ts";
 import type { SentWork, ShellRequest, ShellResult } from "../../integrations/shellCommand.ts";
 import { elapsed, logInfo, messageOf, type Logger } from "../../integrations/util.ts";
 import type { FleetIntegration } from "./index.ts";

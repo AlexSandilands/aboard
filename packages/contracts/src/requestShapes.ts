@@ -82,12 +82,12 @@ export const REQUEST_SHAPES = {
   },
   githubImport: {
     operation: "issueImport",
-    where: "Summarising a GitHub issue or milestone (integrations/headlessImport.ts)",
+    where: "Summarising a GitHub issue or milestone (integrations/agents/headlessImport.ts)",
     shape: { access: "none", untrusted: true, outputSchema: true },
   },
   ticketImport: {
     operation: "issueImport",
-    where: "Importing a ticket through the user's MCP servers (integrations/headlessImport.ts)",
+    where: "Importing a ticket through the user's MCP servers (integrations/agents/headlessImport.ts)",
     shape: { access: "read-only", untrusted: true, outputSchema: true, tools: [USER_TOOL], deniedTools: [USER_TOOL] },
   },
   ask: {
@@ -97,7 +97,7 @@ export const REQUEST_SHAPES = {
   },
   boardReviewer: {
     operation: "boardReviewer",
-    where: "The board reviewer (integrations/headlessReview.ts)",
+    where: "The board reviewer (integrations/agents/headlessReview.ts)",
     shape: { access: "read-only", isolated: true, outputSchema: true },
   },
   projectChecklist: {

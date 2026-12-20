@@ -1,7 +1,7 @@
 import type { T3LaunchOptions, TaskLink } from "@repo/contracts";
 import type { Services } from "../../services/types.ts";
 import { messageOf, type Logger } from "../../integrations/util.ts";
-import type { T3Integration, TaskThreadLaunch } from "../../integrations/t3.ts";
+import type { T3Integration, TaskThreadLaunch } from "../../integrations/t3/t3.ts";
 import type { FleetSync } from "./sync.ts";
 import type { RemoteWork } from "./remoteWork.ts";
 

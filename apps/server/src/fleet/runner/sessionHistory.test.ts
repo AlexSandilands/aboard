@@ -10,7 +10,7 @@ import type { Config } from "../../config.ts";
 import { startServer, type RunningServer } from "../../server.ts";
 import { TEST_SIGN_IN, withoutProcesses } from "../../test/harness.ts";
 import { serverConfig } from "../../test/serverConfig.ts";
-import { claudeProjectSlug } from "../../integrations/claudeSessionTitle.ts";
+import { claudeProjectSlug } from "../../integrations/agents/claudeSessionTitle.ts";
 import { runShareSessionsCommand } from "../../shareSessionsCli.ts";
 import { createConnectionFile } from "./connectionFile.ts";
 

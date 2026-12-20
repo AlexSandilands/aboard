@@ -4,7 +4,7 @@ import { chmodSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { AGENT_HARNESSES, LAUNCHABLE_HARNESSES, type AgentCliStatus, type AgentHarness } from "@repo/contracts";
 import { AppError } from "../../errors.ts";
-import { BOARD_TOKEN_ENV } from "../../integrations/headlessAgent.ts";
+import { BOARD_TOKEN_ENV } from "../../integrations/agents/headlessAgent.ts";
 import { cliHarness, ownMcpArgs, ownMcpConfig } from "../../integrations/remoteTerminal.ts";
 import { shQuote } from "../../integrations/terminal.ts";
 import { messageOf, type Logger } from "../../integrations/util.ts";

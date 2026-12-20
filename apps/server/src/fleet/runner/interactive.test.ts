@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createBoardAndRunner } from "../../test/boardAndRunner.ts";
-import type { ThreadLink } from "../../integrations/t3.ts";
+import type { ThreadLink } from "../../integrations/t3/t3.ts";
 import { asOwner, signInBrowser } from "../../test/signIn.ts";
 import { fakeMachineT3 } from "../../test/fakeT3Socket.ts";
 import { machineT3Status } from "./runnerInteractive.ts";

@@ -17,7 +17,7 @@ import {
 } from "@repo/contracts";
 import type { z } from "zod";
 import { AppError, notFound } from "../errors.ts";
-import type { RepoUrls } from "../integrations/gitRemote.ts";
+import type { RepoUrls } from "../integrations/git/gitRemote.ts";
 import type { SentWork } from "../integrations/shellCommand.ts";
 import { messageOf } from "../integrations/util.ts";
 import { InterpreterMissingError, type RunScript } from "../integrations/scriptRunner.ts";

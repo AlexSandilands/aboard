@@ -325,14 +325,14 @@ runner: Cortex hands it to the task's machine or answers `NEEDS_RUNNER`
 ([what needs a runner](features/cortex.md#what-needs-a-runner)).
 
 - **Git hosts (GitHub):** every call to a git host goes through a `GitHost`, picked for a host name by the
-  `GitHosts` registry (`integrations/gitHost.ts`, `gitHosts.ts`; [ADR 0014](decisions/0014-git-hosts.md)). The
+  `GitHosts` registry (`integrations/git/gitHost.ts`, `gitHosts.ts`; [ADR 0014](decisions/0014-git-hosts.md)). The
   host-neutral PR poller (`prPoller.ts`) reads PR links in batches (every 20 seconds for PRs that are changing, down to
   every 30 minutes for finished ones), and `prMerge.ts` merges on request with the board's own guards. GitHub's host
   (`githubHost.ts`) uses GraphQL and REST. On Cortex its token comes from the server's own GitHub App
   (`githubApp.ts`, [ADR 0034](decisions/0034-cortex-reaches-github-through-its-own-app.md),
   [Cortex](features/cortex.md#github)); on a runner, from `gh` ([ADR 0006](decisions/0006-github-graphql-via-gh-token.md)). See [github-prs.md](features/github-prs.md). What
   headless runs read goes through the same `GitHost`, served to the run as its
-  [run tools](features/sail.md#run-tools). Nothing outside `integrations/github*.ts` imports `gh.ts`,
+  [run tools](features/sail.md#run-tools). Nothing outside `integrations/git/github*.ts` imports `gh.ts`,
   `githubApi.ts` or the GraphQL code.
 - **T3 Code:** on a runner, discovery every 60 seconds from `~/.t3/userdata/server-runtime.json`, live thread status
   every 20 seconds while a token is set (a runner polls whether or not a browser is open; Cortex asks the machines for

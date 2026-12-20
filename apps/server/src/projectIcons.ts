@@ -1,7 +1,7 @@
 import type { IconCandidate } from "@repo/contracts";
 import { lstatSync, readdirSync, realpathSync } from "node:fs";
 import { basename, extname, isAbsolute, join, relative, sep } from "node:path";
-import { defaultRunGit, type RunGit } from "./integrations/backup.ts";
+import { defaultRunGit, type RunGit } from "./integrations/backup/backup.ts";
 
 // Images already in a project's folder, offered by the icon picker. The scan only lists; the picker fetches a file
 // and resizes it in the browser like an upload, so nothing is stored here.

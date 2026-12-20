@@ -12,7 +12,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import type { RunGit } from "../../integrations/backup.ts";
+import type { RunGit } from "../../integrations/backup/backup.ts";
 import { testEnv } from "../../test/gitEnv.ts";
 import { cloneProgress, cloneProjectOperation, type OperationContext } from "./operations.ts";
 import {

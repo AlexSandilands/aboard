@@ -9,7 +9,7 @@ import type { createTestHarness } from "../test/harness.ts";
 import { testEnv } from "../test/gitEnv.ts";
 import { createGitFixture } from "../test/gitRepo.ts";
 import { asOwner, signInBrowser } from "../test/signIn.ts";
-import { defaultRunGit } from "../integrations/backup.ts";
+import { defaultRunGit } from "../integrations/backup/backup.ts";
 
 // A wiped machine's new install in its place (docs/features/fleet.md#replacing-a-machine), with real git: "engine" was
 // wiped, and "engine 2" is what came back. The two are reached over HTTP as the other tests do; their records say they

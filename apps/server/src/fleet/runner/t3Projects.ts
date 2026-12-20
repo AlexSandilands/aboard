@@ -8,8 +8,8 @@ import {
 } from "@repo/contracts";
 import { AppError } from "../../errors.ts";
 import type { Services } from "../../services/types.ts";
-import type { RunGit } from "../../integrations/backup.ts";
-import type { T3Integration, T3ShellProject } from "../../integrations/t3.ts";
+import type { RunGit } from "../../integrations/backup/backup.ts";
+import type { T3Integration, T3ShellProject } from "../../integrations/t3/t3.ts";
 import { messageOf } from "../../integrations/util.ts";
 import { remoteIdentity } from "../shared/repositoryOf.ts";
 import { shortenHome } from "./projectFolders.ts";

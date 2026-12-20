@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readdirSync, realpathSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { LEGACY_SAIL_BRANCH_PREFIX, normalizeWorkspaceKey, type TaskLink } from "@repo/contracts";
-import type { RunGit } from "../integrations/backup.ts";
+import type { RunGit } from "../integrations/backup/backup.ts";
 import { installPushGuard, type PushGuard } from "./pushGuard.ts";
 
 // Git worktrees for Sail's headless runs. Each run gets its own, under the board's data dir, so an agent never

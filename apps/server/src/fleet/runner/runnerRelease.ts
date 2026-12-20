@@ -23,11 +23,11 @@ import {
 } from "../../sail/worktrees.ts";
 import { AppError } from "../../errors.ts";
 import type { Services } from "../../services/types.ts";
-import type { RunGit } from "../../integrations/backup.ts";
-import { taskCodeState } from "../../integrations/codeState.ts";
-import type { TaskStopper } from "../../integrations/stopTask.ts";
-import type { ThreadLink } from "../../integrations/t3.ts";
-import { taskBranches } from "../../integrations/taskBranches.ts";
+import type { RunGit } from "../../integrations/backup/backup.ts";
+import { taskCodeState } from "../../integrations/git/codeState.ts";
+import type { TaskStopper } from "../../integrations/agents/stopTask.ts";
+import type { ThreadLink } from "../../integrations/t3/t3.ts";
+import { taskBranches } from "../../integrations/git/taskBranches.ts";
 import { messageOf, type Logger } from "../../integrations/util.ts";
 import type { MachineJobs } from "./jobs.ts";
 import { pushLeftovers } from "./leftovers.ts";

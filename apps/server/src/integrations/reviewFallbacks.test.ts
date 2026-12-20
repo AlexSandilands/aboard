@@ -11,7 +11,7 @@ import { describe, expect, it, vi } from "vitest";
 import { createRepos } from "../db/repos/index.ts";
 import { createTestHarness } from "../test/harness.ts";
 import { asOwner } from "../test/signIn.ts";
-import type { HeadlessReview } from "./headlessReview.ts";
+import type { HeadlessReview } from "./agents/headlessReview.ts";
 import {
   AGENT_REVIEW_GRACE_MS,
   createReviewFallbacks,

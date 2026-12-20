@@ -11,7 +11,7 @@ import {
   type HandoffMode,
 } from "@repo/contracts";
 import { AppError } from "../../errors.ts";
-import type { TaskLaunched } from "../../integrations/taskLaunch.ts";
+import type { TaskLaunched } from "../../integrations/agents/taskLaunch.ts";
 import { linkText } from "../format.ts";
 import {
   NOT_LET,

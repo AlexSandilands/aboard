@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import type { CopiedProject } from "@repo/contracts";
 import { AppError } from "../../errors.ts";
-import type { GitResult } from "../../integrations/backup.ts";
+import type { GitResult } from "../../integrations/backup/backup.ts";
 import { childEnvironment } from "../../integrations/childEnv.ts";
 import { remoteIdentity } from "../shared/repositoryOf.ts";
 

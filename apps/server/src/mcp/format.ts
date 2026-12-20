@@ -72,8 +72,8 @@ const modelChoiceText = (choice: ModelChoice): string =>
       : "profile" in choice
         ? choice.profile
         : `${choice.provider}:${choice.model}`;
-import { redact } from "../integrations/claudeTranscript.ts";
-import type { SessionTranscript } from "../integrations/sessionTranscript.ts";
+import { redact } from "../integrations/agents/claudeTranscript.ts";
+import type { SessionTranscript } from "../integrations/agents/sessionTranscript.ts";
 
 /** Plaintext renderings for agents. Compact, stable, no JSON dumps. */
 

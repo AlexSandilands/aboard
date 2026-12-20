@@ -1440,7 +1440,7 @@ that machine meanwhile.
 
 ### Stopping a running task
 
-`integrations/stopTask.ts` ends what works on a task on this computer and answers what it stopped and what it couldn't
+`integrations/agents/stopTask.ts` ends what works on a task on this computer and answers what it stopped and what it couldn't
 (`StoppedWork`). A give-up uses it, and `POST /fleet/tasks/:id/stop` alone, which leaves the task held
 (`fleetSync.stopHeld` on Cortex). On Cortex a stop also ends a start still on its way to a machine
 ([the dispatch fence](#the-dispatch-fence)), and each machine Sail sent an agent to for the task while no machine held it
@@ -1707,7 +1707,7 @@ runs once more when it ends, with the checklist as it is then. Results are kept 
 each run publishes `fleet.changed`. A runner from before #228 refuses the operation ("doesn't know the operation
 \"project.checks\"; update it"), which shows as the machine's `error` for the project.
 
-**Out of date.** The fingerprint (`integrations/stackFingerprint.ts`) is a hash of which lockfiles the checkout has
+**Out of date.** The fingerprint (`integrations/git/stackFingerprint.ts`) is a hash of which lockfiles the checkout has
 (by name: their contents change with every dependency bump), the contents of its version files (`.nvmrc`,
 `.tool-versions`, `mise.toml`, `rust-toolchain.toml`, …) and CI workflows, and package.json's `packageManager`,
 `engines` and `volta`, and go.mod's `go` and `toolchain` lines. The proposal takes it in the checkout the agent reads,
@@ -2612,9 +2612,9 @@ switch on. For an agent without a real one, set a stand-in script as the provide
 | `apps/server/src/fleet/shared/repositoryOf.ts`                                        | The project as a machine is sent it, and the carried task                                                                                          |
 | `apps/server/src/fleet/runner/runnerRelease.ts`                                       | A runner giving a task up, cleaning up its worktrees, and reading its code state                                                                   |
 | `apps/server/src/fleet/runner/leftovers.ts`                                           | On the old machine: committing and pushing what wasn't, and what it leaves alone                                                                   |
-| `apps/server/src/integrations/codeState.ts`                                                 | What a task's code has that origin doesn't                                                                                                         |
+| `apps/server/src/integrations/git/codeState.ts`                                                 | What a task's code has that origin doesn't                                                                                                         |
 | `apps/server/src/fleet/cortex/contact.ts`, `services/machines/disconnects.ts`                  | When a machine counts as disconnected, and what that does to its tasks                                                                             |
-| `apps/server/src/integrations/stopTask.ts`                                                  | Stopping what works on a task on this computer                                                                                                     |
+| `apps/server/src/integrations/agents/stopTask.ts`                                                  | Stopping what works on a task on this computer                                                                                                     |
 | `apps/server/src/fleet/cortex/freshness.ts`                                           | Whether a machine's log has been read since a wake                                                                                                 |
 | `apps/server/src/fleet/runner/checkouts.ts`, `projectFolders.ts`                      | On a runner: the board's projects' folders, checking a folder for a checkout, clone targets, suggestions                                           |
 | `apps/server/src/fleet/cortex/projects.ts`                                            | On Cortex: each machine's Projects view, Set up and clones, browsing a machine's folders, a project's images                                       |
@@ -2628,7 +2628,7 @@ switch on. For an agent without a real one, set a stand-in script as the provide
 | `packages/contracts/src/reviews/baseMergeCheck.ts`                                                  | `pr.baseMergeCheck`: how a PR's head moved, and its merged head's checks, for Review PRs                                                           |
 | `apps/server/src/fleet/runner/baseMergeOperation.ts`                                  | `pr.baseMergeCheck` on the machine: a worktree of the merged head, the checks, the verify step                                                     |
 | `apps/server/src/fleet/cortex/projectChecks.ts`                                       | On Cortex: running each project's checks on its machines, the schedule, judging, `stale`                                                           |
-| `apps/server/src/integrations/stackFingerprint.ts`                                          | What a checklist was made from: lockfiles, version files, CI workflows                                                                             |
+| `apps/server/src/integrations/git/stackFingerprint.ts`                                          | What a checklist was made from: lockfiles, version files, CI workflows                                                                             |
 | `apps/web/src/components/settings/projects/ProjectChecklistSection.tsx`, `projectChecklist.logic.ts` | Project settings' checklist editor, and what a machine's card shows of each project's checks                                                       |
 | `apps/web/src/components/settings/fleet/MachineProjectsPart.tsx`                            | A machine's Projects part and the Set up dialog (`SetUpCheckoutDialog.tsx`); each checkout's T3 Code line (`CheckoutT3Line.tsx`)                   |
 | `apps/web/src/components/handoff/machineT3.logic.ts`, `useHeldT3Entry.ts`                   | The hand-off's T3 Code entry for a task on a machine: on, or off with why                                                                          |

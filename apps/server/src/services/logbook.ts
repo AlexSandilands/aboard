@@ -14,7 +14,7 @@ import {
   type LogbookEntry,
   type TaskStatus,
 } from "@repo/contracts";
-import { localDay } from "../integrations/usageFiles.ts";
+import { localDay } from "../integrations/usage/usageFiles.ts";
 import type { Core } from "./core.ts";
 import type { UsageService } from "./usage.ts";
 

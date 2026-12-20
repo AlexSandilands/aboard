@@ -1,6 +1,6 @@
 import type { TaskLink } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
-import type { T3Integration } from "../../integrations/t3.ts";
+import type { T3Integration } from "../../integrations/t3/t3.ts";
 import { withMachineThreads } from "./remoteT3.ts";
 
 const LINK = {

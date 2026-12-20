@@ -14,9 +14,9 @@ import {
   type MachineFixResult,
 } from "@repo/contracts";
 import { AppError } from "../../errors.ts";
-import { readClaudeResult, resolveExecutable } from "../../integrations/claudeCli.ts";
+import { readClaudeResult, resolveExecutable } from "../../integrations/agents/claudeCli.ts";
 import { remoteSh } from "../../integrations/remoteTerminal.ts";
-import { repairT3AntigravityLinks } from "../../integrations/t3AntigravityLinks.ts";
+import { repairT3AntigravityLinks } from "../../integrations/t3/t3AntigravityLinks.ts";
 import { shQuote } from "../../integrations/terminal.ts";
 import { EXTRA_PATH } from "./checkScript.ts";
 import type { LoginDetector } from "./logins.ts";

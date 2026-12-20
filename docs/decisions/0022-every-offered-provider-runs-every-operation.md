@@ -47,7 +47,7 @@ end.
   running work that isn't an edit with its permissions off. Every other avenue is explored first, and the case goes to
   Alex before anything is built. No provider needs it today, so there is no acceptance screen.
 - **How providers are driven is staged.** One-shot CLIs stay for Claude Code and Codex. Every headless call goes
-  through one driver seam (#288, `integrations/headlessExecutor.ts`), and a driver that holds a conversation answers
+  through one driver seam (#288, `integrations/agents/headlessExecutor.ts`), and a driver that holds a conversation answers
   the CLI's permission requests from one board policy (#283, for Antigravity over `agy acp`). Codex or Claude Code
   move to a conversation the board answers only where a probe shows a gain (#291). Not the Claude Agent SDK: its docs
   say third-party products must use API keys, not a Claude subscription login.

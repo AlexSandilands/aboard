@@ -3,11 +3,11 @@ import { randomUUID } from "node:crypto";
 import { copyFile, mkdir, readdir, readFile, rename, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { BRAND, modelNamesItsEffort } from "@repo/contracts";
-import { resolveExecutable } from "../claudeCli.ts";
-import { geminiHome } from "../providers.ts";
-import type { CallShape } from "../runPolicy.ts";
-import { mcpEntriesOf } from "../providers.ts";
-import { mcpServerKey, otherBoardNames } from "../userMcp.ts";
+import { resolveExecutable } from "../agents/claudeCli.ts";
+import { geminiHome } from "../agents/providers.ts";
+import type { CallShape } from "../agents/runPolicy.ts";
+import { mcpEntriesOf } from "../agents/providers.ts";
+import { mcpServerKey, otherBoardNames } from "../agents/userMcp.ts";
 import type { AcpHook, AcpPrepare, AcpProfile } from "./driver.ts";
 
 // Antigravity over ACP (`agy acp`), checked on agy 1.5.21, 1.5.24 and 1.5.27

@@ -19,7 +19,7 @@ import type { ScriptRequest } from "../../integrations/scriptRunner.ts";
 import type { ShellRequest } from "../../integrations/shellCommand.ts";
 import type { Runner, RunnerRequest } from "../../sail/types.ts";
 import { sailPlace } from "./workWait.ts";
-import { defaultRunGit, type RunGit } from "../../integrations/backup.ts";
+import { defaultRunGit, type RunGit } from "../../integrations/backup/backup.ts";
 import { SERVER_WAIT } from "../../test/timeouts.ts";
 
 // Work without a task on a cloud server (ADRs 0032, 0044): the server decides every run and sends it to a machine, which

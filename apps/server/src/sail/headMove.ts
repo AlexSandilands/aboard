@@ -1,5 +1,5 @@
 import type { HeadMoveResult } from "@repo/contracts";
-import type { RunGit } from "../integrations/backup.ts";
+import type { RunGit } from "../integrations/backup/backup.ts";
 
 // How a PR's head moved since Review PRs last gave a verdict (docs/guide/sail.md#review-prs). Read on a machine with
 // the project's checkout (`pr.baseMergeCheck`, fleet/runner/baseMergeOperation.ts): a move that only merges the

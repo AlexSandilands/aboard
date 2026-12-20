@@ -11,10 +11,10 @@ import {
   type ReviewImage,
 } from "@repo/contracts";
 import type { z } from "zod";
-import { resolveExecutable } from "../../integrations/claudeCli.ts";
-import type { AgentArgsInput } from "../../integrations/headlessAgent.ts";
-import type { HeadlessExecutor, HeadlessRunJob } from "../../integrations/headlessExecutor.ts";
-import type { RunModelUsage } from "../../integrations/runUsage.ts";
+import { resolveExecutable } from "../../integrations/agents/claudeCli.ts";
+import type { AgentArgsInput } from "../../integrations/agents/headlessAgent.ts";
+import type { HeadlessExecutor, HeadlessRunJob } from "../../integrations/agents/headlessExecutor.ts";
+import type { RunModelUsage } from "../../integrations/usage/runUsage.ts";
 
 // An operation that runs an agent on this machine for Cortex (docs/features/fleet.md#jobs-without-a-task): Cortex
 // writes the prompt and picks the provider, model and budget; the machine runs its own headless CLI in the operation's

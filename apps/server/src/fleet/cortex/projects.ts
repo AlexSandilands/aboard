@@ -27,7 +27,7 @@ import {
 import type { EventBus } from "../../bus.ts";
 import { AppError } from "../../errors.ts";
 import type { Services } from "../../services/types.ts";
-import type { RunGit } from "../../integrations/backup.ts";
+import type { RunGit } from "../../integrations/backup/backup.ts";
 import { messageOf, type Logger } from "../../integrations/util.ts";
 import { folderTarget, repositoryOf } from "../shared/repositoryOf.ts";
 import type { FleetIntegration } from "./index.ts";

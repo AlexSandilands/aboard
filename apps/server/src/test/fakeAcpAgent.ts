@@ -5,7 +5,7 @@ import { serve } from "@hono/node-server";
 import { Hono } from "hono";
 import { BRAND } from "@repo/contracts";
 import type { AppContext } from "../app.ts";
-import type { RunToolsMinter } from "../integrations/headlessExecutor.ts";
+import type { RunToolsMinter } from "../integrations/agents/headlessExecutor.ts";
 import { registerRunMcp, RUN_TOOLS_PATH } from "../mcp/runTools.ts";
 import { createRunTokens, type RunTokens } from "../mcp/runTokens.ts";
 

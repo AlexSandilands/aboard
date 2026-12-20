@@ -42,7 +42,7 @@ import { startRefusal } from "../../sail/automations/startPlanned.ts";
 import { AppError } from "../../errors.ts";
 import type { ApplyResult } from "../../services/machines/holds.ts";
 import type { Services } from "../../services/types.ts";
-import type { RunGit } from "../../integrations/backup.ts";
+import type { RunGit } from "../../integrations/backup/backup.ts";
 import { elapsed, logInfo, messageOf, type Logger } from "../../integrations/util.ts";
 import { carriedTask } from "../shared/repositoryOf.ts";
 import type { MachineContact } from "./contact.ts";

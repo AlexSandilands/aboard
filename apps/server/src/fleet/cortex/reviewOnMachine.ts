@@ -6,7 +6,7 @@ import {
   type ReviewImage,
   type TaskSummary,
 } from "@repo/contracts";
-import type { HeadlessReview } from "../../integrations/headlessReview.ts";
+import type { HeadlessReview } from "../../integrations/agents/headlessReview.ts";
 import type { MachineReviewJob } from "../../integrations/reviewFallbacks.ts";
 import { RunAbandonedError } from "../../sail/types.ts";
 import type { RemoteWork } from "./remoteWork.ts";

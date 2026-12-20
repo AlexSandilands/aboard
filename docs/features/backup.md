@@ -201,7 +201,7 @@ Settings → Board → Data → **Restore…** (`RestoreDialog.tsx`) restores fr
 Settings → Board → Data → Backup connects a GitHub repository with a deploy key, sets the interval and names the
 board's folder in the repo (the machine name); the clone is in the data dir (`<the board's folder>/backup`), so there is
 no folder to choose. How it signs in is in [Cortex](cortex.md#backup-to-a-github-repository).
-`apps/server/src/integrations/backup.ts` checks every minute whether a run is due (and once shortly after startup).
+`apps/server/src/integrations/backup/backup.ts` checks every minute whether a run is due (and once shortly after startup).
 A run:
 
 1. Prepares the clone: an empty folder is cloned from the remote (or `git init`ed without one). A folder
@@ -452,11 +452,11 @@ together: rows without their cursors would be read again and counted twice. See 
 | `apps/server/src/services/backup/restore.ts`                                | `restoreBoard`, `restoreBoardLive`, `upgradeDump`, manifest checks                                                             |
 | `apps/server/src/services/backup/index.ts`                                  | The backup service: `dump`, `restoreTask`, `diff`, `restoreBoard`                                                              |
 | `apps/server/src/services/backup/transfers.ts`                              | Moving tasks: `matchProjects`, `offer`, `importTasks`, `applyTransfer`, `busyTaskIds`                                          |
-| `apps/server/src/integrations/backup.ts`                                    | Scheduled git backup: prepare the repo, migrate, claim the folder, commit, push, status, machines; reading commits for restore |
+| `apps/server/src/integrations/backup/backup.ts`                                    | Scheduled git backup: prepare the repo, migrate, claim the folder, commit, push, status, machines; reading commits for restore |
 | `apps/server/src/backupCli.ts`                                              | `pnpm backup export / import / restore-task`                                                                                   |
 | `apps/server/src/serverFile.ts`                                             | `server.json` in the data dir, so the CLI can tell a server is up                                                              |
 | `apps/server/src/db/database.ts`                                            | `migrate(db, upTo)` and `schemaVersion`                                                                                        |
-| `apps/server/src/integrations/cloudBackup.ts`, `deployKey.ts`               | Signing in with a deploy key ([Cortex](cortex.md#backup-to-a-github-repository))                                               |
+| `apps/server/src/integrations/backup/cloudBackup.ts`, `deployKey.ts`               | Signing in with a deploy key ([Cortex](cortex.md#backup-to-a-github-repository))                                               |
 | `apps/web/src/components/settings/backup/CloudBackupSection.tsx`, `backupRows.tsx` | The Settings → Board → Data → Backup section: the repository, interval, Back up now, Restore and Move tasks                    |
 | `apps/web/src/components/settings/backup/RestoreDialog.tsx`                        | The Restore dialog: machine and commit, tasks or the whole board                                                               |
 | `apps/web/src/components/settings/projects/MoveTasksDialog.tsx`                      | Moving or copying tasks from another machine; its rules in `moveTasks.logic.ts`                                                |

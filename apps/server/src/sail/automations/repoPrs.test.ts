@@ -9,8 +9,13 @@ import {
 } from "@repo/contracts";
 import { AppError } from "../../errors.ts";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { StaleReviewError, type PostReviewInput, type PostedComment, type RepoPr } from "../../integrations/gitHost.ts";
-import { NO_GIT_HOSTS, type GitHostActions } from "../../integrations/gitHosts.ts";
+import {
+  StaleReviewError,
+  type PostReviewInput,
+  type PostedComment,
+  type RepoPr,
+} from "../../integrations/git/gitHost.ts";
+import { NO_GIT_HOSTS, type GitHostActions } from "../../integrations/git/gitHosts.ts";
 import { createTestHarness } from "../../test/harness.ts";
 import { placementTo } from "../../test/sail.ts";
 import { createSailEngine, type SailEngine } from "../engine.ts";

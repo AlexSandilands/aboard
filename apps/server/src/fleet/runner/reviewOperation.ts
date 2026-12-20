@@ -1,12 +1,12 @@
 import { implementingThread, REVIEW_TASK_OPERATION, taskLabel, type AgentHarness } from "@repo/contracts";
-import type { ThreadWorkspace } from "../../integrations/t3.ts";
+import type { ThreadWorkspace } from "../../integrations/t3/t3.ts";
 import {
   REVIEW_OUTPUT_SCHEMA,
   REVIEW_TIMEOUT_MS,
   ReviewOutput,
   type HeadlessReview,
   type RunHeadless,
-} from "../../integrations/headlessReview.ts";
+} from "../../integrations/agents/headlessReview.ts";
 import { machineWorktreeOf } from "../../integrations/reviewFallbacks.ts";
 import { runAgentOperation, type AgentRunner } from "./agentOperation.ts";
 import { defineOperation, type MachineOperation } from "./operations.ts";

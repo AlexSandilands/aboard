@@ -2,7 +2,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { createGitFixture, git } from "../../test/gitRepo.ts";
-import { defaultRunGit, type RunGit } from "../../integrations/backup.ts";
+import { defaultRunGit, type RunGit } from "../../integrations/backup/backup.ts";
 import { looksSecret, pushLeftovers } from "./leftovers.ts";
 
 // What a machine that gives a task up does to origin's branches (docs/features/fleet.md#the-old-machine-gives-up), on

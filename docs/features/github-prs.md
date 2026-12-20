@@ -27,7 +27,7 @@ Cortex reaches GitHub through its GitHub App, with a token for one repository at
 ([Cortex](cortex.md#github)). What follows of `gh` is how a runner signs in, which has no app (`createGithubHost`
 without the app's `login`).
 
-- The poller only asks hosts a git host kind serves (`GitHosts.forHost`, `integrations/gitHosts.ts`). For GitHub
+- The poller only asks hosts a git host kind serves (`GitHosts.forHost`, `integrations/git/gitHosts.ts`). For GitHub
   that is github.com, `*.ghe.com`, a host with a `github` DNS label (`github.example.com`; `GITHUB_HOST.claimsHost`
   in `packages/contracts/src/gitHosts.ts`), or any host `gh` is signed in to. A link to `/a/b/pull/1` on some other site
   is never sent anywhere.
@@ -64,7 +64,7 @@ without the app's `login`).
 
 ### Rate limits
 
-`apps/server/src/integrations/githubRateLimits.ts` reads the `x-ratelimit-limit/remaining/used/reset/resource` headers
+`apps/server/src/integrations/git/githubRateLimits.ts` reads the `x-ratelimit-limit/remaining/used/reset/resource` headers
 of every answer to the board's own requests, per host and resource (REST spends `core`, the poll spends `graphql`):
 
 - **Who spent it.** The board counts its own calls in each window. When an answer shows a limit used up, it logs once:
@@ -82,13 +82,13 @@ of every answer to the board's own requests, per host and resource (REST spends 
 
 ### Polling
 
-`apps/server/src/integrations/prPoller.ts`, which reads each batch with the host's `readSnapshots` (GitHub's GraphQL
+`apps/server/src/integrations/git/prPoller.ts`, which reads each batch with the host's `readSnapshots` (GitHub's GraphQL
 query and mapping are `githubSnapshot.ts`):
 
 - **A task that runs on a connected machine** is polled by the board like any other: the machine keeps no copy of it,
   and the board's Sail reviews, fixes and merges its PRs ([Fleet](fleet.md#tasks-on-a-machine-of-cortex)).
 
-- A tick every 20 seconds picks the `pr` links that are due (`prIsDue`, `integrations/prPolling.ts`), groups them
+- A tick every 20 seconds picks the `pr` links that are due (`prIsDue`, `integrations/git/prPolling.ts`), groups them
   by host and repo, and reads each group with one aliased query (`pollQuery`: `pr0`, `pr1`, … with numbers as
   variables), at most 25 PRs a query and 4 queries at a time. A link is due once its tier's interval has passed since
   `syncedAt` (a little early, so a tick doesn't just miss it). Each cycle that sends queries logs how many PRs and
@@ -159,7 +159,7 @@ when it changed. `headSeenAt` is in the snapshot, not in `PrChanges`, so the web
 ### A repository with no CI
 
 GitHub reports no checks for a moment after a push, so `checks: none` doesn't say whether any will come. `noCi`
-(`integrations/githubNoCi.ts`) does, and shortens the [merge gate's](../guide/sail.md#merge-ready-prs) wait from 10 minutes to 1.
+(`integrations/git/githubNoCi.ts`) does, and shortens the [merge gate's](../guide/sail.md#merge-ready-prs) wait from 10 minutes to 1.
 It is set when all of these hold:
 
 - there is no `.github/workflows` at the PR's head, its base branch's tip or the default branch's tip, so a first
@@ -183,7 +183,7 @@ minute to report.
 The poller's snapshot (`state`, `headRef`, `headOid`, `isCrossRepository`) is what the **Review PRs** automation
 reads: it reviews an open (or, if asked, draft) PR once per head commit. The reviewer reads the PR (its overview,
 files, paged diff and comments) through the board's [run tools](sail.md#run-tools), which read GitHub's REST API
-with the same `gh` token through `GitHost` (`integrations/githubReads.ts`); it has no `gh` of its own. `postReview` posts the result with the
+with the same `gh` token through `GitHost` (`integrations/git/githubReads.ts`); it has no `gh` of its own. `postReview` posts the result with the
 `gh` token as one review with `event: COMMENT` (`addPullRequestReview`), after checking the PR's live head is the
 commit that was reviewed; inline comments GitHub refuses (a line outside the diff) go into the body. When GitHub
 answers a post with an error, `postReview` looks for the review among the account's own at that head
@@ -260,7 +260,7 @@ ordinary PR.
 **One merge per task at a time.** The Merge button, [`merge_task_pr`](#merge_task_pr) and Sail's merges take a claim on
 the task first (`services/mergeClaims.ts`, in memory) and refuse a second while one is going, naming the first. A hand-over
 to a machine is refused while one is claimed ([Fleet](fleet.md#tasks-on-a-machine-of-cortex)). Before the dialog merges, it asks
-`GET /api/links/:id/merge` what else is at work on the task (`integrations/mergeBusy.ts`: a hand-over going, a Sail run
+`GET /api/links/:id/merge` what else is at work on the task (`integrations/git/mergeBusy.ts`: a hand-over going, a Sail run
 queued or running, an agent at work where the task's code is now) and warns, with **Merge anyway**. A task that runs on
 a machine merges the same way, on the server. Whether the account may merge comes from `GitHost.mergeAllowed` where the
 host has it (the server's app), else the snapshot's `canMerge`; `merge_task_pr` asks it too, once the snapshot's other checks pass.
@@ -279,7 +279,7 @@ GitHub's default squash message stacks every commit's message, so `Co-Authored-B
 it, and an `epic/…` branch is rebase-merged into `main` with those messages as they are. Every squash the board makes
 (the panel's Merge and auto-merge, [`merge_task_pr`](#merge_task_pr), Sail's merge into an epic's branch) sends
 its own `commitHeadline` and `commitBody` instead, built by `squashCommitMessage`
-(`apps/server/src/integrations/squashMessage.ts`) from the PR's commits as the host's `mergeTarget` read gives them:
+(`apps/server/src/integrations/git/squashMessage.ts`) from the PR's commits as the host's `mergeTarget` read gives them:
 
 - **Title:** `<PR title> (#N)`, as GitHub's default.
 - **Body:** with one commit, its body without its trailers; with several, a `- <subject>` line for each. Merge
@@ -316,7 +316,7 @@ below are `autoMergeVerdict`, which both share.
   on it while any answer is on its way stops the merge. The host's answer on what the account may do is about one PR at
   one head into one base: both later judgements require that same PR, head and base, so a PR that replaced it, or a
   new head, is judged afresh by the next call rather than merged on the old answer.
-- **Refused** (a `VALIDATION` error with the reason, `autoMergeVerdict` and `mergeTaskPr` in `integrations/mergeTaskPr.ts`) for an epic, a
+- **Refused** (a `VALIDATION` error with the reason, `autoMergeVerdict` and `mergeTaskPr` in `integrations/git/mergeTaskPr.ts`) for an epic, a
   task without the flag On, a task in an epic delivered through an integration branch (Sail merges those), a
   task with no PR, or more than one, not merged or closed, a PR from a fork, a PR into an `epic/` branch (the task isn't in that epic), and whenever `notMergeable`
   ([Sail's gate](../guide/sail.md#merge-ready-prs)) gives a reason: not in Review, PR not open or a draft,
@@ -334,7 +334,7 @@ below are `autoMergeVerdict`, which both share.
 - **Workflow files.** GitHub refuses a login that may not write `.github/workflows` (an app without the Workflows
   permission, a `gh` token without the `workflow` scope) a merge that changes them. `WORKFLOW_REFUSED` (`prMerge.ts`)
   says so instead of GitHub's raw error, on every merge path.
-- **Merging.** `mergeIntoDefaultBranch` (`integrations/prMerge.ts`) reads the PR fresh with the host's `mergeTarget`, runs `checkSailMergeTarget` with
+- **Merging.** `mergeIntoDefaultBranch` (`integrations/git/prMerge.ts`) reads the PR fresh with the host's `mergeTarget`, runs `checkSailMergeTarget` with
   `into: "default"` (the base must be GitHub's default branch, and still the one the snapshot showed), stops with a
   `CONFLICT` and refreshes the link if the head moved, refuses unless GitHub's `mergeStateStatus` is `CLEAN`,
   `HAS_HOOKS` or `UNSTABLE` (so an admin's account never merges past a branch rule such as a required approval), then calls `mergePullRequest` with `expectedHeadOid` and the
@@ -417,24 +417,24 @@ still unknown, one merge mustn't finish a task whose other PR is open.
 
 | File                                                     | What it does                                                    |
 | -------------------------------------------------------- | --------------------------------------------------------------- |
-| `apps/server/src/integrations/githubApi.ts`              | API URLs, `gh` tokens, auth status (rate-limited and unreachable logins), GraphQL with error and rate-limit handling |
-| `apps/server/src/integrations/gitHost.ts`, `gitHosts.ts` | The `GitHost` interface, `GitHostError`, the registry and Sail's actions |
-| `apps/server/src/integrations/prPoller.ts`               | Polling, back-off, `viewTask`, `pollLink`, `refresh`            |
-| `apps/server/src/integrations/prMerge.ts`                | The panel merge, the epic and default-branch merges and their guards |
-| `apps/server/src/integrations/githubHost.ts`             | GitHub's `GitHost`: merges, reviews, threads, epic PRs, `agentHints` |
-| `apps/server/src/integrations/squashMessage.ts`          | `squashCommitMessage`: the message a squash the board makes writes |
-| `apps/server/src/integrations/githubCi.ts`               | GitHub's CI for run tools: a head's checks, a workflow run's jobs, a job's log, rerunning failed jobs |
-| `apps/server/src/integrations/githubSnapshot.ts`         | `pollQuery`, `mapPrSnapshot`, each check's newest run           |
-| `apps/server/src/integrations/githubNoCi.ts`             | `noCiQuery`, `hasNoCi`: whether a repository has no CI          |
+| `apps/server/src/integrations/git/githubApi.ts`              | API URLs, `gh` tokens, auth status (rate-limited and unreachable logins), GraphQL with error and rate-limit handling |
+| `apps/server/src/integrations/git/gitHost.ts`, `gitHosts.ts` | The `GitHost` interface, `GitHostError`, the registry and Sail's actions |
+| `apps/server/src/integrations/git/prPoller.ts`               | Polling, back-off, `viewTask`, `pollLink`, `refresh`            |
+| `apps/server/src/integrations/git/prMerge.ts`                | The panel merge, the epic and default-branch merges and their guards |
+| `apps/server/src/integrations/git/githubHost.ts`             | GitHub's `GitHost`: merges, reviews, threads, epic PRs, `agentHints` |
+| `apps/server/src/integrations/git/squashMessage.ts`          | `squashCommitMessage`: the message a squash the board makes writes |
+| `apps/server/src/integrations/git/githubCi.ts`               | GitHub's CI for run tools: a head's checks, a workflow run's jobs, a job's log, rerunning failed jobs |
+| `apps/server/src/integrations/git/githubSnapshot.ts`         | `pollQuery`, `mapPrSnapshot`, each check's newest run           |
+| `apps/server/src/integrations/git/githubNoCi.ts`             | `noCiQuery`, `hasNoCi`: whether a repository has no CI          |
 | `packages/contracts/src/reviews/checksWait.ts`                   | `checksWait`, `shownChecksWait`: how long "no checks" isn't passing yet |
-| `apps/server/src/integrations/githubStatus.ts`           | `gh --version` and `gh auth status`, a rate-limited login confirmed with `gh api rate_limit`, the 30 s re-read while a host is unreachable |
-| `apps/server/src/integrations/githubRateLimits.ts`       | The rate-limit headers per host and resource, the board's share, the low-water mark |
+| `apps/server/src/integrations/git/githubStatus.ts`           | `gh --version` and `gh auth status`, a rate-limited login confirmed with `gh api rate_limit`, the 30 s re-read while a host is unreachable |
+| `apps/server/src/integrations/git/githubRateLimits.ts`       | The rate-limit headers per host and resource, the board's share, the low-water mark |
 | `packages/contracts/src/gitHosts.ts`                     | Host kind definitions (`GITHUB_HOST`) and `GitHostStatus`       |
-| `apps/server/src/integrations/prPolling.ts`              | `prTier`, `prIsDue`: how often each PR is read                  |
-| `apps/server/src/integrations/gh.ts`                     | Running `gh`                                                    |
+| `apps/server/src/integrations/git/prPolling.ts`              | `prTier`, `prIsDue`: how often each PR is read                  |
+| `apps/server/src/integrations/git/gh.ts`                     | Running `gh`                                                    |
 | `apps/server/src/integrations/index.ts`                  | Starts the integrations, `refreshLink`, `mergePr`, `mergeTaskPr` |
-| `apps/server/src/integrations/mergeTaskPr.ts`            | `merge_task_pr`'s checks and merge into the default branch      |
-| `apps/server/src/services/mergeClaims.ts`, `integrations/mergeBusy.ts` | One merge per task, and what else is at work on it |
+| `apps/server/src/integrations/git/mergeTaskPr.ts`            | `merge_task_pr`'s checks and merge into the default branch      |
+| `apps/server/src/services/mergeClaims.ts`, `integrations/git/mergeBusy.ts` | One merge per task, and what else is at work on it |
 | `apps/server/src/sail/mergeGate.ts`                 | `notMergeable`, the gate shared with Merge ready PRs            |
 | `apps/server/src/mcp/tools/merge.ts`                     | The `merge_task_pr` tool                                        |
 | `apps/server/src/services/links.ts`                      | Adding links, `setSnapshot`, `completeOnMerge`                  |

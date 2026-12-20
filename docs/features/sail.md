@@ -1273,7 +1273,7 @@ Sail explains integration branches and gives each target a sentence, its gate an
 - **Into main.** The candidates are open tasks in Review with `autoMerge` on, no integration branch, and `intoMain` on
   for the task (`intoMainOn`: the automation resolved at the task's epic, then project, then board, so an epic's own
   setting counts; checked again in the action). Each goes through
-  `autoMergeVerdict` (`integrations/mergeTaskPr.ts`), the rules `merge_task_pr` refuses by: the task's one unfinished
+  `autoMergeVerdict` (`integrations/git/mergeTaskPr.ts`), the rules `merge_task_pr` refuses by: the task's one unfinished
   PR (unpolled ones count), not from a fork, passing `notMergeable` against its own base, an account that can merge,
   no required approval still missing, and a base that isn't an `epic/` branch. `ready` makes a merge candidate `main:<linkId>:<headOid>` (retries
   `:<n>`, up to `MAIN_MERGE_ATTEMPTS`, 3, as for the epic merges below); `wait` makes nothing, and that includes an
@@ -1322,7 +1322,7 @@ Sail explains integration branches and gives each target a sentence, its gate an
   yet, passes at 16:02" ([Board layout](board-layout.md), `shownChecksWait`): "passes", as a review or a conflict can
   still hold the merge.
   The dedupe key is `merge:<linkId>:<headOid>`. The action re-checks all
-  of it, then calls `ctx.gitHosts.mergeIntoEpicBranch` (`integrations/prMerge.ts`): a fresh read (the host's `mergeTarget`) of the PR and the repository's default
+  of it, then calls `ctx.gitHosts.mergeIntoEpicBranch` (`integrations/git/prMerge.ts`): a fresh read (the host's `mergeTarget`) of the PR and the repository's default
   branch, `checkSailMergeTarget` (refuses the default branch, a base that isn't an `epic/` branch, and a PR
   retargeted since the check, with `MergeTargetError`), and `mergePullRequest` at `expectedHeadOid`. A squash
   sends the board's own commit message (title, subjects, trailers once at the end;
@@ -1922,7 +1922,7 @@ most 50 per list; `automationVariables.ts` in contracts).
   automation being switched on: the other projects still run it.
 - **Repository URL.** `{{project.repo_url}}`, `<PREFIX>_PROJECT_REPO_URL` and stdin's `project.repoUrl` hold
   `https://<host>/<repo>` from the project folder's `origin` (`repoWebUrl` over `remoteRepo` in
-  `integrations/gitRemote.ts`, credentials dropped). `createRepoUrls` runs `git remote get-url origin` through the
+  `integrations/git/gitRemote.ts`, credentials dropped). `createRepoUrls` runs `git remote get-url origin` through the
   services' `runGit`, cached per folder for 10 minutes, and gives "" when there is no folder, no repository or no
   origin; it never blocks a run. `check` resolves it for the projects in scope (so previews show it) and `act` again for
   its own project, as `CustomScope.repoUrl`, the fifth argument of `customValues` beside `vars`. The test run gets both.
@@ -2247,10 +2247,10 @@ the Copilot CLI or Antigravity's `agy` when the run's model says so ([Headless d
 
 #### Headless drivers
 
-Each harness has a `HeadlessDriver` (`integrations/headlessAgent.ts` for Claude Code, `integrations/headlessDrivers.ts`
+Each harness has a `HeadlessDriver` (`integrations/agents/headlessAgent.ts` for Claude Code, `integrations/agents/headlessDrivers.ts`
 for the others): either a one-shot CLI (`args` + `parse`) or a driver that implements `run(job)` itself for a
 conversation protocol, plus what it can be held to. Every headless call goes through one `HeadlessExecutor` seam
-(`integrations/headlessExecutor.ts`), built once in `integrations/index.ts` with the process runner and run-tool
+(`integrations/agents/headlessExecutor.ts`), built once in `integrations/index.ts` with the process runner and run-tool
 minter and handed to every caller: the Sail runner (`sail/actions.ts`), the board reviewer
 (`headlessReview.ts`), issue import (`headlessImport.ts`, both via `structuredRun.ts`), settings Ask
 (`settingsAsk.ts`) and, on a machine, project checklists (`fleet/runner/checklistOperation.ts`). For an argv driver, the executor runs
@@ -2262,7 +2262,7 @@ caller passes an `args` override); for a driver with `run(job)`, it hands over a
 - **`readDirs`.** Folders outside `cwd` a run may read, such as the board reviewer's task screenshot folders. The
   board reviewer passes them on every provider (`HeadlessRunJob.readDirs`), and Claude Code turns them into
   `--add-dir`.
-- **Conformance suite.** `integrations/headlessDrivers.conformance.test.ts` runs one parameterised outcome-level suite
+- **Conformance suite.** `integrations/agents/headlessDrivers.conformance.test.ts` runs one parameterised outcome-level suite
   against a real fake CLI for every driver in `HEADLESS_DRIVERS` (valid, invalid, missing and duplicate structured
   output; abort; timeout; early exit; a bad model; the session id; and refusals for every capability graded `no`),
   without re-testing argv. A driver whose `run` takes some jobs (Antigravity's read-only and no-tools runs) passes the
@@ -2328,7 +2328,7 @@ and keeps every server on an edit run; it runs such automations anyway, with the
   OpenAI strict response format and holds the answer to it (asked for an enum value outside the schema and extra
   fields, it returned a conforming object). Strict mode refuses a schema whose objects don't say
   `additionalProperties: false` (a 400 in `turn.failed`) and wants every property required, so `strictSchema()`
-  (`integrations/strictSchema.ts`) closes every object and makes an optional field nullable, and `fromStrict()` drops
+  (`integrations/agents/strictSchema.ts`) closes every object and makes an optional field nullable, and `fromStrict()` drops
   the nulls the model then writes for them before the caller's zod schema reads it. `withDriverArgs` writes the
   converted schema to a temp folder outside the run's working folder and removes it when the run ends. The answer is
   the last `agent_message` item's text, parsed as JSON; one that isn't fails the run.
@@ -2646,7 +2646,7 @@ status`, `git log`, keep working without a shell), and how to hand in the answer
 
 #### The permission policy
 
-`integrations/runPolicy.ts`, not tied to any one CLI: `runPolicy({access, cwd, readDirs, tools, edit})` and a pure
+`integrations/agents/runPolicy.ts`, not tied to any one CLI: `runPolicy({access, cwd, readDirs, tools, edit})` and a pure
 `judge(policy, {tool, kind, paths, command})`. A CLI's calls are read into that shape by its `CallShape`
 (`requestOf`): the tool that reads one file and its path argument, the tool that runs a command and its command line,
 and the tool that calls another server's tool by name (agy's `call_mcp_tool`, judged as `mcp_<server>_<tool>`
@@ -2765,7 +2765,7 @@ and tool rules of one CLI's syntax ([ADR 0013](../decisions/0013-board-served-ru
   `start_task_session` in a board slice with no project. Two more are added by the executor, never asked for by a
   caller, for a driver that serves its runs board tools in place of its CLI's own (`HeadlessDriver.serves`): `workspace`
   ([Folder tools](#folder-tools)) and `result` ([The result tool](#the-result-tool)).
-- **The token.** The headless executor (`integrations/headlessExecutor.ts`) mints one before the agent starts
+- **The token.** The headless executor (`integrations/agents/headlessExecutor.ts`) mints one before the agent starts
   (`RunTokens.mint`, wired once in `integrations/index.ts`) whenever a job asks for `runTools`: 32 random bytes, kept
   in memory by its SHA-256 only, alive for the run's timeout plus five minutes and never more than a day
   (`RUN_TOKEN_MAX_TTL_MS`). It writes the MCP config (`runToolsMcpConfig`) to a temp folder of its own outside the
@@ -2811,12 +2811,12 @@ and tool rules of one CLI's syntax ([ADR 0013](../decisions/0013-board-served-ru
   is claimed before the reads, so two calls at once can't both rerun it, and released when the board refuses or the
   host fails, so a failed rerun can be asked for again. On a host
   without CI (`GitHostCapabilities.ci` false) the CI tools say so.
-- **What they read through.** A `GitHost` (`integrations/gitHost.ts`): `getPr`, `listFiles` (with each file's patch),
+- **What they read through.** A `GitHost` (`integrations/git/gitHost.ts`): `getPr`, `listFiles` (with each file's patch),
   `getDiff(path, page)`, `getComments` (conversation comments, review bodies and inline comments with their ids,
   oldest first) and `getIssue` (`GitHostReads`, found by the run's target host through the `GitHosts` registry), and
   for the host slice `readSnapshot` and the host's CI (`GitHostCi`: `listChecks`, `getCiRun`, `getJobLog`,
-  `rerunFailedJobs`; GitHub's in `integrations/githubCi.ts`, over REST, with log lines' timestamps dropped). GitHub's
-  (`integrations/githubReads.ts`) reads REST (`GithubApi.rest`) with the `gh`
+  `rerunFailedJobs`; GitHub's in `integrations/git/githubCi.ts`, over REST, with log lines' timestamps dropped). GitHub's
+  (`integrations/git/githubReads.ts`) reads REST (`GithubApi.rest`) with the `gh`
   token, 100 a page up to 30 pages; a file GitHub serves no patch for (binary, too large) says so.
 - **Which providers.** The `runTools` capability: Claude Code, Codex and Antigravity (over ACP). A run with `runTools` adds the `runTools`
   need, so the resolver never picks the Copilot CLI for it, and it runs headless only.
@@ -3390,17 +3390,17 @@ while the key is set at that scope) removes the key so it inherits.
 | `apps/server/src/sail/pushGuard.ts`                                                                                                     | The push guard of a worktree and of a run with no task: the config and folder guards, the probe that picks one, the hash check                                                                           |
 | `apps/server/src/sail/pushCheck.ts`                                                                                                     | The push check after a run: the clone's reflog, pushes to the default branch and rewrites of the run's branch                                                                                            |
 | `apps/server/src/sail/repoGate.ts`                                                                                                      | One `git fetch` per repository at a time: Sail's T3 launches and headless worktrees                                                                                                                      |
-| `apps/server/src/integrations/headlessAgent.ts`                                                                                         | `claude -p` arguments for agent runs, the push deny rules, the outcome, `HeadlessDriver` and `DriverRunJob`                                                                                              |
-| `apps/server/src/integrations/headlessDrivers.ts`                                                                                       | The Codex, Copilot CLI and Antigravity drivers, capabilities and the fallback to Claude Code                                                                                                             |
+| `apps/server/src/integrations/agents/headlessAgent.ts`                                                                                         | `claude -p` arguments for agent runs, the push deny rules, the outcome, `HeadlessDriver` and `DriverRunJob`                                                                                              |
+| `apps/server/src/integrations/agents/headlessDrivers.ts`                                                                                       | The Codex, Copilot CLI and Antigravity drivers, capabilities and the fallback to Claude Code                                                                                                             |
 | `apps/server/src/integrations/acp/`                                                                                                     | The ACP client (`client.ts`), the conversation driver (`driver.ts`) and Antigravity's profile and hook (`antigravity.ts`)                                                                                |
-| `apps/server/src/integrations/runPolicy.ts`                                                                                             | The permission policy a conversation driver answers each tool call by                                                                                                                                    |
+| `apps/server/src/integrations/agents/runPolicy.ts`                                                                                             | The permission policy a conversation driver answers each tool call by                                                                                                                                    |
 | `apps/server/src/mcp/workspaceTools.ts`, `mcp/resultTool.ts`                                                                            | The workspace slice (folder tools) and the result slice (`submit_result`)                                                                                                                                |
-| `apps/server/src/integrations/headlessExecutor.ts`                                                                                      | The single headless executor seam: runs argv or `run()` drivers, mints and revokes run tools, carries `readDirs`, runs a no-tools request read-only in an empty folder on a CLI that can't run with none |
+| `apps/server/src/integrations/agents/headlessExecutor.ts`                                                                                      | The single headless executor seam: runs argv or `run()` drivers, mints and revokes run tools, carries `readDirs`, runs a no-tools request read-only in an empty folder on a CLI that can't run with none |
 | `packages/contracts/src/requestShapes.ts`                                                                                               | Every request the board makes (`REQUEST_SHAPES`), the not-yet list, and the proof test beside it                                                                                                         |
-| `apps/server/src/integrations/headlessDrivers.conformance.test.ts`                                                                      | Parameterised outcome-level conformance suite run against fake CLIs for every registered driver                                                                                                          |
+| `apps/server/src/integrations/agents/headlessDrivers.conformance.test.ts`                                                                      | Parameterised outcome-level conformance suite run against fake CLIs for every registered driver                                                                                                          |
 | `apps/server/src/mcp/runTokens.ts`, `mcp/runTools.ts`                                                                                   | Run tools: the tokens, `/mcp/run` and the tool sets                                                                                                                                                      |
-| `apps/server/src/integrations/gitHost.ts`, `githubReads.ts`                                                                             | `GitHost`, the paging helpers, and GitHub's reads                                                                                                                                                        |
-| `apps/server/src/integrations/gitHosts.ts`                                                                                              | The `GitHosts` registry and `gitHostActions`, what `ctx.gitHosts` is                                                                                                                                     |
+| `apps/server/src/integrations/git/gitHost.ts`, `githubReads.ts`                                                                             | `GitHost`, the paging helpers, and GitHub's reads                                                                                                                                                        |
+| `apps/server/src/integrations/git/gitHosts.ts`                                                                                              | The `GitHosts` registry and `gitHostActions`, what `ctx.gitHosts` is                                                                                                                                     |
 | `apps/server/src/sail/engine.ts`                                                                                                        | The pass, the event and tick wiring                                                                                                                                                                      |
 | `apps/server/src/sail/limits.ts`                                                                                                        | `agentHold`: quiet hours, concurrency and the daily caps, for the engine and Orchestrate's state                                                                                                         |
 | `apps/server/src/sail/automations/index.ts`                                                                                             | The catalogue                                                                                                                                                                                            |
@@ -3418,7 +3418,7 @@ while the key is set at that scope) removes the key so it inherits.
 | `apps/server/src/fleet/runner/baseMergeOperation.ts`                                                                              | `pr.baseMergeCheck` on the machine: how the head moved, and the checklist and verify step at the merged head in a throwaway worktree                                                                     |
 | `apps/server/src/fleet/cortex/baseMergeChecks.ts`                                                                                 | Sending `pr.baseMergeCheck` from Cortex to a machine with the checkout, and keeping its answer a while                                                                                                   |
 | `apps/server/src/sail/automations/repoPrs.ts`, `repoPrAssess.ts`                                                                        | Review PRs' other people's PRs: settings, the poll, which PRs and their mode and gate, the prompt, posting and hand-offs                                                                                 |
-| `apps/server/src/integrations/githubRepoPrs.ts`                                                                                         | GitHub's reads and writes for other people's PRs: the open PRs, one PR in full, `unchangedSince`, comments                                                                                               |
+| `apps/server/src/integrations/git/githubRepoPrs.ts`                                                                                         | GitHub's reads and writes for other people's PRs: the open PRs, one PR in full, `unchangedSince`, comments                                                                                               |
 | `packages/contracts/src/reviews/repoPrReview.ts`                                                                                                | The other-people's-PR verdict, run output, markers, `/sail` commands and sensitive paths                                                                                                                 |
 | `apps/server/src/sail/automations/fixPrs.ts`                                                                                            | Fix PRs: the triggers, batching, the limits and the fix prompt                                                                                                                                           |
 | `apps/server/src/sail/automations/mergeEpicPrs.ts`                                                                                      | Merge ready PRs: Into epic branches (the merge, the epic's draft PR and `epicPrBody`) and the dispatch to Into main                                                                                      |
@@ -3427,8 +3427,8 @@ while the key is set at that scope) removes the key so it inherits.
 | `packages/contracts/src/sail/runThreads.ts`                                                                                                  | `t3RunWorking`: whether a T3 thread a run handed work to is still working on it, for Start planned, Fix PRs and the PR row                                                                               |
 | `apps/server/src/sail/threads.ts`                                                                                                       | `threadSeen`: whether the live poll has seen a thread lately                                                                                                                                             |
 | `packages/contracts/src/reviews/prReview.ts`                                                                                                    | The review verdict, `PrReviewRunOutput`, `currentPrReview`, the threshold rules, the header; reviewer slots, `resolvePrReviewers`, `prReviewsAtHead` and the combined verdict                            |
-| `apps/server/src/integrations/githubHost.ts`                                                                                            | GitHub's `postReview` (the comment review, with its head check and inline fallback), `ensurePr`, `setPrBody`, review threads and `agentHints` (the fix prompt's `gh` commands)                           |
-| `apps/server/src/integrations/prMerge.ts`                                                                                               | `mergeIntoEpicBranch`, `checkSailMergeTarget`, `epicMergeMethods`                                                                                                                                        |
+| `apps/server/src/integrations/git/githubHost.ts`                                                                                            | GitHub's `postReview` (the comment review, with its head check and inline fallback), `ensurePr`, `setPrBody`, review threads and `agentHints` (the fix prompt's `gh` commands)                           |
+| `apps/server/src/integrations/git/prMerge.ts`                                                                                               | `mergeIntoEpicBranch`, `checkSailMergeTarget`, `epicMergeMethods`                                                                                                                                        |
 | `apps/server/src/sail/automations/recurring.ts`, `services/recurring.ts`                                                                | Recurring tasks: the automation, and the rules' service                                                                                                                                                  |
 | `packages/contracts/src/sail/recurring.ts`                                                                                                   | Rule and schedule schemas, `nextDue`, `latestDue`                                                                                                                                                        |
 | `packages/contracts/src/sail/customAutomations.ts`                                                                                           | Custom triggers, filters and actions, placeholders, the shell environment, the definition check                                                                                                          |
@@ -3439,7 +3439,7 @@ while the key is set at that scope) removes the key so it inherits.
 | `apps/web/src/components/sail/AddAutomationDialog.tsx`, `QuickSetup.tsx`, `AskAgentButtons.tsx`                                         | The Add gallery, the Quick setup card, and the change and fix menus                                                                                                                                      |
 | `packages/contracts/src/sail/automationVariables.ts`                                                                                         | Variables: the schema and `effectiveVariables`                                                                                                                                                           |
 | `packages/contracts/src/sail/automationSdk.ts`                                                                                               | What a script can read, and the snippets the editor's panel shows                                                                                                                                        |
-| `apps/server/src/integrations/gitRemote.ts`                                                                                             | `remoteRepo`, `repoWebUrl` and the cached repository URL per folder                                                                                                                                      |
+| `apps/server/src/integrations/git/gitRemote.ts`                                                                                             | `remoteRepo`, `repoWebUrl` and the cached repository URL per folder                                                                                                                                      |
 | `apps/server/src/db/migrations/036_project_variables.sql`                                                                               | `projects.variables_json`, a project's variable overrides                                                                                                                                                |
 | `apps/web/src/components/sail/VariablesEditor.tsx`, `VariablesSection.tsx`, `variables.logic.ts`, `SdkStatusBar.tsx`, `InsertChips.tsx` | The variables editors, the "Variables it reads" list, the insert chips and the status line                                                                                                               |
 | `apps/web/src/components/sail/CustomAutomation*.tsx`                                                                                    | The custom automation editor and import page                                                                                                                                                             |

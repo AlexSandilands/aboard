@@ -13,7 +13,7 @@ import {
 } from "@repo/contracts";
 import { folderKind, runnerRefusal } from "./boards/legacyFolder.ts";
 import { loadBucket, type BucketConfig } from "./bucketConfig.ts";
-import type { SessionDirs } from "./integrations/agentSessions.ts";
+import type { SessionDirs } from "./integrations/agents/agentSessions.ts";
 import { signInFileEnv } from "./serverMoves/signInFile.ts";
 import { harnessHomesFrom, type HarnessHomes } from "./services/skillSync.ts";
 import {
@@ -75,7 +75,7 @@ export interface Config {
    * install and update machines, a runner to update itself. For trying those without publishing a release.
    */
   releaseUrl?: string | null;
-  /** The last LiteLLM price list fetched, with its fetch time (integrations/modelPrices.ts). Not backed up. */
+  /** The last LiteLLM price list fetched, with its fetch time (integrations/usage/modelPrices.ts). Not backed up. */
   modelPricesPath: string;
   /** A board's in a server's list: what is in front of everything it serves, such as `/b/k3f9x2ab` (ADR 0033). */
   basePath?: string;

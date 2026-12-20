@@ -2,7 +2,7 @@ import { existsSync, statSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import type { GaveUp } from "@repo/contracts";
 import { canonicalPath, pushToOf, tipInMerged } from "../../sail/worktrees.ts";
-import type { RunGit } from "../../integrations/backup.ts";
+import type { RunGit } from "../../integrations/backup/backup.ts";
 import { messageOf } from "../../integrations/util.ts";
 
 // What a machine that lost a task still has of it (docs/features/fleet.md#the-old-machine-gives-up): each worktree's

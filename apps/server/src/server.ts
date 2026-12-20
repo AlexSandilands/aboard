@@ -14,7 +14,7 @@ import { openBoards, type BoardFetch } from "./boards/host.ts";
 import type { Boards } from "./boards/types.ts";
 import type { Config } from "./config.ts";
 import { sweepStaleAcpDirs } from "./integrations/acp/driver.ts";
-import { isPidAlive } from "./integrations/agentSessions.ts";
+import { isPidAlive } from "./integrations/agents/agentSessions.ts";
 import type { IntegrationOverrides } from "./integrations/index.ts";
 import { connectionCredentialId, createConnectionFile } from "./fleet/runner/connectionFile.ts";
 import { createOutward } from "./fleet/runner/outward.ts";

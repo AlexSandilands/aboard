@@ -53,7 +53,7 @@ only switched off in the runs the board starts.
   a machine (the dialog renders its prompt with `SESSION_MCP` in `handoff/sessionMcp.ts`, and a CLI custom hand-off
   uses it too), a headless run, a tool result and Sail's prompts `RUN_MCP_NAME`.
 - **A run or session the board starts has one board.** It is given the board's own endpoint under `RUN_MCP_NAME`, and
-  the user's other entries for a board are switched off (`otherBoardNames` in `integrations/userMcp.ts`): those named
+  the user's other entries for a board are switched off (`otherBoardNames` in `integrations/agents/userMcp.ts`): those named
   `LOCAL_MCP_NAME` or `CLOUD_MCP_NAME`, and any at the board's address. Each driver finds them where its CLI reads them
   (its `otherBoards` hook): Claude Code in `~/.claude.json`, its entry for the folder and the folder's `.mcp.json`, and
   takes their tools away with `--disallowedTools mcp__<name>`; Codex in its `config.toml`, with
@@ -307,7 +307,7 @@ calls in one JSON-RPC batch are refused while there are several boards, as each 
 The address `/b/<id>/mcp` is one board's alone. A board gives it to its own headless runs (`boardMcpUrl`), on every
 provider, so they can't reach another. A T3 Code thread and a prompt somebody pastes use the
 user's own connection instead, so `withBoardNote` ends their prompt with the board and the `board` to pass. That is added
-where the prompt is sent (`integrations/t3.ts`), copied (`forThisBoard` in the web app) or handed out
+where the prompt is sent (`integrations/t3/t3.ts`), copied (`forThisBoard` in the web app) or handed out
 (`get_handoff_prompt`), and only while there are several boards. A session on a connected machine goes without: it talks to
 that machine, which works for one board.
 

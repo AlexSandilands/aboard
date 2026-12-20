@@ -3,7 +3,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import type { PrRef, PrSnapshot } from "@repo/contracts";
-import { pageDiff, type HostCiRun, type HostPrFile } from "../integrations/gitHost.ts";
+import { pageDiff, type HostCiRun, type HostPrFile } from "../integrations/git/gitHost.ts";
 import { createTestHarness } from "../test/harness.ts";
 import { ciRerunRefusal, HOST_TOOLS } from "./hostTools.ts";
 import { RUN_TOOLS_PATH, type RunHost } from "./runTools.ts";

@@ -12,10 +12,10 @@ import {
 } from "@repo/contracts";
 import type { z } from "zod";
 import { captureProcess } from "../../integrations/captureProcess.ts";
-import { redact } from "../../integrations/claudeTranscript.ts";
+import { redact } from "../../integrations/agents/claudeTranscript.ts";
 import { childEnvironment } from "../../integrations/childEnv.ts";
 import { AppError } from "../../errors.ts";
-import { stackFingerprint } from "../../integrations/stackFingerprint.ts";
+import { stackFingerprint } from "../../integrations/git/stackFingerprint.ts";
 import { remoteIdentity } from "../shared/repositoryOf.ts";
 import type { JobUpdate } from "./jobs.ts";
 import { checkCloneTarget, shortenHome, type FolderRules } from "./projectFolders.ts";

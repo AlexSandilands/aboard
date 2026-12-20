@@ -1,5 +1,5 @@
 import { remoteRepo, type CarriedTask, type CopiedProject, type Project, type TaskSummary } from "@repo/contracts";
-import type { RunGit } from "../../integrations/backup.ts";
+import type { RunGit } from "../../integrations/backup/backup.ts";
 
 /** `host/owner/repo`, lower case: what makes two checkouts the same project. Null for a URL that names none. */
 export function remoteIdentity(url: string): string | null {

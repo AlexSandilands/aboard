@@ -292,7 +292,7 @@ WorkOS only says who is at the browser. Why, and what each app needs, is in
    resource's metadata (`/.well-known/oauth-protected-resource`, RFC 9728) names this server as its authorization server,
    whose metadata (`/.well-known/oauth-authorization-server`, RFC 8414) offers PKCE S256, public clients only, client ID
    metadata documents, registration, and `iss` on every answer (RFC 9207). It names no scopes: an app asks for all of them.
-2. **The app says who it is**, by the address of its client metadata document (`integrations/clientMetadata.ts`: https only,
+2. **The app says who it is**, by the address of its client metadata document (`integrations/signIn/clientMetadata.ts`: https only,
    no private or local address in any form, IPv4-mapped IPv6 included, no redirect, 8 KB, 5 s, cached 5 minutes, and one
    answer for every way the fetch fails), or by registering (`POST /oauth/register`, RFC 7591: up to 1,000 are kept. One
    no connection uses goes a day after it was made or last allowed, and when the list is full the one idle longest makes
@@ -595,7 +595,7 @@ nothing works on the task there Cortex has the machine clean its worktrees.
   second is refused, naming the first. A hand-over is refused while a merge is claimed, when it starts and again when it is
   confirmed, and a machine refuses to give up a task its own Sail is merging. After a restart there is no claim, and
   GitHub's head check (`expectedHeadOid`) still merges a head once.
-- **What else is at work** (`integrations/mergeBusy.ts`): a hand-over, a Sail run on any machine, or an agent at work on the task where its code is now, other than `merge_task_pr`'s caller (every id it passes as `self`). The Merge button waits for that answer,
+- **What else is at work** (`integrations/git/mergeBusy.ts`): a hand-over, a Sail run on any machine, or an agent at work on the task where its code is now, other than `merge_task_pr`'s caller (every id it passes as `self`). The Merge button waits for that answer,
   then warns and offers **Merge anyway**, since the owner may be merging from a phone because the machine is away;
   `merge_task_pr` refuses and says which.
 - **Workflow files:** the app doesn't ask for the Workflows permission
@@ -1232,10 +1232,10 @@ so its Folder row and placement read it as they read any project's folder there.
 | `apps/server/src/boards/onDisk.ts`                                                          | Where a server's databases are, for the image and the server                           |
 | `apps/server/src/boards/bucketCopies.ts`                                                    | How far the list's copy is, and deleting the copies of deleted boards                  |
 | `apps/server/src/integrations/bucket/`                                                      | The S3 client, the images' copies and how far the database's is                        |
-| `apps/server/src/integrations/cloudBackup.ts`, `deployKey.ts`                               | The backup's keys, its git, and setting it up                                          |
+| `apps/server/src/integrations/backup/cloudBackup.ts`, `deployKey.ts`                               | The backup's keys, its git, and setting it up                                          |
 | `apps/server/src/services/access/secrets.ts`                                                       | The encrypted store                                                                    |
-| `apps/server/src/integrations/githubApp.ts`, `http/routes/githubApp.ts`                     | The GitHub App: the manifest flow, tokens, status                                      |
-| `apps/server/src/services/mergeClaims.ts`, `integrations/mergeBusy.ts`                      | One merge per task, and what else is at work on it                                     |
+| `apps/server/src/integrations/git/githubApp.ts`, `http/routes/githubApp.ts`                     | The GitHub App: the manifest flow, tokens, status                                      |
+| `apps/server/src/services/mergeClaims.ts`, `integrations/git/mergeBusy.ts`                      | One merge per task, and what else is at work on it                                     |
 | `apps/web/src/components/settings/IntegrationsSections.tsx`, `githubApp.logic.ts`           | GitHub in Settings (`GithubAppSection`)                                                |
 | `apps/web/src/components/settings/backup/CloudBackupSection.tsx`, `CloudBackupDialog.tsx`          | Both backups in Settings; the wording is in `cloudBackup.logic.ts`                     |
 | `apps/server/src/http/proxy.ts`                                                             | Which forwarding headers are believed                                                  |
@@ -1243,7 +1243,7 @@ so its Folder row and placement read it as they read any project's folder there.
 | `apps/server/src/http/routes/devices.ts`                                                    | `/api/session` and `/api/devices`                                                      |
 | `apps/server/src/http/routes/connect.ts`, `http/connectPaths.ts`                            | Connecting an app: metadata, authorize, confirm, token, register                       |
 | `apps/server/src/services/access/connectorAccess.ts`, `db/repos/connectorAccess.ts`                | Its codes, keys, renewals and registrations                                            |
-| `apps/server/src/integrations/clientMetadata.ts`                                            | Reading an app's client metadata document, and checking callbacks                      |
+| `apps/server/src/integrations/signIn/clientMetadata.ts`                                            | Reading an app's client metadata document, and checking callbacks                      |
 | `apps/server/src/mcp/connectorTools.ts`, `mcp/tools/stop.ts`                                | What the app is offered, and `stop_task`                                               |
 | `apps/web/src/components/settings/devices/`, `apps/web/src/state/devices.ts`                | The Devices page (what it says is `devices.logic.ts`, tested)                          |
 | `apps/server/src/integrations/signIn/`                                                      | `SignInProvider`: WorkOS, OpenID Connect, Tailscale, passkey, `local` and the stand-in |

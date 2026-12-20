@@ -28,8 +28,8 @@ import { createCheckRuns, customAutomation } from "../sail/custom.ts";
 import { runsFromCloud } from "../sail/placement.ts";
 import type { Automation } from "../sail/types.ts";
 import type { OthersOnMachine } from "../sail/limits.ts";
-import { defaultRunGit, type RunGit } from "../integrations/backup.ts";
-import { createRepoUrls } from "../integrations/gitRemote.ts";
+import { defaultRunGit, type RunGit } from "../integrations/backup/backup.ts";
+import { createRepoUrls } from "../integrations/git/gitRemote.ts";
 import { runScript, type RunScript, type ScriptRequest, type ScriptResult } from "../integrations/scriptRunner.ts";
 import { runShellCommand, type RunShell, type ShellRequest, type ShellResult } from "../integrations/shellCommand.ts";
 import { createLogbookService } from "./logbook.ts";
@@ -80,7 +80,7 @@ import { createProjectFoldersService } from "./machines/projectFolders.ts";
 import { createUsageService, type ModelPrices, type UsageDirs } from "./usage.ts";
 import { createDisconnectsService } from "./machines/disconnects.ts";
 import { createMachinePicksService } from "./machines/machinePicks.ts";
-import type { T3ThreadUsage } from "../integrations/t3Usage.ts";
+import type { T3ThreadUsage } from "../integrations/usage/t3Usage.ts";
 import { createSuggestionsService } from "./suggestions.ts";
 import { createTemplatesService } from "./templates.ts";
 import type { ProjectMoves } from "../projectMoves/index.ts";
@@ -120,7 +120,7 @@ export interface ServiceDeps {
   runShell?: RunShell;
   /** Runs custom automations' scripts; tests swap in a fake. */
   runScript?: RunScript;
-  /** Makes what runs here for a task stoppable (integrations/stopTask.ts); run as they are when unset. */
+  /** Makes what runs here for a task stoppable (integrations/agents/stopTask.ts); run as they are when unset. */
   stoppable?: { shell(run: RunShell): RunShell; script(run: RunScript): RunScript };
   /** Reads each project's git history for the stats' commits; tests swap in a fake. */
   runGit?: RunGit;

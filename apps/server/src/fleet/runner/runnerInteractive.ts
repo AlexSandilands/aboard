@@ -31,11 +31,11 @@ import { createWorktree } from "../../sail/worktrees.ts";
 import { AppError } from "../../errors.ts";
 import { isPlainFolder } from "../../services/projects.ts";
 import type { Services } from "../../services/types.ts";
-import type { RunGit } from "../../integrations/backup.ts";
+import type { RunGit } from "../../integrations/backup/backup.ts";
 import { tmuxSessionName } from "../../integrations/remoteTerminal.ts";
-import { otherBoardsIn } from "../../integrations/userMcp.ts";
-import { defaultBaseRefOf, readBranches } from "../../integrations/taskBranches.ts";
-import { isT3TokenRefusal, type T3Integration } from "../../integrations/t3.ts";
+import { otherBoardsIn } from "../../integrations/agents/userMcp.ts";
+import { defaultBaseRefOf, readBranches } from "../../integrations/git/taskBranches.ts";
+import { isT3TokenRefusal, type T3Integration } from "../../integrations/t3/t3.ts";
 import { logInfo, messageOf } from "../../integrations/util.ts";
 import {
   cantStart,

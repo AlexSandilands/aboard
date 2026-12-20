@@ -13,9 +13,9 @@ import { createTestHarness } from "../test/harness.ts";
 import type { AgentRun } from "../fleet/runner/agentOperation.ts";
 import type { ImportMachineNeed, ImportMachinePick } from "../fleet/cortex/importMachine.ts";
 import { importOperations } from "../fleet/runner/importOperations.ts";
-import type { ClaudeMcpListing, ImportOutcome } from "./headlessImport.ts";
+import type { ClaudeMcpListing, ImportOutcome } from "./agents/headlessImport.ts";
 import { createIssueImporter, MAX_IMPORT_ATTEMPTS, RESENT_WAIT_MS, type IssueDetails } from "./issueImport.ts";
-import type { RunModelUsage } from "./runUsage.ts";
+import type { RunModelUsage } from "./usage/runUsage.ts";
 import { SERVER_WAIT } from "../test/timeouts.ts";
 
 // The importer on Cortex sends each import's agent to a machine (docs/features/issue-import.md#on-a-machine). Here the

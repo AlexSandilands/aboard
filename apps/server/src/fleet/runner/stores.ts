@@ -12,7 +12,7 @@ import type { Db } from "../../db/database.ts";
 import { Hono } from "hono";
 import { getPath } from "hono/utils/url";
 import { asConnected, guard } from "../../http/guard.ts";
-import { defaultRunGit } from "../../integrations/backup.ts";
+import { defaultRunGit } from "../../integrations/backup/backup.ts";
 import type { IntegrationOverrides } from "../../integrations/index.ts";
 import { logInfo, messageOf, type Logger } from "../../integrations/util.ts";
 import { withLogPrefix } from "../../logging.ts";

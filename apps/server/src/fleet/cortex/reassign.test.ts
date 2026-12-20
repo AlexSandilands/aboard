@@ -10,7 +10,7 @@ import { asOwner } from "../../test/signIn.ts";
 import { createGitFixture, git } from "../../test/gitRepo.ts";
 import { testEnv } from "../../test/gitEnv.ts";
 import { createWorktree } from "../../sail/worktrees.ts";
-import { defaultRunGit, type RunGit } from "../../integrations/backup.ts";
+import { defaultRunGit, type RunGit } from "../../integrations/backup/backup.ts";
 import { pickCandidates } from "./picking.ts";
 import { HAND_BACK_RETRY_MS } from "./sync.ts";
 import { AppError } from "../../errors.ts";

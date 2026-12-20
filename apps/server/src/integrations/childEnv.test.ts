@@ -7,8 +7,8 @@ import { folderGuardEnv } from "../sail/pushGuard.ts";
 import { RUN_TOKEN_ENV } from "../mcp/runTokens.ts";
 import { PROCESS_TEST_TIMEOUT } from "../test/timeouts.ts";
 import { childEnvironment } from "./childEnv.ts";
-import { runClaude } from "./claudeCli.ts";
-import { runHeadlessAgent } from "./headlessAgent.ts";
+import { runClaude } from "./agents/claudeCli.ts";
+import { runHeadlessAgent } from "./agents/headlessAgent.ts";
 import { spawnTerminal } from "./terminal.ts";
 
 const GUARD = "'core.hooksPath=/guard/hooks'";

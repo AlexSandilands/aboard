@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { MachineT3Status, Project } from "@repo/contracts";
-import type { T3ShellProject } from "../../integrations/t3.ts";
+import type { T3ShellProject } from "../../integrations/t3/t3.ts";
 import { createRunnerT3Projects, matchT3Project } from "./t3Projects.ts";
 
 const REPO = "github.com/acme/app";

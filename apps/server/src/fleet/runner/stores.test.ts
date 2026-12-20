@@ -19,7 +19,7 @@ import { CONNECTION_PAIRING_ID } from "./outward.ts";
 import { agentHold } from "../../sail/limits.ts";
 import type { Services } from "../../services/types.ts";
 import { SAIL_MACHINE_TOTALS_KEY } from "../../services/sailKeys.ts";
-import { defaultRunGit, type RunGit } from "../../integrations/backup.ts";
+import { defaultRunGit, type RunGit } from "../../integrations/backup/backup.ts";
 import { git } from "../../test/gitRepo.ts";
 import { withoutProcesses } from "../../test/harness.ts";
 import type { StoreContext } from "./stores.ts";

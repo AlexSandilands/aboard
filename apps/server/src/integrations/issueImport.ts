@@ -22,8 +22,8 @@ import type { ImportRecord } from "../db/repos/imports.ts";
 import { IMPORT_CHILDREN_MAX } from "../services/imports.ts";
 import type { ImportResult, Services } from "../services/types.ts";
 import type { ImportMachineNeed, ImportMachinePick } from "../fleet/cortex/importMachine.ts";
-import type { HostIssue, HostMilestone } from "./gitHost.ts";
-import { importOutcome, importPrompt, type IssueSource } from "./headlessImport.ts";
+import type { HostIssue, HostMilestone } from "./git/gitHost.ts";
+import { importOutcome, importPrompt, type IssueSource } from "./agents/headlessImport.ts";
 import { messageOf, type Logger } from "./util.ts";
 
 /** Runs an import may start before it is given up on; each restart mid-import counts as one. */

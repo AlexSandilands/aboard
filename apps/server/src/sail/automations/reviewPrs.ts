@@ -71,8 +71,8 @@ import {
   type PostedReview,
   type ReviewComment,
   type ReviewThreadDetail,
-} from "../../integrations/gitHost.ts";
-import type { GitHostActions } from "../../integrations/gitHosts.ts";
+} from "../../integrations/git/gitHost.ts";
+import type { GitHostActions } from "../../integrations/git/gitHosts.ts";
 import { messageOf } from "../../integrations/util.ts";
 import type { Services } from "../../services/types.ts";
 import { RUN_SERVER_NAME } from "../../mcp/runTokens.ts";

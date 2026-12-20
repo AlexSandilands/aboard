@@ -87,7 +87,7 @@ so nothing in a read may hold it for long (a 12 ms task fetch once took a second
 - **Reads are async and sliced.** `readUsageFile` reads with `fs/promises` a megabyte at a time (up to 32 MiB a read;
   the rest waits for the next), parses that slice's complete lines and gives the event loop a turn before the next.
   The sweep gives it a turn after each session and thread too.
-- **Where a session's files are is remembered** (`integrations/usageLocator.ts`). Finding one can mean looking in every
+- **Where a session's files are is remembered** (`integrations/usage/usageLocator.ts`). Finding one can mean looking in every
   Claude project folder (a cwd that doesn't match the folder) or walking the whole Codex session tree; the place found
   is checked with one stat next time, and searched for again only when the file is gone (Codex archived it, it moved).
   A session found nowhere (cleaned up, or run on another machine) isn't searched for again for an hour. The cheap look
@@ -139,7 +139,7 @@ the `~`. The panel's and the stats page's footnotes say where the prices came fr
 
 #### LiteLLM's price list
 
-`integrations/modelPrices.ts` fetches `model_prices_and_context_window.json` from BerriAI/litellm on
+`integrations/usage/modelPrices.ts` fetches `model_prices_and_context_window.json` from BerriAI/litellm on
 raw.githubusercontent.com, falling back to the same file through `api.github.com` (`Accept:
 application/vnd.github.raw+json`), with a 10-second timeout. It checks hourly whether the list is a day old and
 fetches then, only while the pollers run; Settings › Integrations › Model prices has Refresh now
@@ -238,14 +238,14 @@ name, which the panel shows as "on devbox", and they are priced on the board lik
 | What                                         | Where                                                                                    |
 | -------------------------------------------- | ---------------------------------------------------------------------------------------- |
 | Types, price table, estimate, LiteLLM parser | `packages/contracts/src/usage.ts`, `modelPricing.ts`                                     |
-| Fetching LiteLLM's list, its cache, status   | `apps/server/src/integrations/modelPrices.ts`; routes in `http/routes/system.ts`         |
+| Fetching LiteLLM's list, its cache, status   | `apps/server/src/integrations/usage/modelPrices.ts`; routes in `http/routes/system.ts`         |
 | Settings row                                 | `apps/web/src/components/settings/ModelPricesSection.tsx`                                |
 | Tables                                       | `apps/server/src/db/migrations/050_session_usage.sql`, `db/repos/sessionUsage.ts`        |
-| Incremental file reading                     | `apps/server/src/integrations/usageFiles.ts`                                             |
-| Finding a session's files, the path cache    | `apps/server/src/integrations/usageLocator.ts`                                           |
-| Readers                                      | `integrations/claudeUsage.ts`, `codexUsage.ts`, `t3Usage.ts`, `runUsage.ts` (`acpTurnUsage`, summed in `acp/driver.ts`) |
+| Incremental file reading                     | `apps/server/src/integrations/usage/usageFiles.ts`                                             |
+| Finding a session's files, the path cache    | `apps/server/src/integrations/usage/usageLocator.ts`                                           |
+| Readers                                      | `integrations/usage/claudeUsage.ts`, `codexUsage.ts`, `t3Usage.ts`, `runUsage.ts` (`acpTurnUsage`, summed in `acp/driver.ts`) |
 | Scanning, run records, a task's usage        | `apps/server/src/services/usage.ts`                                                      |
-| Triggers                                     | `integrations/usageSweep.ts`, `agentSessions.ts` (poll), `t3.ts` (applyShell), `index.ts` (refreshLink) |
+| Triggers                                     | `integrations/usage/usageSweep.ts`, `agentSessions.ts` (poll), `t3.ts` (applyShell), `index.ts` (refreshLink) |
 | A machine's rows on Cortex                   | `fleet/runner/activityOperation.ts`, `activityReports.ts`, `services/activity.ts`; runs in `fleet/cortex/remoteWork.ts` (`keepUsage`) |
 | Attribution and cost for stats and Spend     | `services/usage.ts` (`attributed`)                                                       |
 | Stats series and breakdowns                  | `apps/server/src/services/stats.ts`; `board_logbook`'s Spend in `services/logbook.ts`  |

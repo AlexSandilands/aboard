@@ -6,7 +6,7 @@ import type { ProjectCheckFields, SetProjectChecklistInput } from "@repo/contrac
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { createBoardAndRunner } from "../../test/boardAndRunner.ts";
 import { testEnv } from "../../test/gitEnv.ts";
-import { stackFingerprint } from "../../integrations/stackFingerprint.ts";
+import { stackFingerprint } from "../../integrations/git/stackFingerprint.ts";
 import { checkEnvironment, checkInvocation, projectChecksOperation, resolveProgram } from "../runner/operations.ts";
 
 // A project's checks on a machine, end to end (docs/features/fleet.md#a-projects-checklist, ADR 0021): the

@@ -12,9 +12,9 @@ import {
   runImportAgent,
   writeToolDenyRules,
   type ClaudeMcpListing,
-} from "../../integrations/headlessImport.ts";
-import type { HeadlessExecutor } from "../../integrations/headlessExecutor.ts";
-import { mcpServerKey, notInstalled } from "../../integrations/userMcp.ts";
+} from "../../integrations/agents/headlessImport.ts";
+import type { HeadlessExecutor } from "../../integrations/agents/headlessExecutor.ts";
+import { mcpServerKey, notInstalled } from "../../integrations/agents/userMcp.ts";
 import { messageOf, type Logger } from "../../integrations/util.ts";
 import type { AgentRunner } from "./agentOperation.ts";
 import { defineOperation, type MachineOperation } from "./operations.ts";

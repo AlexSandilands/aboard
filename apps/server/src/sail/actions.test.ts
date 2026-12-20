@@ -26,9 +26,14 @@ import {
 } from "@repo/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { childEnvironment } from "../integrations/childEnv.ts";
-import type { AgentJob } from "../integrations/headlessAgent.ts";
-import { createHeadlessExecutor, type HeadlessExecutor } from "../integrations/headlessExecutor.ts";
-import { t3Unavailable, type T3Integration, type TaskThreadInput, type ThreadWorkspace } from "../integrations/t3.ts";
+import type { AgentJob } from "../integrations/agents/headlessAgent.ts";
+import { createHeadlessExecutor, type HeadlessExecutor } from "../integrations/agents/headlessExecutor.ts";
+import {
+  t3Unavailable,
+  type T3Integration,
+  type TaskThreadInput,
+  type ThreadWorkspace,
+} from "../integrations/t3/t3.ts";
 import { RUN_SERVER_NAME } from "../mcp/runTokens.ts";
 import { FAKE_SESSION_ID, startRunToolsServer, writeFakeAcpAgent } from "../test/fakeAcpAgent.ts";
 import { createGitFixture, git } from "../test/gitRepo.ts";

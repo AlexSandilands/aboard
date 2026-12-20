@@ -31,8 +31,8 @@ import {
   type TaskSummary,
   type T3ThreadRef,
 } from "@repo/contracts";
-import { defaultRunGit, type RunGit } from "../integrations/backup.ts";
-import { notInstalled } from "../integrations/userMcp.ts";
+import { defaultRunGit, type RunGit } from "../integrations/backup/backup.ts";
+import { notInstalled } from "../integrations/agents/userMcp.ts";
 import { isPlainFolder } from "../services/projects.ts";
 import { messageOf } from "../integrations/util.ts";
 import {
@@ -40,13 +40,13 @@ import {
   type AgentOutcome,
   type HeadlessDriver,
   type RunAgent,
-} from "../integrations/headlessAgent.ts";
-import { headlessDriverFor } from "../integrations/headlessDrivers.ts";
+} from "../integrations/agents/headlessAgent.ts";
+import { headlessDriverFor } from "../integrations/agents/headlessDrivers.ts";
 import {
   createHeadlessExecutor,
   type HeadlessExecutor,
   type RunToolsMinter,
-} from "../integrations/headlessExecutor.ts";
+} from "../integrations/agents/headlessExecutor.ts";
 import {
   isT3Unavailable,
   t3Unavailable,
@@ -54,7 +54,7 @@ import {
   type ThreadLink,
   type ThreadWorkspace,
   type TaskThreadInput,
-} from "../integrations/t3.ts";
+} from "../integrations/t3/t3.ts";
 import type { Logger } from "../integrations/util.ts";
 import type { Services } from "../services/types.ts";
 import {

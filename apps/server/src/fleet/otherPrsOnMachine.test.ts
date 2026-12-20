@@ -7,8 +7,8 @@ import { createBoardAndRunner } from "../test/boardAndRunner.ts";
 import { asOwner } from "../test/signIn.ts";
 import { otherPrsPolled, resetOtherPrsPolls } from "../sail/automations/repoPrs.ts";
 import type { Runner, RunnerRequest } from "../sail/types.ts";
-import type { PostReviewInput, RepoPr } from "../integrations/gitHost.ts";
-import { NO_GIT_HOSTS, type GitHostActions } from "../integrations/gitHosts.ts";
+import type { PostReviewInput, RepoPr } from "../integrations/git/gitHost.ts";
+import { NO_GIT_HOSTS, type GitHostActions } from "../integrations/git/gitHosts.ts";
 
 // Other people's PRs in a cloud server's projects (docs/features/cortex.md#other-peoples-pull-requests, ADR 0044): the
 // server reads them and posts what Sail decided, and the review's agent runs on the machine picked for it.

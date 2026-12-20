@@ -5,7 +5,7 @@ import { createTestHarness } from "../../test/harness.ts";
 import type { WorkMachine } from "../../fleet/cortex/workWait.ts";
 import { createSailEngine, type SailEngine } from "../engine.ts";
 import { cloudPlacement } from "../placement.ts";
-import { NO_GIT_HOSTS } from "../../integrations/gitHosts.ts";
+import { NO_GIT_HOSTS } from "../../integrations/git/gitHosts.ts";
 import { NO_BASE_MERGE_CHECK, RunAbandonedError, type Automation, type Runner, type RunnerRequest } from "../types.ts";
 import { autoArchive } from "./autoArchive.ts";
 import { SAIL_START_PLANNED, START_POLL_MS, startPlanned } from "./startPlanned.ts";

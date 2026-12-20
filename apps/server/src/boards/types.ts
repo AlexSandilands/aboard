@@ -1,6 +1,6 @@
 import type { BoardRef, CreateBoardInput, DeviceMachine, ListedBoard, UpdateBoardInput } from "@repo/contracts";
 import type { AppContext } from "../app.ts";
-import type { PriceListState } from "../integrations/modelPrices.ts";
+import type { PriceListState } from "../integrations/usage/modelPrices.ts";
 import type { BoardBringing } from "../oldBoards/service.ts";
 import type { ProjectMoves } from "../projectMoves/index.ts";
 import type { ServerMoves } from "../serverMoves/index.ts";

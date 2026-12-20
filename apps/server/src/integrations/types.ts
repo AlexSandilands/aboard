@@ -1,6 +1,6 @@
-import type { ModelPriceService } from "./modelPrices.ts";
-import type { GithubApp } from "./githubApp.ts";
-import type { T3ThreadUsage } from "./t3Usage.ts";
+import type { ModelPriceService } from "./usage/modelPrices.ts";
+import type { GithubApp } from "./git/githubApp.ts";
+import type { T3ThreadUsage } from "./usage/t3Usage.ts";
 import type { RepoGate } from "../sail/repoGate.ts";
 import type {
   AgentHarness,
@@ -59,7 +59,7 @@ import type {
 } from "@repo/contracts";
 import type { SailRecovery } from "../services/sail.ts";
 import type { RunToolsContext } from "../mcp/runTools.ts";
-import type { PrAgentHints } from "./gitHost.ts";
+import type { PrAgentHints } from "./git/gitHost.ts";
 import type { FleetIntegration } from "../fleet/cortex/index.ts";
 import type { BridgeChannel } from "../fleet/runner/bridgeChannel.ts";
 import type { FolderRules } from "../fleet/runner/projectFolders.ts";
@@ -79,14 +79,19 @@ import type { RunnerWork } from "../fleet/runner/runnerWork.ts";
 import type { SailSync } from "../fleet/cortex/sailSync.ts";
 import type { RunnerInteractive } from "../fleet/runner/runnerInteractive.ts";
 import type { RunnerRelease } from "../fleet/runner/runnerRelease.ts";
-import type { TaskStopper } from "./stopTask.ts";
+import type { TaskStopper } from "./agents/stopTask.ts";
 import type { HeldFreshness } from "../fleet/cortex/freshness.ts";
 import type { FleetSync } from "../fleet/cortex/sync.ts";
 import type { SelfUpdater } from "../fleet/runner/selfUpdate.ts";
-import type { MergeTaskPrResult } from "./mergeTaskPr.ts";
-import type { SessionTranscript, SessionTranscriptReader, TranscriptRead, TranscriptRef } from "./sessionTranscript.ts";
-import type { TaskThreadInput, TaskThreadLaunch, ThreadLink } from "./t3.ts";
-import type { TaskLaunchInput, TaskLaunched } from "./taskLaunch.ts";
+import type { MergeTaskPrResult } from "./git/mergeTaskPr.ts";
+import type {
+  SessionTranscript,
+  SessionTranscriptReader,
+  TranscriptRead,
+  TranscriptRef,
+} from "./agents/sessionTranscript.ts";
+import type { TaskThreadInput, TaskThreadLaunch, ThreadLink } from "./t3/t3.ts";
+import type { TaskLaunchInput, TaskLaunched } from "./agents/taskLaunch.ts";
 import type { SeenAgents } from "../fleet/runner/share.ts";
 
 /** A runner's own state, for the machine API (docs/features/fleet.md#status-and-logins). */

@@ -8,7 +8,7 @@ import { InterpreterMissingError } from "../integrations/scriptRunner.ts";
 import { createRemoteWork } from "./cortex/remoteWork.ts";
 import { copiedProject } from "./shared/repositoryOf.ts";
 import { reviewOnMachine } from "./cortex/reviewOnMachine.ts";
-import type { RunHeadless } from "../integrations/headlessReview.ts";
+import type { RunHeadless } from "../integrations/agents/headlessReview.ts";
 
 type HeadlessRequest = Parameters<RunHeadless>[0];
 import { createBoardAndRunner } from "../test/boardAndRunner.ts";

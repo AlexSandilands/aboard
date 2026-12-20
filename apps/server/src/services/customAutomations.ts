@@ -33,7 +33,7 @@ import {
 } from "@repo/contracts";
 import { nowIso } from "../db/database.ts";
 import { AppError, notFound } from "../errors.ts";
-import type { RepoUrls } from "../integrations/gitRemote.ts";
+import type { RepoUrls } from "../integrations/git/gitRemote.ts";
 import type { RunScript } from "../integrations/scriptRunner.ts";
 import type { Core } from "./core.ts";
 import type { NotificationsService } from "./notifications.ts";

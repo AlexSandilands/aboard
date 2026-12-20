@@ -32,10 +32,10 @@ import { RunAbandonedError, type Runner, type RunnerRequest, type RunPatch } fro
 import { AppError } from "../../errors.ts";
 import type { Services } from "../../services/types.ts";
 import type { RunScript, ScriptRequest } from "../../integrations/scriptRunner.ts";
-import type { T3Integration } from "../../integrations/t3.ts";
+import type { T3Integration } from "../../integrations/t3/t3.ts";
 import type { RunShell } from "../../integrations/shellCommand.ts";
-import type { TaskStopper } from "../../integrations/stopTask.ts";
-import { redact } from "../../integrations/claudeTranscript.ts";
+import type { TaskStopper } from "../../integrations/agents/stopTask.ts";
+import { redact } from "../../integrations/agents/claudeTranscript.ts";
 import type { RunToolScope } from "../../mcp/runTokens.ts";
 import { elapsed, logInfo, messageOf, type Logger } from "../../integrations/util.ts";
 import type { CarriedLinker } from "./carriedLinks.ts";

@@ -7,7 +7,7 @@ import {
   type DeviceList,
 } from "@repo/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ClientRefused } from "../integrations/clientMetadata.ts";
+import { ClientRefused } from "../integrations/signIn/clientMetadata.ts";
 import {
   ACCESS_KEY_MS,
   FRESH_CLIENT_MS,
