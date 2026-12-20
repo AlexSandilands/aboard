@@ -16,7 +16,7 @@ import {
   type OutwardStatus,
   type PairedBoard,
 } from "@repo/contracts";
-import { safeBoardAddresses } from "../fleetClient.ts";
+import { safeBoardAddresses } from "./addresses.ts";
 import { logInfo, messageOf, type Logger } from "../util.ts";
 import { credentialId, type ConnectionFile, type StoredConnection } from "./connectionFile.ts";
 import { CortexUnreachableError } from "./cortexLink.ts";

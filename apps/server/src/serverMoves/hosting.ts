@@ -24,7 +24,7 @@ import { logInfo, messageOf, type Logger } from "../integrations/util.ts";
 import type { RunningServer } from "../server.ts";
 import { runningServer } from "../serverFile.ts";
 import { createConnectionFile } from "../integrations/fleet/connectionFile.ts";
-import { boardAddress } from "../integrations/fleetClient.ts";
+import { boardAddress } from "../integrations/fleet/addresses.ts";
 import { moveOrigin } from "./receiver.ts";
 import { serveSocketPath } from "../http/serveSocket.ts";
 import { readPrivateJson } from "../privateFile.ts";

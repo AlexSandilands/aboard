@@ -10,7 +10,8 @@ import { addressKind } from "../http/addresses.ts";
 import { startServer, type RunningServer } from "../server.ts";
 import { harnessHomesFrom } from "../services/skillSync.ts";
 import { withoutProcesses } from "../test/harness.ts";
-import { FleetClientError, createFleetClient, readDescriptor, safeOrigins } from "./fleetClient.ts";
+import { createFleetClient, readDescriptor } from "./fleetClient.ts";
+import { FleetClientError, safeOrigins } from "./fleet/addresses.ts";
 
 // The board's client, which reaches a machine over the connection the machine opened (ADR 0027), and the address
 // rules a machine follows before it sends its credential to a board.

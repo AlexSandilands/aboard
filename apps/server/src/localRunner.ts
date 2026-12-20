@@ -2,7 +2,7 @@ import { BRAND, SERVER_LAUNCHER_NAME } from "@repo/contracts";
 import { localRunnerConfig, type Config, type LocalRunnerConfig } from "./config.ts";
 import { createConnectionFile, type StoredConnection } from "./integrations/fleet/connectionFile.ts";
 import { joinBoard as joinBoardAt } from "./integrations/fleet/join.ts";
-import { boardAddress } from "./integrations/fleetClient.ts";
+import { boardAddress } from "./integrations/fleet/addresses.ts";
 import { messageOf } from "./integrations/util.ts";
 import { withLogPrefix } from "./logging.ts";
 import { publicOrigin } from "./signInConfig.ts";

@@ -15,7 +15,7 @@ import { createContext } from "./context.ts";
 import { instanceIdOf } from "./instance.ts";
 import { createConnectionFile, credentialId } from "./integrations/fleet/connectionFile.ts";
 import { JoinError, joinBoard } from "./integrations/fleet/join.ts";
-import { boardAddress, FleetClientError, safeBoardAddresses } from "./integrations/fleetClient.ts";
+import { boardAddress, FleetClientError, safeBoardAddresses } from "./integrations/fleet/addresses.ts";
 import { messageOf } from "./integrations/util.ts";
 import { runningServer } from "./serverFile.ts";
 import { looksLikeJoinCode } from "./services/oneTimeCode.ts";

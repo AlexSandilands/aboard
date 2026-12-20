@@ -1,5 +1,5 @@
 import { ApiErrorBody, BRAND, FLEET_JOIN_PATH, JoinInfo, JoinResult, type JoinInput } from "@repo/contracts";
-import { safeBoardAddresses } from "../fleetClient.ts";
+import { safeBoardAddresses } from "./addresses.ts";
 
 // The machine's side of joining a board with a short code (docs/features/fleet.md#joining-with-a-code, ADR 0031). It only
 // gets the credential: `<id>-server connect` keeps it for the runner, and anything else on the machine may do the same.

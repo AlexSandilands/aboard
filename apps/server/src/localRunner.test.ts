@@ -6,7 +6,7 @@ import { BRAND, FLEET_DESCRIPTOR_PATH, type Machine, type MachineDescriptor } fr
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Config } from "./config.ts";
 import { createConnectionFile } from "./integrations/fleet/connectionFile.ts";
-import { boardAddress } from "./integrations/fleetClient.ts";
+import { boardAddress } from "./integrations/fleet/addresses.ts";
 import type { IntegrationOverrides } from "./integrations/index.ts";
 import { createLocalRunner } from "./localRunner.ts";
 import { startServer, type RunningServer } from "./server.ts";
