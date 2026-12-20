@@ -15,7 +15,7 @@ import {
   type ReadinessGroupView,
   type ReadinessRow,
 } from "@repo/contracts";
-import type { StatusTone } from "../settingsLayout";
+import type { StatusTone } from "../shell/settingsLayout";
 
 export type BadgeTone = "success" | "warning" | "error" | "info";
 

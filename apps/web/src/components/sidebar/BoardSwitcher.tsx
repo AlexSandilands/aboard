@@ -1,7 +1,7 @@
 import { CheckIcon, ChevronsUpDownIcon, LayoutListIcon } from "lucide-react";
 import { BoardDot } from "~/components/boards/BoardDot";
 import { switcherBoards } from "~/components/boards/boards.logic";
-import { useOpenSettings } from "~/components/settings/settingsNavigation";
+import { useOpenSettings } from "~/components/settings/shell/settingsNavigation";
 import { Menu, MenuGroup, MenuGroupLabel, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "~/components/ui/menu";
 import { SidebarMenuButton } from "~/components/ui/sidebar";
 import { goToBoard, useBoards } from "~/state/boards";

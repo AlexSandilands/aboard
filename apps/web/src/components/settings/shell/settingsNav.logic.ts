@@ -1,7 +1,7 @@
 // Pure helpers for the settings page: its groups and sub-sections, scroll-spy, where old targets moved, and the
 // provider its Providers page edits.
 import { PROVIDERS, SAIL_RECURRING, ProviderId } from "@repo/contracts";
-import { keybindingGroups } from "./keybindings.logic";
+import { keybindingGroups } from "../keybindings.logic";
 
 export const SETTINGS_GROUP_IDS = [
   "board",

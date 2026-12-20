@@ -1,6 +1,6 @@
 import type { StoreApi } from "zustand";
 import { afterEach } from "vitest";
-import { useThemeEditorStore } from "~/components/settings/themeEditorStore";
+import { useThemeEditorStore } from "~/components/settings/theme/themeEditorStore";
 import { useConnection } from "~/state/connection";
 import { useMachineFocus } from "~/state/fleet";
 import * as ui from "~/state/ui";

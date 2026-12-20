@@ -12,10 +12,10 @@ import { useAskSettings } from "~/state/mutations";
 import { useOperationSettings } from "~/state/queries";
 import { usePalette } from "~/state/ui";
 import { entryAt, settingsIndex, settingsLocation, type SettingsIndexEntry } from "./settingsIndex.logic";
-import { SettingsAskRow, type AskState } from "./SettingsAskRow";
-import { askMachine, askMachines, askStatus } from "./providers.logic";
-import { orderMachines } from "./agents/machineProviders.logic";
-import { useThisComputerInstanceId } from "./fleet/ThisComputerRow";
+import { SettingsAskRow, type AskState } from "../SettingsAskRow";
+import { askMachine, askMachines, askStatus } from "../providers.logic";
+import { orderMachines } from "../agents/machineProviders.logic";
+import { useThisComputerInstanceId } from "../fleet/ThisComputerRow";
 import { DESKTOP_ONLY_SECTIONS } from "./settingsNav.logic";
 import { askEntries, initialActive, isSearchShortcut, moveResult, searchSettings } from "./settingsSearch.logic";
 

@@ -346,4 +346,4 @@ reliably than on instructions they read once.
 | `apps/server/src/services/attention.ts`, `db/repos/attentionDismissals.ts`, `db/migrations/051_attention_dismissals.sql` | Dismissing and restoring flags |
 | `apps/web/src/components/task/CloseTaskDialog.tsx`, `ResolutionCallout.tsx` | Closing and "Also resolved" in the panel           |
 | `apps/web/src/components/task/TaskMenuDialogs.tsx`, `deleteTasks.logic.ts` | The delete confirmation and its Undo toast |
-| `apps/web/src/components/settings/RecentlyDeletedSection.tsx` | Settings → Recently deleted and the retention setting |
+| `apps/web/src/components/settings/backup/RecentlyDeletedSection.tsx` | Settings → Recently deleted and the retention setting |

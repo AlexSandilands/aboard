@@ -22,7 +22,7 @@ import {
   SettingResetButton,
   SettingsRow,
   UnitInput,
-} from "~/components/settings/settingsLayout";
+} from "~/components/settings/shell/settingsLayout";
 import { useSetSailScope } from "~/state/mutations";
 import { useSailOverview, useSailScope, useSettings, useSkills } from "~/state/queries";
 import { toastManager } from "~/components/ui/toast";

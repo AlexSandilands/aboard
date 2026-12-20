@@ -2,7 +2,7 @@ import type { Project } from "@repo/contracts";
 import { useState } from "react";
 import { Input } from "~/components/ui/input";
 import { useUpdateProject } from "~/state/mutations";
-import { SettingsRow } from "./settingsLayout";
+import { SettingsRow } from "../shell/settingsLayout";
 
 /** What a project has instead of a folder: the repository agents and machines know it by. */
 export function ProjectRepositoryRow({ project }: { project: Project }) {

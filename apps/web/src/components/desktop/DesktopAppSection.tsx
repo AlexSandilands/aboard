@@ -3,7 +3,7 @@ import { ExternalLinkIcon, RotateCwIcon, ScrollTextIcon } from "lucide-react";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import { Switch } from "~/components/ui/switch";
-import { SettingsRow, SettingsSection } from "~/components/settings/settingsLayout";
+import { SettingsRow, SettingsSection } from "~/components/settings/shell/settingsLayout";
 import { useNow } from "~/hooks/useNow";
 import { useDialogs } from "~/state/ui";
 import { updateStatusView } from "./desktopUpdate.logic";

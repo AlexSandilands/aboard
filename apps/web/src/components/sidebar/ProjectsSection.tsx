@@ -28,7 +28,7 @@ import { SidebarGroup, SidebarMenu, SidebarMenuButton, useSidebar } from "~/comp
 import { cn } from "~/lib/utils";
 import { useReadOnly } from "~/state/connection";
 import { usePalette } from "~/state/ui";
-import { useOpenSettings } from "~/components/settings/settingsNavigation";
+import { useOpenSettings } from "~/components/settings/shell/settingsNavigation";
 import { useApplyProjectOrder, useDroppedOrder } from "~/components/project/useApplyProjectOrder";
 import { openTaskCounts } from "~/components/board/board.logic";
 import { scrollToLane, useBoardFilters, useProjectFilter } from "~/components/board/boardNavigation";

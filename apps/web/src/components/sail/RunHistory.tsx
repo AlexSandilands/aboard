@@ -2,7 +2,7 @@ import { taskNumberValue, SAIL_ALL_RUNS, RUN_DELETE_IDS_MAX, type SailRun, type 
 import { ListChecksIcon, SearchIcon, Trash2Icon } from "lucide-react";
 import { EditingControls } from "~/components/layout/OfflineBanner";
 import { useEffect, useMemo, useState } from "react";
-import { SettingsGroup } from "~/components/settings/settingsLayout";
+import { SettingsGroup } from "~/components/settings/shell/settingsLayout";
 import { Button } from "~/components/ui/button";
 import {
   Dialog,

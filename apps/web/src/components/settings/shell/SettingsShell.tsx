@@ -41,7 +41,7 @@ import { useSuggestions } from "~/state/suggestions";
 import { useSettingsNav } from "~/state/ui";
 import { SettingsScopeSentence } from "./SettingsScope";
 import { SettingsSearch } from "./SettingsSearch";
-import { shownProviders } from "./providers.logic";
+import { shownProviders } from "../providers.logic";
 import type { SettingsIndexEntry } from "./settingsIndex.logic";
 import {
   isEditorPath,

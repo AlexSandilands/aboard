@@ -4,7 +4,7 @@
 import { ChevronLeftIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { cn } from "~/lib/utils";
-import { InfoHover, SETTINGS_PICKER_WIDTH, SettingsGroup } from "../settingsLayout";
+import { InfoHover, SETTINGS_PICKER_WIDTH, SettingsGroup } from "../shell/settingsLayout";
 
 /**
  * The look of a model picker as a settings control: the field border every other control in a row has, but wider

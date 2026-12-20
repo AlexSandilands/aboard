@@ -6,7 +6,7 @@ import { Button } from "~/components/ui/button";
 import { Spinner } from "~/components/ui/spinner";
 import { useDismissMachineClone, useMachineProjects } from "~/state/fleet";
 import { cn } from "~/lib/utils";
-import { checksBadge, rowWords } from "../projectChecklist.logic";
+import { checksBadge, rowWords } from "../projects/projectChecklist.logic";
 import { CHECKOUT_BADGES, asSentence, checkoutLine } from "./fleet.logic";
 import { CheckRow } from "./ReadinessPart";
 import { CheckoutT3Line } from "./CheckoutT3Line";

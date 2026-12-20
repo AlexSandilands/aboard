@@ -35,7 +35,7 @@ import {
   useRemoveOldFolder,
 } from "~/state/boardFiles";
 import { Callout, Hint } from "../fleet/parts";
-import { CommandSnippet, SettingsRow, SettingsSection } from "../settingsLayout";
+import { CommandSnippet, SettingsRow, SettingsSection } from "../shell/settingsLayout";
 import { fileProblem, leftOutLine, oldBoardsRow, sizeLine } from "./boardFiles.logic";
 
 // Settings › Server › Boards on Cortex (docs/features/board-moves.md#migrating-into-cortex): the boards of the

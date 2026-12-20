@@ -32,7 +32,7 @@ import { Switch } from "~/components/ui/switch";
 import { api } from "~/lib/api";
 import { clearSettledError, currentAnswer } from "~/lib/request.logic";
 import { goToBoard } from "~/state/boards";
-import { Hint } from "./fleet/parts";
+import { Hint } from "../fleet/parts";
 import {
   existingWhy,
   firstTarget,

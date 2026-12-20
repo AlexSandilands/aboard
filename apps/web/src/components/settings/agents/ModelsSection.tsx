@@ -29,7 +29,7 @@ import { useRescanMachineProviders } from "~/state/fleet";
 import { useUpdateSettings } from "~/state/mutations";
 import { useT3ModelCatalog } from "~/state/queries";
 import { useSettingsNav } from "~/state/ui";
-import { BlurInput } from "../BlurInput";
+import { BlurInput } from "../shell/BlurInput";
 import {
   createProfileEdits,
   labelConflicts,
@@ -47,7 +47,7 @@ import {
   type TierChange,
   type TierProvider,
 } from "../modelTiers.logic";
-import { SETTINGS_PICKER_WIDTH, SettingsRow, SettingsSectionHeader, SettingsSubsection } from "../settingsLayout";
+import { SETTINGS_PICKER_WIDTH, SettingsRow, SettingsSectionHeader, SettingsSubsection } from "../shell/settingsLayout";
 import {
   modelItemOfTarget,
   modelSummary,

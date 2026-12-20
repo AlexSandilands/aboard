@@ -177,5 +177,5 @@ machines the same way ([Fleet](fleet.md#projects-on-a-machine)).
 | `apps/server/src/http/routes/projectMoves.ts`                                    | The owner's preview and move; `GET /api/moved-tasks`                             |
 | `apps/server/src/boards/front.ts`                                                | Redirects from old task addresses                                                |
 | `apps/server/src/mcp/boardRouting.ts`                                            | Old numbers in agents' calls                                                     |
-| `apps/web/src/components/settings/MoveProjectDialog.tsx`, `moveProject.logic.ts` | The dialog                                                                       |
+| `apps/web/src/components/settings/projects/MoveProjectDialog.tsx`, `moveProject.logic.ts` | The dialog                                                                       |
 | `apps/web/src/components/task/TaskPanel.tsx`                                     | The moved notice                                                                 |

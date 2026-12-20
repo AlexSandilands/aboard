@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 import { SidebarFooter, SidebarMenu, SidebarMenuButton, SidebarMenuItem, useSidebar } from "~/components/ui/sidebar";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { useTheme } from "~/hooks/useTheme";
-import { useOpenSettings } from "~/components/settings/settingsNavigation";
+import { useOpenSettings } from "~/components/settings/shell/settingsNavigation";
 import { useInSocial, useLeaveSocial } from "~/components/social/useSocialNavigation";
 import { useOpenStats } from "~/components/stats/useOpenStats";
 import { SignOutItem } from "./SignOutItem";

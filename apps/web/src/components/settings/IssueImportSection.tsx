@@ -2,8 +2,8 @@ import type { AppSettings } from "@repo/contracts";
 import { operationTarget } from "~/components/models/operations.logic";
 import { Switch } from "~/components/ui/switch";
 import { useUpdateSettings } from "~/state/mutations";
-import { BlurInput } from "./BlurInput";
-import { SettingsLink, SettingsRow, SettingsSection } from "./settingsLayout";
+import { BlurInput } from "./shell/BlurInput";
+import { SettingsLink, SettingsRow, SettingsSection } from "./shell/settingsLayout";
 
 /**
  * Importing a task from a ticket or a GitHub issue URL (docs/features/issue-import.md): an agent on one of the user's

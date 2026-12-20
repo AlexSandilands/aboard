@@ -1,6 +1,6 @@
 import { ProjectFavicon } from "~/components/project/ProjectFavicon";
 import { Button } from "~/components/ui/button";
-import { SettingsRow, SettingsSection } from "./settingsLayout";
+import { SettingsRow, SettingsSection } from "../shell/settingsLayout";
 import { useArchivedProjects, useUnarchiveProject } from "./useArchivedProjects";
 
 /** Archived projects, each with Restore. */

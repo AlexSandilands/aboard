@@ -2,7 +2,7 @@ import type { StatsResponse } from "@repo/contracts";
 import { SearchIcon, XIcon } from "lucide-react";
 import { type ReactNode, useEffect, useEffectEvent, useId, useMemo, useRef, useState } from "react";
 import { isEditableTarget, isInsidePopup } from "~/components/layout/keyboard";
-import { isSearchShortcut, moveResult } from "~/components/settings/settingsSearch.logic";
+import { isSearchShortcut, moveResult } from "~/components/settings/shell/settingsSearch.logic";
 import { Button } from "~/components/ui/button";
 import { SidebarContent, SidebarHeader, SidebarInput, SidebarMenuButton } from "~/components/ui/sidebar";
 import { cn } from "~/lib/utils";

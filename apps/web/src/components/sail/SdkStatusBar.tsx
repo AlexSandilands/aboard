@@ -21,7 +21,7 @@ import {
   VariableIcon,
 } from "lucide-react";
 import { useState, type ReactNode } from "react";
-import { SettingsGroup, SettingsSectionHeader } from "~/components/settings/settingsLayout";
+import { SettingsGroup, SettingsSectionHeader } from "~/components/settings/shell/settingsLayout";
 import { Button } from "~/components/ui/button";
 import { Popover, PopoverPopup, PopoverTrigger } from "~/components/ui/popover";
 import { Sheet, SheetDescription, SheetHeader, SheetPopup, SheetTitle, SheetTrigger } from "~/components/ui/sheet";

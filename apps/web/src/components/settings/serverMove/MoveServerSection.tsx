@@ -34,8 +34,8 @@ import {
   useStartServerMove,
 } from "~/state/serverMoves";
 import { Callout, Hint } from "../fleet/parts";
-import { useOpenSettings } from "../settingsNavigation";
-import { SettingsGroup, SettingsRow, SettingsSection } from "../settingsLayout";
+import { useOpenSettings } from "../shell/settingsNavigation";
+import { SettingsGroup, SettingsRow, SettingsSection } from "../shell/settingsLayout";
 import {
   beforeTheMove,
   dayOf,

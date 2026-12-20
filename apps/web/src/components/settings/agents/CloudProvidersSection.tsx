@@ -19,7 +19,7 @@ import {
   SettingsSection,
   SettingsSubsection,
   StatusDot,
-} from "../settingsLayout";
+} from "../shell/settingsLayout";
 import { MachineProvidersSection } from "./MachineProvidersSection";
 import { ProviderIcon } from "./ProviderIcon";
 

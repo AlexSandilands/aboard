@@ -10,10 +10,10 @@ import { formatRelativeTimeLabel } from "~/lib/timestampFormat";
 import { useUpdateSettings } from "~/state/mutations";
 import { queryKeys, useBackupStatus, useCloudBackups } from "~/state/queries";
 import { BackupIntervalRow, RestoreRows, useRunBackup } from "./backupRows";
-import { BlurInput } from "./BlurInput";
+import { BlurInput } from "../shell/BlurInput";
 import { backupProblem, bucketLines, hasBackup, PUBLIC_REPOSITORY } from "./cloudBackup.logic";
 import { CloudBackupDialog, Verdict } from "./CloudBackupDialog";
-import { SettingsNote, SettingsRow, SettingsSection } from "./settingsLayout";
+import { SettingsNote, SettingsRow, SettingsSection } from "../shell/settingsLayout";
 
 /** The server's backups: its bucket, set up by its host, and a GitHub repository of the owner's. */
 export function CloudBackupSection({ settings }: { settings: AppSettings }) {

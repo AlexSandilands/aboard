@@ -23,7 +23,7 @@ import { cn } from "~/lib/utils";
 import { useArchiveBoard, useBoards, useDeleteBoard, useRestoreBoard, useUpdateBoard } from "~/state/boards";
 import { useCloudBackups } from "~/state/queries";
 import { Callout, ToneBadge } from "../fleet/parts";
-import { CopyButton, SettingsGroup, SettingsNote, SettingsSectionHeader } from "../settingsLayout";
+import { CopyButton, SettingsGroup, SettingsNote, SettingsSectionHeader } from "../shell/settingsLayout";
 import { NewBoardDialog } from "./NewBoardDialog";
 
 /** The name as a field, saved with Enter or on leaving it. Escape leaves it as it was. */

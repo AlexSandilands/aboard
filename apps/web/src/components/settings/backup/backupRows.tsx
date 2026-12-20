@@ -6,9 +6,9 @@ import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "~/c
 import { api } from "~/lib/api";
 import { useUpdateSettings } from "~/state/mutations";
 import { queryKeys } from "~/state/queries";
-import { MoveTasksDialog } from "./MoveTasksDialog";
+import { MoveTasksDialog } from "../projects/MoveTasksDialog";
 import { RestoreDialog } from "./RestoreDialog";
-import { SettingsRow } from "./settingsLayout";
+import { SettingsRow } from "../shell/settingsLayout";
 
 // Rows of the server's backup (CloudBackupSection): how often it runs, and restoring from it.
 

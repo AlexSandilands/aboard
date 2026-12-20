@@ -11,7 +11,7 @@ import {
 import { redirectSettingsTarget, SETTINGS_GROUP_IDS, SETTINGS_GROUPS } from "./settingsNav.logic";
 
 const SRC = fileURLToPath(new URL("../..", import.meta.url));
-const SERVER_AUTOMATIONS = fileURLToPath(new URL("../../../../server/src/sail/automations", import.meta.url));
+const SERVER_AUTOMATIONS = fileURLToPath(new URL("../../../../../server/src/sail/automations", import.meta.url));
 
 function sourceFiles(dir: string, suffix: string, out: string[] = []): string[] {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {

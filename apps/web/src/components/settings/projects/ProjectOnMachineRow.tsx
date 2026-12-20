@@ -21,7 +21,7 @@ import { useUpdateProject } from "~/state/mutations";
 import { useBoard } from "~/state/queries";
 import { noticedRemote, remoteNotice } from "./folderRemote.logic";
 import { useArchivedProjects } from "./useArchivedProjects";
-import { SettingsRow } from "./settingsLayout";
+import { SettingsRow } from "../shell/settingsLayout";
 
 const NO_MACHINES: Machine[] = [];
 const NO_PROJECTS: Project[] = [];

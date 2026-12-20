@@ -2,7 +2,7 @@ import type { Machine, Project } from "@repo/contracts";
 import { useState } from "react";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
-import { SettingsRow } from "~/components/settings/settingsLayout";
+import { SettingsRow } from "~/components/settings/shell/settingsLayout";
 import { CHECKOUT_BADGES, checkoutLine } from "~/components/settings/fleet/fleet.logic";
 import { CheckoutT3Line } from "~/components/settings/fleet/CheckoutT3Line";
 import { SetUpCheckoutDialog } from "~/components/settings/fleet/SetUpCheckoutDialog";

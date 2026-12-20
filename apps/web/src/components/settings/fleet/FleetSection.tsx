@@ -27,8 +27,8 @@ import {
   useUpdateMachine,
 } from "~/state/fleet";
 import { useJoinCode } from "~/state/joinCodes";
-import { BlurInput } from "../BlurInput";
-import { SettingsGroup, SettingsNote, SettingsSectionHeader, StatusDot } from "../settingsLayout";
+import { BlurInput } from "../shell/BlurInput";
+import { SettingsGroup, SettingsNote, SettingsSectionHeader, StatusDot } from "../shell/settingsLayout";
 import { AlwaysOnOffer } from "../serverMove/MoveServerSection";
 import { AddCredentialDialog } from "../devices/AddCredentialDialog";
 import { AddMachineDialog } from "./AddMachineDialog";

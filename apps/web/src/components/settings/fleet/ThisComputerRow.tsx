@@ -6,7 +6,7 @@ import { Button } from "~/components/ui/button";
 import { api } from "~/lib/api";
 import { desktopBridge } from "~/lib/desktopBridge";
 import { queryKeys } from "~/state/queries";
-import { SettingsGroup, SettingsRow, StatusDot } from "../settingsLayout";
+import { SettingsGroup, SettingsRow, StatusDot } from "../shell/settingsLayout";
 import { Callout } from "./parts";
 import { thisComputerBridgeOf, thisComputerView, type ThisComputerView } from "./thisComputer.logic";
 

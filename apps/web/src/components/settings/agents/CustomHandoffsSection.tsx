@@ -33,7 +33,7 @@ import { cn } from "~/lib/utils";
 import { useUpdateSettings } from "~/state/mutations";
 import { useBoard } from "~/state/queries";
 import { useSettingsNav } from "~/state/ui";
-import { BlurInput } from "../BlurInput";
+import { BlurInput } from "../shell/BlurInput";
 import {
   createHandoffEdits,
   handoffDoes,
@@ -53,7 +53,7 @@ import {
   SettingsRow,
   SettingsSectionHeader,
   SettingsSubsection,
-} from "../settingsLayout";
+} from "../shell/settingsLayout";
 import { CONTROL_PICKER, DetailBody, DetailHeader, DetailSection, SplitCard, SplitListAction } from "./SplitCard";
 
 /** What the section reads, so a change elsewhere doesn't re-render it. */

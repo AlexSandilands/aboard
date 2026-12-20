@@ -1,7 +1,7 @@
 import type { Machine } from "@repo/contracts";
 import { useSkillSync } from "~/state/skills";
 import { fleetSkillsLine } from "../agents/skills.logic";
-import { SettingsLink, StatusDot } from "../settingsLayout";
+import { SettingsLink, StatusDot } from "../shell/settingsLayout";
 
 /** The machine card's word on the board's skills there ("Skills: up to date", "Skills: 2 differ"). */
 export function SkillsLine({ machine }: { machine: Machine }) {

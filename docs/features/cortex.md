@@ -1237,7 +1237,7 @@ so its Folder row and placement read it as they read any project's folder there.
 | `apps/server/src/integrations/githubApp.ts`, `http/routes/githubApp.ts`                     | The GitHub App: the manifest flow, tokens, status                                      |
 | `apps/server/src/services/mergeClaims.ts`, `integrations/mergeBusy.ts`                      | One merge per task, and what else is at work on it                                     |
 | `apps/web/src/components/settings/IntegrationsSections.tsx`, `githubApp.logic.ts`           | GitHub in Settings (`GithubAppSection`)                                                |
-| `apps/web/src/components/settings/CloudBackupSection.tsx`, `CloudBackupDialog.tsx`          | Both backups in Settings; the wording is in `cloudBackup.logic.ts`                     |
+| `apps/web/src/components/settings/backup/CloudBackupSection.tsx`, `CloudBackupDialog.tsx`          | Both backups in Settings; the wording is in `cloudBackup.logic.ts`                     |
 | `apps/server/src/http/proxy.ts`                                                             | Which forwarding headers are believed                                                  |
 | `apps/server/src/http/routes/auth.ts`, `http/authCookies.ts`                                | Signing in and out, its pages and the two cookies                                      |
 | `apps/server/src/http/routes/devices.ts`                                                    | `/api/session` and `/api/devices`                                                      |

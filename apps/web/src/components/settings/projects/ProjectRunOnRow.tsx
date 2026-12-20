@@ -1,7 +1,7 @@
 import { ANY_MACHINE, RUN_HERE, type Machine, type Project } from "@repo/contracts";
 import { Menu, MenuPopup, MenuTrigger } from "~/components/ui/menu";
 import { SelectButton } from "~/components/ui/select";
-import { SETTINGS_TEXT_WIDTH, SettingsRow } from "~/components/settings/settingsLayout";
+import { SETTINGS_TEXT_WIDTH, SettingsRow } from "~/components/settings/shell/settingsLayout";
 import { RunOnItems, useMachineWaits } from "~/components/task/RunOn";
 import { machineUsable, runOnOptions, runsOnMachines, type RunOnOption } from "~/components/task/runOn.logic";
 import { useRunOnSetUp } from "~/components/task/RunOnSetUp";

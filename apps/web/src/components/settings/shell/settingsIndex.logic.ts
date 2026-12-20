@@ -17,7 +17,7 @@ import {
   PROVIDERS,
 } from "@repo/contracts";
 import { OPERATION_DESCRIPTIONS, OPERATION_GROUPS, operationTarget } from "~/components/models/operations.logic";
-import { keybindingSectionId } from "./keybindings.logic";
+import { keybindingSectionId } from "../keybindings.logic";
 import { SETTINGS_GROUPS, sectionOf, type SettingsGroupId } from "./settingsNav.logic";
 
 export interface SettingsIndexEntry {

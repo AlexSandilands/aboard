@@ -1,7 +1,7 @@
 import { MachineT3Offer, type BoardSnapshot, type FleetResponse } from "@repo/contracts";
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback } from "react";
-import { useOpenSettings } from "~/components/settings/settingsNavigation";
+import { useOpenSettings } from "~/components/settings/shell/settingsNavigation";
 import { toastManager } from "~/components/ui/toast";
 import { ApiError, api } from "~/lib/api";
 import { useMachineFocus } from "~/state/fleet";

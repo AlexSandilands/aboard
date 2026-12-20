@@ -38,7 +38,7 @@ import {
   type VerifyRunView,
   type VerifyStepView,
 } from "./projectChecklist.logic";
-import { CopyButton, SettingsNote, SettingsRow, SettingsSection, SettingsSubsection } from "./settingsLayout";
+import { CopyButton, SettingsNote, SettingsRow, SettingsSection, SettingsSubsection } from "../shell/settingsLayout";
 
 // Project settings › Checks on each machine (docs/features/fleet.md#a-projects-checklist): what an agent
 // proposed from a machine's checkout of the repository, as drafts to accept one by one, the user's own checks, how each

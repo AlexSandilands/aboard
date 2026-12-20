@@ -24,7 +24,7 @@ import {
 } from "~/theme/appearance.logic";
 import { isFontFamilyAvailable, isMonospaceFamily } from "~/theme/fonts";
 import { PanelAnimationsPreview } from "./PanelAnimationsPreview";
-import { SettingResetButton, SettingsRow, SettingsSection } from "./settingsLayout";
+import { SettingResetButton, SettingsRow, SettingsSection } from "../shell/settingsLayout";
 import { ThemeLibrary } from "./ThemeLibrary";
 
 /** Theme, look and type, all kept in this browser. Laid out like T3 Code's Appearance page. */
