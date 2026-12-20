@@ -43,10 +43,11 @@ can't be archived while any of its tasks is open. See [epics.md](epics.md).
   add`) the same path in the main checkout is matched instead, so `<worktree>/apps/web` finds a project at
   `<main>/apps/web` or `<main>`. A project bound to the worktree itself (or a folder in it) still wins; any
   other match of the literal path doesn't, since Claude Code's worktrees sit inside the repo and would
-  otherwise always land in its root project. `mainCheckoutOf` reads git's files rather than running git: a `.git` file whose
-  `gitdir` has a `commondir` pointing at a `.git` folder. Submodules (no `commondir`) and worktrees of bare
+  otherwise always land in its root project. `mainCheckoutOf` asks git for the checkout (`git rev-parse
+  --show-toplevel`, so `GIT_CEILING_DIRECTORIES` and links count as git counts them), then reads its files: a `.git`
+  file whose `gitdir` has a `commondir` pointing at a `.git` folder. Submodules (no `commondir`) and worktrees of bare
   repositories are left alone. `add_to_backlog`, `create_task` and `create_epic` create a project for an
-  unknown path (at the nearest folder with a `.git`, else the path itself; for a worktree, the main
+  unknown path (at the checkout git finds for it, else the path itself; for a worktree, the main
   checkout's root, never the worktree) and unarchive an archived match. Their result then starts with "Created a
   NEW project …" and how to move the task, so an agent sees a stray lane in the same turn. Other write
   tools return `NOT_FOUND` for an unknown path; read tools treat it as an empty project. Adding a project

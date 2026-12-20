@@ -34,3 +34,14 @@ export function childEnvironment(
   }
   return { ...env, ...extra };
 }
+
+/** Variables that would point git at another repository than the folder it runs in. */
+export const GIT_LOCATION_VARS = [
+  "GIT_DIR",
+  "GIT_WORK_TREE",
+  "GIT_INDEX_FILE",
+  "GIT_COMMON_DIR",
+  "GIT_OBJECT_DIRECTORY",
+  "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+  "GIT_NAMESPACE",
+] as const;

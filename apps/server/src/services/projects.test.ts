@@ -2,14 +2,14 @@ import { normalizeWorkspaceKey, type PrSnapshot } from "@repo/contracts";
 import { randomUUID } from "node:crypto";
 import { mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { delimiter, join, relative } from "node:path";
+import { delimiter, join, parse, relative } from "node:path";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { createRepos } from "../db/repos/index.ts";
 import { AppError } from "../errors.ts";
 import { createTestHarness } from "../test/harness.ts";
 import { createGitFixture, git } from "../test/gitRepo.ts";
 import { PROCESS_TEST_TIMEOUT } from "../test/timeouts.ts";
-import { isPlainFolder, mainCheckoutOf, repositoryRootOf } from "./projects.ts";
+import { checkoutRootOf, isPlainFolder, mainCheckoutOf, repositoryRootOf } from "./projects.ts";
 import { defaultSettings, TEST_JIRA } from "../test/fixtures.ts";
 
 const codeOf = (fn: () => unknown): string | undefined => {
@@ -41,6 +41,20 @@ describe("projects", () => {
     expect(codeOf(() => s.projects.resolve({ workspacePath: "C:\\Code\\acme-old" }))).toBe("NOT_FOUND");
     expect(codeOf(() => s.projects.resolve({ workspacePath: "/home/me/PROJ" }))).toBe("NOT_FOUND");
     expect(codeOf(() => s.projects.resolve({}))).toBe("VALIDATION");
+  });
+
+  it("reads a `/`-path by case on a Windows server too, as its key does", () => {
+    const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
+    Object.defineProperty(process, "platform", { value: "win32" });
+    onTestFinished(() => {
+      Object.defineProperty(process, "platform", platform);
+    });
+    const { services: s } = machineServer();
+    const unix = s.projects.create({ workspaceRoot: "/home/me/proj" });
+    const win = s.projects.create({ workspaceRoot: "C:\\Code\\acme" });
+    expect(s.projects.resolve({ workspacePath: "/home/me/proj/sub" }).id).toBe(unix.id);
+    expect(codeOf(() => s.projects.resolve({ workspacePath: "/home/me/PROJ" }))).toBe("NOT_FOUND");
+    expect(s.projects.resolve({ workspacePath: "c:/code/ACME/src" }).id).toBe(win.id);
   });
 
   it("auto-creates unknown workspaces and rejects duplicates", () => {
@@ -224,6 +238,132 @@ describe("projects", () => {
       const app = s.projects.create({ onMachine: { machineId: bridge, folder: "C:\\Repo\\App" } });
       s.projects.update(app.id, { archived: true });
       expect(s.projects.create({ onMachine: { machineId: bridge, folder: "c:/repo/app" } }).id).toBe(app.id);
+    });
+
+    it("neither brings back nor changes a lookalike's archived project for a call that names a repository too", () => {
+      const { s, engine } = cloud();
+      const inside = s.projects.create({ onMachine: { machineId: engine, folder: "/srv/repo/inside" } });
+      s.projects.update(inside.id, { archived: true });
+      const origin = "https://github.com/acme/lookalike";
+      const made = s.projects.resolveOrCreate({
+        workspacePath: "/srv/repo\\inside",
+        machineId: engine,
+        repository: origin,
+        origin,
+      });
+      expect(made.created).toBe(true);
+      expect(made.project.id).not.toBe(inside.id);
+      expect(s.projects.get(inside.id)).toMatchObject({ archivedAt: expect.any(String) });
+      expect(s.projects.get(inside.id).onMachine?.remote ?? null).toBeNull();
+    });
+
+    it("keeps a space that ends a folder an agent names, so its sibling's archived project stays archived", () => {
+      const { s, engine } = cloud();
+      const repo = s.projects.create({ onMachine: { machineId: engine, folder: "/srv/repo" } });
+      s.projects.update(repo.id, { archived: true });
+      // The checkout root a runner sends for an agent in `/srv/repo /apps`.
+      expect(codeOf(() => s.projects.resolveOrCreate({ workspacePath: "/srv/repo ", machineId: engine }))).toBe(
+        "CONFLICT",
+      );
+      const origin = "https://github.com/acme/spaced";
+      const made = s.projects.resolveOrCreate({
+        workspacePath: "/srv/repo ",
+        machineId: engine,
+        repository: origin,
+        origin,
+      });
+      expect(made.project.id).not.toBe(repo.id);
+      expect(s.projects.get(repo.id)).toMatchObject({ archivedAt: expect.any(String) });
+      expect(s.projects.get(repo.id).onMachine?.remote ?? null).toBeNull();
+      // Nothing is trimmed: off Windows a line break ending a name is part of it, so a folder named so is no sibling's.
+      for (const folder of ["/srv/repo\n", "/srv/repo\r"]) {
+        expect({
+          folder,
+          code: codeOf(() => s.projects.resolveOrCreate({ workspacePath: folder, machineId: engine })),
+        }).toEqual({ folder, code: "CONFLICT" });
+      }
+      // A spelling with spaces before it is no full path: refused, never trimmed into one.
+      expect(codeOf(() => s.projects.resolveOrCreate({ workspacePath: "  /srv/repo/apps\n", machineId: engine }))).toBe(
+        "VALIDATION",
+      );
+      expect(s.projects.get(repo.id).archivedAt).not.toBeNull();
+      // `..` says where it leads only on its machine: never taken for inside the folder it names first.
+      expect(codeOf(() => s.projects.resolveOrCreate({ workspacePath: "/srv/repo/../other", machineId: engine }))).toBe(
+        "VALIDATION",
+      );
+      expect(s.projects.get(repo.id).archivedAt).not.toBeNull();
+    });
+
+    it("takes a backslash in a folder's name off Windows for part of the name, `..` and all", () => {
+      const { s, engine } = cloud();
+      s.fleet.observe(engine, { version: "1.0.0", protocolVersion: 1, platform: "linux-x64" });
+      const odd = s.projects.create({ onMachine: { machineId: engine, folder: "/srv/repo\\..\\notes" } });
+      expect(s.projects.resolve({ workspacePath: "/srv/repo\\..\\notes/apps", machineId: engine }).id).toBe(odd.id);
+    });
+
+    it("tells a Windows folder from one whose name ends in another character, such as a no-break space", () => {
+      const { s, bridge } = cloud();
+      s.fleet.observe(bridge, { version: "1.0.0", protocolVersion: 1, platform: "win32-x64" });
+      const repo = s.projects.create({ onMachine: { machineId: bridge, folder: "C:\\repo" } });
+      s.projects.update(repo.id, { archived: true });
+      expect(codeOf(() => s.projects.resolveOrCreate({ workspacePath: "C:\\repo\u00a0", machineId: bridge }))).toBe(
+        "CONFLICT",
+      );
+      expect(s.projects.get(repo.id).archivedAt).not.toBeNull();
+      // Case and slashes still name the same folder there.
+      expect(s.projects.resolveOrCreate({ workspacePath: "c:/REPO/apps", machineId: bridge }).project.id).toBe(repo.id);
+    });
+
+    it("brings an archived one back for an agent's folder only where its machine reads the folder as inside it", () => {
+      const { s, engine } = cloud();
+      const inside = s.projects.create({ onMachine: { machineId: engine, folder: "/srv/repo/inside" } });
+      s.projects.update(inside.id, { archived: true });
+      // Off Windows `repo\inside` is a folder of /srv, not /srv/repo/inside: nothing is brought back for it.
+      expect(() => s.projects.resolveOrCreate({ workspacePath: "/srv/repo\\inside", machineId: engine })).toThrow(
+        "/srv/repo\\inside can't be told apart from /srv/repo/inside on engine: choose another folder",
+      );
+      expect(s.projects.get(inside.id).archivedAt).not.toBeNull();
+      // A parent archived: the lookalike is a folder of its own, made its own project.
+      const repo = s.projects.create({ onMachine: { machineId: engine, folder: "/srv/top" } });
+      s.projects.update(repo.id, { archived: true });
+      const made = s.projects.resolveOrCreate({ workspacePath: "/srv/top\\sub", machineId: engine });
+      expect(made).toMatchObject({ created: true, project: { onMachine: { folder: "/srv/top\\sub" } } });
+      expect(s.projects.get(repo.id).archivedAt).not.toBeNull();
+      // A folder really inside it brings it back.
+      expect(s.projects.resolveOrCreate({ workspacePath: "/srv/repo/inside/apps", machineId: engine })).toEqual({
+        project: expect.objectContaining({ id: inside.id, archivedAt: null }),
+        created: false,
+      });
+    });
+
+    it("brings an archived one of a removed machine back only for its folder as written", () => {
+      const h = createTestHarness({ role: "cortex" });
+      const s = h.services;
+      const gone = s.fleet.add({
+        instanceId: randomUUID(),
+        name: "gone",
+        routes: [{ kind: "socket", deviceId: "g" }],
+      }).id;
+      const inside = s.projects.create({ onMachine: { machineId: gone, folder: "/srv/repo/inside" } });
+      s.projects.update(inside.id, { archived: true });
+      createRepos(h.db).fleet.delete(gone);
+      expect(() => s.projects.create({ onMachine: { machineId: gone, folder: "/srv/repo\\inside" } })).toThrow(
+        "/srv/repo\\inside can't be told apart from /srv/repo/inside on a machine that was removed: choose another folder",
+      );
+      expect(s.projects.get(inside.id).archivedAt).not.toBeNull();
+      expect(s.projects.create({ onMachine: { machineId: gone, folder: "/srv/repo/inside/" } }).id).toBe(inside.id);
+    });
+
+    it("refuses to move a project to a folder that isn't a full path or has `..` in it", () => {
+      const { s, engine } = cloud();
+      const site = s.projects.create({ onMachine: { machineId: engine, folder: "/srv/site" } });
+      for (const folder of ["/srv/repo/../other", "srv/other", "/srv/./other"]) {
+        expect({
+          folder,
+          code: codeOf(() => s.projects.update(site.id, { onMachine: { machineId: engine, folder } })),
+        }).toEqual({ folder, code: "VALIDATION" });
+      }
+      expect(s.projects.get(site.id).onMachine).toMatchObject({ machineId: engine, folder: "/srv/site" });
     });
 
     it("runs only on its machine, and re-points or re-keys by its repository", () => {
@@ -509,29 +649,209 @@ describe("settings", () => {
 });
 
 describe("repositoryRootOf", () => {
-  it("walks up to the nearest .git directory", () => {
-    const root = mkdtempSync(join(tmpdir(), "tb-repo-"));
-    mkdirSync(join(root, ".git"));
+  /** A temp folder by its real path, which is how git names the checkouts it finds. */
+  const tempFolder = () => realpathSync.native(mkdtempSync(join(tmpdir(), "tb-repo-")));
+
+  it("is the checkout git finds above a folder, or the path itself outside one", () => {
+    const root = tempFolder();
+    git(root, "init", "-q", root);
     mkdirSync(join(root, "apps", "web"), { recursive: true });
     expect(repositoryRootOf(join(root, "apps", "web"))).toBe(root);
     expect(repositoryRootOf("Z:/does/not/exist")).toBe("Z:/does/not/exist");
+    const plain = tempFolder();
+    expect(repositoryRootOf(plain)).toBe(plain);
   });
 
   it("calls a folder plain only when no folder above it is a repository either", () => {
-    const root = mkdtempSync(join(tmpdir(), "tb-repo-"));
-    mkdirSync(join(root, "repo", ".git"), { recursive: true });
+    const root = tempFolder();
+    git(root, "init", "-q", join(root, "repo"));
     mkdirSync(join(root, "repo", "apps", "web"), { recursive: true });
     mkdirSync(join(root, "notes"));
     expect(isPlainFolder(join(root, "notes"))).toBe(true);
     expect(isPlainFolder(join(root, "repo"))).toBe(false);
     expect(isPlainFolder(join(root, "repo", "apps", "web"))).toBe(false);
     expect(isPlainFolder(join(root, "missing"))).toBe(false);
+    // Git can't say from inside a repository's own folder: not plain, so nothing works there as if it were.
+    expect(isPlainFolder(join(root, "repo", ".git"))).toBe(false);
+  });
+
+  it("isn't fooled by a `.git` folder git doesn't take for a repository", () => {
+    const root = tempFolder();
+    mkdirSync(join(root, ".git"));
+    mkdirSync(join(root, "notes"));
+    expect(isPlainFolder(join(root, "notes"))).toBe(true);
+    expect(repositoryRootOf(join(root, "notes"))).toBe(join(root, "notes"));
+  });
+
+  it("ignores variables that would point git at another repository", () => {
+    const other = tempFolder();
+    git(other, "init", "-q", other);
+    const notes = tempFolder();
+    vi.stubEnv("GIT_DIR", join(other, ".git"));
+    vi.stubEnv("GIT_WORK_TREE", other);
+    onTestFinished(() => {
+      vi.unstubAllEnvs();
+    });
+    expect(isPlainFolder(notes)).toBe(true);
+  });
+
+  it("spells the checkout as the path reached it, through a link, and finds the project again from there", () => {
+    const root = tempFolder();
+    git(root, "init", "-q", join(root, "real"));
+    mkdirSync(join(root, "real", "apps", "web"), { recursive: true });
+    // A junction on Windows, which needs no rights there; a link elsewhere.
+    symlinkSync(join(root, "real"), join(root, "code"), "junction");
+    const web = join(root, "code", "apps", "web");
+    expect(repositoryRootOf(web)).toBe(join(root, "code"));
+    expect(checkoutRootOf(web)).toBe(join(root, "code"));
+    // A link into the middle of a checkout has no folder above it that leads there: git's own path.
+    symlinkSync(join(root, "real", "apps"), join(root, "apps-link"), "junction");
+    expect(repositoryRootOf(join(root, "apps-link", "web"))).toBe(join(root, "real"));
+    const s = machineServer().services;
+    const made = s.projects.resolveOrCreate({ workspacePath: web });
+    expect(made).toMatchObject({ created: true, project: { workspaceRoot: join(root, "code") } });
+    expect(s.projects.resolveOrCreate({ workspacePath: web })).toEqual({ project: made.project, created: false });
+    // Through a link into the middle of a checkout: the project at git's real path, found again the same way.
+    const other = machineServer().services;
+    const viaApps = other.projects.resolveOrCreate({ workspacePath: join(root, "apps-link", "web") });
+    expect(viaApps).toMatchObject({ created: true, project: { workspaceRoot: join(root, "real") } });
+    expect(other.projects.resolveOrCreate({ workspacePath: join(root, "apps-link", "web") })).toEqual({
+      project: viaApps.project,
+      created: false,
+    });
+  });
+
+  // A space ending a folder's name is part of it off Windows, where no folder's name may end in one.
+  it.skipIf(process.platform === "win32")("keeps a space that ends the checkout's name, as git names it", () => {
+    const root = tempFolder();
+    git(root, "init", "-q", join(root, "repo "));
+    git(root, "init", "-q", join(root, "repo"));
+    mkdirSync(join(root, "repo ", "apps"));
+    expect(repositoryRootOf(join(root, "repo ", "apps"))).toBe(join(root, "repo "));
+    expect(checkoutRootOf(join(root, "repo ", "apps"))).toBe(join(root, "repo "));
+    // Its project's key can't be told from the sibling's (keys are trimmed), so it is refused, never filed there.
+    const s = machineServer().services;
+    const sibling = s.projects.resolveOrCreate({ workspacePath: join(root, "repo") }).project;
+    expect(codeOf(() => s.projects.resolveOrCreate({ workspacePath: join(root, "repo ", "apps") }))).toBe("CONFLICT");
+    expect(s.projects.list().map((p) => p.id)).toEqual([sibling.id]);
+  });
+
+  it("takes a `.git` file pointing at a gitdir that is gone for a checkout git can't read, not a plain folder", () => {
+    const root = tempFolder();
+    mkdirSync(join(root, "broken"));
+    writeFileSync(join(root, "broken", ".git"), `gitdir: ${join(root, "nowhere")}\n`);
+    expect(isPlainFolder(join(root, "broken"))).toBe(false);
+  });
+
+  it("goes by the `.git` folders where git isn't installed", () => {
+    const root = tempFolder();
+    git(root, "init", "-q", join(root, "repo"));
+    mkdirSync(join(root, "repo", "apps"));
+    mkdirSync(join(root, "notes"));
+    // No git on the PATH the call looks it up on.
+    vi.stubEnv("PATH", join(root, "no-bin"));
+    onTestFinished(() => {
+      vi.unstubAllEnvs();
+    });
+    expect(isPlainFolder(join(root, "notes"))).toBe(true);
+    expect(isPlainFolder(join(root, "repo", "apps"))).toBe(false);
+    expect(repositoryRootOf(join(root, "repo", "apps"))).toBe(join(root, "repo"));
+  });
+
+  // A space ending a folder's name is part of it off Windows.
+  it.skipIf(process.platform === "win32")(
+    "brings back no archived sibling for a checkout whose name ends in a space",
+    () => {
+      const root = tempFolder();
+      git(root, "init", "-q", join(root, "repo "));
+      mkdirSync(join(root, "repo"));
+      const s = machineServer().services;
+      const sibling = s.projects.create({ workspaceRoot: join(root, "repo") });
+      s.projects.update(sibling.id, { archived: true });
+      expect(codeOf(() => s.projects.resolveOrCreate({ workspacePath: join(root, "repo ") }))).toBe("CONFLICT");
+      expect(s.projects.get(sibling.id).archivedAt).not.toBeNull();
+    },
+  );
+
+  // A space or line break ending a folder's name is part of it off Windows.
+  it.skipIf(process.platform === "win32").each(["repo ", "repo\r", "repo\n"])(
+    "finds a checkout named %j again from its subfolder",
+    (name) => {
+      const root = tempFolder();
+      git(root, "init", "-q", join(root, name));
+      mkdirSync(join(root, name, "apps"));
+      const apps = join(root, name, "apps");
+      expect(repositoryRootOf(apps)).toBe(join(root, name));
+      const s = machineServer().services;
+      const made = s.projects.resolveOrCreate({ workspacePath: apps });
+      expect(made).toMatchObject({ created: true, project: { workspaceRoot: join(root, name) } });
+      expect(s.projects.resolveOrCreate({ workspacePath: apps })).toEqual({ project: made.project, created: false });
+    },
+  );
+
+  it("keeps a project bound through a link for a path with `.` in it, and finds it again", () => {
+    const root = tempFolder();
+    git(root, "init", "-q", join(root, "real"));
+    mkdirSync(join(root, "real", "apps"));
+    // A junction on Windows, which needs no rights there; a link elsewhere.
+    symlinkSync(join(root, "real"), join(root, "code"), "junction");
+    const through = `${join(root, "code")}/./apps`;
+    const s = machineServer().services;
+    const made = s.projects.resolveOrCreate({ workspacePath: through });
+    expect(made).toMatchObject({ created: true, project: { workspaceRoot: join(root, "code") } });
+    expect(s.projects.resolveOrCreate({ workspacePath: through })).toEqual({ project: made.project, created: false });
+    // The real folder's archived project stays archived: the link's own project is the one bound there.
+    const real = s.projects.create({ workspaceRoot: join(root, "real") });
+    s.projects.update(real.id, { archived: true });
+    expect(s.projects.resolveOrCreate({ workspacePath: through }).project.id).toBe(made.project.id);
+    expect(s.projects.get(real.id).archivedAt).not.toBeNull();
+  });
+
+  // POSIX: Linux reads `//srv` as a path of its own, with a backslash part of a name.
+  it.skipIf(process.platform === "win32")("reads a path starting `//` the POSIX way off Windows", () => {
+    const s = machineServer().services;
+    s.projects.create({ workspaceRoot: "//srv/repo/inside" });
+    expect(s.projects.knows({ workspacePath: "//srv/repo\\inside" })).toBe(false);
+    expect(s.projects.knows({ workspacePath: "//srv/repo/inside/apps" })).toBe(true);
+  });
+
+  it.skipIf(process.platform === "win32")("brings back no archived folder for `..` that leads out of it", () => {
+    const root = tempFolder();
+    mkdirSync(join(root, "repo"));
+    mkdirSync(join(root, "other"));
+    const s = machineServer().services;
+    const repo = s.projects.create({ workspaceRoot: join(root, "repo") });
+    s.projects.update(repo.id, { archived: true });
+    const made = s.projects.resolveOrCreate({ workspacePath: `${join(root, "repo")}/../other` });
+    expect(made).toMatchObject({ created: true, project: { workspaceRoot: join(root, "other") } });
+    expect(s.projects.get(repo.id).archivedAt).not.toBeNull();
+  });
+
+  // A backslash is part of a name off Windows.
+  it.skipIf(process.platform === "win32")(
+    "finds no lookalike's project for a link whose real folder only reads like one",
+    () => {
+      const root = tempFolder();
+      mkdirSync(join(root, "repo\\inside", "apps"), { recursive: true });
+      mkdirSync(join(root, "repo", "inside"), { recursive: true });
+      symlinkSync(join(root, "repo\\inside", "apps"), join(root, "alias"));
+      const s = machineServer().services;
+      s.projects.create({ workspaceRoot: join(root, "repo", "inside") });
+      expect(s.projects.knows({ workspacePath: join(root, "alias") })).toBe(false);
+    },
+  );
+
+  it("doesn't read a folder that isn't on this computer as one under the server's own folder", () => {
+    const s = machineServer().services;
+    s.projects.create({ workspaceRoot: process.cwd() });
+    expect(s.projects.knows({ workspacePath: "D:\\work\\app" })).toBe(false);
+    expect(s.projects.knows({ workspacePath: "relative/nowhere" })).toBe(false);
   });
 
   /** A repository with `inside`, a plain `notes/child`, `alias` linked to `repo/inside` and `repo/out` to `notes/child`. */
   const linked = () => {
-    const root = mkdtempSync(join(tmpdir(), "tb-repo-"));
-    mkdirSync(join(root, "repo", ".git"), { recursive: true });
+    const root = tempFolder();
+    git(root, "init", "-q", join(root, "repo"));
     mkdirSync(join(root, "repo", "inside"), { recursive: true });
     mkdirSync(join(root, "notes", "child"), { recursive: true });
     // Junctions on Windows, which need no rights there; links elsewhere.
@@ -552,8 +872,8 @@ describe("repositoryRootOf", () => {
   });
 
   it("looks no higher than GIT_CEILING_DIRECTORIES, as git doesn't", () => {
-    const root = mkdtempSync(join(tmpdir(), "tb-repo-"));
-    mkdirSync(join(root, ".git"));
+    const root = tempFolder();
+    git(root, "init", "-q", root);
     mkdirSync(join(root, "ceiling", "notes"), { recursive: true });
     vi.stubEnv("GIT_CEILING_DIRECTORIES", join(root, "ceiling"));
     onTestFinished(() => {
@@ -563,22 +883,6 @@ describe("repositoryRootOf", () => {
     expect(repositoryRootOf(join(root, "ceiling", "notes"))).toBe(join(root, "ceiling", "notes"));
     // The ceiling itself is still looked in, from itself.
     expect(isPlainFolder(join(root, "ceiling"))).toBe(false);
-  });
-
-  it("matches GIT_CEILING_DIRECTORIES whatever its case on Windows, as git there does", () => {
-    const root = mkdtempSync(join(tmpdir(), "tb-repo-"));
-    mkdirSync(join(root, ".git"));
-    mkdirSync(join(root, "ceiling", "notes"), { recursive: true });
-    // Named in another case than the folder: on Windows it is the same folder. After an empty entry, as written: one
-    // resolved is read in the file system's own case, which only Windows would find here.
-    vi.stubEnv("GIT_CEILING_DIRECTORIES", `${delimiter}${join(root, "CEILING")}`);
-    const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
-    Object.defineProperty(process, "platform", { value: "win32" });
-    onTestFinished(() => {
-      Object.defineProperty(process, "platform", platform);
-      vi.unstubAllEnvs();
-    });
-    expect(repositoryRootOf(join(root, "ceiling", "notes"))).toBe(join(root, "ceiling", "notes"));
   });
 
   describe("GIT_CEILING_DIRECTORIES named through a link", () => {
@@ -677,6 +981,42 @@ describe("repositoryRootOf", () => {
         expect(isPlainFolder(notes)).toBe(true);
       },
     );
+
+    /** A checkout `app` with `c/notes` and a file `c/file`, made without links so it runs on Windows too. */
+    const plainCheckout = () => {
+      const root = realpathSync.native(mkdtempSync(join(tmpdir(), "tb-repo-")));
+      const app = join(root, "app");
+      mkdirSync(join(app, "c", "notes"), { recursive: true });
+      writeFileSync(join(app, "c", "file"), "");
+      git(root, "init", "-q", app);
+      return { app, notes: join(app, "c", "notes") };
+    };
+    /** Git's answer from `notes` and the board's three: plain, the repository root and the checkout root. */
+    const answers = (notes: string) => ({
+      git: gitTop(notes),
+      plain: isPlainFolder(notes),
+      root: repositoryRootOf(notes),
+    });
+
+    // Git for Windows takes either slash in an entry after an empty one.
+    it("stops at an entry after an empty one written with forward slashes, as git does", () => {
+      const { app, notes } = plainCheckout();
+      ceilings("", `${app.replaceAll("\\", "/")}/c`);
+      expect(answers(notes)).toEqual({ git: null, plain: true, root: notes });
+    });
+
+    it("looks below a ceiling at the root of the disk, as git does", () => {
+      const { app, notes } = plainCheckout();
+      ceilings("", parse(app).root);
+      expect(answers(notes)).toEqual({ git: app.replaceAll("\\", "/"), plain: false, root: app });
+    });
+
+    // POSIX: Windows takes `..` off before it looks, so `file/..` is `c` there.
+    it.skipIf(process.platform === "win32")("honours a ceiling of a file followed by `/..`, as git does", () => {
+      const { app, notes } = plainCheckout();
+      ceilings(`${app}/c/file/..`);
+      expect(answers(notes)).toEqual({ git: null, plain: true, root: notes });
+    });
   });
 });
 
@@ -704,6 +1044,17 @@ describe("git worktrees", { timeout: PROCESS_TEST_TIMEOUT }, () => {
     }
   };
   const key = (path: string | null | undefined) => (path ? normalizeWorkspaceKey(path) : null);
+
+  it("maps a path reached through a link into the middle of a worktree to the same path in the main checkout", () => {
+    withWorktree(({ main, worktree }) => {
+      const alias = join(mkdtempSync(join(tmpdir(), "tb-alias-")), "apps");
+      // A junction on Windows, which needs no rights there; a link elsewhere.
+      symlinkSync(join(worktree, "apps"), alias, "junction");
+      const location = mainCheckoutOf(join(alias, "web"));
+      expect(key(location?.path)).toBe(key(join(main, "apps", "web")));
+      expect(key(location?.main)).toBe(key(main));
+    });
+  });
 
   it("maps a path in a linked worktree to the same path in the main checkout", () => {
     withWorktree(({ main, worktree }) => {
@@ -768,6 +1119,17 @@ describe("git worktrees", { timeout: PROCESS_TEST_TIMEOUT }, () => {
       s.projects.create({ workspaceRoot: main });
       const bound = s.projects.create({ workspaceRoot: worktree });
       expect(s.projects.resolve({ workspacePath: join(worktree, "apps") }).id).toBe(bound.id);
+    });
+  });
+
+  it("keeps a worktree's own project for a path through it with `.` in it", () => {
+    withWorktree(({ main, worktree }) => {
+      const { services: s } = machineServer();
+      const ofMain = s.projects.create({ workspaceRoot: main });
+      const bound = s.projects.create({ workspaceRoot: worktree });
+      s.projects.update(ofMain.id, { archived: true });
+      expect(s.projects.resolveOrCreate({ workspacePath: `${worktree}/./apps` }).project.id).toBe(bound.id);
+      expect(s.projects.get(ofMain.id).archivedAt).not.toBeNull();
     });
   });
 
