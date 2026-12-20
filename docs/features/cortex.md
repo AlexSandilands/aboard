@@ -1105,6 +1105,13 @@ which stays null in Cortex, as code reads it as a folder on this computer. One m
 a unique index on the machine and the folder's key (`normalizeWorkspaceKey`). An archived project there is brought back
 by that key only when its machine names the same folder (`sameFolderOn`): on Windows whatever the case and slashes,
 elsewhere as written but for doubled and trailing slashes, so `repo\inside` beside an archived `repo/inside` off Windows is refused.
+A machine that was removed can't say what it runs, so its archived projects come back only for the folder as written. An
+agent's call from a folder brings an archived project back only when its machine reads the folder as inside the
+project's (`insideFolderOn`); otherwise the folder gets its own project, or is refused as a lookalike. A call that names
+a repository too, and the remote it notices, go to the folder's project only by the same rule (`ownFolderOn`). A folder
+an agent names is taken exactly as named: a space or line break ending it is part of it off Windows (`/srv/repo ` is not
+`/srv/repo`), the project holding it is chosen by its machine's reading of folders rather than the trimmed key, and a
+folder that isn't a full path or has a `.` or `..` in it is refused (a runner names a plain folder by where `..` leads).
 A project has a repository or a folder on a machine, never both; General has neither. The key is also the project's row on that machine in the board's map of
 folders (`project_folders`, [Projects on a machine](fleet.md#projects-on-a-machine)), kept in step whenever it changes,
 so its Folder row and placement read it as they read any project's folder there.
@@ -1129,15 +1136,18 @@ so its Folder row and placement read it as they read any project's folder there.
   case names the same folder: one of the board's projects can't take another's folder by any of them, even by a link
   it already had that has since been pointed at the other's folder, and an agent's project there is adopted whatever
   the spelling. The project it ends up with, made or brought back from the archive, must have that key and no other
-  owner, or it is refused and nothing is brought back: the runner's projects table keys folders more loosely
-  (`a\b` as `a/b` off Windows). Each job Cortex sends there
+  owner, or it is refused and nothing is brought back (another project's folder is refused as that, a lookalike as one
+  that can't be told apart): the runner's projects table keys folders more loosely (`a\b` as `a/b` off Windows). Each job Cortex sends there
   adopts the folder as it starts, so a run after the folder or machine is changed works in the new one, with no task
-  handed over first, and it refuses work while the folder is gone. In a folder inside no git repository (`isPlainFolder`, which looks above it too, so a project at
+  handed over first, and it refuses work while the folder is gone. In a folder inside no git repository (`isPlainFolder`, which asks git, `git rev-parse --show-toplevel` from the
+  folder, so a project at
   `<repo>/apps/web` still gets worktrees) there is no worktree to make: a session asked
   for a new worktree works in the folder itself, and so does a task's headless Sail run, which records no worktree, so
   cleanup never removes the folder (`startHeadless`). One such run works in a folder at a time, by its key across every board on the machine. Where the folder's
-  spelling leads is read once per run, and that is what is judged a repository or not (`isPlainFolder` reads every
-  folder by where it leads, so a link into a checkout, or `..` after one, gets a worktree), locked and worked in; a link
+  spelling leads is read once per run, and that is what is judged a repository or not (git reads every
+  folder by where it leads, so a link into a checkout, or `..` after one, gets a worktree; `GIT_CEILING_DIRECTORIES`
+  counts as git counts it, and a folder git can't answer for, such as a `.git` file whose gitdir is gone, is not taken
+  for a plain one; on a machine with no git installed, a folder is plain when no folder from it up holds a `.git`), locked and worked in; a link
   pointed elsewhere meanwhile changes nothing. The board's spelling is only shown; the next is skipped with the reason and starts on a later pass (`MachineWaitError`, which a machine's job carries back to Cortex). In a git repository with no `origin` the run gets a worktree as usual, from `main`, `master` or else the branch the folder is on, and is told to commit on its branch, since there is nothing to push. Auto runs it headless rather than in T3 Code, which always makes a
   worktree; an automation that runs only in T3 Code says why it can't. Making such a project of a folder through REST
   (`POST /api/projects` with `onMachine`) is the owner's at a browser; an agent names its folder through its machine.

@@ -5,7 +5,7 @@ import { dirname, isAbsolute, join, relative, sep } from "node:path";
 import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { AppError } from "../errors.ts";
-import { childEnvironment } from "../integrations/childEnv.ts";
+import { childEnvironment, GIT_LOCATION_VARS } from "../integrations/childEnv.ts";
 import { packPages, pickPage } from "../integrations/git/gitHost.ts";
 import { isInside, resolvePath } from "../integrations/agents/runPolicy.ts";
 import { more, pageField } from "./runRender.ts";
@@ -75,17 +75,6 @@ const shown = (folders: Folders, path: string): string => {
   const rel = relative(folders.root, path);
   return isInside(folders.root, path) ? rel.split(sep).join("/") || "." : path;
 };
-
-/** Variables that would point git at another repository than the run's folder. */
-const GIT_LOCATION_VARS = [
-  "GIT_DIR",
-  "GIT_WORK_TREE",
-  "GIT_INDEX_FILE",
-  "GIT_COMMON_DIR",
-  "GIT_OBJECT_DIRECTORY",
-  "GIT_ALTERNATE_OBJECT_DIRECTORIES",
-  "GIT_NAMESPACE",
-];
 
 /**
  * git's environment: no repository but the run's folder's own. git looks for one from its working folder upwards, so a
