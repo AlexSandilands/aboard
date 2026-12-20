@@ -439,6 +439,15 @@ export interface CreateTaskOptions {
   number?: { prefix: string; number: number };
 }
 
+/** When a snapshot was read, for one that came back later than it was asked for (a machine's answer, T3's poll). */
+export interface SnapshotRead {
+  /**
+   * When the read was asked for: stored as the link's `syncedAt`, so a word asked before a run ended counts as before it
+   * however late it is stored (liveAgentLinks). A read asked before the one stored already is dropped.
+   */
+  readAt?: string;
+}
+
 export interface LinksService {
   /**
    * Idempotent on (task, kind, url). Infers kind via classifyLink when omitted. An `agentSession` is one link per
@@ -471,7 +480,7 @@ export interface LinksService {
    * - a merge seen while the task was not in Review (e.g. still In Progress) is used up here; `TasksService.move`
    *   completes the task instead when it later enters Review.
    */
-  setSnapshot(linkId: string, snapshot: LinkSnapshot | null): void;
+  setSnapshot(linkId: string, snapshot: LinkSnapshot | null, opts?: SnapshotRead): void;
   /** Records or forgets the named window a board-started session runs in (see AddLinkOptions). */
   setWindow(linkId: string, window: string | null): void;
   /** When each pull request fact began on these links (see nextPrChanges); links with none are left out. */

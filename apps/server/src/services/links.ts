@@ -450,10 +450,12 @@ export function createLinksService(
       });
     },
 
-    setSnapshot(linkId, snapshot) {
+    setSnapshot(linkId, snapshot, opts = {}) {
       core.write((fx) => {
         const row = rowOrThrow(linkId);
-        const at = nowIso();
+        // A read asked before the one stored already is older news, however late it came back.
+        if (opts.readAt && row.synced_at && Date.parse(opts.readAt) < Date.parse(row.synced_at)) return;
+        const at = opts.readAt ?? nowIso();
         const stored = row.kind === "pr" && snapshot ? withHeadSeenAt(row, snapshot as PrSnapshot, at) : snapshot;
         const json = stored ? JSON.stringify(stored) : null;
         repos.links.setSnapshot(linkId, json, at);

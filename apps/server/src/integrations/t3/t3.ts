@@ -718,6 +718,9 @@ export function createT3Integration(deps: {
     if (!discovery.detected) await discover();
   };
 
+  /** When each shell was asked for: what it says of a thread is as of then (SnapshotRead). */
+  const askedAtOf = new WeakMap<ShellSnapshot, string>();
+
   /** Fetches the shell, recording live status. `unreachable`: T3 gave no answer at all, as opposed to a refusal. */
   const fetchLive = async (): Promise<{
     shell: ShellSnapshot | null;
@@ -729,7 +732,9 @@ export function createT3Integration(deps: {
       return { shell: null, unreachable: false };
     }
     try {
+      const askedAt = new Date().toISOString();
       const shell = await fetchShell(discovery.origin, bearer, fetchFn);
+      askedAtOf.set(shell, askedAt);
       commit({ live: { liveStatus: "ok", error: null } });
       return { shell, unreachable: false };
     } catch (error) {
@@ -773,7 +778,8 @@ export function createT3Integration(deps: {
       const thread = threads.get(link.ref.threadId);
       if (!thread) continue;
       const snapshot = mapThreadSnapshot(thread);
-      linksService.setSnapshot(link.id, snapshot);
+      const readAt = askedAtOf.get(shell);
+      linksService.setSnapshot(link.id, snapshot, readAt ? { readAt } : {});
       readUsage(link.ref.threadId, snapshot.status);
     }
   };

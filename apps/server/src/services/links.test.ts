@@ -342,3 +342,16 @@ describe("linking a T3 Code thread twice", () => {
     expect(s.tasks.summary(task.id).links.find((l) => l.kind === "t3_thread")).toMatchObject({ role: "followup" });
   });
 });
+
+describe("a snapshot read that comes back late", () => {
+  it("is stored as of when it was asked for, and dropped when a later read is stored already", () => {
+    const { s, task } = setup("in_progress", []);
+    const link = s.links.add(task.id, { t3Thread: { environmentId: "env", threadId: "th" } }, "agent");
+    const stored = () => s.tasks.summary(task.id).links.find((l) => l.id === link.id)!;
+    s.links.setSnapshot(link.id, { title: "T", status: "working" }, { readAt: "2026-11-03T10:00:02.000Z" });
+    expect(stored()).toMatchObject({ syncedAt: "2026-11-03T10:00:02.000Z", snapshot: { status: "working" } });
+    // Asked for before the one above, answered after it.
+    s.links.setSnapshot(link.id, { title: "T", status: "idle" }, { readAt: "2026-11-03T10:00:01.000Z" });
+    expect(stored()).toMatchObject({ syncedAt: "2026-11-03T10:00:02.000Z", snapshot: { status: "working" } });
+  });
+});

@@ -672,6 +672,8 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
           threads: threadIds.slice(at, at + LINK_STATUS_PAGE),
         };
         const body: LinkStatusRequest = { sessions: page.sessions.map((l) => l.ref), threads: page.threads };
+        // What it answers is as of this ask, not of when it comes back: a run that ended meanwhile ended after it.
+        const read = { readAt: new Date().toISOString() };
         const res = await deps.fleet.request(machineId, fleetLinkStatusPath, json(body));
         if (!res.ok) throw new Error(await refusal(res, name));
         const reply = LinkStatusReply.parse(await res.json());
@@ -679,13 +681,13 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
         const threadStatus = new Map(reply.threads.map((r) => [r.threadId, r.snapshot]));
         for (const link of page.sessions) {
           const snapshot = sessionStatus.get(link.ref.sessionId.toLowerCase());
-          if (snapshot && stillAsked(link.taskId)) s.links.setSnapshot(link.id, snapshot);
+          if (snapshot && stillAsked(link.taskId)) s.links.setSnapshot(link.id, snapshot, read);
         }
         const inPage = new Set(page.threads);
         for (const link of threads) {
           if (!inPage.has(link.ref.threadId)) continue;
           const snapshot = threadStatus.get(link.ref.threadId);
-          if (snapshot && stillAsked(link.taskId)) s.links.setSnapshot(link.id, snapshot);
+          if (snapshot && stillAsked(link.taskId)) s.links.setSnapshot(link.id, snapshot, read);
         }
       }
       return asked;
