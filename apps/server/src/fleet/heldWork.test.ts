@@ -338,8 +338,8 @@ describe("what the board shows of work on a machine", async () => {
     answer();
     await asking;
     // Stored after the end, but asked before it: the thread's launch may not have run yet, so it still counts.
-    expect(board.services.tasks.summary(task.id).links.find((l) => l.id === thread.id)?.snapshot).toMatchObject({
-      status: "idle",
+    expect(board.services.tasks.summary(task.id).links.find((l) => l.id === thread.id)).toMatchObject({
+      snapshot: { status: "idle" },
     });
     expect(liveAgent(board.services, task.id)).toContain("may still be at work");
     // A word asked after the end frees it.
