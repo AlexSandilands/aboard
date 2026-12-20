@@ -136,6 +136,9 @@ describe("redact", () => {
       "C:/Users/RUNNER~1/AppData/Local/Temp/aboard-folder-ops-Qw3Er5/nope",
     ];
     for (const path of paths) expect(redact(`Folder not found: ${path}`)).toBe(`Folder not found: ${path}`);
+    // After a secret an earlier pattern redacted, which moves the path along the line.
+    const bearer = `Bearer ${"aB3dE9fG".repeat(8)} for ${paths[3]}`;
+    expect(redact(bearer)).toBe(`Bearer [redacted] for ${paths[3]}`);
   });
 
   it("still redacts a key in a temp path, or a temp-like path that doesn't start at a temp root", () => {
