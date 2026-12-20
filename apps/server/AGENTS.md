@@ -58,11 +58,14 @@ modules everything uses (`errors.ts`, `bus.ts`, `sse.ts`, `logging.ts`, `private
 - Machines reach Cortex at two paths: `/fleet/join`, where one swaps a short code for a `runner` device's credential
   ([ADR 0031](../../docs/decisions/0031-a-machine-joins-with-a-short-code.md)), and `GET /fleet/connect`, where it
   opens its connection with that credential ([ADR 0027](../../docs/decisions/0027-runners-connect-outward.md)). A
-  runner's credential opens nothing else of the board. Cortex's calls go back through that connection into the runner's
-  own app, so a new Fleet call needs nothing for it. The only thing a machine asks over it is `ask` frames, its agents'
-  MCP calls passed through ([ADR 0042](../../docs/decisions/0042-runners-pass-every-call-through-to-cortex.md)):
-  answer one only through `fleetSync.ask`, for a board that lists the machine, never by acting on what the frame says
-  itself.
+  runner's credential opens nothing else of the board but `GET /api/session`, which says who it is (`isRunnerPath`).
+  Cortex's calls go back through that connection into the runner's own app, so a new Fleet call needs nothing for it.
+  What a machine asks over it is `ask` frames
+  ([ADR 0042](../../docs/decisions/0042-runners-pass-every-call-through-to-cortex.md)): its agents' MCP calls passed
+  through (`callTool`), and a task's image, a task found by its number, a start's last check, a task's links and a run's
+  tools (`attachment`, `findTask`, `startCheck`, `taskLinks`, `callRunTool`, `findRunPr`). Answer one only through
+  `fleetSync.ask` (`answer` in `fleet/cortex/sync.ts`), for a board that lists the machine, never by acting on what
+  the frame says itself.
 - The runner's side is its machine API, `/fleet/*`, with its descriptor and update routes kept under `/machine/*`, so
   two versions can still tell each other to update ([ADR 0024](../../docs/decisions/0024-sail-fleet-logbook.md)). Its
   listener answers only the descriptor; every other call comes over the connection the runner opened, which is the
