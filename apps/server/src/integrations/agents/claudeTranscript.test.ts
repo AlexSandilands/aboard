@@ -126,23 +126,10 @@ describe("redact", () => {
     expect(redact(`Folder not found: ${root}`)).toBe(`Folder not found: ${root}`);
   });
 
-  it("keeps temp paths whose folders end in mkdtemp's random capitals, on Linux, macOS and Windows", () => {
-    const paths = [
-      "/tmp/aboard-folder-ops-Xy7Pq2/nope",
-      "/tmp/pr318-Ab3dE9/aboard-folder-ops-Xy7Pq2/nope",
-      "/tmp/tmp.Ab3dEf9GhK/notes.txt",
-      "/tmp/t-Si34Ql/w10-Ab12Cd/s-w1kevB/serve/tailscale.sock",
-      "/var/folders/xy/k8f3n2m1d0s9q7r6p5t4w3v20000gn/T/aboard-runner-AbC123/work",
-      "/private/var/folders/9r/7wq3k2l1m0nbvcxz8765jhgf0000gp/T/aboard-folder-ops-Qw3Er5/nope",
-      "C:/Users/RUNNER~1/AppData/Local/Temp/aboard-folder-ops-Qw3Er5/nope",
-    ];
-    for (const path of paths) expect(redact(`Folder not found: ${path}`)).toBe(`Folder not found: ${path}`);
-    // After a secret an earlier pattern redacted, which moves the path along the line.
-    const bearer = `Bearer ${"aB3dE9fG".repeat(8)} for ${paths[3]}`;
-    expect(redact(bearer)).toBe(`Bearer [redacted] for ${paths[3]}`);
-  });
-
-  it("still redacts a key in a temp path, or a temp-like path that doesn't start at a temp root", () => {
+  // Long temp paths stay redacted when their folders' random characters make them look like a key: PR #321 tried
+  // keeping them whole and every rule it tried let a key through, as these cases did. Any new try must pass them, and
+  // `redactSweep.test.ts`.
+  it("redacts a key in a temp path, or a temp-like path that doesn't start at a temp root", () => {
     const key = createHash("sha256").update("fixture23").digest("base64url");
     const within = [
       `/tmp/${key}`,
@@ -156,7 +143,7 @@ describe("redact", () => {
     for (const line of within) expect(redact(line).includes(key)).toBe(false);
   });
 
-  it("still redacts keys past the sweep's 50,000 that look like a temp folder's name: fixture 180609, 126924, 985899, 201307", () => {
+  it("redacts keys past the sweep's 50,000 that look like a temp folder's name: fixture 180609, 126924, 985899, 201307", () => {
     const key = (i: number, encoding: "base64url" | "hex") =>
       createHash("sha256").update(`fixture${i}`).digest().subarray(0, 16).toString(encoding);
     const mac = (k: string) => `/var/folders/xy/k8f3n2m1d0s9q7r6p5t4w3v20000gn/T/${k}/work`;
@@ -172,17 +159,13 @@ describe("redact", () => {
     for (const [secret, line] of cases) expect(redact(line).includes(secret)).toBe(false);
   });
 
-  it("checks a temp path with many short pieces in its names in linear time", () => {
-    // Pieces a word, a short word and hex all match (`a`) once made a pattern try every split of the name.
-    const tail = "Xy7Pq2Ab3dEf9GhK1234";
-    const paths = [
-      `/tmp/${"a-".repeat(40)}${tail}`,
-      `/tmp/${"a.".repeat(40)}${tail}`,
-      `/tmp/x/${"cafe-".repeat(40)}${tail}`,
-    ];
-    const started = performance.now();
-    for (const path of paths) redact(path);
-    expect(performance.now() - started).toBeLessThan(1_000);
+  it("redacts a uuid and a key shaped like a mkdtemp name in a temp path whose folders look random", () => {
+    const uuid = "72923586-c570-466d-9890-028ff2918275";
+    expect(redact(`/tmp/runner-ABC123/${uuid}/work`).includes(uuid)).toBe(false);
+    // A real 16-byte base64url key that reads as words then six random characters, as mkdtemp names a folder.
+    const key = "correct-battery-AbC12Q";
+    expect(Buffer.from(key, "base64url").toString("base64url")).toBe(key);
+    expect(redact(`/tmp/runner-AbC123/${key}/work`).includes(key)).toBe(false);
   });
 
   it("keeps code and config beside a secret name: types, calls, other names, numbers, paths", () => {

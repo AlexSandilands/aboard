@@ -109,8 +109,7 @@ describe("a machine's folders, from the board", () => {
     ]);
     await expect(board.integrations.machineProjects.browse(machine.id, "~/nope")).rejects.toMatchObject({
       code: "CONFLICT",
-      // As the board reports it, redacted: under a TMPDIR outside the usual temp folders, its random names may look
-      // like a key.
+      // As the board reports it, redacted: a temp path's random folder names may look like a key.
       message: redact(`Folder not found: ${join(home, "nope")}`),
     });
   });

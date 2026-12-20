@@ -111,77 +111,6 @@ function looksLikeKey(run: string): boolean {
   return dense && (run.includes("+") || run.endsWith("=") || parts.some((part) => part.length >= 20));
 }
 
-/**
- * The folders temp files are made in: Linux, macOS and Windows written with `/`. macOS's is `/var/folders/xy/<id>/T`,
- * the id 30 characters that end in `0000g` and a letter (`7g0q0lzd3j5gb0wpvfrlbcn40000gn`): no key is that shape.
- */
-const TEMP_ROOT =
-  /^(?:\/(?:tmp|var\/tmp)\/|(?:\/private)?\/var\/folders\/[a-z\d_]{2}\/[a-z\d_]{24}0000g[a-z]\/T\/|[A-Za-z]:\/(?:Users\/([^/]{1,20})\/AppData\/Local\/Temp|Windows\/Temp)\/)/;
-/** How long a temp path may be, from its root to the end of the run. A longer one is redacted as before. */
-const LONGEST_PATH = 1024;
-/** What a path written beside a run can hold: the run's own characters and `.`, `~` and a drive's `:`. */
-const PATH_CHAR = /[\w.~+/:-]/;
-/**
- * A word in a folder's name: up to 3 letters (`t`, `ops`, `pr`), or a longer one that reads as a word, with a vowel
- * and no 5 consonants in a row (`aboard`, `scratchpad`), then at most 4 digits (`w10`, `pr318`). Random lower-case
- * letters, which a key's pieces can be, rarely read as one. The patterns below each test one piece of a name, never a
- * whole name with its pieces repeated: alternatives that overlap, repeated in one pattern, backtrack exponentially.
- */
-const WORD = /^(?:[a-z]{1,3}|(?=[a-z]*[aeiouy])(?![a-z]*[b-df-hj-np-tv-xz]{5})[a-z]+)\d{0,4}$/;
-/** A number or hex piece of a name: at most 16 characters, as a longer one may be a hex key. */
-const SHORT_HEX = /^[\da-f]{1,16}$/;
-/** The random end mkdtemp adds to a name, and mktemp's whole name (`tmp.Ab3dEf9GhK`). */
-const MKDTEMP_END = /^[A-Za-z\d]{6}$/;
-const MKTEMP_NAME = /^tmp\.[A-Za-z\d]{8,10}$/;
-/** A Windows user's folder, at most 20 characters as Windows allows: a name (`alex`) or its 8.3 form (`RUNNER~1`). */
-const SHORT_USER = /^[A-Z\d]{1,6}~\d$/;
-
-/** A name with no capitals, in pieces that are words, numbers or hex: `aboard-t3-8d4efc7d`, a uuid, `w10`. */
-const isPlainName = (name: string) =>
-  name.split(/[-._~]/).every((piece) => piece === "" || WORD.test(piece) || SHORT_HEX.test(piece));
-
-/**
- * A name as Node's mkdtemp makes it, words then `-` and exactly 6 random characters (`aboard-folder-ops-Xy7Pq2`), or
- * as mktemp does.
- */
-function isMadeName(name: string): boolean {
-  if (MKTEMP_NAME.test(name)) return true;
-  const dash = name.lastIndexOf("-");
-  if (dash <= 0 || !MKDTEMP_END.test(name.slice(dash + 1))) return false;
-  return name
-    .slice(0, dash)
-    .split("-")
-    .every((piece) => WORD.test(piece));
-}
-
-const isUserName = (name: string) => SHORT_USER.test(name) || WORD.test(name.replace(/^[A-Z]/, ""));
-
-/**
- * Whether a long run is part of a path in a temp folder whose names hold nothing like a key: the key check would take
- * the whole path for one when a folder's random characters have capitals (`/tmp/aboard-ops-Xy7Pq2/nope`). Only a
- * path that starts at a temp root counts, so a link (`https://host/tmp/…`) never does; a Windows user's folder in the
- * root must be a user's name, and every name after the root a plain name or a made one. A key's `+` or `=` rules the
- * run out too. `redactSweep.test.ts` checks this lets no generated key through that was redacted before, keys in temp
- * paths included.
- */
-function inTempPath(run: string, offset: number, text: string): boolean {
-  if (/[+=]/.test(run)) return false;
-  let start = offset;
-  while (start > 0 && PATH_CHAR.test(text[start - 1]!)) {
-    // Each key-like run looks back: a line of thousands of them would look back over the whole line for each.
-    if (offset - start >= LONGEST_PATH) return false;
-    start--;
-  }
-  const path = text.slice(start, offset + run.length);
-  if (path.length > LONGEST_PATH) return false;
-  const root = TEMP_ROOT.exec(path);
-  if (!root || (root[1] !== undefined && !isUserName(root[1]))) return false;
-  return path
-    .slice(root[0].length)
-    .split("/")
-    .every((name) => isPlainName(name) || isMadeName(name));
-}
-
 /** Secrets by their shape. A transcript holds whatever the agent read, and a gateway may kill a session that echoes one. */
 const SECRET_PATTERNS: Array<[RegExp, string | ((match: string, ...groups: string[]) => string)]> = [
   // A PEM or PGP key block, to its end line or the end of the text. `[ ]` keeps the literal header out of this file.
@@ -210,13 +139,10 @@ const SECRET_PATTERNS: Array<[RegExp, string | ((match: string, ...groups: strin
   [/((?<!\S)(?:-u|--user)(?:\s+|=)["']?[^\s:"'@]+:)[^\s"']+/g, `$1${REDACTED}`],
   // A pairing code or link is a credential: "pairing code: ABCD1234EFGH".
   [/\b(pair(?:ing)?[ _-]?(?:code|link|token)\W{0,4})[A-Za-z0-9#=_-]{8,}/gi, `$1${REDACTED}`],
+  // Long runs of letters and digits, such as keys: see looksLikeKey. The lookbehind starts a match only where a run
+  // starts, so a long run is scanned once.
+  [/(?<![\w+/-])[\w+/-]{32,}={0,2}/g, (run: string) => (looksLikeKey(run) ? REDACTED : run)],
 ];
-
-/**
- * Long runs of letters and digits, such as keys: see looksLikeKey, and inTempPath for the paths kept whole. Last, after
- * SECRET_PATTERNS. The lookbehind starts a match only where a run starts, so a long run is scanned once.
- */
-const LONG_RUN = /(?<![\w+/-])[\w+/-]{32,}={0,2}/g;
 
 /** The text with anything shaped like a secret replaced. */
 export function redact(text: string): string {
@@ -224,9 +150,7 @@ export function redact(text: string): string {
   for (const [pattern, replacement] of SECRET_PATTERNS) {
     out = typeof replacement === "string" ? out.replace(pattern, replacement) : out.replace(pattern, replacement);
   }
-  return out.replace(LONG_RUN, (run: string, offset: number, whole: string) =>
-    looksLikeKey(run) && !inTempPath(run, offset, whole) ? REDACTED : run,
-  );
+  return out;
 }
 
 /** How much a text cut with no space near the cut loses from its end: more than any key is long. */

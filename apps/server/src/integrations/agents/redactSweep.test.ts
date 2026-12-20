@@ -4,7 +4,8 @@ import { redact } from "./claudeTranscript.ts";
 
 /**
  * Keys that look like real ones, the same for every run: the first `bytes` of sha256("fixture<i>"), encoded.
- * PR #318's review found three tries at keeping temp paths whole that let such keys through; this sweep is how.
+ * PR #318's and #321's reviews found every try at keeping temp paths whole letting such keys through; this sweep is
+ * how, though a sample can't prove a rule loses none (`claudeTranscript.test.ts` keeps the keys found past it).
  */
 const key = (i: number, bytes: number, encoding: "base64" | "base64url" | "hex") =>
   createHash("sha256").update(`fixture${i}`).digest().subarray(0, bytes).toString(encoding);
@@ -15,7 +16,7 @@ const WHERE: Record<string, (key: string) => string> = {
   bare: (k) => k,
   "in a link": (k) => `https://example.test/reset/${k}`,
   "after a numeric id": (k) => `https://example.test/reset/123456/${k}`,
-  // In temp paths, where `redact` keeps a temp folder's name whole: see inTempPath.
+  // In temp paths, where a rule that kept a temp folder's name whole would let them through.
   "in /tmp": (k) => `/tmp/${k}`,
   "in a temp folder's name": (k) => `/tmp/aboard-ops-${k}/nope`,
   "in a macOS temp path": (k) => `/var/folders/xy/k8f3n2m1d0s9q7r6p5t4w3v20000gn/T/${k}/work`,
@@ -26,11 +27,10 @@ const WHERE: Record<string, (key: string) => string> = {
 };
 
 /**
- * How many of the KEYS keys of each kind `redact` lets through, as it stood before it kept any temp path whole. Short
- * keys go through bare, as any run under 32 characters does, and some longer ones look too little like a key; hex is
- * redacted only inside a path whose capitals make the whole run look like one. A rule
- * that keeps more text whole only lets more through, never less: so while every count here holds, it lets through
- * exactly the keys it did, and none that it redacted.
+ * How many of the KEYS keys of each kind `redact` lets through. Short keys go through bare, as any run under 32
+ * characters does, and some longer ones look too little like a key; hex is redacted only inside a path whose capitals
+ * make the whole run look like one. A change that only keeps more text whole lets more through, never less: while
+ * every count here holds, it lets through exactly the keys this rule does.
  */
 const LET_THROUGH: Record<string, number> = {
   "16-byte base64, bare": 50_000,
