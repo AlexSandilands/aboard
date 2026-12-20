@@ -6,7 +6,7 @@ import { redact } from "./claudeTranscript.ts";
  * Keys that look like real ones, the same for every run: the first `bytes` of sha256("fixture<i>"), encoded.
  * PR #318's review found three tries at keeping temp paths whole that let such keys through; this sweep is how.
  */
-const key = (i: number, bytes: number, encoding: "base64" | "base64url") =>
+const key = (i: number, bytes: number, encoding: "base64" | "base64url" | "hex") =>
   createHash("sha256").update(`fixture${i}`).digest().subarray(0, bytes).toString(encoding);
 
 const KEYS = 50_000;
@@ -27,7 +27,8 @@ const WHERE: Record<string, (key: string) => string> = {
 
 /**
  * How many of the KEYS keys of each kind `redact` lets through, as it stood before it kept any temp path whole. Short
- * keys go through bare, as any run under 32 characters does, and some longer ones look too little like a key. A rule
+ * keys go through bare, as any run under 32 characters does, and some longer ones look too little like a key; hex is
+ * redacted only inside a path whose capitals make the whole run look like one. A rule
  * that keeps more text whole only lets more through, never less: so while every count here holds, it lets through
  * exactly the keys it did, and none that it redacted.
  */
@@ -50,6 +51,15 @@ const LET_THROUGH: Record<string, number> = {
   "16-byte base64url, in a Windows temp path": 6_912,
   "16-byte base64url, in a macOS temp root": 0,
   "16-byte base64url, as a Windows user's folder": 1_448,
+  "16-byte hex, bare": 50_000,
+  "16-byte hex, in a link": 50_000,
+  "16-byte hex, after a numeric id": 50_000,
+  "16-byte hex, in /tmp": 50_000,
+  "16-byte hex, in a temp folder's name": 50_000,
+  "16-byte hex, in a macOS temp path": 50_000,
+  "16-byte hex, in a Windows temp path": 0,
+  "16-byte hex, in a macOS temp root": 0,
+  "16-byte hex, as a Windows user's folder": 0,
   "24-byte base64, bare": 7_077,
   "24-byte base64, in a link": 7_059,
   "24-byte base64, after a numeric id": 3_963,
@@ -68,6 +78,15 @@ const LET_THROUGH: Record<string, number> = {
   "24-byte base64url, in a Windows temp path": 611,
   "24-byte base64url, in a macOS temp root": 0,
   "24-byte base64url, as a Windows user's folder": 233,
+  "24-byte hex, bare": 50_000,
+  "24-byte hex, in a link": 50_000,
+  "24-byte hex, after a numeric id": 50_000,
+  "24-byte hex, in /tmp": 50_000,
+  "24-byte hex, in a temp folder's name": 50_000,
+  "24-byte hex, in a macOS temp path": 50_000,
+  "24-byte hex, in a Windows temp path": 0,
+  "24-byte hex, in a macOS temp root": 0,
+  "24-byte hex, as a Windows user's folder": 0,
   "32-byte base64, bare": 773,
   "32-byte base64, in a link": 754,
   "32-byte base64, after a numeric id": 0,
@@ -86,10 +105,19 @@ const LET_THROUGH: Record<string, number> = {
   "32-byte base64url, in a Windows temp path": 108,
   "32-byte base64url, in a macOS temp root": 0,
   "32-byte base64url, as a Windows user's folder": 31,
+  "32-byte hex, bare": 50_000,
+  "32-byte hex, in a link": 50_000,
+  "32-byte hex, after a numeric id": 50_000,
+  "32-byte hex, in /tmp": 50_000,
+  "32-byte hex, in a temp folder's name": 50_000,
+  "32-byte hex, in a macOS temp path": 50_000,
+  "32-byte hex, in a Windows temp path": 0,
+  "32-byte hex, in a macOS temp root": 0,
+  "32-byte hex, as a Windows user's folder": 0,
 };
 
 const KINDS = [16, 24, 32].flatMap((bytes) =>
-  (["base64", "base64url"] as const).flatMap((encoding) =>
+  (["base64", "base64url", "hex"] as const).flatMap((encoding) =>
     Object.entries(WHERE).map(([where, within]) => ({
       name: `${bytes}-byte ${encoding}, ${where}`,
       bytes,
@@ -99,7 +127,7 @@ const KINDS = [16, 24, 32].flatMap((bytes) =>
   ),
 );
 
-// 2,700,000 calls to redact: seconds here, more on a busy Windows runner.
+// 4,050,000 calls to redact: seconds here, more on a busy Windows runner.
 describe("redact over 50,000 generated keys of each kind", { timeout: 120_000 }, () => {
   it.each(KINDS)("lets through no more keys than before: $name", ({ name, bytes, encoding, within }) => {
     let through = 0;

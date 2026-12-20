@@ -111,9 +111,12 @@ function looksLikeKey(run: string): boolean {
   return dense && (run.includes("+") || run.endsWith("=") || parts.some((part) => part.length >= 20));
 }
 
-/** The folders temp files are made in: Linux, macOS (`/var/folders/xy/…/T`) and Windows written with `/`. */
+/**
+ * The folders temp files are made in: Linux, macOS (`/var/folders/xy/…/T`, its folders named for the user, never only
+ * hex) and Windows written with `/`.
+ */
 const TEMP_ROOT =
-  /^(?:\/(?:tmp|var\/tmp)\/|(?:\/private)?\/var\/folders\/[a-z\d_]+\/[a-z\d_]+\/T\/|[A-Za-z]:\/(?:Users\/([^/]+)\/AppData\/Local\/Temp|Windows\/Temp)\/)/;
+  /^(?:\/(?:tmp|var\/tmp)\/|(?:\/private)?\/var\/folders\/[a-z\d_]{2}\/(?=[a-z\d_]*[g-z_])[a-z\d_]{20,40}\/T\/|[A-Za-z]:\/(?:Users\/([^/]+)\/AppData\/Local\/Temp|Windows\/Temp)\/)/;
 /** A Windows user's folder: a name (`alex`, `Alex`) or its 8.3 short form (`RUNNER~1`). */
 const USER_NAME = /^(?:[A-Z]?[a-z]+\d*|[A-Z\d]{1,6}~\d)$/;
 /** How far before a run its temp path may start. A longer path is redacted as before. */
@@ -125,8 +128,11 @@ const PATH_CHAR = /[\w.~+/:-]/;
  * random characters, which have capitals.
  */
 const MADE_TEMP_NAME = /^(?:[a-z]+\d*[-._])+[A-Za-z\d]{6,10}$/;
-/** A name with no capitals, in pieces that are words, numbers or hex: `aboard-t3-8d4efc7d`, a uuid, `w10`. */
-const PLAIN_NAME = /^(?:[a-z]+\d*|\d+|[\da-f]+)?(?:[-._~](?:[a-z]+\d*|\d+|[\da-f]+)?)*$/;
+/**
+ * A name with no capitals, in pieces that are words, numbers or hex: `aboard-t3-8d4efc7d`, a uuid, `w10`. A number
+ * or hex piece is at most 16 characters: a longer one may be a hex key.
+ */
+const PLAIN_NAME = /^(?:[a-z]+\d*|[\da-f]{1,16})?(?:[-._~](?:[a-z]+\d*|[\da-f]{1,16})?)*$/;
 
 /**
  * Whether a long run is part of a path in a temp folder whose names hold nothing like a key: the key check would take
