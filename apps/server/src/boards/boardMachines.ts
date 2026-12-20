@@ -238,6 +238,8 @@ export function createSharedMachines(deps: SharedMachinesDeps): SharedMachines {
                 30_000,
               );
               if (!res.ok) throw new Error(`${descriptor.name} answered ${res.status} to the losses it is owed`);
+              // Kept there now: the stops among them are told.
+              board.ctx.services.holds.kept(machine.id, fences);
             }
           },
         }

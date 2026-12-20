@@ -61,7 +61,7 @@ async function setup() {
   };
   const fence = () => board.services.holds.fence(made.id);
   const later = (ms: number) => (clock.now = new Date(clock.now.getTime() + ms));
-  return { ...pair, task: made, laptop, ask, fence, later };
+  return { ...pair, project, task: made, laptop, ask, fence, later };
 }
 
 describe("a start grant from Cortex (ADR 0048)", () => {
@@ -203,6 +203,80 @@ describe("a start grant from Cortex (ADR 0048)", () => {
     later(grantedAt + GRANT_LASTS_MS - clock.now.getTime());
     const after = await board.integrations.remoteWork.t3(task.id, message)!.catch((error: unknown) => error);
     expect(String(after)).not.toContain("is moving");
+  });
+
+  it("holds a session reopened on the machine a task moved to while the old one may start", async () => {
+    const { board, runner, laptop, task, ask, fence, link } = await setup();
+    expect(await ask(runner, fence())).toEqual({ granted: true });
+    await link(false);
+    await asOwner(() => board.integrations.fleetSync.reassign(task.id, laptop.machine.id, "user"));
+    // Reopening an ended session there starts its CLI again: it waits as a new one would.
+    await expect(board.integrations.remoteWork.openSession(task.id, "link-1")).rejects.toThrow(
+      "is moving to laptop once engine has let it go",
+    );
+  });
+
+  it("asks a grant for a start the user asks for on the holder, so a move of the task waits for it", async () => {
+    const { board, machine, laptop, task, ask, fence, link } = await setup();
+    expect(board.services.holds.grantedAt(task.id, machine.id)).toBeNull();
+    const message = { op: "message", taskId: task.id, linkId: "link-1", text: "Go on", commandId: "c-1" } as const;
+    // engine has no such thread; it asked for its grant before it looked.
+    await expect(board.integrations.remoteWork.t3(task.id, message)).rejects.toThrow(
+      "That thread isn't linked to this task",
+    );
+    expect(board.services.holds.grantedAt(task.id, machine.id)).not.toBeNull();
+    await link(false);
+    await asOwner(() => board.integrations.fleetSync.reassign(task.id, laptop.machine.id, "user"));
+    expect(await ask(laptop.app, fence())).toMatchObject({ granted: false });
+  });
+
+  it("refuses on the machine a start the user asked for at a count since overtaken, before T3 Code hears of it", async () => {
+    const { board, runner, machine, task, fence } = await setup();
+    const sent = fence();
+    const carried = await board.integrations.remoteWork.carried(task.id, machine.id);
+    // The task is stopped before the message arrives: engine keeps the stop's count.
+    await board.integrations.stopTask(task.id, "the user stopped it");
+    expect(runner.services.holds.revoked(task.id, sent)).toBe(true);
+    const late = { op: "message", taskId: task.id, linkId: "link-1", text: "Go on", commandId: "c-1", carried };
+    await expect(runner.integrations.runnerHost.interactive.t3({ ...late, fence: sent })).rejects.toThrow(
+      "Not started: its task was taken from engine or stopped after this was sent",
+    );
+    // Without a count (one that starts nothing) it goes on to T3 Code, which has no such thread.
+    const after = await runner.integrations.runnerHost.interactive.t3(late).catch((error: unknown) => error);
+    expect(String(after)).not.toContain("Not started");
+  });
+
+  it("tells a machine that comes back of a stop that didn't reach it, though the run it was for has ended", async () => {
+    const { board, runner, machine, project, link } = await setup();
+    // A task nobody holds, with a Sail run sent to engine.
+    const other = asOwner(() => board.services.tasks.create({ projectId: project.id, title: "Tidy up", plan: PLAN }));
+    const sent = board.services.holds.fence(other.id);
+    const run = board.services.sail.start(
+      board.services.sail.record({
+        automation: SAIL_START_PLANNED,
+        candidate: {
+          dedupeKey: `start:${other.id}`,
+          summary: "Start planned",
+          taskId: other.id,
+          projectId: project.id,
+        },
+        dryRun: false,
+      })!.id,
+    );
+    board.services.sail.ranOn(run.id, machine.id);
+    await link(false);
+    // The stop can't reach engine, and the run ends here before engine is back.
+    await board.integrations.stopTask(other.id, "the user stopped it").catch(() => null);
+    board.services.sail.finish(run.id, { status: "failed", error: "Stopped" });
+    expect(board.services.holds.stoppedFence(other.id)).toBeGreaterThan(sent);
+    expect(board.services.holds.owedStops(machine.id)).toEqual([
+      { taskId: other.id, below: board.services.holds.stoppedFence(other.id) },
+    ]);
+
+    await link(true);
+    await expect.poll(() => runner.services.holds.revoked(other.id, sent)).toBe(true);
+    // Kept there: no longer owed.
+    await expect.poll(() => board.services.holds.owedStops(machine.id)).toEqual([]);
   });
 
   it("answers nothing over a connection that isn't the machine's live one, or that hasn't been told its losses yet", async () => {

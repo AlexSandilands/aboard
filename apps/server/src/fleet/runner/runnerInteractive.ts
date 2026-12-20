@@ -29,6 +29,7 @@ import {
 } from "@repo/contracts";
 import { createWorktree } from "../../sail/worktrees.ts";
 import { AppError } from "../../errors.ts";
+import { RunAbandonedError } from "../../sail/types.ts";
 import { isPlainFolder } from "../../services/projects.ts";
 import type { Services } from "../../services/types.ts";
 import type { RunGit } from "../../integrations/backup/backup.ts";
@@ -47,6 +48,7 @@ import {
   type DetachedHost,
 } from "./detachedSessions.ts";
 import type { CarriedLinker } from "./carriedLinks.ts";
+import type { LeasedJob, StartLease } from "./startLease.ts";
 
 // Interactive work Cortex starts on this runner (docs/features/fleet.md#interactive-work): threads in this machine's
 // own T3 Code, and CLI sessions started here in a detached tmux session (detachedSessions.ts), for a task it holds. The
@@ -137,6 +139,11 @@ export function createRunnerInteractive(deps: {
   worktreesDir: string;
   /** This machine, as a link made here names it. */
   machine: () => { id: string; name: string };
+  /**
+   * The start lease of a start Cortex sent with the task's count (ADR 0048, `startLeaseFor`); absent where nothing is
+   * leased (a board's own runner).
+   */
+  leases?: (job: LeasedJob) => StartLease;
   /** Starts sessions here by itself, for a cloud board; absent where that can't be done. */
   detached?: DetachedHost;
   /**
@@ -214,6 +221,22 @@ export function createRunnerInteractive(deps: {
     return s.workingCopies.boardProjects().find((p) => p.boardId === projectId)?.project ?? null;
   };
 
+  /**
+   * A start's lease, for one Cortex sent with the task's count; null for one without. Its refusal answers the board's
+   * dialog as a conflict, with why.
+   */
+  const leaseFor = (taskId: string, fence: number | undefined): { check(): Promise<void> } | null => {
+    if (fence === undefined || !deps.leases) return null;
+    const lease = deps.leases({ id: `interactive-${crypto.randomUUID()}`, taskId, fence });
+    return {
+      check: () =>
+        lease.check().catch((error: unknown) => {
+          if (error instanceof RunAbandonedError) throw new AppError("CONFLICT", `Not started: ${error.message}`);
+          throw error;
+        }),
+    };
+  };
+
   return {
     async t3(raw) {
       const request = MachineT3Request.parse(raw);
@@ -229,6 +252,11 @@ export function createRunnerInteractive(deps: {
         });
       }
       const task = taskFor(request.carried);
+      // A start Cortex sent with the task's count goes only under a start lease at it (ADR 0048): asked first, which
+      // makes a move of the task wait for it, and again as T3 Code's launch or message goes.
+      const lease = request.op === "options" ? null : leaseFor(task.id, request.fence);
+      await lease?.check();
+      const lastWord = lease ? () => lease.check() : undefined;
       switch (request.op) {
         case "options":
           return deps.t3.projectLaunchOptions(task.projectId, {
@@ -244,7 +272,11 @@ export function createRunnerInteractive(deps: {
             if (root) await deps.runGit(["fetch", "--quiet", "origin"], root).catch(() => null);
           }
           // The thread goes back, and the board links it; and is linked from here too, in case that answer is lost.
-          const started = await deps.t3.startCarriedThread(task, request.input);
+          const started = await deps.t3.startCarriedThread(
+            task,
+            request.input,
+            lastWord ? { beforeLaunch: lastWord } : {},
+          );
           void deps.linker?.link(task.id, { t3Thread: started.thread }, request.actor);
           return started;
         }
@@ -254,7 +286,11 @@ export function createRunnerInteractive(deps: {
             throw new AppError("VALIDATION", "A thread started without the dialog makes its own new worktree");
           }
           // The board built the choice from its own settings and the hand-off; this machine only carries it out.
-          const launch = { ...input, ...(workspace ? { workspace } : {}) };
+          const launch = {
+            ...input,
+            ...(workspace ? { workspace } : {}),
+            ...(lastWord ? { beforeLaunch: lastWord } : {}),
+          };
           const launched = await deps.t3.launchCarriedThread(task, launch);
           void deps.linker?.link(task.id, { t3Thread: launched.thread }, request.actor);
           return launched;
@@ -264,7 +300,7 @@ export function createRunnerInteractive(deps: {
           if (link?.kind !== "t3_thread") {
             throw new AppError("NOT_FOUND", "That thread isn't linked to this task");
           }
-          await deps.t3.sendToThread(link, request.text, request.commandId);
+          await deps.t3.sendToThread(link, request.text, request.commandId, lastWord ? { beforeSend: lastWord } : {});
           return { sent: true };
         }
       }
@@ -293,6 +329,9 @@ export function createRunnerInteractive(deps: {
     async session(raw) {
       const request = MachineSessionRequest.parse(raw);
       const task = taskFor(request.carried);
+      // Under a start lease at the count Cortex sent it with (ADR 0048), asked again right before a CLI it starts.
+      const lease = leaseFor(task.id, request.fence);
+      await lease?.check();
       const s = deps.services();
       const { start } = request;
       if (start && !request.tmux) throw new AppError("VALIDATION", "A session started here needs its tmux session");
@@ -308,6 +347,7 @@ export function createRunnerInteractive(deps: {
       if (request.workspace.mode === "new_worktree" && !isPlainFolder(root)) {
         // The board names a branch as its own checkout has it; this machine builds on origin's copy, after a fetch.
         const baseRef = request.workspace.baseRef?.replace(/^origin\//, "") ?? null;
+        await lease?.check();
         try {
           const worktree = await createWorktree(deps.runGit, {
             repo: root,
@@ -359,6 +399,7 @@ export function createRunnerInteractive(deps: {
             tmux: request.tmux,
             cwd,
             tmuxPath,
+            ...(lease ? { beforeStart: () => lease.check() } : {}),
             script: detachedSessionScript({
               cwd,
               argv,
@@ -397,8 +438,10 @@ export function createRunnerInteractive(deps: {
           clis: cliStatuses(host, found),
         };
       }
-      taskFor(request.carried);
+      const task = taskFor(request.carried);
       const link = linkOf(request.linkId, request.carried);
+      // Resuming an ended session is a start: under a start lease at the count Cortex sent it with (ADR 0048).
+      const lease = leaseFor(task.id, request.fence);
       if (link?.kind !== "agent_session") {
         throw new AppError("NOT_FOUND", "That session isn't linked to this task");
       }
@@ -417,10 +460,12 @@ export function createRunnerInteractive(deps: {
         throw new AppError("CONFLICT", `The session is still running on ${deps.machine().name}, outside tmux`);
       }
       if (!existsSync(ref.cwd)) throw new AppError("VALIDATION", `The session's folder no longer exists: ${ref.cwd}`);
+      await lease?.check();
       await startDetached(host, {
         tmux,
         cwd: ref.cwd,
         tmuxPath,
+        ...(lease ? { beforeStart: () => lease.check() } : {}),
         script: detachedSessionScript({
           cwd: ref.cwd,
           argv: resumeArgv(ref, "resume"),

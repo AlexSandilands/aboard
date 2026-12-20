@@ -70,7 +70,7 @@ import type { MachineRecord } from "../db/repos/fleet.ts";
 import { createFleetClient, readDescriptor } from "../fleet/cortex/fleetClient.ts";
 import { createSeenAgents } from "../fleet/runner/share.ts";
 import { createBridgeChannel } from "../fleet/runner/bridgeChannel.ts";
-import { startLeaseFor } from "../fleet/runner/startLease.ts";
+import { startLeaseFor, type StartLeaseDeps } from "../fleet/runner/startLease.ts";
 import { createCarriedLinker } from "../fleet/runner/carriedLinks.ts";
 import { createCheckouts } from "../fleet/runner/checkouts.ts";
 import { createMachineContact } from "../fleet/cortex/contact.ts";
@@ -562,6 +562,13 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     ...(overrides.log ? { log: overrides.log } : {}),
   });
   const machineStarts = stopper.runner(machineRunner);
+  // What a start lease asks through (ADR 0048), for the jobs and the interactive starts Cortex sends.
+  const leaseDeps: StartLeaseDeps = {
+    cortex: () => deps.runner?.cortex() ?? null,
+    revoked: (taskId, fence) => deps.services().holds.revoked(taskId, fence),
+    machineName: () => deps.services().settings.get().machineName,
+    ...overrides.runnerHost?.startLease,
+  };
   const runner: Runner = isRunner
     ? {
         async start(request, update) {
@@ -689,6 +696,8 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
                 30_000,
               );
               if (!res.ok) throw new Error(`${descriptor.name} answered ${res.status} to the losses it is owed`);
+              // Kept there now: the stops among them are told.
+              if (machine) deps.services().holds.kept(machine.id, fences);
             },
             // A server with a list of boards keeps a count (boardMachines.ts); one board alone is a test's.
           }
@@ -939,17 +948,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
         return reply.refusal === null ? null : { why: reply.refusal, liveAgent: reply.liveAgent === true };
       },
       // A task's work Cortex sent starts only under a grant it asks for over the connection open then (ADR 0048).
-      leases: (job, signal) =>
-        startLeaseFor(
-          {
-            cortex: () => deps.runner?.cortex() ?? null,
-            revoked: (taskId, fence) => deps.services().holds.revoked(taskId, fence),
-            machineName: () => deps.services().settings.get().machineName,
-            ...overrides.runnerHost?.startLease,
-          },
-          job,
-          signal,
-        ),
+      leases: (job, signal) => startLeaseFor(leaseDeps, job, signal),
       ensureEpicBranch: ensureEpicBranchOf,
       // The session's state follows its run, which ended without the harness's files changing.
       runEnded: refreshSession,
@@ -1024,6 +1023,8 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     }),
     interactive: createRunnerInteractive({
       services: deps.services,
+      // As a job's: a session or thread Cortex starts here goes under a grant too (ADR 0048).
+      leases: (job) => startLeaseFor(leaseDeps, job),
       t3: ownT3,
       runGit: overrides.sailGit ?? defaultRunGit,
       worktreesDir: deps.config.worktreesDir,

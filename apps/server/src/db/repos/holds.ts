@@ -393,6 +393,29 @@ export function createHoldsRepo(sql: Sql) {
         grantedAt,
       );
     },
+    /** A stop sent to the machine at `below`, owed until it has kept it; the higher of two stays. */
+    putOwedStop(taskId: string, machineId: string, below: number): void {
+      sql.run(
+        `INSERT INTO owed_stops (task_id, machine_id, below) VALUES (?, ?, ?)
+         ON CONFLICT (task_id, machine_id) DO UPDATE SET below = max(below, excluded.below)`,
+        taskId,
+        machineId,
+        below,
+      );
+    },
+    /** The stops the machine is still owed. */
+    owedStops(machineId: string): { taskId: string; below: number }[] {
+      return sql
+        .all<{ task_id: string; below: number }>(
+          "SELECT task_id, below FROM owed_stops WHERE machine_id = ? ORDER BY task_id",
+          machineId,
+        )
+        .map((r) => ({ taskId: r.task_id, below: r.below }));
+    },
+    /** The machine keeps the task's count at `below` or more: the stops it was owed at or under it are told. */
+    dropOwedStops(taskId: string, machineId: string, below: number): void {
+      sql.run("DELETE FROM owed_stops WHERE task_id = ? AND machine_id = ? AND below <= ?", taskId, machineId, below);
+    },
     /** Grants given before `before`, long over. */
     pruneGrants(before: string): void {
       sql.run("DELETE FROM start_grants WHERE granted_at < ?", before);

@@ -555,9 +555,14 @@ export interface T3Integration {
   launchTaskThread(taskId: string, input: TaskThreadInput, actor: string): Promise<TaskThreadLaunch>;
   /**
    * On a runner of a Cortex, which keeps no copy of the task (ADR 0042): `startThread` for the task Cortex sent, its
-   * `projectId` this machine's own. Links nothing: answers the thread, which Cortex links.
+   * `projectId` this machine's own. Links nothing: answers the thread, which Cortex links. `beforeLaunch` is the last
+   * word before T3 Code's launch call, as for `launchTaskThread`.
    */
-  startCarriedThread(task: TaskSummary, input: StartT3ThreadInput): Promise<CarriedThread>;
+  startCarriedThread(
+    task: TaskSummary,
+    input: StartT3ThreadInput,
+    opts?: { beforeLaunch?: () => Promise<void> },
+  ): Promise<CarriedThread>;
   /** The same for `launchTaskThread`. */
   launchCarriedThread(task: TaskSummary, input: TaskThreadInput): Promise<CarriedThreadLaunch>;
   /**
@@ -1375,7 +1380,8 @@ export function createT3Integration(deps: {
     // The public one is the card's launch dialog; launchTaskThread (MCP, Sail) starts threads internally.
     startThread: (taskId, input, actor) => startThread(taskId, input, actor, input.title, input.followUp === true),
     launchTaskThread,
-    startCarriedThread: (task, input) => startCarried(task, input, input.title, input.followUp === true),
+    startCarriedThread: (task, input, opts) =>
+      startCarried(task, input, input.title, input.followUp === true, opts?.beforeLaunch),
     launchCarriedThread,
     sendToThread,
     threadWorkspace,

@@ -1969,8 +1969,10 @@ earlier.
 - **A refusal for now.** Cortex answers a move still waiting (below) with `retryAt`: the runner asks again then, at
   most every 15 seconds, for up to 10 minutes. Any other refusal ends the run as stopped, with Cortex's reason.
 - **Revocations before renewal.** After the welcome, Cortex sends the machine every loss it is owed
-  (`fleetSync.owed`: each give-up still to tell, with its count, and the count of the last stop of each task it holds or
-  runs a Sail run of, so a stop that didn't reach it while it was away is kept too) as `POST /fleet/fences`, and grants nothing over that
+  (`fleetSync.owed`: each give-up still to tell, with its count; each stop sent to it that it hasn't kept, written down
+  as it is sent (`owed_stops`, by task and machine) and dropped once the machine answers it or takes the batch, so a stop
+  that didn't reach it is told though the task's run ended here meanwhile; and the count of the last stop of each task
+  it holds or runs a Sail run of) as `POST /fleet/fences`, and grants nothing over that
   connection until the machine has answered it (`revoked`, tried again every 10 seconds). The machine refuses each task
   below its count at once, before its give-up is sent with the sync pass. Whether the connection is still the live one is
   asked of `MachineConnections` per device, which every board on the server shares, at each grant.
@@ -1984,9 +1986,14 @@ earlier.
   Meanwhile the task's card and panel say so in one line (`TaskSummary.moving`, `MovingLine`): "Moving to laptop when
   engine answers, or at 10:42", or "Waiting for engine to let it go, or until 10:42" when no machine holds it. The
   board drops it when the old machine answers; the browser's own clock, when the time passes. What the user starts on
-  the new machine asks no grant (a T3 Code thread from the dialog or a hand-off, a message into a thread, a terminal
-  session), so Cortex refuses it meanwhile itself, saying for how long (`holds.movingTo`, `notMoving` in
-  `remoteWork.ts`).
+  the new machine (a T3 Code thread from the dialog or a hand-off, a message into a thread, a terminal session, one
+  reopened) Cortex refuses meanwhile itself, saying for how long (`holds.movingTo`, `notMoving` in `remoteWork.ts`).
+- **What the user starts has a lease too.** Such a start goes to the machine with the task's count (`fence` on
+  `/fleet/t3`'s start, launch and message, `/fleet/sessions` and a detached session's `open`), and the machine holds
+  it to a start lease as a job's: asked as the request arrives, which writes the grant down so a move of the task
+  waits for it, then again before the worktree, right before T3 Code's launch or message call (`beforeLaunch`,
+  `beforeSend`), and right before tmux starts a CLI or resumes an ended one (`startDetached`'s `beforeStart`). A refusal
+  answers the dialog as a conflict, "Not started: …".
 - **Removing a machine** revokes its credential at once. Its grants have no tie to the machine's row, so they outlive
   it and hold its tasks' new placements back until they run out.
 - **Unheld tasks.** A job of a task no machine holds (Any machine, a project that runs on a machine) is granted by the

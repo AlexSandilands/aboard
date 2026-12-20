@@ -146,6 +146,11 @@ export type MachineTranscriptRequest = z.infer<typeof MachineTranscriptRequest>;
  * from this, and answers the thread or session it started for Cortex to link (`CarriedThread`, `session`).
  */
 const carried = CarriedTask.optional();
+/**
+ * The task's count when Cortex sent a start the user asked for (a thread, a message, a session): the machine starts it
+ * only under a start lease at that count, as a job (ADR 0048), checked again right before it starts.
+ */
+const startFence = z.number().int().nonnegative().optional();
 
 /**
  * `POST /fleet/t3`: Cortex acting in the machine's own T3 Code (docs/features/fleet.md#t3-code-on-the-machine): the
@@ -183,6 +188,7 @@ export const MachineT3Request = z.discriminatedUnion("op", [
     input: StartT3ThreadInput,
     actor: z.string(),
     carried,
+    fence: startFence,
   }),
   /**
    * Starts a thread without the dialog (a custom hand-off), on the choice the board made. Answers what the board's
@@ -207,6 +213,7 @@ export const MachineT3Request = z.discriminatedUnion("op", [
     }),
     actor: z.string(),
     carried,
+    fence: startFence,
   }),
   /** Posts a message into one of the task's threads. */
   z.object({
@@ -216,6 +223,7 @@ export const MachineT3Request = z.discriminatedUnion("op", [
     text: z.string().min(1),
     commandId: z.string().min(1),
     carried,
+    fence: startFence,
   }),
 ]);
 export type MachineT3Request = z.infer<typeof MachineT3Request>;
@@ -258,6 +266,7 @@ export const MachineSessionRequest = z.object({
     })
     .optional(),
   carried,
+  fence: startFence,
 });
 export type MachineSessionRequest = z.infer<typeof MachineSessionRequest>;
 
@@ -297,6 +306,7 @@ export const MachineDetachedSessionRequest = z.discriminatedUnion("op", [
     taskId: z.string().min(1),
     linkId: z.string().min(1),
     carried,
+    fence: startFence,
   }),
 ]);
 export type MachineDetachedSessionRequest = z.infer<typeof MachineDetachedSessionRequest>;

@@ -213,8 +213,8 @@ export interface FleetSync {
    */
   ask(machineId: string, method: string, params: unknown, over?: AskedOver): Promise<unknown>;
   /**
-   * Each loss the machine is owed, by its count, and each stop's count of a task it holds or runs: sent as its
-   * connection opens, before any start grant (ADR 0048).
+   * Each loss the machine is owed, by its count, each stop sent to it it hasn't kept, and each stop's count of a task
+   * it holds or runs: sent as its connection opens, before any start grant (ADR 0048).
    */
   owed(machineId: string): FenceFloors["fences"];
   /** How a machine's tool calls are run; set once the app that serves them exists. */
@@ -956,6 +956,8 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
     try {
       // The machine has no copy of the task: it goes with the stop (ADR 0042). With the stop's fence count, so what was
       // sent before it and comes after is refused there.
+      // Owed until it is kept: one that doesn't arrive goes with what the machine is told as it next connects.
+      if (fence !== undefined) services().holds.stopOwed(taskId, machine.id, fence);
       const body: StopTaskBody = {
         carried: await carriedTo(taskId, machine.id),
         ...(fence !== undefined ? { fence } : {}),
@@ -1027,16 +1029,21 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
         const loss = s.holds.loss(taskId, machineId);
         return loss ? [{ taskId, below: loss.seq }] : [];
       });
-      // And every stop's count of a task it holds or runs a Sail run of: a stop that didn't reach it (it was away) is
-      // kept by nothing else, and the machine keeps the highest count it is told, so one it had already is no harm.
+      // And every stop sent to it that it hasn't kept (it was away, or the answer was lost), whatever became of the
+      // task's hold or runs since; and the last stop's count of a task it holds or runs a Sail run of, should one have
+      // been sent before stops were written down. The machine keeps the highest count it is told, so one it had already
+      // is no harm.
       const near = new Set([
         ...s.holds.forMachine(machineId).map((h) => h.taskId),
         ...s.sail.taskIdsRunningOn(machineId),
       ]);
-      const stops = [...near].flatMap((taskId) => {
-        const below = s.holds.stoppedFence(taskId);
-        return below > 0 ? [{ taskId, below }] : [];
-      });
+      const stops = [
+        ...s.holds.owedStops(machineId),
+        ...[...near].flatMap((taskId) => {
+          const below = s.holds.stoppedFence(taskId);
+          return below > 0 ? [{ taskId, below }] : [];
+        }),
+      ];
       return [...losses, ...stops];
     },
 

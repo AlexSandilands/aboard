@@ -61,6 +61,8 @@ export const TABLE_RULES: Readonly<Record<string, TableRule>> = {
   // A runner's: a board has none.
   change_log: "stays",
   revoked_fences: "stays",
+  // Owed to a machine for work this board sent it, which is in this board's store there: told from here.
+  owed_stops: "stays",
   // Tasks a restore took off the board, so of no project: the machine that had one is told here, where it was lost.
   gone_holds: "stays",
   copied_projects: "stays",

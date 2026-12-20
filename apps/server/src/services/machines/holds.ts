@@ -165,8 +165,17 @@ export interface HoldsService {
    * `machineId` that asks no grant: one the user starts in that machine's T3 Code or terminal. Null once it can't.
    */
   movingTo(taskId: string, machineId: string): { fromName: string; until: string } | null;
-  /** The machine has kept the task's count at `below` (its give-up or a stop answered): its grants below are over. */
+  /**
+   * The machine has kept the task's count at `below` (its give-up or a stop answered): its grants below are over, and
+   * so are the stops it was owed up to it.
+   */
   acknowledged(taskId: string, machineId: string, below: number): void;
+  /** A stop of the task at `below` is on its way to the machine: owed to it until it keeps it (`acknowledged`, `kept`). */
+  stopOwed(taskId: string, machineId: string, below: number): void;
+  /** The stops the machine is owed, each by its count: told it as it connects (`fleetSync.owed`). */
+  owedStops(machineId: string): { taskId: string; below: number }[];
+  /** The machine took the counts it was told as it connected: the stops at or under each are told. */
+  kept(machineId: string, fences: readonly { taskId: string; below: number }[]): void;
   /** When the machine's grant of the task was given (null: none), read before asking it to clean the task up. */
   grantedAt(taskId: string, machineId: string): string | null;
   /**
@@ -379,8 +388,15 @@ export function createHoldsService(
     acknowledged: (taskId, machineId, below) =>
       core.write((fx) => {
         holds.dropGrants(taskId, machineId, below);
+        holds.dropOwedStops(taskId, machineId, below);
         // The task no longer waits for it to move: open browsers drop the line.
         if (repos.tasks.get(taskId)) fx.task(taskId);
+      }),
+    stopOwed: (taskId, machineId, below) => core.write(() => holds.putOwedStop(taskId, machineId, below)),
+    owedStops: (machineId) => holds.owedStops(machineId),
+    kept: (machineId, fences) =>
+      core.write(() => {
+        for (const f of fences) holds.dropOwedStops(f.taskId, machineId, f.below);
       }),
     grantedAt: (taskId, machineId) => holds.grantedAt(taskId, machineId),
     cleanedUp: (taskId, machineId, grantedAt) => {

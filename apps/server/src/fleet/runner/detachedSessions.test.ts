@@ -238,4 +238,20 @@ describe("startDetached", () => {
     await expect(startDetached(host, input())).rejects.toThrow(/tmux couldn't start the session on engine: bad cwd/);
     expect(readdirSync(host.scriptsDir)).toEqual([]);
   });
+
+  it("asks its start lease last, after an ended session is closed, and starts nothing when it is refused", async () => {
+    const { host, calls } = hostWith((_, args) => (args[0] === "show-options" ? ok("1\n") : ok()));
+    const asked: string[] = [];
+    const refused = startDetached(host, {
+      ...input(),
+      beforeStart: async () => {
+        asked.push(calls.map((c) => c.args[0]).join(","));
+        throw new Error("its task was taken from engine");
+      },
+    });
+    await expect(refused).rejects.toThrow("its task was taken from engine");
+    expect(asked[0]).toContain("kill-session");
+    expect(calls.some((c) => c.args.includes("new-session"))).toBe(false);
+    expect(readdirSync(host.scriptsDir)).toEqual([]);
+  });
 });

@@ -1228,9 +1228,9 @@ export function createRemoteWork(deps: {
   };
 
   /**
-   * A start the user asks for on the machine holding a task (a T3 Code thread, a message into one, a terminal session)
-   * asks no start grant, so it waits here as a job's grant would: while the machine the task moved from may still start
-   * it (ADR 0048, `holds.movingTo`).
+   * A start the user asks for on the machine holding a task (a T3 Code thread, a message into one, a terminal session,
+   * one reopened) waits here as a job's grant would: while the machine the task moved from may still start it (ADR
+   * 0048, `holds.movingTo`). The machine then holds it to a start lease at the count it was sent with.
    */
   const notMoving = (taskId: string, machine: { id: string; name: string }): void => {
     const moving = services().holds.movingTo(taskId, machine.id);
@@ -1256,7 +1256,13 @@ export function createRemoteWork(deps: {
         const images = request.op === "start" ? (request.input.attachmentIds ?? []) : [];
         await sendLaunchImages(machine, taskId, images);
         const carried = await carriedOf(machine, taskId);
-        const answer = await askNow(machine, "t3", "start T3 Code threads", FLEET_T3_PATH, { ...request, carried });
+        // A start goes with the task's count, which the machine holds it to under a start lease (ADR 0048).
+        const starts = request.op === "start" || request.op === "launch" || request.op === "message";
+        const answer = await askNow(machine, "t3", "start T3 Code threads", FLEET_T3_PATH, {
+          ...request,
+          carried,
+          ...(starts ? { fence: services().holds.fence(taskId) } : {}),
+        });
         if (request.op === "start") {
           const link = linkCarried(taskId, answer, request.actor);
           // The images now belong to the task, as `startThread` gives them. After the link: T3 has its own copy.
@@ -1301,7 +1307,7 @@ export function createRemoteWork(deps: {
           request.start ? "detachedSessions" : "sessions",
           request.start ? "start a session by itself" : "start sessions",
           FLEET_SESSIONS_PATH,
-          { ...request, carried },
+          { ...request, carried, fence: services().holds.fence(taskId) },
         );
         const result = MachineSessionResult.parse(answer);
         // A machine with no copy of the task answers the session it made, which is linked here (ADR 0042).
@@ -1340,11 +1346,14 @@ export function createRemoteWork(deps: {
           "No connected machine holds this session's task, so it can't be opened from here",
         );
       }
+      // Reopening resumes an ended session: a start like any other the user asks for.
+      notMoving(taskId, machine);
       const request: MachineDetachedSessionRequest = {
         op: "open",
         taskId,
         linkId,
         carried: await carriedOf(machine, taskId),
+        fence: services().holds.fence(taskId),
       };
       const answer = await askNow(
         machine,
