@@ -92,6 +92,9 @@ runner, on a made-up machine "Workstation" that never connects.
 - `handback`: a made-up machine "Engine" holding an In progress and a Done task, and a task it handed back by
   itself, for the card's machine letter (held and "ran on") and the panel's "Ran on Engine". The machine never
   connects, so its held tasks show it as away.
+- `moving`: tasks moving off a made-up machine "Engine" that may still start them (ADR 0048): one reassigned to
+  "Laptop", one taken back. The card's and panel's moving line shows until Engine's grants run out, a little over two
+  minutes after the start, so look straight away.
 - `merging`: pull requests ready to merge in each way the server's Merge treats them: a plain one, one with an agent at
   work (the merge dialog warns), and one stuck on a conflict and a failing check (the Cortex offers to hand it to a
   machine).
