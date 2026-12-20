@@ -512,9 +512,11 @@ session's transcript and a pasted image, stay far below it.
   task's image, for an agent there), `findTask` (which task a reference names, for
   [routing among boards](#a-machine-for-several-boards)), `taskLinks` (a task's links now, for
   [stopping](#stopping-a-running-task) it), `callRunTool` and `findRunPr` for a run Cortex sent
-  ([asking the board](#asking-the-board)), and `startCheck`, which a Start planned run Cortex sent asks right before
-  its agent launches: Cortex answers with Start planned's own rule (`startRefusal`, no second agent beside one still
-  linked to the task and not known to be done, [Sail](sail.md)), and only for a run it sent that machine. The runner gives each ask a time limit (a minute, ten for the long tools) and
+  ([asking the board](#asking-the-board)), and `startCheck`, which a Start planned run Cortex sent asks as the last
+  word before its agent launches: Cortex answers with Start planned's own rule (`startRefusalOf`, no second agent
+  beside one still linked to the task and not known to be done, and Sail still wanting the start, [Sail](sail.md)),
+  only for a run it sent that machine, and refuses one whose task was moved or taken from it since; and `startGrant`,
+  a job's [start lease](#the-start-lease). The runner gives each ask a time limit (a minute, ten for the long tools) and
   fails every ask waiting on a socket that drops (`CortexUnreachableError`, `fleet/runner/cortexLink.ts`), noting
   since when Cortex is out of reach.
 
