@@ -184,6 +184,24 @@ function worktreeAt(path: string, root: string): WorktreeLocation | null {
   }
 }
 
+/**
+ * This computer as `sameFolderOn` and `insideFolderOn` take a machine, for reading `path`: a drive-letter path is read
+ * the Windows way wherever it is named, as its key always is.
+ */
+const thisComputerFor = (path: string): { platform: string } => ({
+  platform: /^[a-zA-Z]:([\\/]|$)/.test(path) ? "win32" : process.platform,
+});
+
+/**
+ * A folder an agent names, or undefined for none: leading whitespace and a line ending off, which no absolute path
+ * starts or ends with, but a trailing space kept, since off Windows it is part of a folder's name (`/srv/repo `), and
+ * taking it off would name the sibling `/srv/repo`.
+ */
+const spelledPath = (path: string | undefined): string | undefined => {
+  const spelled = path?.replace(/^\s+/, "").replace(/[\r\n]+$/, "");
+  return spelled?.trim() ? spelled : undefined;
+};
+
 /** The settings key holding the id of the General project (see `ProjectsService.general`). */
 export const GENERAL_PROJECT_KEY = "generalProjectId";
 
@@ -428,7 +446,7 @@ export function createProjectsService(
   function find(ref: ProjectRef, writing: true): Project | null;
   function find(ref: ProjectRef, writing: false): Project;
   function find(ref: ProjectRef, writing: boolean): Project | null {
-    const path = ref.workspacePath?.trim();
+    const path = spelledPath(ref.workspacePath);
     if (ref.projectId) {
       const project = get(ref.projectId);
       // A folder a machine maps to the project, sent with the remote it has gained.
@@ -530,14 +548,21 @@ export function createProjectsService(
   }
 
   function matchPath(path: string): Project | undefined {
-    const literal = matchWorkspace(path);
+    // Only a project whose folder holds the path as this computer reads folders: the key's looser reading (`repo ` as
+    // `repo`, `a\b` as `a/b` off Windows) would hand it a lookalike's project, and bring that back from the archive.
+    const holding = (project: Project | undefined, at: string) =>
+      project?.workspaceRoot && insideFolderOn(thisComputerFor(at), project.workspaceRoot, at) ? project : undefined;
+    const literal = holding(matchWorkspace(path), path);
     const location = mainCheckoutOf(path);
     const boundToWorktree =
       literal && location && isWithinWorkspace(literal.workspaceKey!, normalizeWorkspaceKey(location.worktree));
-    const found = location && !boundToWorktree ? (matchWorkspace(location.path) ?? literal) : literal;
+    const found =
+      location && !boundToWorktree ? (holding(matchWorkspace(location.path), location.path) ?? literal) : literal;
+    if (found || location || !existsSync(path)) return found;
     // A link into the middle of a checkout has no folder in its spelling that the project made for it is keyed by
     // (`checkoutOf` falls back to git's real path), so where it leads is looked up too, after any project of the spelling.
-    return found ?? (location ? undefined : matchWorkspace(canonicalPath(path)));
+    const real = canonicalPath(path);
+    return holding(matchWorkspace(real), real);
   }
 
   const service: ProjectsService = {
@@ -574,7 +599,7 @@ export function createProjectsService(
     knows(ref) {
       const { projectId, workspacePath, repository } = ref;
       if (projectId) return repos.projects.get(projectId) !== null;
-      const path = workspacePath?.trim();
+      const path = spelledPath(workspacePath);
       if (path && !hooks.byRepository && matchPath(path)) return true;
       if (path && hooks.byRepository && ref.machineId && matchOnMachine(ref.machineId, path)) return true;
       const address = repository?.trim() ? repositoryAddressOf(repository.trim()) : null;
@@ -589,7 +614,7 @@ export function createProjectsService(
       const found = find(ref, true);
       if (found) return { project: found, created: false };
       const repository = ref.repository?.trim() ? { repository: ref.repository } : {};
-      const path = ref.workspacePath?.trim();
+      const path = spelledPath(ref.workspacePath);
       if (hooks.byRepository && path && ref.machineId && !ref.repository?.trim()) {
         return { project: service.create({ onMachine: { machineId: ref.machineId, folder: path } }), created: true };
       }
@@ -650,7 +675,19 @@ export function createProjectsService(
         const workspaceKey = workspaceRoot ? normalizeWorkspaceKey(workspaceRoot) : null;
         // Re-adding an archived project's folder brings that project back instead of conflicting.
         const archived = workspaceKey ? repos.projects.byKey(workspaceKey) : null;
-        if (archived?.archivedAt) return service.update(archived.id, { archived: false });
+        if (archived?.archivedAt) {
+          // Found by the looser key (`repo ` as `repo`, `a\b` as `a/b` off Windows): only the same folder comes back.
+          if (
+            archived.workspaceRoot &&
+            !sameFolderOn(thisComputerFor(workspaceRoot!), archived.workspaceRoot, workspaceRoot!)
+          ) {
+            throw new AppError(
+              "CONFLICT",
+              `${workspaceRoot} can't be told apart from ${archived.workspaceRoot}: choose another folder`,
+            );
+          }
+          return service.update(archived.id, { archived: false });
+        }
         assertKeyFree(workspaceKey);
         const ofRepository = hooks.byRepository && repository ? matchRepository(repository) : null;
         if (ofRepository?.archivedAt) return service.update(ofRepository.id, { archived: false });

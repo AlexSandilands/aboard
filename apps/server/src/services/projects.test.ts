@@ -243,6 +243,29 @@ describe("projects", () => {
       expect(s.projects.get(inside.id).onMachine?.remote ?? null).toBeNull();
     });
 
+    it("keeps a space that ends a folder an agent names, so its sibling's archived project stays archived", () => {
+      const { s, engine } = cloud();
+      const repo = s.projects.create({ onMachine: { machineId: engine, folder: "/srv/repo" } });
+      s.projects.update(repo.id, { archived: true });
+      // The checkout root a runner sends for an agent in `/srv/repo /apps`.
+      expect(codeOf(() => s.projects.resolveOrCreate({ workspacePath: "/srv/repo ", machineId: engine }))).toBe(
+        "CONFLICT",
+      );
+      const origin = "https://github.com/acme/spaced";
+      const made = s.projects.resolveOrCreate({
+        workspacePath: "/srv/repo ",
+        machineId: engine,
+        repository: origin,
+        origin,
+      });
+      expect(made.project.id).not.toBe(repo.id);
+      expect(s.projects.get(repo.id)).toMatchObject({ archivedAt: expect.any(String) });
+      expect(s.projects.get(repo.id).onMachine?.remote ?? null).toBeNull();
+      // A line ending or leading space, which no folder starts or ends with, is still taken off.
+      s.projects.update(repo.id, { archived: false });
+      expect(s.projects.resolve({ workspacePath: "  /srv/repo/apps\n", machineId: engine }).id).toBe(repo.id);
+    });
+
     it("brings an archived one back for an agent's folder only where its machine reads the folder as inside it", () => {
       const { s, engine } = cloud();
       const inside = s.projects.create({ onMachine: { machineId: engine, folder: "/srv/repo/inside" } });
@@ -673,6 +696,42 @@ describe("repositoryRootOf", () => {
     expect(isPlainFolder(join(root, "notes"))).toBe(true);
     expect(isPlainFolder(join(root, "repo", "apps"))).toBe(false);
     expect(repositoryRootOf(join(root, "repo", "apps"))).toBe(join(root, "repo"));
+  });
+
+  // A space ending a folder's name is part of it off Windows.
+  it.skipIf(process.platform === "win32")(
+    "brings back no archived sibling for a checkout whose name ends in a space",
+    () => {
+      const root = tempFolder();
+      git(root, "init", "-q", join(root, "repo "));
+      mkdirSync(join(root, "repo"));
+      const s = machineServer().services;
+      const sibling = s.projects.create({ workspaceRoot: join(root, "repo") });
+      s.projects.update(sibling.id, { archived: true });
+      expect(codeOf(() => s.projects.resolveOrCreate({ workspacePath: join(root, "repo ") }))).toBe("CONFLICT");
+      expect(s.projects.get(sibling.id).archivedAt).not.toBeNull();
+    },
+  );
+
+  // A backslash is part of a name off Windows.
+  it.skipIf(process.platform === "win32")(
+    "finds no lookalike's project for a link whose real folder only reads like one",
+    () => {
+      const root = tempFolder();
+      mkdirSync(join(root, "repo\\inside", "apps"), { recursive: true });
+      mkdirSync(join(root, "repo", "inside"), { recursive: true });
+      symlinkSync(join(root, "repo\\inside", "apps"), join(root, "alias"));
+      const s = machineServer().services;
+      s.projects.create({ workspaceRoot: join(root, "repo", "inside") });
+      expect(s.projects.knows({ workspacePath: join(root, "alias") })).toBe(false);
+    },
+  );
+
+  it("doesn't read a folder that isn't on this computer as one under the server's own folder", () => {
+    const s = machineServer().services;
+    s.projects.create({ workspaceRoot: process.cwd() });
+    expect(s.projects.knows({ workspacePath: "D:\\work\\app" })).toBe(false);
+    expect(s.projects.knows({ workspacePath: "relative/nowhere" })).toBe(false);
   });
 
   /** A repository with `inside`, a plain `notes/child`, `alias` linked to `repo/inside` and `repo/out` to `notes/child`. */

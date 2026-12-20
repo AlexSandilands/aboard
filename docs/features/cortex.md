@@ -1108,7 +1108,9 @@ elsewhere as written but for doubled and trailing slashes, so `repo\inside` besi
 A machine that was removed can't say what it runs, so its archived projects come back only for the folder as written. An
 agent's call from a folder brings an archived project back only when its machine reads the folder as inside the
 project's (`insideFolderOn`); otherwise the folder gets its own project, or is refused as a lookalike. A call that names
-a repository too, and the remote it notices, go to the folder's project only by the same rule (`ownFolderOn`).
+a repository too, and the remote it notices, go to the folder's project only by the same rule (`ownFolderOn`). A folder
+an agent names keeps a space that ends it (`/srv/repo ` is not `/srv/repo` off Windows), and a project's folder
+key, which is trimmed, can't bring its sibling's archived project back.
 A project has a repository or a folder on a machine, never both; General has neither. The key is also the project's row on that machine in the board's map of
 folders (`project_folders`, [Projects on a machine](fleet.md#projects-on-a-machine)), kept in step whenever it changes,
 so its Folder row and placement read it as they read any project's folder there.

@@ -20,7 +20,7 @@ import type { ShellRequest } from "../../integrations/shellCommand.ts";
 import type { Runner, RunnerRequest } from "../../sail/types.ts";
 import { sailPlace } from "./workWait.ts";
 import { defaultRunGit, type RunGit } from "../../integrations/backup/backup.ts";
-import { SERVER_WAIT } from "../../test/timeouts.ts";
+import { PROCESS_TEST_TIMEOUT, SERVER_WAIT } from "../../test/timeouts.ts";
 
 // Work without a task on a cloud server (ADRs 0032, 0044): the server decides every run and sends it to a machine, which
 // one, and that what no machine can do now waits rather than fails.
@@ -831,52 +831,57 @@ describe("one agent and one stop per task on a machine", () => {
     expect(runner.services.sail.adoptedForTask("another-task")).toEqual([]);
   });
 
-  it("pushes or keeps a dirty worktree of a run it was sent when it gives the task up, and shows it in the code state", async () => {
-    const folder = mkdtempSync(join(tmpdir(), "adopted-"));
-    stops.push(() => rmSync(folder, { recursive: true, force: true }));
-    const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8" });
-    const trees = join(folder, "worktrees");
-    const root = join(folder, "repo");
-    mkdirSync(root);
-    git(root, "init", "-q", "-b", "main");
-    // Its own identity, so the give-up's commit doesn't depend on the computer's git config (CI has none).
-    git(root, "config", "user.name", "T");
-    git(root, "config", "user.email", "t@example.invalid");
-    git(root, "commit", "--allow-empty", "-qm", "init");
-    const pair = await createBoardAndRunner({
-      runnerWorktreesDir: trees,
-      runner: { log: { info() {}, warn() {} }, sailGit: defaultRunGit },
-    });
-    stops.push(pair.stop);
-    const { board, runner, machine } = pair;
-    const s = board.services;
-    const project = asOwner(() =>
-      s.projects.create({ title: "Notes", onMachine: { machineId: machine.id, folder: root } }),
-    );
-    const task = asOwner(() => s.tasks.create({ projectId: project.id, title: "Edit", plan: PLAN, sail: true }));
-    await asOwner(() => board.integrations.fleetSync.handOver(task.id, machine.id, "user"));
-    const carried = await board.integrations.remoteWork.carried(task.id, machine.id);
-    const here = runner.services.workingCopies.folderProject(carried.project);
-    const worktree = join(trees, "work");
-    git(root, "worktree", "add", "-q", "-b", "work", worktree);
-    writeFileSync(join(worktree, "dirty.txt"), "work");
-    const recorded = s.sail.record({
-      automation: SAIL_START_PLANNED,
-      candidate: { dedupeKey: task.id, summary: "Edit", taskId: task.id, projectId: project.id },
-      dryRun: false,
-    });
-    const run = s.sail.start(recorded!.id);
-    s.sail.ranOn(run.id, machine.id);
-    // As the machine takes a run it is sent: no task of its own, only which one it was for.
-    runner.services.sail.adopt({ ...run, taskId: null }, here.id, task.id);
-    runner.services.sail.settle(run.id, "succeeded", { worktreePath: worktree });
-    s.sail.finish(run.id, { status: "succeeded", worktreePath: worktree });
-    const state = await board.integrations.remoteWork.codeState(task.id);
-    expect(state.kind === "answered" ? state.state.dirty : null).toHaveLength(1);
-    const gave = await runner.integrations.runnerHost.release.giveUp(task.id, carried);
-    const accounted = new Set([...gave.pushed, ...gave.kept].map((w) => ("path" in w ? w.path : w)));
-    expect([...accounted]).toEqual([worktree]);
-  });
+  it(
+    "pushes or keeps a dirty worktree of a run it was sent when it gives the task up, and shows it in the code state",
+    async () => {
+      const folder = mkdtempSync(join(tmpdir(), "adopted-"));
+      stops.push(() => rmSync(folder, { recursive: true, force: true }));
+      const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8" });
+      const trees = join(folder, "worktrees");
+      const root = join(folder, "repo");
+      mkdirSync(root);
+      git(root, "init", "-q", "-b", "main");
+      // Its own identity, so the give-up's commit doesn't depend on the computer's git config (CI has none).
+      git(root, "config", "user.name", "T");
+      git(root, "config", "user.email", "t@example.invalid");
+      git(root, "commit", "--allow-empty", "-qm", "init");
+      const pair = await createBoardAndRunner({
+        runnerWorktreesDir: trees,
+        runner: { log: { info() {}, warn() {} }, sailGit: defaultRunGit },
+      });
+      stops.push(pair.stop);
+      const { board, runner, machine } = pair;
+      const s = board.services;
+      const project = asOwner(() =>
+        s.projects.create({ title: "Notes", onMachine: { machineId: machine.id, folder: root } }),
+      );
+      const task = asOwner(() => s.tasks.create({ projectId: project.id, title: "Edit", plan: PLAN, sail: true }));
+      await asOwner(() => board.integrations.fleetSync.handOver(task.id, machine.id, "user"));
+      const carried = await board.integrations.remoteWork.carried(task.id, machine.id);
+      const here = runner.services.workingCopies.folderProject(carried.project);
+      const worktree = join(trees, "work");
+      git(root, "worktree", "add", "-q", "-b", "work", worktree);
+      writeFileSync(join(worktree, "dirty.txt"), "work");
+      const recorded = s.sail.record({
+        automation: SAIL_START_PLANNED,
+        candidate: { dedupeKey: task.id, summary: "Edit", taskId: task.id, projectId: project.id },
+        dryRun: false,
+      });
+      const run = s.sail.start(recorded!.id);
+      s.sail.ranOn(run.id, machine.id);
+      // As the machine takes a run it is sent: no task of its own, only which one it was for.
+      runner.services.sail.adopt({ ...run, taskId: null }, here.id, task.id);
+      runner.services.sail.settle(run.id, "succeeded", { worktreePath: worktree });
+      s.sail.finish(run.id, { status: "succeeded", worktreePath: worktree });
+      const state = await board.integrations.remoteWork.codeState(task.id);
+      expect(state.kind === "answered" ? state.state.dirty : null).toHaveLength(1);
+      const gave = await runner.integrations.runnerHost.release.giveUp(task.id, carried);
+      const accounted = new Set([...gave.pushed, ...gave.kept].map((w) => ("path" in w ? w.path : w)));
+      expect([...accounted]).toEqual([worktree]);
+      // A checkout, a worktree, commits and a push: a dozen git processes, ~12 s on a busy Windows runner.
+    },
+    PROCESS_TEST_TIMEOUT,
+  );
 
   it("gives up nothing of a folder a session on another machine names, whatever is at that path here", async () => {
     const folder = mkdtempSync(join(tmpdir(), "adopted-"));
