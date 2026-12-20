@@ -1460,6 +1460,21 @@ describe("T3 thread launch", () => {
       runId: "run-1",
     });
   });
+
+  it("asks a message's and a retry's last word as each goes, and sends nothing it refuses", async () => {
+    const { t3, socket } = setup((frame) => success(frame.id, { sequence: 1 }));
+    const refused = new Error("its leave from the board to start ran out");
+    let asked = 0;
+    const beforeSend = async () => {
+      asked++;
+      throw refused;
+    };
+    const link = threadLink("l1", "th-wt") as ThreadLink;
+    await expect(t3.sendToThread(link, "Continue", "cmd-1", { beforeSend })).rejects.toBe(refused);
+    await expect(t3.retryPreparation(link, "run-1", "sail-r1-retry", { beforeSend })).rejects.toBe(refused);
+    expect(asked).toBe(2);
+    expect(socket.sent).toEqual([]);
+  });
 });
 
 describe("T3 resolveThread", () => {

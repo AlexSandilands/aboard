@@ -1594,9 +1594,12 @@ the caps and waits out quiet hours. Off until switched on. The headline automati
   Preview, or Start planned auto-paused, off or in Preview for the task. A refusal abandons the run; the entry is
   given back only when the refusal was an agent of the task's at work (`RunAbandonedError.liveAgent`, carried back from
   the machine), as it was when it was made, so it is tried again once that agent is done, and spent for any other
-  reason. A headless refusal removes the worktree and branch it made, which the run never recorded. A retry after the
-  thread is up (T3 Code went away while it prepared) asks neither this, `stillWanted` nor the [start lease](fleet.md#the-start-lease):
-  that thread is the run's own, the retry re-sends the same launch command, and the run is running from then on. The one moment left is the launch call
+  reason. A headless refusal removes the worktree and branch it made, which the run never recorded. On a machine the
+  [start lease](fleet.md#the-start-lease) is asked before this and checked again, without asking, after it, so neither
+  is stale when the start goes. A retry after the thread is up (T3 Code went away while it prepared) asks neither this,
+  `stillWanted` nor the lease: that thread is the run's own, the retry re-sends the same launch command, and the run is
+  running from then on. Only a retry of a failed workspace preparation asks the lease, as it goes: no agent ran on the
+  failed one. The one moment left is the launch call
   itself, the same as resuming an older thread a moment after the new one started. The caps and quiet hours are the
   engine's. Candidates go priority tasks first (the priority flag, see [board-layout.md](board-layout.md#the-priority-lane)),
   then by project (in the board's order) and board position, and the engine starts as many as the cap leaves room for.

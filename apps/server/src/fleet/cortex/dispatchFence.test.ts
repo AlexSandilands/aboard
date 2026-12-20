@@ -1128,6 +1128,69 @@ describe("a machine's project-run job", () => {
   });
 });
 
+describe("a machine's project-run job under its start lease", () => {
+  it("readies nothing, not even its integration branch, once its lease refuses", async () => {
+    const folder = mkdtempSync(join(tmpdir(), "dispatch-fence-"));
+    stops.push(() => rmSync(folder, { recursive: true, force: true }));
+    const plain = join(folder, "plain");
+    mkdirSync(plain);
+    const git: string[] = [];
+    let starts = 0;
+    const pair = await createBoardAndRunner({
+      runner: {
+        log: { warn() {}, info() {} },
+        runAgent: () => {
+          starts++;
+          return Promise.resolve(JSON.stringify({ type: "result", subtype: "success", result: "Done" }));
+        },
+        sailGit: async (args, cwd) => {
+          git.push(args[0] ?? "");
+          return { code: 0, stdout: args[0] === "symbolic-ref" ? "origin/main" : cwd, stderr: "" };
+        },
+      },
+    });
+    stops.push(pair.stop);
+    const { board, machine, runner } = pair;
+    const project = asOwner(() =>
+      board.services.projects.create({ title: "Notes", onMachine: { machineId: machine.id, folder: plain } }),
+    );
+    const task = asOwner(() => board.services.tasks.create({ title: "Edit", projectId: project.id, plan: PLAN }));
+    const run = board.services.sail.start(
+      board.services.sail.record({
+        automation: "start_planned",
+        candidate: { dedupeKey: "test", summary: "Test", taskId: task.id, projectId: project.id },
+        dryRun: false,
+      })!.id,
+    );
+    runner.services.settings.update({ providers: [{ id: "claude-code", enabled: true, cliPath: null }] });
+    // The machine no longer works for the board when the job's handler starts: no grant can be had.
+    pair.forget();
+    const host = runner.integrations.runnerHost;
+    host.work.start({
+      id: run.id,
+      kind: "project-run",
+      taskId: task.id,
+      fence: 1,
+      project: { id: project.id, title: project.title, folder: plain, remote: null, remoteUrl: null },
+      params: {
+        request: {
+          run,
+          carriedTask: { ...board.services.tasks.summary(task.id), integrationBranch: "integration" },
+          operation: "taskRun",
+          prompt: "Edit",
+          options: { runner: "headless", modelChoice: { provider: "claude-code", model: "haiku" } },
+        },
+      },
+    });
+    await vi.waitFor(async () => expect((await host.work.read(run.id, 0, 0)).state).toBe("failed"), SERVER_WAIT);
+    expect((await host.work.read(run.id, 0, 0)).error?.message).toContain("isn't connected to the board");
+    // Nothing fetched or pushed for the integration branch, and no agent.
+    expect(git).not.toContain("fetch");
+    expect(git).not.toContain("push");
+    expect(starts).toBe(0);
+  });
+});
+
 // Astra's sequences against PR #315 (rounds 2 and 3), which the start lease closes (ADR 0048): a job that reached the
 // old machine, and is let through only after the task moved on, never starts there.
 describe("a job that reached a machine that wasn't told its task moved on", () => {
@@ -1224,6 +1287,16 @@ describe("a job that reached a machine that wasn't told its task moved on", () =
     await going;
     expect(agents).toHaveLength(0);
     // It took the run, and couldn't start it: no grant without a connection.
+    expect(endedThere()).toEqual([expect.stringContaining("isn't connected to the board")]);
+  });
+
+  it("doesn't start when the machine forgot the board before it is let through, rather than start unchecked", async () => {
+    const { agents, forget, held, going, endedThere } = await heldJob();
+    // Told it was removed (or `connect stop` ran) while the job waited: the store works for no Cortex now.
+    forget();
+    held.open();
+    await going;
+    expect(agents).toHaveLength(0);
     expect(endedThere()).toEqual([expect.stringContaining("isn't connected to the board")]);
   });
 

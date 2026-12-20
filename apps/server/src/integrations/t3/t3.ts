@@ -563,9 +563,15 @@ export interface T3Integration {
   /**
    * Posts a message into a linked thread, as if the user had typed it: T3 starts a turn, or queues it behind
    * the running one. `commandId` de-duplicates retries. Needs the orchestration:operate scope. The board's own messages
-   * say which board they are from when there are several; one somebody wrote (`asTyped`) goes as it is.
+   * say which board they are from when there are several; one somebody wrote (`asTyped`) goes as it is. `beforeSend`
+   * is the last word before the message goes, with nothing awaited between (a machine's start lease, ADR 0048).
    */
-  sendToThread(link: ThreadLink, text: string, commandId: string, options?: { asTyped?: boolean }): Promise<void>;
+  sendToThread(
+    link: ThreadLink,
+    text: string,
+    commandId: string,
+    options?: { asTyped?: boolean; beforeSend?: () => Promise<void> },
+  ): Promise<void>;
   /**
    * Stops the turn going in a linked thread, as its Stop button does, and holds whatever is queued behind it. False
    * when none is going. Needs the orchestration:operate scope.
@@ -577,9 +583,15 @@ export interface T3Integration {
   threadUsage(threadId: string): Promise<T3ThreadUsage | null>;
   /**
    * Asks T3 to prepare the workspace of a run whose preparation failed (a worktree fetch that collided, say) again, in
-   * the same thread. `commandId` de-duplicates retries. T3 refuses a run that failed for any other reason.
+   * the same thread. `commandId` de-duplicates retries. T3 refuses a run that failed for any other reason. `beforeSend`
+   * is the last word before the command goes, as for `sendToThread`.
    */
-  retryPreparation(link: Pick<ThreadLink, "ref">, runId: string, commandId: string): Promise<void>;
+  retryPreparation(
+    link: Pick<ThreadLink, "ref">,
+    runId: string,
+    commandId: string,
+    options?: { beforeSend?: () => Promise<void> },
+  ): Promise<void>;
   /**
    * Turns a bare thread id (as T3's "Copy thread ID" gives) or a browser URL of this T3 into a thread ref in the
    * detected environment, checking the thread exists. Null when the value is neither. Throws when T3 is connected
@@ -1169,10 +1181,17 @@ export function createT3Integration(deps: {
 
   // On Cortex this reaches its own computer's T3 Code only for a thread link that names no machine (one brought from an
   // old board, nudged by Sail): kept on purpose for a T3 client Cortex may ship later (ownT3 in integrations/index.ts).
-  const sendToThread: T3Integration["sendToThread"] = async (link, text, commandId, { asTyped = false } = {}) => {
+  const sendToThread: T3Integration["sendToThread"] = async (
+    link,
+    text,
+    commandId,
+    { asTyped = false, beforeSend } = {},
+  ) => {
     const { origin, bearer } = await threadAccess(link);
-    await withRpc(origin, bearer, (rpc) =>
-      rpc.request("orchestration.dispatchCommand", {
+    await withRpc(origin, bearer, async (rpc) => {
+      // Nothing awaited between it and the message: the connection is open by now.
+      await beforeSend?.();
+      return rpc.request("orchestration.dispatchCommand", {
         type: "message.dispatch",
         // The board acts for the user over the same socket as T3's web client.
         createdBy: "user",
@@ -1185,8 +1204,8 @@ export function createT3Integration(deps: {
         // T3 resolves "auto" against the thread's state: start now when idle, else queue or steer.
         deliveryIntent: "auto",
         dispatchMode: { type: "queue_after_active" },
-      }),
-    );
+      });
+    });
     void pollLive();
   };
 
@@ -1208,16 +1227,18 @@ export function createT3Integration(deps: {
       : null;
   };
 
-  const retryPreparation = async (link: Pick<ThreadLink, "ref">, runId: string, commandId: string): Promise<void> => {
+  const retryPreparation: T3Integration["retryPreparation"] = async (link, runId, commandId, { beforeSend } = {}) => {
     const { origin, bearer } = await threadAccess(link);
-    await withRpc(origin, bearer, (rpc) =>
-      rpc.request("orchestration.dispatchCommand", {
+    await withRpc(origin, bearer, async (rpc) => {
+      // Nothing awaited between it and the command: the connection is open by now.
+      await beforeSend?.();
+      return rpc.request("orchestration.dispatchCommand", {
         type: "prepared-run.retry",
         commandId,
         threadId: link.ref.threadId,
         runId,
-      }),
-    );
+      });
+    });
     void pollLive();
   };
 

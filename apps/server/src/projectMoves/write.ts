@@ -164,7 +164,6 @@ export function loadInto(
   // Rows a board keeps once whatever brings them (a dedupe key, a pull request, a session read twice): the other board
   // already has them, from its own run or read, and the move adds nothing to its count.
   const once = new Set<MovedTable>([
-    "start_grants",
     "notifications",
     "sail_runs",
     "repo_pr_reviews",
@@ -173,7 +172,20 @@ export function loadInto(
     "session_usage_thread",
   ]);
   for (const table of MOVED_TABLES) {
-    if (table !== "task_fences") insert(db, table, shaped[table], { ignore: once.has(table) });
+    if (table !== "task_fences" && table !== "start_grants")
+      insert(db, table, shaped[table], { ignore: once.has(table) });
+  }
+  // A machine's start grant for a task (ADR 0048): one this board kept from before the project last left it is older
+  // than one given where it went, so the newer of the two stays, or a move back would end the wait for that machine
+  // early.
+  const grants = db.prepare(
+    `INSERT INTO start_grants (task_id, machine_id, machine_name, fence, granted_at) VALUES (?, ?, ?, ?, ?)
+     ON CONFLICT (task_id, machine_id) DO UPDATE SET machine_name = excluded.machine_name, fence = excluded.fence,
+       granted_at = excluded.granted_at
+     WHERE excluded.granted_at > start_grants.granted_at`,
+  );
+  for (const g of shaped.start_grants) {
+    grants.run(String(g.task_id), String(g.machine_id), String(g.machine_name), Number(g.fence), String(g.granted_at));
   }
   // A task's fence counts only ever rise (fleet.md#the-dispatch-fence): one that was here before keeps the higher of
   // each, so neither board sends a machine a count it was already told to refuse.
@@ -345,6 +357,8 @@ export function removeFrom(
   for (const t of rows.rows.session_usage_thread)
     thread.run(t.thread_id as string, t.harness as string, t.session_id as string);
   db.prepare(`DELETE FROM task_relations WHERE blocker_id ${IN} OR blocked_id ${IN}`).run(ids, ids);
+  // Its tasks' start grants went with them: the board they went to answers for their machines now.
+  db.prepare(`DELETE FROM start_grants WHERE task_id ${IN}`).run(ids);
   db.prepare(`DELETE FROM tasks WHERE id ${IN}`).run(ids);
   db.prepare("DELETE FROM projects WHERE id = ?").run(projectId);
 

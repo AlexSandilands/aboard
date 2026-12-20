@@ -274,10 +274,10 @@ export function createRunnerWork(deps: {
    */
   startCheck?: (runId: string) => Promise<{ why: string; liveAgent: boolean } | null>;
   /**
-   * The start lease of a task's job (ADR 0048, `startLeaseFor`): null when the store works for no Cortex. Every step of
-   * the job that starts something waits on it.
+   * The start lease of a task's job Cortex sent with its count (ADR 0048, `startLeaseFor`), which refuses when the store
+   * works for no Cortex by then. Every step of the job that starts something waits on it.
    */
-  leases?: (job: LeasedJob, signal?: AbortSignal) => StartLease | null;
+  leases?: (job: LeasedJob, signal?: AbortSignal) => StartLease;
   log?: Logger;
 }): RunnerWork {
   const log = deps.log ?? console;
@@ -355,7 +355,8 @@ export function createRunnerWork(deps: {
           exec: operationExec(cwd, signal, deadline, stillAllowed),
         });
       } catch (error) {
-        if (signal.aborted) throw error;
+        // A refusal of its lease (or of its start) is told as the abandonment it is, not as the operation failing.
+        if (signal.aborted || error instanceof RunAbandonedError) throw error;
         // What an operation fails with may quote what a program printed.
         throw new Error(redact(messageOf(error)), { cause: error });
       }
@@ -460,6 +461,8 @@ export function createRunnerWork(deps: {
         };
         update({ checkoutPath });
         try {
+          // Under its lease before it readies anything: the integration branch's fetch and push, and the skills.
+          await lease?.check();
           const ready = async () => {
             if (task) await deps.ensureEpicBranch?.(task);
             // The skill its automation names, as Cortex says this machine should have it: in place before the agent looks.
@@ -484,7 +487,7 @@ export function createRunnerWork(deps: {
               // The folder is this machine's, for a run that is told of one; the server has none.
               ...(sent.repo === undefined ? {} : { repo: project.workspaceRoot }),
               ...(sent.runTools ? { runTools: toolsHere(sent.runTools, project.id) } : {}),
-              ...(lease ? { stillAllowed: () => lease.check() } : {}),
+              ...(lease ? { stillAllowed: () => lease.check(), stillHolds: () => lease.holds() } : {}),
               ...(task
                 ? {
                     carriedTask: task,
@@ -535,13 +538,16 @@ export function createRunnerWork(deps: {
       "project-script": async (job, _update, signal) => {
         const { request } = ScriptParams.parse(job.params);
         const cwd = folder();
-        await leaseOf(job, signal)?.check();
+        // A task's script starts only under its start lease, asked again once its file is written (ADR 0048).
+        const lease = leaseOf(job, signal);
+        await lease?.check();
         return deps.runScript({
           ...request,
           env: envIn(request.env, cwd),
           context: contextIn(request.context, cwd),
           cwd,
           signal,
+          ...(lease ? { beforeStart: () => lease.check() } : {}),
         } as ScriptRequest);
       },
     };
@@ -560,7 +566,7 @@ export function createRunnerWork(deps: {
     return project && typeof project === "object" ? { ...context, project: { ...project, path: cwd } } : context;
   };
 
-  /** The start lease of a job of a task Cortex sent with its count; null for one without, or with no Cortex. */
+  /** The start lease of a job of a task Cortex sent with its count; null for one without. */
   const leaseOf = (
     job: { id: string; taskId?: string; fence?: number },
     signal?: AbortSignal,

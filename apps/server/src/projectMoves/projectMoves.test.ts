@@ -894,6 +894,49 @@ describe("a moved task's fence counts", () => {
   }
 });
 
+describe("a moved task's start grants", () => {
+  const grants = (ctx: Ctx, taskId: string) =>
+    ctx.db
+      .prepare("SELECT machine_id, fence, granted_at FROM start_grants WHERE task_id = ? ORDER BY machine_id")
+      .all(taskId);
+  const grant = (ctx: Ctx, taskId: string, fence: number, at: string) =>
+    ctx.db
+      .prepare(
+        `INSERT INTO start_grants (task_id, machine_id, machine_name, fence, granted_at) VALUES (?, 'engine-id', 'engine', ?, ?)
+         ON CONFLICT (task_id, machine_id) DO UPDATE SET fence = excluded.fence, granted_at = excluded.granted_at`,
+      )
+      .run(taskId, fence, at);
+
+  it(
+    "go along, and come back as the newest, so a move back never ends a wait early",
+    async () => {
+      const s = await cortexHere(quiet);
+      const main = s.host.defaultId();
+      const personal = (await s.add("Personal")).id;
+      const A = ctxOf(s, main);
+      const B = ctxOf(s, personal);
+      const { project, task } = seed(A);
+      grant(A, task.id, 1, "2026-01-05T10:00:00.000Z");
+
+      await moved(s, main, { projectId: project.id, to: { board: personal } });
+      expect(grants(B, task.id)).toEqual([
+        { machine_id: "engine-id", fence: 1, granted_at: "2026-01-05T10:00:00.000Z" },
+      ]);
+      // The board it left answers for it no more.
+      expect(grants(A, task.id)).toEqual([]);
+      // Granted again where it went; and an older row of it here, as one a stopped move or a backup left.
+      grant(B, task.id, 2, "2026-01-05T10:05:00.000Z");
+      grant(A, task.id, 1, "2026-01-05T10:01:00.000Z");
+
+      await moved(s, personal, { projectId: project.id, to: { board: main } });
+      expect(grants(A, task.id)).toEqual([
+        { machine_id: "engine-id", fence: 2, granted_at: "2026-01-05T10:05:00.000Z" },
+      ]);
+    },
+    TIMEOUT.timeout,
+  );
+});
+
 describe("a moved folder project", () => {
   it(
     "has its key as its machine's row of the other board's map of folders",

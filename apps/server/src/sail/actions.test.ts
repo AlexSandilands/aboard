@@ -165,7 +165,9 @@ describe("Sail runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
           suggestionUnavailable: null,
         };
       },
-      sendToThread: async (_link, text, commandId) => {
+      sendToThread: async (_link, text, commandId, options) => {
+        // As T3's own: the last word once its connection is open, right before the message goes.
+        await options?.beforeSend?.();
         sent.push({ text, commandId });
         const failure = nudgeFailures.shift();
         if (failure) throw failure;
@@ -174,7 +176,8 @@ describe("Sail runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
         const next = workspaces.length > 1 ? workspaces.shift()! : workspaces[0]!;
         return next === null ? null : { ...WORKSPACE, ...next };
       },
-      retryPreparation: async (_link, runId, commandId) => {
+      retryPreparation: async (_link, runId, commandId, options) => {
+        await options?.beforeSend?.();
         retries.push({ runId, commandId });
         const failure = retryFailures.shift() ?? opts.retryFailure;
         if (failure) throw failure;
@@ -375,6 +378,91 @@ describe("Sail runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
     expect(asked).toEqual([0, 0]);
     expect(jobs).toHaveLength(1);
     expect(linked).toEqual([SESSION]);
+  });
+
+  it("asks the lease before Start planned's last word and checks it holds after, both before the worktree's agent and at its process", async () => {
+    const { jobs, start } = setup();
+    const asked: string[] = [];
+    await start({
+      options: { runner: "headless" },
+      stillAllowed: async () => void asked.push("lease"),
+      beforeLaunch: async () => void asked.push("rule"),
+      stillHolds: () => void asked.push("holds"),
+    });
+    // Before the worktree, then after it (lease, rule, holds), then right before the process (the same again).
+    expect(asked).toEqual(["lease", "lease", "rule", "holds", "lease", "rule", "holds"]);
+    expect(jobs).toHaveLength(1);
+  });
+
+  it("starts nothing when the lease stopped holding while Start planned's last word was asked", async () => {
+    const { jobs, start } = setup();
+    const branches = () => git(repo.checkout, "branch", "--list", "sail/*");
+    const before = { worktrees: git(repo.checkout, "worktree", "list"), branches: branches() };
+    let rules = 0;
+    let holds = true;
+    const lost = new RunAbandonedError("its leave from the board to start ran out");
+    await expect(
+      start({
+        options: { runner: "headless" },
+        stillAllowed: async () => {},
+        // The rule's answer is slow at the process: the grant runs out meanwhile.
+        beforeLaunch: async () => {
+          if (++rules > 1) holds = false;
+        },
+        stillHolds: () => {
+          if (!holds) throw lost;
+        },
+      }),
+    ).rejects.toBe(lost);
+    expect(jobs).toEqual([]);
+    expect(git(repo.checkout, "worktree", "list")).toBe(before.worktrees);
+    expect(branches()).toBe(before.branches);
+  });
+
+  it("tells a last word that couldn't be asked as the lease's refusal once the lease is gone, and removes the worktree", async () => {
+    const { jobs, start } = setup();
+    const branches = () => git(repo.checkout, "branch", "--list", "sail/*");
+    const before = { worktrees: git(repo.checkout, "worktree", "list"), branches: branches() };
+    let rules = 0;
+    let connected = true;
+    const lost = new RunAbandonedError("engine isn't connected to the board");
+    await expect(
+      start({
+        options: { runner: "headless" },
+        stillAllowed: async () => {},
+        // The link drops as the machine asks Cortex at the process.
+        beforeLaunch: async () => {
+          if (++rules > 1) {
+            connected = false;
+            throw new Error("https://cortex.test can't be reached right now");
+          }
+        },
+        stillHolds: () => {
+          if (!connected) throw lost;
+        },
+      }),
+    ).rejects.toBe(lost);
+    expect(jobs).toEqual([]);
+    expect(git(repo.checkout, "worktree", "list")).toBe(before.worktrees);
+    expect(branches()).toBe(before.branches);
+  });
+
+  it("removes the worktree when the last word at the process fails for another reason, before anything ran", async () => {
+    const { jobs, start } = setup();
+    const branches = () => git(repo.checkout, "branch", "--list", "sail/*");
+    const before = { worktrees: git(repo.checkout, "worktree", "list"), branches: branches() };
+    let rules = 0;
+    await expect(
+      start({
+        options: { runner: "headless" },
+        beforeLaunch: async () => {
+          if (++rules > 1) throw new Error("https://cortex.test can't be reached right now");
+        },
+      }),
+    ).rejects.toThrow("can't be reached");
+    expect(jobs).toEqual([]);
+    expect(git(repo.checkout, "worktree", "list")).toBe(before.worktrees);
+    expect(branches()).toBe(before.branches);
   });
 
   it("lets one run at a time work in a plain folder, across the runners of every board on the machine", async () => {
@@ -1887,7 +1975,7 @@ describe("Sail runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
         expect(threads()).toEqual([]);
       });
 
-      it("asks nothing on a retry after its thread is up, neither the rule nor the lease", async () => {
+      it("asks nothing again for a launch re-sent after its thread is up, only the lease for a preparation retry", async () => {
         const failedRun = { runStatus: "failed", worktreePath: null, latestRunId: "run-7", lastError: FETCH_FAILED };
         const { start } = setup({
           t3: T3_UP,
@@ -1895,19 +1983,19 @@ describe("Sail runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
           workspaces: [failedRun, failedRun, failedRun, { runStatus: "preparing", worktreePath: null }, {}],
           retryFailures: [t3Unavailable("T3 Code is not running")],
         });
-        // On a board starting its own, the rule sees the run's own thread, linked by now, as another agent at work;
-        // and the lease ran out while T3 Code was away. The retry re-sends the launch, which starts nothing new.
-        let leased = 0;
+        // On a board starting its own, the rule sees the run's own thread, linked by now, as another agent at work.
+        // The retry re-sends the launch, which starts nothing new.
+        const asked: string[] = [];
         const done = await start({
           options: { runner: "t3" },
           stillWanted: () => false,
-          stillAllowed: async () => {
-            if (++leased > 2) throw new RunAbandonedError("isn't connected");
-          },
+          stillAllowed: async () => void asked.push("lease"),
+          beforeLaunch: async () => void asked.push("rule"),
         });
         expect(done.runner).toBe("t3");
-        // The first try only, before the launch and as its last word.
-        expect(leased).toBe(2);
+        // The first try only, before the launch and as its last word; then only each preparation retry, a start of its
+        // own, asks the lease (the first of them was lost as T3 Code went away), never the re-sent launch.
+        expect(asked).toEqual(["lease", "rule", "lease", "rule", "lease", "lease"]);
       });
 
       it("asks again before re-sending a launch whose answer was lost, and says so when it is refused", async () => {
@@ -2101,6 +2189,27 @@ describe("Sail runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
         expect(retries).toEqual([]);
       });
 
+      it("prepares a failed workspace again only under the lease, asked as the retry goes", async () => {
+        const { start, launches, retries } = setup({
+          t3: T3_UP,
+          workspaces: [
+            { runStatus: "failed", worktreePath: null, latestRunId: "run-7", lastError: FETCH_FAILED },
+            { runStatus: "preparing", worktreePath: null },
+            {},
+          ],
+        });
+        // The grant ran out (the task moved) while T3 Code prepared the workspace that failed.
+        let leased = 0;
+        const refused = new RunAbandonedError("its task was taken from engine or stopped after this was sent");
+        const stillAllowed = async () => {
+          if (++leased > 2) throw refused;
+        };
+        await expect(start({ options: { runner: "t3" }, stillAllowed })).rejects.toBe(refused);
+        // Asked before the launch and as its last word; then as the retry would go, which never went.
+        expect([launches.length, leased]).toEqual([1, 3]);
+        expect(retries).toEqual([]);
+      });
+
       it("prepares a failed workspace again once, in the same thread", async () => {
         const { run, start, launches, retries, patches } = setup({
           t3: T3_UP,
@@ -2194,6 +2303,19 @@ describe("Sail runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
         await expect(t3Only.start({ options: { runner: "t3" }, ...request })).rejects.toThrow("needs a headless run");
         expect(t3Only.launches).toHaveLength(0);
       }
+    });
+
+    it("asks the lease again as a nudge goes, after T3 Code's connection is open, and sends nothing it refuses", async () => {
+      const { h, task, sent, start } = setup({ t3: T3_UP });
+      h.services.links.add(task.id, { t3Thread: { environmentId: "env-1", threadId: "thread-1" } }, "x");
+      let leased = 0;
+      const refused = new RunAbandonedError("its task was taken from engine or stopped after this was sent");
+      const stillAllowed = async () => {
+        if (++leased > 1) throw refused;
+      };
+      await expect(start({ kind: "nudge", prompt: "Continue", stillAllowed })).rejects.toBe(refused);
+      expect(leased).toBe(2);
+      expect(sent).toEqual([]);
     });
 
     it("nudges the task's latest live thread with a stable command id", async () => {

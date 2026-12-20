@@ -331,6 +331,25 @@ export function createSailRunner(deps: {
   const taskOf = (taskId: string): TaskSummary => deps.services().tasks.summary(taskId);
 
   /**
+   * The checks right before a start (ADR 0048): the machine's start lease first, which may renew or wait out a move;
+   * then Start planned's last word (`beforeLaunch`, when `rule`); then the lease again without asking, so neither is
+   * stale when the start goes. A last word that fails while the lease no longer holds (its link dropped while it asked)
+   * is told as the lease's refusal.
+   */
+  const lastChecks = async (request: RunnerRequest, rule: boolean): Promise<void> => {
+    await request.stillAllowed?.();
+    if (rule && request.beforeLaunch) {
+      try {
+        await request.beforeLaunch();
+      } catch (error) {
+        request.stillHolds?.();
+        throw error;
+      }
+    }
+    request.stillHolds?.();
+  };
+
+  /**
    * Runs a T3 action, trying again while T3 Code can't be reached (the board or T3 has just restarted and is not
    * answering yet), for up to `holdMs`. The run stays running meanwhile, so nothing is flagged for what is usually a
    * minute's wait. Anything else T3 says fails at once; a retry of a launch carries the same command id, so T3 never
@@ -359,7 +378,13 @@ export function createSailRunner(deps: {
       async () => {
         // A machine's nudge goes into the thread only under its start lease, on each try (ADR 0048).
         await request.stillAllowed?.();
-        return deps.t3.sendToThread(thread, request.prompt, runCommandId(request.run.id));
+        // And again as the message goes, after opening T3 Code's connection, which can take a while.
+        return deps.t3.sendToThread(
+          thread,
+          request.prompt,
+          runCommandId(request.run.id),
+          request.stillAllowed ? { beforeSend: request.stillAllowed } : {},
+        );
       },
       {},
       request.stillWanted,
@@ -395,18 +420,29 @@ export function createSailRunner(deps: {
 
   /**
    * Waits for T3 to prepare the thread's workspace. One that failed (a fetch that lost the race with a fetch the gate
-   * doesn't see, say) is prepared again once, in the same thread; a second failure fails the run.
+   * doesn't see, say) is prepared again once, in the same thread; a second failure fails the run. That retry is a start
+   * of its own (no agent ran on the failed preparation), so it goes only under the machine's start lease
+   * (`stillAllowed`, ADR 0048), asked as the command goes.
    */
-  const settle = async (link: Pick<ThreadLink, "ref">, runId: string): Promise<void> => {
+  const settle = async (
+    link: Pick<ThreadLink, "ref">,
+    runId: string,
+    stillAllowed?: () => Promise<void>,
+  ): Promise<void> => {
     const first = await prepared(link);
     if (first?.runStatus !== "failed") return;
     const why = (workspace: ThreadWorkspace) => workspace.lastError ?? "its thread failed";
     if (!first.latestRunId) throw new Error(`T3 Code couldn't start the thread: ${why(first)}`);
     log.warn(`[sail] preparing the T3 workspace again: ${why(first)}`);
     try {
-      await deps.t3.retryPreparation(link, first.latestRunId, `${runCommandId(runId)}-retry`);
+      await deps.t3.retryPreparation(
+        link,
+        first.latestRunId,
+        `${runCommandId(runId)}-retry`,
+        stillAllowed ? { beforeSend: stillAllowed } : {},
+      );
     } catch (error) {
-      if (isT3Unavailable(error)) throw error;
+      if (isT3Unavailable(error) || error instanceof RunAbandonedError) throw error;
       // T3 only prepares again a run whose preparation failed: this thread failed for another reason.
       throw new Error(`T3 Code couldn't start the thread: ${why(first)}`, { cause: error });
     }
@@ -548,8 +584,7 @@ export function createSailRunner(deps: {
     let answerLost = false;
     const askFirst = async () => {
       if (launched) return;
-      await request.beforeLaunch?.();
-      await request.stillAllowed?.();
+      await lastChecks(request, true);
     };
     // The last word before T3 Code starts the thread, after its options, branches and images.
     const lastWord =
@@ -611,7 +646,7 @@ export function createSailRunner(deps: {
       if (launch.suggestionUnavailable && model.unavailable) {
         update({ detail: model.unavailable(launch.suggestionUnavailable) });
       }
-      if (launch.ref) await settle({ ref: launch.ref }, request.run.id);
+      if (launch.ref) await settle({ ref: launch.ref }, request.run.id, request.stillAllowed);
       return launch;
     };
     const repo = project.workspaceRoot;
@@ -927,11 +962,10 @@ export function createSailRunner(deps: {
     worktreePath?: string,
     discard?: () => Promise<void>,
   ): Promise<RunnerResult> => {
-    // After the worktree is made and every wait: the last word before the agent starts.
+    // After the worktree is made and every wait (the worktree and its fetch took a while): the last word before the
+    // agent starts, and the machine's start lease (ADR 0048).
     try {
-      await request.beforeLaunch?.();
-      // The worktree and its fetch took a while: the machine's start lease is asked again (ADR 0048).
-      await request.stillAllowed?.();
+      await lastChecks(request, true);
     } catch (error) {
       await discard?.();
       throw error;
@@ -940,13 +974,19 @@ export function createSailRunner(deps: {
     const machine = deps.machine?.() ?? null;
     /** Whether the agent's process was let start: a refusal right before it removes the worktree, as above. */
     let spawned = false;
+    /** Whether those checks refused the process, whatever they failed with: nothing of the agent ran. */
+    let refused = false;
     // Right before each process starts, after the provider's setup: whether the start still may (`beforeLaunch`, for
     // the first only: a provider tried after it follows this run's own) and the machine's lease (each, ADR 0048).
     const beforeStart =
       request.beforeLaunch || request.stillAllowed
         ? async () => {
-            if (!spawned) await request.beforeLaunch?.();
-            await request.stillAllowed?.();
+            try {
+              await lastChecks(request, !spawned);
+            } catch (error) {
+              refused = !spawned;
+              throw error;
+            }
             spawned = true;
           }
         : undefined;
@@ -992,7 +1032,8 @@ export function createSailRunner(deps: {
         },
       );
     } catch (error) {
-      if (beforeStart && !spawned && error instanceof RunAbandonedError) await discard?.();
+      // Refused before its first process, by a refusal or by a check that couldn't be made (Cortex unreachable).
+      if (refused) await discard?.();
       throw error;
     }
     const { outcome, sessionId } = ran;

@@ -29,6 +29,11 @@ export interface ScriptRequest {
   signal?: AbortSignal;
   /** Sent to a machine: asked before each try, and nothing more is sent once it says no (its automation went off). */
   stillWanted?: () => boolean;
+  /**
+   * Awaited right before the interpreter starts, after the script's file is written; throwing starts nothing. A
+   * machine's start lease (ADR 0048), which could run out while the file is written.
+   */
+  beforeStart?: () => Promise<void>;
 }
 
 export interface ScriptResult {
@@ -163,6 +168,7 @@ export const runScript: RunScript = async (request) => {
     await writeFile(body, text, "utf8");
     const invocation = scriptInvocation(request.language, body, env);
     if ("missing" in invocation) throw new InterpreterMissingError(invocation.missing);
+    await request.beforeStart?.();
     const { exitCode, output, timedOut, stdout, stdoutTruncated, stderr } = await captureProcess({
       exe: invocation.exe,
       args: invocation.args,

@@ -330,7 +330,7 @@ export const noToolsFallbackNeeded = (driver: HeadlessDriver, input: Pick<AgentA
  * A no-tools job as a CLI that can't be started with none runs it: read-only and held apart from the user's setup
  * (`isolated`), keeping nothing to resume, in `cwd`, an empty folder the seam made for it. Whatever the job asked to
  * reach beyond its prompt goes: run tools, extra tools, the folders it may read and the board's own server, which a
- * no-tools run never has either, and an argv override, which is Claude Code's. The resolver grades `noTools` relaxed
+ * no-tools run never has either, and an argv override, which is Claude Code's. What is asked before it starts stays. The resolver grades `noTools` relaxed
  * for such a CLI, and the run carries that note.
  */
 export function noToolsFallback(job: HeadlessRunJob, cwd: string): HeadlessRunJob {
@@ -345,6 +345,8 @@ export function noToolsFallback(job: HeadlessRunJob, cwd: string): HeadlessRunJo
     ...(job.env ? { env: job.env } : {}),
     ...(job.signal ? { signal: job.signal } : {}),
     ...(job.onSessionId ? { onSessionId: job.onSessionId } : {}),
+    // Still asked right before the process: a machine's start lease and Start planned's last word (ADR 0048).
+    ...(job.beforeStart ? { beforeStart: job.beforeStart } : {}),
   };
 }
 

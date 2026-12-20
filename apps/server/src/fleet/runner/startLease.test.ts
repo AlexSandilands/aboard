@@ -32,7 +32,7 @@ function setup(answer: () => StartGrantReply | Promise<StartGrantReply> = () => 
       return Promise.resolve();
     },
   };
-  const lease = startLeaseFor(deps, { id: "job-1", taskId: "task-1", fence: 3, runId: "run-1" })!;
+  const lease = startLeaseFor(deps, { id: "job-1", taskId: "task-1", fence: 3, runId: "run-1" });
   return {
     lease,
     asks,
@@ -180,12 +180,26 @@ describe("a start grant", () => {
     expect(asks).toHaveLength(0);
   });
 
-  it("isn't made for a store that works for no Cortex", () => {
-    expect(
-      startLeaseFor(
-        { cortex: () => null, revoked: () => false, machineName: () => "engine" },
-        { id: "j", taskId: "t", fence: 1 },
-      ),
-    ).toBeNull();
+  it("refuses a task's job on a store that works for no Cortex by then, rather than let it start unchecked", async () => {
+    // The machine was told it was removed, or `connect stop` ran, before the job's handler started.
+    const lease = startLeaseFor(
+      { cortex: () => null, revoked: () => false, machineName: () => "engine" },
+      { id: "j", taskId: "t", fence: 1 },
+    );
+    expect(await refusal(() => lease.check())).toContain("isn't connected");
+  });
+
+  it("doesn't fall back on the grant it has once a stop or loss came while it asked again", async () => {
+    let whileAsking: (() => void) | null = null;
+    const { lease, pass, revoke } = setup(() => {
+      if (!whileAsking) return { granted: true };
+      // The give-up arrives while the renewal is out (and this machine tells Cortex it took it); then the ask fails.
+      whileAsking();
+      throw new CortexUnreachableError("down");
+    });
+    await lease.check();
+    pass(START_GRANT_MS * 0.75);
+    whileAsking = () => revoke(4);
+    expect(await refusal(() => lease.check())).toContain("taken from engine or stopped");
   });
 });

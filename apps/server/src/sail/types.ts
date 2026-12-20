@@ -370,6 +370,11 @@ export interface RunnerRequest {
    */
   stillAllowed?: () => Promise<void>;
   /**
+   * With `stillAllowed`: throws a RunAbandonedError unless the start lease holds right now, asking nothing. Checked
+   * after `beforeLaunch`, which `stillAllowed` is asked before, so neither is stale when the start goes.
+   */
+  stillHolds?: () => void;
+  /**
    * Headless only: ends the agent (and what it started) when aborted, failing the run with the signal's reason: the
    * task was stopped (integrations/agents/stopTask.ts).
    */

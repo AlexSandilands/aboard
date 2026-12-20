@@ -64,7 +64,10 @@ once; its grants outlive it and hold its tasks back the same way.
   retry once the thread is up asks nothing, not even the lease: that thread is the run's own, the retry re-sends the
   same launch command, and an answered launch counts as running. A launch call whose answer was lost asks again
   before it is re-sent, as T3 Code may never have had it; a run that ends after one names its command in its error,
-  so a thread it may have started can be found.
+  so a thread it may have started can be found. A retry of a failed workspace preparation is a start of its own (no
+  agent ran on the failed one), so it asks the lease as it goes.
+- **The lease is asked before it and checked after it**: asked first, as it may renew or wait out a move, then the
+  rule, then the lease once more without asking, so neither answer is stale when the start goes.
 - **It asks what the start depends on now**: the one-agent rule, Sail not paused or in Preview, Start planned on for
   the task, and the task not moved or taken from the machine since Cortex sent it.
 - **An entry is given back by why the start was refused when it was refused** (an agent at work), carried back with

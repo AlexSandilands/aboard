@@ -36,7 +36,7 @@ export interface StartLease {
 }
 
 export interface StartLeaseDeps {
-  /** The Cortex this store works for; null when it works for none (then there is no lease to hold). */
+  /** The Cortex this store works for; null when it works for none now (then no grant can be had). */
   cortex: () => Pick<CortexLink, "ask" | "epoch"> | null;
   /** Whether a loss or a stop of the task since overtook what was sent at `fence` (`holds.revoked`). */
   revoked: (taskId: string, fence: number) => boolean;
@@ -70,11 +70,11 @@ const defaultSleep = (ms: number, signal?: AbortSignal) =>
   });
 
 /**
- * Makes the lease of a task's job. Null when the store works for no Cortex: such a board keeps its own tasks, and this
- * machine has nothing to ask.
+ * Makes the lease of a task's job Cortex sent with its count. Every such job has one, whether or not the store has a
+ * Cortex as its handler starts: one forgotten since (the machine was told it was removed, or `connect stop` ran) has
+ * nobody to grant it, so it refuses rather than let the job start unchecked.
  */
-export function startLeaseFor(deps: StartLeaseDeps, job: LeasedJob, signal?: AbortSignal): StartLease | null {
-  if (!deps.cortex()) return null;
+export function startLeaseFor(deps: StartLeaseDeps, job: LeasedJob, signal?: AbortSignal): StartLease {
   const now = deps.now ?? Date.now;
   const mono = deps.mono ?? (() => performance.now());
   const sleep = deps.sleep ?? defaultSleep;
@@ -152,8 +152,13 @@ export function startLeaseFor(deps: StartLeaseDeps, job: LeasedJob, signal?: Abo
         try {
           reply = await ask();
         } catch (error) {
-          // Not renewed, but the grant it has still holds: it goes on under that one.
-          if (held && current()) return;
+          // Not renewed, but the grant it has still holds: it goes on under that one, unless a stop or loss came while
+          // it asked (one this machine may have told Cortex it took already), or the job was cancelled meanwhile.
+          if (held && current()) {
+            if (signal?.aborted) throw signal.reason;
+            notRevoked();
+            return;
+          }
           throw error;
         }
         if (reply.granted) {

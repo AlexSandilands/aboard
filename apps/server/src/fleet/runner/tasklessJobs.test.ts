@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { createBoardAndRunner } from "../../test/boardAndRunner.ts";
 import { PROCESS_TEST_TIMEOUT } from "../../test/timeouts.ts";
+import { RunAbandonedError } from "../../sail/types.ts";
 import { defineOperation, type MachineOperation } from "./operations.ts";
 
 const cleanups: Array<() => void> = [];
@@ -31,6 +32,13 @@ const HANG = defineMachineOperation({
   args: z.object({ pidFile: z.string() }),
   timeoutMs: 60_000,
 });
+/** Refused as it would start its program, as a task's start lease refuses (ADR 0048). */
+const REFUSED = defineMachineOperation({
+  id: "test.refused",
+  scopes: ["machine"],
+  args: z.object({}),
+  timeoutMs: 30_000,
+});
 /** Known to the board, not to the machine's version. */
 const NEWER = defineMachineOperation({ id: "test.newer", scopes: ["machine"], args: z.object({}), timeoutMs: 1_000 });
 
@@ -47,6 +55,10 @@ const OPERATIONS: MachineOperation[] = [
     },
   }),
   defineOperation({ spec: WHERE, run: ({ cwd }) => Promise.resolve({ cwd }) }),
+  defineOperation({
+    spec: REFUSED,
+    run: () => Promise.reject(new RunAbandonedError("its leave from the board to start ran out")),
+  }),
   defineOperation({
     spec: HANG,
     run: async ({ args, exec, update }) => {
@@ -96,6 +108,13 @@ const alive = (pid: number): boolean => {
 };
 
 describe("a job on a machine without a task", () => {
+  it("comes back abandoned, not failed, when its start was refused inside the operation", async () => {
+    const { work, machine } = await setup();
+    const error = await work.taskless(machine.id, { scope: "machine" }, REFUSED, {}).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(RunAbandonedError);
+    expect((error as Error).message).toBe("its leave from the board to start ran out");
+  });
+
   it(
     "runs a machine-wide operation in the machine user's home, with secrets taken out of its output",
     async () => {

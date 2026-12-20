@@ -44,8 +44,10 @@ settings, machines, devices and General stay. Label colours, templates and custo
 when the other board lacks them. Recurring tasks and the project's own Sail switches arrive off, and the automations
 arrive in Preview. A task's fence counts ([Fleet](fleet.md#the-dispatch-fence)) go along, so the other board counts on from
 them. A board the task was on before keeps the higher of each count, and the board it left keeps its own as a floor, so
-a project moved there and back never counts lower. Losses machines are still to be told of never move: they are settled
-on the old board first ([Machines](#machines)).
+a project moved there and back never counts lower. Its tasks' start grants ([Fleet](fleet.md#the-start-lease)) go along
+too and leave the board it left; one a board kept from before keeps the newer of the two, so a move back never ends a
+wait for the machine a task moved from early. Losses machines are still to be told of never move: they are settled on
+the old board first ([Machines](#machines)).
 
 `apps/server/src/projectMoves/tables.ts` sorts every table into what moves and what stays, and a test fails for one that
 is in neither list.

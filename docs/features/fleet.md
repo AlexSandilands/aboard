@@ -1946,13 +1946,25 @@ earlier.
   in `[0, START_GRANT_MS)` on both clocks: the wall clock goes on while the computer sleeps, which the monotonic one
   doesn't see; the monotonic one never goes back, which the wall clock can. A backward jump refuses, never extends. An
   answer that comes late counts from the ask, so it never stretches the grant. A new connection needs a new grant.
-- **Where it is checked.** Before each step that starts something: before the worktree is made, after it and its
-  fetch, after waiting for T3 Code, on every try of a launch until T3 Code has answered with a thread, right before the agent's process is created (after its
-  tools, MCP setup and provider discovery: the executor's `beforeStart`, and an ACP driver's `beforeSpawn`), right
-  before T3 Code's `launchThread` call, before a nudge goes into a thread, and before an operation runs and before each
-  program it runs (`operationExec`), a command and a script before they run. A refusal before the process or thread
-  starts removes the worktree it made. A grant older than half its time is asked again at each check; with Cortex out
-  of reach the one it has goes on until it runs out.
+- **Where it is checked.** Before each step that starts something: before a run readies anything (its integration
+  branch's fetch and push, its skills), before the worktree is made, after it and its fetch, after waiting for T3 Code,
+  on every try of a launch until T3 Code has answered with a thread, right before the agent's process is created
+  (after its tools, MCP setup and provider discovery: the executor's `beforeStart`, kept by a no-tools run's fallback
+  too, and an ACP driver's `beforeSpawn`), right before T3 Code's `launchThread` call, before a nudge goes into a thread
+  and again as it goes (`sendToThread`'s `beforeSend`, once T3 Code's connection is open), as a failed workspace's
+  preparation is retried (`prepared-run.retry`: no agent ran on the failed one, so the retry is a start of its own),
+  before an operation runs and before each program it runs (`operationExec`), before a command runs, and before a
+  script runs and again once its file is written. A refusal before the process or thread starts removes the worktree
+  it made, as does any failure of the last checks at the process. An operation's refusal comes back as a stopped run,
+  not a failed one. A grant older than half its time is asked again at each check; with Cortex out of reach the one it
+  has goes on until it runs out, unless a loss or stop of the task came while it asked.
+- **With Start planned's last word.** Where Start planned asks Cortex once more (`startCheck`, or `startRefusalOf` on a
+  board starting its own), the lease is asked first, since it may renew or wait out a move, then the rule, then the
+  lease once more without asking (`stillHolds`, the lease's `holds()`), so neither answer is stale when the start goes.
+  When the rule couldn't be asked because the link dropped, the run ends as the lease's refusal, stopped, not failed.
+- **Every job of a task has one.** A job Cortex sent with a task and its count gets a lease whether or not the runner
+  works for a Cortex as its handler starts: one that forgot the board since (told it was removed, or `connect stop`)
+  has nobody to grant it, so it refuses.
 - **A refusal for now.** Cortex answers a move still waiting (below) with `retryAt`: the runner asks again then, at
   most every 15 seconds, for up to 10 minutes. Any other refusal ends the run as stopped, with Cortex's reason.
 - **Revocations before renewal.** After the welcome, Cortex sends the machine every loss it is owed
