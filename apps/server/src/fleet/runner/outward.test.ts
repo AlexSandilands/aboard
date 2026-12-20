@@ -40,7 +40,7 @@ import { asRequester } from "../../services/requester.ts";
 import { asOwner } from "../../test/signIn.ts";
 import { machineUsageToday } from "../../sail/limits.ts";
 import type { Runner } from "../../sail/types.ts";
-import type { IntegrationOverrides } from "../../integrations/index.ts";
+import type { IntegrationOverrides } from "../../integrations/deps.ts";
 import { createConnectionFile } from "./connectionFile.ts";
 import { createOutward } from "./outward.ts";
 import { bytesOf, decodeFrame, encodeFrame, keepAlive } from "../shared/socket.ts";

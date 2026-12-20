@@ -13,7 +13,7 @@ import { Hono } from "hono";
 import { getPath } from "hono/utils/url";
 import { asConnected, guard } from "../../http/guard.ts";
 import { defaultRunGit } from "../../integrations/backup/backup.ts";
-import type { IntegrationOverrides } from "../../integrations/index.ts";
+import type { IntegrationOverrides } from "../../integrations/deps.ts";
 import { logInfo, messageOf, type Logger } from "../../integrations/util.ts";
 import { withLogPrefix } from "../../logging.ts";
 import type { MachinePairing } from "./outward.ts";

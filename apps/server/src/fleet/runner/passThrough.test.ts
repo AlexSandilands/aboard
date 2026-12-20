@@ -11,7 +11,7 @@ import { TEST_SIGN_IN, withoutProcesses } from "../../test/harness.ts";
 import { git } from "../../test/gitRepo.ts";
 import { serverConfig } from "../../test/serverConfig.ts";
 import { asOwner } from "../../test/signIn.ts";
-import type { IntegrationOverrides } from "../../integrations/index.ts";
+import type { IntegrationOverrides } from "../../integrations/deps.ts";
 import { createConnectionFile } from "./connectionFile.ts";
 import { CortexUnreachableError } from "./cortexLink.ts";
 

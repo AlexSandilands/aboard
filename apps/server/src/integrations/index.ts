@@ -37,50 +37,39 @@ import { createWorktreeCleanup } from "../sail/cleanup.ts";
 import { ensureEpicBranch } from "../sail/epicBranch.ts";
 import { createSailEngine } from "../sail/engine.ts";
 import { createSailRunner } from "../sail/actions.ts";
-import type { Automation, Runner } from "../sail/types.ts";
-import type { RunShell } from "./shellCommand.ts";
-import type { RunScript } from "./scriptRunner.ts";
-import type { EventBus } from "../bus.ts";
+import type { Runner } from "../sail/types.ts";
 import { boardLabel } from "../boards/label.ts";
-import type { BoardScope } from "../boards/types.ts";
-import type { ServerMoveTiming } from "../serverMoves/sender.ts";
-import { boardMcpUrl, boardUrlOf, type Config } from "../config.ts";
-import type { SignInProvider } from "./signIn/types.ts";
-import type { Services } from "../services/types.ts";
-import { createAgentModels, type AgentModelProbes } from "./agents/agentModels.ts";
-import { createAgentSessionsIntegration, type ProcessProbe, sessionKey } from "./agents/agentSessions.ts";
-import { createRepoGate, type RepoGate } from "../sail/repoGate.ts";
-import { createBackupIntegration, defaultRunGit, type RunGit } from "./backup/backup.ts";
-import type { RunGh } from "./git/gh.ts";
+import { boardMcpUrl, boardUrlOf } from "../config.ts";
+import { createAgentModels } from "./agents/agentModels.ts";
+import { createAgentSessionsIntegration, sessionKey } from "./agents/agentSessions.ts";
+import { createRepoGate } from "../sail/repoGate.ts";
+import { createBackupIntegration, defaultRunGit } from "./backup/backup.ts";
 import { createTaskStopper } from "./agents/stopTask.ts";
 import { createBackupKeys, createCloudBackup, type CloudBackup } from "./backup/cloudBackup.ts";
 import { createBucketIntegration } from "./bucket/index.ts";
 import { createBucketStore } from "./bucket/s3.ts";
 import { toAppError } from "./git/gitHost.ts";
-import { createGitHosts, gitHostActions, gitHostIssues, type GitHostActions } from "./git/gitHosts.ts";
+import { createGitHosts, gitHostActions, gitHostIssues } from "./git/gitHosts.ts";
 import { createGithubApp, githubAppLogin, githubRepositories } from "./git/githubApp.ts";
 import { createGithubHost } from "./git/githubHost.ts";
 import { createRepoUrls } from "./git/gitRemote.ts";
 import { createRunTokens } from "../mcp/runTokens.ts";
-import { RUN_TOOLS_PATH, type RunHost, type RunToolsContext } from "../mcp/runTools.ts";
+import { RUN_TOOLS_PATH, type RunToolsContext } from "../mcp/runTools.ts";
 import { mergeBusy } from "./git/mergeBusy.ts";
 import { createPrMerges } from "./git/prMerge.ts";
 import { createPrPoller } from "./git/prPoller.ts";
 import { messageOf } from "./util.ts";
 import { mergeTaskPr } from "./git/mergeTaskPr.ts";
-import type { HeadlessDriver, RunAgent } from "./agents/headlessAgent.ts";
-import { createHeadlessExecutor, type HeadlessExecutor } from "./agents/headlessExecutor.ts";
-import type { ClaudeMcpListing } from "./agents/headlessImport.ts";
-import { createHeadlessReviewer, type RunHeadless } from "./agents/headlessReview.ts";
+import { createHeadlessExecutor } from "./agents/headlessExecutor.ts";
+import { createHeadlessReviewer } from "./agents/headlessReview.ts";
 import { createIssueImporter } from "./issueImport.ts";
 import { createTaskLauncher } from "./agents/taskLaunch.ts";
 import type { MachineRecord } from "../db/repos/fleet.ts";
 import { createFleetClient, readDescriptor } from "../fleet/cortex/fleetClient.ts";
-import type { RunnerScope } from "../fleet/runner/types.ts";
 import { createSeenAgents } from "../fleet/runner/share.ts";
 import { createBridgeChannel } from "../fleet/runner/bridgeChannel.ts";
 import { createCarriedLinker } from "../fleet/runner/carriedLinks.ts";
-import { createCheckouts, type CloneRepo } from "../fleet/runner/checkouts.ts";
+import { createCheckouts } from "../fleet/runner/checkouts.ts";
 import { createMachineContact } from "../fleet/cortex/contact.ts";
 import { createMachineConnections } from "../fleet/cortex/connections.ts";
 import { createFleetIntegration, type FleetIntegration } from "../fleet/cortex/index.ts";
@@ -101,7 +90,7 @@ import { createChecklistGenerator } from "./projectChecklist.ts";
 import { createRemoteWork } from "../fleet/cortex/remoteWork.ts";
 import { createMachineProviders, type MachineProvidersIntegration } from "../fleet/cortex/machineProviders.ts";
 import { createRunnerInteractive } from "../fleet/runner/runnerInteractive.ts";
-import { runProcess, type RunProcess } from "../fleet/runner/detachedSessions.ts";
+import { runProcess } from "../fleet/runner/detachedSessions.ts";
 import { withMachineThreads } from "../fleet/cortex/remoteT3.ts";
 import {
   agentMcpBlocker,
@@ -113,19 +102,18 @@ import {
 import { activityReadOperation } from "../fleet/runner/activityOperation.ts";
 import { createActivityReports } from "../fleet/cortex/activityReports.ts";
 import { fixOperations } from "../fleet/runner/fixOperations.ts";
-import { machineOperations, type MachineOperation } from "../fleet/runner/operations.ts";
+import { machineOperations } from "../fleet/runner/operations.ts";
 import type { FolderRules } from "../fleet/runner/projectFolders.ts";
 import { cloudPlacement, runnerPlacement } from "../sail/placement.ts";
 import { runScript } from "./scriptRunner.ts";
 import { runShellCommand } from "./shellCommand.ts";
-import { createLoginDetector, type LoginProbes } from "../fleet/runner/logins.ts";
-import { createLoginPath, createReadinessDetector, type ReadinessProbes } from "../fleet/runner/readiness.ts";
-import { createSelfUpdater, type SelfUpdateDeps } from "../fleet/runner/selfUpdate.ts";
-import type { OutwardDeps } from "../fleet/runner/outward.ts";
+import { createLoginDetector } from "../fleet/runner/logins.ts";
+import { createLoginPath, createReadinessDetector } from "../fleet/runner/readiness.ts";
+import { createSelfUpdater } from "../fleet/runner/selfUpdate.ts";
 import { createRouteOpener } from "../fleet/cortex/tunnel.ts";
 import { createModelPriceService } from "./usage/modelPrices.ts";
-import { createProviderLimits, defaultProviderLimitProbes, type ProviderLimitProbes } from "./agents/providerLimits.ts";
-import { createProviders, type ProviderProbes } from "./agents/providers.ts";
+import { createProviderLimits, defaultProviderLimitProbes } from "./agents/providerLimits.ts";
+import { createProviders } from "./agents/providers.ts";
 import { t3LinksReadinessItem } from "./t3/t3AntigravityLinks.ts";
 import { createReviewFallbacks } from "./reviewFallbacks.ts";
 import { createBaseMergeChecks } from "../fleet/cortex/baseMergeChecks.ts";
@@ -143,186 +131,17 @@ import { createCustomHandoffLauncher } from "./agents/customHandoff.ts";
 import { createSessionLaunch } from "./agents/sessionLaunch.ts";
 import { createSessionTranscriptReader } from "./agents/sessionTranscript.ts";
 import { createSettingsAsker } from "./settingsAsk.ts";
-import { createT3Integration, type FetchFn, type T3ShellProject, type ThreadLink } from "./t3/t3.ts";
+import { createT3Integration, type T3ShellProject, type ThreadLink } from "./t3/t3.ts";
 import { createRunnerT3Projects } from "../fleet/runner/t3Projects.ts";
-import type { OpenSocket } from "./t3/t3Rpc.ts";
-import { systemTerminalHost, type SpawnTerminal, type TerminalHost } from "./terminal.ts";
+import { systemTerminalHost } from "./terminal.ts";
 import { inTheCloud } from "./cortex.ts";
 import type { Integrations, RunnerHost } from "./types.ts";
-import type { Logger } from "./util.ts";
+import type { IntegrationDeps, IntegrationOverrides } from "./deps.ts";
 import { AppError } from "../errors.ts";
 import { isOwner } from "../services/requester.ts";
 
 /** After start, so the CLI checks don't compete with the board coming up. */
 const WARM_PROVIDERS_AFTER_MS = 5_000;
-
-export interface IntegrationDeps {
-  config: Pick<
-    Config,
-    | "dbPath"
-    | "t3Home"
-    | "pollers"
-    | "sessionDirs"
-    | "userHome"
-    | "worktreesDir"
-    | "attachmentsDir"
-    | "port"
-    | "webPort"
-    | "role"
-  > &
-    Partial<
-      Pick<
-        Config,
-        | "token"
-        | "webDist"
-        | "releaseUrl"
-        | "insideCortex"
-        | "signIn"
-        | "bind"
-        | "bucket"
-        | "basePath"
-        | "pagePath"
-        | "boardRef"
-      >
-    > & {
-      /** `<data dir>/repos`: where a runner clones the board's projects. */
-      reposDir: string;
-      /** This board's id (instance.ts), which owns its folder in the backup repo. */
-      instanceId: string;
-      /** Where the backup setup offers to keep the backup clone: `<data dir>/backup`. */
-      backupDefaultDir: string;
-      /** `<data dir>/model-prices.json`; null keeps the fetched price list in memory only (an in-memory board). */
-      modelPricesPath: string | null;
-    };
-  bus: EventBus;
-  /** Late-bound: services are created after integrations (they read t3Status). */
-  services: () => Services;
-  /** The board's view of the server it shares with others; none for a runner, or a test of one board. */
-  server?: Pick<
-    BoardScope,
-    | "boardId"
-    | "priceList"
-    | "name"
-    | "boards"
-    | "defaultMachineName"
-    | "otherBackupRemote"
-    | "readOnly"
-    | "listCopyProblem"
-  > &
-    Partial<Pick<BoardScope, "machines">>;
-  /** A store's view of the runner it is in (fleet/runner/stores.ts); none for a board. */
-  runner?: RunnerScope;
-}
-
-/** Test seams: replace process spawning and network access. */
-export interface IntegrationOverrides {
-  /** The plain folders Sail's runs work in, shared by every board's store on one runner (fleet/runner/stores.ts). */
-  plainFolders?: Set<string>;
-  /** The machine's one fetch gate, shared the same way: two boards' runs in one checkout fetch in turn. */
-  repoGate?: RepoGate;
-  runGh?: RunGh;
-  /** What a runner starts a session for a cloud board with: `sh`, tmux and `systemd-run`, and the platform it says. */
-  detachedSessions?: { platform?: NodeJS.Platform; run?: RunProcess };
-  fetch?: FetchFn;
-  /** GitHub's GraphQL API; separate from `fetch`, which reaches T3 Code. */
-  githubFetch?: FetchFn;
-  /** Fetches LiteLLM's price list. The real `fetch` is passed here and nowhere else; tests pass a fake. */
-  modelPricesFetch?: FetchFn;
-  /** Reaches the bucket of a cloud server, which is there only when the config names one. */
-  bucketFetch?: typeof fetch;
-  /** Asks GitHub whether a cloud server's backup repository is public. */
-  backupFetch?: typeof fetch;
-  /** Reaches the other Cortex of a move of the whole server (ADR 0043). */
-  moveFetch?: typeof fetch;
-  /** Tests: a move of the whole server's tries and checks, spaced out over seconds on a real one. */
-  serverMoveTiming?: ServerMoveTiming;
-  /** A Cortex's own runner, which tests have none of otherwise. */
-  cortexOwnRunner?: () => string | null;
-  /** The id of the credential that runner connects with: `self` follows it, not the instance id (M1). */
-  cortexOwnRunnerDevice?: () => string | null;
-  /** What a runner says it is called on the owner's tailnet, for a server move to it (ADR 0043); none in tests. */
-  tailnetName?: () => Promise<string | null>;
-  /** Tests: stops a move of a project between boards at a point, as if the server died there (ADR 0040). */
-  projectMoveCrash?: (point: "started" | "images" | "loaded" | "removed") => void;
-  /** Tests: how long Sail waits after a change for more before it passes over the board (1s). */
-  sailDebounceMs?: number;
-  /** Tests: how long a project move waits for machines to say they stopped work on tasks they lost. */
-  projectMoveSettleMs?: number;
-  /** Tests: stops a bring of old boards after its `n`th board is listed, as if the server died there. */
-  bringCrash?: (n: number) => void;
-  /** The ssh a cloud server's backup signs in with: a command, as git runs it. */
-  backupSsh?: string;
-  openSocket?: OpenSocket;
-  runHeadless?: RunHeadless;
-  listMcpServers?: (cli: string | null, cwd: string) => Promise<string[] | ClaudeMcpListing>;
-  /** The MCP servers in a provider's CLI, for a ticket import (listUserMcpServers); null when it can't say. */
-  listUserMcpServers?: (provider: AgentHarness, cli: string | null, cwd?: string) => Promise<string[] | null>;
-  /** Git for reading project folders: session launch, and the stats' commits (read by the services, see createContext). */
-  runGit?: RunGit;
-  /** The git the backup runs in its own clone, where that differs from `runGit` (the cortex role, cortex.ts). */
-  backupGit?: RunGit;
-  /** What provider detection runs: the CLIs and the MCP config files. */
-  providerProbes?: Partial<ProviderProbes>;
-  agentModelProbes?: Partial<AgentModelProbes>;
-  /** What reading the providers' plan limits runs: the CLIs. */
-  providerLimitProbes?: Partial<ProviderLimitProbes>;
-  /** Process checks for agent sessions' status. */
-  processProbe?: ProcessProbe;
-  /** The machine "Open in terminal" runs on, and how it starts a terminal. */
-  terminalHost?: () => TerminalHost;
-  spawnTerminal?: SpawnTerminal;
-  /** What run tools read instead of the git host (its CI too, when the fake has it). */
-  gitHost?: RunHost;
-  /** Carries out Sail's agent actions; replaces the T3 and headless runners entirely. */
-  sailRunner?: Runner;
-  /** What Sail's automations read and post instead of the git hosts. */
-  sailGitHosts?: GitHostActions;
-  /** Git for Sail's worktrees (the runner and their cleanup). */
-  sailGit?: RunGit;
-  /** Runs one headless Sail agent (`claude -p`) to the end. */
-  runAgent?: RunAgent;
-  /** Replaces the shared headless executor used by every headless call site (tests). */
-  headlessExecutor?: HeadlessExecutor;
-  /** Overrides which driver handles a harness in the shared headless executor (tests). */
-  driverFor?: (harness: AgentHarness) => HeadlessDriver;
-  /** Replaces the Sail catalogue (read by the services, see createContext). */
-  automations?: readonly Automation[];
-  /** Runs custom automations' shell commands (read by the services, see createContext). */
-  runShell?: RunShell;
-  /** Runs custom automations' scripts (read by the services, see createContext). */
-  runScript?: RunScript;
-  /** The clock for notifications (retention, quiet hours; read by the services, see createContext). */
-  now?: () => Date;
-  /** Machines that connect. */
-  fleet?: {
-    /** How long a machine may be quiet before it counts as disconnected, and how often that is looked at. */
-    contact?: { disconnectAfterMs?: number; lookEveryMs?: number };
-    /** The first wait before a machine that didn't answer is asked again, which doubles from there (2s). */
-    retryMs?: number;
-    /** How long one read of a machine's log is held open while it has nothing to say (8s). */
-    pollWaitMs?: number;
-  };
-  /** A runner's own checks and update: the programs it probes for logins, and what an update downloads and runs. */
-  runnerHost?: {
-    logins?: Partial<LoginProbes>;
-    readiness?: Partial<ReadinessProbes>;
-    update?: Partial<SelfUpdateDeps>;
-    clone?: CloneRepo;
-    /** The timing of the connection it opens to its board (server.ts). */
-    outward?: Pick<OutwardDeps, "fileCheckMs" | "pingEveryMs" | "heartbeatEveryMs" | "retryDelay">;
-    /** The operations task-less jobs may name, instead of machineOperations'. */
-    operations?: readonly MachineOperation[];
-    /** The folder machine-wide operations run in, instead of the user's home. */
-    home?: () => string;
-  };
-  /** The repository a folder's `origin` names, read on the spot (read by the services, see createContext). */
-  readRemote?: (workspaceRoot: string) => { remote: string; remoteUrl: string } | null;
-  /** A cloud server's sign-in service (read by the app, see createContext). */
-  signInProvider?: SignInProvider;
-  log?: Logger;
-  /** Where startServer sweeps the folders dead processes' ACP runs left behind: the temp folder unless set; null skips it. */
-  acpTempDir?: string | null;
-}
 
 /** How long a stop waits for Cortex to say a carried task's links before it goes by what it has. */
 const CURRENT_LINKS_WITHIN_MS = 10_000;

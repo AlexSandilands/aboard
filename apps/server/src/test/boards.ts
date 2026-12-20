@@ -2,7 +2,7 @@ import { rmSync } from "node:fs";
 import { BOARDS_PATH, type BoardList, type ListedBoard } from "@repo/contracts";
 import type { BoardHost } from "../boards/host.ts";
 import type { Config } from "../config.ts";
-import type { IntegrationOverrides } from "../integrations/index.ts";
+import type { IntegrationOverrides } from "../integrations/deps.ts";
 import { startServer, type RunningServer } from "../server.ts";
 import { withoutProcesses } from "./harness.ts";
 import { serverConfig } from "./serverConfig.ts";

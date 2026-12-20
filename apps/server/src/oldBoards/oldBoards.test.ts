@@ -52,7 +52,7 @@ import { readOldFolder } from "./folder.ts";
 import { oldBoardDirOf } from "./service.ts";
 import { BringCrash } from "./bring.ts";
 import { boardConfig } from "../boards/folders.ts";
-import type { IntegrationOverrides } from "../integrations/index.ts";
+import type { IntegrationOverrides } from "../integrations/deps.ts";
 import { SERVER_WAIT } from "../test/timeouts.ts";
 
 // Bringing an old board server's boards into Cortex by reading its data folder, and board files (#410): the folder is

@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Config } from "./config.ts";
 import { createConnectionFile } from "./fleet/runner/connectionFile.ts";
 import { boardAddress } from "./fleet/shared/addresses.ts";
-import type { IntegrationOverrides } from "./integrations/index.ts";
+import type { IntegrationOverrides } from "./integrations/deps.ts";
 import { createLocalRunner } from "./localRunner.ts";
 import { startServer, type RunningServer } from "./server.ts";
 import type { JoinCodesService } from "./services/machines/joinCodes.ts";

@@ -10,7 +10,7 @@ import {
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { asRequester } from "../services/requester.ts";
 import { RUN_TOOLS_PATH, type RunHost } from "../mcp/runTools.ts";
-import type { IntegrationOverrides } from "../integrations/index.ts";
+import type { IntegrationOverrides } from "../integrations/deps.ts";
 import type { HeadlessRunJob } from "../integrations/agents/headlessExecutor.ts";
 import { headlessDriverFor } from "../integrations/agents/headlessDrivers.ts";
 import { orchestrate, orchestrateState, requestOrchestrateRun } from "../sail/automations/orchestrate.ts";

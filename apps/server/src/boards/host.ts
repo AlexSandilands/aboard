@@ -25,7 +25,7 @@ import { AppError, notFound } from "../errors.ts";
 import { machinesByDevice, serverMachines } from "../fleet/cortex/deviceMachines.ts";
 import { CLOUD_MACHINE_NAME } from "../integrations/backup/cloudBackup.ts";
 import { defaultRunGit } from "../integrations/backup/backup.ts";
-import type { IntegrationOverrides } from "../integrations/index.ts";
+import type { IntegrationOverrides } from "../integrations/deps.ts";
 import { newPriceList } from "../integrations/usage/modelPrices.ts";
 import { logInfo, messageOf } from "../integrations/util.ts";
 import { withLogPrefix } from "../logging.ts";

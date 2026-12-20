@@ -11,7 +11,7 @@ import {
 import { AppError, needsRunner } from "../errors.ts";
 import { defaultRunGit } from "./backup/backup.ts";
 import { headlessDriverFor } from "./agents/headlessDrivers.ts";
-import type { IntegrationOverrides } from "./index.ts";
+import type { IntegrationOverrides } from "./deps.ts";
 import { noMachineRecorded } from "./agents/sessionTranscript.ts";
 import { copyCommand } from "./terminal.ts";
 import type { Integrations } from "./types.ts";

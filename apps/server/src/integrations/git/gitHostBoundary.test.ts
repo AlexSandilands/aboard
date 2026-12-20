@@ -47,8 +47,8 @@ describe("the git host boundary", () => {
       .flatMap(({ file, text }) =>
         imports(text)
           .filter(({ module }) => GITHUB_INTERNALS.has(module))
-          // The composition root takes a `RunGh` override for tests; that type is all it may name.
-          .filter(({ module, typeOnly }) => !(file === "integrations/index.ts" && module === "gh.ts" && typeOnly))
+          // The composition root's overrides (deps.ts) take a `RunGh` for tests; that type is all they may name.
+          .filter(({ module, typeOnly }) => !(file === "integrations/deps.ts" && module === "gh.ts" && typeOnly))
           .map(({ module }) => `${file} imports ${module}`),
       );
     expect(leaks).toEqual([]);

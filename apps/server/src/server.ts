@@ -15,7 +15,7 @@ import type { Boards } from "./boards/types.ts";
 import type { Config } from "./config.ts";
 import { sweepStaleAcpDirs } from "./integrations/acp/driver.ts";
 import { isPidAlive } from "./integrations/agents/agentSessions.ts";
-import type { IntegrationOverrides } from "./integrations/index.ts";
+import type { IntegrationOverrides } from "./integrations/deps.ts";
 import { connectionCredentialId, createConnectionFile } from "./fleet/runner/connectionFile.ts";
 import { createOutward } from "./fleet/runner/outward.ts";
 import { acceptsPeer } from "./http/addresses.ts";

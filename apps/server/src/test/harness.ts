@@ -6,7 +6,7 @@ import { createContext } from "../context.ts";
 import { BRAND, type BoardEvent } from "@repo/contracts";
 import { GhError } from "../integrations/git/gh.ts";
 import type { SessionDirs } from "../integrations/agents/agentSessions.ts";
-import type { IntegrationOverrides } from "../integrations/index.ts";
+import type { IntegrationOverrides } from "../integrations/deps.ts";
 import type { Config } from "../config.ts";
 import type { SignInConfig } from "../signInConfig.ts";
 import { TEST_SIGN_IN } from "./serverConfig.ts";
