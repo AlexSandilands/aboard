@@ -1129,13 +1129,13 @@ describe("a machine's project-run job", () => {
 // Astra's sequences against PR #315 (rounds 2 and 3), which the start lease closes (ADR 0048): a job that reached the
 // old machine, and is let through only after the task moved on, never starts there.
 describe("a job that reached a machine that wasn't told its task moved on", () => {
-  async function heldJob() {
+  async function heldJob(action: CustomAction = AGENT) {
     const t = await setup();
     const { board, machine, automation, later, task, net, addRunner, setUpOn, sync } = t;
     const elsewhere: RunnerRequest[] = [];
     const other = await addRunner("laptop", { integrations: overridesFor(elsewhere) });
     await setUpOn(other);
-    automation("Tell", ON_PLANNED);
+    automation("Tell", ON_PLANNED, action);
     later(1);
     const made = task("Build it");
     await asOwner(() => board.integrations.fleetSync.handOver(made.id, machine.id, "user"));
@@ -1223,5 +1223,17 @@ describe("a job that reached a machine that wasn't told its task moved on", () =
     expect(agents).toHaveLength(0);
     // It took the run, and couldn't start it: no grant without a connection.
     expect(endedThere()).toEqual([expect.stringContaining("isn't connected to the board")]);
+  });
+
+  it("doesn't run a task's command let through after a reassign, as it doesn't start an agent", async () => {
+    const { commands, link, later, held, going, reassign } = await heldJob(
+      CustomAction.parse({ kind: "shell", command: "make release" }),
+    );
+    await link(false);
+    later(4);
+    await reassign();
+    held.open();
+    await going;
+    expect(commands).toHaveLength(0);
   });
 });
