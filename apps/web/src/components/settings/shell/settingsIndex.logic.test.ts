@@ -10,7 +10,7 @@ import {
 } from "./settingsIndex.logic";
 import { redirectSettingsTarget, SETTINGS_GROUP_IDS, SETTINGS_GROUPS } from "./settingsNav.logic";
 
-const SRC = fileURLToPath(new URL("../..", import.meta.url));
+const SRC = fileURLToPath(new URL("../../..", import.meta.url));
 const SERVER_AUTOMATIONS = fileURLToPath(new URL("../../../../../server/src/sail/automations", import.meta.url));
 
 function sourceFiles(dir: string, suffix: string, out: string[] = []): string[] {
@@ -139,6 +139,8 @@ describe("settings links", () => {
 
   it("finds the targets the code links to", () => {
     expect(targetLiterals().size).toBeGreaterThan(40);
+    // The scan covers the whole web app, not only the components: the router links to settings too.
+    expect(sourceFiles(SRC, ".tsx").map((file) => file.slice(SRC.length).replace(/^\//, ""))).toContain("router.tsx");
   });
 
   it("links only to settings that are there, once an old target is read as where it moved", () => {
