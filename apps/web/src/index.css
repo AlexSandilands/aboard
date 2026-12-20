@@ -1080,7 +1080,7 @@ html[data-theme-id]:not([data-theme-id=""]) {
   --code-foreground: var(--app-theme-code-foreground);
 }
 
-/* The theme editor's Inspect mode (components/settings/themeInspector.ts), copied from T3 Code. */
+/* The theme editor's Inspect mode (components/settings/theme/themeInspector.ts), copied from T3 Code. */
 /* Theme-token dependency probes are restored synchronously, before paint. Keep
    transitions from observing the temporary sentinel color in between. */
 html[data-theme-token-probe],

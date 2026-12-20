@@ -3,8 +3,8 @@ import { skillOptions } from "~/components/review/review.logic";
 import { useUpdateProject, useUpdateSettings } from "~/state/mutations";
 import { useOverridingProjects, useSkills } from "~/state/queries";
 import { ReviewSkillSelect } from "./ReviewSettingsSection";
-import { OverriddenInProjects } from "./SettingsScope";
-import { SettingsRow, SettingsSection } from "./settingsLayout";
+import { OverriddenInProjects } from "./shell/SettingsScope";
+import { SettingsRow, SettingsSection } from "./shell/settingsLayout";
 
 /** The skill bulk planning sessions ("Plan tasks…" in a lane header) follow, board-wide. */
 export function PlanSkillSection({ settings }: { settings: AppSettings }) {

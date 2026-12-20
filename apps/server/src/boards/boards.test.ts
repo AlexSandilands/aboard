@@ -16,7 +16,7 @@ import { openDatabase } from "../db/database.ts";
 import { openServerDatabase } from "../db/serverDatabase.ts";
 import { startServer } from "../server.ts";
 import type { Config } from "../config.ts";
-import type { IntegrationOverrides } from "../integrations/index.ts";
+import type { IntegrationOverrides } from "../integrations/deps.ts";
 import { boardsServer as startBoards, stopServers, type BoardsServer } from "../test/boards.ts";
 import { withoutProcesses } from "../test/harness.ts";
 import { LOCAL_SIGN_IN, serverConfig } from "../test/serverConfig.ts";

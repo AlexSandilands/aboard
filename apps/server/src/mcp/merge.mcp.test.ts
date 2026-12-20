@@ -6,7 +6,7 @@ import { clockTime, NO_CHECKS_WAIT_MS } from "@repo/contracts";
 import { createFakeGithub, fakePr, type FakePr } from "../test/fakeGithub.ts";
 import { createFakeGithubApp } from "../test/fakeGithubApp.ts";
 import { createTestHarness } from "../test/harness.ts";
-import { WORKFLOW_REFUSED } from "../integrations/prMerge.ts";
+import { WORKFLOW_REFUSED } from "../integrations/git/prMerge.ts";
 import { holdOnMachine } from "../test/tasks.ts";
 
 type Harness = ReturnType<typeof createTestHarness>;

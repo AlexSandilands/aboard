@@ -21,12 +21,12 @@ import {
   useRunMachineProjectChecks,
 } from "~/state/fleet";
 import { useSettingsSelect } from "~/state/queries";
-import { CopyButton, StatusDot } from "../settingsLayout";
+import { CopyButton, StatusDot } from "../shell/settingsLayout";
 import { useFixControls } from "./FixMenu";
 import { SkillsLine } from "./SkillsLine";
 import { needsYou } from "./fixMenu.logic";
 import { groupNeeds, listWords, projectsForVerdict, readinessVerdict } from "./fleet.logic";
-import { projectNeeds } from "../projectChecklist.logic";
+import { projectNeeds } from "../projects/projectChecklist.logic";
 
 // The machine card's readiness (docs/features/fleet.md#ready-for): one verdict, then only what needs the user, each with
 // the command that fixes it; every check behind "Show all checks".

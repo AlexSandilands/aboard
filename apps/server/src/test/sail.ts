@@ -1,4 +1,4 @@
-import type { WorkMachine } from "../integrations/fleet/workWait.ts";
+import type { WorkMachine } from "../fleet/cortex/workWait.ts";
 import type { Services } from "../services/types.ts";
 import { cloudPlacement } from "../sail/placement.ts";
 

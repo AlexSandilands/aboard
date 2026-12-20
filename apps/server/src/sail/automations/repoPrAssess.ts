@@ -8,7 +8,7 @@ import {
   type EscalationReason,
   type RepoPrMode,
 } from "@repo/contracts";
-import type { RepoPr } from "../../integrations/gitHost.ts";
+import type { RepoPr } from "../../integrations/git/gitHost.ts";
 
 // Which of other people's PRs Review PRs reviews now, and how (docs/features/sail.md#other-peoples-prs). A port
 // of the custom "Autopilot PR review" automation's check script: the PR's history is read back from what Sail

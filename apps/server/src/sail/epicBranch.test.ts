@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { defaultRunGit } from "../integrations/backup.ts";
+import { defaultRunGit } from "../integrations/backup/backup.ts";
 import { createGitFixture, git } from "../test/gitRepo.ts";
 import { ensureEpicBranch } from "./epicBranch.ts";
 import { createWorktree } from "./worktrees.ts";

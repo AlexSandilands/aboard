@@ -8,13 +8,13 @@ import {
   type PrSnapshot,
 } from "@repo/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { EpicMergeInput, EpicPrInput } from "../../integrations/gitHost.ts";
-import { AlreadyMergedError, checkSailMergeTarget, MergeTargetError } from "../../integrations/prMerge.ts";
+import type { EpicMergeInput, EpicPrInput } from "../../integrations/git/gitHost.ts";
+import { AlreadyMergedError, checkSailMergeTarget, MergeTargetError } from "../../integrations/git/prMerge.ts";
 import { AppError } from "../../errors.ts";
 import { createRepos } from "../../db/repos/index.ts";
 import { createTestHarness } from "../../test/harness.ts";
 import { createSailEngine, type SailEngine } from "../engine.ts";
-import { NO_GIT_HOSTS, type GitHostActions } from "../../integrations/gitHosts.ts";
+import { NO_GIT_HOSTS, type GitHostActions } from "../../integrations/git/gitHosts.ts";
 import { NO_BASE_MERGE_CHECK, NO_RUNNER } from "../types.ts";
 
 import { epicPrBody, epicPrTitle, MERGE_ATTEMPTS, mergeEpicPrs, parseConventionalHeader } from "./mergeEpicPrs.ts";

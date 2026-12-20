@@ -9,7 +9,7 @@ import {
   type ProviderStatus,
 } from "@repo/contracts";
 import { formatRelativeTimeLabel } from "~/lib/timestampFormat";
-import type { StatusTone } from "../settingsLayout";
+import type { StatusTone } from "../shell/settingsLayout";
 import { providerDot, shownProviders } from "../providers.logic";
 
 /** The machines in the order the cards show them: this computer first, then the Fleet's order. */

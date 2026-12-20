@@ -5,7 +5,7 @@ import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { taskLabel } from "@repo/contracts";
 import { afterEach, describe, expect, it } from "vitest";
-import type { ProcessAnswer } from "../integrations/fleet/detachedSessions.ts";
+import type { ProcessAnswer } from "../fleet/runner/detachedSessions.ts";
 import { createBoardAndRunner } from "../test/boardAndRunner.ts";
 import { fakeMachineT3 } from "../test/fakeT3Socket.ts";
 import { asOwner } from "../test/signIn.ts";

@@ -1,7 +1,7 @@
 import { z } from "zod";
-import { AgentHarness } from "./agentSessions.ts";
-import { defineMachineOperation } from "./machineOperations.ts";
-import { CliEffort } from "./modelTiers.ts";
+import { AgentHarness } from "./providers/agentSessions.ts";
+import { defineMachineOperation } from "./fleet/machineOperations.ts";
+import { CliEffort } from "./providers/modelTiers.ts";
 import { TICKET_IMPORT_TOOLS_MAX, TICKET_SYSTEM_NAME_MAX } from "./ticketSystems.ts";
 import { CustomToolRule } from "./toolRules.ts";
 import { ModelTokenUsage } from "./usage.ts";

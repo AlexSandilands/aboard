@@ -1,4 +1,4 @@
-import type { RunGit } from "../integrations/backup.ts";
+import type { RunGit } from "../integrations/backup/backup.ts";
 
 // The check after each headless task run (docs/features/sail.md#the-push-check): the push guard is a guard rail
 // that `git push --no-verify` skips, so after the run the clone's own record of what it pushed is read. A push updates

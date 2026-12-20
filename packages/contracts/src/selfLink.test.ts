@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { AGENT_HARNESSES, AgentHarness } from "./agentSessions.ts";
-import { OFFERED_HARNESSES } from "./providers.ts";
+import { AGENT_HARNESSES, AgentHarness } from "./providers/agentSessions.ts";
+import { OFFERED_HARNESSES } from "./providers/providers.ts";
 import {
   SELF_LINK_ANTIGRAVITY_IN_T3,
   T3_THREAD_ENV_VAR,

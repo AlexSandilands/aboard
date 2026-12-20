@@ -26,13 +26,13 @@ import {
 } from "../../test/fakeAcpAgent.ts";
 import { git } from "../../test/gitRepo.ts";
 import { PROCESS_TEST_TIMEOUT } from "../../test/timeouts.ts";
-import type { AgentArgsInput } from "../headlessAgent.ts";
-import { antigravityDriver } from "../headlessDrivers.ts";
-import { runPolicy } from "../runPolicy.ts";
+import type { AgentArgsInput } from "../agents/headlessAgent.ts";
+import { antigravityDriver } from "../agents/headlessDrivers.ts";
+import { runPolicy } from "../agents/runPolicy.ts";
 import { antigravityAcpProfile, EDIT_CLI_DIR } from "./antigravity.ts";
 import { answerPermission, judgeCall, sweepStaleAcpDirs } from "./driver.ts";
-import { tokens } from "../usageFiles.ts";
-import { createHeadlessExecutor, type HeadlessExecutor, type RunToolsMinter } from "../headlessExecutor.ts";
+import { tokens } from "../usage/usageFiles.ts";
+import { createHeadlessExecutor, type HeadlessExecutor, type RunToolsMinter } from "../agents/headlessExecutor.ts";
 
 // The ACP driver end to end: the executor, Antigravity's profile, a real `/mcp/run` endpoint and a fake agent that
 // speaks ACP as agy 1.5.21 does (test/fakeAcpAgent.ts).

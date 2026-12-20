@@ -1,7 +1,7 @@
 import { useState } from "react";
-import { ProjectPicker, useScopeParam } from "~/components/settings/SettingsScope";
-import { scopeProject, scopeProjects } from "~/components/settings/settingsScope.logic";
-import { SettingsNote, SettingsRow, SettingsSection } from "~/components/settings/settingsLayout";
+import { ProjectPicker, useScopeParam } from "~/components/settings/shell/SettingsScope";
+import { scopeProject, scopeProjects } from "~/components/settings/shell/settingsScope.logic";
+import { SettingsNote, SettingsRow, SettingsSection } from "~/components/settings/shell/settingsLayout";
 import { useUpdateProject, useUpdateSettings } from "~/state/mutations";
 import { useBoard, useSettings } from "~/state/queries";
 import { VariablesEditor, variablesKey } from "./VariablesEditor";

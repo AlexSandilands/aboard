@@ -6,7 +6,7 @@ import { AlertTriangleIcon, InfoIcon, PauseCircleIcon, XCircleIcon } from "lucid
 import type { ReactNode } from "react";
 import { EditingControls } from "~/components/layout/OfflineBanner";
 import { DetailSection } from "~/components/settings/agents/SplitCard";
-import { SettingsNote, SettingsRow } from "~/components/settings/settingsLayout";
+import { SettingsNote, SettingsRow } from "~/components/settings/shell/settingsLayout";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import { Spinner } from "~/components/ui/spinner";

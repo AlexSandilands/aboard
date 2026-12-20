@@ -2,7 +2,7 @@ import { NOTIFICATION_GROUP_LABELS, type InboxNotification, type NotificationGro
 import { BellIcon } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useOpenTask } from "~/components/board/boardNavigation";
-import { useOpenSettings } from "~/components/settings/settingsNavigation";
+import { useOpenSettings } from "~/components/settings/shell/settingsNavigation";
 import { Button } from "~/components/ui/button";
 import { Popover, PopoverPopup, PopoverTrigger } from "~/components/ui/popover";
 import { ScrollArea } from "~/components/ui/scroll-area";

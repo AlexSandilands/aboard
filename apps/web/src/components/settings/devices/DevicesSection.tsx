@@ -7,7 +7,13 @@ import { useNow } from "~/hooks/useNow";
 import { useDevices, useRenameDevice, useRevokeDevice, useSignOutOthers } from "~/state/devices";
 import { useSessionInfo } from "~/state/queries";
 import { Callout, ToneBadge } from "../fleet/parts";
-import { SettingsGroup, SettingsNote, SettingsRow, SettingsSection, SettingsSectionHeader } from "../settingsLayout";
+import {
+  SettingsGroup,
+  SettingsNote,
+  SettingsRow,
+  SettingsSection,
+  SettingsSectionHeader,
+} from "../shell/settingsLayout";
 import { AddCredentialDialog } from "./AddCredentialDialog";
 import { deviceGroups, deviceView, isWaiting, revokeQuestion } from "./devices.logic";
 import { PasskeysPart, SignInPart } from "./SignInPart";

@@ -14,10 +14,10 @@ import {
 } from "@repo/contracts";
 import { z } from "zod";
 import { AppError } from "../../errors.ts";
-import { AlreadyMergedError, MergeTargetError } from "../../integrations/prMerge.ts";
+import { AlreadyMergedError, MergeTargetError } from "../../integrations/git/prMerge.ts";
 import { messageOf } from "../../integrations/util.ts";
-import { isTransientHostError, rateLimitOf } from "../../integrations/gitHost.ts";
-import type { GitHostActions } from "../../integrations/gitHosts.ts";
+import { isTransientHostError, rateLimitOf } from "../../integrations/git/gitHost.ts";
+import type { GitHostActions } from "../../integrations/git/gitHosts.ts";
 import type { Services } from "../../services/types.ts";
 import {
   approvalRefusal,

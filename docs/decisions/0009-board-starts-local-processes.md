@@ -22,7 +22,7 @@ page could try to send through the user's browser.
 - **The command comes from the stored link alone.** `POST /api/links/:id/resume` takes only a mode
   (`resume` or `fork`) and `force`. The executable, its flags and the folder are read from the link row,
   never from the request.
-- **The link is validated twice.** `AgentSessionRef` (`packages/contracts/src/agentSessions.ts`)
+- **The link is validated twice.** `AgentSessionRef` (`packages/contracts/src/providers/agentSessions.ts`)
   accepts a session id only if it is a UUID and a folder only if it is an absolute path, when the link is
   added and again before launching. The folder must exist and be a directory.
 - **Processes start from an argument array.** `apps/server/src/integrations/terminal.ts` builds `file`

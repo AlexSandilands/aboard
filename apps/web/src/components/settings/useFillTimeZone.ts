@@ -7,7 +7,7 @@ import { useBoards } from "~/state/boards";
 import { currentBoardTakesWrites } from "~/state/connection.logic";
 import { queryKeys, useSettingsSelect } from "~/state/queries";
 import { withPendingSettingsWrites } from "~/state/settingsWrites";
-import { useOpenSettings } from "./settingsNavigation";
+import { useOpenSettings } from "./shell/settingsNavigation";
 
 /** One offer per page: a server that refuses this browser's zone would refuse it again. */
 let offered = false;

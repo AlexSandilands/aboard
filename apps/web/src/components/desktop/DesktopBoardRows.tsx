@@ -3,7 +3,7 @@ import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "~/components/ui/select";
 import { Spinner } from "~/components/ui/spinner";
-import { SettingsRow } from "~/components/settings/settingsLayout";
+import { SettingsRow } from "~/components/settings/shell/settingsLayout";
 import { choiceOf, cortexHost, listProblem, pickerOptions, shownValue } from "./desktopBoards.logic";
 import type { DesktopBoardsControl } from "./useDesktopBoards";
 

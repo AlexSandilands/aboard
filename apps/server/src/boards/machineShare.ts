@@ -1,5 +1,5 @@
 import type { AppContext } from "../app.ts";
-import { machineTaken } from "../sail/automations/startPlanned.ts";
+import { machineTaken } from "../sail/capacity.ts";
 import { machineUsageToday, type OthersOnMachine } from "../sail/limits.ts";
 
 // A machine's limits hold for every board of the server it works for (ADR 0038): each board judges the machine's room

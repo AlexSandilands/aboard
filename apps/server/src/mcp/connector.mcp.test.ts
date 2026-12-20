@@ -148,7 +148,7 @@ describe("the tools the connector is offered", () => {
       const h = cortex();
       const task = heldTask(h);
       const asked: string[] = [];
-      // As fleetSync.stopHeld answers for the machine that holds it (integrations/fleet/sync.ts).
+      // As fleetSync.stopHeld answers for the machine that holds it (fleet/cortex/sync.ts).
       vi.spyOn(h.integrations, "stopTask").mockImplementation((id) => {
         asked.push(id);
         // Sail is already off by the time the machine is asked.

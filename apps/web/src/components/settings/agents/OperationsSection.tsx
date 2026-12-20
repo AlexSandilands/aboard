@@ -25,8 +25,8 @@ import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "~/
 import { memo, useCallback } from "react";
 import { useUpdateProject, useUpdateSettings } from "~/state/mutations";
 import { useOperationSettings, useOverridingProjects, useSettings } from "~/state/queries";
-import { OverriddenInProjects } from "../SettingsScope";
-import { SettingsLink, SettingsRow, SettingsSection, SettingsSubsection } from "../settingsLayout";
+import { OverriddenInProjects } from "../shell/SettingsScope";
+import { SettingsLink, SettingsRow, SettingsSection, SettingsSubsection } from "../shell/settingsLayout";
 import { CONTROL_PICKER } from "./SplitCard";
 
 const HEADLESS_LABELS = HEADLESS_HARNESSES.map((h) => PROVIDERS[h].label);

@@ -10,7 +10,7 @@ import {
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { AppContext } from "../app.ts";
-import { joinBoard } from "../integrations/fleet/join.ts";
+import { joinBoard } from "../fleet/runner/join.ts";
 import { agentHold } from "../sail/limits.ts";
 import { openServerStore } from "./store.ts";
 import { boardsServer, stopServers, type BoardsServer } from "../test/boards.ts";

@@ -9,10 +9,10 @@ import {
   type TaskLink,
 } from "@repo/contracts";
 import { AppError, needsRunner } from "../errors.ts";
-import { defaultRunGit } from "./backup.ts";
-import { headlessDriverFor } from "./headlessDrivers.ts";
-import type { IntegrationOverrides } from "./index.ts";
-import { noMachineRecorded } from "./sessionTranscript.ts";
+import { defaultRunGit } from "./backup/backup.ts";
+import { headlessDriverFor } from "./agents/headlessDrivers.ts";
+import type { IntegrationOverrides } from "./deps.ts";
+import { noMachineRecorded } from "./agents/sessionTranscript.ts";
 import { copyCommand } from "./terminal.ts";
 import type { Integrations } from "./types.ts";
 
@@ -172,7 +172,7 @@ export interface CloudLookups {
    * (services/approvals.ts).
    */
   approveStart: (taskId: string, seen: string | undefined) => void;
-  /** Opens a session a connected machine started by itself again, there (fleet/detachedSessions.ts). */
+  /** Opens a session a connected machine started by itself again, there (fleet/runner/detachedSessions.ts). */
   openOnMachine: (link: Extract<TaskLink, { kind: "agent_session" }>) => Promise<ResumeResult>;
 }
 

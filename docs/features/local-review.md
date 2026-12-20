@@ -115,7 +115,7 @@ project overrides apply to both reviewers.
 
 The reviewer follows a skill:
 
-- **aboard-review** (built in, the default). Its text ships in `packages/contracts/src/reviewPrompt.ts` and
+- **aboard-review** (built in, the default). Its text ships in `packages/contracts/src/reviews/reviewPrompt.ts` and
   is included in the brief, so it works from the packaged app with nothing installed.
   `skills/aboard-review/SKILL.md` is the same text as an installable skill; a test keeps the two identical.
   Besides code, it covers acceptance criteria (each judged on the evidence, a tick being a claim to check; one
@@ -233,7 +233,7 @@ A task that runs on a connected machine is reviewed there, where its change is
 board's settings, and the agent's `start_review`, `submit_review` and `resolve_finding`, passed on from the machine,
 reach it like any call. A task on no machine answers `NEEDS_RUNNER`. Cortex's watchdog runs the fallbacks: it nudges
 the task's T3 thread on the machine (the message goes as a job), then sends the board reviewer there as the task-less
-operation `review.task` (`REVIEW_TASK_OPERATION`, `reviewOnMachine` in `integrations/fleet/reviewOperation.ts`), with
+operation `review.task` (`REVIEW_TASK_OPERATION`, `reviewOnMachine` in `fleet/runner/reviewOperation.ts`), with
 Cortex's prompt, model and budget. The machine runs its own headless reviewer, with its own CLI, in the worktree of the
 task's T3 thread there or its run's worktree, and answers `MachineReview`. A machine that can't be reached, or has no
 worktree for the task, fails the round with the reason. Cortex has no folder of its own to review in, so this is the
@@ -321,8 +321,8 @@ The board-run reviewer survives as fallback 3, where it fits: rounds nobody else
 
 | File | What it does |
 |---|---|
-| `packages/contracts/src/reviews.ts` | Schemas, `deriveReviewSummary` (the badge), severities, inputs |
-| `packages/contracts/src/reviewPrompt.ts` | The built-in skill, reviewer brief, loop and fix instructions |
+| `packages/contracts/src/reviews/reviews.ts` | Schemas, `deriveReviewSummary` (the badge), severities, inputs |
+| `packages/contracts/src/reviews/reviewPrompt.ts` | The built-in skill, reviewer brief, loop and fix instructions |
 | `packages/contracts/src/operations.ts` | `reviewerModelLine`, `claudeAgentAlias` (the model line of the loop) |
 | `apps/server/src/db/migrations/039_review_model.sql` | `review_model_json` on projects and tasks; renames the settings key |
 | `apps/server/src/db/migrations/004_local_review.sql` | `task_reviews`, `review_findings`, overrides |
@@ -330,8 +330,8 @@ The board-run reviewer survives as fallback 3, where it fits: rounds nobody else
 | `apps/server/src/mcp/tools/reviews.ts` | `start_review`, `submit_review`, `resolve_finding` |
 | `apps/server/src/skills.ts` | Skill discovery |
 | `apps/server/src/integrations/reviewFallbacks.ts` | The watchdog and fallback chain |
-| `apps/server/src/integrations/headlessReview.ts` | The board reviewer (`claude -p`, or another driver) |
+| `apps/server/src/integrations/agents/headlessReview.ts` | The board reviewer (`claude -p`, or another driver) |
 | `apps/web/src/components/review/` | Card badge and the panel's Local review section |
 | `apps/web/src/components/settings/ReviewSettingsSection.tsx` | The Review settings, the project's review skill, and `ReviewSkillSelect`, the skill picker Sail and the planning skill use too |
 | `apps/web/src/components/settings/HeadlessReviewerRows.tsx` | The Board reviewer and its budget |
-| `apps/server/src/integrations/fleet/reviewOperation.ts` | The board reviewer on a machine (`review.task`) |
+| `apps/server/src/fleet/runner/reviewOperation.ts` | The board reviewer on a machine (`review.task`) |

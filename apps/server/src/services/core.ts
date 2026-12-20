@@ -49,11 +49,6 @@ export interface Effects {
   timeZone(zone: string): void;
   /** Appends a logbook_entries row and marks the task's card changed. */
   log(taskId: string, actor: string, type: string, payload?: Record<string, unknown>): void;
-  /**
-   * Appends a Logbook entry that happened elsewhere, at its own time: what a machine holding the task logged
-   * (fleet.md#held-tasks). Otherwise as `log`.
-   */
-  replay(taskId: string, event: { at: string; actor: string; type: string; payload: Record<string, unknown> }): void;
 }
 
 /** What a write touched, for the hooks that run before it commits. */
@@ -204,13 +199,6 @@ export function createCore(deps: {
       if (type === PLAN_WRITTEN) p.replanned.add(taskId);
       if (showsWork(actor, type, payload)) p.workedOn.add(taskId);
       if (endQuietNotice(repos, taskId, actor, nowIso())) p.notificationsChanged = true;
-      p.tasks.add(taskId);
-    },
-    replay: (taskId, event) => {
-      repos.logbook.append(taskId, event.at, event.actor, event.type, event.payload);
-      if (FINISHING_EVENTS.has(event.type)) p.finishing.add(taskId);
-      if (event.type === PLAN_WRITTEN) p.replanned.add(taskId);
-      if (endQuietNotice(repos, taskId, event.actor, event.at)) p.notificationsChanged = true;
       p.tasks.add(taskId);
     },
   });

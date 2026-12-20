@@ -1,10 +1,10 @@
 import { MAIN_HOLD_KEY_PREFIX, taskLabel, SAIL_MERGE_EPIC_PRS, type SailRun, type TaskSummary } from "@repo/contracts";
 import { createHash } from "node:crypto";
 import { AppError } from "../../errors.ts";
-import { isTransientHostError, rateLimitOf } from "../../integrations/gitHost.ts";
-import type { GitHostActions } from "../../integrations/gitHosts.ts";
-import { autoMergeVerdict } from "../../integrations/mergeTaskPr.ts";
-import { MergeTargetError } from "../../integrations/prMerge.ts";
+import { isTransientHostError, rateLimitOf } from "../../integrations/git/gitHost.ts";
+import type { GitHostActions } from "../../integrations/git/gitHosts.ts";
+import { autoMergeVerdict } from "../../integrations/git/mergeTaskPr.ts";
+import { MergeTargetError } from "../../integrations/git/prMerge.ts";
 import { messageOf } from "../../integrations/util.ts";
 import type { Services } from "../../services/types.ts";
 import { approvalRefusal, awaitsApproval, isPrLink, NEEDS_APPROVAL, type PrLink } from "../mergeGate.ts";

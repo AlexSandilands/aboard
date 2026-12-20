@@ -82,7 +82,12 @@ import { Skeleton } from "~/components/ui/skeleton";
 import { PILL_CLASS_NAME, pillClassName, PillIcon, PillLabel } from "~/components/sail/SailPill";
 import { PausedNotice, ScopeCard, ScopeRow, ScopeSectionLabel, ScopeSkeleton } from "~/components/sail/ScopeRow";
 import { ACTIVITY_ROW_CLASS_NAME, ActivityRowContent } from "~/components/sail/WorkingOnNow";
-import { FoldedSettingsSection, SettingsRow, SettingsSection, StatusDot } from "~/components/settings/settingsLayout";
+import {
+  FoldedSettingsSection,
+  SettingsRow,
+  SettingsSection,
+  StatusDot,
+} from "~/components/settings/shell/settingsLayout";
 import { Spinner } from "~/components/ui/spinner";
 import { Switch } from "~/components/ui/switch";
 import { Textarea } from "~/components/ui/textarea";

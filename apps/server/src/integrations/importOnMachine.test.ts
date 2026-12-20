@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createBoardAndRunner } from "../test/boardAndRunner.ts";
 import { TEST_JIRA } from "../test/fixtures.ts";
 import { signInBrowser } from "../test/signIn.ts";
-import type { AgentJob } from "./headlessAgent.ts";
+import type { AgentJob } from "./agents/headlessAgent.ts";
 
 // A ticket pasted in the web goes to Cortex, which sends its import to one of the user's machines: the machine's agent
 // reads it through the machine's own MCP servers and Cortex fills in the task from the answer

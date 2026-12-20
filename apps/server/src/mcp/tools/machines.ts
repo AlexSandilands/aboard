@@ -1,6 +1,6 @@
 import { ANY_MACHINE, taskLabel, type Project } from "@repo/contracts";
 import { statusLabel } from "../format.ts";
-import { waitOf } from "../machines.ts";
+import { waitOf } from "../machineNames.ts";
 import {
   callerMachine,
   findProject,

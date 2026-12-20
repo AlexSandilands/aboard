@@ -1,6 +1,6 @@
 import { BRAND, type AppSettings } from "@repo/contracts";
 import { useRef, useState } from "react";
-import { SettingsRow, SettingsSection } from "~/components/settings/settingsLayout";
+import { SettingsRow, SettingsSection } from "~/components/settings/shell/settingsLayout";
 import { Button } from "~/components/ui/button";
 import { Switch } from "~/components/ui/switch";
 import { useOpenSocial } from "./useSocialNavigation";

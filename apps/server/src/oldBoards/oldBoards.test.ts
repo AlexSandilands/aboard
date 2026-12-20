@@ -39,7 +39,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { loadConfig, serviceConfigs } from "../config.ts";
 import { openDatabase, migrationNames } from "../db/database.ts";
-import { defaultRunGit } from "../integrations/backup.ts";
+import { defaultRunGit } from "../integrations/backup/backup.ts";
 import { boardsServer, stopServers, type BoardsServer } from "../test/boards.ts";
 import { TEST_SIGN_IN, withoutProcesses } from "../test/harness.ts";
 import { computer, freePort, ownerBrowser, PNG, type MovingContext } from "../test/moves.ts";
@@ -51,7 +51,8 @@ import { boardFileStream, readBoardFile, writeBoardFile } from "./file.ts";
 import { readOldFolder } from "./folder.ts";
 import { oldBoardDirOf } from "./service.ts";
 import { BringCrash } from "./bring.ts";
-import type { IntegrationOverrides } from "../integrations/index.ts";
+import { boardConfig } from "../boards/folders.ts";
+import type { IntegrationOverrides } from "../integrations/deps.ts";
 import { SERVER_WAIT } from "../test/timeouts.ts";
 
 // Bringing an old board server's boards into Cortex by reading its data folder, and board files (#410): the folder is
@@ -1110,6 +1111,16 @@ describe("bringing the old folder's boards into a Cortex on this computer", () =
     expect(host.readable().map((b) => b.id)).not.toContain(held);
     expect(host.moving.contextOf(held)).toBeNull();
     expect([...host.machines().values()].map((m) => m.board)).not.toContain(held);
+    // Nor one a machine's lowered or revoked trust is swept on: with its tasks out of the way, a sweep there throws.
+    const heldDb = new DatabaseSync(boardConfig(host.config, host.store.boards.get(held)!).dbPath);
+    heldDb.exec("ALTER TABLE tasks RENAME TO tasks_away");
+    try {
+      expect(() => host.trustLowered()).not.toThrow();
+      expect(() => host.credentialRevoked("no-such-device")).not.toThrow();
+    } finally {
+      heldDb.exec("ALTER TABLE tasks_away RENAME TO tasks");
+      heldDb.close();
+    }
     // Not a board a task that moved may be on.
     expect(host.projectMoves.whereIs(mainId, goneTask.id)).toMatchObject({ now: null });
     expect(host.projectMoves.whereIs(mainId, goneTask.id)?.unreadable).toBeUndefined();

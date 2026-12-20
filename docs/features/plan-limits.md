@@ -14,8 +14,8 @@ said ([Each machine's report](#each-machines-report)); the Stats page's Plan lim
 
 ## How it works
 
-A machine reads its CLIs with `integrations/providerLimits.ts`, which answers `ProviderLimitsResponse`
-(`packages/contracts/src/providerLimits.ts`): one `ProviderLimits` per **enabled** provider, in the user's Providers
+A machine reads its CLIs with `integrations/agents/providerLimits.ts`, which answers `ProviderLimitsResponse`
+(`packages/contracts/src/providers/providerLimits.ts`): one `ProviderLimits` per **enabled** provider, in the user's Providers
 order, and `refreshAfter`. Cortex gets that as the `limits` part of the machine's report. `GET /api/provider-limits`
 (`apps/server/src/http/routes/system.ts`, where `?refresh=1` reads again on a machine) still answers one list: on Cortex, for each
 enabled provider the limits of the first machine that could read them (`providerLimits: PARTLY` in `CLOUD_STANDS`,
@@ -67,7 +67,7 @@ A machine reads only its own CLIs; Cortex reads none ([below](#each-machines-rep
 
 Cortex has no CLIs, so what Settings › Agents › Providers, the model pickers and Stats › Plan limits show is asked of
 each connected machine: `POST /fleet/providers` (`FLEET_PROVIDERS_PATH`, behind the `providerReports` capability,
-`packages/contracts/src/machineProviders.ts`) with the parts wanted, answered by the machine's own readers, each part
+`packages/contracts/src/fleet/machineProviders.ts`) with the parts wanted, answered by the machine's own readers, each part
 caught on its own:
 
 | Part        | What the machine reads                                                                 | Its cache there, and how long Cortex serves it |
@@ -77,7 +77,7 @@ caught on its own:
 | `limits`    | `providerLimits.ts`: this page's readers                                               | 5 minutes                                      |
 | `userMcp`   | `userMcp.ts`: the MCP servers the user set up in each enabled CLI                      | 1 minute                                       |
 
-`integrations/fleet/machineProviders.ts` is Cortex's side, `remoteWork.providerReport` the call (20 seconds):
+`fleet/cortex/machineProviders.ts` is Cortex's side, `remoteWork.providerReport` the call (20 seconds):
 
 - **Kept per machine and part.** Each part comes back as `{ok, value | error, readAt}` and is kept in the board's
   `machine_reports` table (migration 089), a row per machine and part, the error too: a limits read that failed shows
@@ -166,10 +166,10 @@ replaced, Claude Code 2.1.333 signed in and with an empty home). The probes (`Pr
 
 | What                     | Where                                                                                     |
 | ------------------------ | ----------------------------------------------------------------------------------------- |
-| Types and constants      | `packages/contracts/src/providerLimits.ts`                                                |
-| Readers, cache, refresh  | `apps/server/src/integrations/providerLimits.ts`                                          |
-| Codex's app-server       | `apps/server/src/integrations/codexAppServer.ts` (`codexRateLimits`)                      |
+| Types and constants      | `packages/contracts/src/providers/providerLimits.ts`                                                |
+| Readers, cache, refresh  | `apps/server/src/integrations/agents/providerLimits.ts`                                          |
+| Codex's app-server       | `apps/server/src/integrations/agents/codexAppServer.ts` (`codexRateLimits`)                      |
 | Route                    | `apps/server/src/http/routes/system.ts`; the sandbox's in `http/routes/demo.ts`; Cortex's answer in `integrations/cortex.ts` |
-| Each machine's report    | `packages/contracts/src/machineProviders.ts`; the machine's answer in `http/routes/fleetApi.ts`; Cortex's side in `integrations/fleet/machineProviders.ts` and `remoteWork.ts`; `GET /api/fleet/providers` in `http/routes/fleet.ts`; `machine_reports` (migration 089) |
+| Each machine's report    | `packages/contracts/src/fleet/machineProviders.ts`; the machine's answer in `http/routes/fleetApi.ts`; Cortex's side in `fleet/cortex/machineProviders.ts` and `remoteWork.ts`; `GET /api/fleet/providers` in `http/routes/fleet.ts`; `machine_reports` (migration 089) |
 | The section              | `apps/web/src/components/stats/PlanLimitsSection.tsx`, `planLimits.logic.ts`                |
 | Sandbox data             | `apps/server/src/dev/providerLimitsDemo.ts`                                               |

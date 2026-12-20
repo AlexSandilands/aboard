@@ -21,7 +21,7 @@ import { cn } from "~/lib/utils";
 import { useUpdateSettings } from "~/state/mutations";
 import { queryKeys } from "~/state/queries";
 import { useSettingsNav } from "~/state/ui";
-import { BlurInput } from "./BlurInput";
+import { BlurInput } from "./shell/BlurInput";
 import {
   TYPING_WARNING,
   describeConflict,
@@ -32,7 +32,7 @@ import {
   withOverride,
   withoutOverride,
 } from "./keybindings.logic";
-import { InfoHover, SettingsGroup, SettingsRow, SettingsSection, SettingsSubsection } from "./settingsLayout";
+import { InfoHover, SettingsGroup, SettingsRow, SettingsSection, SettingsSubsection } from "./shell/settingsLayout";
 
 /**
  * The Keybindings page: a search box, then a sub-section per group of the keybinding registry with a row per

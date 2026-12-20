@@ -1,9 +1,9 @@
 import { taskLabel, taskNumberText, type NumberedTask } from "./taskNumbers.ts";
-import { startedSessionLine, type AgentHarness } from "./agentSessions.ts";
+import { startedSessionLine, type AgentHarness } from "./providers/agentSessions.ts";
 import { BRAND } from "./brand.ts";
-import { onBoardServer, RUN_MCP_NAME } from "./connectors.ts";
-import { describeChoice, resolveTaskModel, type ModelProfile } from "./modelProfiles.ts";
-import { modelTierDescription, type ModelTiers } from "./modelTiers.ts";
+import { onBoardServer, RUN_MCP_NAME } from "./access/connectors.ts";
+import { describeChoice, resolveTaskModel, type ModelProfile } from "./providers/modelProfiles.ts";
+import { modelTierDescription, type ModelTiers } from "./providers/modelTiers.ts";
 import type { Project, TaskSummary } from "./schemas.ts";
 import {
   SELF_LINK_ENV_RULE,

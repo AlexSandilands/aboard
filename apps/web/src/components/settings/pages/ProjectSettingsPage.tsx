@@ -19,17 +19,17 @@ import { useBoard, useSettings } from "~/state/queries";
 import { ProjectReviewerRow } from "../agents/OperationsSection";
 import { ProjectPlanSkillRow } from "../PlanSkillSection";
 import { ProjectReviewSkillRow } from "../ReviewSettingsSection";
-import { MoveProjectDialog } from "../MoveProjectDialog";
-import { canMoveProject } from "../moveProject.logic";
-import { useSettingsScope } from "../SettingsScope";
-import { SettingsLink, SettingsNote, SettingsRow, SettingsSection, SettingsSubsection } from "../settingsLayout";
-import { SettingsScroller, SettingsTopBar } from "../SettingsShell";
-import { useUnarchiveProject } from "../useArchivedProjects";
-import { ProjectChecklistSection } from "~/components/settings/ProjectChecklistSection";
-import { ProjectMachineFolderRows } from "~/components/settings/ProjectMachineFolderRows";
-import { ProjectOnMachineRow } from "~/components/settings/ProjectOnMachineRow";
-import { ProjectRepositoryRow } from "~/components/settings/ProjectRepositoryRow";
-import { ProjectRunOnRow } from "~/components/settings/ProjectRunOnRow";
+import { MoveProjectDialog } from "../projects/MoveProjectDialog";
+import { canMoveProject } from "../projects/moveProject.logic";
+import { useSettingsScope } from "../shell/SettingsScope";
+import { SettingsLink, SettingsNote, SettingsRow, SettingsSection, SettingsSubsection } from "../shell/settingsLayout";
+import { SettingsScroller, SettingsTopBar } from "../shell/SettingsShell";
+import { useUnarchiveProject } from "../projects/useArchivedProjects";
+import { ProjectChecklistSection } from "~/components/settings/projects/ProjectChecklistSection";
+import { ProjectMachineFolderRows } from "~/components/settings/projects/ProjectMachineFolderRows";
+import { ProjectOnMachineRow } from "~/components/settings/projects/ProjectOnMachineRow";
+import { ProjectRepositoryRow } from "~/components/settings/projects/ProjectRepositoryRow";
+import { ProjectRunOnRow } from "~/components/settings/projects/ProjectRunOnRow";
 
 // The picker pulls in lucide's full icon index; load it only when someone picks an icon.
 const ProjectIconPickerDialog = lazy(() =>

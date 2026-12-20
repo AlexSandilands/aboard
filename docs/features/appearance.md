@@ -439,10 +439,10 @@ to capture. Judge performance on that production build: React's development buil
 | `apps/web/src/theme/color.ts`, `derive.ts`                  | Colour parsing and contrast; deriving palettes and colour families   |
 | `apps/web/src/theme/themeLibrary.logic.ts`                  | Install, update, remove, replace a collection in the saved list      |
 | `apps/web/src/theme/vscodeThemeImport.ts`, `openVsxThemes.ts` | VS Code theme conversion; Open VSX search and install              |
-| `apps/web/src/components/settings/ThemeEditorPanel.tsx`, `ThemeEditorHost.tsx`, `themeEditorStore.ts`, `themeEditor.logic.ts` | The theme editor |
-| `apps/web/src/components/settings/ThemeColorPicker.tsx`, `components/ui/color-picker.tsx` | A colour row and its picker |
-| `apps/web/src/components/settings/themeInspector.ts`        | Inspect: which role paints an element, and the spotlight             |
-| `apps/web/src/components/settings/ThemeImportDialog.tsx`, `ThemeSearchSection.tsx`, `themeImport.logic.ts` | Add theme |
+| `apps/web/src/components/settings/theme/ThemeEditorPanel.tsx`, `ThemeEditorHost.tsx`, `themeEditorStore.ts`, `themeEditor.logic.ts` | The theme editor |
+| `apps/web/src/components/settings/theme/ThemeColorPicker.tsx`, `components/ui/color-picker.tsx` | A colour row and its picker |
+| `apps/web/src/components/settings/theme/themeInspector.ts`        | Inspect: which role paints an element, and the spotlight             |
+| `apps/web/src/components/settings/theme/ThemeImportDialog.tsx`, `ThemeSearchSection.tsx`, `themeImport.logic.ts` | Add theme |
 | `apps/web/src/theme/themeState.logic.ts`                    | Resolving the appearance and theme, halves, the paint snapshot       |
 | `apps/web/src/theme/applyTheme.ts`                          | Writing a palette to `<html>`; colour → hex for the shell            |
 | `apps/web/src/hooks/useTheme.ts`                            | The theme store: storage, apply, tabs, OS changes, the shell         |
@@ -454,9 +454,9 @@ to capture. Judge performance on that production build: React's development buil
 | `apps/web/src/lib/windowZoom.ts`, `windowZoom.logic.ts`     | The task window's zoom: its source, the FLIP and its maths           |
 | `apps/web/src/theme/fonts.ts`                               | Whether a font family is installed / monospaced                      |
 | `apps/web/src/theme/themePreview.ts`                        | How a card's orbs are drawn                                          |
-| `apps/web/src/components/settings/AppearanceSection.tsx`    | The Appearance settings                                              |
-| `apps/web/src/components/settings/ThemeLibrary.tsx`         | Mode tiles and theme cards                                           |
-| `apps/web/src/components/settings/ThemePreviewCircles.tsx`, `ThemeWireframe.tsx`, `PanelAnimationsPreview.tsx` | T3 Code's previews (the panel one plays the slide's curve) |
+| `apps/web/src/components/settings/theme/AppearanceSection.tsx`    | The Appearance settings                                              |
+| `apps/web/src/components/settings/theme/ThemeLibrary.tsx`         | Mode tiles and theme cards                                           |
+| `apps/web/src/components/settings/theme/ThemePreviewCircles.tsx`, `ThemeWireframe.tsx`, `PanelAnimationsPreview.tsx` | T3 Code's previews (the panel one plays the slide's curve) |
 | `apps/web/src/components/ui/slider.tsx`                     | The settings slider                                                  |
 | `apps/web/src/index.css`                                    | `html[data-theme-id]` mapping, `--contrast-*`, `.settings-slider`                 |
 | `apps/web/index.html`                                       | The boot script                                                      |

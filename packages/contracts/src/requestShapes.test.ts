@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { AGENT_HARNESSES } from "./agentSessions.ts";
-import { EMPTY_MODEL_TIERS } from "./modelTiers.ts";
+import { AGENT_HARNESSES } from "./providers/agentSessions.ts";
+import { EMPTY_MODEL_TIERS } from "./providers/modelTiers.ts";
 import {
   HEADLESS_HARNESSES,
   NEED_WORDS,

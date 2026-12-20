@@ -13,8 +13,8 @@ import {
 import { RESULT_TOOL } from "../../mcp/resultTool.ts";
 import { RUN_SERVER_NAME } from "../../mcp/runTokens.ts";
 import { childEnvironment } from "../childEnv.ts";
-import { resolveExecutable } from "../claudeCli.ts";
-import type { AgentAccess, AgentOutcome, DriverRunJob } from "../headlessAgent.ts";
+import { resolveExecutable } from "../agents/claudeCli.ts";
+import type { AgentAccess, AgentOutcome, DriverRunJob } from "../agents/headlessAgent.ts";
 import {
   judge,
   refusalsLine,
@@ -25,8 +25,8 @@ import {
   type RunPolicy,
   type ToolRequest,
   type Verdict,
-} from "../runPolicy.ts";
-import { acpTurnUsage } from "../runUsage.ts";
+} from "../agents/runPolicy.ts";
+import { acpTurnUsage } from "../usage/runUsage.ts";
 import { AcpError, AcpExitError, startAcp, type AcpConnection } from "./client.ts";
 
 // A headless driver that holds a conversation over the Agent Client Protocol (docs/features/sail.md#the-acp-driver):

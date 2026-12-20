@@ -6,7 +6,7 @@ import {
   type HostComment,
   type HostPr,
   type HostPrFile,
-} from "../integrations/gitHost.ts";
+} from "../integrations/git/gitHost.ts";
 import type { RunGrant } from "./runTokens.ts";
 
 // What the run tools' slices share (runTools.ts, hostTools.ts): reading once per run, paging, and how a pull request,

@@ -13,7 +13,7 @@ import {
   reviewRunGaveUp,
   type PrReviewRunOutput,
   type ResolvedReviewer,
-} from "./prReview.ts";
+} from "./reviews/prReview.ts";
 
 const LINK = "link1";
 const H1 = "1111111111111111111111111111111111111111";

@@ -58,7 +58,7 @@ import type { ApprovalsService } from "./approvals.ts";
 import type { AttachmentsService } from "./attachments.ts";
 import type { SailService } from "./sail.ts";
 import type { ImageCopiesService } from "./imageCopies.ts";
-import type { SecretsService } from "./secrets.ts";
+import type { SecretsService } from "./access/secrets.ts";
 import type { BackupService } from "./backup/index.ts";
 import type { CustomAutomationsService } from "./customAutomations.ts";
 import type { AutomationRequestsService } from "./automationRequests.ts";
@@ -66,23 +66,23 @@ import type { RecurringService } from "./recurring.ts";
 import type { LogbookService } from "./logbook.ts";
 import type { StatsService } from "./stats.ts";
 import type { ActivityService } from "./activity.ts";
-import type { ProjectFoldersService } from "./projectFolders.ts";
+import type { ProjectFoldersService } from "./machines/projectFolders.ts";
 import type { Effects } from "./core.ts";
 import type { AttentionService } from "./attention.ts";
-import type { ConnectorAccess } from "./connectorAccess.ts";
-import type { DevicesService } from "./devices.ts";
-import type { PasskeysService } from "./passkeys.ts";
-import type { JoinCodesService } from "./joinCodes.ts";
-import type { WorkPlacesService } from "./workPlaces.ts";
-import type { MachineTrustService } from "./machineTrust.ts";
-import type { FleetService } from "./fleet.ts";
+import type { ConnectorAccess } from "./access/connectorAccess.ts";
+import type { DevicesService } from "./access/devices.ts";
+import type { PasskeysService } from "./access/passkeys.ts";
+import type { JoinCodesService } from "./machines/joinCodes.ts";
+import type { WorkPlacesService } from "./machines/workPlaces.ts";
+import type { MachineTrustService } from "./machines/machineTrust.ts";
+import type { FleetService } from "./machines/fleet.ts";
 import type { MergeClaims } from "./mergeClaims.ts";
-import type { HoldsService } from "./holds.ts";
-import type { DisconnectsService } from "./disconnects.ts";
-import type { MachinePicksService } from "./machinePicks.ts";
-import type { ReplacementsService } from "./replacements.ts";
-import type { WorkingCopiesService } from "./workingCopies.ts";
-import type { RunnerSailService } from "./runnerSail.ts";
+import type { HoldsService } from "./machines/holds.ts";
+import type { DisconnectsService } from "./machines/disconnects.ts";
+import type { MachinePicksService } from "./machines/machinePicks.ts";
+import type { ReplacementsService } from "./machines/replacements.ts";
+import type { WorkingCopiesService } from "./machines/workingCopies.ts";
+import type { RunnerSailService } from "./machines/runnerSail.ts";
 import type { NotificationsService } from "./notifications.ts";
 import type { SkillSyncService } from "./skillSync.ts";
 import type { SkillsService } from "./skills.ts";
@@ -227,7 +227,7 @@ export interface ProjectsService {
   machineChoice(projectId: string, runOn: string | null): string | null;
   /**
    * Records the T3 Code project a project's threads start in (null forgets it). Not part of `update`: the board reads
-   * it from T3 Code's own folder match, and a runner stores what it matched (integrations/fleet/t3Projects.ts).
+   * it from T3 Code's own folder match, and a runner stores what it matched (fleet/runner/t3Projects.ts).
    */
   setT3Project(id: string, t3ProjectId: string | null): Project;
   /**

@@ -56,7 +56,7 @@ import {
 } from "../shared.ts";
 import { openRoundPointer } from "./reviews.ts";
 import { renderLogbook } from "../logbookFormat.ts";
-import { machineLine } from "../machines.ts";
+import { machineLine } from "../machineNames.ts";
 import { fixPrsTrustedBots } from "../../sail/automations/fixPrs.ts";
 
 const HOUR_MS = 3_600_000;

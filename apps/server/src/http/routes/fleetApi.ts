@@ -70,7 +70,7 @@ import type { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
 import type { AppContext } from "../../app.ts";
-import { checkCheckout, shortenHome, suggestCheckouts } from "../../integrations/fleet/projectFolders.ts";
+import { checkCheckout, shortenHome, suggestCheckouts } from "../../fleet/runner/projectFolders.ts";
 import { machinePairingOf } from "../guard.ts";
 import { AppError } from "../../errors.ts";
 import { elapsed, logInfo, messageOf } from "../../integrations/util.ts";

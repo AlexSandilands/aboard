@@ -24,5 +24,5 @@ repos (`apps/server/src/db/repos`), with no ORM. The engine requirement is Node 
 - Only one server process may own the file. The desktop app attaches to a running server rather than
   starting a second one.
 - Board SQL lives in `db/` (repos, migrations, transactions). The only other `node:sqlite` user is
-  `integrations/t3.ts`, which reads a copy of T3 Code's database for project import. Swapping the driver
+  `integrations/t3/t3.ts`, which reads a copy of T3 Code's database for project import. Swapping the driver
   would touch those two places.

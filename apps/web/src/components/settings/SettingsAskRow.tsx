@@ -6,7 +6,7 @@ import { Menu, MenuPopup, MenuRadioGroup, MenuRadioItem, MenuTrigger } from "~/c
 import { Spinner } from "~/components/ui/spinner";
 import { cn } from "~/lib/utils";
 import type { AskStatus } from "./providers.logic";
-import { settingsLocation, type SettingsIndexEntry } from "./settingsIndex.logic";
+import { settingsLocation, type SettingsIndexEntry } from "./shell/settingsIndex.logic";
 
 /** The Ask's state, from the mutation: nothing asked yet, waiting for the model, or its reply. */
 export type AskState = { kind: "idle" } | { kind: "pending" } | { kind: "done"; result: AskSettingsResult };

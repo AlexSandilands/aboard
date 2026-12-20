@@ -17,7 +17,7 @@ import { useNow } from "~/hooks/useNow";
 import { useDevices, useNewCredential } from "~/state/devices";
 import { Hint } from "../fleet/parts";
 import { countdown } from "../fleet/joinMachine.logic";
-import { CommandSnippet, StatusDot } from "../settingsLayout";
+import { CommandSnippet, StatusDot } from "../shell/settingsLayout";
 import { boardUrl } from "~/lib/boardAddress";
 import { CREDENTIAL_FILE, agentSetups, credentialStep, pipedConnectCommand } from "./devices.logic";
 

@@ -48,11 +48,11 @@ const files = sources(SRC).map((path) => ({
  */
 const RELAYS = new Set([
   "sail/engine.ts",
-  "sail/runner.ts",
-  "integrations/headlessExecutor.ts",
-  "integrations/structuredRun.ts",
-  "integrations/fleet/runnerWork.ts",
-  "integrations/fleet/agentOperation.ts",
+  "sail/actions.ts",
+  "integrations/agents/headlessExecutor.ts",
+  "integrations/agents/structuredRun.ts",
+  "fleet/runner/runnerWork.ts",
+  "fleet/runner/agentOperation.ts",
 ]);
 
 describe("every request the board makes names its request shape", () => {

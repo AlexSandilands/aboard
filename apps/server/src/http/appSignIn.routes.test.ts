@@ -9,7 +9,7 @@ import {
   SIGN_IN_PAGE_PATH,
 } from "@repo/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createAppSignInCodes } from "../services/appSignIn.ts";
+import { createAppSignInCodes } from "../services/access/appSignIn.ts";
 import { createTestHarness } from "../test/harness.ts";
 import { signInBrowser, testBrowser } from "../test/signIn.ts";
 

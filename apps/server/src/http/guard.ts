@@ -2,7 +2,7 @@ import { FLEET_DESCRIPTOR_PATH } from "@repo/contracts";
 import type { Context, MiddlewareHandler } from "hono";
 import { isIP } from "node:net";
 import type { Config } from "../config.ts";
-import type { MachinePairing } from "../integrations/fleet/outward.ts";
+import type { MachinePairing } from "../fleet/runner/outward.ts";
 import { addressKind } from "./addresses.ts";
 
 const LOCAL_HOSTS = new Set(["127.0.0.1", "localhost", "[::1]"]);

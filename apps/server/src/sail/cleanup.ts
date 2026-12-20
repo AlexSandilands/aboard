@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { basename } from "node:path";
-import { defaultRunGit, type RunGit } from "../integrations/backup.ts";
+import { defaultRunGit, type RunGit } from "../integrations/backup/backup.ts";
 import { logInfo, messageOf } from "../integrations/util.ts";
 import { track } from "../integrations/loopMonitor.ts";
 import type { Logger } from "../integrations/util.ts";

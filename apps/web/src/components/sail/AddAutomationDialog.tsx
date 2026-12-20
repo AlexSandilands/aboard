@@ -7,7 +7,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { FileUpIcon, SparklesIcon } from "lucide-react";
 import { useState } from "react";
 import { AskAgentMenu } from "~/components/handoff/HandoffActions";
-import { FROM_SETTINGS_LIST } from "~/components/settings/settingsNavigation";
+import { FROM_SETTINGS_LIST } from "~/components/settings/shell/settingsNavigation";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import { Dialog, DialogDescription, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from "~/components/ui/dialog";

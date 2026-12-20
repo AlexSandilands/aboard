@@ -2,7 +2,7 @@ import { randomInt } from "node:crypto";
 import { existsSync, mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import type { MachinePairing } from "../integrations/fleet/outward.ts";
+import type { MachinePairing } from "../fleet/runner/outward.ts";
 import {
   boardBasePath,
   boardMachineName,
@@ -22,28 +22,28 @@ import { createContext } from "../context.ts";
 import { openDatabase, type Db } from "../db/database.ts";
 import type { BoardRecord, DeletedBoard } from "../db/repos/boards.ts";
 import { AppError, notFound } from "../errors.ts";
-import { machinesOf, serverMachines } from "../http/routes/devices.ts";
-import { CLOUD_MACHINE_NAME } from "../integrations/cloudBackup.ts";
-import { defaultRunGit } from "../integrations/backup.ts";
-import type { IntegrationOverrides } from "../integrations/index.ts";
-import { newPriceList } from "../integrations/modelPrices.ts";
+import { machinesByDevice, serverMachines } from "../fleet/cortex/deviceMachines.ts";
+import { CLOUD_MACHINE_NAME } from "../integrations/backup/cloudBackup.ts";
+import { defaultRunGit } from "../integrations/backup/backup.ts";
+import type { IntegrationOverrides } from "../integrations/deps.ts";
+import { newPriceList } from "../integrations/usage/modelPrices.ts";
 import { logInfo, messageOf } from "../integrations/util.ts";
 import { withLogPrefix } from "../logging.ts";
-import { agentsAtWork } from "../sail/automations/startPlanned.ts";
+import { agentsAtWork } from "../sail/capacity.ts";
 import { otherBoardsOn } from "./machineShare.ts";
 import { removeWorktree, uncommittedWork, worktreesUnder } from "../sail/worktrees.ts";
 import { moveRefusals, refusalText } from "../serverMoves/checks.ts";
 import { createServerMoves, type ServerMoves } from "../serverMoves/index.ts";
 import { applySwitch } from "../serverMoves/staged.ts";
 import { createProjectMoves, type ProjectMoves } from "../projectMoves/index.ts";
-import { createAppSignInCodes, type AppSignInCodes } from "../services/appSignIn.ts";
-import { createFailureLimit, type FailureLimit } from "../services/failureLimit.ts";
+import { createAppSignInCodes, type AppSignInCodes } from "../services/access/appSignIn.ts";
+import { createFailureLimit, type FailureLimit } from "../services/access/failureLimit.ts";
 import { applyTimeZone, storedTimeZone } from "../services/timeZone.ts";
 import { createBucketCopies } from "./bucketCopies.ts";
 import { copySettings } from "./copySettings.ts";
 import { boardConfig, boardFolder, removeBoardFiles } from "./folders.ts";
 import { boardLabel } from "./label.ts";
-import { createSharedMachines, type MachineBoard } from "./machines.ts";
+import { createSharedMachines, type MachineBoard } from "./boardMachines.ts";
 import { createMirror, takeIn } from "./mirror.ts";
 import { startArchived, startWork } from "./runtime.ts";
 import { BOARD_DB_FILE, SERVER_DB_FILE } from "./onDisk.ts";
@@ -82,7 +82,7 @@ export interface BoardHostDeps {
   closedApp(host: BoardHost, board: { id: string; why: string }): BoardFetch;
   /** A Cortex's: the instance id of this computer's runner inside it (ADR 0041), when it has one. */
   ownRunner?: () => string | null;
-  /** A Cortex's: the id of the credential this computer's runner connects with (services/machineTrust.ts). */
+  /** A Cortex's: the id of the credential this computer's runner connects with (services/machines/machineTrust.ts). */
   ownRunnerDevice?: () => string | null;
 }
 
@@ -664,12 +664,12 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
 
   /**
    * Withdraws approvals on every board on its own: one that can't be written (archived) is swept as it opens again
-   * (services/index.ts), and one that fails doesn't stop the rest. Throws the first failure after.
+   * (services/index.ts), as is one a bring holds, and one that fails doesn't stop the rest. Throws the first failure after.
    */
   const sweepTrust = (what: string, sweep: (ctx: AppContext) => void): void => {
     let failed: unknown = null;
     for (const { id, ctx } of runtimes.values()) {
-      if (!ctx || store.boards.get(id)?.archivedAt != null) continue;
+      if (!ctx || held.has(id) || store.boards.get(id)?.archivedAt != null) continue;
       try {
         sweep(ctx);
       } catch (error) {
@@ -906,7 +906,9 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
       return serverMachines(
         [...live, ...rest].map(
           ({ id, ctx }) =>
-            new Map([...machinesOf(ctx.integrations)].map(([device, machine]) => [device, { ...machine, board: id }])),
+            new Map(
+              [...machinesByDevice(ctx.integrations)].map(([device, machine]) => [device, { ...machine, board: id }]),
+            ),
         ),
         (device) => machines.connections.connected(device),
       );

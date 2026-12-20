@@ -12,7 +12,7 @@ import {
   type TaskSummary,
 } from "@repo/contracts";
 import { TEST_JIRA } from "../test/fixtures.ts";
-import type { SessionTranscript } from "../integrations/sessionTranscript.ts";
+import type { SessionTranscript } from "../integrations/agents/sessionTranscript.ts";
 import {
   STALE_PLAN_MS,
   batchedCompletionHint,

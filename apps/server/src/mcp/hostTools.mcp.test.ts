@@ -3,7 +3,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import type { PrRef, PrSnapshot } from "@repo/contracts";
-import { pageDiff, type HostCiRun, type HostPrFile } from "../integrations/gitHost.ts";
+import { pageDiff, type HostCiRun, type HostPrFile } from "../integrations/git/gitHost.ts";
 import { createTestHarness } from "../test/harness.ts";
 import { ciRerunRefusal, HOST_TOOLS } from "./hostTools.ts";
 import { RUN_TOOLS_PATH, type RunHost } from "./runTools.ts";
@@ -138,7 +138,7 @@ afterEach(closeHarness);
 /**
  * The host slice of a run, as the machine that runs it serves it: a runner reads pull requests with its own sign-in to
  * the git host. Here the runner finds the PR among its own projects' tasks; a run Cortex sent asks Cortex instead, which
- * finds it the same way (resolvePr; integrations/fleet/orchestrateOnMachine.test.ts covers that path).
+ * finds it the same way (resolvePr; fleet/orchestrateOnMachine.test.ts covers that path).
  */
 async function setup(fake: ReturnType<typeof fakeHost>) {
   const h = createTestHarness({ role: "runner", integrations: { gitHost: fake.host } });

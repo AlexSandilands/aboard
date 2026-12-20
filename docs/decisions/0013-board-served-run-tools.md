@@ -28,7 +28,7 @@ operation needed new hand-written command rules.
   `-c mcp_servers.<name>.url=…` and `bearer_token_env_var`, the token in the run's environment. The Copilot CLI can't
   yet be held to one given server, so it doesn't have the `runTools` capability and the resolver never picks it for a
   run that needs them.
-- **Reads go through a `GitHost`.** The tools read through `integrations/gitHost.ts` (`getPr`, `listFiles`,
+- **Reads go through a `GitHost`.** The tools read through `integrations/git/gitHost.ts` (`getPr`, `listFiles`,
   `getDiff(path, page)`, `getComments`, `getIssue`), GitHub's on REST with the user's `gh` token (ADR 0006). Another
   git host plugs in there without touching prompts, drivers or tools.
 - **Large changes are paged, never cut off.** A diff is read in pages of at most 400 lines and 20,000 characters, by

@@ -1,10 +1,10 @@
 import { NO_CHECKS_WAIT_MS, NO_CI_WAIT_MS, SAIL_MERGE_EPIC_PRS, type PrSnapshot, type TaskLink } from "@repo/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AppError } from "../../errors.ts";
-import type { DefaultBranchMergeInput } from "../../integrations/gitHost.ts";
-import { NO_GIT_HOSTS, type GitHostActions } from "../../integrations/gitHosts.ts";
-import { mergeTaskPr } from "../../integrations/mergeTaskPr.ts";
-import { MergeTargetError } from "../../integrations/prMerge.ts";
+import type { DefaultBranchMergeInput } from "../../integrations/git/gitHost.ts";
+import { NO_GIT_HOSTS, type GitHostActions } from "../../integrations/git/gitHosts.ts";
+import { mergeTaskPr } from "../../integrations/git/mergeTaskPr.ts";
+import { MergeTargetError } from "../../integrations/git/prMerge.ts";
 import { createRepos } from "../../db/repos/index.ts";
 import { createTestHarness } from "../../test/harness.ts";
 import { createSailEngine, type SailEngine } from "../engine.ts";

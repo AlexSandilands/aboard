@@ -36,7 +36,7 @@ import { useRef, useState, type ReactNode } from "react";
 import { inheritDetail } from "~/components/models/choicePicker.logic";
 import { ModelChoicePicker } from "~/components/models/ModelChoicePicker";
 import { WEEKDAYS } from "~/components/recurring/recurring.logic";
-import { SettingsGroup, SettingsRow } from "~/components/settings/settingsLayout";
+import { SettingsGroup, SettingsRow } from "~/components/settings/shell/settingsLayout";
 import { Alert, AlertDescription } from "~/components/ui/alert";
 import { Button } from "~/components/ui/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "~/components/ui/collapsible";

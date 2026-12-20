@@ -6,14 +6,14 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { pageDiff, type GitHostReads, type HostPrFile } from "../integrations/gitHost.ts";
-import type { AgentJob } from "../integrations/headlessAgent.ts";
+import { pageDiff, type GitHostReads, type HostPrFile } from "../integrations/git/gitHost.ts";
+import type { AgentJob } from "../integrations/agents/headlessAgent.ts";
 import { RUN_SERVER_NAME, RUN_TOKEN_ENV, type RunToolScope } from "../mcp/runTokens.ts";
 import { RUN_TOOLS_PATH } from "../mcp/runTools.ts";
 import { createGitFixture } from "../test/gitRepo.ts";
 import { createTestHarness } from "../test/harness.ts";
 import { PROCESS_TEST_TIMEOUT } from "../test/timeouts.ts";
-import { createSailRunner } from "./runner.ts";
+import { createSailRunner } from "./actions.ts";
 
 // A run on the board's run tools from end to end: the real runner mints the token and writes the config, a fake CLI
 // connects to `/mcp/run` exactly as the config tells it and reads a large PR in full, and the token is gone after.
