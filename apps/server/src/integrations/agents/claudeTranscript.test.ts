@@ -132,8 +132,8 @@ describe("redact", () => {
       "/tmp/pr318-Ab3dE9/aboard-folder-ops-Xy7Pq2/nope",
       "/tmp/tmp.Ab3dEf9GhK/notes.txt",
       "/tmp/t-Si34Ql/w10-Ab12Cd/s-w1kevB/serve/tailscale.sock",
-      "/var/folders/xy/k8f3n2m1d0s9q7r6p5t4w3v2x1y0z9/T/aboard-runner-AbC123/work",
-      "/private/var/folders/9r/7wq3k2l1m0nbvcxz8765jhgf4321/T/aboard-folder-ops-Qw3Er5/nope",
+      "/var/folders/xy/k8f3n2m1d0s9q7r6p5t4w3v20000gn/T/aboard-runner-AbC123/work",
+      "/private/var/folders/9r/7wq3k2l1m0nbvcxz8765jhgf0000gp/T/aboard-folder-ops-Qw3Er5/nope",
       "C:/Users/RUNNER~1/AppData/Local/Temp/aboard-folder-ops-Qw3Er5/nope",
     ];
     for (const path of paths) expect(redact(`Folder not found: ${path}`)).toBe(`Folder not found: ${path}`);
@@ -156,17 +156,33 @@ describe("redact", () => {
     for (const line of within) expect(redact(line).includes(key)).toBe(false);
   });
 
-  it("still redacts keys past the sweep's 50,000 that look like a temp folder's name: fixture 180609, 126924, 985899", () => {
+  it("still redacts keys past the sweep's 50,000 that look like a temp folder's name: fixture 180609, 126924, 985899, 201307", () => {
     const key = (i: number, encoding: "base64url" | "hex") =>
       createHash("sha256").update(`fixture${i}`).digest().subarray(0, 16).toString(encoding);
-    const mac = (k: string) => `/var/folders/xy/k8f3n2m1d0s9q7r6p5t4w3v2x1y0z9/T/${k}/work`;
+    const mac = (k: string) => `/var/folders/xy/k8f3n2m1d0s9q7r6p5t4w3v20000gn/T/${k}/work`;
     // Words then random characters (`twygvrxgzwc_5p3WEuBgzg`), and hex that starts with letters (`cfbaab5006…`).
     const cases: Array<[string, string]> = [
       [key(180609, "base64url"), mac(key(180609, "base64url"))],
       [key(126924, "base64url"), mac(key(126924, "base64url"))],
       [key(985899, "hex"), `C:/Users/RUNNER~1/AppData/Local/Temp/${key(985899, "hex")}`],
+      // In the temp root itself: as a Windows user's folder, and as macOS's id (`w3bursf_u3dn5qg7iuoqdw`).
+      [key(985899, "hex"), `C:/Users/${key(985899, "hex")}/AppData/Local/Temp/aboard-ops-Qw3Er5/nope`],
+      [key(201307, "base64url"), `/var/folders/xy/${key(201307, "base64url")}/T/aboard-runner-AbC123/work`],
     ];
     for (const [secret, line] of cases) expect(redact(line).includes(secret)).toBe(false);
+  });
+
+  it("checks a temp path with many short pieces in its names in linear time", () => {
+    // Pieces a word, a short word and hex all match (`a`) once made a pattern try every split of the name.
+    const tail = "Xy7Pq2Ab3dEf9GhK1234";
+    const paths = [
+      `/tmp/${"a-".repeat(40)}${tail}`,
+      `/tmp/${"a.".repeat(40)}${tail}`,
+      `/tmp/x/${"cafe-".repeat(40)}${tail}`,
+    ];
+    const started = performance.now();
+    for (const path of paths) redact(path);
+    expect(performance.now() - started).toBeLessThan(1_000);
   });
 
   it("keeps code and config beside a secret name: types, calls, other names, numbers, paths", () => {

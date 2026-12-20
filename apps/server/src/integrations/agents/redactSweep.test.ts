@@ -18,7 +18,7 @@ const WHERE: Record<string, (key: string) => string> = {
   // In temp paths, where `redact` keeps a temp folder's name whole: see inTempPath.
   "in /tmp": (k) => `/tmp/${k}`,
   "in a temp folder's name": (k) => `/tmp/aboard-ops-${k}/nope`,
-  "in a macOS temp path": (k) => `/var/folders/xy/k8f3n2m1d0s9q7r6p5t4w3v2x1y0z9/T/${k}/work`,
+  "in a macOS temp path": (k) => `/var/folders/xy/k8f3n2m1d0s9q7r6p5t4w3v20000gn/T/${k}/work`,
   "in a Windows temp path": (k) => `C:/Users/RUNNER~1/AppData/Local/Temp/${k}`,
   // And in the folders a temp root has before its own: macOS's two, a Windows user's.
   "in a macOS temp root": (k) => `/var/folders/xy/${k}/T/aboard-runner-AbC123/work`,

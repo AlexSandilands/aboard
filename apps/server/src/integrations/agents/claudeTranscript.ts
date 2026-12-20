@@ -112,42 +112,57 @@ function looksLikeKey(run: string): boolean {
 }
 
 /**
- * The folders temp files are made in: Linux, macOS (`/var/folders/xy/…/T`, its folders named for the user, never only
- * hex) and Windows written with `/`.
+ * The folders temp files are made in: Linux, macOS and Windows written with `/`. macOS's is `/var/folders/xy/<id>/T`,
+ * the id 30 characters that end in `0000g` and a letter (`7g0q0lzd3j5gb0wpvfrlbcn40000gn`): no key is that shape.
  */
 const TEMP_ROOT =
-  /^(?:\/(?:tmp|var\/tmp)\/|(?:\/private)?\/var\/folders\/[a-z\d_]{2}\/(?=[a-z\d_]*[g-z_])[a-z\d_]{20,40}\/T\/|[A-Za-z]:\/(?:Users\/([^/]+)\/AppData\/Local\/Temp|Windows\/Temp)\/)/;
-/** A Windows user's folder: a name (`alex`, `Alex`) or its 8.3 short form (`RUNNER~1`). */
-const USER_NAME = /^(?:[A-Z]?[a-z]+\d*|[A-Z\d]{1,6}~\d)$/;
-/** How far before a run its temp path may start. A longer path is redacted as before. */
+  /^(?:\/(?:tmp|var\/tmp)\/|(?:\/private)?\/var\/folders\/[a-z\d_]{2}\/[a-z\d_]{24}0000g[a-z]\/T\/|[A-Za-z]:\/(?:Users\/([^/]{1,20})\/AppData\/Local\/Temp|Windows\/Temp)\/)/;
+/** How long a temp path may be, from its root to the end of the run. A longer one is redacted as before. */
 const LONGEST_PATH = 1024;
 /** What a path written beside a run can hold: the run's own characters and `.`, `~` and a drive's `:`. */
 const PATH_CHAR = /[\w.~+/:-]/;
 /**
- * A word in a temp folder's name: up to 3 letters (`t`, `ops`, `pr`), or a longer one that reads as a word, with a
- * vowel and no 5 consonants in a row (`aboard`, `scratchpad`), then at most 4 digits (`w10`, `pr318`). Random
- * lower-case letters, which a key's pieces can be, rarely read as one.
+ * A word in a folder's name: up to 3 letters (`t`, `ops`, `pr`), or a longer one that reads as a word, with a vowel
+ * and no 5 consonants in a row (`aboard`, `scratchpad`), then at most 4 digits (`w10`, `pr318`). Random lower-case
+ * letters, which a key's pieces can be, rarely read as one. The patterns below each test one piece of a name, never a
+ * whole name with its pieces repeated: alternatives that overlap, repeated in one pattern, backtrack exponentially.
  */
-const WORD = String.raw`(?:[a-z]{1,3}|(?=[a-z]*[aeiouy])(?![a-z]*[b-df-hj-np-tv-xz]{5})[a-z]+)\d{0,4}`;
+const WORD = /^(?:[a-z]{1,3}|(?=[a-z]*[aeiouy])(?![a-z]*[b-df-hj-np-tv-xz]{5})[a-z]+)\d{0,4}$/;
+/** A number or hex piece of a name: at most 16 characters, as a longer one may be a hex key. */
+const SHORT_HEX = /^[\da-f]{1,16}$/;
+/** The random end mkdtemp adds to a name, and mktemp's whole name (`tmp.Ab3dEf9GhK`). */
+const MKDTEMP_END = /^[A-Za-z\d]{6}$/;
+const MKTEMP_NAME = /^tmp\.[A-Za-z\d]{8,10}$/;
+/** A Windows user's folder, at most 20 characters as Windows allows: a name (`alex`) or its 8.3 form (`RUNNER~1`). */
+const SHORT_USER = /^[A-Z\d]{1,6}~\d$/;
+
+/** A name with no capitals, in pieces that are words, numbers or hex: `aboard-t3-8d4efc7d`, a uuid, `w10`. */
+const isPlainName = (name: string) =>
+  name.split(/[-._~]/).every((piece) => piece === "" || WORD.test(piece) || SHORT_HEX.test(piece));
+
 /**
- * A temp folder's name as Node's mkdtemp makes it, words then `-` and exactly 6 random characters
- * (`aboard-folder-ops-Xy7Pq2`), or as mktemp does, `tmp.` and 8 to 10 (`tmp.Ab3dEf9GhK`).
+ * A name as Node's mkdtemp makes it, words then `-` and exactly 6 random characters (`aboard-folder-ops-Xy7Pq2`), or
+ * as mktemp does.
  */
-const MADE_TEMP_NAME = new RegExp(String.raw`^(?:(?:${WORD}-)+[A-Za-z\d]{6}|tmp\.[A-Za-z\d]{8,10})$`);
-/**
- * A name with no capitals, in pieces that are words, numbers or hex: `aboard-t3-8d4efc7d`, a uuid, `w10`. A number
- * or hex piece is at most 16 characters: a longer one may be a hex key.
- */
-const PLAIN_PIECE = String.raw`(?:${WORD}|[\da-f]{1,16})`;
-const PLAIN_NAME = new RegExp(String.raw`^${PLAIN_PIECE}?(?:[-._~]${PLAIN_PIECE}?)*$`);
+function isMadeName(name: string): boolean {
+  if (MKTEMP_NAME.test(name)) return true;
+  const dash = name.lastIndexOf("-");
+  if (dash <= 0 || !MKDTEMP_END.test(name.slice(dash + 1))) return false;
+  return name
+    .slice(0, dash)
+    .split("-")
+    .every((piece) => WORD.test(piece));
+}
+
+const isUserName = (name: string) => SHORT_USER.test(name) || WORD.test(name.replace(/^[A-Z]/, ""));
 
 /**
  * Whether a long run is part of a path in a temp folder whose names hold nothing like a key: the key check would take
  * the whole path for one when a folder's random characters have capitals (`/tmp/aboard-ops-Xy7Pq2/nope`). Only a
- * path that starts at a temp root counts, so a link (`https://host/tmp/…`) never does, and every name after the root
- * must be a PLAIN_NAME or a MADE_TEMP_NAME (and a Windows user's folder in the root a USER_NAME). A key's `+` or `=` rules the run out too.
- * `redactSweep.test.ts` checks this lets no generated key through that was redacted before, keys in temp paths
- * included.
+ * path that starts at a temp root counts, so a link (`https://host/tmp/…`) never does; a Windows user's folder in the
+ * root must be a user's name, and every name after the root a plain name or a made one. A key's `+` or `=` rules the
+ * run out too. `redactSweep.test.ts` checks this lets no generated key through that was redacted before, keys in temp
+ * paths included.
  */
 function inTempPath(run: string, offset: number, text: string): boolean {
   if (/[+=]/.test(run)) return false;
@@ -158,12 +173,13 @@ function inTempPath(run: string, offset: number, text: string): boolean {
     start--;
   }
   const path = text.slice(start, offset + run.length);
+  if (path.length > LONGEST_PATH) return false;
   const root = TEMP_ROOT.exec(path);
-  if (!root || (root[1] !== undefined && !USER_NAME.test(root[1]))) return false;
+  if (!root || (root[1] !== undefined && !isUserName(root[1]))) return false;
   return path
     .slice(root[0].length)
     .split("/")
-    .every((name) => PLAIN_NAME.test(name) || MADE_TEMP_NAME.test(name));
+    .every((name) => isPlainName(name) || isMadeName(name));
 }
 
 /** Secrets by their shape. A transcript holds whatever the agent read, and a gateway may kill a session that echoes one. */
