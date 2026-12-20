@@ -126,6 +126,31 @@ describe("redact", () => {
     expect(redact(`Folder not found: ${root}`)).toBe(`Folder not found: ${root}`);
   });
 
+  it("keeps temp paths whose folders end in mkdtemp's random capitals, on Linux, macOS and Windows", () => {
+    const paths = [
+      "/tmp/aboard-folder-ops-Xy7Pq2/nope",
+      "/tmp/pr318.Ab3dEf9G/aboard-folder-ops-Xy7Pq2/nope",
+      "/tmp/t-Si34Ql/w10-Ab12Cd/s-w1kevB/serve/tailscale.sock",
+      "/var/folders/xy/k8f3n2m1d0s9q7r6p5t4w3v2x1y0z9/T/aboard-runner-AbC123/work",
+      "/private/var/folders/9r/7wq3k2l1m0nbvcxz8765jhgf4321/T/aboard-folder-ops-Qw3Er5/nope",
+      "C:/Users/RUNNER~1/AppData/Local/Temp/aboard-folder-ops-Qw3Er5/nope",
+    ];
+    for (const path of paths) expect(redact(`Folder not found: ${path}`)).toBe(`Folder not found: ${path}`);
+  });
+
+  it("still redacts a key in a temp path, or a temp-like path that doesn't start at a temp root", () => {
+    const key = createHash("sha256").update("fixture23").digest("base64url");
+    const within = [
+      `/tmp/${key}`,
+      `/tmp/aboard-ops-Xy7Pq2/${key}/nope`,
+      `/tmp/aboard-${key}`,
+      `C:/Users/RUNNER~1/AppData/Local/Temp/${key}`,
+      `https://example.test/tmp/${key}`,
+      `token=/tmp/${key}`,
+    ];
+    for (const line of within) expect(redact(line).includes(key)).toBe(false);
+  });
+
   it("keeps code and config beside a secret name: types, calls, other names, numbers, paths", () => {
     const code = [
       "password: string;",

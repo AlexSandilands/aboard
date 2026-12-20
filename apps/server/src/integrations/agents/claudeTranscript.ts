@@ -111,6 +111,46 @@ function looksLikeKey(run: string): boolean {
   return dense && (run.includes("+") || run.endsWith("=") || parts.some((part) => part.length >= 20));
 }
 
+/** The folders temp files are made in: Linux, macOS (`/var/folders/xy/…/T`) and Windows written with `/`. */
+const TEMP_ROOT =
+  /^(?:\/(?:tmp|var\/tmp)\/|(?:\/private)?\/var\/folders\/[a-z\d_]+\/[a-z\d_]+\/T\/|[A-Za-z]:\/(?:Users\/[^/]+\/AppData\/Local\/Temp|Windows\/Temp)\/)/;
+/** How far before a run its temp path may start. A longer path is redacted as before. */
+const LONGEST_PATH = 1024;
+/** What a path written beside a run can hold: the run's own characters and `.`, `~` and a drive's `:`. */
+const PATH_CHAR = /[\w.~+/:-]/;
+/**
+ * A temp folder's name as mkdtemp and mktemp make it: lower-case words (`aboard-folder-ops-`, `tmp.`), then a few
+ * random characters, which have capitals.
+ */
+const MADE_TEMP_NAME = /^(?:[a-z]+\d*[-._])+[A-Za-z\d]{6,10}$/;
+/** A name with no capitals, in pieces that are words, numbers or hex: `aboard-t3-8d4efc7d`, a uuid, `w10`. */
+const PLAIN_NAME = /^(?:[a-z]+\d*|\d+|[\da-f]+)?(?:[-._~](?:[a-z]+\d*|\d+|[\da-f]+)?)*$/;
+
+/**
+ * Whether a long run is part of a path in a temp folder whose names hold nothing like a key: the key check would take
+ * the whole path for one when a folder's random characters have capitals (`/tmp/aboard-ops-Xy7Pq2/nope`). Only a
+ * path that starts at a temp root counts, so a link (`https://host/tmp/…`) never does, and every name after the root
+ * must be a PLAIN_NAME or a MADE_TEMP_NAME. A key's `+` or `=` rules the run out too.
+ * `redactSweep.test.ts` checks this lets no generated key through that was redacted before, keys in temp paths
+ * included.
+ */
+function inTempPath(run: string, offset: number, text: string): boolean {
+  if (/[+=]/.test(run)) return false;
+  let start = offset;
+  while (start > 0 && PATH_CHAR.test(text[start - 1]!)) {
+    // Each key-like run looks back: a line of thousands of them would look back over the whole line for each.
+    if (offset - start >= LONGEST_PATH) return false;
+    start--;
+  }
+  const path = text.slice(start, offset + run.length);
+  const root = TEMP_ROOT.exec(path);
+  if (!root) return false;
+  return path
+    .slice(root[0].length)
+    .split("/")
+    .every((name) => PLAIN_NAME.test(name) || MADE_TEMP_NAME.test(name));
+}
+
 /** Secrets by their shape. A transcript holds whatever the agent read, and a gateway may kill a session that echoes one. */
 const SECRET_PATTERNS: Array<[RegExp, string | ((match: string, ...groups: string[]) => string)]> = [
   // A PEM or PGP key block, to its end line or the end of the text. `[ ]` keeps the literal header out of this file.
@@ -139,10 +179,13 @@ const SECRET_PATTERNS: Array<[RegExp, string | ((match: string, ...groups: strin
   [/((?<!\S)(?:-u|--user)(?:\s+|=)["']?[^\s:"'@]+:)[^\s"']+/g, `$1${REDACTED}`],
   // A pairing code or link is a credential: "pairing code: ABCD1234EFGH".
   [/\b(pair(?:ing)?[ _-]?(?:code|link|token)\W{0,4})[A-Za-z0-9#=_-]{8,}/gi, `$1${REDACTED}`],
-  // Long runs of letters and digits, such as keys: see looksLikeKey. The lookbehind starts a match only where a run
-  // starts, so a long run is scanned once.
-  [/(?<![\w+/-])[\w+/-]{32,}={0,2}/g, (run: string) => (looksLikeKey(run) ? REDACTED : run)],
 ];
+
+/**
+ * Long runs of letters and digits, such as keys: see looksLikeKey, and inTempPath for the paths kept whole. Last, after
+ * SECRET_PATTERNS. The lookbehind starts a match only where a run starts, so a long run is scanned once.
+ */
+const LONG_RUN = /(?<![\w+/-])[\w+/-]{32,}={0,2}/g;
 
 /** The text with anything shaped like a secret replaced. */
 export function redact(text: string): string {
@@ -150,7 +193,9 @@ export function redact(text: string): string {
   for (const [pattern, replacement] of SECRET_PATTERNS) {
     out = typeof replacement === "string" ? out.replace(pattern, replacement) : out.replace(pattern, replacement);
   }
-  return out;
+  return out.replace(LONG_RUN, (run: string, offset: number, whole: string) =>
+    looksLikeKey(run) && !inTempPath(run, offset, whole) ? REDACTED : run,
+  );
 }
 
 /** How much a text cut with no space near the cut loses from its end: more than any key is long. */
