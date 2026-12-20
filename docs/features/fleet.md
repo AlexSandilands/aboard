@@ -1976,10 +1976,14 @@ earlier.
   task's count, and a Sail run by where Cortex recorded sending it; a stop moves the count on, so its grants end.
   Work that belongs to no task (an operation without one, a clone, the activity report) takes no grant: it has no
   placement to lose, and a job lives only as long as the runner's process.
-- **Sent counts as running.** Once the last check passed and the process was spawned or T3 Code's launch call sent,
-  the run is running, whether or not the process or T3 Code has answered: the job is registered, its stopper holds it,
-  and a stop or give-up stops it. Cortex counts it running until the machine reports its end. A retry of a launch T3 Code has
-  answered asks no grant: it re-sends the same command, which starts nothing new.
+- **Started counts as running.** Once the last check passed and the process was spawned, or T3 Code answered the
+  launch with a thread, the run is running, whatever the agent does next: the job is registered, its stopper holds it,
+  and a stop or give-up stops it. Cortex counts it running until the machine reports its end. A retry of a launch T3 Code
+  has answered asks no grant: it re-sends the same command, which starts nothing new. A launch call whose answer was
+  lost (T3 Code went away after it was sent) doesn't count yet: its retry asks the grant again before it re-sends the
+  same command, since T3 Code may never have had it. Refused, the run ends as stopped, and a thread T3 Code did start
+  from the lost call is left in T3 Code, linked to nothing. That is the one window a lease can't close: the launch call
+  itself.
 - **What it doesn't do.** A grant stops starts, not work already started: an agent that started under one goes on
   until the give-up or a stop reaches its machine. So the old machine may still push for up to that long; a lease
   can't make pushes exclusive.

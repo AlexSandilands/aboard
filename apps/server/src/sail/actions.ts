@@ -540,8 +540,8 @@ export function createSailRunner(deps: {
     let launched = false;
     // Whether the start still may (`beforeLaunch`) and the machine's start lease (ADR 0048), asked until T3 Code has
     // answered with a thread. A retry after that re-sends the same command (`runCommandId`), which starts nothing new,
-    // and the run is running from then on ("sent counts as running"): refusing it would report the run ended while its
-    // thread works.
+    // and the run is running from then on ("started counts as running"): refusing it would report the run ended while
+    // its thread works.
     const askFirst = async () => {
       if (launched) return;
       await request.beforeLaunch?.();

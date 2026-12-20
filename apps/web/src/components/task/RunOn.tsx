@@ -294,7 +294,11 @@ export function MovingLine({ task, className }: { task: Pick<TaskSummary, "hold"
   const text = movingText(task, now.getTime());
   if (!text) return null;
   return (
-    <p role="status" className={cn("flex min-w-0 items-center gap-1 text-2xs text-muted-foreground", className)}>
+    <p
+      role="status"
+      title={text}
+      className={cn("flex min-w-0 items-center gap-1 text-2xs text-muted-foreground", className)}
+    >
       <ClockIcon aria-hidden className="size-3 shrink-0" />
       <span className="truncate">{text}</span>
     </p>
