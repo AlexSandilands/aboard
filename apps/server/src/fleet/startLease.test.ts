@@ -10,6 +10,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { liveAgent } from "../sail/liveAgent.ts";
 import { createBoardAndRunner } from "../test/boardAndRunner.ts";
 import { asOwner } from "../test/signIn.ts";
 
@@ -124,6 +125,36 @@ describe("a start grant from Cortex (ADR 0048)", () => {
     expect(await ask(laptop.app, moved)).toEqual({ granted: true });
     // And engine's renewal at the count it was sent is refused for good.
     expect(await ask(runner, moved - 1)).toMatchObject({ granted: false, retryAt: null });
+  });
+
+  it("counts a thread on the machine it left as at work until that machine answers, though Cortex shows it idle", async () => {
+    const { board, runner, machine, laptop, task, link, sync } = await setup();
+    const thread = board.services.links.add(
+      task.id,
+      {
+        t3Thread: { environmentId: "env-engine", threadId: "th-1", machine: { id: runner.instanceId, name: "engine" } },
+      },
+      "sail",
+    );
+    board.services.links.setSnapshot(thread.id, { title: "Build it", status: "working" });
+    // engine goes offline with its thread working, and the task goes to laptop, back in Planned.
+    await link(false);
+    await asOwner(() => board.integrations.fleetSync.reassign(task.id, laptop.machine.id, "user"));
+    expect(board.services.tasks.summary(task.id)).toMatchObject({
+      status: "planned",
+      links: expect.arrayContaining([
+        expect.objectContaining({ id: thread.id, snapshot: expect.objectContaining({ status: "idle" }) }),
+      ]),
+    });
+    expect(liveAgent(board.services, task.id)).toContain("engine hasn't answered since the task left it");
+
+    // engine is back and answers its give-up, having stopped the thread: its silence no longer counts. (What the thread
+    // says from then on is the usual rule's; this fixture's Cortex clock is behind the one links are made by.)
+    await link(true);
+    await sync();
+    await board.integrations.fleetSync.handBackFinished(machine.id);
+    await expect.poll(() => board.services.holds.toGiveUp(machine.id), { timeout: 10_000 }).toEqual([]);
+    expect(liveAgent(board.services, task.id) ?? "").not.toContain("hasn't answered");
   });
 
   it("tells a machine that comes back what it lost before anything it had may start (Astra's reconnect)", async () => {
