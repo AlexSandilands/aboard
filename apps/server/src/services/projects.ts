@@ -63,13 +63,34 @@ function gitTopLevel(folder: string): string | null | undefined {
 const GIT_TOP_LEVEL_TIMEOUT_MS = 10_000;
 
 /**
+ * The checkout git finds for `path`, spelled as the caller reached it: git names it by its real path, links resolved,
+ * while projects are keyed by the folder as written, so an agent working through a link (`~/code` leading to
+ * `/mnt/data/code`) keeps the key it was given. The nearest folder above `path` that leads to git's answer is it; when
+ * none does (a link into the middle of a checkout), git's own path. Null or undefined as `gitTopLevel` says.
+ */
+function checkoutOf(path: string): string | null | undefined {
+  const top = gitTopLevel(path);
+  if (!top) return top;
+  const real = canonicalPath(top);
+  // Windows paths ignore case (`c:\users` is `C:\Users`).
+  const same =
+    process.platform === "win32"
+      ? (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
+      : (a: string, b: string) => a === b;
+  for (let dir = resolve(path); ; dir = dirname(dir)) {
+    if (same(canonicalPath(dir), real)) return dir;
+    if (dirname(dir) === dir) return top;
+  }
+}
+
+/**
  * The enclosing git repository root of `path` as git finds it (a linked worktree's own root), or `path` itself when it
  * isn't inside a repository, doesn't exist on this machine or git can't say. Agents often work in a subfolder;
  * auto-created projects should be the whole repo.
  */
 export function repositoryRootOf(path: string): string {
   if (!existsSync(path)) return path;
-  return gitTopLevel(path) ?? path;
+  return checkoutOf(path) ?? path;
 }
 
 /**
@@ -98,7 +119,7 @@ export interface WorktreeLocation {
  */
 export function mainCheckoutOf(path: string): WorktreeLocation | null {
   if (!existsSync(path)) return null;
-  const root = gitTopLevel(path);
+  const root = checkoutOf(path);
   return root ? worktreeAt(path, root) : null;
 }
 
@@ -108,7 +129,7 @@ export function mainCheckoutOf(path: string): WorktreeLocation | null {
  */
 export function checkoutRootOf(path: string): string {
   if (!existsSync(path)) return path;
-  const root = gitTopLevel(path);
+  const root = checkoutOf(path);
   if (!root) return path;
   return worktreeAt(path, root)?.main ?? root;
 }
@@ -128,7 +149,8 @@ function worktreeAt(path: string, root: string): WorktreeLocation | null {
     if (basename(commonDir) !== ".git") return null;
     const main = dirname(commonDir);
     if (main === root || !existsSync(main)) return null;
-    return { worktree: root, main, path: join(main, relative(root, canonicalPath(path))) };
+    // `root` is spelled as `path` reached it, so what lies between them is the same path in the main checkout.
+    return { worktree: root, main, path: join(main, relative(root, resolve(path))) };
   } catch {
     return null;
   }

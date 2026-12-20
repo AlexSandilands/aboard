@@ -9,7 +9,7 @@ import { AppError } from "../errors.ts";
 import { createTestHarness } from "../test/harness.ts";
 import { createGitFixture, git } from "../test/gitRepo.ts";
 import { PROCESS_TEST_TIMEOUT } from "../test/timeouts.ts";
-import { isPlainFolder, mainCheckoutOf, repositoryRootOf } from "./projects.ts";
+import { checkoutRootOf, isPlainFolder, mainCheckoutOf, repositoryRootOf } from "./projects.ts";
 import { defaultSettings, TEST_JIRA } from "../test/fixtures.ts";
 
 const codeOf = (fn: () => unknown): string | undefined => {
@@ -593,6 +593,24 @@ describe("repositoryRootOf", () => {
       vi.unstubAllEnvs();
     });
     expect(isPlainFolder(notes)).toBe(true);
+  });
+
+  it("spells the checkout as the path reached it, through a link, and finds the project again from there", () => {
+    const root = tempFolder();
+    git(root, "init", "-q", join(root, "real"));
+    mkdirSync(join(root, "real", "apps", "web"), { recursive: true });
+    // A junction on Windows, which needs no rights there; a link elsewhere.
+    symlinkSync(join(root, "real"), join(root, "code"), "junction");
+    const web = join(root, "code", "apps", "web");
+    expect(repositoryRootOf(web)).toBe(join(root, "code"));
+    expect(checkoutRootOf(web)).toBe(join(root, "code"));
+    // A link into the middle of a checkout has no folder above it that leads there: git's own path.
+    symlinkSync(join(root, "real", "apps"), join(root, "apps-link"), "junction");
+    expect(repositoryRootOf(join(root, "apps-link", "web"))).toBe(join(root, "real"));
+    const s = machineServer().services;
+    const made = s.projects.resolveOrCreate({ workspacePath: web });
+    expect(made).toMatchObject({ created: true, project: { workspaceRoot: join(root, "code") } });
+    expect(s.projects.resolveOrCreate({ workspacePath: web })).toEqual({ project: made.project, created: false });
   });
 
   /** A repository with `inside`, a plain `notes/child`, `alias` linked to `repo/inside` and `repo/out` to `notes/child`. */
