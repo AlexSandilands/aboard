@@ -324,10 +324,19 @@ export const startPlanned = defineAutomation({
   act: async (candidate, { services, runner, run, config, boardUrl }) => {
     const task = services.tasks.summary(candidate.taskId!);
     const reason = notStartable(task);
-    if (reason) return { status: "skipped", summary: `Skipped ${taskLabel(task)}: ${reason}` };
+    if (reason)
+      return {
+        status: "skipped",
+        summary: `Skipped ${taskLabel(task)}: ${reason}`,
+      };
     // Its key given back: this entry is tried again once that agent is done.
     const live = liveAgent(services, task.id, run.id);
-    if (live) return { status: "skipped", release: true, summary: `Skipped ${taskLabel(task)}: ${live}` };
+    if (live)
+      return {
+        status: "skipped",
+        release: true,
+        summary: `Skipped ${taskLabel(task)}: ${live}`,
+      };
 
     const prompt = [
       taskHandoffPrompt({ task, boardUrl, mode: "work", linkedThread: true }),
@@ -355,6 +364,15 @@ export const startPlanned = defineAutomation({
           const refused = startRefusalOf(services, run.id);
           if (refused) lastRefusal.at = refused;
           return refused === null;
+        },
+        // The same as the last word before the agent's process or T3 Code's launch call, after every wait and the
+        // launch's own setup, on a board that starts its own. A machine asks Cortex there instead (`startCheck`).
+        beforeLaunch: async () => {
+          const refused = startRefusalOf(services, run.id);
+          if (refused)
+            throw new RunAbandonedError(refused.why, {
+              liveAgent: refused.liveAgent,
+            });
         },
         operation: "taskRun",
         shape: "taskRun",
@@ -386,7 +404,11 @@ export const startPlanned = defineAutomation({
       // The machine went away as it was handed over. The task goes on waiting for it, and the key is given up so the
       // pass after it is back starts it.
       if (error instanceof MachineWaitError) {
-        return { status: "skipped", release: true, summary: `${taskLabel(task)} waits: ${error.message}` };
+        return {
+          status: "skipped",
+          release: true,
+          summary: `${taskLabel(task)} waits: ${error.message}`,
+        };
       }
       // A headless run only ends when the agent does: one that hit its budget or timeout did start.
       const begun = services.tasks.summary(task.id).status !== "planned";

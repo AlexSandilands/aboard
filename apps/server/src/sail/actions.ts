@@ -107,7 +107,14 @@ const runContext = (
   // its provider may not be able to do what this one needs.
   taskOverride: needsHeadless(request) ? null : taskChoiceModel(taskOperationChoice(task, request.operation)),
   automation: [options.modelChoice, request.modelChoice],
-  ...(request.mcpProvider ? { mcpProvider: { provider: request.mcpProvider, set: "on this automation" } } : {}),
+  ...(request.mcpProvider
+    ? {
+        mcpProvider: {
+          provider: request.mcpProvider,
+          set: "on this automation",
+        },
+      }
+    : {}),
 });
 
 /**
@@ -364,7 +371,11 @@ export function createSailRunner(deps: {
       {},
       request.stillWanted,
     );
-    return { runner: "t3", threadUrl: thread.url, result: null } satisfies RunnerResult;
+    return {
+      runner: "t3",
+      threadUrl: thread.url,
+      result: null,
+    } satisfies RunnerResult;
   };
 
   /**
@@ -408,7 +419,9 @@ export function createSailRunner(deps: {
     } catch (error) {
       if (isT3Unavailable(error)) throw error;
       // T3 only prepares again a run whose preparation failed: this thread failed for another reason.
-      throw new Error(`T3 Code couldn't start the thread: ${why(first)}`, { cause: error });
+      throw new Error(`T3 Code couldn't start the thread: ${why(first)}`, {
+        cause: error,
+      });
     }
     const second = await prepared(link, first);
     if (second?.runStatus === "failed") {
@@ -475,7 +488,9 @@ export function createSailRunner(deps: {
       // the light fallback has no T3 model, so T3's default runs, as the run's detail says.
       launch:
         model.profile && !fallback
-          ? { modelChoice: model.profile.tier ? { tier: model.profile.tier } : { profile: model.profile.id } }
+          ? {
+              modelChoice: model.profile.tier ? { tier: model.profile.tier } : { profile: model.profile.id },
+            }
           : { defaultModel: true },
       record: (ran: boolean) => ({
         provider: "t3-code",
@@ -536,6 +551,17 @@ export function createSailRunner(deps: {
               : {}),
       ...(options.t3Access !== "default" ? { maxRuntimeMode: options.t3Access } : {}),
     });
+    // Set once T3 Code has answered the launch with a thread, which is this run's own from then on.
+    let launched = false;
+    // The last word before T3 Code starts the thread, after its options, branches and images: whether the start still
+    // may (`beforeLaunch`, once: a retry's thread is this run's own) and the machine's start lease (every try, ADR 0048).
+    const lastWord =
+      request.beforeLaunch || request.stillAllowed
+        ? async () => {
+            if (!launched) await request.beforeLaunch?.();
+            await request.stillAllowed?.();
+          }
+        : undefined;
     // A Cortex's task is linked there, not on a copy here: the thread goes back with the run (ADR 0042).
     const launchThread = async (): Promise<{
       url: string;
@@ -545,32 +571,34 @@ export function createSailRunner(deps: {
       if (request.carriedTask) {
         if (!deps.t3.launchCarriedThread)
           throw new Error("This server can't start a thread for a task it has no copy of");
-        const launched = await deps.t3.launchCarriedThread(request.carriedTask, {
+        const started = await deps.t3.launchCarriedThread(request.carriedTask, {
           ...launchInput(),
-          // T3 Code's launch call itself waits on the machine's start lease (ADR 0048).
-          ...(request.stillAllowed ? { beforeLaunch: request.stillAllowed } : {}),
+          ...(lastWord ? { beforeLaunch: lastWord } : {}),
         });
-        request.onThread?.(launched.thread);
+        request.onThread?.(started.thread);
         return {
-          url: launched.url,
-          ref: launched.thread,
-          suggestionUnavailable: launched.suggestionUnavailable,
+          url: started.url,
+          ref: started.thread,
+          suggestionUnavailable: started.suggestionUnavailable,
         };
       }
-      const launched = await deps.t3.launchTaskThread(task.id, launchInput(), SAIL_ACTOR);
+      const started = await deps.t3.launchTaskThread(
+        task.id,
+        { ...launchInput(), ...(lastWord ? { beforeLaunch: lastWord } : {}) },
+        SAIL_ACTOR,
+      );
       return {
-        url: launched.link.url,
-        ref: launched.link.kind === "t3_thread" ? launched.link.ref : null,
-        suggestionUnavailable: launched.suggestionUnavailable,
+        url: started.link.url,
+        ref: started.link.kind === "t3_thread" ? started.link.ref : null,
+        suggestionUnavailable: started.suggestionUnavailable,
       };
     };
     // T3 answers the launch at once and makes the worktree afterwards, starting with a `git fetch` in the project's
     // checkout. Launches in one pass would fetch side by side and all but one fail, so each holds the repository's gate
     // until T3 is past preparing its workspace.
-    let launched = false;
     const launchAndSettle = async () => {
-      // Inside the repository's gate and after T3's wait, with only this between it and the launch. Not again on a
-      // retry once a thread is up: that thread, linked to the task by now, is this run's own.
+      // Inside the repository's gate and after T3's wait, before T3 Code loads what the launch needs; asked again as
+      // its last word (`lastWord`). Not again on a retry once a thread is up: that thread is this run's own.
       if (!launched) await request.beforeLaunch?.();
       // Every try, a retry after T3 Code went away included: the lease is all a retry needs (ADR 0048).
       await request.stillAllowed?.();
@@ -592,7 +620,9 @@ export function createSailRunner(deps: {
     const launch = await whileUnavailable(
       () => (repo ? gate.run(repo, launchAndSettle) : launchAndSettle()),
       hold,
-      request.stillWanted,
+      // Once its thread is up the run has started: a retry (T3 Code went away while it prepared) needs only the lease,
+      // not the rule, which would take the run's own thread for another agent's.
+      () => launched || (request.stillWanted?.() ?? true),
     );
     return { runner: "t3", threadUrl: launch.url, result: null };
   };
@@ -660,8 +690,27 @@ export function createSailRunner(deps: {
     if (missing.length > 0) throw new Error(notInstalled(missing[0]!, driver.harness));
     const preset = driver.capabilities.presetSessionId ? newSessionId() : null;
     let sessionId: string | null = preset;
-    update({ ...started, model: runModelRecord(resolved), ...(preset ? { sessionId: preset } : {}) });
-    if (preset) link(driver.harness, preset);
+    update({
+      ...started,
+      model: runModelRecord(resolved),
+      ...(preset ? { sessionId: preset } : {}),
+    });
+    // Linked as the process is let start where there is a last check before it, which would otherwise take the run's
+    // own session for another agent of the task's; at once where there is none.
+    let presetLinked = false;
+    const linkPreset = () => {
+      if (!preset || presetLinked) return;
+      presetLinked = true;
+      link(driver.harness, preset);
+    };
+    const checked = request.stillAllowed;
+    const beforeStart = checked
+      ? async () => {
+          await checked();
+          linkPreset();
+        }
+      : undefined;
+    if (!beforeStart) linkPreset();
     update({ detail: plan.note });
     const found = (id: string) => {
       if (sessionId) return;
@@ -682,7 +731,9 @@ export function createSailRunner(deps: {
           branch: where.pushTo,
         });
       } catch (error) {
-        update({ detail: [plan.note, pushCheckUnknown([messageOf(error)])].filter(Boolean).join("\n") });
+        update({
+          detail: [plan.note, pushCheckUnknown([messageOf(error)])].filter(Boolean).join("\n"),
+        });
       }
     }
     try {
@@ -708,13 +759,16 @@ export function createSailRunner(deps: {
         ...(armed ? { env: armed.env } : {}),
         ...(request.signal ? { signal: request.signal } : {}),
         // Right before the agent's process is created, after its tools and MCP setup (ADR 0048).
-        ...(request.stillAllowed ? { beforeStart: request.stillAllowed } : {}),
+        ...(beforeStart ? { beforeStart } : {}),
         onSessionId: found,
         ...(request.runTools ? { runTools: { runId: request.run.id, scope: request.runTools } } : {}),
       });
       if (outcome.costUsd !== null) update({ costUsd: outcome.costUsd });
       // How the driver ran it (a conversation that can't be reopened, tool calls it refused), after the model's note.
-      if (outcome.notes?.length) update({ detail: [plan.note, ...outcome.notes].filter(Boolean).join("\n") });
+      if (outcome.notes?.length)
+        update({
+          detail: [plan.note, ...outcome.notes].filter(Boolean).join("\n"),
+        });
       // A run whose session keeps a transcript is read from it; one that keeps none is stored from its own output.
       try {
         await deps.services().usage.recordRun({
@@ -883,12 +937,16 @@ export function createSailRunner(deps: {
     const machine = deps.machine?.() ?? null;
     /** Whether the agent's process was let start: a refusal right before it removes the worktree, as above. */
     let spawned = false;
-    const beforeStart = request.stillAllowed
-      ? async () => {
-          await request.stillAllowed!();
-          spawned = true;
-        }
-      : undefined;
+    // Right before each process starts, after the provider's setup: whether the start still may (`beforeLaunch`, for
+    // the first only: a provider tried after it follows this run's own) and the machine's lease (each, ADR 0048).
+    const beforeStart =
+      request.beforeLaunch || request.stillAllowed
+        ? async () => {
+            if (!spawned) await request.beforeLaunch?.();
+            await request.stillAllowed?.();
+            spawned = true;
+          }
+        : undefined;
     let ran: Awaited<ReturnType<typeof runOnDriver>>;
     try {
       ran = await runOnDriver(
@@ -914,7 +972,12 @@ export function createSailRunner(deps: {
             s.links.add(
               task.id,
               {
-                agentSession: { harness, sessionId: id, cwd: where.cwd, ...(machine ? { machine } : {}) },
+                agentSession: {
+                  harness,
+                  sessionId: id,
+                  cwd: where.cwd,
+                  ...(machine ? { machine } : {}),
+                },
                 label: sailSessionName(request.label, task),
               },
               SAIL_ACTOR,

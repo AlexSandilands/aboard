@@ -46,7 +46,10 @@ afterEach(() => {
 });
 
 function makeT3Home(
-  opts: { runtime?: boolean; projects?: Array<[string, string, string, string | null, string | null]> } = {},
+  opts: {
+    runtime?: boolean;
+    projects?: Array<[string, string, string, string | null, string | null]>;
+  } = {},
 ) {
   const home = mkdtempSync(join(tmpdir(), `${BRAND.id}-t3home-`));
   tempDirs.push(home);
@@ -88,7 +91,10 @@ afterEach(() => {
 });
 
 const json = (body: unknown, status = 200) =>
-  new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+  new Response(JSON.stringify(body), {
+    status,
+    headers: { "content-type": "application/json" },
+  });
 
 const thread = (overrides: Partial<ShellThread> & { id: string }): ShellThread =>
   ShellThread.parse({
@@ -159,8 +165,15 @@ describe("mapThreadSnapshot", () => {
   });
 
   it("tolerates odd display fields instead of failing the parse", () => {
-    const parsed = ShellThread.parse({ ...thread({ id: "t" }), modelSelection: "opus", latestUserMessageAt: 5 });
-    expect(mapThreadSnapshot(parsed)).toMatchObject({ model: null, lastActivityAt: null });
+    const parsed = ShellThread.parse({
+      ...thread({ id: "t" }),
+      modelSelection: "opus",
+      latestUserMessageAt: 5,
+    });
+    expect(mapThreadSnapshot(parsed)).toMatchObject({
+      model: null,
+      lastActivityAt: null,
+    });
   });
 
   it("does not treat an 'active' override as settled", () => {
@@ -194,7 +207,10 @@ describe("parseT3Icon", () => {
       name: "rocket",
       color: "blue",
     });
-    expect(parseT3Icon({ kind: "emoji", emoji: "🚀" })).toEqual({ kind: "emoji", emoji: "🚀" });
+    expect(parseT3Icon({ kind: "emoji", emoji: "🚀" })).toEqual({
+      kind: "emoji",
+      emoji: "🚀",
+    });
     expect(parseT3Icon('{"kind":"lucide","name":"folder","color":"red","monogramText":"TB"}')).toEqual({
       kind: "monogram",
       text: "TB",
@@ -212,7 +228,11 @@ describe("discoverT3", () => {
     const urls: string[] = [];
     const fetchFn: FetchFn = async (url) => {
       urls.push(url);
-      return json({ environmentId: ENV_ID, label: "MY-PC", platform: { os: "windows", arch: "x64" } });
+      return json({
+        environmentId: ENV_ID,
+        label: "MY-PC",
+        platform: { os: "windows", arch: "x64" },
+      });
     };
     expect(await discoverT3(home, fetchFn)).toEqual({
       detected: true,
@@ -264,7 +284,12 @@ function fakeServices(
   const snapshots = new Map<string, LinkSnapshot | null>();
   const claimed: Array<{ taskId: string; ids: readonly string[] }> = [];
   const projects = [...(opts.projects ?? [])];
-  const added: Array<{ taskId: string; input: LinkInput; actor: string; role?: "followup" }> = [];
+  const added: Array<{
+    taskId: string;
+    input: LinkInput;
+    actor: string;
+    role?: "followup";
+  }> = [];
   let token = opts.token ?? null;
   let access: T3Access = null;
   const services: T3Services = {
@@ -272,7 +297,12 @@ function fakeServices(
       listByKind: (kind) => (opts.links ?? []).filter((l) => l.kind === kind),
       setSnapshot: (id, snapshot) => void snapshots.set(id, snapshot),
       add: (taskId, input, actor, linkOpts) => {
-        added.push({ taskId, input, actor, ...(linkOpts?.role ? { role: linkOpts.role } : {}) });
+        added.push({
+          taskId,
+          input,
+          actor,
+          ...(linkOpts?.role ? { role: linkOpts.role } : {}),
+        });
         return threadLink("l-new", input.t3Thread!.threadId, input.t3Thread!.environmentId);
       },
     },
@@ -370,12 +400,23 @@ const SHELL_FIXTURE = {
   ],
   threads: [
     {
-      ...thread({ id: "th-run", status: "running", title: "Build integrations" }),
+      ...thread({
+        id: "th-run",
+        status: "running",
+        title: "Build integrations",
+      }),
       archivedAt: null,
       deletedAt: null,
       itemCount: 3,
     },
-    { ...thread({ id: "th-ask", status: "running", pendingRuntimeRequest: { kind: "user_input" } }), archivedAt: null },
+    {
+      ...thread({
+        id: "th-ask",
+        status: "running",
+        pendingRuntimeRequest: { kind: "user_input" },
+      }),
+      archivedAt: null,
+    },
     {
       ...thread({ id: "th-wt", projectId: "t3-p1" }),
       worktreePath: "C:/Users/me/.t3/worktrees/acme/t3-1",
@@ -386,8 +427,14 @@ const SHELL_FIXTURE = {
     { ...thread({ id: COPIED_ID }), archivedAt: null },
   ],
   archivedThreads: [
-    { ...thread({ id: "th-old", status: "completed", title: "Old" }), archivedAt: "2026-02-01T00:00:00.000Z" },
-    { ...thread({ id: "thread:project:p1:old" }), archivedAt: "2026-02-01T00:00:00.000Z" },
+    {
+      ...thread({ id: "th-old", status: "completed", title: "Old" }),
+      archivedAt: "2026-02-01T00:00:00.000Z",
+    },
+    {
+      ...thread({ id: "thread:project:p1:old" }),
+      archivedAt: "2026-02-01T00:00:00.000Z",
+    },
   ],
 };
 
@@ -432,7 +479,12 @@ describe("T3 integration", () => {
     const events: BoardEvent[] = [];
     bus.subscribe((e) => events.push(e));
     const { services } = fakeServices();
-    const t3 = createT3Integration({ t3Home: makeT3Home(), bus, services: () => services, fetch: t3Fetch() });
+    const t3 = createT3Integration({
+      t3Home: makeT3Home(),
+      bus,
+      services: () => services,
+      fetch: t3Fetch(),
+    });
     expect(t3.status().detected).toBe(false);
     const status = await t3.discover();
     expect(status).toEqual({
@@ -461,14 +513,29 @@ describe("T3 integration", () => {
       t3Home: makeT3Home(),
       bus: new EventBus(),
       services: () => services,
-      fetch: t3Fetch({ onShell: (init) => void (headers = init?.headers as Record<string, string>) }),
+      fetch: t3Fetch({
+        onShell: (init) => void (headers = init?.headers as Record<string, string>),
+      }),
     });
     const status = await t3.test();
     expect(status.liveStatus).toBe("ok");
-    expect(headers).toMatchObject({ authorization: "Bearer tok", "x-t3-orchestration-protocol": "2" });
-    expect(snapshots.get("l-run")).toMatchObject({ title: "Build integrations", status: "working" });
-    expect(snapshots.get("l-ask")).toMatchObject({ title: "Thread th-ask", status: "input" });
-    expect(snapshots.get("l-old")).toMatchObject({ title: "Old", status: "done", archived: true });
+    expect(headers).toMatchObject({
+      authorization: "Bearer tok",
+      "x-t3-orchestration-protocol": "2",
+    });
+    expect(snapshots.get("l-run")).toMatchObject({
+      title: "Build integrations",
+      status: "working",
+    });
+    expect(snapshots.get("l-ask")).toMatchObject({
+      title: "Thread th-ask",
+      status: "input",
+    });
+    expect(snapshots.get("l-old")).toMatchObject({
+      title: "Old",
+      status: "done",
+      archived: true,
+    });
     expect(snapshots.has("l-other")).toBe(false);
     expect(snapshots.has("l-gone")).toBe(false);
   });
@@ -491,7 +558,10 @@ describe("T3 integration", () => {
 
   it("lists projects from the shell when a token works, marking existing ones", async () => {
     const existing = fakeServices({ token: "tok" });
-    existing.services.projects.create({ title: "Mine", workspaceRoot: "c:/code/acme/" });
+    existing.services.projects.create({
+      title: "Mine",
+      workspaceRoot: "c:/code/acme/",
+    });
     const t3 = createT3Integration({
       t3Home: makeT3Home(),
       bus: new EventBus(),
@@ -507,7 +577,13 @@ describe("T3 integration", () => {
         icon: { kind: "lucide", name: "kanban", color: "violet" },
         existingProjectId: "proj-1",
       },
-      { t3ProjectId: "t3-p2", title: "T3 Code", workspaceRoot: "C:/Code/t3code", icon: null, existingProjectId: null },
+      {
+        t3ProjectId: "t3-p2",
+        title: "T3 Code",
+        workspaceRoot: "C:/Code/t3code",
+        icon: null,
+        existingProjectId: null,
+      },
     ]);
     const created = await t3.importProjects(["t3-p1", "t3-p2", "unknown"]);
     expect(created.map((p) => [p.title, p.t3ProjectId])).toEqual([["T3 Code", "t3-p2"]]);
@@ -613,7 +689,14 @@ describe("T3 connect", () => {
       bus: new EventBus(),
       services: () => services,
       fetch: t3Fetch({
-        exchange: { status: 200, body: { access_token: "fresh", token_type: "Bearer", scope: "orchestration:read" } },
+        exchange: {
+          status: 200,
+          body: {
+            access_token: "fresh",
+            token_type: "Bearer",
+            scope: "orchestration:read",
+          },
+        },
       }),
     });
     services.settings.setT3Access("operate");
@@ -643,15 +726,30 @@ const SERVER_CONFIG = {
       displayName: "Claude",
       enabled: true,
       status: "ready",
-      models: [{ slug: "claude-opus-5-5", name: "Claude Opus 5.5", isCustom: false, isDefault: true }],
+      models: [
+        {
+          slug: "claude-opus-5-5",
+          name: "Claude Opus 5.5",
+          isCustom: false,
+          isDefault: true,
+        },
+      ],
     },
   ],
-  settings: { favorites: [], defaultModelSelection: null, defaultRuntimeMode: "full-access" },
+  settings: {
+    favorites: [],
+    defaultModelSelection: null,
+    defaultRuntimeMode: "full-access",
+  },
 };
 
 const LAUNCH: StartT3ThreadInput = {
   prompt: "Let us work on #9",
-  modelSelection: { instanceId: "claudeAgent", model: "claude-opus-5-5", options: [] },
+  modelSelection: {
+    instanceId: "claudeAgent",
+    model: "claude-opus-5-5",
+    options: [],
+  },
   runtimeMode: "full-access",
   workspace: { mode: "new_worktree", baseRef: "main", startFromOrigin: true },
 };
@@ -683,7 +781,12 @@ describe("T3 thread launch", () => {
     images: FakeImage[] = [],
     taskStatus?: TaskSummary["status"],
   ) => {
-    const fake = fakeServices({ token, projects: [acme], images, ...(taskStatus ? { taskStatus } : {}) });
+    const fake = fakeServices({
+      token,
+      projects: [acme],
+      images,
+      ...(taskStatus ? { taskStatus } : {}),
+    });
     const socket = fakeSocket(reply);
     const t3 = createT3Integration({
       t3Home: makeT3Home(),
@@ -703,7 +806,10 @@ describe("T3 thread launch", () => {
         workspaceRoot: "/srv/acme",
       }),
     );
-    const made = await t3.createProject({ title: "Acme", workspaceRoot: "/srv/acme" });
+    const made = await t3.createProject({
+      title: "Acme",
+      workspaceRoot: "/srv/acme",
+    });
     expect(socket.sent).toHaveLength(1);
     const [frame] = socket.sent;
     expect(frame!.tag).toBe("projects.mutate");
@@ -714,7 +820,11 @@ describe("T3 thread launch", () => {
       title: "Acme",
       workspaceRoot: "/srv/acme",
     });
-    expect(made).toEqual({ id: made.id, title: "Acme", workspaceRoot: "/srv/acme" });
+    expect(made).toEqual({
+      id: made.id,
+      title: "Acme",
+      workspaceRoot: "/srv/acme",
+    });
     expect(socket.closed).toBe(true);
   });
 
@@ -752,7 +862,9 @@ describe("T3 thread launch", () => {
     };
 
     it("starts in the project the runner matches by repository", async () => {
-      const { t3, found } = launchWith(elsewhere, async () => ({ id: "t3-p1" }));
+      const { t3, found } = launchWith(elsewhere, async () => ({
+        id: "t3-p1",
+      }));
       expect((await t3.launchOptions("task-1")).t3ProjectId).toBe("t3-p1");
       expect(found).toHaveBeenCalledOnce();
     });
@@ -768,7 +880,10 @@ describe("T3 thread launch", () => {
         "Acme isn't a project in T3 Code here yet; add it",
       );
       await expect(
-        launchWith({ ...elsewhere, t3ProjectId: "deleted-in-t3" }).t3.launchOptions("task-1"),
+        launchWith({
+          ...elsewhere,
+          t3ProjectId: "deleted-in-t3",
+        }).t3.launchOptions("task-1"),
       ).rejects.toThrow("Acme's project in T3 Code here was removed; add it again");
     });
   });
@@ -779,7 +894,14 @@ describe("T3 thread launch", () => {
         ? success(frame.id, SERVER_CONFIG)
         : success(frame.id, {
             isRepo: true,
-            refs: [{ name: "main", current: true, isDefault: true, worktreePath: "C:\\Code\\acme" }],
+            refs: [
+              {
+                name: "main",
+                current: true,
+                isDefault: true,
+                worktreePath: "C:\\Code\\acme",
+              },
+            ],
           }),
     );
     const options = await t3.launchOptions("task-1");
@@ -790,9 +912,16 @@ describe("T3 thread launch", () => {
     expect(options).toMatchObject({
       t3ProjectId: "t3-p1",
       isRepo: true,
-      previousWorktree: { worktreePath: "C:/Users/me/.t3/worktrees/acme/t3-1", branch: "t3/feature" },
+      previousWorktree: {
+        worktreePath: "C:/Users/me/.t3/worktrees/acme/t3-1",
+        branch: "t3/feature",
+      },
       defaults: {
-        modelSelection: { instanceId: "claudeAgent", model: "claude-opus-5-5", options: [] },
+        modelSelection: {
+          instanceId: "claudeAgent",
+          model: "claude-opus-5-5",
+          options: [],
+        },
         runtimeMode: "full-access",
         envMode: "local",
       },
@@ -888,7 +1017,14 @@ describe("T3 thread launch", () => {
         // T3 restarts on another port: the first shell fetch fails and the next discovery finds the new one.
         writeFileSync(
           join(home, "userdata", "server-runtime.json"),
-          JSON.stringify({ version: 1, pid: 2, host: "127.0.0.1", port: 3774, origin: moved, startedAt: "2026-10-12" }),
+          JSON.stringify({
+            version: 1,
+            pid: 2,
+            host: "127.0.0.1",
+            port: 3774,
+            origin: moved,
+            startedAt: "2026-10-12",
+          }),
         );
         return Promise.reject(new Error("connect ECONNREFUSED"));
       }
@@ -957,7 +1093,11 @@ describe("T3 thread launch", () => {
     const { t3, socket } = setup((frame) =>
       frame.tag === "server.getConfig" ? success(frame.id, SERVER_CONFIG) : success(frame.id, { unexpected: true }),
     );
-    expect(await t3.launchOptions("task-1")).toMatchObject({ t3ProjectId: "t3-p1", isRepo: false, refs: [] });
+    expect(await t3.launchOptions("task-1")).toMatchObject({
+      t3ProjectId: "t3-p1",
+      isRepo: false,
+      refs: [],
+    });
     expect(socket.closed).toBe(true);
   });
 
@@ -968,12 +1108,21 @@ describe("T3 thread launch", () => {
       exit: {
         _tag: "Failure",
         cause: [
-          { _tag: "Fail", error: { _tag: "EnvironmentAuthorizationError", requiredScope: "orchestration:operate" } },
+          {
+            _tag: "Fail",
+            error: {
+              _tag: "EnvironmentAuthorizationError",
+              requiredScope: "orchestration:operate",
+            },
+          },
         ],
       },
     }));
     const error = await t3.launchOptions("task-1").catch((e) => e);
-    expect(error).toMatchObject({ code: "VALIDATION", message: expect.stringContaining("orchestration:operate") });
+    expect(error).toMatchObject({
+      code: "VALIDATION",
+      message: expect.stringContaining("orchestration:operate"),
+    });
     expect(socket.closed).toBe(true);
   });
 
@@ -1010,11 +1159,19 @@ describe("T3 thread launch", () => {
       modelSelection: { instanceId: "claudeAgent", model: "claude-opus-5-5" },
       runtimeMode: "full-access",
       interactionMode: "default",
-      workspaceStrategy: { type: "worktree", baseRef: "main", startFromOrigin: true },
+      workspaceStrategy: {
+        type: "worktree",
+        baseRef: "main",
+        startFromOrigin: true,
+      },
       initialMessage: { text: "Let us work on #9", attachments: [] },
     });
     expect(added).toEqual([
-      { taskId: "task-1", input: { t3Thread: { environmentId: ENV_ID, threadId: "th-new" } }, actor: "user" },
+      {
+        taskId: "task-1",
+        input: { t3Thread: { environmentId: ENV_ID, threadId: "th-new" } },
+        actor: "user",
+      },
     ]);
     expect(link.kind).toBe("t3_thread");
   });
@@ -1058,7 +1215,14 @@ describe("T3 thread launch", () => {
       if (frame.tag === "vcs.listRefs") {
         return success(frame.id, {
           isRepo: true,
-          refs: [{ name: "main", current: true, isDefault: true, worktreePath: "C:\\Code\\acme" }],
+          refs: [
+            {
+              name: "main",
+              current: true,
+              isDefault: true,
+              worktreePath: "C:\\Code\\acme",
+            },
+          ],
         });
       }
       return success(frame.id, { threadId: "th-auto", resumed: false });
@@ -1077,13 +1241,54 @@ describe("T3 thread launch", () => {
       runtimeMode: "full-access",
       commandId,
       // A named base is usually another task's local branch, so it isn't taken from origin.
-      workspaceStrategy: { type: "worktree", baseRef: "feat/x", startFromOrigin: false },
+      workspaceStrategy: {
+        type: "worktree",
+        baseRef: "feat/x",
+        startFromOrigin: false,
+      },
       initialMessage: { text: "Let us work on #9", attachments: [] },
     });
     expect(added).toEqual([
-      { taskId: "task-1", input: { t3Thread: { environmentId: ENV_ID, threadId: "th-auto" } }, actor: "orch" },
+      {
+        taskId: "task-1",
+        input: { t3Thread: { environmentId: ENV_ID, threadId: "th-auto" } },
+        actor: "orch",
+      },
     ]);
-    expect(launched).toMatchObject({ runtimeMode: "full-access", suggestionUnavailable: null });
+    expect(launched).toMatchObject({
+      runtimeMode: "full-access",
+      suggestionUnavailable: null,
+    });
+  });
+
+  it("asks a launch's last word after its options and branches, and sends no launch it refuses", async () => {
+    const { t3, socket, added } = setup((frame) => {
+      if (frame.tag === "server.getConfig") return success(frame.id, SERVER_CONFIG);
+      if (frame.tag === "vcs.listRefs") return success(frame.id, { isRepo: true, refs: [] });
+      return success(frame.id, { threadId: "th-auto", resumed: false });
+    });
+    const seen: string[][] = [];
+    const refused = new Error("its T3 Code thread may still be at work");
+    const beforeLaunch = async () => {
+      seen.push(socket.sent.map((f) => f.tag));
+      throw refused;
+    };
+    await expect(
+      t3.launchTaskThread(
+        "task-1",
+        {
+          prompt: "x",
+          commandId: "c",
+          work: true,
+          baseRef: "main",
+          beforeLaunch,
+        },
+        "o",
+      ),
+    ).rejects.toBe(refused);
+    expect(seen).toEqual([["server.getConfig", "vcs.listRefs"]]);
+    expect(socket.sent.map((f) => f.tag)).not.toContain("orchestration.launchThread");
+    expect(added).toEqual([]);
   });
 
   it("titles an unattended launch with the title it was given", async () => {
@@ -1094,7 +1299,13 @@ describe("T3 thread launch", () => {
     });
     await t3.launchTaskThread(
       "task-1",
-      { prompt: "x", commandId: "c", work: true, baseRef: "main", title: "Sail · Start planned · #9" },
+      {
+        prompt: "x",
+        commandId: "c",
+        work: true,
+        baseRef: "main",
+        title: "Sail · Start planned · #9",
+      },
       "orch",
     );
     expect(socket.sent.find((f) => f.tag === "orchestration.launchThread")!.payload).toMatchObject({
@@ -1108,7 +1319,14 @@ describe("T3 thread launch", () => {
         ? success(frame.id, SERVER_CONFIG)
         : success(frame.id, {
             isRepo: true,
-            refs: [{ name: "main", current: true, isDefault: true, worktreePath: "x" }],
+            refs: [
+              {
+                name: "main",
+                current: true,
+                isDefault: true,
+                worktreePath: "x",
+              },
+            ],
           });
 
     /** T3 doesn't answer the first `failures` requests for `path`, then does. */
@@ -1221,12 +1439,23 @@ describe("T3 thread launch", () => {
       const dir = mkdtempSync(join(tmpdir(), `${BRAND.id}-launch-images-`));
       tempDirs.push(dir);
       return [
-        { id: IMAGE_A, mime: "image/png", filename: "bug.png", bytes: "png-bytes" },
+        {
+          id: IMAGE_A,
+          mime: "image/png",
+          filename: "bug.png",
+          bytes: "png-bytes",
+        },
         { id: IMAGE_B, mime: "image/webp", filename: "after", bytes: "webp!" },
       ].map(({ bytes, ...image }) => {
         const path = join(dir, image.id);
         writeFileSync(path, bytes);
-        return { ...image, taskId: null, size: bytes.length, createdAt: "", path };
+        return {
+          ...image,
+          taskId: null,
+          size: bytes.length,
+          createdAt: "",
+          path,
+        };
       });
     };
 
@@ -1261,17 +1490,46 @@ describe("T3 thread launch", () => {
     it("uploads each image to T3 Code, launches with the thread id and attachments, then claims them", async () => {
       const t3Uploads = uploads();
       const { t3, socket, claimed, added } = setup(reply, "tok", t3Uploads.fetch, images());
-      const input = { ...LAUNCH, commandId: COMMAND_ID, threadId: THREAD_ID, attachmentIds: [IMAGE_A, IMAGE_B] };
+      const input = {
+        ...LAUNCH,
+        commandId: COMMAND_ID,
+        threadId: THREAD_ID,
+        attachmentIds: [IMAGE_A, IMAGE_B],
+      };
       await t3.startThread("task-1", input, "user");
 
       expect(socket.sent.map((f) => [f.tag, f.payload])).toEqual([
-        ["attachments.createUploadUrl", { type: "image", name: "bug.png", mimeType: "image/png", sizeBytes: 9 }],
-        ["attachments.createUploadUrl", { type: "image", name: "after", mimeType: "image/webp", sizeBytes: 5 }],
+        [
+          "attachments.createUploadUrl",
+          {
+            type: "image",
+            name: "bug.png",
+            mimeType: "image/png",
+            sizeBytes: 9,
+          },
+        ],
+        [
+          "attachments.createUploadUrl",
+          {
+            type: "image",
+            name: "after",
+            mimeType: "image/webp",
+            sizeBytes: 5,
+          },
+        ],
         ["orchestration.launchThread", expect.anything()],
       ]);
       expect(t3Uploads.posts).toEqual([
-        { url: `${ORIGIN}/api/attachments/upload/bug.png?token=t`, type: "image/png", body: "png-bytes" },
-        { url: `${ORIGIN}/api/attachments/upload/after?token=t`, type: "image/webp", body: "webp!" },
+        {
+          url: `${ORIGIN}/api/attachments/upload/bug.png?token=t`,
+          type: "image/png",
+          body: "png-bytes",
+        },
+        {
+          url: `${ORIGIN}/api/attachments/upload/after?token=t`,
+          type: "image/webp",
+          body: "webp!",
+        },
       ]);
       expect(socket.sent[2]!.payload).toMatchObject({
         commandId: COMMAND_ID,
@@ -1279,8 +1537,20 @@ describe("T3 thread launch", () => {
         initialMessage: {
           text: "Let us work on #9",
           attachments: [
-            { type: "image", id: "pending-bug.png", name: "bug.png", mimeType: "image/png", sizeBytes: 9 },
-            { type: "image", id: "pending-after", name: "after", mimeType: "image/webp", sizeBytes: 5 },
+            {
+              type: "image",
+              id: "pending-bug.png",
+              name: "bug.png",
+              mimeType: "image/png",
+              sizeBytes: 9,
+            },
+            {
+              type: "image",
+              id: "pending-after",
+              name: "after",
+              mimeType: "image/webp",
+              sizeBytes: 5,
+            },
           ],
         },
       });
@@ -1290,7 +1560,12 @@ describe("T3 thread launch", () => {
 
     it("sends the same command and thread id again on a retry", async () => {
       const { t3, socket } = setup(reply, "tok", uploads().fetch, images());
-      const input = { ...LAUNCH, commandId: COMMAND_ID, threadId: THREAD_ID, attachmentIds: [IMAGE_A] };
+      const input = {
+        ...LAUNCH,
+        commandId: COMMAND_ID,
+        threadId: THREAD_ID,
+        attachmentIds: [IMAGE_A],
+      };
       await t3.startThread("task-1", input, "user");
       await t3.startThread("task-1", input, "user");
       const launches = socket.sent
@@ -1322,7 +1597,11 @@ describe("T3 thread launch", () => {
       const t3Uploads = uploads();
       const elsewhere = (frame: SentFrame) =>
         frame.tag === "attachments.createUploadUrl"
-          ? success(frame.id, { attachmentId: "p", relativeUrl: "//evil.example/upload", expiresAt: 0 })
+          ? success(frame.id, {
+              attachmentId: "p",
+              relativeUrl: "//evil.example/upload",
+              expiresAt: 0,
+            })
           : reply(frame);
       const { t3, socket } = setup(elsewhere, "tok", t3Uploads.fetch, images());
       await expect(t3.startThread("task-1", { ...LAUNCH, attachmentIds: [IMAGE_A] }, "user")).rejects.toThrow(
@@ -1336,7 +1615,9 @@ describe("T3 thread launch", () => {
       const { t3, socket } = setup(reply);
       await t3.startThread("task-1", LAUNCH, "user");
       expect(socket.sent[0]!.payload).not.toHaveProperty("threadId");
-      expect(socket.sent[0]!.payload).toMatchObject({ initialMessage: { attachments: [] } });
+      expect(socket.sent[0]!.payload).toMatchObject({
+        initialMessage: { attachments: [] },
+      });
     });
   });
 
@@ -1357,7 +1638,13 @@ describe("T3 thread launch", () => {
       exit: {
         _tag: "Failure",
         cause: [
-          { _tag: "Fail", error: { _tag: "EnvironmentAuthorizationError", requiredScope: "orchestration:operate" } },
+          {
+            _tag: "Fail",
+            error: {
+              _tag: "EnvironmentAuthorizationError",
+              requiredScope: "orchestration:operate",
+            },
+          },
         ],
       },
     }));
@@ -1430,8 +1717,16 @@ describe("T3 thread launch", () => {
 });
 
 describe("T3 resolveThread", () => {
-  const setup = (opts: { token?: string | null; runtime?: boolean; shellStatus?: number } = {}) => {
-    const fake = fakeServices({ token: opts.token === undefined ? "tok" : opts.token });
+  const setup = (
+    opts: {
+      token?: string | null;
+      runtime?: boolean;
+      shellStatus?: number;
+    } = {},
+  ) => {
+    const fake = fakeServices({
+      token: opts.token === undefined ? "tok" : opts.token,
+    });
     return createT3Integration({
       t3Home: makeT3Home({ runtime: opts.runtime ?? true }),
       bus: new EventBus(),
@@ -1444,13 +1739,19 @@ describe("T3 resolveThread", () => {
 
   it("links an existing thread in the detected environment, archived ones too", async () => {
     const t3 = setup();
-    expect(await t3.resolveThread(` ${COPIED_ID} `)).toEqual({ ref: ref(COPIED_ID) });
-    expect(await t3.resolveThread("thread:project:p1:old")).toEqual({ ref: ref("thread:project:p1:old") });
+    expect(await t3.resolveThread(` ${COPIED_ID} `)).toEqual({
+      ref: ref(COPIED_ID),
+    });
+    expect(await t3.resolveThread("thread:project:p1:old")).toEqual({
+      ref: ref("thread:project:p1:old"),
+    });
   });
 
   it("takes a browser URL of this T3 and ignores everything else", async () => {
     const t3 = setup();
-    expect(await t3.resolveThread(`${ORIGIN}/${ENV_ID}/${COPIED_ID}`)).toEqual({ ref: ref(COPIED_ID) });
+    expect(await t3.resolveThread(`${ORIGIN}/${ENV_ID}/${COPIED_ID}`)).toEqual({
+      ref: ref(COPIED_ID),
+    });
     expect(await t3.resolveThread("https://example.com/a/b")).toBeNull();
     expect(await t3.resolveThread("ABC-123")).toBeNull();
     expect(await t3.resolveThread("t3code://threads/env/th-run")).toBeNull();
@@ -1465,9 +1766,15 @@ describe("T3 resolveThread", () => {
 
   it("accepts with a warning when T3 can't be asked", async () => {
     const noToken = await setup({ token: null }).resolveThread(COPIED_ID);
-    expect(noToken).toMatchObject({ ref: ref(COPIED_ID), warning: expect.stringContaining("no T3 Code token") });
+    expect(noToken).toMatchObject({
+      ref: ref(COPIED_ID),
+      warning: expect.stringContaining("no T3 Code token"),
+    });
     const rejected = await setup({ shellStatus: 401 }).resolveThread(COPIED_ID);
-    expect(rejected).toMatchObject({ ref: ref(COPIED_ID), warning: expect.stringContaining("Token expired") });
+    expect(rejected).toMatchObject({
+      ref: ref(COPIED_ID),
+      warning: expect.stringContaining("Token expired"),
+    });
   });
 
   it("explains that a bare id needs T3 running", async () => {
@@ -1488,8 +1795,18 @@ describe("T3 sqlite import", () => {
     // A private temp root, so copies made by other processes can't show up in the listing.
     const tempRoot = mkdtempSync(join(tmpdir(), `${BRAND.id}-t3root-`));
     expect(readT3ProjectsFromSqlite(home, tempRoot)).toEqual([
-      { t3ProjectId: "a", title: "Alpha", workspaceRoot: "C:\\Work\\alpha", icon: { kind: "emoji", emoji: "🧪" } },
-      { t3ProjectId: "b", title: "Beta", workspaceRoot: "/home/me/beta", icon: null },
+      {
+        t3ProjectId: "a",
+        title: "Alpha",
+        workspaceRoot: "C:\\Work\\alpha",
+        icon: { kind: "emoji", emoji: "🧪" },
+      },
+      {
+        t3ProjectId: "b",
+        title: "Beta",
+        workspaceRoot: "/home/me/beta",
+        icon: null,
+      },
     ]);
     expect(readdirSync(tempRoot)).toEqual([]);
     rmSync(tempRoot, { recursive: true, force: true });
@@ -1498,7 +1815,12 @@ describe("T3 sqlite import", () => {
   it("falls back to the sqlite copy without a token and imports", async () => {
     const home = makeT3Home({ runtime: false, projects: PROJECTS });
     const { services } = fakeServices({ token: null });
-    const t3 = createT3Integration({ t3Home: home, bus: new EventBus(), services: () => services, fetch: t3Fetch() });
+    const t3 = createT3Integration({
+      t3Home: home,
+      bus: new EventBus(),
+      services: () => services,
+      fetch: t3Fetch(),
+    });
     const candidates = await t3.listProjects();
     expect(candidates.map((c) => [c.t3ProjectId, c.existingProjectId])).toEqual([
       ["a", null],
