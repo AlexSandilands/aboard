@@ -652,10 +652,10 @@ approves, asks for changes or hands them to the user.
   head got from that verdict's head to the new one and, when only the base branch was merged in, whether the merged
   branch still passes; only then is the verdict kept. Cortex has no checkout, so this is a task-less machine operation,
   `pr.baseMergeCheck` (`PR_BASE_MERGE_CHECK_OPERATION`, project scope, behind the `baseMergeChecks` capability), sent by
-  `createBaseMergeChecks` (`integrations/fleet/baseMergeChecks.ts`) to the machine holding the task, else to any
+  `createBaseMergeChecks` (`fleet/cortex/baseMergeChecks.ts`) to the machine holding the task, else to any
   connected machine with the project's checkout (`operationMachine`). Its job id is the pair of heads
   (`baseMergeJobId`), so reviewers asking about the same move join one job, and Cortex keeps the answer for 30 minutes.
-  - **On the machine** (`integrations/fleet/baseMergeOperation.ts`), `fetchForHeadMove` fetches the PR's base and
+  - **On the machine** (`fleet/runner/baseMergeOperation.ts`), `fetchForHeadMove` fetches the PR's base and
     head branches into the checkout (through the machine's per-repository fetch gate), then `classifyHeadMove`
     (`sail/headMove.ts`) reads the history. Only merges of the base branch in leave the PR's own change as it was
     reviewed: every first-parent commit since the reviewed head must be a two-parent merge whose other parent is
@@ -2205,7 +2205,7 @@ so the model is the run's model ([Models](#models)) when its T3 model is ready, 
   thread with a run that is past `preparing` (`threadWorkspace`, every 2 s), for up to three minutes (`T3_PREPARE_MS`;
   then the gate is let go and the run carries on), twice that when the preparation is retried. The headless runner's
   worktree fetch takes the same gate (`gateFetches`). A runner has one gate for the machine, which every board's store
-  shares (`runnerHost.repoGate`, made in `runner/stores.ts`), so two boards' runs in one checkout fetch in turn. What the user asks for doesn't, since a hold can last minutes:
+  shares (`runnerHost.repoGate`, made in `fleet/runner/stores.ts`), so two boards' runs in one checkout fetch in turn. What the user asks for doesn't, since a hold can last minutes:
   launches from the dialog and `start_task_thread`, and an epic's branch (`ensureEpicBranch`). A wait for an
   unreachable T3 lets the gate go meanwhile.
 - **A failed preparation is retried once.** When the thread's run goes `failed` during that wait, the runner asks T3
@@ -2253,7 +2253,7 @@ conversation protocol, plus what it can be held to. Every headless call goes thr
 (`integrations/headlessExecutor.ts`), built once in `integrations/index.ts` with the process runner and run-tool
 minter and handed to every caller: the Sail runner (`sail/runner.ts`), the board reviewer
 (`headlessReview.ts`), issue import (`headlessImport.ts`, both via `structuredRun.ts`), settings Ask
-(`settingsAsk.ts`) and, on a machine, project checklists (`fleet/checklistOperation.ts`). For an argv driver, the executor runs
+(`settingsAsk.ts`) and, on a machine, project checklists (`fleet/runner/checklistOperation.ts`). For an argv driver, the executor runs
 `withDriverArgs` + `runAgent` + `parse` (preserving Claude Code's tighter `headlessArgs` and `importArgs` where a
 caller passes an `args` override); for a driver with `run(job)`, it hands over a `DriverRunJob` carrying `cwd`,
 `readDirs`, `prompt`, `input`, `timeoutMs`, `env`, `signal`, `onSessionId` and any minted `runTools`, and returns its
@@ -3415,8 +3415,8 @@ while the key is set at that scope) removes the key so it inherits.
 | `apps/server/src/sail/automations/reviewPrs.ts`                                                                                         | Review PRs: the trigger, the prompt, the verdict and the hand-off, keeping a verdict across a base merge (`judgeBaseMerge`), a run per reviewer, the hand-off run and the thread message                 |
 | `apps/server/src/sail/prReviewers.ts`                                                                                                   | A task's Review PRs reviewers and their verdicts at a head, read where the task is, for Review PRs, Fix PRs and the merge gate                                                                           |
 | `apps/server/src/sail/headMove.ts`                                                                                                      | `classifyHeadMove`: whether a PR's head moved only by merging its base in, and whether git made those merges on its own                                                                                  |
-| `apps/server/src/integrations/fleet/baseMergeOperation.ts`                                                                              | `pr.baseMergeCheck` on the machine: how the head moved, and the checklist and verify step at the merged head in a throwaway worktree                                                                     |
-| `apps/server/src/integrations/fleet/baseMergeChecks.ts`                                                                                 | Sending `pr.baseMergeCheck` from Cortex to a machine with the checkout, and keeping its answer a while                                                                                                   |
+| `apps/server/src/fleet/runner/baseMergeOperation.ts`                                                                              | `pr.baseMergeCheck` on the machine: how the head moved, and the checklist and verify step at the merged head in a throwaway worktree                                                                     |
+| `apps/server/src/fleet/cortex/baseMergeChecks.ts`                                                                                 | Sending `pr.baseMergeCheck` from Cortex to a machine with the checkout, and keeping its answer a while                                                                                                   |
 | `apps/server/src/sail/automations/repoPrs.ts`, `repoPrAssess.ts`                                                                        | Review PRs' other people's PRs: settings, the poll, which PRs and their mode and gate, the prompt, posting and hand-offs                                                                                 |
 | `apps/server/src/integrations/githubRepoPrs.ts`                                                                                         | GitHub's reads and writes for other people's PRs: the open PRs, one PR in full, `unchangedSince`, comments                                                                                               |
 | `packages/contracts/src/repoPrReview.ts`                                                                                                | The other-people's-PR verdict, run output, markers, `/sail` commands and sensitive paths                                                                                                                 |

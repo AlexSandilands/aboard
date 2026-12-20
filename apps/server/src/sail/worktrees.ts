@@ -180,7 +180,7 @@ export async function createWorktree(runGit: RunGit, req: WorktreeRequest): Prom
   mkdirSync(dirname(path), { recursive: true });
   const added = await runGit(["worktree", "add", "--no-track", "-b", branch, path, start], checkout);
   if (added.code !== 0) throw gitError(`Couldn't add a worktree from ${start}`, added);
-  // For whoever pushes the work later without having made the worktree (fleet/leftovers.ts). Best effort.
+  // For whoever pushes the work later without having made the worktree (fleet/runner/leftovers.ts). Best effort.
   if (pushTo && !req.readOnly) await runGit(["config", pushToKey(branch), pushTo], checkout).catch(() => null);
   let pushGuard: PushGuard | null = null;
   if (req.pushGuard) {

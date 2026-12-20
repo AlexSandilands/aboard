@@ -15,7 +15,7 @@ import { guardRunnerTools } from "./runnerTools.ts";
 import { registerBoardTools } from "./server.ts";
 import { errorResult, run, taskField, textResult, type ToolContext } from "./shared.ts";
 import { messageOf } from "../integrations/util.ts";
-import type { MachineCodeState } from "../integrations/fleet/remoteWork.ts";
+import type { MachineCodeState } from "../fleet/cortex/remoteWork.ts";
 import { hookVerdict } from "../integrations/runPolicy.ts";
 import { RUN_SERVER_NAME, type PrSlice, type RunGrant, type RunTokens } from "./runTokens.ts";
 import { UNTRUSTED, cached, commentsPage, diffPage, filesPage, more, pageField, renderOverview } from "./runRender.ts";

@@ -223,7 +223,7 @@ export function t3WorkspaceNote(branch: string | null, defaultBranch: string | n
 export function createSailRunner(deps: {
   /**
    * The folders with no git repository a run is working in now, by `folderKey`. A runner that works for several
-   * boards has a Sail runner per board, which share one (runner/stores.ts): one folder is still one folder. Its own when
+   * boards has a Sail runner per board, which share one (fleet/runner/stores.ts): one folder is still one folder. Its own when
    * not given.
    */
   plainFolders?: Set<string>;

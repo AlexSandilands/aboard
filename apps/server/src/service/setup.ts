@@ -13,7 +13,7 @@ import {
 } from "@repo/contracts";
 import { oldBoardHomeOf, serviceRunnerHome } from "../config.ts";
 import { runConnectCommand } from "../connectCli.ts";
-import { createConnectionFile } from "../integrations/fleet/connectionFile.ts";
+import { createConnectionFile } from "../fleet/runner/connectionFile.ts";
 import { runServiceCommand } from "./cli.ts";
 import { readSwitches, writeSwitches } from "./switches.ts";
 

@@ -21,7 +21,7 @@ import type { z } from "zod";
 import type { ImportRecord } from "../db/repos/imports.ts";
 import { IMPORT_CHILDREN_MAX } from "../services/imports.ts";
 import type { ImportResult, Services } from "../services/types.ts";
-import type { ImportMachineNeed, ImportMachinePick } from "./fleet/importMachine.ts";
+import type { ImportMachineNeed, ImportMachinePick } from "../fleet/cortex/importMachine.ts";
 import type { HostIssue, HostMilestone } from "./gitHost.ts";
 import { importOutcome, importPrompt, type IssueSource } from "./headlessImport.ts";
 import { messageOf, type Logger } from "./util.ts";
@@ -61,7 +61,7 @@ export interface IssueImporter {
 
 /** The user's machines, as an import's agent runs on one (docs/features/issue-import.md#on-a-machine). */
 export interface ImportMachines {
-  /** The machine to run it on now, or why none can (fleet/importMachine.ts). */
+  /** The machine to run it on now, or why none can (fleet/cortex/importMachine.ts). */
   pick(need: ImportMachineNeed): ImportMachinePick;
   /** Runs one of the import operations there, under the task's job id, and returns its result. */
   run<Args extends z.ZodType>(

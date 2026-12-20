@@ -3,8 +3,8 @@ import type { AppContext } from "../app.ts";
 import type { MachineRecord } from "../db/repos/fleet.ts";
 import { AppError } from "../errors.ts";
 import { sharedFieldsOf, type ServerMachineRecord, type SharedMachineFields } from "../db/repos/serverMachines.ts";
-import { createMachineConnections, type MachineConnections } from "../integrations/fleet/connections.ts";
-import { readDescriptor } from "../integrations/fleetClient.ts";
+import { createMachineConnections, type MachineConnections } from "../fleet/cortex/connections.ts";
+import { readDescriptor } from "../fleet/cortex/fleetClient.ts";
 import { logInfo, messageOf, type Logger } from "../integrations/util.ts";
 import type { ServerStore } from "./store.ts";
 

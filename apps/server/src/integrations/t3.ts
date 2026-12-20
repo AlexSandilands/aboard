@@ -608,7 +608,7 @@ export function createT3Integration(deps: {
   machine?: () => { id: string; name: string };
   /**
    * A runner's own way to find a project's T3 project, asked first: by folder, then the stored one, then another clone
-   * of the same repository, storing what it finds (integrations/fleet/t3Projects.ts). Null leaves it to the stored
+   * of the same repository, storing what it finds (fleet/runner/t3Projects.ts). Null leaves it to the stored
    * id and folder, as on a board.
    */
   findProject?: (project: Project, projects: readonly T3ShellProject[]) => Promise<T3ShellProject | null>;

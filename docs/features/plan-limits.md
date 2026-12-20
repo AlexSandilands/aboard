@@ -77,7 +77,7 @@ caught on its own:
 | `limits`    | `providerLimits.ts`: this page's readers                                               | 5 minutes                                      |
 | `userMcp`   | `userMcp.ts`: the MCP servers the user set up in each enabled CLI                      | 1 minute                                       |
 
-`integrations/fleet/machineProviders.ts` is Cortex's side, `remoteWork.providerReport` the call (20 seconds):
+`fleet/cortex/machineProviders.ts` is Cortex's side, `remoteWork.providerReport` the call (20 seconds):
 
 - **Kept per machine and part.** Each part comes back as `{ok, value | error, readAt}` and is kept in the board's
   `machine_reports` table (migration 089), a row per machine and part, the error too: a limits read that failed shows
@@ -170,6 +170,6 @@ replaced, Claude Code 2.1.333 signed in and with an empty home). The probes (`Pr
 | Readers, cache, refresh  | `apps/server/src/integrations/providerLimits.ts`                                          |
 | Codex's app-server       | `apps/server/src/integrations/codexAppServer.ts` (`codexRateLimits`)                      |
 | Route                    | `apps/server/src/http/routes/system.ts`; the sandbox's in `http/routes/demo.ts`; Cortex's answer in `integrations/cortex.ts` |
-| Each machine's report    | `packages/contracts/src/machineProviders.ts`; the machine's answer in `http/routes/fleetApi.ts`; Cortex's side in `integrations/fleet/machineProviders.ts` and `remoteWork.ts`; `GET /api/fleet/providers` in `http/routes/fleet.ts`; `machine_reports` (migration 089) |
+| Each machine's report    | `packages/contracts/src/machineProviders.ts`; the machine's answer in `http/routes/fleetApi.ts`; Cortex's side in `fleet/cortex/machineProviders.ts` and `remoteWork.ts`; `GET /api/fleet/providers` in `http/routes/fleet.ts`; `machine_reports` (migration 089) |
 | The section              | `apps/web/src/components/stats/PlanLimitsSection.tsx`, `planLimits.logic.ts`                |
 | Sandbox data             | `apps/server/src/dev/providerLimitsDemo.ts`                                               |

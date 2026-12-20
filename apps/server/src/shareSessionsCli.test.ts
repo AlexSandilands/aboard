@@ -4,7 +4,7 @@ import { SERVER_LAUNCHER_NAME } from "@repo/contracts";
 import { afterEach, describe, expect, it } from "vitest";
 import type { Config } from "./config.ts";
 import { createContext } from "./context.ts";
-import { SESSION_SHARING_FILE, createSessionSharingFile } from "./integrations/fleet/sessionSharing.ts";
+import { SESSION_SHARING_FILE, createSessionSharingFile } from "./fleet/runner/sessionSharing.ts";
 import { runShareSessionsCommand } from "./shareSessionsCli.ts";
 import { serverConfig } from "./test/serverConfig.ts";
 

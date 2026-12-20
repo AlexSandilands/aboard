@@ -122,7 +122,7 @@ be added later. Until then the board can't force a link or detect a missing one.
 A session's status is read from the harnesses' own files on the computer it runs on, and stored as the link's
 snapshot. A changed snapshot reaches browsers as `task.upserted`, as PR and T3 thread state do. Cortex has no such
 files: it asks each connected machine, after each read of it, for the status of the sessions and T3 threads linked to
-the tasks that run there (`readLinksThere` in `integrations/fleet/sync.ts`, `POST /fleet/links/status`,
+the tasks that run there (`readLinksThere` in `fleet/cortex/sync.ts`, `POST /fleet/links/status`,
 `LinkStatusRequest`), and the machine reads them with the reader below (`agentSessions.statusOf`). The poller in
 `agentSessions.ts`, which reads them every 20 seconds for the links a server keeps itself while a browser is
 connected, doesn't run on Cortex.
@@ -453,13 +453,13 @@ does so under the hand-off's name there too.
 
 A task no machine holds, and none is set to run on, has nowhere to start: `start` and `options` in `sessionLaunch.ts`
 refuse it ("No machine holds #N…"), and moving a task to Cortex itself is refused (`moveThenLaunch` in
-`fleet/launchOn.ts`).
+`fleet/cortex/launchOn.ts`).
 
 ### On a machine
 
 Every session the board starts runs on a connected machine, in tmux there, so it keeps going when nobody is attached;
 [Started by a cloud board](#started-by-a-cloud-board) says how it starts and opens again. What any session there has
-(`integrations/remoteTerminal.ts`, `integrations/fleet/runnerInteractive.ts`):
+(`integrations/remoteTerminal.ts`, `fleet/runner/runnerInteractive.ts`):
 
 - **The tmux session's name** is `<brand>-<12 hex of an id>` (`tmuxSessionName`): the session's id, or for one that
   picks its own id (Codex) the launch's. The machine records it on the link (`ref.tmux`): on the session it answers
@@ -480,7 +480,7 @@ Every session the board starts runs on a connected machine, in tmux there, so it
   ([MCP](mcp.md#connector-names)): Claude Code always loses the tools of the suggested names, and both CLIs those of
   the entries the machine's own config has for a board (`otherBoardsIn`).
 - **The CLI** is the machine's own, found on a login shell's `PATH` there (with `~/.local/bin`, `~/bin`,
-  `~/.npm-global/bin`, `/opt/homebrew/bin` and `/usr/local/bin` added, `EXTRA_PATH` in `fleet/checkScript.ts`).
+  `~/.npm-global/bin`, `/opt/homebrew/bin` and `/usr/local/bin` added, `EXTRA_PATH` in `fleet/runner/checkScript.ts`).
 - **The offer of a T3 Code thread.** The web's error toasts for starting a session ("Couldn't start the session",
   `SessionLaunchDialog`) and opening one ("Couldn't open the session", `useSessionActions`) read a `MachineT3Offer`
   (`details: {t3: "offer", machineId}`) through `useT3OfferToast` (`t3OfferAction` in
@@ -494,7 +494,7 @@ against a stand-in `tmux` that answers as one would.
 ### Started by a cloud board
 
 Cortex, on this computer or in the cloud, has no terminal, so the machine starts the session itself, detached, and
-the board says where it is (`startDetachedOnMachine` in `sessionLaunch.ts`, `integrations/fleet/detachedSessions.ts`).
+the board says where it is (`startDetachedOnMachine` in `sessionLaunch.ts`, `fleet/runner/detachedSessions.ts`).
 
 - **Which machine:** the one that holds the task, else the one it is set to run on, which is handed the task first, as
   a T3 Code thread is ([Fleet](fleet.md#tasks-on-a-machine-of-cortex)). With neither the hand-off menu says what is
@@ -705,7 +705,7 @@ drops an effort for a harness with no model. The effort goes everywhere the mode
 | `packages/contracts/src/agentSessions.ts`                                             | `AgentSessionRef`, snapshot, `AGENT_HARNESSES` and resume commands, `startedSessionLine` / `selfLinkLine`, `TerminalSetting`, REST shapes |
 | `apps/server/src/integrations/agentSessions.ts`                                       | The status reader, process probe, poller (and the run-based state of Sail sessions), resume and terminal info                        |
 | `apps/server/src/integrations/remoteTerminal.ts`                                      | A session on a machine: its tmux name, login-shell quoting, the runner's MCP on the CLI's command line (tested)                           |
-| `apps/server/src/integrations/fleet/detachedSessions.ts`, `runnerInteractive.ts`      | On the machine: finding tmux and the CLIs, the detached script, starting and reopening a session, launch tokens (`terminalFor`)           |
+| `apps/server/src/fleet/runner/detachedSessions.ts`, `runnerInteractive.ts`      | On the machine: finding tmux and the CLIs, the detached script, starting and reopening a session, launch tokens (`terminalFor`)           |
 | `apps/server/src/integrations/cortex.ts`                                              | `inTheCloud`: sessions start and open on the task's machine; what Cortex refuses with `NEEDS_RUNNER` (`CLOUD_STANDS`)                     |
 | `apps/server/src/integrations/terminal.ts`                                            | Quoting, Windows Terminal detection, the launch for each terminal and shell, named windows, spawning                                     |
 | `packages/contracts/src/sessionLaunch.ts`                                             | `CliModel`, launch options, input and result, `SessionPermissions` and `bypassFlags`, `newSessionArgv`, `sessionLabel`                     |

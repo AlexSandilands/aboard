@@ -5,7 +5,7 @@ import { SERVER_MOVED_FILE, SERVICE_SWITCHES_FILE, ServiceMovedNotice, ServiceSw
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Config } from "../config.ts";
 import { SERVER_DB_FILE } from "../boards/onDisk.ts";
-import { createConnectionFile } from "../integrations/fleet/connectionFile.ts";
+import { createConnectionFile } from "../fleet/runner/connectionFile.ts";
 import { startServer, type RunningServer } from "../server.ts";
 import type { ServerMoveHooks } from "../serverMoves/index.ts";
 import { withoutProcesses } from "../test/harness.ts";

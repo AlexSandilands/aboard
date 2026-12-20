@@ -26,7 +26,7 @@ import {
 } from "@repo/contracts";
 import { AppError } from "../errors.ts";
 import type { Services } from "../services/types.ts";
-import type { RemoteWork } from "./fleet/remoteWork.ts";
+import type { RemoteWork } from "../fleet/cortex/remoteWork.ts";
 import { tmuxSessionName } from "./remoteTerminal.ts";
 import { messageOf } from "./util.ts";
 
@@ -74,11 +74,11 @@ export function createSessionLaunch(deps: {
   /** The machine holding a task, which makes a session's folder and link there; Cortex's only. */
   remote?: () => Pick<RemoteWork, "holder" | "prepareSession" | "sessionOptions">;
   /**
-   * The machine a session on a task it doesn't hold would be handed to first (ADR 0020, fleet/launchOn.ts): its
+   * The machine a session on a task it doesn't hold would be handed to first (ADR 0020, fleet/cortex/launchOn.ts): its
    * options are that machine's, as for a held task. The start goes through the hand-over, wrapped by the caller.
    */
   launchTarget?: (taskId: string, moveTo?: string | null) => { id: string; name: string } | null;
-  /** Whether a session that writes code started with `moveTo` moves the task (fleet/launchOn.ts `move`). */
+  /** Whether a session that writes code started with `moveTo` moves the task (fleet/cortex/launchOn.ts `move`). */
   moves?: (taskId: string, moveTo: string) => boolean;
 }): SessionLaunchIntegration {
   /**

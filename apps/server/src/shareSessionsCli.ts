@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import { SERVER_LAUNCHER_NAME, shareSessionsCommand } from "@repo/contracts";
 import { loadConfig, type Config } from "./config.ts";
 import { createContext } from "./context.ts";
-import { createSessionSharingFile } from "./integrations/fleet/sessionSharing.ts";
+import { createSessionSharingFile } from "./fleet/runner/sessionSharing.ts";
 import { messageOf } from "./integrations/util.ts";
 
 // `<id>-server share-sessions on|off`: the machine's own Share session history switch

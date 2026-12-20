@@ -84,7 +84,7 @@ function spec(deps: ServiceDeps, command: string[]): ServiceSpec {
     const value = deps.env[key];
     if (value) environment[key] = value;
   }
-  // How the runner knows a service will start it again when it exits to update (integrations/fleet/selfUpdate.ts).
+  // How the runner knows a service will start it again when it exits to update (fleet/runner/selfUpdate.ts).
   environment[brandEnv("SERVICE")] = "1";
   return { command: [...command, SERVICE_FLAG], environment, logFile: join(deps.dataDir, "logs", "runner.log") };
 }

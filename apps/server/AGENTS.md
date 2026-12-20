@@ -44,7 +44,7 @@ and review integrations. How it fits together: [docs/architecture.md](../../docs
   two versions can still tell each other to update ([ADR 0024](../../docs/decisions/0024-sail-fleet-logbook.md)). Its
   listener answers only the descriptor; every other call comes over the connection the runner opened, which is the
   credential (`machinePairingOf(c)` says which board sent it). Register its routes in `http/routes/fleetApi.ts`.
-  Cortex's side is `integrations/fleet/` and `integrations/fleetClient.ts`: talk to a connected machine through
+  Cortex's side is `integrations/fleet/` and `fleet/cortex/fleetClient.ts`: talk to a connected machine through
   `integrations.fleet.request`, which refuses a machine that isn't connected.
 - Cortex has no folders, terminals or agents ([Cortex](../../docs/features/cortex.md)), and `project.workspaceRoot`
   is null. Code that uses the user's computer answers `needsRunner(…)` there and runs on a runner: a new method of
@@ -57,7 +57,7 @@ and review integrations. How it fits together: [docs/architecture.md](../../docs
   than the request it runs in says who with `asRequester`.
 - Work that belongs to no task is decided by Cortex, run by run, and sent to a machine as a job
   ([ADR 0044](../../docs/decisions/0044-cortex-decides-every-run-of-work-without-a-task.md)). Ask `workMachine` /
-  `taskWorkMachine` (`integrations/fleet/workWait.ts`) where a run goes, `services.workPlaces` what was chosen, never
+  `taskWorkMachine` (`fleet/cortex/workWait.ts`) where a run goes, `services.workPlaces` what was chosen, never
   `project.runOn`, and settle a run's machine as it is recorded (`sentTo`). An automation is switched on for anyone but the
   signed-in owner only through `services.automationRequests`.
 - Print a task's number with `taskLabel`, never `#${task.number}`: a task a machine numbered while the board couldn't

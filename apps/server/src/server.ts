@@ -16,8 +16,8 @@ import type { Config } from "./config.ts";
 import { sweepStaleAcpDirs } from "./integrations/acp/driver.ts";
 import { isPidAlive } from "./integrations/agentSessions.ts";
 import type { IntegrationOverrides } from "./integrations/index.ts";
-import { connectionCredentialId, createConnectionFile } from "./integrations/fleet/connectionFile.ts";
-import { createOutward } from "./integrations/fleet/outward.ts";
+import { connectionCredentialId, createConnectionFile } from "./fleet/runner/connectionFile.ts";
+import { createOutward } from "./fleet/runner/outward.ts";
 import { acceptsPeer } from "./http/addresses.ts";
 import { instanceIdOf } from "./instance.ts";
 import { createLocalRunner, type LocalRunner } from "./localRunner.ts";
@@ -26,9 +26,9 @@ import { createServerMoveHosting, tailnetNameOfThisMachine } from "./serverMoves
 import { removeServerFile, runningServer, writeServerFile } from "./serverFile.ts";
 import { SETUP_COMMAND } from "./http/routes/passkey.ts";
 import { publicOrigin } from "./signInConfig.ts";
-import { createLoadMeter } from "./runner/load.ts";
-import { freeSlotsOnMachine } from "./runner/share.ts";
-import { createRunnerStores } from "./runner/stores.ts";
+import { createLoadMeter } from "./fleet/runner/load.ts";
+import { freeSlotsOnMachine } from "./fleet/runner/share.ts";
+import { createRunnerStores } from "./fleet/runner/stores.ts";
 
 /**
  * Without a Cache-Control header Chromium guesses a freshness lifetime from Last-Modified and reuses its cached
@@ -53,7 +53,7 @@ export interface RunningServer {
   close(): Promise<void>;
   /**
    * Registers what to do when a runner has updated itself and must be started again: the caller closes the server
-   * and exits so that its service restarts it (integrations/fleet/selfUpdate.ts).
+   * and exits so that its service restarts it (fleet/runner/selfUpdate.ts).
    */
   onRestart(restart: () => void): void;
   /** A Cortex's: what its process does when a server move switches it to the copy, or ends it here (ADR 0043). */
@@ -233,7 +233,7 @@ export async function startServer(
   };
 }
 
-/** A runner: a store for each board of the server it works for (runner/stores.ts), the machine API and the connection. */
+/** A runner: a store for each board of the server it works for (fleet/runner/stores.ts), the machine API and the connection. */
 function serveRunner(
   runtime: Config,
   overrides?: IntegrationOverrides,

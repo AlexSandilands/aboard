@@ -8,12 +8,12 @@ import { configWith, type Config } from "./config.ts";
 import { openDatabase, type Db } from "./db/database.ts";
 import { createRepos } from "./db/repos/index.ts";
 import { instanceIdOf } from "./instance.ts";
-import type { RunnerScope } from "./runner/types.ts";
-import { othersOnMachine } from "./runner/share.ts";
+import type { RunnerScope } from "./fleet/runner/types.ts";
+import { othersOnMachine } from "./fleet/runner/share.ts";
 import { withoutComputer } from "./integrations/cortex.ts";
 import { createIntegrations, type IntegrationOverrides } from "./integrations/index.ts";
-import { remoteIdentity } from "./integrations/fleet/repositoryOf.ts";
-import { machineWorkWait, taskWorkMachine, workMachine } from "./integrations/fleet/workWait.ts";
+import { remoteIdentity } from "./fleet/shared/repositoryOf.ts";
+import { machineWorkWait, taskWorkMachine, workMachine } from "./fleet/cortex/workWait.ts";
 import { createServices } from "./services/index.ts";
 import { applyTimeZone, storedTimeZone } from "./services/timeZone.ts";
 import type { Services } from "./services/types.ts";
@@ -78,7 +78,7 @@ export function createContext(
   given: IntegrationOverrides = {},
   /** The board's view of the server it shares with others (boards/host.ts); none for a runner, or a test of one board. */
   server?: BoardScope,
-  /** A store's view of the runner it is in (runner/stores.ts); none for a board. */
+  /** A store's view of the runner it is in (fleet/runner/stores.ts); none for a board. */
   runner?: RunnerScope,
 ): AppContext & { db: Db } {
   const db = openDatabase(config.dbPath);

@@ -14,7 +14,7 @@ import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { AppError } from "../errors.ts";
-import { isFullPath, projectFolderRefusal } from "../integrations/fleet/projectFolders.ts";
+import { isFullPath, projectFolderRefusal } from "../fleet/runner/projectFolders.ts";
 import { folderKey } from "../sail/worktrees.ts";
 import type { Core } from "./core.ts";
 import type { ResolveMatch } from "./notifications.ts";

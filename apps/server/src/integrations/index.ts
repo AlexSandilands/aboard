@@ -75,75 +75,75 @@ import { createHeadlessReviewer, type RunHeadless } from "./headlessReview.ts";
 import { createIssueImporter } from "./issueImport.ts";
 import { createTaskLauncher } from "./taskLaunch.ts";
 import type { MachineRecord } from "../db/repos/fleet.ts";
-import { createFleetClient, readDescriptor } from "./fleetClient.ts";
-import type { RunnerScope } from "../runner/types.ts";
-import { createSeenAgents } from "../runner/share.ts";
-import { createBridgeChannel } from "./fleet/bridgeChannel.ts";
-import { createCarriedLinker } from "./fleet/carriedLinks.ts";
-import { createCheckouts, type CloneRepo } from "./fleet/checkouts.ts";
-import { createMachineContact } from "./fleet/contact.ts";
-import { createMachineConnections } from "./fleet/connections.ts";
-import { createFleetIntegration, type FleetIntegration } from "./fleet/index.ts";
-import { ALWAYS_SETTLED, createHeldFreshness } from "./fleet/freshness.ts";
-import { createFleetSync } from "./fleet/sync.ts";
-import { createSailSync } from "./fleet/sailSync.ts";
-import { createRunnerRelease } from "./fleet/runnerRelease.ts";
-import { pickFor } from "./fleet/picking.ts";
-import { canTakeNow, handOverFirst, waitAfterFailure } from "./fleet/startOn.ts";
-import { namedWorkMachine, sailPlace, sailPlaces, taskWorkMachine, workMachine } from "./fleet/workWait.ts";
-import { createLaunchHandOver, noLaunchHandOver, type LaunchHandOver } from "./fleet/launchOn.ts";
-import { createMachineJobs } from "./fleet/jobs.ts";
-import { createReattacher } from "./fleet/reattach.ts";
-import { createMachineFixes } from "./fleet/fixes.ts";
-import { createMachineProjects } from "./fleet/projects.ts";
-import { createProjectChecks } from "./fleet/projectChecks.ts";
+import { createFleetClient, readDescriptor } from "../fleet/cortex/fleetClient.ts";
+import type { RunnerScope } from "../fleet/runner/types.ts";
+import { createSeenAgents } from "../fleet/runner/share.ts";
+import { createBridgeChannel } from "../fleet/runner/bridgeChannel.ts";
+import { createCarriedLinker } from "../fleet/runner/carriedLinks.ts";
+import { createCheckouts, type CloneRepo } from "../fleet/runner/checkouts.ts";
+import { createMachineContact } from "../fleet/cortex/contact.ts";
+import { createMachineConnections } from "../fleet/cortex/connections.ts";
+import { createFleetIntegration, type FleetIntegration } from "../fleet/cortex/index.ts";
+import { ALWAYS_SETTLED, createHeldFreshness } from "../fleet/cortex/freshness.ts";
+import { createFleetSync } from "../fleet/cortex/sync.ts";
+import { createSailSync } from "../fleet/cortex/sailSync.ts";
+import { createRunnerRelease } from "../fleet/runner/runnerRelease.ts";
+import { pickFor } from "../fleet/cortex/picking.ts";
+import { canTakeNow, handOverFirst, waitAfterFailure } from "../fleet/cortex/startOn.ts";
+import { namedWorkMachine, sailPlace, sailPlaces, taskWorkMachine, workMachine } from "../fleet/cortex/workWait.ts";
+import { createLaunchHandOver, noLaunchHandOver, type LaunchHandOver } from "../fleet/cortex/launchOn.ts";
+import { createMachineJobs } from "../fleet/runner/jobs.ts";
+import { createReattacher } from "../fleet/cortex/reattach.ts";
+import { createMachineFixes } from "../fleet/cortex/fixes.ts";
+import { createMachineProjects } from "../fleet/cortex/projects.ts";
+import { createProjectChecks } from "../fleet/cortex/projectChecks.ts";
 import { createChecklistGenerator } from "./projectChecklist.ts";
-import { createRemoteWork } from "./fleet/remoteWork.ts";
-import { createMachineProviders, type MachineProvidersIntegration } from "./fleet/machineProviders.ts";
-import { createRunnerInteractive } from "./fleet/runnerInteractive.ts";
-import { runProcess, type RunProcess } from "./fleet/detachedSessions.ts";
-import { withMachineThreads } from "./fleet/remoteT3.ts";
+import { createRemoteWork } from "../fleet/cortex/remoteWork.ts";
+import { createMachineProviders, type MachineProvidersIntegration } from "../fleet/cortex/machineProviders.ts";
+import { createRunnerInteractive } from "../fleet/runner/runnerInteractive.ts";
+import { runProcess, type RunProcess } from "../fleet/runner/detachedSessions.ts";
+import { withMachineThreads } from "../fleet/cortex/remoteT3.ts";
 import {
   agentMcpBlocker,
   createMachineRunner,
   createRunnerWork,
   createT3Blocker,
   isOwnThread,
-} from "./fleet/runnerWork.ts";
-import { activityReadOperation } from "./fleet/activityOperation.ts";
-import { createActivityReports } from "./fleet/activityReports.ts";
-import { fixOperations } from "./fleet/fixOperations.ts";
-import { machineOperations, type MachineOperation } from "./fleet/operations.ts";
-import type { FolderRules } from "./fleet/projectFolders.ts";
+} from "../fleet/runner/runnerWork.ts";
+import { activityReadOperation } from "../fleet/runner/activityOperation.ts";
+import { createActivityReports } from "../fleet/cortex/activityReports.ts";
+import { fixOperations } from "../fleet/runner/fixOperations.ts";
+import { machineOperations, type MachineOperation } from "../fleet/runner/operations.ts";
+import type { FolderRules } from "../fleet/runner/projectFolders.ts";
 import { cloudPlacement, runnerPlacement } from "../sail/placement.ts";
 import { runScript } from "./scriptRunner.ts";
 import { runShellCommand } from "./shellCommand.ts";
-import { createLoginDetector, type LoginProbes } from "./fleet/logins.ts";
-import { createLoginPath, createReadinessDetector, type ReadinessProbes } from "./fleet/readiness.ts";
-import { createSelfUpdater, type SelfUpdateDeps } from "./fleet/selfUpdate.ts";
-import type { OutwardDeps } from "./fleet/outward.ts";
-import { createRouteOpener } from "./fleet/tunnel.ts";
+import { createLoginDetector, type LoginProbes } from "../fleet/runner/logins.ts";
+import { createLoginPath, createReadinessDetector, type ReadinessProbes } from "../fleet/runner/readiness.ts";
+import { createSelfUpdater, type SelfUpdateDeps } from "../fleet/runner/selfUpdate.ts";
+import type { OutwardDeps } from "../fleet/runner/outward.ts";
+import { createRouteOpener } from "../fleet/shared/tunnel.ts";
 import { createModelPriceService } from "./modelPrices.ts";
 import { createProviderLimits, defaultProviderLimitProbes, type ProviderLimitProbes } from "./providerLimits.ts";
 import { createProviders, type ProviderProbes } from "./providers.ts";
 import { t3LinksReadinessItem } from "./t3AntigravityLinks.ts";
 import { createReviewFallbacks } from "./reviewFallbacks.ts";
-import { createBaseMergeChecks } from "./fleet/baseMergeChecks.ts";
-import { baseMergeCheckOperation } from "./fleet/baseMergeOperation.ts";
-import { reviewOnMachine, reviewTaskOperation } from "./fleet/reviewOperation.ts";
-import { projectChecklistOperation } from "./fleet/checklistOperation.ts";
-import { importOperations } from "./fleet/importOperations.ts";
-import { pickImportMachine } from "./fleet/importMachine.ts";
-import { settingsAskOperation } from "./fleet/settingsAskOperation.ts";
-import { skillOperations } from "./fleet/skillOperations.ts";
-import { folderOperations } from "./fleet/folderOperations.ts";
-import { createSkillSyncs } from "./fleet/skillSyncs.ts";
+import { createBaseMergeChecks } from "../fleet/cortex/baseMergeChecks.ts";
+import { baseMergeCheckOperation } from "../fleet/runner/baseMergeOperation.ts";
+import { reviewOnMachine, reviewTaskOperation } from "../fleet/runner/reviewOperation.ts";
+import { projectChecklistOperation } from "../fleet/runner/checklistOperation.ts";
+import { importOperations } from "../fleet/runner/importOperations.ts";
+import { pickImportMachine } from "../fleet/cortex/importMachine.ts";
+import { settingsAskOperation } from "../fleet/runner/settingsAskOperation.ts";
+import { skillOperations } from "../fleet/runner/skillOperations.ts";
+import { folderOperations } from "../fleet/runner/folderOperations.ts";
+import { createSkillSyncs } from "../fleet/cortex/skillSyncs.ts";
 import { createCustomHandoffLauncher } from "./customHandoff.ts";
 import { createSessionLaunch } from "./sessionLaunch.ts";
 import { createSessionTranscriptReader } from "./sessionTranscript.ts";
 import { createSettingsAsker } from "./settingsAsk.ts";
 import { createT3Integration, type FetchFn, type T3ShellProject, type ThreadLink } from "./t3.ts";
-import { createRunnerT3Projects } from "./fleet/t3Projects.ts";
+import { createRunnerT3Projects } from "../fleet/runner/t3Projects.ts";
 import type { OpenSocket } from "./t3Rpc.ts";
 import { systemTerminalHost, type SpawnTerminal, type TerminalHost } from "./terminal.ts";
 import { inTheCloud } from "./cortex.ts";
@@ -209,13 +209,13 @@ export interface IntegrationDeps {
     | "listCopyProblem"
   > &
     Partial<Pick<BoardScope, "machines">>;
-  /** A store's view of the runner it is in (runner/stores.ts); none for a board. */
+  /** A store's view of the runner it is in (fleet/runner/stores.ts); none for a board. */
   runner?: RunnerScope;
 }
 
 /** Test seams: replace process spawning and network access. */
 export interface IntegrationOverrides {
-  /** The plain folders Sail's runs work in, shared by every board's store on one runner (runner/stores.ts). */
+  /** The plain folders Sail's runs work in, shared by every board's store on one runner (fleet/runner/stores.ts). */
   plainFolders?: Set<string>;
   /** The machine's one fetch gate, shared the same way: two boards' runs in one checkout fetch in turn. */
   repoGate?: RepoGate;
@@ -1303,7 +1303,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
         }),
         threads: [...(threads ?? [])].map(([threadId, snapshot]) => ({ threadId, snapshot })),
       };
-      // Kept for this runner's own count of its agents at work (runner/share.ts), which has no links to read.
+      // Kept for this runner's own count of its agents at work (fleet/runner/share.ts), which has no links to read.
       seenAgents.record(reply, new Date());
       return reply;
     },

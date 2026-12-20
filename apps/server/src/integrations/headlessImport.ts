@@ -12,11 +12,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { IMPORT_CHILDREN_MAX } from "../services/imports.ts";
 import { claudeOutput } from "./claudeCli.ts";
-import { runAgentOperation, type AgentOperationDeps, type AgentOperationResult } from "./fleet/agentOperation.ts";
+import {
+  runAgentOperation,
+  type AgentOperationDeps,
+  type AgentOperationResult,
+} from "../fleet/runner/agentOperation.ts";
 import { globMatches } from "./runPolicy.ts";
 
 // Turns an issue into a task for the board with a headless CLI on the import's provider, on a small model. It runs on
-// one of the user's machines (fleet/importOperations.ts): Cortex writes the prompt and picks the provider and model.
+// one of the user's machines (fleet/runner/importOperations.ts): Cortex writes the prompt and picks the provider and model.
 // A GitHub issue is fetched by Cortex and put in the prompt, so its summary needs no tools at all on every provider:
 // Claude Code gets none, and a CLI that can't be started with none runs read-only and held apart from the user's setup
 // in an empty folder (the headless executor's noToolsFallback), with its lockdown note (it can still read local files).

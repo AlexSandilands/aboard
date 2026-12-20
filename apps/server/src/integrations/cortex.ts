@@ -172,7 +172,7 @@ export interface CloudLookups {
    * (services/approvals.ts).
    */
   approveStart: (taskId: string, seen: string | undefined) => void;
-  /** Opens a session a connected machine started by itself again, there (fleet/detachedSessions.ts). */
+  /** Opens a session a connected machine started by itself again, there (fleet/runner/detachedSessions.ts). */
   openOnMachine: (link: Extract<TaskLink, { kind: "agent_session" }>) => Promise<ResumeResult>;
 }
 

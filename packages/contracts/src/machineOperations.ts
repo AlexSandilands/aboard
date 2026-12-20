@@ -55,7 +55,7 @@ export type MachineOperationRequest = z.infer<typeof MachineOperationRequest>;
 /**
  * What both sides know of an operation: its id, where it may run, the arguments it takes and how long it may run.
  * The board checks the arguments before it sends them and the machine again before it runs them; the machine pairs
- * each one with what it does (`integrations/fleet/operations.ts`).
+ * each one with what it does (`fleet/runner/operations.ts`).
  */
 export interface MachineOperationSpec<Args extends z.ZodType = z.ZodType> {
   id: string;

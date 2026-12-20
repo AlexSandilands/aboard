@@ -5,7 +5,7 @@ import { AppError } from "../errors.ts";
 import { packPages, pickPage, type HostCheck, type HostCiRun } from "../integrations/gitHost.ts";
 import type { Services } from "../services/types.ts";
 import { run, textResult } from "./shared.ts";
-import type { BridgeChannel } from "../integrations/fleet/bridgeChannel.ts";
+import type { BridgeChannel } from "../fleet/runner/bridgeChannel.ts";
 import type { HostSlice, RunGrant } from "./runTokens.ts";
 import { cached, commentsPage, diffPage, filesPage, more, pageField } from "./runRender.ts";
 import type { RunHost } from "./runTools.ts";

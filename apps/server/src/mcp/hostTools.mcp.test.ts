@@ -138,7 +138,7 @@ afterEach(closeHarness);
 /**
  * The host slice of a run, as the machine that runs it serves it: a runner reads pull requests with its own sign-in to
  * the git host. Here the runner finds the PR among its own projects' tasks; a run Cortex sent asks Cortex instead, which
- * finds it the same way (resolvePr; integrations/fleet/orchestrateOnMachine.test.ts covers that path).
+ * finds it the same way (resolvePr; fleet/orchestrateOnMachine.test.ts covers that path).
  */
 async function setup(fake: ReturnType<typeof fakeHost>) {
   const h = createTestHarness({ role: "runner", integrations: { gitHost: fake.host } });

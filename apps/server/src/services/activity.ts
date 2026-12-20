@@ -13,7 +13,7 @@ import type { Core } from "./core.ts";
 
 // The board's side of activity reports (docs/features/stats.md#commits, token-usage.md#on-a-connected-machine): what
 // `activity.read` is sent for a machine and project, and what it brought back, stored. The schedule that sends it is
-// integrations/fleet/activityReports.ts.
+// fleet/cortex/activityReports.ts.
 
 /** The newest runs of a project whose Sail branches are named to the machine. */
 const RUNS_READ = 2000;

@@ -10,7 +10,7 @@ import {
   LONG_ASK_WITHIN_MS,
   unavailable,
   type CortexLink,
-} from "../integrations/fleet/cortexLink.ts";
+} from "../fleet/runner/cortexLink.ts";
 import { messageOf } from "../integrations/util.ts";
 import { readImageFile } from "../services/attachments.ts";
 import { mainCheckoutOf, repositoryRootOf } from "../services/projects.ts";

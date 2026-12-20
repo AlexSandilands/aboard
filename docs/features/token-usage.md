@@ -205,7 +205,7 @@ whose runner reads them into its own `session_usage`. Two paths bring those rows
 
 - **Sail runs and reviews** bring their usage back with the job's result: each model's tokens
   (`MachineRunUsage.usage`, `RunnerResult.usage`) beside the reported cost. Cortex stores them as the run's
-  `run_output` rows with `recordRun` (`keepUsage` in `fleet/remoteWork.ts`; reviews in `reviewFallbacks.ts`), so the
+  `run_output` rows with `recordRun` (`keepUsage` in `fleet/cortex/remoteWork.ts`; reviews in `reviewFallbacks.ts`), so the
   figures show as soon as the run ends. A run's result marks it `fromMachine`: no files on Cortex are looked for, and
   nothing is stored when that machine's activity report has brought the session already
   (`sessionUsage.reportedByMachine`), as it can when the result lands late (a re-attach after a restart).
@@ -246,7 +246,7 @@ name, which the panel shows as "on devbox", and they are priced on the board lik
 | Readers                                      | `integrations/claudeUsage.ts`, `codexUsage.ts`, `t3Usage.ts`, `runUsage.ts` (`acpTurnUsage`, summed in `acp/driver.ts`) |
 | Scanning, run records, a task's usage        | `apps/server/src/services/usage.ts`                                                      |
 | Triggers                                     | `integrations/usageSweep.ts`, `agentSessions.ts` (poll), `t3.ts` (applyShell), `index.ts` (refreshLink) |
-| A machine's rows on Cortex                   | `integrations/fleet/activityOperation.ts`, `activityReports.ts`, `services/activity.ts`; runs in `fleet/remoteWork.ts` (`keepUsage`) |
+| A machine's rows on Cortex                   | `fleet/runner/activityOperation.ts`, `activityReports.ts`, `services/activity.ts`; runs in `fleet/cortex/remoteWork.ts` (`keepUsage`) |
 | Attribution and cost for stats and Spend     | `services/usage.ts` (`attributed`)                                                       |
 | Stats series and breakdowns                  | `apps/server/src/services/stats.ts`; `board_logbook`'s Spend in `services/logbook.ts`  |
 | Phases and the model comparison              | `apps/server/src/services/modelComparison.ts`                                            |

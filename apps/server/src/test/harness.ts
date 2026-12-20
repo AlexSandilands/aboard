@@ -11,9 +11,9 @@ import type { Config } from "../config.ts";
 import type { SignInConfig } from "../signInConfig.ts";
 import { TEST_SIGN_IN } from "./serverConfig.ts";
 import type { ClientMetadataReader } from "../integrations/clientMetadata.ts";
-import type { CortexLink } from "../integrations/fleet/cortexLink.ts";
-import { createSessionSharingFile } from "../integrations/fleet/sessionSharing.ts";
-import type { RunnerScope } from "../runner/types.ts";
+import type { CortexLink } from "../fleet/runner/cortexLink.ts";
+import { createSessionSharingFile } from "../fleet/runner/sessionSharing.ts";
+import type { RunnerScope } from "../fleet/runner/types.ts";
 
 /** In-memory server context + app for tests. `events` collects everything published on the bus. */
 /** Nothing in a test may reach `gh`, GitHub or Claude Code; a GitHub import started by a route fails at once instead. */
@@ -113,7 +113,7 @@ export function createTestHarness(
   } = {},
 ) {
   const { integrations, readClientMetadata, cortex, role = "cortex", ...config } = overrides;
-  // As a runner's first store has it (runner/stores.ts), with this one store only.
+  // As a runner's first store has it (fleet/runner/stores.ts), with this one store only.
   const scope: RunnerScope | undefined = cortex
     ? {
         boardId: null,

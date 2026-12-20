@@ -51,8 +51,8 @@ const RELAYS = new Set([
   "sail/runner.ts",
   "integrations/headlessExecutor.ts",
   "integrations/structuredRun.ts",
-  "integrations/fleet/runnerWork.ts",
-  "integrations/fleet/agentOperation.ts",
+  "fleet/runner/runnerWork.ts",
+  "fleet/runner/agentOperation.ts",
 ]);
 
 describe("every request the board makes names its request shape", () => {

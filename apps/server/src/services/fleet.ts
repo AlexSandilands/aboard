@@ -21,7 +21,7 @@ import type { Core } from "./core.ts";
 import { assembleSummaries } from "./summaries.ts";
 
 // The machines a board is connected to, as stored (docs/features/fleet.md#connecting-a-machine): who each
-// is, its prefix and its routes. Reaching them is integrations/fleet; this is only what is remembered.
+// is, its prefix and its routes. Reaching them is fleet/cortex; this is only what is remembered.
 
 /** What a machine said of itself when it last answered. */
 export interface MachineObservation {

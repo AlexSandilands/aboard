@@ -11,7 +11,7 @@ import { canonicalPath, isInside } from "../sail/worktrees.ts";
 import { RunAbandonedError, type Runner } from "../sail/types.ts";
 import type { Services } from "../services/types.ts";
 import type { AgentSessionsIntegration } from "./agentSessions.ts";
-import type { MachineJobs } from "./fleet/jobs.ts";
+import type { MachineJobs } from "../fleet/runner/jobs.ts";
 import type { T3Integration, ThreadLink } from "./t3.ts";
 import { logInfo, messageOf, type Logger } from "./util.ts";
 

@@ -233,7 +233,7 @@ A task that runs on a connected machine is reviewed there, where its change is
 board's settings, and the agent's `start_review`, `submit_review` and `resolve_finding`, passed on from the machine,
 reach it like any call. A task on no machine answers `NEEDS_RUNNER`. Cortex's watchdog runs the fallbacks: it nudges
 the task's T3 thread on the machine (the message goes as a job), then sends the board reviewer there as the task-less
-operation `review.task` (`REVIEW_TASK_OPERATION`, `reviewOnMachine` in `integrations/fleet/reviewOperation.ts`), with
+operation `review.task` (`REVIEW_TASK_OPERATION`, `reviewOnMachine` in `fleet/runner/reviewOperation.ts`), with
 Cortex's prompt, model and budget. The machine runs its own headless reviewer, with its own CLI, in the worktree of the
 task's T3 thread there or its run's worktree, and answers `MachineReview`. A machine that can't be reached, or has no
 worktree for the task, fails the round with the reason. Cortex has no folder of its own to review in, so this is the
@@ -334,4 +334,4 @@ The board-run reviewer survives as fallback 3, where it fits: rounds nobody else
 | `apps/web/src/components/review/` | Card badge and the panel's Local review section |
 | `apps/web/src/components/settings/ReviewSettingsSection.tsx` | The Review settings, the project's review skill, and `ReviewSkillSelect`, the skill picker Sail and the planning skill use too |
 | `apps/web/src/components/settings/HeadlessReviewerRows.tsx` | The Board reviewer and its budget |
-| `apps/server/src/integrations/fleet/reviewOperation.ts` | The board reviewer on a machine (`review.task`) |
+| `apps/server/src/fleet/runner/reviewOperation.ts` | The board reviewer on a machine (`review.task`) |

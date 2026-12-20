@@ -10,9 +10,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { TEST_JIRA } from "../test/fixtures.ts";
 import { createTestHarness } from "../test/harness.ts";
 
-import type { AgentRun } from "./fleet/agentOperation.ts";
-import type { ImportMachineNeed, ImportMachinePick } from "./fleet/importMachine.ts";
-import { importOperations } from "./fleet/importOperations.ts";
+import type { AgentRun } from "../fleet/runner/agentOperation.ts";
+import type { ImportMachineNeed, ImportMachinePick } from "../fleet/cortex/importMachine.ts";
+import { importOperations } from "../fleet/runner/importOperations.ts";
 import type { ClaudeMcpListing, ImportOutcome } from "./headlessImport.ts";
 import { createIssueImporter, MAX_IMPORT_ATTEMPTS, RESENT_WAIT_MS, type IssueDetails } from "./issueImport.ts";
 import type { RunModelUsage } from "./runUsage.ts";

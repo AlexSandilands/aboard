@@ -20,7 +20,7 @@ import type { PublicKeyCredentialCreationOptionsJSON } from "@simplewebauthn/ser
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { BoardHost } from "../boards/host.ts";
 import type { IntegrationOverrides } from "../integrations/index.ts";
-import { createConnectionFile } from "../integrations/fleet/connectionFile.ts";
+import { createConnectionFile } from "../fleet/runner/connectionFile.ts";
 import { startServer, type RunningServer, type ServiceParts } from "../server.ts";
 import { loadSignIn } from "../signInConfig.ts";
 import { boardsServer, stopServers, type BoardsServer } from "../test/boards.ts";

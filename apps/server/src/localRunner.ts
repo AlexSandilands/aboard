@@ -1,8 +1,8 @@
 import { BRAND, SERVER_LAUNCHER_NAME } from "@repo/contracts";
 import { localRunnerConfig, type Config, type LocalRunnerConfig } from "./config.ts";
-import { createConnectionFile, type StoredConnection } from "./integrations/fleet/connectionFile.ts";
-import { joinBoard as joinBoardAt } from "./integrations/fleet/join.ts";
-import { boardAddress } from "./integrations/fleet/addresses.ts";
+import { createConnectionFile, type StoredConnection } from "./fleet/runner/connectionFile.ts";
+import { joinBoard as joinBoardAt } from "./fleet/runner/join.ts";
+import { boardAddress } from "./fleet/shared/addresses.ts";
 import { messageOf } from "./integrations/util.ts";
 import { withLogPrefix } from "./logging.ts";
 import { publicOrigin } from "./signInConfig.ts";
@@ -53,7 +53,7 @@ export interface LocalRunnerDeps {
   start(config: Config): Promise<RunningServer>;
   /** The address of a runner that runs in this runner's data dir already, in another process. */
   otherRunner?: () => Promise<string | null>;
-  /** `joinBoard` (integrations/fleet/join.ts), for tests. */
+  /** `joinBoard` (fleet/runner/join.ts), for tests. */
   joinBoard?: typeof joinBoardAt;
   /** How long it waits before it tries a failed join again, by how many failed in a row; for tests. */
   joinRetryMs?: (failures: number) => number;

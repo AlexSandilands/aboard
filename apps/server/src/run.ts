@@ -1,6 +1,6 @@
 import { BRAND, brandEnv } from "@repo/contracts";
 import { boardUrlOf, loadConfig, serviceConfigs } from "./config.ts";
-import { RESTART_EXIT_CODE } from "./integrations/fleet/selfUpdate.ts";
+import { RESTART_EXIT_CODE } from "./fleet/runner/selfUpdate.ts";
 import { installLogStamp } from "./logging.ts";
 import { startServer } from "./server.ts";
 import { createSupervisor } from "./service/supervisor.ts";

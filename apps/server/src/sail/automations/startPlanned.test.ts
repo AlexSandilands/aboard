@@ -2,7 +2,7 @@ import { CustomAction, customAutomationKey, SAIL_AUTO_ARCHIVE, type SailRun } fr
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createRepos } from "../../db/repos/index.ts";
 import { createTestHarness } from "../../test/harness.ts";
-import type { WorkMachine } from "../../integrations/fleet/workWait.ts";
+import type { WorkMachine } from "../../fleet/cortex/workWait.ts";
 import { createSailEngine, type SailEngine } from "../engine.ts";
 import { cloudPlacement } from "../placement.ts";
 import { NO_GIT_HOSTS } from "../../integrations/gitHosts.ts";
@@ -35,7 +35,7 @@ interface Behaviour {
   headless?: boolean;
   /** Something that changes while the runner waits for T3 Code, before it asks `stillWanted`. */
   whileWaiting?: (taskId: string) => void;
-  /** The thread is on the machine, which reports on it only when it changes (fleet/sync.ts). */
+  /** The thread is on the machine, which reports on it only when it changes (fleet/cortex/sync.ts). */
   remote?: boolean;
   /** The agent is still at work until this settles. */
   working?: Promise<void>;

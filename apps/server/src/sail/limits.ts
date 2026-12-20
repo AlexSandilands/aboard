@@ -85,7 +85,7 @@ export function agentHold(s: Services, engine: SailEngineSettings, at: Date): Ag
  * How many more agents this board's Sail could start at `at`: none in its quiet hours, past a daily cap or while paused,
  * else its limit less those at work, and its turn of the machine's limit for all its boards (roomOnMachine). `working`:
  * its agents still at work whose run has ended (startPlanned.ts' workingAgents: T3 threads, terminal sessions), which
- * fill a slot as Start planned counts them. What a runner reports with its heartbeat (runner/share.ts'
+ * fill a slot as Start planned counts them. What a runner reports with its heartbeat (fleet/runner/share.ts'
  * freeSlotsOnMachine).
  */
 export function freeSlots(s: Services, engine: SailEngineSettings, at: Date, working = 0): number {
@@ -140,7 +140,7 @@ export function machineWorkingAgents(s: Services, machineId: string, at: Date): 
 
 /**
  * The task's links with each machine's T3 thread seen at `at`: its snapshot is the machine's latest word as of Cortex's
- * last read of its links (fleet/sync.ts), and a machine reports a thread only when it changes, so a busy thread on one
+ * last read of its links (fleet/cortex/sync.ts), and a machine reports a thread only when it changes, so a busy thread on one
  * long step stays busy rather than going unseen after ten minutes.
  */
 const machineThreadsSeen = (task: Pick<TaskSummary, "links">, at: Date): Pick<TaskSummary, "links"> => ({

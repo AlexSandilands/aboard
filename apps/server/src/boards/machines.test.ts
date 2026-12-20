@@ -6,7 +6,7 @@ import { DEVICES_PATH, type AddDeviceResult, type Machine } from "@repo/contract
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AppContext } from "../app.ts";
 import type { Config } from "../config.ts";
-import { createConnectionFile } from "../integrations/fleet/connectionFile.ts";
+import { createConnectionFile } from "../fleet/runner/connectionFile.ts";
 import { startServer, type RunningServer } from "../server.ts";
 import { git } from "../test/gitRepo.ts";
 import { withoutProcesses } from "../test/harness.ts";

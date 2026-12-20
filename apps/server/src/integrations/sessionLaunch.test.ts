@@ -5,7 +5,7 @@ import { asOwner } from "../test/signIn.ts";
 import { createSessionLaunch } from "./sessionLaunch.ts";
 
 // A CLI session starts on the machine that holds its task (or is handed it), which starts it by itself in tmux there:
-// Cortex has no folder or terminal of its own. The machine's side is in fleet/cloudSessions.test.ts.
+// Cortex has no folder or terminal of its own. The machine's side is in fleet/runner/cloudSessions.test.ts.
 
 const ENGINE = { id: "machine-1", name: "engine" };
 

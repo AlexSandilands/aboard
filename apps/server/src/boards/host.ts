@@ -2,7 +2,7 @@ import { randomInt } from "node:crypto";
 import { existsSync, mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import type { MachinePairing } from "../integrations/fleet/outward.ts";
+import type { MachinePairing } from "../fleet/runner/outward.ts";
 import {
   boardBasePath,
   boardMachineName,
@@ -22,7 +22,7 @@ import { createContext } from "../context.ts";
 import { openDatabase, type Db } from "../db/database.ts";
 import type { BoardRecord, DeletedBoard } from "../db/repos/boards.ts";
 import { AppError, notFound } from "../errors.ts";
-import { machinesByDevice, serverMachines } from "../integrations/fleet/deviceMachines.ts";
+import { machinesByDevice, serverMachines } from "../fleet/cortex/deviceMachines.ts";
 import { CLOUD_MACHINE_NAME } from "../integrations/cloudBackup.ts";
 import { defaultRunGit } from "../integrations/backup.ts";
 import type { IntegrationOverrides } from "../integrations/index.ts";

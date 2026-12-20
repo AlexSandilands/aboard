@@ -4,7 +4,7 @@ import { AppError } from "../errors.ts";
 import type { Core } from "./core.ts";
 
 // The machine a cloud board picked for a task on Any machine (docs/features/fleet.md#any-machine, ADR 0039). Who picks
-// is integrations/fleet/picking.ts, by contracts' pickMachine; this keeps what was picked. The board picks as it sends
+// is fleet/cortex/picking.ts, by contracts' pickMachine; this keeps what was picked. The board picks as it sends
 // the start, so the machine never has to ask whether it may begin.
 
 /** Who writes these entries in the Logbook: nobody asked for them. */

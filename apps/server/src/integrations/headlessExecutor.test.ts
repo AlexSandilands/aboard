@@ -28,7 +28,7 @@ import {
   type DriverRunJob,
   type HeadlessDriver,
 } from "./headlessAgent.ts";
-import { projectChecklistOperation } from "./fleet/checklistOperation.ts";
+import { projectChecklistOperation } from "../fleet/runner/checklistOperation.ts";
 import { codexDriver } from "./headlessDrivers.ts";
 import { createHeadlessExecutor } from "./headlessExecutor.ts";
 import { runImportAgent, type ImportRun } from "./headlessImport.ts";

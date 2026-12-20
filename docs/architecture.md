@@ -343,7 +343,7 @@ runner: Cortex hands it to the task's machine or answers `NEEDS_RUNNER`
   outbound call that isn't to a git host or T3 Code. See [token-usage.md](features/token-usage.md#litellms-price-list).
 - **Issue import:** not a timer. A task created with a `sourceUrl` starts a background job: Cortex reads a GitHub issue
   through its git host and makes the task from it. Only the optional summary needs a machine: a connected one runs it on
-  the import's provider (`headlessImport.ts`, `fleet/importOperations.ts`), and with summaries off, no model for them or
+  the import's provider (`headlessImport.ts`, `fleet/runner/importOperations.ts`), and with summaries off, no model for them or
   no machine to take one, the task keeps the issue as written (`issueImport.ts`); imports left pending by a restart resume at startup. See
   [issue-import.md](features/issue-import.md).
 - **Agent sessions:** on a runner, every 20 seconds while a session is linked (whether or not a browser is open), the status

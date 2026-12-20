@@ -104,10 +104,10 @@ before joins the run still going there, and a retry runs afresh:
 
 Both answer `MachineImport`: the agent's answer as it gave it (also `found: false`), the tokens it used and its cost.
 Cortex records the usage on the task first, then reads the answer (`importOutcome`), so a run that couldn't read the
-ticket still counts what it spent. The machine side is `integrations/fleet/importOperations.ts`; it keeps Claude Code's
+ticket still counts what it spent. The machine side is `fleet/runner/importOperations.ts`; it keeps Claude Code's
 `claude mcp list` five minutes, as below.
 
-**Which machine.** `pickImportMachine` (`integrations/fleet/importMachine.ts`), with the rules every task-less
+**Which machine.** `pickImportMachine` (`fleet/cortex/importMachine.ts`), with the rules every task-less
 operation has (`operationCandidates`: connected, works for the board, the import's own provider signed in, has the
 capability):
 
@@ -348,8 +348,8 @@ over as that model on Claude Code; an install that never saved one now runs the 
 | `apps/server/src/services/tasks.ts`          | `create` with `sourceUrl`; `makeEpic`                                 |
 | `apps/server/src/integrations/issueImport.ts`| The background job on Cortex: reads, picks the machine, sends the run |
 | `apps/server/src/integrations/headlessImport.ts` | Prompt, `claude` arguments, `runImportAgent`, output, the write-tool deny rules |
-| `apps/server/src/integrations/fleet/importOperations.ts` | `import.ticket` and `import.summarise` on the machine     |
-| `apps/server/src/integrations/fleet/importMachine.ts` | `pickImportMachine`                                          |
+| `apps/server/src/fleet/runner/importOperations.ts` | `import.ticket` and `import.summarise` on the machine     |
+| `apps/server/src/fleet/cortex/importMachine.ts` | `pickImportMachine`                                          |
 | `packages/contracts/src/importJobs.ts`       | The two operations, `ImportAnswer`, `MachineImport`                   |
 | `apps/server/src/integrations/claudeCli.ts`  | Running `claude -p` and reading its result, shared with the reviewer  |
 | `apps/server/src/integrations/gitHosts.ts`   | `gitHostIssues`: `getIssue`, `listSubIssues`, `getMilestone`, `listMilestoneIssues` on the issue's host |

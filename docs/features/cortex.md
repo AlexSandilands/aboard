@@ -240,7 +240,7 @@ lasts until it is revoked. A browser's 90 days are separate and stay.
 
 - A `client` or a `connector` has used it at the first request that isn't refused. One that gets a 403 doesn't count, whether the guard
   refuses it (a write that is the owner's) or the route does (`/api/devices`, or `connect` given an agent's credential).
-- A `runner` has used it once the machine has joined (`joined` in `integrations/fleet/index.ts`), not when the credential was
+- A `runner` has used it once the machine has joined (`joined` in `fleet/cortex/index.ts`), not when the credential was
   checked: the board may still refuse the machine after that. A connection that opens in time but hasn't joined when the time is up is refused.
 - Credentials from before the limit have no `expires_at` and keep working, used or not.
 - An app [connected by signing in](#connecting-an-app) has none: its device is made once the owner said Allow and the app
@@ -938,7 +938,7 @@ requests belong to no task, so no machine holds them. The server decides every r
 | A custom automation set off by a task | The task's Run on, else the machine it ran on, else the project's |
 | Other people's pull requests          | The project's                                                     |
 
-Any of those choices can be **Any machine**. `services/workPlaces.ts` says what was chosen; `integrations/fleet/workWait.ts`
+Any of those choices can be **Any machine**. `services/workPlaces.ts` says what was chosen; `fleet/cortex/workWait.ts`
 (`workMachine`, `taskWorkMachine`) says where a run goes now. Nothing picks a machine for the owner: without a choice nothing runs, no
 run is recorded and the Sail page says **Choose a machine**. A project with neither a repository address nor
 [a folder on a machine](#projects-by-machine-and-folder), such as General, has none to choose, as no machine can clone it; a
@@ -970,7 +970,7 @@ that ran some by itself before ADR 0044 keeps a row until a read of its log ends
 current revision, and no taskless run of that work is still queued or running there (`workPlaces.release`, called by `sailSync.ts`).
 Until then that work waits, so a slot never runs twice. Removing a machine frees what it had. Nothing writes a row any more.
 
-**A run sent to a machine** (`integrations/fleet/remoteWork.ts`) is fixed to one machine as it is recorded (`sail_runs.sent_to_id`),
+**A run sent to a machine** (`fleet/cortex/remoteWork.ts`) is fixed to one machine as it is recorded (`sail_runs.sent_to_id`),
 which the run's row on the Sail page names. An agent goes there as a job the machine builds itself from the run's id (`runnerWork.ts`),
 behind the `projectWork` capability: a runner without it is asked to update. A shell command or script goes as a command with the
 run's id. The machine's limits, quiet hours and caps apply, by its clock, and both servers find a run that outlived a restart of
@@ -1262,8 +1262,8 @@ so its Folder row and placement read it as they read any project's folder there.
 | `apps/server/src/integrations/cortex.ts`                                                    | `CLOUD_STANDS`, `inTheCloud`, `withoutComputer`                                        |
 | `apps/server/src/mcp/cortexTools.ts`                                                        | `CORTEX_INSTRUCTIONS` and the tools that refuse                                        |
 | `packages/contracts/src/workPlace.ts`, `apps/server/src/services/workPlaces.ts`             | Where work without a task runs, and which machine has it                               |
-| `apps/server/src/integrations/fleet/workWait.ts`                                            | Why it doesn't run now, and `GET /api/sail/places`                                     |
-| `apps/server/src/integrations/fleet/remoteWork.ts`, `runnerWork.ts`                         | Runs sent to a machine: the server's side and the machine's                            |
+| `apps/server/src/fleet/cortex/workWait.ts`                                            | Why it doesn't run now, and `GET /api/sail/places`                                     |
+| `apps/server/src/fleet/cortex/remoteWork.ts`, `runnerWork.ts`                         | Runs sent to a machine: the server's side and the machine's                            |
 | `apps/server/src/mcp/sentRunTools.ts`                                                       | The board tools of a run on a machine                                                  |
 | `apps/server/src/services/automationRequests.ts`, `mcp/tools/automations.ts`                | What agents write, and the owner's yes                                                 |
 | `apps/server/src/services/repoPrReviews.ts`                                                 | Other people's pull requests, reviewed here or by a machine                            |

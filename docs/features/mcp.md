@@ -314,7 +314,7 @@ that machine, which works for one board.
 A machine works for every board of its server ([ADR 0038](../decisions/0038-a-machine-works-for-every-board-of-one-server.md)),
 and its agents keep one address: a tool call goes to the board of the task it names (asked of Cortex, `findTask`),
 else of its project or folder, and a number or folder two boards share is refused with both ids, as is a number while
-a board can't say whether it has it (`runner/route.ts`).
+a board can't say whether it has it (`fleet/runner/route.ts`).
 `PASS_THROUGH_INSTRUCTIONS` and the shipped skill say so. No tool manages boards, on the server or on a machine.
 
 ### Who did it
@@ -540,7 +540,7 @@ either differs from its folder (`skills/aboard/`, `skills/aboard-automations/`).
 ### The board's skills
 
 Cortex holds the skills every machine's agents get, and sends them to the machines; nobody copies a skill by hand
-(`apps/server/src/services/skills.ts`, `integrations/fleet/skillSyncs.ts`; [ADR 0047](../decisions/0047-machines-are-the-source-of-truth-for-their-activity.md)). Settings › Agents ›
+(`apps/server/src/services/skills.ts`, `fleet/cortex/skillSyncs.ts`; [ADR 0047](../decisions/0047-machines-are-the-source-of-truth-for-their-activity.md)). Settings › Agents ›
 Skills lists them.
 
 - **Built in:** the shipped skills (`SHIPPED_SKILLS`) and the planning and review skills (`BUILTIN_PLAN_SKILL_BODY`,
@@ -633,6 +633,6 @@ The sandbox sets `brandEnv("USER_HOME")` to a folder of its own, so trying this 
 | `skills/aboard-automations/`          | The skill for writing custom automations, shipped and synced like the board skill |
 | `packages/contracts/src/boardSkill.ts` | The same texts embedded for the app (`pnpm skill:embed`), and `SHIPPED_SKILLS` |
 | `apps/server/src/services/skills.ts`, `db/repos/skills.ts` | The board's skills and each machine's choices |
-| `apps/server/src/integrations/fleet/skillSyncs.ts` | Cortex's side of sync: when each machine gets `skills.sync`, and its last answer |
+| `apps/server/src/fleet/cortex/skillSyncs.ts` | Cortex's side of sync: when each machine gets `skills.sync`, and its last answer |
 | `apps/server/src/services/skillSync.ts` | A machine's side: installs the skills into harnesses' skill folders and keeps them current |
 | `skills/aboard-review/SKILL.md`       | The review skill, kept identical to `BUILTIN_REVIEW_SKILL_BODY`      |
