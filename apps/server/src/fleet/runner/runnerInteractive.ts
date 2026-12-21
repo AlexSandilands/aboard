@@ -142,6 +142,7 @@ export function createRunnerInteractive(deps: {
     | "sendToThread"
     | "status"
     | "connect"
+    | "modelCatalog"
   >;
   runGit: RunGit;
   /** Where this runner keeps worktrees; sessions' go in its `sessions` folder, as on a board. */
@@ -274,6 +275,8 @@ export function createRunnerInteractive(deps: {
   return {
     async t3(raw) {
       const request = MachineT3Request.parse(raw);
+      // For no task: the board's model pickers, Cortex having no T3 Code of its own.
+      if (request.op === "catalog") return deps.t3.modelCatalog();
       if (request.op === "projectOptions") {
         // A task the board hands over only once a session starts from these (ADR 0020): by its project here.
         const project = projectHere(request.projectId, request.project);

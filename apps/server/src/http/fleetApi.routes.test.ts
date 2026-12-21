@@ -90,6 +90,7 @@ describe("machine descriptor", () => {
         "imports",
         "fsBrowse",
         "projectIcons",
+        "t3Catalog",
         "checkouts",
         "t3Projects",
       ],

@@ -14,6 +14,7 @@ import { headlessDriverFor } from "./agents/headlessDrivers.ts";
 import type { IntegrationOverrides } from "./deps.ts";
 import { noMachineRecorded } from "./agents/sessionTranscript.ts";
 import { copyCommand } from "./terminal.ts";
+import { machineT3Catalog } from "../fleet/cortex/remoteT3.ts";
 import type { Integrations } from "./types.ts";
 
 // The cortex role: the server in the cloud, where nothing runs on the user's computer (docs/features/cortex.md,
@@ -93,7 +94,8 @@ export const CLOUD_STANDS = {
   moveCheck: PARTLY,
   machinePickNow: HERE,
   chooseRunOn: HERE,
-  t3ModelCatalog: { rejects: T3 },
+  // Read from the T3 Code of a connected machine (remoteT3.ts).
+  t3ModelCatalog: PARTLY,
   resolveLinkInput: PARTLY,
   startT3Thread: PARTLY,
   launchT3TaskThread: { rejects: THREAD },
@@ -286,6 +288,8 @@ export function inTheCloud(all: Integrations, look: CloudLookups): Integrations 
     providerLimits: () => all.machineProviders.providerLimits(false),
     userMcpServers: (provider) => all.machineProviders.userMcpServers(provider),
     askSettings: (input) => all.machineProviders.askSettings(input),
+    // The model pickers' T3 Code models, from a machine whose T3 Code is connected: the server has none of its own.
+    t3ModelCatalog: () => machineT3Catalog(all.fleet.list().machines, (machine) => all.remoteWork.t3Catalog(machine)),
     // Read in the background for every task with a thread: nothing to read is an answer, not an error.
     t3ThreadUsage: () => Promise.resolve(null),
     // A session's transcript is read on the machine it ran on, which must be connected and share its session history.

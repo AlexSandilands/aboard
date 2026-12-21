@@ -347,6 +347,11 @@ handed over (`projectOptions`, by the project rather than a held task; a runner 
 Send hands the task over, then starts the thread there ([Fleet](fleet.md#choosing-the-machine)).
 Changing the strip's machine loads the options again.
 
+The model pickers (a tier's T3 Code model under Settings › Agents › Models, a task's T3 Code pick for an operation) take
+T3 Code as ready when a connected machine of the board has its T3 Code connected (`machineT3Ready` in contracts), and
+`GET /api/integrations/t3/models` reads the models from the first such machine (`POST /fleet/t3 {op: "catalog"}`, a
+runner says it can with `t3Catalog`), the next one when it can't answer. With none it answers `NEEDS_RUNNER`.
+
 ### Follow-up threads
 
 Messages the board sends by itself (the review nudge, Fix PRs, `message_task_thread`) go to the thread
