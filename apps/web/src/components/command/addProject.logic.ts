@@ -74,7 +74,8 @@ export function projectFromGitUrl(query: string): ProjectFromText<{ repository: 
   return repository ? { ok: true, input: { repository } } : { ok: false, reason: "Not a repository address" };
 }
 
-const OWNER_REPO = /^[\w.-]+\/[\w.-]+$/;
+// A GitHub owner has no dot, so `github.com/acme` or `gitlab.com/app` is read as an address, never as an owner/repo.
+const OWNER_REPO = /^[a-z\d-]+\/[\w.-]+$/i;
 
 /** The GitHub repository form: `owner/repo`, or a GitHub address pasted in, saved as `github.com/owner/repo`. */
 export function projectFromGitHub(query: string): ProjectFromText<{ repository: string }> {

@@ -83,7 +83,15 @@ describe("projectFromGitHub", () => {
   });
 
   it("refuses another host, a bare name or a path", () => {
-    for (const text of ["", "app", "gitlab.com/group/app", "acme/app/extra", "../app"]) {
+    for (const text of [
+      "",
+      "app",
+      "gitlab.com/group/app",
+      "gitlab.com/app",
+      "github.com/acme",
+      "acme/app/extra",
+      "../app",
+    ]) {
       expect(projectFromGitHub(text).ok).toBe(false);
     }
   });
