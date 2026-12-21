@@ -497,7 +497,7 @@ A server with [several boards](boards.md) has each of them in the bucket, and th
   [brings it back](../guide/hosting.md#going-back-to-an-earlier-time).
 
 The image has `git` and `ssh` for the [backup to GitHub](#backup-to-a-github-repository), taken from Alpine's packages in a
-build stage of their own. It has no `gh`, so what reads pull requests and issues doesn't work in it.
+build stage of their own. It has no `gh`: GitHub is reached with [an app](#with-a-github-app).
 
 #### On Railway
 
@@ -554,21 +554,50 @@ made in `cookie-secret.json` (`keepCookieSecret` in `signInConfig.ts`), so what 
 
 ### GitHub
 
-The server reads and merges pull requests through a GitHub App of its own, not `gh`
-([ADR 0034](../decisions/0034-cortex-reaches-github-through-its-own-app.md)).
+The server reads and merges pull requests with one of two logins, chosen at every call (`githubLogins.ts`,
+[ADR 0049](../decisions/0049-a-local-cortex-uses-this-computers-gh.md)):
 
-- **Connecting.** Settings › Integrations › GitHub has **Connect GitHub**, the owner's alone. `POST /api/github-app/start`
-  answers with a manifest and GitHub's address, which carries a one-time state; the browser posts the manifest there in a
-  form, and GitHub makes a private app on the owner's account. It sends the browser back to `/api/github-app/callback`
+| Where Cortex runs                                                                                    | No app connected                      | An app connected |
+| ---------------------------------------------------------------------------------------------------- | ------------------------------------- | ---------------- |
+| The user's computer: `local` sign-in, with [its runner](#this-computers-runner) on (`isOwnComputer`) | The `gh` signed in there              | The app          |
+| Anywhere else                                                                                        | None: Settings has **Connect GitHub** | The app          |
+
+An app whose key can't be read counts as not connected. A change takes effect at the next call, on every board, and the
+token and rate limits seen with the other login are dropped.
+
+#### With this computer's gh
+
+The server runs `gh` itself, only for its sign-in checks and `gh auth token` ([how](github-prs.md#hosts-and-sign-in)); no
+machine operation returns a token. The board then reaches any repository and host that `gh` can open, not only its
+projects', and merges, reviews and comments show as the user. Whether it may merge is what GitHub says of that account.
+
+Settings › Integrations › GitHub shows **Using gh as <account>** for each host, or that `gh` isn't installed or signed in,
+with the command that fixes it; a used-up rate limit and a host out of reach show there too. Connecting an app is offered
+below as an option. `GET /api/github-app` (`GithubStatus`) answers both, the `app` and the `gh`, which is null on a server
+that never runs it. It is the owner's alone, and `gh` is checked again at each read, since the owner looks there right
+after signing in at a terminal: Settings asks when it opens and when its window gets the focus back.
+
+#### With a GitHub App
+
+The app is the server's own ([ADR 0034](../decisions/0034-cortex-reaches-github-through-its-own-app.md)).
+
+- **Connecting.** **Connect GitHub** (**Connect an app** where there is a `gh`) in Settings › Integrations › GitHub, the
+  owner's alone, opens `/api/github-app/connect`, a page of the server's with one button and no script. The button posts a
+  manifest to GitHub with a one-time state, and GitHub makes a private app on the owner's account. The desktop app opens
+  that page in the user's browser ([Desktop](desktop.md#window-and-tray)), since its window can't post a form to another site.
+  GitHub sends the browser back to `/api/github-app/callback`
   with a code, which the server trades for the app's id, slug and private key within the hour, then on to installing the
   app on the repositories the owner chooses. GitHub's setup URL, `/api/github-app/installed`, lands back in Settings with
   `?github=installed`; a failure lands there with `expired` or `failed`, which Settings shows once. A forged, reused or
-  late state is refused.
+  late state is refused. The manifest names no webhook: GitHub refuses one whose address it can't reach, such as this
+  computer's, even with webhooks off.
 - **What it may do**: read and write pull requests, contents, actions and issues, and read checks and commit statuses.
   No webhooks: the board polls.
 - **One app for the server.** It is sealed in `server.sqlite`'s `secrets` as [secrets](#secrets) are, so every board has
-  it, and **Disconnect** in Settings forgets it for all of them (the app stays on GitHub, where its owner deletes it). A
-  new cookie secret makes it unreadable; Settings says to connect again.
+  it, and **Disconnect** in Settings forgets it for all of them (the app stays on GitHub, where its owner deletes it),
+  saying first whether `gh` takes over. The bot's login is remembered (`services/access/githubBots.ts`), so what it posted
+  still counts as the board's own. A
+  new cookie secret makes the app unreadable; Settings says to connect again, or, with a `gh`, offers to keep using that.
 - **Tokens.** An installation token is asked for one repository at a time, and only for a repository one of the board's
   projects names, so a board can't reach another's. They are kept in memory and asked for again five minutes before their
   hour ends. Which installation has a repository is looked up live, so one removed on GitHub shows at once.
@@ -576,7 +605,8 @@ The server reads and merges pull requests through a GitHub App of its own, not `
   requests to write), **Not installed** with a link to install it, or the error. Each row is read from GitHub afresh,
   never from the remembered token or installation, since Settings is where the owner comes back to from installing the
   app or changing its grant; what it reads replaces what was remembered. Pull requests on a repository the app
-  isn't installed on say so, and so do the results agents get.
+  isn't installed on say so, and so do the results agents get. One that no project on the board has says which project to
+  give it to and in which setting, or to add one (`projectWanting`).
 - **An epic's integration branch** is made with the app too, from the default branch's newest commit, when the epic is
   switched to it ([Epics](epics.md#delivery)). The `contents` write it already has covers it. A refusal says why (not
   connected, not installed, an empty repository, a branch rule) and leaves the delivery as it was.
@@ -587,7 +617,7 @@ The server reads and merges pull requests through a GitHub App of its own, not `
 
 #### Merging on the server
 
-The Merge button, `merge_task_pr` and the server's Sail merge through the app, a task that runs on a machine too: the
+The Merge button, `merge_task_pr` and the server's Sail merge with the login in use, a task that runs on a machine too: the
 machine keeps no copy to finish ([tasks on a machine of Cortex](fleet.md#tasks-on-a-machine-of-cortex)), and once
 nothing works on the task there Cortex has the machine clean its worktrees.
 
@@ -599,7 +629,8 @@ nothing works on the task there Cortex has the machine clean its worktrees.
   then warns and offers **Merge anyway**, since the owner may be merging from a phone because the machine is away;
   `merge_task_pr` refuses and says which.
 - **Workflow files:** the app doesn't ask for the Workflows permission
-  ([ADR 0034](../decisions/0034-cortex-reaches-github-through-its-own-app.md)), so GitHub may refuse it a pull request
+  ([ADR 0034](../decisions/0034-cortex-reaches-github-through-its-own-app.md)), and a `gh` token may lack the `workflow`
+  scope, so GitHub may refuse a pull request
   that changes `.github/workflows`; the merge then says so in plain words (`WORKFLOW_REFUSED`), and that one is merged
   on GitHub or from a machine.
 - **A pull request found merged** when a merge fails is finished, not failed: the task moves to Done, and the result says
@@ -725,13 +756,13 @@ terminals, git) with the same refusal, so a path the table misses finds nothing 
 for its clone in the data dir.
 
 What only changes the board or asks a git host keeps working: PR state and merging, GitHub issue and milestone
-imports, recurring tasks, auto-archive, notifications and backups. Those reach GitHub through the server's
-[GitHub App](#github), so they need it connected and installed on the repository.
+imports, recurring tasks, auto-archive, notifications and backups. Those reach GitHub with the server's
+[login](#github): the app, which has to be connected and installed on the repository, or on the user's computer its `gh`.
 
 Some things are quietly off rather than refused, since nobody asked for them: auto-review opens no round when a task
 moves to Review, and results don't ask an agent to link its own session or to attach screenshots (the instructions
-say to put them in the PR), and ask it to have the user choose an epic's delivery only once GitHub is connected, since
-the integration branch is made with the [GitHub App](#github).
+say to put them in the PR), and ask it to have the user choose an epic's delivery only once the server is signed in to GitHub, since
+the integration branch is made with [that login](#github).
 
 [Suggested changes](suggestions.md) to skills are accepted into the skills Cortex holds
 ([The board's skills](mcp.md#the-boards-skills)), which reach the machines at their next sync, as the prompts of custom
@@ -1003,11 +1034,11 @@ Limits:
 ### Other people's pull requests
 
 With **Other people's PRs** on in Review PRs, the server's own Review PRs finds the project's open pull requests with its
-[GitHub App](#merging-on-the-server), as it reads its tasks' pull requests, and decides what to review as Sail does anywhere
+[GitHub login](#github), as it reads its tasks' pull requests, and decides what to review as Sail does anywhere
 ([Sail](sail.md#other-peoples-prs)). The reviewing agent runs on the machine the project's choice gives (on Any machine, the one picked
 for the run), in a checkout of the pull request's branch, read-only, with that machine's GitHub login for its pull request tools. The
 server posts what Sail decided, and does what needs the board: the row under **Needs you** for a pull request that is ready for
-approval, and the manual task for one handed to the owner. Without the app on the repository reading them fails, as any failed read
+approval, and the manual task for one handed to the owner. Without a login that reaches the repository reading them fails, as any failed read
 does: the run says why, once a day. Nothing reads them from a machine instead.
 
 That is all Review PRs does on the server: a task's own pull request isn't reviewed from here, and nor are its reviews handed over
@@ -1105,7 +1136,8 @@ The web app shows it in the project's settings, where it can be changed.
 
 Board task: #396 ([ADR 0041](../decisions/0041-cortex-is-the-only-server-and-every-computer-is-a-runner.md#projects-without-a-repository-stay)).
 
-A project with no repository, a plain folder or a git repository with no `origin`, is kept in Cortex too, keyed by the
+A project with no repository, a plain folder or a git repository with no `origin`, is kept in Cortex too
+([a folder that has one](#adding-a-folder) is its repository's project), keyed by the
 machine it is on and the folder there: `Project.onMachine` (`{machineId, folder}`), in `projects.machine_id`,
 `machine_folder` and `machine_folder_key` (migration `085`). The folder has a column of its own, not `workspace_root`,
 which stays null in Cortex, as code reads it as a folder on this computer. One machine has one project for a folder:
@@ -1164,32 +1196,68 @@ so its Folder row and placement read it as they read any project's folder there.
   folder on that machine or another: a machine first (`MachinePicker`), then the folder, typed or found with
   **Browse…**, which lists that machine's folders (`fs.browse`). A project with neither key, as a move can leave one,
   gets **Choose**. The palette's folder mode (Add project's **Local folder**, or typing a path) picks the machine the
-  same way and makes a project of the folder there; it is offered only to a browser on the board's own computer
+  same way, says which repository the folder is a checkout of, and [adds it](#adding-a-folder); it is offered only to a browser on the board's own computer
   ([In the web app](#in-the-web-app)). **Run on**
   shows its machine only, others disabled with the reason.
-- **Giving it a repository** in the Repository row keys it by the repository from then on (the folder is dropped).
+- **Giving it a repository** in the Repository row keys it by the repository from then on, and its folder becomes the
+  project's checkout on that machine when it can be one (`keepFolder`); otherwise the project is set up there as any other.
   Until then a folder that gains an `origin` still files into its project: when no project has that repository, the
   exact folder on the calling machine is tried before a new project is made. Merging into a project that has the
   repository already is a [project move](project-moves.md).
-- **Noticing the new `origin`** (#406). When the folder's machine passes on a call and says it read a remote from the
-  folder's `origin` (`origins` on `CallToolParams`, by folder, beside the arguments: a `repository` the agent named
-  from a folder with no remote is another project's, not the folder's), and the folder is exactly a folder project's
-  folder there, Cortex records the address on the project (`noticeRemote` in `services/projects.ts`;
-  `Project.onMachine.remote`, `projects.machine_folder_remote`, migration `086`), also when the repository already
-  matched another project. A machine that has run one of the project's tasks names it by id; it then sends the folder
-  beside the id whenever the folder has a remote, so the remote is still noticed. Only passed-on calls feed it; not while the project is being moved, nor on a board that
-  can't be changed (archived, moved away), which still answers the call.
-  Changing the folder or machine clears it, and giving the project a repository drops it with the folder. The project's
-  lane header then shows a **Git remote** badge that opens its settings at the Folder row, where a notice says what to do
-  (`remoteNotice` in `folderRemote.logic.ts`):
-  - no project has the repository: **Key by repository**, which sets it as in the Repository row;
-  - a project on this board has it, archived ones too: the notice names it and offers nothing, as one board can't
-    merge two projects;
-  - a project on another board of this server has it (`GET /api/project-moves/repository?address=`, owner-only):
-    **Move to <board>** opens the project move with that board chosen. On Cortex a move counts the noticed remote as the
-    project's repository (`sameProject` in `projectMoves/plan.ts`), so its tasks must go into that project.
+- **A folder that gains an `origin`** is noticed, and its project is [keyed by it](#adding-a-folder).
 - **A board brought into Cortex** keeps each such project as its folder on the computer's machine
   ([Folders](board-moves.md#folders)).
+
+### Adding a folder
+
+[ADR 0049](../decisions/0049-a-local-cortex-uses-this-computers-gh.md#a-folder-with-an-origin-is-keyed-by-its-repository).
+A folder whose `origin` names a repository, on any host, is that repository's project, with the folder as its checkout on
+the machine. Only the top of a main checkout counts: a subfolder, a linked worktree and a folder with no such `origin` are
+[projects of the folder](#projects-by-machine-and-folder).
+
+**A new one** (`POST /api/projects` with `onMachine`, `folderProjects.add` in `fleet/cortex/folderProjects.ts`). Cortex
+asks the machine for the folder's repository (`fs.browse`, whose answer has it; the machine reads `.git/config` and runs no
+git) and whether the folder can be its checkout, as for [any checkout](fleet.md#projects-on-a-machine). The answer is the
+project with an `outcome` and a `note` for the user (`AddedProject`):
+
+| The repository                                     | What happens                                                                                             | `outcome`  |
+| -------------------------------------------------- | -------------------------------------------------------------------------------------------------------- | ---------- |
+| Has no project on this board                       | One is made, with the folder as its checkout and **Runs on** set to the machine                          | `added`    |
+| Has one                                            | The palette opens it. The folder becomes its checkout there unless it has one; `note` says which it kept | `existing` |
+| Has an archived one                                | It comes back, and the folder is set the same way                                                        | `restored` |
+| Can't be read, or the folder can't be its checkout | A project of the folder (an older machine, or one that went offline)                                     | `added`    |
+
+A folder that already has a project of its own stays with it, and that project is keyed as below.
+
+**An existing folder project** is keyed once its folder's `origin` is noticed, without asking:
+
+- **Noticing.** The address is kept on the project (`noticeRemote` in `services/projects.ts`; `Project.onMachine.remote`,
+  `projects.machine_folder_remote`, migration `086`). Two things tell of it. The machine's status lists the repository of
+  every folder project it has taken up (`folderRemotes`, empty from an older one). And a call it passes on
+  says which remote it read from the folder's `origin` (`origins` on `CallToolParams`, by folder, beside the arguments: a
+  `repository` the agent named from a folder with no remote is another project's, not the folder's), when that is exactly a
+  folder project's folder there, also when the repository already matched another project. A machine that has run one of
+  the project's tasks names it by id, and then sends the folder beside the id whenever the folder has a remote. Nothing is
+  noticed while the project is being moved, nor on a board that can't be changed (archived, moved away), which still
+  answers the call. Changing the folder or machine clears the address.
+- **Keying** (`keyNoticed`). The machine records the folder as the repository's checkout first, then the project takes the
+  repository as its key. Its id, tasks, numbers and **Runs on** stay, and the server's log says which project was keyed. It
+  is looked at when a project, task, run or machine changes, and every five minutes.
+- **It waits** while an agent or a Sail run works on the project, and while the machine is away. A folder the machine
+  refuses as a checkout is asked about again after ten minutes, and stays a folder project meanwhile.
+- **It isn't done** when another project has the repository, on this board (archived ones too) or another of the server: two
+  projects can't be merged unasked.
+
+Until it is keyed, the project's lane header shows a **Git remote** badge that opens its settings at the Folder row, where a
+notice says what happens (`remoteNotice` in `folderRemote.logic.ts`):
+
+- no project has the repository: that the board keys the project by itself, with **Do it now**, which sets it as in the
+  Repository row;
+- a project on this board has it, archived ones too: the notice names it and offers nothing, as one board can't merge two
+  projects;
+- a project on another board of this server has it (`GET /api/project-moves/repository?address=`, owner-only):
+  **Move to <board>** opens the project move with that board chosen. On Cortex a move counts the noticed remote as the
+  project's repository (`sameProject` in `projectMoves/plan.ts`), so its tasks must go into that project.
 
 ## Decisions
 
@@ -1252,9 +1320,10 @@ so its Folder row and placement read it as they read any project's folder there.
 | `apps/server/src/integrations/bucket/`                                                      | The S3 client, the images' copies and how far the database's is                        |
 | `apps/server/src/integrations/backup/cloudBackup.ts`, `deployKey.ts`                               | The backup's keys, its git, and setting it up                                          |
 | `apps/server/src/services/access/secrets.ts`                                                       | The encrypted store                                                                    |
+| `apps/server/src/integrations/git/githubLogins.ts`                                          | Which login GitHub is reached with: the app or this computer's `gh`                    |
 | `apps/server/src/integrations/git/githubApp.ts`, `http/routes/githubApp.ts`                     | The GitHub App: the manifest flow, tokens, status                                      |
 | `apps/server/src/services/mergeClaims.ts`, `integrations/git/mergeBusy.ts`                      | One merge per task, and what else is at work on it                                     |
-| `apps/web/src/components/settings/IntegrationsSections.tsx`, `githubApp.logic.ts`           | GitHub in Settings (`GithubAppSection`)                                                |
+| `apps/web/src/components/settings/IntegrationsSections.tsx`, `githubApp.logic.ts`           | GitHub in Settings (`GithubSection`)                                                   |
 | `apps/web/src/components/settings/backup/CloudBackupSection.tsx`, `CloudBackupDialog.tsx`          | Both backups in Settings; the wording is in `cloudBackup.logic.ts`                     |
 | `apps/server/src/http/proxy.ts`                                                             | Which forwarding headers are believed                                                  |
 | `apps/server/src/http/routes/auth.ts`, `http/authCookies.ts`                                | Signing in and out, its pages and the two cookies                                      |

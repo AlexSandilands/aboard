@@ -52,6 +52,8 @@ above instead.
 - **Projects → General → Choose icon → Image** takes an image you upload. Cortex has no project folders, so it finds
   none in the project for you.
 - GitHub and Ticket systems each have a dot by their name: green when working, amber when something needs fixing.
+- **Integrations → GitHub** says which login the board uses: the `gh` on your own computer, or a GitHub App
+  ([GitHub](hosting.md#github)).
 - When your GitHub account's API limit runs out (often because agents' own `gh` calls used it), GitHub shows the host
   as still signed in, with **Rate limited**, which limit it is (REST or GraphQL) and the time it resets. Signing in
   again won't help. Only the requests that use that limit wait until the reset, then carry on by themselves: GitHub

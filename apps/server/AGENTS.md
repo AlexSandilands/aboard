@@ -76,6 +76,9 @@ modules everything uses (`errors.ts`, `bus.ts`, `sse.ts`, `logging.ts`, `private
   is null. Code that uses the user's computer answers `needsRunner(…)` there and runs on a runner: a new method of
   `Integrations` says where it stands in `CLOUD_STANDS` (`integrations/cortex.ts`), a new way to start a process is
   refused in `withoutComputer`, and a service or route that does it otherwise refuses by itself.
+- Cortex itself runs `gh` on the user's own computer, and reaches GitHub with it while no GitHub App is connected
+  ([ADR 0049](../../docs/decisions/0049-a-local-cortex-uses-this-computers-gh.md)). Go through the `GitHost`, and ask
+  `githubLogins.inUse()` at each call for whatever depends on whose login it is; never read it once at start.
 - On Cortex nothing starts on a task its owner hasn't approved (with `local` sign-in, an agent on this computer is the owner)
   ([Approval](../../docs/features/cortex.md#approval)). A new way to start an agent on a task calls
   `services.approvals.start` first; one of Sail's checks

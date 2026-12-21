@@ -381,7 +381,13 @@ together: ten on a big desktop, say, and two on a small server. Tasks past that 
 The server reads pull requests and merges them through a GitHub App of its own, which you make in one step. It never uses
 your password or a token of yours.
 
-1. Open **Settings → Integrations → GitHub** and click **Connect GitHub**. GitHub asks you to confirm a new private app on
+On your own computer you don't need an app: the board uses the GitHub CLI (`gh`) you're signed in with there, and
+**Settings → Integrations → GitHub** says **Using gh as** and your account. If `gh` is missing or signed out, it shows the
+command to run. What the board merges or posts then shows as you. To have it show as an app instead, click
+**Connect an app** and follow the same steps; the desktop app opens them in your browser. Disconnect the app and the board
+goes back to `gh`.
+
+1. Open **Settings → Integrations → GitHub** and click **Connect GitHub**, then **Continue to GitHub**. GitHub asks you to confirm a new private app on
    your account, with the permissions the board uses: pull requests, code, checks, Actions and issues.
 2. GitHub then asks where to install it. Choose the repositories your projects are in, or all of them.
 3. You're back in Settings, which lists each project's repository. **Not installed** means the app can't reach it: click
@@ -574,6 +580,9 @@ that adds your passkey there: passkeys belong to an address. Sign in there and l
 **Roll back** to carry on here. Apps you connected by signing in have to connect again at the new address. Once you
 roll back, the new server keeps its copy read-only for a week, and only what you signed in with there still opens it:
 your devices, apps and passkeys from here no longer do.
+
+A GitHub App you connected moves along. If the board used the `gh` on your computer instead, [connect an app](#github) on
+the new server: it has no `gh` of yours.
 
 If the new server doesn't come up, the move waits for it. Five minutes on, **Cancel move** takes the server back here. If
 the new one starts later after all, stop it there: this one is your server again.

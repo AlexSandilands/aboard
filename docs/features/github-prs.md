@@ -3,9 +3,10 @@
 PR links on GitHub and GitHub Enterprise show their live state on the card (open, draft, merged, closed,
 checks, review, conflicts), and problems surface under **Needs attention**. A task in Review can merge
 its PR, or turn on auto-merge, from the board. The board calls GitHub's GraphQL API through a GitHub App of its own
-([Cortex](cortex.md#github), [ADR 0034](../decisions/0034-cortex-reaches-github-through-its-own-app.md)); a runner,
-which has no app, uses the token the user's `gh` CLI holds
-([ADR 0006](../decisions/0006-github-graphql-via-gh-token.md)). GitHub is one git host kind behind the `GitHost`
+([Cortex](cortex.md#github), [ADR 0034](../decisions/0034-cortex-reaches-github-through-its-own-app.md)), or with the
+token the user's `gh` CLI holds ([ADR 0006](../decisions/0006-github-graphql-via-gh-token.md)): on the user's own computer
+while no app is connected ([ADR 0049](../decisions/0049-a-local-cortex-uses-this-computers-gh.md)), and on a runner,
+which has no app. GitHub is one git host kind behind the `GitHost`
 interface and the `GitHosts` registry ([ADR 0014](../decisions/0014-git-hosts.md)): the poller, the merges and
 Sail are host-neutral and reach GitHub only through it.
 
@@ -23,9 +24,11 @@ parse URLs) gave a ref to links stored before this, as plain URLs or ref-less PR
 
 ### Hosts and sign-in
 
-Cortex reaches GitHub through its GitHub App, with a token for one repository at a time, and Settings shows the app
-([Cortex](cortex.md#github)). What follows of `gh` is how a runner signs in, which has no app (`createGithubHost`
-without the app's `login`).
+Every call goes out under one login, a `GithubLogin` (`githubLogins.ts`), which `createGithubHost` asks for at each call:
+the token, the status, the hosts it reaches, whether it may merge, its rate limits, whose comments are the board's own and
+what its errors say to do all follow it. Which one Cortex uses, and what Settings shows of it, is in
+[Cortex](cortex.md#github): its app, with a token for one repository at a time, or this computer's `gh`. A runner always
+uses `gh`. What follows is `gh`'s.
 
 - The poller only asks hosts a git host kind serves (`GitHosts.forHost`, `integrations/git/gitHosts.ts`). For GitHub
   that is github.com, `*.ghe.com`, a host with a `github` DNS label (`github.example.com`; `GITHUB_HOST.claimsHost`
@@ -60,7 +63,7 @@ without the app's `login`).
   host out. A working login wins over a rate-limited one, which wins over an unreachable one. While any host is
   unreachable, `ensure()` reads the status again after `GH_STATUS_RETRY_MS` (30 s) instead of 10 minutes. And before
   `requireSignedIn` refuses a host gh could serve on a cached status, it reads the status once more, so one bad check can't lock GitHub
-  out until the next. Settings shows the app, not `gh`, so these states are only in the status and the errors.
+  out until the next. Settings shows these states on the host's row while `gh` is the login in use.
 
 ### Rate limits
 
@@ -110,9 +113,10 @@ query and mapping are `githubSnapshot.ts`):
 - A PR GitHub can't find comes back as an error on its alias; the rest of the batch is stored, and
   the error is logged once per link. A rate limit or a refused token stops that host for the rest of
   the poll and is logged once per host.
-- Skipped when **Poll PR status** is off in Settings, or `gh` is missing or signed out everywhere.
-- **Refresh** on a link (`POST /api/links/:id/refresh`) reads it now and reports why it can't (`gh`
-  missing, not signed in to that host, GitHub's error). The PR row in the task panel has it as an always-visible icon
+- Skipped when **Poll PR status** is off in Settings, or the server isn't signed in to GitHub (no app connected, and no
+  `gh` or one signed out everywhere).
+- **Refresh** on a link (`POST /api/links/:id/refresh`) reads it now and reports why it can't (no
+  app connected or `gh` missing, not signed in to that host, no project with the repository, GitHub's error). The PR row in the task panel has it as an always-visible icon
   beside "checked 23s ago" (`checkedAgoLabel`, from the link's `syncedAt`).
 
 ### The snapshot
@@ -183,8 +187,8 @@ minute to report.
 The poller's snapshot (`state`, `headRef`, `headOid`, `isCrossRepository`) is what the **Review PRs** automation
 reads: it reviews an open (or, if asked, draft) PR once per head commit. The reviewer reads the PR (its overview,
 files, paged diff and comments) through the board's [run tools](sail.md#run-tools), which read GitHub's REST API
-with the same `gh` token through `GitHost` (`integrations/git/githubReads.ts`); it has no `gh` of its own. `postReview` posts the result with the
-`gh` token as one review with `event: COMMENT` (`addPullRequestReview`), after checking the PR's live head is the
+with the same login through `GitHost` (`integrations/git/githubReads.ts`); it has no `gh` of its own. `postReview` posts the result with
+that login as one review with `event: COMMENT` (`addPullRequestReview`), after checking the PR's live head is the
 commit that was reviewed; inline comments GitHub refuses (a line outside the diff) go into the body. When GitHub
 answers a post with an error, `postReview` looks for the review among the account's own at that head
 (`findPostedReview`, starting with the review header) before reporting the failure, so a review that landed counts as
@@ -394,15 +398,15 @@ each opening its launch dialog with `fixLinkId` set (`useDialogs().openT3Launch(
 
 When a task in Review has every polled PR finished and at least one merged, it moves to Done as actor
 `github`. This happens when a poll (or a merge) sees the last PR finish, and when a task enters Review
-with its PRs already finished. PRs that aren't polled and were never fetched (other sites, or GitHub hosts `gh` isn't signed in
-to) never hold it back, except on github.com, which always counts (`holdsTasks`): while `gh`'s status is
+with its PRs already finished. PRs that aren't polled and were never fetched (other sites, or GitHub hosts the board isn't signed in
+to) never hold it back, except on github.com, which always counts (`holdsTasks`): while the login's status is
 still unknown, one merge mustn't finish a task whose other PR is open.
 
 ## Decisions
 
-- **GraphQL with `gh`'s token, not `gh pr view`.** Batching, Enterprise hosts and merging with an
+- **GraphQL with the login's token, not `gh pr view`.** Batching, Enterprise hosts and merging with an
   expected head need the API. See [ADR 0006](../decisions/0006-github-graphql-via-gh-token.md).
-- **No token setting.** The board uses whichever account `gh` is signed in with per host. Supporting
+- **No token setting.** The board uses its app, or whichever account `gh` is signed in with per host. Supporting
   a pasted token would mean storing one.
 - **Merge only from Review.** A task gets merged once its work is done and reviewed; offering it
   earlier would skip the plan and the local review.
@@ -427,6 +431,7 @@ still unknown, one merge mustn't finish a task whose other PR is open.
 | `apps/server/src/integrations/git/githubSnapshot.ts`         | `pollQuery`, `mapPrSnapshot`, each check's newest run           |
 | `apps/server/src/integrations/git/githubNoCi.ts`             | `noCiQuery`, `hasNoCi`: whether a repository has no CI          |
 | `packages/contracts/src/reviews/checksWait.ts`                   | `checksWait`, `shownChecksWait`: how long "no checks" isn't passing yet |
+| `apps/server/src/integrations/git/githubLogins.ts`           | `GithubLogin` and which one is in use: the app's or this computer's `gh` |
 | `apps/server/src/integrations/git/githubStatus.ts`           | `gh --version` and `gh auth status`, a rate-limited login confirmed with `gh api rate_limit`, the 30 s re-read while a host is unreachable |
 | `apps/server/src/integrations/git/githubRateLimits.ts`       | The rate-limit headers per host and resource, the board's share, the low-water mark |
 | `packages/contracts/src/gitHosts.ts`                     | Host kind definitions (`GITHUB_HOST`) and `GitHostStatus`       |

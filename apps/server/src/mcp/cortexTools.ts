@@ -27,10 +27,11 @@ export const CORTEX_INSTRUCTIONS =
   'tasks freely, and pass cameFrom: "email" for one made from an email. Until an approved task starts, a change to its ' +
   "title, description, plan, project or machine by anyone but the user (or the machine whose trust approved it) " +
   "cancels the approval, so don't make one they haven't asked for. What answers NEEDS_APPROVAL waits for the user: tell them, and don't start the work another way.\n" +
-  "- This server reaches GitHub through a GitHub App of its own, which the user connects in Settings: pull requests " +
-  "show its reading, and merge_task_pr merges as the app. When a " +
-  "result says the app isn't installed on a repository, tell the user to install it from Settings, under GitHub; " +
-  "don't work around it. An epic's integration branch is made on GitHub with the app too, once it is connected.\n" +
+  "- This server reaches GitHub with one login, shown in Settings under GitHub: a GitHub App of its own, or, on the " +
+  "user's own computer while no app is connected, the gh signed in there. Pull requests show what it reads, " +
+  "merge_task_pr merges as it, and an epic's integration branch is made with it. When a result says it can't reach a " +
+  "repository (the app isn't installed there, gh isn't signed in, no project has it), tell the user what the result " +
+  "says to do; don't work around it.\n" +
   "- What needs a computer runs on one of the user's machines: start_task_thread starts a T3 Code thread or a CLI " +
   "session on the machine the task runs on; only the user and agents on machines they trust " +
   "start or message threads, not an app whose credential was added by hand. Don't retry what answers NEEDS_RUNNER; " +
