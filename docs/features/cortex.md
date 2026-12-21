@@ -1163,8 +1163,9 @@ so its Folder row and placement read it as they read any project's folder there.
 - **Settings › Projects › General › Folder** shows the machine and the folder, and **Change** points the project at a
   folder on that machine or another: a machine first (`MachinePicker`), then the folder, typed or found with
   **Browse…**, which lists that machine's folders (`fs.browse`). A project with neither key, as a move can leave one,
-  gets **Choose**. The palette's folder mode (typing a path) picks the machine the same way and makes a project of
-  the folder there. **Run on**
+  gets **Choose**. The palette's folder mode (Add project's **Local folder**, or typing a path) picks the machine the
+  same way and makes a project of the folder there; it is offered only to a browser on the board's own computer
+  ([In the web app](#in-the-web-app)). **Run on**
   shows its machine only, others disabled with the reason.
 - **Giving it a repository** in the Repository row keys it by the repository from then on (the folder is dropped).
   Until then a folder that gains an `origin` still files into its project: when no project has that repository, the
