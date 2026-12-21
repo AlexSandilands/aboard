@@ -41,7 +41,7 @@ import { createFailureLimit, type FailureLimit } from "../services/access/failur
 import { applyTimeZone, storedTimeZone } from "../services/timeZone.ts";
 import { createBucketCopies } from "./bucketCopies.ts";
 import { copySettings } from "./copySettings.ts";
-import { boardConfig, boardFolder, removeBoardFiles } from "./folders.ts";
+import { boardConfig, boardFolder, removeBoardFiles, wasRestored } from "./folders.ts";
 import { boardLabel } from "./label.ts";
 import { createSharedMachines, type MachineBoard } from "./boardMachines.ts";
 import { createMirror, takeIn } from "./mirror.ts";
@@ -132,9 +132,26 @@ export interface MovingBoards {
   /**
    * Puts a staged board on the list and opens it, under a name no board has, held: it answers no request and starts no
    * work until `release`, so nothing is done in a board the bring may take off again. Throws if it can't open, taking it
-   * off the list again but keeping its files; throws CONFLICT while the server moves away.
+   * off the list again but keeping its files; throws CONFLICT while the server moves away. `beside`: a board whose name
+   * it may take, as it goes once the bring is done (`replaceStarter`).
    */
-  listStaged(id: string, board: { name: string; color: number; archived?: boolean }): Promise<ListedBoard>;
+  listStaged(
+    id: string,
+    board: { name: string; color: number; archived?: boolean; beside?: string | null },
+  ): Promise<ListedBoard>;
+  /**
+   * The starter board, while it is the only board and nothing was ever done on it: the first board, running, never
+   * renamed (`STARTER_FRESH_KEY`), never restored, no task ever numbered (purged ones too), nothing in its logbook and no project but
+   * General. Null for any other, or none.
+   */
+  untouchedStarter(): string | null;
+  /**
+   * A first-run bring is done: deletes the starter board and its files, so the boards brought (`by`) are all there is
+   * and the first of them opens. Only while it is still untouched, every other board is one of `by` and one of them
+   * runs: otherwise, or when a machine refuses to drop its store, it stays (`kept`), and a brought board that took its
+   * name gets a free one. Looked at again once the machines have dropped theirs, right before it goes.
+   */
+  replaceStarter(id: string, brought: { by: string[] }): Promise<"deleted" | "kept">;
   /** The bring that listed it is done: the board answers and starts. */
   release(id: string): Promise<void>;
   /** Takes a board a bring holds off the list again, and its files: only that bring's, or the next start's undo. */
@@ -165,6 +182,12 @@ const SWEEP_MS = 60 * 1000;
 /** How long a runtime that was replaced keeps its database open, for what was still under way to end on a refusal. */
 const CLOSE_AFTER_MS = 10 * 1000;
 const FIRST_BOARD_NAME = "Main";
+/**
+ * The starter board's id, set as this version makes it in an empty data dir and taken away by any rename, so a name
+ * changed back doesn't undo it. A board without it (made before, or adopted from an older version's data) can't be told
+ * never renamed, and a first run's bring keeps it.
+ */
+const STARTER_FRESH_KEY = "starterBoardFresh";
 const ID_LETTERS = "abcdefghijklmnopqrstuvwxyz0123456789";
 
 const newId = (): string => Array.from({ length: 8 }, () => ID_LETTERS[randomInt(ID_LETTERS.length)]).join("");
@@ -478,8 +501,8 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
     return result;
   };
 
-  const freeName = (wanted: string): string => {
-    const taken = new Set(everyRecord().map((b) => b.name.toLowerCase()));
+  const freeName = (wanted: string, beside: string | null = null): string => {
+    const taken = new Set(everyRecord().flatMap((b) => (b.id === beside ? [] : [b.name.toLowerCase()])));
     if (!taken.has(wanted.toLowerCase())) return wanted;
     // "Main 2" taken too becomes "Main 3", not "Main 2 2".
     const base = wanted.replace(/ \d+$/, "").slice(0, 55);
@@ -487,6 +510,65 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
       const name = `${base} ${n}`;
       if (!taken.has(name.toLowerCase())) return name;
     }
+  };
+  const countIn = (db: Db, sql: string, ...args: string[]): number => (db.prepare(sql).get(...args) as { n: number }).n;
+  /**
+   * Nothing was ever done on the board, as far as it keeps: its rows can go (a purged task, a deleted project), so the
+   * task numbers it handed out, its logbook and a rename are what say so for good.
+   */
+  const untouched = (id: string): boolean => {
+    const record = store.boards.get(id);
+    const runtime = runtimes.get(id);
+    const ctx = runtime?.error ? null : runtime?.ctx;
+    if (!record?.first || !ctx || held.has(id) || record.archivedAt !== null) return false;
+    if (record.name !== FIRST_BOARD_NAME || store.settings.get(STARTER_FRESH_KEY) !== id) return false;
+    // A restore puts back tables that may say nothing was done, and keeps the board it replaced beside it, which the
+    // deletion would take too: restored once, it was used.
+    if (!inMemory && wasRestored(config, record)) return false;
+    const general = ctx.services.projects.findGeneral()?.id ?? "";
+    return (
+      countIn(ctx.db, "SELECT count(*) AS n FROM tasks") === 0 &&
+      countIn(ctx.db, "SELECT count(*) AS n FROM counters WHERE name LIKE '%task_number%' AND value > 0") === 0 &&
+      countIn(ctx.db, "SELECT count(*) AS n FROM logbook_entries") === 0 &&
+      countIn(ctx.db, "SELECT count(*) AS n FROM projects WHERE id != ?", general) === 0
+    );
+  };
+  /** See `MovingBoards.untouchedStarter`. Alone: a board beside it would open in the brought boards' place. */
+  const untouchedStarter = (): BoardRecord | null => {
+    const record = firstRecord();
+    return record && records().length === 1 && untouched(record.id) ? record : null;
+  };
+  /**
+   * Takes a board off the list for good, with its files: what `delete` does once it is allowed. `beforeFiles` runs once
+   * it is off the list and closed, before its files go.
+   */
+  const dropBoard = async (
+    record: BoardRecord,
+    beforeFiles?: () => Promise<void>,
+    /** Asked once the machines have dropped their stores, with nothing awaited after it: false keeps the board. */
+    stillGoes?: () => boolean,
+  ): Promise<boolean> => {
+    const { id } = record;
+    // The machines' worktrees of it are checked as these were, and their refusal keeps the board too.
+    await machines.dropStores(id);
+    // A machine that dropped its store makes it again at the board's next call.
+    if (stillGoes && !stillGoes()) return false;
+    shut(runtimes.get(id));
+    runtimes.delete(id);
+    for (const close of closing) close();
+    if (record.first) mirror.flush();
+    store.write(() => {
+      store.boards.delete(record, new Date().toISOString());
+      // Its machines work for the other boards too, with the same credentials.
+      if (machines.ready()) store.devices.moveOfBoard(id, defaultId());
+      else store.devices.deleteOfBoard(id);
+    });
+    await beforeFiles?.();
+    machines.boardDeleted(id);
+    const left = removeBoardFiles(config, record);
+    store.boards.setFilesLeft(id, left);
+    if (left.length > 0) log.warn(`[boards] some files of ${record.name} are in use and go at the next start`);
+    return true;
   };
   const stagedRecord = (id: string): BoardRecord => ({
     id,
@@ -507,7 +589,7 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
       const place = boardConfig(config, stagedRecord(id));
       return { id, dbPath: place.dbPath, attachmentsDir: place.attachmentsDir, folder: place.homeDir };
     },
-    listStaged: (id, { name, color, archived }) =>
+    listStaged: (id, { name, color, archived, beside = null }) =>
       inTurn(() => {
         const there = store.boards.get(id);
         if (there) return listed(there);
@@ -516,7 +598,7 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
         const now = new Date().toISOString();
         const record: BoardRecord = {
           ...stagedRecord(id),
-          name: freeName(name),
+          name: freeName(name, beside),
           color,
           createdAt: now,
           lastUsedAt: now,
@@ -559,6 +641,42 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
         changed();
       }),
     held: (id) => held.has(id),
+    untouchedStarter: () => untouchedStarter()?.id ?? null,
+    replaceStarter: (id, { by }) =>
+      inTurn(async () => {
+        const record = store.boards.get(id);
+        if (!record) return "deleted" as const;
+        const brought = new Set(by);
+        const answers = (b: BoardRecord) =>
+          b.archivedAt === null && !!runtimes.get(b.id)?.ctx && !runtimes.get(b.id)?.error;
+        // Looked at again, and again once the machines let it go: a task made on it meanwhile keeps it.
+        const goes = () => {
+          const others = records().filter((b) => b.id !== id);
+          return untouched(id) && others.length > 0 && others.every((b) => brought.has(b.id)) && others.some(answers);
+        };
+        const kept = (why: string) => {
+          for (const other of records().filter(
+            (b) => b.id !== id && b.name.toLowerCase() === record.name.toLowerCase(),
+          )) {
+            store.write(() => store.boards.update(other.id, { name: freeName(other.name), color: other.color }));
+          }
+          logInfo(log, "boards", `kept the starter board ${record.name}: ${why}`);
+          changed();
+          return "kept" as const;
+        };
+        if (!goes()) return kept("it was used, or the boards brought can't take its place");
+        const dropped = await dropBoard(record, undefined, goes).catch((error: unknown) => {
+          log.warn(`[boards] couldn't delete the starter board ${record.name}: ${messageOf(error)}`);
+          if (!store.boards.get(id)) return true;
+          // Closed before the write that would take it off failed: it opens again, to answer as the board it still is.
+          if (!runtimes.has(id)) reopen(id);
+          return false;
+        });
+        if (!dropped) return kept("it was used while it was being deleted, or a machine kept its store");
+        logInfo(log, "boards", `deleted the starter board ${record.name}, as the boards brought take its place`);
+        changed();
+        return "deleted" as const;
+      }),
     checkStaged(id) {
       if (store.boards.get(id)) return;
       const runtime = open(stagedRecord(id));
@@ -781,7 +899,12 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
       const record = recordOf(id);
       const name = input.name ?? record.name;
       requireFreeName(name, id);
-      store.write(() => store.boards.update(id, { name, color: input.color ?? record.color }));
+      store.write(() => {
+        store.boards.update(id, { name, color: input.color ?? record.color });
+        // Named again, even back to its own name, it was used: a first run's bring keeps it (`untouchedStarter`).
+        if (name !== record.name && store.settings.get(STARTER_FRESH_KEY) === id)
+          store.settings.delete(STARTER_FRESH_KEY);
+      });
       changed();
       return listed(recordOf(id));
     },
@@ -871,28 +994,14 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
               `changes that aren't committed, or can't be read: ${unsaved.join(", ")}. Commit the changes or remove the folder first.`,
           );
         }
-        // The machines' worktrees of it are checked as these were, and their refusal keeps the board too.
-        await machines.dropStores(id);
-        shut(runtimes.get(id));
-        runtimes.delete(id);
-        for (const close of closing) close();
-        if (record.first) mirror.flush();
-        store.write(() => {
-          store.boards.delete(record, new Date().toISOString());
-          // Its machines work for the other boards too, with the same credentials.
-          if (machines.ready()) store.devices.moveOfBoard(id, defaultId());
-          else store.devices.deleteOfBoard(id);
+        await dropBoard(record, async () => {
+          // By git, so that their repositories don't keep the branches for folders that are gone. The branches stay.
+          for (const path of worktrees) {
+            await removeWorktree(runGit, path, { branchPrefixes: [] }).catch((error: unknown) =>
+              log.warn(`[boards] git still lists the worktree ${path}: ${messageOf(error)}`),
+            );
+          }
         });
-        // By git, so that their repositories don't keep the branches for folders that are gone. The branches stay.
-        for (const path of worktrees) {
-          await removeWorktree(runGit, path, { branchPrefixes: [] }).catch((error: unknown) =>
-            log.warn(`[boards] git still lists the worktree ${path}: ${messageOf(error)}`),
-          );
-        }
-        machines.boardDeleted(id);
-        const left = removeBoardFiles(config, record);
-        store.boards.setFilesLeft(id, left);
-        if (left.length > 0) log.warn(`[boards] some files of ${record.name} are in use and go at the next start`);
         logInfo(log, "boards", `deleted ${record.name}`);
         changed();
       }),
@@ -1059,6 +1168,8 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
 
   /** Puts the board in the data dir itself on the list. */
   function adopt(): BoardRecord {
+    // Nothing there yet: the starter board is made now, which a first run's bring may replace (`untouchedStarter`).
+    const fresh = inMemory || !existsSync(config.dbPath);
     const db = inMemory ? null : openDatabase(config.dbPath);
     try {
       const taken = new Set(everyRecord().map((b) => b.name.toLowerCase()));
@@ -1073,7 +1184,10 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
         archivedAt: null,
         first: true,
       };
-      store.write(() => store.boards.add(record));
+      store.write(() => {
+        store.boards.add(record);
+        if (fresh && record.name === FIRST_BOARD_NAME) store.settings.set(STARTER_FRESH_KEY, record.id);
+      });
       return record;
     } finally {
       db?.close();

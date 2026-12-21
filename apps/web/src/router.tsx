@@ -89,6 +89,8 @@ const SettingsProjectSearch = z.object({ project: z.string().min(1).optional().c
 const SettingsGroupSearch = SettingsProjectSearch.extend({
   provider: z.string().optional(),
   automation: z.string().optional(),
+  /** `FIRST_RUN_FROM` from the desktop's first run (BoardFilesSection). */
+  from: z.string().optional(),
 });
 
 /**

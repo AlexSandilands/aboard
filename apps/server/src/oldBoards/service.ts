@@ -66,6 +66,11 @@ const IMPORTED_KEY = "boardFilesImported";
 /** Folders that wait for a runner of their computer (`WaitingFolder`). */
 const WAITING_KEY = "broughtFolders";
 /**
+ * The starter board a first run's bring takes the place of, from its commit until it is gone: a stop between leaves it
+ * here, and the next start finishes it (`replaceStarter`), so two boards don't keep one name.
+ */
+const STARTER_KEY = "oldBoardsStarter";
+/**
  * What `BRINGING_KEY` keeps: the boards a bring or import under way has made so far, each written as its folder is,
  * before it is built or listed: written before the first, and gone once it ends either way. One a stop cut short leaves
  * it behind: the next start opens those boards held, and takes them off again (`undoBroken`); a bring before then does
@@ -97,7 +102,7 @@ export interface BoardBringing {
   /** The old folder on this computer, and what bringing it last did. */
   old(): Promise<OldBoardsView>;
   /** Reads the old folder and builds its boards here. */
-  bringOld(by: Requester): Promise<BroughtBoards>;
+  bringOld(by: Requester, options?: { replaceStarter?: boolean }): Promise<BroughtBoards>;
   /**
    * Deletes the old folder for good, once its boards are here: `typed` is its path, `warned` the view's warnings the
    * owner was shown.
@@ -179,6 +184,28 @@ export function createBoardBringing(
   const readBringing = () => Bringing.safeParse(store.settings.get(BRINGING_KEY)).data ?? null;
   const writeBringing = (boards: z.infer<typeof Bringing>["boards"]) =>
     store.write(() => store.settings.set(BRINGING_KEY, { at: now().toISOString(), boards }));
+  /** A first run's bring a stop cut short after its commit: its starter board goes now, or gives up its name. */
+  const finishReplacing = async (): Promise<void> => {
+    const starter = z.string().safeParse(store.settings.get(STARTER_KEY)).data;
+    if (!starter) return;
+    const brought = readBrought();
+    const settled = await host.moving.replaceStarter(starter, { by: brought?.boards.map((b) => b.id) ?? [] }).then(
+      () => true,
+      (error: unknown) => {
+        log.warn(`[boards] couldn't settle the starter board, and the next start tries again: ${messageOf(error)}`);
+        return false;
+      },
+    );
+    if (!settled) return;
+    // Kept, as it was used since: the brought board that took its name has a free one, which the result names too.
+    store.write(() => {
+      if (brought) {
+        const boards = brought.boards.map((b) => ({ ...b, name: store.boards.get(b.id)?.name ?? b.name }));
+        store.settings.set(BROUGHT_KEY, { ...brought, boards });
+      }
+      store.settings.delete(STARTER_KEY);
+    });
+  };
   /** Takes off again what a bring cut short made, last first; what can't be stays in `BRINGING_KEY`, held. */
   const undoCut = async (): Promise<void> => {
     const broken = readBringing();
@@ -211,7 +238,7 @@ export function createBoardBringing(
   const journaled = async (
     bring: (
       deps: Pick<BringDeps, "made" | "unmade" | "commit">,
-    ) => Promise<{ boards: BroughtBoard[]; waiting: WaitingFolder[] }>,
+    ) => Promise<{ boards: BroughtBoard[]; waiting: WaitingFolder[]; starterLeft?: string | null }>,
     done: (result: { boards: BroughtBoard[]; waiting: WaitingFolder[] }) => void,
     /** Once the folders are set: what was kept may say more now, which lines name the folders that wait. */
     placed?: (result: { boards: BroughtBoard[]; waiting: WaitingFolder[] }) => void,
@@ -227,6 +254,8 @@ export function createBoardBringing(
       );
     }
     let made: z.infer<typeof Bringing>["boards"] = [];
+    // The starter board this one keeps for the next start: only it clears the key, never an import or another bring.
+    let starter: string | null = null;
     writeBringing(made);
     const result = await bring({
       made: (board) => writeBringing((made = [...made.filter((b) => b.id !== board.id), board])),
@@ -235,6 +264,7 @@ export function createBoardBringing(
         store.write(() => {
           done(kept);
           store.settings.delete(BRINGING_KEY);
+          if (kept.starter) store.settings.set(STARTER_KEY, (starter = kept.starter));
         });
         for (const board of kept.boards) await host.moving.release(board.id);
       },
@@ -246,6 +276,8 @@ export function createBoardBringing(
     const ids = new Set(result.boards.map((b) => b.id));
     store.write(() => {
       store.settings.set(WAITING_KEY, [...readWaiting().filter((w) => !ids.has(w.boardId)), ...result.waiting]);
+      // Settled either way, or left to the next start when that failed.
+      if (starter && !result.starterLeft) store.settings.delete(STARTER_KEY);
       placed?.(result);
     });
     return result;
@@ -419,7 +451,7 @@ export function createBoardBringing(
       return { found: true, report: read.report, brought: null, removed: false, warnings: [] };
     },
 
-    bringOld: (by) =>
+    bringOld: (by, { replaceStarter = false } = {}) =>
       inTurn(async () => {
         const dir = oldDir();
         if (!dir || !hasOldData(dir))
@@ -457,7 +489,16 @@ export function createBoardBringing(
                 held: b.preview.held,
               })),
               // The folders are this computer's, and so on this Cortex's own runner.
-              { by, now, log, runners: ownRunner ? [ownRunner] : [], from: "old-folder", ...journal, ...testCrash },
+              {
+                by,
+                now,
+                log,
+                runners: ownRunner ? [ownRunner] : [],
+                from: "old-folder",
+                replaceStarter,
+                ...journal,
+                ...testCrash,
+              },
             ),
           (done) => {
             result = {
@@ -647,7 +688,11 @@ export function createBoardBringing(
       }).finally(() => importing.delete(id));
     },
 
-    undoBroken: () => inTurn(undoCut),
+    undoBroken: () =>
+      inTurn(async () => {
+        await finishReplacing();
+        await undoCut();
+      }),
 
     underWay: () => readBringing() !== null,
 

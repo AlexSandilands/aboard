@@ -1,8 +1,12 @@
+import { readFileSync } from "node:fs";
+import { FIRST_RUN_FROM, OLD_BOARDS_FIRST_RUN_PATH } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
 import {
+  LOGO_SVG,
   SHELL_ACTION_ORIGIN,
   shellActionOf,
   shellFormAddress,
+  shellFormChoice,
   shellPageContent,
   shellPageUrl,
   type ShellPage,
@@ -90,23 +94,50 @@ describe("the first run", () => {
     ...over,
   });
 
-  it("offers three places, This computer first and recommended, and nothing else on a new computer", () => {
+  it("offers three places in a form, This computer first, chosen and recommended, and nothing else on a new computer", () => {
     const content = shellPageContent(firstRun());
-    expect(content.choices?.map((c) => [c.action, c.recommended ?? false])).toEqual([
-      ["choose-this-computer", true],
-      ["choose-cloud", false],
-      ["choose-elsewhere", false],
+    expect(content.choices?.map((c) => [c.place, c.recommended ?? false])).toEqual([
+      ["this-computer", true],
+      ["cloud", false],
+      ["elsewhere", false],
     ]);
     expect(content.notice).toBeNull();
     expect(content.buttons).toEqual([]);
-    expect(html(firstRun())).toContain(`href="${SHELL_ACTION_ORIGIN}/choose-this-computer"`);
+    const page = html(firstRun());
+    expect(page).toContain(`<form class="first-run" action="${SHELL_ACTION_ORIGIN}/choose" method="get">`);
+    expect(page).toContain('<input type="radio" name="place" value="this-computer" id="place-this-computer" checked>');
+    expect(page).toContain('<input type="radio" name="place" value="cloud" id="place-cloud">');
+    expect(page).toContain('<button class="button primary" type="submit">Continue</button>');
+    // No box, and no export, with no boards from before.
+    expect(page).not.toContain('type="checkbox"');
+    expect(page).not.toContain("export-old-boards");
+    expect(page).not.toContain("<script");
+  });
+
+  it("shows the mark and the product's name at the top, and a diagram screen readers skip", () => {
+    const page = html(firstRun());
+    expect(page).toContain(`<div class="brand">${LOGO_SVG}<span>Aboard</span></div>`);
+    expect(page).toContain('<figure class="illustration" aria-hidden="true">');
+    expect(page).toContain('<legend class="sr-only">Where the server runs</legend>');
+    // One diagram for each choice; the one for bringing the boards in only with boards to bring.
+    expect(page.match(/class="diagram d-/g)).toHaveLength(3);
+    expect(html(firstRun({ oldBoard: "/home/u/.board" })).match(/class="diagram d-/g)).toHaveLength(4);
+    // Only the first run is wide: the other pages keep their one card.
+    expect(html({ kind: "cortex-starting" })).not.toContain("brand");
+  });
+
+  it("has the web favicon as its mark", () => {
+    const favicon = readFileSync(new URL("../../web/public/favicons/a-card.svg", import.meta.url), "utf8");
+    expect(LOGO_SVG).toBe(favicon.trim());
   });
 
   // U13: one short line per option, and no jargon.
   it("says each place in one short line, without naming Cortex", () => {
     for (const choice of shellPageContent(firstRun({ oldBoard: "/home/u/.board", platform: "win32" })).choices!) {
-      expect(choice.text).not.toMatch(/Cortex|runner/);
-      expect(choice.text.split(". ").length).toBeLessThanOrEqual(2);
+      for (const line of [choice.text, choice.bring?.ticked, choice.bring?.unticked].filter(Boolean) as string[]) {
+        expect(line).not.toMatch(/Cortex|runner/);
+        expect(line.split(". ").length).toBeLessThanOrEqual(3);
+      }
     }
   });
 
@@ -114,23 +145,50 @@ describe("the first run", () => {
     const text = (platform: string) => shellPageContent(firstRun({ platform })).choices![0]!.text;
     expect(text("win32")).toContain("Runs while the app is open");
     expect(text("linux")).not.toContain("while the app is open");
+    const bring = shellPageContent(firstRun({ platform: "win32", oldBoard: "/home/u/.board" })).choices![0]!.bring!;
+    expect(bring.ticked).toContain("Runs while the app is open");
+    expect(bring.unticked).toContain("Runs while the app is open");
   });
 
-  // U22 (#409): the boards from before come in from the first run, not from a notice that says where to go.
-  it("offers to bring the boards from before first, and them in a file for a server elsewhere", () => {
+  // Alex's notes on #3: This computer and bringing the old boards in were two choices that both ran the server here.
+  it("brings the boards from before in with This computer, by a box ticked at first, and exports them for elsewhere", () => {
     const content = shellPageContent(firstRun({ oldBoard: "/home/u/.board" }));
     expect(content.notice).toBeNull();
-    expect(content.choices?.map((c) => [c.action, c.recommended ?? false])).toEqual([
-      ["bring-old-boards", true],
-      ["choose-this-computer", false],
-      ["choose-cloud", false],
-      ["choose-elsewhere", false],
+    expect(content.choices?.map((c) => c.place)).toEqual(["this-computer", "cloud", "elsewhere"]);
+    const [here, cloud, elsewhere] = content.choices!;
+    expect(here!.bring).toEqual({
+      label: "Bring in my old boards",
+      ticked: "Your old boards come in once you confirm in Settings.",
+      unticked: "Starts with an empty board. The old boards' folder is left as it is.",
+    });
+    expect([here!.exportOldBoards, cloud!.exportOldBoards, elsewhere!.exportOldBoards]).toEqual([
+      undefined,
+      true,
+      true,
     ]);
-    // code-web-astra R8, r2 R6: one click runs the server and opens Settings; the owner confirms the import there.
-    expect(content.choices![0]!.text).toBe("Runs here. Confirm the import in Settings.");
-    expect(content.choices![1]!.title).toBe("This computer");
-    expect(content.buttons.map((b) => b.action)).toEqual(["export-old-boards"]);
-    expect(html(firstRun({ oldBoard: "/home/u/.board" }))).toContain(`href="${SHELL_ACTION_ORIGIN}/bring-old-boards"`);
+    expect(content.buttons).toEqual([]);
+    const page = html(firstRun({ oldBoard: "/home/u/.board" }));
+    expect(page).toContain('<input type="checkbox" name="bring" id="bring" checked>Bring in my old boards');
+    expect(page.match(new RegExp(`href="${SHELL_ACTION_ORIGIN}/export-old-boards"`, "g"))).toHaveLength(2);
+  });
+
+  it("reads the place and the box back from the form's submission, the box only with This computer", () => {
+    const sent = (query: string) => shellFormChoice(`${SHELL_ACTION_ORIGIN}/choose?${query}`);
+    expect(sent("place=this-computer&bring=on")).toEqual({ place: "this-computer", bring: true });
+    expect(sent("place=this-computer")).toEqual({ place: "this-computer", bring: false });
+    expect(sent("place=cloud&bring=on")).toEqual({ place: "cloud", bring: false });
+    expect(sent("place=elsewhere")).toEqual({ place: "elsewhere", bring: false });
+    expect(sent("place=mars")).toBeNull();
+    expect(sent("")).toBeNull();
+    expect(shellFormChoice(`${SHELL_ACTION_ORIGIN}/connect?place=cloud`)).toBeNull();
+    expect(shellFormChoice("https://cortex.example.com/choose?place=cloud")).toBeNull();
+    for (const gone of ["choose-this-computer", "bring-old-boards", "choose-cloud", "choose-elsewhere"]) {
+      expect(shellActionOf(`${SHELL_ACTION_ORIGIN}/${gone}`)).toBeNull();
+    }
+  });
+
+  it("opens Settings marked as the first run's, which the row reads to take the starter board's place", () => {
+    expect(OLD_BOARDS_FIRST_RUN_PATH).toBe(`settings/server?from=${FIRST_RUN_FROM}#server.boards.old-bring`);
   });
 
   it("follows an export of the old boards to a file", () => {
@@ -155,8 +213,9 @@ describe("the first run", () => {
     const back = shellPageContent(firstRun({ back: true })).buttons;
     expect(back).toEqual([{ action: "retry", label: "Back" }]);
     expect(shellPageContent(firstRun({ oldBoard: "/home/u/.board", back: true })).buttons.map((b) => b.action)).toEqual(
-      ["export-old-boards", "retry"],
+      ["retry"],
     );
+    expect(html(firstRun({ back: true }))).toContain(`<a class="button" href="${SHELL_ACTION_ORIGIN}/retry">Back</a>`);
   });
 
   it("asks a Cortex elsewhere's address in a form that needs no script, with the guide for the cloud", () => {

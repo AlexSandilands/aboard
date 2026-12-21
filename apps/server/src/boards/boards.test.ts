@@ -397,6 +397,49 @@ describe("the boards of a server", TIMEOUT, () => {
     expect((await s.list()).map((b) => b.name)).toEqual(["Main", "Home"]);
   });
 
+  it("calls the starter board untouched until it is renamed, has a task (purged too), a project or a board beside it", async () => {
+    const s = await boardsServer();
+    const id = s.host.defaultId();
+    expect(s.host.moving.untouchedStarter()).toBe(id);
+    const ctx = s.host.moving.contextOf(id)!;
+    const { generalProjectId } = await s.json<BoardSnapshot>("/api/board");
+    const task = ctx.services.tasks.create({ projectId: generalProjectId!, title: "Gone again" });
+    ctx.services.tasks.delete([task.id], {}, "user");
+    expect(s.host.moving.untouchedStarter()).toBeNull();
+    // Purged for good, its number and the logbook still say it was there.
+    ctx.services.tasks.purge([task.id], "user");
+    expect(ctx.db.prepare("SELECT count(*) AS n FROM tasks").get()).toEqual({ n: 0 });
+    expect(s.host.moving.untouchedStarter()).toBeNull();
+
+    const projects = await boardsServer();
+    projects.host.moving.contextOf(projects.host.defaultId())!.services.projects.create({ title: "App" });
+    expect(projects.host.moving.untouchedStarter()).toBeNull();
+
+    const renamed = await boardsServer();
+    const rename = (name: string) =>
+      renamed.request(`${BOARDS_PATH}/${renamed.host.defaultId()}`, { method: "PATCH", json: { name } });
+    expect((await rename("Home")).status).toBe(200);
+    expect(renamed.host.moving.untouchedStarter()).toBeNull();
+    // Named back, it was still used; a restart doesn't forget it.
+    expect((await rename("Main")).status).toBe(200);
+    expect(renamed.host.moving.untouchedStarter()).toBeNull();
+    expect((await renamed.restart()).host.moving.untouchedStarter()).toBeNull();
+
+    // A board beside it would open in place of the boards brought.
+    const beside = await boardsServer();
+    await beside.add("Personal");
+    expect(beside.host.moving.untouchedStarter()).toBeNull();
+  });
+
+  it("can't tell a first board it didn't make itself never renamed, so it isn't untouched", async () => {
+    const s = await boardsServer();
+    expect(s.host.moving.untouchedStarter()).toBe(s.host.defaultId());
+    // As a board made by an earlier version, renamed and back maybe, comes up after an update: nothing marks it fresh.
+    s.host.store.write(() => s.host.store.settings.delete("starterBoardFresh"));
+    expect(s.host.moving.untouchedStarter()).toBeNull();
+    expect((await s.restart()).host.moving.untouchedStarter()).toBeNull();
+  });
+
   it("lets nothing but a page of its own change the boards", async () => {
     const s = await boardsServer();
     const { id } = await s.add("Personal");

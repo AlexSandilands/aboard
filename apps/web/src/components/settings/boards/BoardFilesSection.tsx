@@ -11,6 +11,7 @@ import {
   typedPathMatches,
 } from "@repo/contracts";
 import { DownloadIcon, FolderInputIcon, UploadIcon } from "lucide-react";
+import { useLocation } from "@tanstack/react-router";
 import { useId, useRef, useState } from "react";
 import { BoardDot } from "~/components/boards/BoardDot";
 import { Button } from "~/components/ui/button";
@@ -36,7 +37,7 @@ import {
 } from "~/state/boardFiles";
 import { Callout, Hint } from "../fleet/parts";
 import { CommandSnippet, SettingsRow, SettingsSection } from "../shell/settingsLayout";
-import { fileProblem, leftOutLine, oldBoardsRow, sizeLine } from "./boardFiles.logic";
+import { fileProblem, leftOutLine, oldBoardsRow, openedByFirstRun, sizeLine } from "./boardFiles.logic";
 
 // Settings › Server › Boards on Cortex (docs/features/board-moves.md#migrating-into-cortex): the boards of the
 // board server this computer ran before Cortex, brought in from its folder, and board files, exported from one Cortex or
@@ -248,6 +249,10 @@ function RemoveFolderDialog({
   );
 }
 
+/** Said before a first run's bring, which deletes the starter board with whatever it holds but tasks and projects. */
+const STARTER_MAKES_WAY =
+  " The board you started with makes way for them, with its settings, while it has no task or project of its own.";
+
 /**
  * The old board server's folder on this computer: what it holds, Bring them in, then what came and Remove. Bring them
  * in's row is there from the first frame, the same row while the folder is read, can't be, or is ready, so a link to it
@@ -255,7 +260,9 @@ function RemoveFolderDialog({
  */
 function OldBoardsSection() {
   const view = useOldBoards();
-  const bring = useBringOldBoards();
+  // Opened by the desktop's first run, Bring them in takes the starter board's place.
+  const fromFirstRun = useLocation({ select: (l) => openedByFirstRun(l.search) });
+  const bring = useBringOldBoards({ replaceStarter: fromFirstRun });
   const [removing, setRemoving] = useState(false);
   const row = oldBoardsRow(view);
   if (row === null) return null;
@@ -277,7 +284,7 @@ function OldBoardsSection() {
           description={
             data
               ? // A refusal has a box of its own below.
-                `${data.report.refusal ? "" : `${oldFolderSummary(data.report)} `}The folder is only read, and each board comes with Sail paused.`
+                `${data.report.refusal ? "" : `${oldFolderSummary(data.report)} `}The folder is only read, and each board comes with Sail paused.${fromFirstRun ? STARTER_MAKES_WAY : ""}`
               : row === "failed"
                 ? null
                 : "Reading its folder…"
