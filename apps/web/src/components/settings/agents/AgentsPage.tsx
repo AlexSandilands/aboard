@@ -1,6 +1,6 @@
-import { activeProviderIds, type AppSettings, type T3IntegrationStatus } from "@repo/contracts";
+import { activeProviderIds, type AppSettings } from "@repo/contracts";
 import { memo } from "react";
-import { useIntegrationsStatus, useSettingsSelect } from "~/state/queries";
+import { useSettingsSelect } from "~/state/queries";
 import { CloudProvidersSection, selectProvidersSettings } from "./CloudProvidersSection";
 import { CustomHandoffsSection, selectHandoffsSettings } from "./CustomHandoffsSection";
 import { ModelsSection, selectModelsSettings } from "./ModelsSection";
@@ -16,12 +16,11 @@ import { shownProviders } from "../providers.logic";
  * hand-offs they start show from the first.
  */
 export function AgentsPage({ settings }: { settings: AppSettings }) {
-  const t3 = useIntegrationsStatus().data?.t3;
   const any = shownProviders(settings.providers).length > 0;
   return (
     <>
       <CloudProviders />
-      {any ? <Models t3={t3} /> : null}
+      {any ? <Models /> : null}
       <Handoffs />
       {any ? <SkillsSection /> : null}
       {any ? <OperationsSection blocked={activeProviderIds(settings).length === 0} /> : null}
@@ -36,9 +35,9 @@ const CloudProviders = memo(function CloudProviders() {
   return settings ? <CloudProvidersSection settings={settings} /> : null;
 });
 
-const Models = memo(function Models({ t3 }: { t3: T3IntegrationStatus | undefined }) {
+const Models = memo(function Models() {
   const settings = useSettingsSelect(selectModelsSettings);
-  return settings ? <ModelsSection settings={settings} t3={t3} /> : null;
+  return settings ? <ModelsSection settings={settings} /> : null;
 });
 
 const Handoffs = memo(function Handoffs() {

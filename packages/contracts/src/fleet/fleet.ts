@@ -129,6 +129,8 @@ export const MachineCapability = z.enum([
   "fsBrowse",
   /** The `project.icons` operation: the images in a project's folder, with their bytes, for the icon picker. */
   "projectIcons",
+  /** `POST /fleet/t3` answers `catalog`: its T3 Code's models, for the board's model pickers (`T3ModelCatalog`). */
+  "t3Catalog",
 ]);
 export type MachineCapability = z.infer<typeof MachineCapability>;
 
@@ -251,6 +253,14 @@ export function machineT3Unavailable(machineName: string, t3: MachineT3Status | 
       return null;
   }
 }
+
+/**
+ * Whether a machine's T3 Code can take work from the board now: the machine is connected and works for this board, and
+ * its T3 Code is connected with a token that can start threads. Cortex has no T3 Code of its own, so T3 Code is ready
+ * for the board when one machine's is: its model pickers read the models from that machine.
+ */
+export const machineT3Ready = (machine: Pick<Machine, "connection" | "worksHere" | "t3">): boolean =>
+  machine.connection === "connected" && machine.worksHere && machine.t3?.state === "connected";
 
 /**
  * Whether git can push from the runner's checkout of a project, to the URL that checkout pushes to. `ok`: a dry-run

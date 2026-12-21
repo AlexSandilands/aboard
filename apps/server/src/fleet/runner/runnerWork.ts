@@ -479,7 +479,7 @@ export function createRunnerWork(deps: {
               job.fence,
             );
           } else await ready();
-          const request = asRunnerRequest(
+          const decided = asRunnerRequest(
             {
               ...sent,
               run: adopted,
@@ -515,6 +515,9 @@ export function createRunnerWork(deps: {
             },
             task !== null,
           );
+          // Still a nudge, for the machine's runner to post into the task's thread when that is in this machine's T3
+          // Code, or to start afresh from the branch it names when not (createMachineRunner).
+          const request: RunnerRequest = sent.kind === "nudge" ? { ...decided, kind: "nudge" } : decided;
           // Its lease first, whatever runner takes it (ADR 0048): the runner asks it again at each step it starts.
           await lease?.check();
           // Right before the start, with nothing awaited between: a stop that came after the guard ended still counts.

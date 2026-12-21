@@ -214,8 +214,8 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
   // What this board starts on this computer reaches every board of the server over `/mcp`, so it is told which is its own.
   const ownBoardRef = () => deps.config.boardRef?.() ?? null;
   // This computer's own T3 Code. On Cortex it is kept on purpose, with its discovery, boardRef and withBoardNote, for
-  // a T3 client Cortex may ship later to manage sessions from the browser. Today Sail's nudges reach it for a thread
-  // link that names no machine (one brought from an old board), and a T3 run on a task no machine holds.
+  // a T3 client Cortex may ship later to manage sessions from the browser. Today a message into a thread link that
+  // names no machine (one brought from an old board, by the review loop or `message_task_thread`) reaches it.
   const ownT3 = createT3Integration({
     t3Home: deps.config.t3Home,
     bus: deps.bus,
