@@ -226,8 +226,9 @@ export interface ProjectsService {
   /**
    * In the cloud: `folder` on that machine has this git `origin` by now. The repository it names is kept on the project
    * the folder is the key of, if any (`Project.onMachine.remote`), until it is keyed by it (fleet/cortex/folderProjects.ts).
+   * Null when the machine looked and the folder has none: one kept before is forgotten.
    */
-  noticeRemote(machineId: string, folder: string, origin: string): void;
+  noticeRemote(machineId: string, folder: string, origin: string | null): void;
   /**
    * Keys a folder project by the remote noticed in its folder; its **Runs on** stays. Null when it no longer is that
    * folder with that remote, is being moved, or another project here has the repository.

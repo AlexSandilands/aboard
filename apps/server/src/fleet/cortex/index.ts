@@ -438,7 +438,7 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
       });
       if (!res.ok) throw new Error(`it answered ${res.status}`);
       for (const { folder, repository } of MachineFolderRemotes.parse(await res.json()).remotes) {
-        projects.noticeRemote(machine.id, folder, repositoryUrl(repository));
+        projects.noticeRemote(machine.id, folder, repository === null ? null : repositoryUrl(repository));
       }
     } catch (error) {
       log.warn(`[fleet] ${machine.name}: couldn't read its folders' repositories: ${messageOf(error)}`);

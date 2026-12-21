@@ -249,19 +249,35 @@ async function originOf(gitDir: string): Promise<string | null> {
 }
 
 /**
+ * The Git directory of the main checkout `folder` is the top of; null when it is the top of none. Its `.git` is a file for
+ * a linked worktree and a submodule, which aren't one, and for a checkout made with `--separate-git-dir`, which is.
+ */
+async function mainGitDir(folder: string, runGit: RunGit): Promise<string | null> {
+  const dotGit = join(folder, ".git");
+  try {
+    if (statSync(dotGit).isDirectory()) return dotGit;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT" && existsSync(folder)) return null;
+    throw error;
+  }
+  const asked = ["--absolute-git-dir", "--git-common-dir", "--show-superproject-working-tree"];
+  const parsed = await runGit(["rev-parse", ...asked], folder);
+  if (parsed.code !== 0) throw new Error(parsed.stderr.trim() || `git can't read ${folder}`);
+  const [gitDir = "", common = "", superproject = ""] = parsed.stdout.trim().split("\n");
+  const own = samePath(canonicalPath(gitDir.trim()), canonicalPath(resolve(folder, common.trim())));
+  return own && !superproject ? gitDir.trim() : null;
+}
+
+/**
  * The address of the repository `folder` is the top of a main checkout of, by its `origin`; null for anything else: a
- * folder inside a checkout, a linked worktree or submodule (whose `.git` is a file), one with no `origin`. Git is asked
- * only where there is a `.git` folder, as this runs at every step of a folder picker and at every check of a machine.
+ * folder inside a checkout, a linked worktree, a submodule, one with no `origin` or one that names none. Throws when it
+ * can't be told now: the folder isn't there, or git can't read it. Git is asked only where there is a `.git`, as this runs
+ * at every step of a folder picker and at every check of a machine.
  */
 export async function checkoutRepository(folder: string, runGit: RunGit): Promise<string | null> {
-  const gitDir = join(folder, ".git");
-  try {
-    if (!statSync(gitDir).isDirectory()) return null;
-  } catch {
-    return null;
-  }
+  const gitDir = await mainGitDir(folder, runGit);
   // Of this folder alone: git would go on to the repository around a broken one.
-  return originAddressOf(await configuredOrigin(folder, runGit, gitDir).catch(() => ""));
+  return gitDir === null ? null : originAddressOf(await configuredOrigin(folder, runGit, gitDir));
 }
 
 /**

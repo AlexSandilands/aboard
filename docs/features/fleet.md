@@ -1487,8 +1487,9 @@ so a folder the owner moved is followed. A git remote the folder has gained (`on
 until the project is keyed by it, which Cortex does once nothing works there ([adding a folder](cortex.md#adding-a-folder)):
 the folder is then its checkout here like any other. So that a remote is noticed without a call that names the folder,
 Cortex sends the folders of its folder projects here after each status (`noticeRemotes` in `fleet/cortex/index.ts`), and
-the runner answers which are the top of a main checkout and their `origin`'s address. Cortex names them because the
-runner has no record of a project it never ran anything for. The runner records each folder in its mapping
+the runner answers the address of each one's `origin`, or that it is no main checkout of a repository, which clears an
+address noticed before. One it can't look at (a drive that isn't mounted) is left out, and keeps what was noticed. Cortex
+names them because the runner has no record of a project it never ran anything for. The runner records each folder in its mapping
 of the board's projects (`copied_projects.checkout`, as resolved when chosen) and that record is the truth. Cortex
 reads what the runner reports, `checkouts` in `/fleet/status` beside `pushes`, live in memory, and keeps a copy too.
 

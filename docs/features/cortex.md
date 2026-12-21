@@ -1215,8 +1215,9 @@ so its Folder row and placement read it as they read any project's folder there.
 
 [ADR 0049](../decisions/0049-a-local-cortex-uses-this-computers-gh.md#a-folder-with-an-origin-is-keyed-by-its-repository).
 A folder whose `origin` names a repository, on any host, is that repository's project, with the folder as its checkout on
-the machine. Only the top of a main checkout counts: a subfolder, a linked worktree and a folder with no such `origin` are
-[projects of the folder](#projects-by-machine-and-folder). The `origin` is read as git reads it (`originAddressOf` in
+the machine. Only the top of a main checkout counts, one made with `--separate-git-dir` too: a subfolder, a linked
+worktree, a submodule and a folder with no such `origin` are [projects of the folder](#projects-by-machine-and-folder).
+The `origin` is read as git reads it (`originAddressOf` in
 contracts): `mirror.example/team/app.git`, with no scheme and no `host:`, is a path on disk, though typed as a project's
 repository it is an address. `forge:team/app.git`, with no user and no dot in its host, is `forge/team/app`. Of
 several URLs the first counts, the one git fetches from (`configuredOrigin` in `fleet/shared/repositoryOf.ts`).
@@ -1255,7 +1256,8 @@ A folder that already has a project of its own stays with it, and that project i
 - **Noticing.** The address is kept on the project (`noticeRemote` in `services/projects.ts`; `Project.onMachine.remote`,
   `projects.machine_folder_remote`, migration `086`). Two things tell of it. At each check of the machine (every half
   minute) Cortex asks it which of the folder projects' folders there have a repository
-  (`POST /fleet/folders/remotes`, capability `folderRemotes`), those it never ran anything for too. And a call it passes on
+  (`POST /fleet/folders/remotes`, capability `folderRemotes`), those it never ran anything for too. A folder that has none
+  any more loses the address noticed before; one the machine can't look at now keeps it. And a call it passes on
   says which remote it read from the folder's `origin` (`origins` on `CallToolParams`, by folder, beside the arguments: a
   `repository` the agent named from a folder with no remote is another project's, not the folder's), when that is exactly a
   folder project's folder there, also when the repository already matched another project. A machine that has run one of

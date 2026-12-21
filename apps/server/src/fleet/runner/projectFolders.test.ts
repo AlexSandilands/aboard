@@ -185,6 +185,39 @@ describe("checking a folder for a project's checkout", () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
+  it("takes a main checkout whose Git directory is elsewhere, and neither its worktree nor its submodule", async () => {
+    const root = join(home, "Projects", "separate");
+    const main = join(root, "main");
+    mkdirSync(root);
+    git(root, "init", "--quiet", `--separate-git-dir=${join(root, "store.git")}`, main);
+    git(main, "remote", "add", "origin", "https://github.com/acme/app.git");
+    git(main, "commit", "--quiet", "--allow-empty", "-m", "first");
+    git(main, "worktree", "add", "--quiet", "-b", "linked", join(root, "linked"));
+    const other = join(home, "Projects", "other");
+    git(main, "-c", "protocol.file.allow=always", "submodule", "--quiet", "add", other, "sub");
+    git(join(main, "sub"), "remote", "set-url", "origin", "https://github.com/acme/other.git");
+
+    expect(await checkoutRepository(main, runGit)).toBe(REMOTE);
+    expect((await checkCheckout(main, REMOTE, rules)).check.ok).toBe(true);
+    expect(await checkoutRepository(join(root, "linked"), runGit)).toBeNull();
+    expect(await checkoutRepository(join(main, "sub"), runGit)).toBeNull();
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  it("tells a folder with no repository from one it can't look at", async () => {
+    expect(await checkoutRepository(join(home, "Projects", "plain"), runGit)).toBeNull();
+    expect(await checkoutRepository(join(home, "Projects", "nameless"), runGit)).toBeNull();
+    await expect(checkoutRepository(join(home, "Projects", "gone"), runGit)).rejects.toThrow("ENOENT");
+    const dir = repo(join(home, "Projects", "unreadable"), "https://github.com/acme/app.git");
+    appendFileSync(join(dir, ".git", "config"), "[broken\n");
+    await expect(checkoutRepository(dir, runGit)).rejects.toThrow("bad config line");
+    // Its Git directory is somewhere that isn't there now.
+    rmSync(join(dir, ".git"), { recursive: true });
+    writeFileSync(join(dir, ".git"), "gitdir: /nowhere/app.git\n");
+    await expect(checkoutRepository(dir, runGit)).rejects.toThrow(/not a git repository|valid repository/);
+    rmSync(dir, { recursive: true, force: true });
+  });
+
   it("doesn't take the repository around a folder for the folder's own", async () => {
     // Not a repository, so git by itself would look further up.
     const dir = join(home, "Projects", "app", "broken");

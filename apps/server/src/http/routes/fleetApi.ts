@@ -426,15 +426,18 @@ export function registerFleetApiRoutes(
     }),
   );
 
-  // Which folders of the board's folder projects have a repository by now, for the board to know them by it.
+  // The repository each folder of the board's folder projects has by now, for the board to know them by it.
   app.post(
     FLEET_FOLDER_REMOTES_PATH,
     handle(async (c) => {
       const asked = await parseBody(c, MachineFolderRemotesRequest);
       const remotes: MachineFolderRemotes["remotes"] = [];
       await mapWithConcurrency(asked.folders, FOLDERS_AT_ONCE, async (folder) => {
-        const repository = await checkoutRepository(folder, folders.runGit);
-        if (repository) remotes.push({ folder, repository });
+        try {
+          remotes.push({ folder, repository: await checkoutRepository(folder, folders.runGit) });
+        } catch {
+          // Can't be told now (a drive that isn't mounted, say): left out, so the board keeps what it knew.
+        }
       });
       return c.json({ remotes } satisfies MachineFolderRemotes);
     }),

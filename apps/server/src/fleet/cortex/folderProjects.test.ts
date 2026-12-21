@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { appendFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BRAND, repositoryUrl, type AddedProject, type UpdatedProject } from "@repo/contracts";
@@ -337,6 +337,42 @@ describe("a folder project whose folder has gained a repository", () => {
       expect(checkout(id)).toMatchObject({ state: "ready" });
     },
   );
+
+  it.each([
+    ["is removed", (folder: string) => git(folder, "remote", "remove", "origin")],
+    ["becomes a path on disk", (folder: string) => git(folder, "remote", "set-url", "origin", "/srv/git/app.git")],
+  ])("is no longer offered an address once its origin %s", async (what, change) => {
+    const folder = repo(what.replaceAll(" ", "-"), "git@github-work:acme/lost.git");
+    const { board, machine, project, now, checkout } = await noticed(folder);
+    expect(now().onMachine?.remote).toBe("github-work/acme/lost");
+    change(folder);
+    await board.integrations.fleet.check(machine.id);
+    expect(now()).toMatchObject({ repository: null, onMachine: { machineId: machine.id, folder, remote: null } });
+    expect(checkout(project.id)).toBeNull();
+    // And offered again if it comes back.
+    git(folder, "config", "--replace-all", "remote.origin.url", "git@github-work:acme/lost.git");
+    await board.integrations.fleet.check(machine.id);
+    expect(now().onMachine?.remote).toBe("github-work/acme/lost");
+  });
+
+  it("keeps the address while its folder can't be looked at", async () => {
+    const folder = repo("away", "git@github-work:acme/away.git");
+    const { board, machine, now } = await noticed(folder);
+    renameSync(folder, `${folder}-unmounted`);
+    await board.integrations.fleet.check(machine.id);
+    expect(now().onMachine?.remote).toBe("github-work/acme/away");
+  });
+
+  it("is noticed and keyed in a main checkout whose Git directory is elsewhere", async () => {
+    const folder = at("separate");
+    git(home, "init", "--quiet", `--separate-git-dir=${at("separate.git")}`, folder);
+    git(folder, "remote", "add", "origin", "https://github.com/acme/separate.git");
+    const { project, now, folderProjects, checkout } = await noticed(folder);
+    expect(now().onMachine?.remote).toBe("github.com/acme/separate");
+    await folderProjects.keyNoticed();
+    expect(now()).toMatchObject({ repository: "github.com/acme/separate", onMachine: null });
+    expect(checkout(project.id)).toMatchObject({ state: "ready", path: "~/separate" });
+  });
 
   it("isn't noticed on a machine too old to be asked, which keeps its status", async () => {
     const { board, machine, net, project, now } = await noticed(at("lab"));

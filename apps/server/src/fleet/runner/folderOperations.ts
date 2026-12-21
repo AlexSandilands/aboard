@@ -56,7 +56,9 @@ export function folderOperations(deps: { runGit: RunGit; platform?: NodeJS.Platf
       // `cwd` is the home folder of the user the runner runs as: where an empty path and `~` start.
       run: async ({ args, cwd }): Promise<FsBrowseResult> => {
         const listing = browseDirectory(args.path, deps.platform ?? process.platform, cwd);
-        return { ...listing, repository: await checkoutRepository(listing.path, deps.runGit) };
+        // A folder git can't read is still one to pick.
+        const repository = await checkoutRepository(listing.path, deps.runGit).catch(() => null);
+        return { ...listing, repository };
       },
     }),
     defineOperation({

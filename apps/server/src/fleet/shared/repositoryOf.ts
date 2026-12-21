@@ -11,11 +11,14 @@ export function remoteIdentity(url: string): string | null {
  * The URL git fetches a folder's `origin` from, or "" for none: the first of several (it only pushes to the others),
  * counted from after an empty one, which clears those before it. As configured: `git remote get-url` applies `insteadOf`
  * rewrites, which can name a mirror or a local path. `gitDir` reads that repository alone, never one around the folder.
+ * Throws when git can't read the config.
  */
 export async function configuredOrigin(folder: string, runGit: RunGit, gitDir?: string): Promise<string> {
   const of = gitDir ? [`--git-dir=${gitDir}`] : [];
   const result = await runGit([...of, "config", "--get-all", "remote.origin.url"], folder);
-  if (result.code !== 0) return "";
+  // What `git config` answers for a key that isn't set.
+  if (result.code === 1) return "";
+  if (result.code !== 0) throw new Error(result.stderr.trim() || `git config failed in ${folder}`);
   const urls = result.stdout
     .replace(/\r?\n$/, "")
     .split("\n")

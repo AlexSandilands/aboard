@@ -604,12 +604,15 @@ export function createProjectsService(
   /**
    * In the cloud: a call `machineId` passed on, or its status, names a repository for a folder that is a project's key
    * there, so that folder has gained a git remote. It is kept on the project, which is then keyed by it
-   * (cortex.md#projects-by-machine-and-folder). A project being moved is left alone: nothing changes it meanwhile.
+   * (cortex.md#projects-by-machine-and-folder). Null, from its status, forgets one the folder no longer has. A project
+   * being moved is left alone: nothing changes it meanwhile.
    */
-  function noticeRemote(machineId: string, path: string, origin: string) {
-    const address = originAddressOf(origin);
-    const project = address ? ownFolderOn(machineId, path) : undefined;
-    if (!address || !project?.onMachine || project.onMachine.remote === address || locked.has(project.id)) return;
+  function noticeRemote(machineId: string, path: string, origin: string | null) {
+    const address = origin === null ? null : originAddressOf(origin);
+    // An origin that names no repository says nothing by itself: a call's may be rewritten (`insteadOf`) to a path.
+    if (origin !== null && address === null) return;
+    const project = ownFolderOn(machineId, path);
+    if (!project?.onMachine || (project.onMachine.remote ?? null) === address || locked.has(project.id)) return;
     const onMachine = { ...project.onMachine, remote: address };
     try {
       core.write((fx) => {

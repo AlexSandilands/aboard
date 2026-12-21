@@ -129,7 +129,7 @@ export const MachineCapability = z.enum([
   "fsBrowse",
   /** The `project.icons` operation: the images in a project's folder, with their bytes, for the icon picker. */
   "projectIcons",
-  /** `POST /fleet/folders/remotes`: which of the board's folder projects' folders have a repository by now. */
+  /** `POST /fleet/folders/remotes`: the repository each of the board's folder projects' folders has by now. */
   "folderRemotes",
   /** `POST /fleet/t3` answers `catalog`: its T3 Code's models, for the board's model pickers (`T3ModelCatalog`). */
   "t3Catalog",
