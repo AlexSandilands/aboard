@@ -1096,7 +1096,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     t3Status: () => t3.status(),
     gitHostStatuses: () => hosts.statuses(),
     githubApp,
-    githubGh: githubLogins?.gh ?? null,
+    checkGh: async () => (await githubLogins?.gh?.check()) ?? null,
     reachesRepository: (address) => {
       const at = repositoryAt(address);
       return at !== null && (hosts.forHost(at.host)?.reaches(at.host) ?? false);

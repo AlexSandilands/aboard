@@ -1,6 +1,5 @@
 import type { ModelPriceService } from "./usage/modelPrices.ts";
 import type { GithubApp } from "./git/githubApp.ts";
-import type { GhStatus } from "./git/githubStatus.ts";
 import type { T3ThreadUsage } from "./usage/t3Usage.ts";
 import type { RepoGate } from "../sail/repoGate.ts";
 import type {
@@ -141,8 +140,11 @@ export interface Integrations {
   gitHostStatuses(): GitHostStatus[];
   /** Cortex's GitHub App (ADR 0034), which its GitHub calls go through while one is connected; null in any other role. */
   githubApp: GithubApp | null;
-  /** The `gh` of the user's own computer (ADR 0049), which Cortex uses while no app is connected; null where it has none. */
-  githubGh: GhStatus | null;
+  /**
+   * The `gh` of the user's own computer, read now: what Cortex reaches GitHub with while no app is connected (ADR 0049).
+   * Null where it never runs one.
+   */
+  checkGh(): Promise<GitHostStatus | null>;
   /** Whether a git host is signed in to for the repository at this address, on the last status read. */
   reachesRepository(address: string): boolean;
   /** Whether an unfinished PR on the host keeps a Review task from Done (see GitHost.holdsTasks). */

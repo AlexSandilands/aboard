@@ -30,7 +30,7 @@ const Return = z.object({
  * to Settings. Only in the cortex role: a runner reaches GitHub with `gh`.
  */
 export function registerGithubAppRoutes(app: Hono, { config, integrations, server }: AppContext): void {
-  const { githubApp, githubGh } = integrations;
+  const githubApp = integrations.githubApp;
   if (config.role !== "cortex" || !githubApp || !config.signIn) return;
   const signIn = config.signIn;
   const origin = () => publicOrigin(signIn, config.port);
@@ -80,7 +80,7 @@ export function registerGithubAppRoutes(app: Hono, { config, integrations, serve
     handle(async (c) => {
       c.header("cache-control", "no-store");
       // `gh` is read again rather than answered from the last check: the owner looks here right after signing it in.
-      const [appStatus, gh] = await Promise.all([githubApp.status(), githubGh?.check() ?? null]);
+      const [appStatus, gh] = await Promise.all([githubApp.status(), integrations.checkGh()]);
       return c.json({ app: appStatus, gh } satisfies GithubStatus);
     }),
   );
