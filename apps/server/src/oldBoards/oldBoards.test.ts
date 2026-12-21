@@ -53,7 +53,7 @@ import { oldBoardDirOf } from "./service.ts";
 import { BringCrash } from "./bring.ts";
 import { boardConfig } from "../boards/folders.ts";
 import type { IntegrationOverrides } from "../integrations/deps.ts";
-import { SERVER_WAIT } from "../test/timeouts.ts";
+import { DISK_TEST_TIMEOUT, SERVER_WAIT } from "../test/timeouts.ts";
 
 // Bringing an old board server's boards into Cortex by reading its data folder, and board files (#410): the folder is
 // written by a real board server, then read with that server stopped.
@@ -1298,7 +1298,9 @@ async function importFile(browser: Awaited<ReturnType<typeof ownerBrowser>>, pat
   });
 }
 
-describe("board files", () => {
+// Each test builds an old folder, writes a board file and imports it into a Cortex: real database files, which a busy
+// Windows runner has taken past the default 15s to write.
+describe("board files", { timeout: DISK_TEST_TIMEOUT }, () => {
   it("an old folder's file imports on a Cortex elsewhere, once, with its folders waiting for this computer's runner", async () => {
     const old = await oldFolder();
     const work = mkdtempSync(join(tmpdir(), `${BRAND.id}-file-`));
