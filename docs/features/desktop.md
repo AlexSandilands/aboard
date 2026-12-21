@@ -20,10 +20,11 @@ versions before Cortex was the only server, reads as no choice, so the first run
 | `this-computer` | This computer's Cortex (`localCortexEnv`: role `cortex`, `local` sign-in, the runner inside it on the runner's home and port), on 4319 in `~/.<id>-cortex` | It, at `http://127.0.0.1:4319` (`localCortexUrl`)    |
 | `elsewhere`     | The runner alone (`--runner`, `~/.<id>-runner` on 4318), joined to the Cortex chosen                                                                         | That Cortex, signed in [through the browser](#signing-in-to-cortex) |
 
-- **This computer** needs no question after the choice: the app saves its Cortex's address as `cortexUrl`, starts it
-  (Starting the server, then the board), and Cortex joins its own runner in-process
+- **This computer** needs no question after the choice: the app shows Starting the server from the click on, saves
+  its Cortex's address as `cortexUrl`, starts it and opens the board, and Cortex joins its own runner in-process
   ([Cortex](cortex.md#this-computers-runner)). There is no sign-in: `local` sign-in lets the app's window in from
-  loopback.
+  loopback. If this computer's runner works for another server, the app asks before taking it back
+  (`takeoverDialog`); Cancel returns to the first run as it was, and a runner that won't stop returns to it saying why.
 - **Cloud and Somewhere else** ask for the address on a page with a form (the only one with a form: it submits to
   `https://app.invalid/connect?address=`, which `form-action` in its CSP allows and nothing else). Cloud also opens the
   [hosting guide](../guide/hosting.md) (`HOSTING_GUIDE_URL`, from the repository in `package.json`). The address is
@@ -115,6 +116,12 @@ start that finishes after a quit began stops what it started.
 - on the message `"shutdown"` it closes the server and database and exits. The shell sends it on quit and
   kills the process after 5 seconds. A clean stop checkpoints the SQLite WAL, which a kill skips on
   Windows.
+
+The one-shot commands the app runs from the bundle (`runBundleCommand`: `connect`, `service …`, `old-boards export`)
+are utility processes too, and the parent port would keep each one alive after it finished, until the app's timeout
+killed it. So `main.ts` ends every command through `endCommand` (`cli/endCommand.ts`): with a parent port it waits for
+stdout and stderr to flush, as the app parses what they print and pipes are asynchronous on Windows, then exits with
+the command's code. From a terminal it only sets the exit code, as before. The app's timeouts stay, as a safety net.
 
 An unexpected exit after startup doesn't quit the app. For this computer's Cortex its page says the server stopped, with
 **Start it again**; for a runner alone the tray's tooltip says so. Either way the tray's **Restart server** becomes
