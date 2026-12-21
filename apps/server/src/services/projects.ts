@@ -4,6 +4,7 @@ import {
   overrideValue,
   proposeChecks,
   withLastVerify,
+  originAddressOf,
   repositoryAddressOf,
   repositoryName,
   RUN_HERE,
@@ -605,8 +606,8 @@ export function createProjectsService(
    * there, so that folder has gained a git remote. It is kept on the project, which is then keyed by it
    * (cortex.md#projects-by-machine-and-folder). A project being moved is left alone: nothing changes it meanwhile.
    */
-  function noticeRemote(machineId: string, path: string, repository: string) {
-    const address = repositoryAddressOf(repository);
+  function noticeRemote(machineId: string, path: string, origin: string) {
+    const address = originAddressOf(origin);
     const project = address ? ownFolderOn(machineId, path) : undefined;
     if (!address || !project?.onMachine || project.onMachine.remote === address || locked.has(project.id)) return;
     const onMachine = { ...project.onMachine, remote: address };

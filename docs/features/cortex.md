@@ -1216,7 +1216,9 @@ so its Folder row and placement read it as they read any project's folder there.
 [ADR 0049](../decisions/0049-a-local-cortex-uses-this-computers-gh.md#a-folder-with-an-origin-is-keyed-by-its-repository).
 A folder whose `origin` names a repository, on any host, is that repository's project, with the folder as its checkout on
 the machine. Only the top of a main checkout counts: a subfolder, a linked worktree and a folder with no such `origin` are
-[projects of the folder](#projects-by-machine-and-folder).
+[projects of the folder](#projects-by-machine-and-folder). The `origin` is read as git reads it (`originAddressOf` in
+contracts): `mirror.example/team/app.git`, with no scheme and no `host:`, is a path on disk, though typed as a project's
+repository it is an address.
 
 **A new one** (`POST /api/projects` with `onMachine`, `folderProjects.add` in `fleet/cortex/folderProjects.ts`). Cortex
 asks the machine for the folder's repository (`fs.browse`, whose answer has it; the machine reads `.git/config` and runs no

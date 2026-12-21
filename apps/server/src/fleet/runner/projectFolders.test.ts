@@ -18,6 +18,7 @@ import { cloneProgress, cloneProjectOperation, type OperationContext } from "./o
 import {
   checkCheckout,
   checkCloneTarget,
+  checkoutRepository,
   contains,
   expandHome,
   isFullPath,
@@ -131,6 +132,16 @@ describe("checking a folder for a project's checkout", () => {
     expect((await checkCheckout(dir, "forge/team/app", rules)).check).toMatchObject({
       ok: false,
       error: "~/Projects/unrelated is a clone of other/repo, not forge/team/app",
+    });
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  it("refuses an origin that is a relative path, though it reads like the repository's address", async () => {
+    const dir = repo(join(home, "Projects", "relative"), "github.com/acme/app.git");
+    expect(await checkoutRepository(dir)).toBeNull();
+    expect((await checkCheckout(dir, REMOTE, rules)).check).toMatchObject({
+      ok: false,
+      error: "~/Projects/relative's origin, github.com/acme/app.git, names no repository",
     });
     rmSync(dir, { recursive: true, force: true });
   });

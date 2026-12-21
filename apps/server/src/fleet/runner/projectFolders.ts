@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, realpathSync, statSync, type Dirent } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
-import { repositoryAddressOf, repositoryUrl, type MachineCheckoutCheck } from "@repo/contracts";
+import { originAddressOf, repositoryUrl, type MachineCheckoutCheck } from "@repo/contracts";
 import type { RunGit } from "../../integrations/backup/backup.ts";
 import { canonicalPath } from "../../sail/worktrees.ts";
 import { remoteIdentity } from "../shared/repositoryOf.ts";
@@ -173,8 +173,8 @@ export async function checkCheckout(
   const found = remoteIdentity(url);
   // By address too: GitHub's SSH over the HTTPS port (`ssh.github.com`) is the repository the board calls `github.com`.
   // An origin that names no address is no repository's, whatever the other reads as.
-  const address = repositoryAddressOf(url);
-  if (found !== remote && (address === null || address !== repositoryAddressOf(repositoryUrl(remote)))) {
+  const address = originAddressOf(url);
+  if (found !== remote && (address === null || address !== originAddressOf(repositoryUrl(remote)))) {
     return {
       check: refused(
         found ? `${display} is a clone of ${found}, not ${remote}` : `${display}'s origin, ${url}, names no repository`,
@@ -261,7 +261,7 @@ export async function checkoutRepository(folder: string): Promise<string | null>
     return null;
   }
   const url = await originOf(join(folder, ".git"));
-  return url ? repositoryAddressOf(url) : null;
+  return url ? originAddressOf(url) : null;
 }
 
 /**

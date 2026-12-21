@@ -92,7 +92,7 @@ export interface IntegrationDeps {
     | "readOnly"
     | "listCopyProblem"
   > &
-    Partial<Pick<BoardScope, "machines" | "projectMoves">>;
+    Partial<Pick<BoardScope, "gitLogins" | "machines" | "projectMoves">>;
   /** A store's view of the runner it is in (fleet/runner/stores.ts); none for a board. */
   runner?: RunnerScope;
 }

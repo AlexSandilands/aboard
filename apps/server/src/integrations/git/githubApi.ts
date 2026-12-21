@@ -158,8 +158,8 @@ const RATE_LIMIT_TEXT = /rate limit/i;
 const HTTP_VERDICT = /^HTTP 4\d\d\b/;
 
 /**
- * One host from `gh auth status`: `rateLimited` when no login works but one failed only on the API's rate limit;
- * `unreachable` when none works or is rate-limited but gh couldn't reach the host to check one (the network is down).
+ * One host from `gh auth status`: `rateLimited` when its login failed only on the API's rate limit; `unreachable` when gh
+ * couldn't reach the host to check it (the network is down).
  */
 export type GhAuthAccount = GitHostAccount & { rateLimited: boolean };
 
@@ -173,7 +173,8 @@ function isUnreachable(a: AuthEntry): boolean {
 }
 
 /**
- * Parses `gh auth status --json hosts` into one entry per host: its active (or first signed-in) account. A login gh
+ * Parses `gh auth status --json hosts` into one entry per host: its active account, whatever its state, as that is whose
+ * token `gh auth token` gives out. Only where gh marks none active is it the account in the best state. A login gh
  * couldn't check for want of a network still counts as signed in, marked unreachable: the host never said it was bad,
  * and treating it as signed out would lock GitHub out until the next check. Null when the output isn't that shape, as
  * from a `gh` too old for `--json`.
@@ -187,13 +188,14 @@ export function parseGhAuthStatus(stdout: string): GhAuthAccount[] | null {
   }
   const parsed = AuthStatusJson.safeParse(json);
   if (!parsed.success) return null;
-  return Object.entries(parsed.data.hosts).map(([host, accounts]) => {
+  return Object.entries(parsed.data.hosts).map(([host, listed]) => {
+    const active = listed.filter((a) => a.active);
+    const accounts = active.length > 0 ? active : listed;
     const signedIn = accounts.filter((a) => a.state === "success");
     // gh checks a login by asking the API, so a used-up limit makes it call the token invalid.
     const limited = accounts.filter((a) => a.state !== "success" && RATE_LIMIT_TEXT.test(a.error ?? ""));
     const unreachable = accounts.filter(isUnreachable);
-    const pick = (list: typeof accounts) => list.find((a) => a.active) ?? list[0];
-    const account = pick(signedIn) ?? pick(limited) ?? pick(unreachable) ?? accounts[0];
+    const account = signedIn[0] ?? limited[0] ?? unreachable[0] ?? accounts[0];
     const rateLimited = signedIn.length === 0 && limited.length > 0;
     const offline = signedIn.length === 0 && !rateLimited && unreachable.length > 0;
     return {

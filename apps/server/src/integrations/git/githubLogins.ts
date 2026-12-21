@@ -1,4 +1,5 @@
 import { GITHUB_HOST, type GitHostStatus } from "@repo/contracts";
+import { isOwnComputer } from "../../config.ts";
 import type { Logger } from "../util.ts";
 import { defaultRunGh, type RunGh } from "./gh.ts";
 import { createGhTokens, ghRefused, type GithubApiLogin } from "./githubApi.ts";
@@ -93,17 +94,25 @@ export interface GithubLogins {
   gh: GhStatus | null;
 }
 
-/** `ownComputer`: this is the user's own computer (`isOwnComputer` in config.ts). A server anywhere else never runs `gh`. */
+/** What a server on the user's own computer reads of its `gh`; null anywhere else, where it never runs one. */
+export const ownGhStatus = (
+  config: Parameters<typeof isOwnComputer>[0],
+  runGh: RunGh = defaultRunGh,
+): GhStatus | null => (isOwnComputer(config) ? createGhStatus(runGh) : null);
+
+/**
+ * `gh`: `ownGhStatus`, one for every board of the server (`BoardScope.gitLogins`). Each board has its own tokens and
+ * limits, and drops them once any of them has seen another account.
+ */
 export function createGithubLogins(deps: {
   app: GithubApp;
-  ownComputer: boolean;
+  gh: GhStatus | null;
   runGh?: RunGh;
   log?: Logger;
 }): GithubLogins {
-  const { app } = deps;
+  const { app, gh } = deps;
   const log = deps.log ? { log: deps.log } : {};
   const runGh = deps.runGh ?? defaultRunGh;
-  const gh = deps.ownComputer ? createGhStatus(runGh) : null;
   return {
     gh,
     inUse: madeFor(

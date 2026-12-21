@@ -21,14 +21,11 @@ const BARE_SCP = /^([a-z0-9-]+(?:\.[a-z0-9-]+)+):(?!\d+\/)([^/].*?)(?:\.git)?\/?
 /** Other names GitHub answers to: its website's, and the host of its SSH over the HTTPS port. */
 const GITHUB_HOSTS = new Set(["www.github.com", "ssh.github.com"]);
 
-/**
- * The address a git remote, a repository's web page or an address itself names: `host/owner/repo`, lower case, the same
- * for a repository's SSH and HTTPS forms. Null for anything else, a path on disk above all.
- */
-export function repositoryAddressOf(value: string): string | null {
+/** The address `value` names as a remote with a scheme or a user, or in one of the `bare` forms. */
+function addressIn(value: string, bareForms: readonly RegExp[]): string | null {
   const text = value.trim();
   if (/[\s?#\\]/.test(text)) return null;
-  const bare = BARE_SCP.exec(text) ?? BARE_ADDRESS.exec(text);
+  const bare = bareForms.map((form) => form.exec(text)).find((match) => match !== null);
   const found = remoteRepo(text) ?? (bare && { host: bare[1]!.toLowerCase(), repo: bare[2]!.toLowerCase() });
   if (!found) return null;
   const host = GITHUB_HOSTS.has(found.host) ? "github.com" : found.host;
@@ -39,6 +36,19 @@ export function repositoryAddressOf(value: string): string | null {
   if (parts.length < 2 || parts.some((part) => part === "" || part === "." || part === "..")) return null;
   return `${host}/${parts.join("/")}`;
 }
+
+/**
+ * The address a git remote, a repository's web page or an address itself names: `host/owner/repo`, lower case, the same
+ * for a repository's SSH and HTTPS forms. Null for anything else, a path on disk above all. For what a person or an
+ * agent gives; `originAddressOf` reads what a checkout has configured.
+ */
+export const repositoryAddressOf = (value: string): string | null => addressIn(value, [BARE_SCP, BARE_ADDRESS]);
+
+/**
+ * The address a checkout's configured `origin` names, read as git reads it: with no scheme and no `host:`,
+ * `mirror.example/team/app.git` is a folder beside the checkout, not a repository on that host.
+ */
+export const originAddressOf = (origin: string): string | null => addressIn(origin, [BARE_SCP]);
 
 /**
  * An address as a URL, which reads back as that address whatever its host. By itself one whose host has no dot doesn't:

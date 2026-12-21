@@ -44,6 +44,8 @@ beforeAll(() => {
   repo("team", "git@github-team:acme/team.git");
   repo("local", null);
   repo("path-origin", "/srv/git/app.git");
+  // To git a folder beside the checkout, though it reads like an address.
+  repo("relative-origin", "mirror.example/team/app.git");
   git(at("app"), "worktree", "add", "--quiet", at("app-worktree"));
   mkdirSync(at("notes"));
 });
@@ -89,7 +91,8 @@ describe("a machine's folder, to a picker", () => {
     expect(await repositoryOf(at("app") + "/")).toBe("github.com/acme/app");
     expect(await repositoryOf(at("lab"))).toBe("gitlab.example.com/group/sub/lab");
     expect(await repositoryOf(at("over-443"))).toBe("github.com/acme/tunnel");
-    const others = [at("app", "docs"), at("app-worktree"), at("local"), at("path-origin"), at("notes"), home];
+    const paths = [at("path-origin"), at("relative-origin")];
+    const others = [at("app", "docs"), at("app-worktree"), at("local"), ...paths, at("notes"), home];
     expect(await Promise.all(others.map(repositoryOf))).toEqual(others.map(() => null));
   });
 });
@@ -125,7 +128,8 @@ describe("adding a folder", () => {
 
   it("makes a project of the folder itself for a subfolder, a worktree and a folder with no origin", async () => {
     const { machine, add } = await setup();
-    for (const folder of [at("app", "docs"), at("app-worktree"), at("local"), at("notes"), at("path-origin")]) {
+    const paths = [at("path-origin"), at("relative-origin")];
+    for (const folder of [at("app", "docs"), at("app-worktree"), at("local"), at("notes"), ...paths]) {
       expect(await add(folder)).toMatchObject({
         repository: null,
         onMachine: { machineId: machine.id, folder, remote: null },
@@ -332,6 +336,16 @@ describe("a folder project whose folder has gained a repository", () => {
     expect(board.integrations.fleet.checkouts(machine.id)).not.toBeNull();
     expect(net.sent.filter((r) => r.path === "/fleet/folders/remotes")).toHaveLength(1);
     expect(now().onMachine).toMatchObject({ folder: at("app"), remote: null });
+  });
+
+  it("isn't noticed by an origin that is a relative path, though it reads like an address", async () => {
+    const folder = at("relative-origin");
+    const { board, machine, project, now, folderProjects } = await noticed(folder);
+    expect(now().onMachine?.remote).toBeNull();
+    // As a call from an agent in the folder gives it.
+    board.services.projects.noticeRemote(machine.id, folder, "mirror.example/team/app.git");
+    await folderProjects.keyNoticed();
+    expect(now()).toMatchObject({ id: project.id, repository: null, onMachine: { folder, remote: null } });
   });
 
   it("isn't reported for a subfolder, and stays one when a call named the subfolder's remote", async () => {

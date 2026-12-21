@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { mayBeHostAlias, remoteRepo, repositoryAddressOf, repositoryName, repositoryUrl } from "./repository.ts";
+import {
+  mayBeHostAlias,
+  originAddressOf,
+  remoteRepo,
+  repositoryAddressOf,
+  repositoryName,
+  repositoryUrl,
+} from "./repository.ts";
 
 describe("remoteRepo", () => {
   it("reads the host and repository of the URL forms git remotes use", () => {
@@ -61,6 +68,35 @@ describe("repositoryAddressOf", () => {
     [""],
   ])("refuses %s", (value) => {
     expect(repositoryAddressOf(value)).toBeNull();
+  });
+});
+
+describe("originAddressOf", () => {
+  it.each([
+    ["git@github.com:Acme/App.git"],
+    ["https://github.com/acme/app"],
+    ["ssh://git@ssh.github.com:443/acme/app.git"],
+    ["github.com:acme/app.git"],
+    [" https://github.com/acme/app.git\n"],
+  ])("reads %s as the address it is", (origin) => {
+    expect(originAddressOf(origin)).toBe("github.com/acme/app");
+  });
+
+  it("reads back an address written as a URL, whatever its host", () => {
+    expect(originAddressOf(repositoryUrl("forge/team/app"))).toBe("forge/team/app");
+  });
+
+  // Git takes these for folders beside the checkout, which `repositoryAddressOf` can't know of a value typed in.
+  it.each(["mirror.example/team/app.git", "github.com/acme/app", "forge.example.com:8443/team/app"])(
+    "takes %s for no address, as git does",
+    (origin) => {
+      expect(repositoryAddressOf(origin)).not.toBeNull();
+      expect(originAddressOf(origin)).toBeNull();
+    },
+  );
+
+  it.each(["/srv/git/app.git", "../app", "file:///srv/git/app.git", ""])("refuses %s", (origin) => {
+    expect(originAddressOf(origin)).toBeNull();
   });
 });
 

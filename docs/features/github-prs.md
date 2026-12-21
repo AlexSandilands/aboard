@@ -36,13 +36,15 @@ uses `gh`. What follows is `gh`'s.
   is never sent anywhere.
 - And only hosts `gh` is signed in to, since that's where its token is sent. `gh auth status --json
   hosts` and `gh --version` are read every 10 minutes (`githubStatus.ts`): the CLI and its version, then each host and
-  its account. `GET /api/integrations/status` returns them as `gitHosts`, one
-  `GitHostStatus` per kind. A `gh` too old for `--json` falls
+  its active account, whatever its state, since that is whose token `gh auth token` gives out. Only where `gh` marks none
+  active is it the one in the best state (working, then rate-limited, then unreachable).
+  `GET /api/integrations/status` returns them as `gitHosts`, one `GitHostStatus` per kind. A `gh` too old for `--json` falls
   back to the exit code of `gh auth status`, which can't name hosts, so only github.com is used then.
 - The token is `gh auth token --hostname <host>`, kept in memory for five minutes (`githubApi.ts`).
   A 401 on a cached token asks `gh` once more before failing. Once a status read finds `gh` signed in as another account
   (`gh auth switch`), as opening Settings › GitHub does, the token and the rate limits of the one before are dropped, on
-  every host (`createGhLogins` in `githubLogins.ts`). A `gh` too old to list its accounts is followed when the token is
+  every host (`madeFor` in `githubLogins.ts`). The boards of one Cortex share that status (`BoardScope.gitLogins`), so
+  what one of them sees changes the login of all. A `gh` too old to list its accounts is followed when the token is
   read again.
 - **A used-up rate limit isn't being signed out.** `gh auth status` checks a login by calling the API, so when the
   account's limit has run out it calls the token invalid (`HTTP 403: API rate limit exceeded`). `parseGhAuthStatus`
@@ -63,8 +65,7 @@ uses `gh`. What follows is `gh`'s.
   `HTTP 4xx` means the host never judged the login (no answer, or a 5xx during an outage), so `parseGhAuthStatus` keeps that host signed in with
   `GitHostAccount.unreachable: true`: gh still holds the login, so its token may still go there (ADR 0006), and an
   action fails with the real network error rather than "run `gh auth login`". A bad token (`HTTP 401`) still signs the
-  host out. A working login wins over a rate-limited one, which wins over an unreachable one. While any host is
-  unreachable, `ensure()` reads the status again after `GH_STATUS_RETRY_MS` (30 s) instead of 10 minutes. And before
+  host out. While any host is unreachable, `ensure()` reads the status again after `GH_STATUS_RETRY_MS` (30 s) instead of 10 minutes. And before
   `requireSignedIn` refuses a host gh could serve on a cached status, it reads the status once more, so one bad check can't lock GitHub
   out until the next. Settings shows these states on the host's row while `gh` is the login in use.
 

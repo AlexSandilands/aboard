@@ -157,16 +157,31 @@ describe("parseGhAuthStatus", () => {
     ]);
   });
 
-  it("prefers a working login, then a rate-limited one, over an unreachable one", () => {
+  it.each([
+    ["rate-limited", "HTTP 403: API rate limit exceeded", { authenticated: false, rateLimited: true }],
+    ["expired", "HTTP 401: Bad credentials", { authenticated: false, rateLimited: false }],
+    ["unreachable", "dial tcp: no such host", { authenticated: true, rateLimited: false, unreachable: true }],
+  ])("goes by the active account, whose token gh gives out, when it is %s and another works", (_, error, state) => {
+    const stdout = JSON.stringify({
+      hosts: {
+        "github.com": [
+          { state: "success", active: false, login: "before" },
+          { state: "error", active: true, login: "now", error },
+        ],
+      },
+    });
+    expect(parseGhAuthStatus(stdout)).toEqual([{ host: "github.com", login: "now", ...state }]);
+  });
+
+  it("prefers a working login, then a rate-limited one, over an unreachable one, when gh marks none active", () => {
     const offline = {
       state: "error",
-      active: true,
       login: "away",
       error: "dial tcp: lookup api.github.com: no such host",
     };
     const stdout = JSON.stringify({
       hosts: {
-        "github.com": [offline, { state: "success", active: false, login: "me" }],
+        "github.com": [offline, { state: "success", login: "me" }],
         "ghe.example.com": [offline, { state: "error", login: "limited", error: "HTTP 403: API rate limit exceeded" }],
       },
     });

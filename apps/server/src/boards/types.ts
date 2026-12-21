@@ -1,5 +1,6 @@
 import type { BoardRef, CreateBoardInput, DeviceMachine, ListedBoard, UpdateBoardInput } from "@repo/contracts";
 import type { AppContext } from "../app.ts";
+import type { SharedGitLogins } from "../integrations/index.ts";
 import type { PriceListState } from "../integrations/usage/modelPrices.ts";
 import type { BoardBringing } from "../oldBoards/service.ts";
 import type { ProjectMoves } from "../projectMoves/index.ts";
@@ -90,6 +91,8 @@ export interface BoardScope extends ServerData {
   failedSignIns: FailureLimit;
   appSignIns: AppSignInCodes;
   priceList: PriceListState;
+  /** One for every board, so a change of account that one of them sees changes the login of all. */
+  gitLogins: SharedGitLogins;
   /** The server's machines, which work for every board here (ADR 0038). */
   machines: SharedMachines;
   /** Moves of a project from one board here to another (ADR 0040). */

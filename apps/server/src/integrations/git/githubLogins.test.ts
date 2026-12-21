@@ -1,9 +1,12 @@
+import { rmSync } from "node:fs";
 import { GITHUB_APP_PATH, type GithubStatus } from "@repo/contracts";
 import { describe, expect, it, vi } from "vitest";
+import { createApp } from "../../app.ts";
+import { openBoards } from "../../boards/host.ts";
 import { createFakeGithub, fakePr } from "../../test/fakeGithub.ts";
 import { createFakeGithubApp } from "../../test/fakeGithubApp.ts";
-import { createTestHarness } from "../../test/harness.ts";
-import { LOCAL_SIGN_IN, OWN_COMPUTER, TEST_SIGN_IN } from "../../test/serverConfig.ts";
+import { createTestHarness, withoutProcesses } from "../../test/harness.ts";
+import { LOCAL_SIGN_IN, OWN_COMPUTER, serverConfig, TEST_SIGN_IN } from "../../test/serverConfig.ts";
 import type { FetchFn } from "../t3/t3.ts";
 import { GhError, type RunGh } from "./gh.ts";
 import type { GitHost } from "./gitHost.ts";
@@ -60,11 +63,11 @@ function setup(config: Harness = OWN_COMPUTER, opts: { runGh?: RunGh; rest?: Fet
   const refresh = () => h.integrations.refreshLink(link.id);
   // The whole host, of which runs are given a part.
   const host = () => h.integrations.runTools.gitHost("github.com") as GitHost;
-  return { gh, github, by, runGh, h, project, task, link, app, connect, snapshot, refresh, host };
+  return { gh, github, by, runGh, githubFetch, h, project, task, link, app, connect, snapshot, refresh, host };
 }
 
 /** What Settings › GitHub reads, as the board's own page on this computer asks. */
-const read = async ({ h }: Pick<ReturnType<typeof setup>, "h">) => {
+const read = async ({ h }: { h: { app: Pick<ReturnType<typeof setup>["h"]["app"], "request"> } }) => {
   const res = await h.app.request(
     GITHUB_APP_PATH,
     { headers: { host: "127.0.0.1:4317", "sec-fetch-site": "same-origin" } },
@@ -73,15 +76,28 @@ const read = async ({ h }: Pick<ReturnType<typeof setup>, "h">) => {
   return (await res.json()) as GithubStatus;
 };
 
-/** A `gh` signed in as `me`, until it is switched to `ana`. */
-function switchedGh() {
+/**
+ * A `gh` signed in as `me`, until it is switched to `ana`; `me` stays signed in, as with `gh auth switch`. `failing`:
+ * what GitHub answers when gh checks `ana`.
+ */
+function switchedGh(failing?: string) {
   let ana = false;
   const base = createFakeGithub().runGh;
   const runGh: RunGh = async (args, opts) => {
-    if (!ana || args[0] !== "auth") return base(args, opts);
-    return args[1] === "token"
-      ? OTHER_TOKEN.replace("bearer ", "")
-      : (await base(args, opts)).replace('"login":"me"', '"login":"ana"');
+    if (!ana || args[0] === "--version") return base(args, opts);
+    if (args[0] === "auth" && args[1] === "token") return OTHER_TOKEN.replace("bearer ", "");
+    if (args[0] === "auth" && args[1] === "status") {
+      const accounts = [
+        { state: "success", active: false, host: "github.com", login: "me" },
+        { state: failing ? "error" : "success", error: failing, active: true, host: "github.com", login: "ana" },
+      ];
+      return JSON.stringify({ hosts: { "github.com": accounts } });
+    }
+    if (args[0] === "api" && args[1] === "rate_limit" && failing?.includes("rate limit")) {
+      const reset = Math.ceil(Date.now() / 1000) + 1800;
+      return JSON.stringify({ resources: { core: { limit: 5000, remaining: 0, reset } } });
+    }
+    return base(args, opts);
   };
   return { runGh, switchAccount: () => (ana = true) };
 }
@@ -267,6 +283,70 @@ describe("changing the login while the server runs", () => {
     switchAccount();
     await read(s);
     expect(await s.host().getIssue(issue)).toMatchObject({ title: "Crash" });
+  });
+
+  it("goes over to an account that is out of requests while the one before still works", async () => {
+    const { runGh, switchAccount } = switchedGh("HTTP 403: API rate limit exceeded");
+    const s = setup(OWN_COMPUTER, { runGh });
+    const headOid = "a".repeat(40);
+    s.gh.prs.set("kay/board#7", fakePr({ headRefOid: headOid }));
+    await s.refresh();
+    s.by.splice(0);
+    switchAccount();
+    expect((await read(s)).gh?.accounts).toMatchObject([{ login: "ana", rateLimit: { resource: "core" } }]);
+    // `core` is what ran out: a review spends GraphQL's own limit.
+    await s.host().postReview(PR, { body: "Looks fine", reviewedSha: headOid, comments: [] });
+    expect(new Set(s.by)).toEqual(new Set(["gh as ana"]));
+  });
+
+  it("refuses a write once gh is switched to an expired account, rather than post as the one before", async () => {
+    const { runGh, switchAccount } = switchedGh("HTTP 401: Bad credentials");
+    const s = setup(OWN_COMPUTER, { runGh });
+    await s.refresh();
+    s.by.splice(0);
+    switchAccount();
+    expect((await read(s)).gh).toMatchObject({ authenticated: false, accounts: [{ login: "ana" }] });
+    const review = { body: "Looks fine", reviewedSha: "a".repeat(40), comments: [] };
+    await expect(s.host().postReview(PR, review)).rejects.toThrow(/not signed in to github\.com/);
+    expect(s.by).toEqual([]);
+  });
+
+  it("goes over on every board of the server once one of them sees the switch", async () => {
+    const { runGh, switchAccount } = switchedGh();
+    const s = setup(OWN_COMPUTER, { runGh });
+    const headOid = "a".repeat(40);
+    s.gh.prs.set("kay/board#7", fakePr({ headRefOid: headOid }));
+    // The port `read` asks at; nothing listens on it.
+    const config = serverConfig({ ...OWN_COMPUTER, port: 4317 });
+    const none = () => new Response(null, { status: 503 });
+    const boards = openBoards({
+      config,
+      overrides: withoutProcesses({ runGh, githubFetch: s.githubFetch, log: { warn() {}, info() {} } }),
+      app: (ctx) => {
+        const app = createApp(ctx);
+        return (request, env) => app.fetch(request, env);
+      },
+      closedApp: () => none,
+    });
+    try {
+      await boards.create({ name: "Work", color: 200 }, boards.defaultId());
+      const [one, other] = boards.contexts();
+      const post = () =>
+        (other!.integrations.runTools.gitHost("github.com") as GitHost).postReview(PR, {
+          body: "Looks fine",
+          reviewedSha: headOid,
+          comments: [],
+        });
+      await post();
+      expect(new Set(s.by.splice(0))).toEqual(new Set(["gh"]));
+      switchAccount();
+      expect((await read({ h: { app: createApp(one!) } })).gh?.accounts).toMatchObject([{ login: "ana" }]);
+      await post();
+      expect(new Set(s.by)).toEqual(new Set(["gh as ana"]));
+    } finally {
+      boards.close();
+      rmSync(config.homeDir, { recursive: true, force: true });
+    }
   });
 
   it("uses gh while the app that is connected can't be read", async () => {

@@ -41,7 +41,7 @@ import { createSailEngine } from "../sail/engine.ts";
 import { createSailRunner } from "../sail/actions.ts";
 import type { Runner } from "../sail/types.ts";
 import { boardLabel } from "../boards/label.ts";
-import { boardMcpUrl, boardUrlOf, isOwnComputer } from "../config.ts";
+import { boardMcpUrl, boardUrlOf, type Config } from "../config.ts";
 import { createAgentModels } from "./agents/agentModels.ts";
 import { createAgentSessionsIntegration, sessionKey } from "./agents/agentSessions.ts";
 import { createRepoGate } from "../sail/repoGate.ts";
@@ -54,7 +54,7 @@ import { toAppError } from "./git/gitHost.ts";
 import { createGitHosts, gitHostActions, gitHostIssues } from "./git/gitHosts.ts";
 import { createGithubApp, githubRepositories, projectWanting } from "./git/githubApp.ts";
 import { createGithubHost } from "./git/githubHost.ts";
-import { createGithubLogins } from "./git/githubLogins.ts";
+import { createGithubLogins, ownGhStatus, type GithubLogins } from "./git/githubLogins.ts";
 import { createRepoUrls } from "./git/gitRemote.ts";
 import { createRunTokens } from "../mcp/runTokens.ts";
 import { RUN_TOOLS_PATH, type RunToolsContext } from "../mcp/runTools.ts";
@@ -151,6 +151,16 @@ const WARM_PROVIDERS_AFTER_MS = 5_000;
 /** How long a stop waits for Cortex to say a carried task's links before it goes by what it has. */
 const CURRENT_LINKS_WITHIN_MS = 10_000;
 
+/**
+ * What the boards of one server share of its logins at git hosts, made once for all of them and only passed on by them:
+ * who this computer's `gh` is signed in as (githubLogins.ts).
+ */
+export type SharedGitLogins = Pick<GithubLogins, "gh">;
+export const createSharedGitLogins = (
+  config: Pick<Config, "role" | "signIn" | "localRunner">,
+  overrides: IntegrationOverrides = {},
+): SharedGitLogins => ({ gh: ownGhStatus(config, overrides.runGh) });
+
 /** Builds the git hosts and T3 Code integrations, the review watchdog, backup and Sail. */
 export function createIntegrations(deps: IntegrationDeps, overrides: IntegrationOverrides = {}): Integrations {
   // Cortex reaches GitHub through its own app, shared by every board on it (ADR 0034), and while none is connected on the
@@ -175,7 +185,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
   const githubLogins = githubApp
     ? createGithubLogins({
         app: githubApp,
-        ownComputer: isOwnComputer(deps.config),
+        ...(deps.server?.gitLogins ?? createSharedGitLogins(deps.config, overrides)),
         ...(overrides.runGh ? { runGh: overrides.runGh } : {}),
         ...(overrides.log ? { log: overrides.log } : {}),
       })
