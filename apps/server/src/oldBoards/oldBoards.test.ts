@@ -341,7 +341,9 @@ function arrived(cloud: BoardsServer): Map<string, { id: string; ctx: MovingCont
   return new Map(boards.map((b) => [b.name, { id: b.id, ctx: cloud.host.moving.contextOf(b.id)! }]));
 }
 
-describe("the old folder Cortex offers", () => {
+// Every block here has the disk limit: its tests build old folders and Cortexes, so real database files, which a busy
+// Windows runner has taken past the default 15s to write (22s in #330 for a test that usually takes 4s there).
+describe("the old folder Cortex offers", { timeout: DISK_TEST_TIMEOUT }, () => {
   it("is never its own data dir or its runner's, which an old install's HOME names", () => {
     const base = mkdtempSync(join(tmpdir(), `${BRAND.id}-homes-`));
     // The default runner folder is under the user's home: a throwaway one, never the real one.
@@ -476,7 +478,7 @@ describe("the old folder Cortex offers", () => {
   });
 });
 
-describe("a runner's folder that a launcher names as the old board's", () => {
+describe("a runner's folder that a launcher names as the old board's", { timeout: DISK_TEST_TIMEOUT }, () => {
   it("is never offered, brought or removed, whichever launcher names it with the same HOME", async () => {
     const base = mkdtempSync(join(tmpdir(), `${BRAND.id}-launch-`));
     vi.stubEnv("HOME", base);
@@ -726,7 +728,7 @@ describe("a runner's folder that a launcher names as the old board's", () => {
   });
 });
 
-describe("reading an old board server's folder", () => {
+describe("reading an old board server's folder", { timeout: DISK_TEST_TIMEOUT }, () => {
   it("lists every board with what it brings, the machines to rejoin and worktrees left in place", async () => {
     const old = await oldFolder();
     const before = snapshot(old.dir);
@@ -949,7 +951,7 @@ describe("reading an old board server's folder", () => {
   });
 });
 
-describe("bringing the old folder's boards into a Cortex on this computer", () => {
+describe("bringing the old folder's boards into a Cortex on this computer", { timeout: DISK_TEST_TIMEOUT }, () => {
   it("is all or nothing: a board that fails takes those before it off again, and a stop is undone at the next start", async () => {
     const old = await oldFolder();
     const names = (cloud: BoardsServer) => cloud.host.list().map((b) => b.name);
@@ -1287,7 +1289,7 @@ describe("bringing the old folder's boards into a Cortex on this computer", () =
   });
 });
 
-describe("the report of a bring", () => {
+describe("the report of a bring", { timeout: DISK_TEST_TIMEOUT }, () => {
   type Stored = BroughtBoards & { dismissed?: boolean };
   type Waiting = { boardId: string; folder: string; runners: string[]; line?: string };
 
@@ -1486,7 +1488,7 @@ describe("the report of a bring", () => {
   });
 });
 
-describe("a first run's bring, which takes the starter board's place", () => {
+describe("a first run's bring, which takes the starter board's place", { timeout: DISK_TEST_TIMEOUT }, () => {
   const bringReplacing = (browser: Awaited<ReturnType<typeof ownerBrowser>>) =>
     browser.request(`${OLD_BOARDS_PATH}/bring`, {
       method: "POST",
@@ -1785,8 +1787,6 @@ async function importFile(browser: Awaited<ReturnType<typeof ownerBrowser>>, pat
   });
 }
 
-// Each test builds an old folder, writes a board file and imports it into a Cortex: real database files, which a busy
-// Windows runner has taken past the default 15s to write.
 describe("board files", { timeout: DISK_TEST_TIMEOUT }, () => {
   it("an old folder's file imports on a Cortex elsewhere, once, with its folders waiting for this computer's runner", async () => {
     const old = await oldFolder();
