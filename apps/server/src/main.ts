@@ -1,4 +1,5 @@
 import { BRAND, DEFAULT_RUNNER_PORT, SERVICE_FLAG, brandEnv, localCortexEnv } from "@repo/contracts";
+import { endCommand } from "./cli/endCommand.ts";
 import { defaultHomeDir } from "./config.ts";
 import { runServer, runService } from "./run.ts";
 
@@ -23,28 +24,32 @@ const USAGE = `Usage:
   ${BRAND.id}-server --version`;
 
 const args = process.argv.slice(2);
+// A one-shot command sets this and ends through endCommand; the server branches leave it unset and keep running.
+let code: number | undefined;
 if (args[0] === "service") {
   const { runServiceCommand } = await import("./osService/cli.ts");
-  process.exitCode = await runServiceCommand(args.slice(1));
+  code = await runServiceCommand(args.slice(1));
 } else if (args[0] === "setup") {
   const { runSetupCommand } = await import("./osService/setup.ts");
-  process.exitCode = await runSetupCommand(args.slice(1));
+  code = await runSetupCommand(args.slice(1));
 } else if (args[0] === "sign-in") {
   const { runSignInCommand } = await import("./cli/signIn.ts");
-  process.exitCode = runSignInCommand(args.slice(1));
+  code = runSignInCommand(args.slice(1));
 } else if (args[0] === "old-boards") {
   const { runOldBoardsCommand } = await import("./oldBoards/cli.ts");
-  process.exitCode = await runOldBoardsCommand(args.slice(1));
+  code = await runOldBoardsCommand(args.slice(1));
 } else if (args[0] === "connect") {
   const { runConnectCommand } = await import("./cli/connect.ts");
-  process.exitCode = await runConnectCommand(args.slice(1));
+  code = await runConnectCommand(args.slice(1));
 } else if (args[0] === "share-sessions") {
   const { runShareSessionsCommand } = await import("./cli/shareSessions.ts");
-  process.exitCode = runShareSessionsCommand(args.slice(1));
+  code = runShareSessionsCommand(args.slice(1));
 } else if (args.includes("--version")) {
   console.log(BRAND.version);
+  code = 0;
 } else if (args.includes("--help") || args.includes("-h")) {
   console.log(USAGE);
+  code = 0;
 } else if (args.length === 1 && args[0] === SERVICE_FLAG) {
   await runService(process.env);
 } else if (args.length === 1 && args[0] === "--cortex") {
@@ -59,5 +64,6 @@ if (args[0] === "service") {
   await runServer(process.env, args);
 } else {
   console.error(`Unknown arguments: ${args.join(" ")}\n\n${USAGE}`);
-  process.exitCode = 2;
+  code = 2;
 }
+if (code !== undefined) await endCommand(code);

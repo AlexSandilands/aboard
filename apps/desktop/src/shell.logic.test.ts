@@ -11,11 +11,13 @@ import {
   parseBackgroundColor,
   parseDesktopBadge,
   parseDesktopNotification,
+  firstRunAfterTakeover,
   takeoverDialog,
   TRAY_TEXT,
   trayMcpItem,
   trayToolTip,
 } from "./shell.logic.ts";
+import type { ShellPage } from "./shellPage.logic.ts";
 
 describe("isOwnHealth", () => {
   it("accepts only our brand id, in the role asked for", () => {
@@ -222,5 +224,25 @@ describe("the tray's words", () => {
     expect(dialog.detail).toContain("To run the server here");
     expect(dialog.detail).toContain("https://board.example.com");
     expect(dialog.buttons).toEqual(["Stop and run the server here", "Cancel"]);
+  });
+});
+
+describe("firstRunAfterTakeover", () => {
+  const firstRun: Extract<ShellPage, { kind: "first-run" }> = {
+    kind: "first-run",
+    oldBoard: null,
+    platform: "linux",
+    back: false,
+  };
+
+  it("returns to the first run as it was when the user cancelled", () => {
+    expect(firstRunAfterTakeover(firstRun, { taken: false, refused: null })).toEqual(firstRun);
+  });
+
+  it("says why when the runner didn't stop working for the other server", () => {
+    expect(firstRunAfterTakeover(firstRun, { taken: false, refused: "it didn't answer" })).toEqual({
+      ...firstRun,
+      refused: "it didn't answer",
+    });
   });
 });
