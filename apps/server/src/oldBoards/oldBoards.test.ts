@@ -1348,12 +1348,44 @@ describe("a first run's bring, which takes the starter board's place", () => {
     expect((await (await ownerBrowser(cloud)).request(`${OLD_BOARDS_PATH}/bring`, { method: "POST" })).status).toBe(
       200,
     );
-    // As a first run's bring leaves it when the server stops right after its commit.
-    cloud.host.store.write(() => cloud.host.store.settings.set("oldBoardsStarter", starter));
+    // As a first run's bring leaves it when the server stops right after its commit: two boards of one name.
+    const brought = cloud.host.list().find((b) => b.name === `${old.name} 2`)!;
+    cloud.host.store.write(() => {
+      cloud.host.store.boards.update(brought.id, { name: old.name, color: brought.color });
+      cloud.host.store.settings.set("oldBoardsStarter", starter);
+    });
     const restarted = await cloud.restart();
     await vi.waitFor(() => expect(restarted.host.store.settings.get("oldBoardsStarter")).toBeFalsy());
     expect(restarted.host.store.boards.get(starter)).toBeNull();
-    expect(names(restarted).toSorted()).toEqual([`${old.name} 2`, "Side"].toSorted());
+    expect(names(restarted).toSorted()).toEqual([old.name, "Side"].toSorted());
+    expect(restarted.host.list().find((b) => b.id === restarted.host.defaultId())!.id).toBe(brought.id);
+  });
+
+  it("at that next start, a starter board used since keeps its name, and the bring's result names the free one", async () => {
+    const old = await oldFolder();
+    const cloud = await cortexOn(old.dir);
+    const starter = cloud.host.defaultId();
+    expect((await (await ownerBrowser(cloud)).request(`${OLD_BOARDS_PATH}/bring`, { method: "POST" })).status).toBe(
+      200,
+    );
+    const brought = cloud.host.list().find((b) => b.name === `${old.name} 2`)!;
+    const ctx = cloud.host.moving.contextOf(starter)!;
+    ctx.services.tasks.create({ projectId: ctx.services.projects.findGeneral()!.id, title: "Mine" });
+    cloud.host.store.write(() => {
+      cloud.host.store.boards.update(brought.id, { name: old.name, color: brought.color });
+      const kept = cloud.host.store.settings.get("oldBoardsBrought") as { boards: Array<{ id: string; name: string }> };
+      const boards = kept.boards.map((b) => (b.id === brought.id ? { ...b, name: old.name } : b));
+      cloud.host.store.settings.set("oldBoardsBrought", { ...kept, boards });
+      cloud.host.store.settings.set("oldBoardsStarter", starter);
+    });
+    const restarted = await cloud.restart();
+    await vi.waitFor(() => expect(restarted.host.store.settings.get("oldBoardsStarter")).toBeFalsy());
+    expect(restarted.host.defaultId()).toBe(starter);
+    expect(restarted.host.store.boards.get(brought.id)!.name).toBe(`${old.name} 2`);
+    const view = (await (
+      await (await ownerBrowser(restarted)).request(OLD_BOARDS_PATH, { headers: { accept: "application/json" } })
+    ).json()) as { brought: BroughtBoards | null };
+    expect(view.brought?.boards.find((b) => b.id === brought.id)?.name).toBe(`${old.name} 2`);
   });
 
   it("keeps it for a bring that didn't ask, and for one that failed", async () => {

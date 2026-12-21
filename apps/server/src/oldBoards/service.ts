@@ -191,7 +191,15 @@ export function createBoardBringing(
     await host.moving.replaceStarter(starter).catch((error: unknown) => {
       log.warn(`[boards] couldn't delete the starter board: ${messageOf(error)}`);
     });
-    store.write(() => store.settings.delete(STARTER_KEY));
+    // Kept, as it was used since: the brought board that took its name has a free one, which the result names too.
+    const brought = readBrought();
+    store.write(() => {
+      if (brought) {
+        const boards = brought.boards.map((b) => ({ ...b, name: store.boards.get(b.id)?.name ?? b.name }));
+        store.settings.set(BROUGHT_KEY, { ...brought, boards });
+      }
+      store.settings.delete(STARTER_KEY);
+    });
   };
   /** Takes off again what a bring cut short made, last first; what can't be stays in `BRINGING_KEY`, held. */
   const undoCut = async (): Promise<void> => {
