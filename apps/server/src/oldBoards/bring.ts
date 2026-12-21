@@ -55,9 +55,10 @@ export interface BringDeps {
   unmade?: (board: { id: string; name: string }) => void;
   /**
    * Once every board is built and listed, held: keeps what was brought (with every folder as waiting) and lets the boards
-   * go. A stop before it ends is undone; after it, nothing is.
+   * go. A stop before it ends is undone; after it, nothing is. `starter`: the starter board these take the place of, to
+   * keep with it, so a stop before it goes doesn't leave two boards of its name (`replaceStarter`).
    */
-  commit: (result: { boards: BroughtBoard[]; waiting: WaitingFolder[] }) => Promise<void>;
+  commit: (result: { boards: BroughtBoard[]; waiting: WaitingFolder[]; starter: string | null }) => Promise<void>;
   /**
    * The app's first run asked for it: the boards take the place of the starter board, while it is untouched
    * (`MovingBoards.untouchedStarter`). They keep their own names, and once they are let go it is deleted.
@@ -258,7 +259,7 @@ export async function bringBoards(
     const waiting: WaitingFolder[] = brought.flatMap((board, i) =>
       toPlace[i]!.wanted.map((w) => ({ boardId: board.id, ...w, runners: [...deps.runners] })),
     );
-    await deps.commit({ boards: brought, waiting });
+    await deps.commit({ boards: brought, waiting, starter });
   } catch (error) {
     if (error instanceof BringCrash) throw error;
     for (const board of made.toReversed()) {
@@ -276,6 +277,8 @@ export async function bringBoards(
     await host.moving.replaceStarter(starter).catch((error: unknown) => {
       deps.log.warn(`[boards] couldn't delete the starter board: ${messageOf(error)}`);
     });
+    // Kept, as it was used while the boards came: the one that took its name has a free one now.
+    for (const board of brought) board.name = host.store.boards.get(board.id)?.name ?? board.name;
   }
   const waiting: WaitingFolder[] = [];
   for (const [i, board] of brought.entries()) {

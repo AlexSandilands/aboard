@@ -78,7 +78,11 @@ old boards** on the desktop app's first run ([desktop](desktop.md#where-the-serv
 - Only after the brought boards are let go is the starter deleted, with its files (`moving.replaceStarter`, through
   `dropBoard`, the same path as deleting a board): its devices move to the new first board, the one the app opens.
   It is looked at again in the host's queue first: if it was used meanwhile, it stays and a brought board that took
-  its name gets a free one.
+  its name gets a free one, which the bring's result names.
+- The commit keeps the starter's id (`oldBoardsStarter`) until it has gone, so a stop between the two is finished at
+  the next start (`undoBroken`), and two boards don't keep one name.
+- Everything else on the starter board goes with it (its settings, templates, automations), so the row says it makes
+  way before the owner clicks.
 - A bring started any other way, or one that fails, leaves the starter board as it was.
 - The page that asked was on the starter board, so on success it reloads Settings at no board's address, which opens
   the new first board, where the row shows what was brought.

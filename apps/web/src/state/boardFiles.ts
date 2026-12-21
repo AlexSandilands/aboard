@@ -8,7 +8,7 @@ import {
   type RemoveOldFolderInput,
 } from "@repo/contracts";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { partRange } from "~/components/settings/boards/boardFiles.logic";
+import { bringBody, partRange } from "~/components/settings/boards/boardFiles.logic";
 import { api, ApiError, apiBytes } from "~/lib/api";
 import { toBoard } from "~/lib/boardAddress";
 import { queryKeys } from "./queries";
@@ -37,7 +37,7 @@ export function useBringOldBoards({ replaceStarter = false } = {}) {
     mutationFn: () =>
       api<BroughtBoards>(`${OLD_BOARDS_PATH}/bring`, {
         method: "POST",
-        body: replaceStarter ? { replaceStarter } : {},
+        body: bringBody(replaceStarter),
       }),
     onSuccess: () => {
       if (replaceStarter) location.assign(`${location.origin}/${OLD_BOARDS_SETTINGS_PATH}`);

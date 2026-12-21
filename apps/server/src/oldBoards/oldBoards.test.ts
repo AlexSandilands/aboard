@@ -1315,6 +1315,47 @@ describe("a first run's bring, which takes the starter board's place", () => {
     expect(cloud.host.defaultId()).toBe(starter);
   });
 
+  it("keeps a starter board used while the bring ran, and the result names the free name the brought one got", async () => {
+    const old = await oldFolder();
+    let cloud: BoardsServer | null = null;
+    cloud = await cortexOn(old.dir, {
+      bringCrash: (n) => {
+        if (n !== 0) return;
+        const ctx = cloud!.host.moving.contextOf(cloud!.host.defaultId())!;
+        ctx.services.tasks.create({ projectId: ctx.services.projects.findGeneral()!.id, title: "Meanwhile" });
+      },
+    });
+    const starter = cloud.host.defaultId();
+    const browser = await ownerBrowser(cloud);
+    const res = await bringReplacing(browser);
+    expect(res.status).toBe(200);
+    const wanted = [`${old.name} 2`, "Side"];
+    expect(((await res.json()) as BroughtBoards).boards.map((b) => b.name)).toEqual(wanted);
+    expect(names(cloud).toSorted()).toEqual([old.name, ...wanted].toSorted());
+    expect(cloud.host.defaultId()).toBe(starter);
+    const view = (await (
+      await browser.request(OLD_BOARDS_PATH, { headers: { accept: "application/json" } })
+    ).json()) as {
+      brought: BroughtBoards | null;
+    };
+    expect(view.brought?.boards.map((b) => b.name)).toEqual(wanted);
+  });
+
+  it("finishes at the next start when a stop came between the bring's commit and the starter board going", async () => {
+    const old = await oldFolder();
+    const cloud = await cortexOn(old.dir);
+    const starter = cloud.host.defaultId();
+    expect((await (await ownerBrowser(cloud)).request(`${OLD_BOARDS_PATH}/bring`, { method: "POST" })).status).toBe(
+      200,
+    );
+    // As a first run's bring leaves it when the server stops right after its commit.
+    cloud.host.store.write(() => cloud.host.store.settings.set("oldBoardsStarter", starter));
+    const restarted = await cloud.restart();
+    await vi.waitFor(() => expect(restarted.host.store.settings.get("oldBoardsStarter")).toBeFalsy());
+    expect(restarted.host.store.boards.get(starter)).toBeNull();
+    expect(names(restarted).toSorted()).toEqual([`${old.name} 2`, "Side"].toSorted());
+  });
+
   it("keeps it for a bring that didn't ask, and for one that failed", async () => {
     const old = await oldFolder();
     const plain = await cortexOn(old.dir);

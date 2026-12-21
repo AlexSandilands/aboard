@@ -66,6 +66,11 @@ const IMPORTED_KEY = "boardFilesImported";
 /** Folders that wait for a runner of their computer (`WaitingFolder`). */
 const WAITING_KEY = "broughtFolders";
 /**
+ * The starter board a first run's bring takes the place of, from its commit until it is gone: a stop between leaves it
+ * here, and the next start finishes it (`replaceStarter`), so two boards don't keep one name.
+ */
+const STARTER_KEY = "oldBoardsStarter";
+/**
  * What `BRINGING_KEY` keeps: the boards a bring or import under way has made so far, each written as its folder is,
  * before it is built or listed: written before the first, and gone once it ends either way. One a stop cut short leaves
  * it behind: the next start opens those boards held, and takes them off again (`undoBroken`); a bring before then does
@@ -179,6 +184,15 @@ export function createBoardBringing(
   const readBringing = () => Bringing.safeParse(store.settings.get(BRINGING_KEY)).data ?? null;
   const writeBringing = (boards: z.infer<typeof Bringing>["boards"]) =>
     store.write(() => store.settings.set(BRINGING_KEY, { at: now().toISOString(), boards }));
+  /** A first run's bring a stop cut short after its commit: its starter board goes now, or gives up its name. */
+  const finishReplacing = async (): Promise<void> => {
+    const starter = z.string().safeParse(store.settings.get(STARTER_KEY)).data;
+    if (!starter) return;
+    await host.moving.replaceStarter(starter).catch((error: unknown) => {
+      log.warn(`[boards] couldn't delete the starter board: ${messageOf(error)}`);
+    });
+    store.write(() => store.settings.delete(STARTER_KEY));
+  };
   /** Takes off again what a bring cut short made, last first; what can't be stays in `BRINGING_KEY`, held. */
   const undoCut = async (): Promise<void> => {
     const broken = readBringing();
@@ -235,6 +249,7 @@ export function createBoardBringing(
         store.write(() => {
           done(kept);
           store.settings.delete(BRINGING_KEY);
+          if (kept.starter) store.settings.set(STARTER_KEY, kept.starter);
         });
         for (const board of kept.boards) await host.moving.release(board.id);
       },
@@ -246,6 +261,7 @@ export function createBoardBringing(
     const ids = new Set(result.boards.map((b) => b.id));
     store.write(() => {
       store.settings.set(WAITING_KEY, [...readWaiting().filter((w) => !ids.has(w.boardId)), ...result.waiting]);
+      store.settings.delete(STARTER_KEY);
       placed?.(result);
     });
     return result;
@@ -656,7 +672,11 @@ export function createBoardBringing(
       }).finally(() => importing.delete(id));
     },
 
-    undoBroken: () => inTurn(undoCut),
+    undoBroken: () =>
+      inTurn(async () => {
+        await finishReplacing();
+        await undoCut();
+      }),
 
     underWay: () => readBringing() !== null,
 
