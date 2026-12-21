@@ -84,7 +84,7 @@ export function BoardHeader({ scopedProjects }: { scopedProjects: ReadonlyArray<
         <BoardSwitcher />
       </h1>
       {/* One snapshot for the filter chips, which move with the board's left edge as the sidebar slides. */}
-      <div data-vt-left className="flex min-w-0 items-center gap-2 max-sm:overflow-hidden">
+      <div data-vt-left className="flex min-w-0 items-center gap-2 @max-2xl/topbar:overflow-hidden">
         <FiltersActive />
         {/* No room for these on a phone or beside an open task: the pill counts them, and the menu lists them. */}
         <div className="contents @max-2xl/topbar:hidden">
@@ -355,7 +355,7 @@ function FiltersActive() {
   return (
     <span
       role="status"
-      className="inline-flex h-6 max-w-64 min-w-0 shrink-0 items-center gap-1.5 rounded-md border border-primary/30 bg-primary/8 ps-1.5 pe-0.5 text-xs text-foreground/80 max-sm:shrink"
+      className="inline-flex h-6 max-w-64 min-w-0 shrink-0 items-center gap-1.5 rounded-md border border-primary/30 bg-primary/8 ps-1.5 pe-0.5 text-xs text-foreground/80 @max-2xl/topbar:max-w-24 @max-2xl/topbar:shrink"
     >
       {view ? (
         <BookmarkIcon aria-hidden className="size-3.5 shrink-0 text-primary" />
