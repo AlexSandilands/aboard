@@ -1,13 +1,14 @@
 import {
   BOARD_FILES_PATH,
   OLD_BOARDS_PATH,
+  OLD_BOARDS_SETTINGS_PATH,
   type BoardUpload,
   type BroughtBoards,
   type OldBoardsView,
   type RemoveOldFolderInput,
 } from "@repo/contracts";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { partRange } from "~/components/settings/boards/boardFiles.logic";
+import { bringBody, partRange } from "~/components/settings/boards/boardFiles.logic";
 import { api, ApiError, apiBytes } from "~/lib/api";
 import { toBoard } from "~/lib/boardAddress";
 import { queryKeys } from "./queries";
@@ -25,10 +26,22 @@ export function useOldBoards(enabled = true) {
   });
 }
 
-export function useBringOldBoards() {
+/**
+ * `replaceStarter`: the desktop's first run asked for this bring, which takes the place of the starter board while it is
+ * untouched. The page may be that board's, gone once the bring is done: it opens the same row again at the address of no
+ * board, which is the first board brought, where the bring's result shows.
+ */
+export function useBringOldBoards({ replaceStarter = false } = {}) {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: () => api<BroughtBoards>(`${OLD_BOARDS_PATH}/bring`, { method: "POST" }),
+    mutationFn: () =>
+      api<BroughtBoards>(`${OLD_BOARDS_PATH}/bring`, {
+        method: "POST",
+        body: bringBody(replaceStarter),
+      }),
+    onSuccess: () => {
+      if (replaceStarter) location.assign(`${location.origin}/${OLD_BOARDS_SETTINGS_PATH}`);
+    },
     onSettled: () => {
       void client.invalidateQueries({ queryKey: queryKeys.oldBoards });
       void client.invalidateQueries({ queryKey: queryKeys.boards });

@@ -39,11 +39,18 @@ const FIRST_BOARDS_FILES = [
   "instance-id",
 ];
 
-/** All of it, with the databases that restores replaced and kept beside it (services/backup/restore.ts). */
-const firstBoardsOwn = (folder: string): string[] => [
-  ...FIRST_BOARDS_FILES,
-  ...readdirSync(folder).filter((name) => name.startsWith(`${BOARD_DB_FILE}.before-restore-`)),
-];
+/** The databases that restores replaced and kept beside a board's own (services/backup/restore.ts), by name. */
+const restoreCopiesIn = (folder: string): string[] =>
+  readdirSync(folder).filter((name) => name.startsWith(`${BOARD_DB_FILE}.before-restore-`));
+
+/** Whether a restore, live or offline, ever replaced the board: it keeps what it replaced beside it. */
+export const wasRestored = (config: Pick<Config, "homeDir" | "dbPath">, board: Place): boolean => {
+  const folder = boardFolder(config, board);
+  return existsSync(folder) && restoreCopiesIn(folder).length > 0;
+};
+
+/** All of it, with the databases that restores replaced and kept beside it. */
+const firstBoardsOwn = (folder: string): string[] => [...FIRST_BOARDS_FILES, ...restoreCopiesIn(folder)];
 
 /** The name in `filesLeft` of a board's whole folder. */
 const WHOLE_FOLDER = ".";

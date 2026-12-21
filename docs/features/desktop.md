@@ -15,10 +15,10 @@ the user's side is the [install guide](../guide/install.md)). Each answer is one
 (`managedServer` in `localServer.logic.ts`) and one Cortex it shows. A `setup` it doesn't know, such as the `board` of
 versions before Cortex was the only server, reads as no choice, so the first run shows again:
 
-| `setup`         | Server the app runs or attaches to                                                                                                                             | Board on screen                                       |
-| --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------- |
-| `this-computer` | This computer's Cortex (`localCortexEnv`: role `cortex`, `local` sign-in, the runner inside it on the runner's home and port), on 4319 in `~/.<id>-cortex` | It, at `http://127.0.0.1:4319` (`localCortexUrl`)    |
-| `elsewhere`     | The runner alone (`--runner`, `~/.<id>-runner` on 4318), joined to the Cortex chosen                                                                         | That Cortex, signed in [through the browser](#signing-in-to-cortex) |
+| `setup`         | Server the app runs or attaches to                                                                                                                         | Board on screen                                                     |
+| --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| `this-computer` | This computer's Cortex (`localCortexEnv`: role `cortex`, `local` sign-in, the runner inside it on the runner's home and port), on 4319 in `~/.<id>-cortex` | It, at `http://127.0.0.1:4319` (`localCortexUrl`)                   |
+| `elsewhere`     | The runner alone (`--runner`, `~/.<id>-runner` on 4318), joined to the Cortex chosen                                                                       | That Cortex, signed in [through the browser](#signing-in-to-cortex) |
 
 - **This computer** needs no question after the choice: the app shows Starting the server from the click on, saves
   its Cortex's address as `cortexUrl`, starts it and opens the board, and Cortex joins its own runner in-process
@@ -37,17 +37,24 @@ versions before Cortex was the only server, reads as no choice, so the first run
   runs `connect stop` first; working for another remote Cortex, it leaves it alone and logs why, as a machine works for
   one board. Use this computer on that Cortex's page goes through the same code, so its dialog says to stop by removing
   the machine on Cortex.
+- **The choice is one form.** The three places are radio cards (This computer chosen and marked Recommended) and
+  **Continue**, which submits `place` (and `bring`) to `https://app.invalid/choose` (`shellFormChoice`), as the
+  address page submits to `connect`. A small diagram beside the cards follows the radio and the box by CSS `:has()`,
+  as the page runs no script; it is hidden from screen readers, as each card's line says the same. The app's mark
+  (the web favicon, `LOGO_SVG`) and the product name are at the top. Under 44rem the diagram goes under the form.
 - **Boards from before Cortex.** When this computer's old board server left its data (`data.sqlite` in
-  `brandEnv("HOME")` or `~/.<id>`, `findOldBoard`), the first run leads with **Bring in my old boards** (recommended)
-  above **This computer**. Both start this computer's Cortex with that folder as its `BOARD_HOME` (`localCortexEnv`);
-  Bring in my old boards then opens it at Settings › Server › Boards' Bring them in row
-  (`OLD_BOARDS_SETTINGS_PATH` in contracts), only once that choice has taken this computer: every choice clears it
-  first, so a cancelled one doesn't carry over. The owner's click there brings them in
-  ([Migrating into Cortex](board-moves.md#migrating-into-cortex)). Bringing boards in is for the owner at a page
-  (`ownerOnlyTo`), so the app doesn't ask for it itself.
-  **Export the old boards to a file…** is for a Cortex in the cloud or elsewhere: it asks where to save, runs
-  `old-boards export` from the bundle (`runBundleCommand`), which reads the folder and changes nothing, and shows the
-  file on a page of its own with **Show the file**. The app never runs the old board server.
+  `brandEnv("HOME")` or `~/.<id>`, `findOldBoard`), This computer's card has a **Bring in my old boards** box, ticked
+  at first, and its line says which way it goes: ticked, the boards come in once the owner confirms in Settings;
+  not, an empty board and the old folder left as it is. Either way this computer's Cortex starts with that folder as its
+  `BOARD_HOME` (`localCortexEnv`); ticked, it then opens at Settings › Server › Boards' Bring them in row, marked as the
+  first run's (`OLD_BOARDS_FIRST_RUN_PATH` in contracts: `?from=first-run`), only once that choice has taken this
+  computer: every choice clears it first, so a cancelled one doesn't carry over. The owner's click there brings them in
+  ([Migrating into Cortex](board-moves.md#migrating-into-cortex)), and, marked, takes the place of the starter board
+  while nothing was done on it ([A first run's bring](board-moves.md#a-first-runs-bring)). Bringing boards in is for the
+  owner at a page (`ownerOnlyTo`), so the app doesn't ask for it itself.
+  **Export the old boards to a file…**, a link in the In the cloud and Somewhere else cards, is for a Cortex there: it
+  asks where to save, runs `old-boards export` from the bundle (`runBundleCommand`), which reads the folder and changes
+  nothing, and shows the file on a page of its own with **Show the file**. The app never runs the old board server.
 - **Windows** has no background service, so the first run says this computer's server runs while the app is open.
 - **The background service.** Where it is installed (Linux), the choice is handed to it rather than run beside it, as
   two servers on the runner's home would leave Cortex without a runner (`serviceHandover`): This computer runs
@@ -84,14 +91,14 @@ removes it (`followServiceMove` in `main.ts`).
 On start (`apps/desktop/src/server.ts`, `connectServer`) the shell probes the server of the [setup](#where-the-server-runs),
 `http://127.0.0.1:<port>/api/health` (4319 for Cortex, 4318 for the runner):
 
-| Answer                              | Shell does                                                        |
-| ----------------------------------- | ----------------------------------------------------------------- |
-| Our server's health in the role it wants (`id` matches `BRAND.id`, `role` is that role) | Attaches. It never stops a server it didn't start |
-| An older version's board server (`role` `board`, or none) | Fails: the port is in use by an older version of the product's server |
-| Something else, our server in the other role included | Fails: the port is used by another application |
-| Nothing, in dev (`brandEnv("DEV_URL")` set) | Fails: no Cortex answers, and the app only attaches in development; start it with `pnpm desktop` or `pnpm sandbox --desktop` |
+| Answer                                                                                                                                                                                    | Shell does                                                                                                                                                         |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Our server's health in the role it wants (`id` matches `BRAND.id`, `role` is that role)                                                                                                   | Attaches. It never stops a server it didn't start                                                                                                                  |
+| An older version's board server (`role` `board`, or none)                                                                                                                                 | Fails: the port is in use by an older version of the product's server                                                                                              |
+| Something else, our server in the other role included                                                                                                                                     | Fails: the port is used by another application                                                                                                                     |
+| Nothing, in dev (`brandEnv("DEV_URL")` set)                                                                                                                                               | Fails: no Cortex answers, and the app only attaches in development; start it with `pnpm desktop` or `pnpm sandbox --desktop`                                       |
 | Nothing, with the machine's [background service](fleet.md#the-service) running that part (Linux: `cortex`, or the runner on its own, as a unit from before the service held both runs it) | Starts the service if it is stopped, waits for its server and attaches. If it doesn't answer, the app says so and how to switch it off, and starts none of its own |
-| Nothing                             | Spawns the server                                                 |
+| Nothing                                                                                                                                                                                   | Spawns the server                                                                                                                                                  |
 
 Spawning forks the bundled server (`apps/server/dist/server.mjs`, from `pnpm --filter @repo/server bundle`)
 in an Electron `utilityProcess`: for Cortex with `localCortexEnv`'s variables, for the runner with `--runner`. Its
@@ -252,9 +259,10 @@ and shows the app's sign-in page instead.
 
 ### The app's own pages
 
-Pages the app shows instead of a board (`shellPage.logic.ts`): the first run's Where should the server run? (three
-choices of one short line each, This computer marked Recommended; with old boards, Bring in my old boards first ("Runs here. Confirm the import in Settings.") and
-recommended, and **Export the old boards to a file…**) and its
+Pages the app shows instead of a board (`shellPage.logic.ts`): the first run's Where should the server run? (a form of
+three radio cards of one short line each, This computer chosen and marked Recommended, with its diagram; with old
+boards, This computer's Bring in my old boards box and **Export the old boards to a file…** in the other two; wider
+than the other pages, which keep one narrow card) and its
 address page (which says "After sign-in, this computer will run tasks for this server.", since connecting joins this
 computer's runner to it), Starting the server, The server on this computer isn't running (**Start it again**, **Choose where the
 server runs**, **Open log folder**), Can't reach the server (**Try again**, **Choose where the server runs**, and the
@@ -405,7 +413,7 @@ version last seen. The same dialog opens any time from Settings → Desktop app 
   validates what comes back. The tray's "vX available: release notes" item and the notice-only **Release notes**
   button still open the GitHub page (`openReleaseNotes`).
 - **Trying it.** A sandbox shell honours `brandEnv("WHATS_NEW_SINCE")`: `<PREFIX>_WHATS_NEW_SINCE=0.9.0 pnpm sandbox
-  --desktop` opens the dialog as if updated from v0.9.0, with the real releases from GitHub. It is read only when
+--desktop` opens the dialog as if updated from v0.9.0, with the real releases from GitHub. It is read only when
   the shell is a sandbox shell.
 
 ### Building and packaging
@@ -476,30 +484,30 @@ home; `--desktop` waits a few seconds and reports the log if the shell exits at 
 
 ## Code map
 
-| File                                  | What it does                                                     |
-| ------------------------------------- | ---------------------------------------------------------------- |
-| `apps/desktop/src/main.ts`            | Window, tray, single instance, quit, theme IPC                   |
-| `apps/desktop/src/desktopPrefs.ts`    | `prefs.json`: where the server runs, tray icon style, auto-check, Insiders, last notified update, release notes seen and shown, cache version, Cortex address, board on screen |
-| `apps/desktop/src/localServer.logic.ts`, `server.ts` | The server each setup runs (`managedServer`), `sandboxPlaceProblem`, attaching to it or spawning it, and running a command of the bundle |
-| `apps/desktop/src/ownRunner.ts`       | This computer's runner, inside its Cortex or alone: its connection, joining the chosen Cortex |
-| `apps/desktop/src/boards.logic.ts`, `boardServers.ts` | The board on screen, its origin, the IPC check, reading Cortex's boards and health |
-| `apps/desktop/src/cortexSignIn.ts`    | Signing in to Cortex through the browser: the loopback listener and the exchange |
-| `apps/desktop/src/shellPage.logic.ts` | The app's own pages and their actions                            |
-| `apps/desktop/src/thisComputer.ts`    | Use this computer: this computer's runner, the native dialog, the join |
-| `apps/web/src/components/desktop/DesktopBoardRows.tsx`, `useDesktopBoards.ts` | Settings' Board on screen and Cortex rows |
-| `apps/web/src/components/settings/fleet/ThisComputerRow.tsx` | The Fleet's Use this computer row |
-| `apps/desktop/src/updater.ts`         | `Updater`: checks, downloads, installs; the update state         |
-| `apps/desktop/src/releases.ts`        | `ReleaseFeed`: the published releases from the GitHub API, once per run |
-| `apps/web/src/components/desktop/ReleaseNotesDialog.tsx` | The release notes dialog; `ReleaseNotesHost` opens it after an update |
-| `apps/desktop/src/icon.ts`            | Window, tray and menu icon images                                |
-| `apps/desktop/src/server.ts`          | `connectServer`: probe, attach, spawn, stop                      |
-| `apps/desktop/src/service.ts`         | Whether the machine's background service runs this computer's Cortex or runner, and starting it |
-| `apps/desktop/src/shell.logic.ts`     | Pure helpers (tested): health check, navigation, log tail, update mode and state |
-| `apps/desktop/src/titleBar.ts`        | Title bar overlay options and sync                               |
-| `apps/desktop/src/loginItem.ts`       | Start at login: Electron's login item, or an XDG autostart entry on Linux |
-| `packages/contracts/src/desktop.ts`   | `desktopSandboxEnv`, `readDesktopSandbox` (sandbox shell wiring and guard), the ports |
-| `apps/desktop/src/preload.ts`, `ipc.ts` | `window.desktopBridge`                                         |
-| `apps/desktop/scripts/*.ts`           | Build, launch, package                                           |
-| `apps/server/scripts/bundle.ts`       | The server bundle                                                |
-| `apps/web/src/lib/windowControlsOverlay.ts`, `hooks/useTheme.ts` | The web side of the title bar and theme |
-| `apps/web/src/components/desktop/*`   | `useDesktopUpdate`, the Desktop app settings section, the update pill |
+| File                                                                          | What it does                                                                                                                                                                   |
+| ----------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `apps/desktop/src/main.ts`                                                    | Window, tray, single instance, quit, theme IPC                                                                                                                                 |
+| `apps/desktop/src/desktopPrefs.ts`                                            | `prefs.json`: where the server runs, tray icon style, auto-check, Insiders, last notified update, release notes seen and shown, cache version, Cortex address, board on screen |
+| `apps/desktop/src/localServer.logic.ts`, `server.ts`                          | The server each setup runs (`managedServer`), `sandboxPlaceProblem`, attaching to it or spawning it, and running a command of the bundle                                       |
+| `apps/desktop/src/ownRunner.ts`                                               | This computer's runner, inside its Cortex or alone: its connection, joining the chosen Cortex                                                                                  |
+| `apps/desktop/src/boards.logic.ts`, `boardServers.ts`                         | The board on screen, its origin, the IPC check, reading Cortex's boards and health                                                                                             |
+| `apps/desktop/src/cortexSignIn.ts`                                            | Signing in to Cortex through the browser: the loopback listener and the exchange                                                                                               |
+| `apps/desktop/src/shellPage.logic.ts`                                         | The app's own pages and their actions                                                                                                                                          |
+| `apps/desktop/src/thisComputer.ts`                                            | Use this computer: this computer's runner, the native dialog, the join                                                                                                         |
+| `apps/web/src/components/desktop/DesktopBoardRows.tsx`, `useDesktopBoards.ts` | Settings' Board on screen and Cortex rows                                                                                                                                      |
+| `apps/web/src/components/settings/fleet/ThisComputerRow.tsx`                  | The Fleet's Use this computer row                                                                                                                                              |
+| `apps/desktop/src/updater.ts`                                                 | `Updater`: checks, downloads, installs; the update state                                                                                                                       |
+| `apps/desktop/src/releases.ts`                                                | `ReleaseFeed`: the published releases from the GitHub API, once per run                                                                                                        |
+| `apps/web/src/components/desktop/ReleaseNotesDialog.tsx`                      | The release notes dialog; `ReleaseNotesHost` opens it after an update                                                                                                          |
+| `apps/desktop/src/icon.ts`                                                    | Window, tray and menu icon images                                                                                                                                              |
+| `apps/desktop/src/server.ts`                                                  | `connectServer`: probe, attach, spawn, stop                                                                                                                                    |
+| `apps/desktop/src/service.ts`                                                 | Whether the machine's background service runs this computer's Cortex or runner, and starting it                                                                                |
+| `apps/desktop/src/shell.logic.ts`                                             | Pure helpers (tested): health check, navigation, log tail, update mode and state                                                                                               |
+| `apps/desktop/src/titleBar.ts`                                                | Title bar overlay options and sync                                                                                                                                             |
+| `apps/desktop/src/loginItem.ts`                                               | Start at login: Electron's login item, or an XDG autostart entry on Linux                                                                                                      |
+| `packages/contracts/src/desktop.ts`                                           | `desktopSandboxEnv`, `readDesktopSandbox` (sandbox shell wiring and guard), the ports                                                                                          |
+| `apps/desktop/src/preload.ts`, `ipc.ts`                                       | `window.desktopBridge`                                                                                                                                                         |
+| `apps/desktop/scripts/*.ts`                                                   | Build, launch, package                                                                                                                                                         |
+| `apps/server/scripts/bundle.ts`                                               | The server bundle                                                                                                                                                              |
+| `apps/web/src/lib/windowControlsOverlay.ts`, `hooks/useTheme.ts`              | The web side of the title bar and theme                                                                                                                                        |
+| `apps/web/src/components/desktop/*`                                           | `useDesktopUpdate`, the Desktop app settings section, the update pill                                                                                                          |

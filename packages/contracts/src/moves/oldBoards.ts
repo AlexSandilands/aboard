@@ -121,6 +121,14 @@ export const BroughtBoards = z.object({
 });
 export type BroughtBoards = z.infer<typeof BroughtBoards>;
 
+/**
+ * `POST OLD_BOARDS_PATH/bring`'s body, which may be empty. `replaceStarter`: the bring the app's first run asked for, which
+ * takes the place of the starter board Cortex made at its first start, while nothing was ever done on it: the brought
+ * boards keep their names, and the first of them is the one the app opens.
+ */
+export const BringOldInput = z.object({ replaceStarter: z.boolean().default(false) });
+export type BringOldInput = z.infer<typeof BringOldInput>;
+
 /** `GET OLD_BOARDS_PATH`. */
 export const OldBoardsView = z.discriminatedUnion("found", [
   /** No old folder on this Cortex's computer, or this Cortex can't read one (it runs elsewhere). */
@@ -162,6 +170,15 @@ export const BOARDS_SETTINGS_PLACE = "Settings › Server › Boards";
 
 /** The settings row that brings in the old boards, as a path under a board's page: where the desktop's first run goes. */
 export const OLD_BOARDS_SETTINGS_PATH = "settings/server#server.boards.old-bring";
+
+/**
+ * The `from` the desktop's first run puts on `OLD_BOARDS_SETTINGS_PATH` when the owner ticked Bring in my old boards:
+ * that row's bring then takes the place of the untouched starter board (`BringOldInput.replaceStarter`).
+ */
+export const FIRST_RUN_FROM = "first-run";
+
+/** `OLD_BOARDS_SETTINGS_PATH` as the first run opens it, marked `FIRST_RUN_FROM`. */
+export const OLD_BOARDS_FIRST_RUN_PATH = OLD_BOARDS_SETTINGS_PATH.replace("#", `?from=${FIRST_RUN_FROM}#`);
 
 /** The command a machine joins a Cortex with. */
 export const rejoinCommand = (cortexUrl: string | null): string =>

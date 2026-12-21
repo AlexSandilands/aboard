@@ -1,4 +1,10 @@
-import { BOARD_FILE_EXTENSION, BOARD_FILE_MAX_BYTES, MOVE_PART_BYTES, type OldBoardsView } from "@repo/contracts";
+import {
+  BOARD_FILE_EXTENSION,
+  BOARD_FILE_MAX_BYTES,
+  FIRST_RUN_FROM,
+  MOVE_PART_BYTES,
+  type OldBoardsView,
+} from "@repo/contracts";
 
 // Bringing boards into Cortex from the old board server's folder or a board file
 // (docs/features/board-moves.md#migrating-into-cortex): the pure parts of Settings › Boards.
@@ -51,3 +57,13 @@ export function leftOutLine(boards: readonly { name: string; error: string | nul
   const names = boards.filter((b) => b.error !== null).map((b) => b.name);
   return names.length === 0 ? null : `Left out, as they can't be read: ${names.join(", ")}.`;
 }
+
+/**
+ * Settings opened by the desktop's first run (`?from=first-run`, `OLD_BOARDS_FIRST_RUN_PATH`): its Bring them in takes
+ * the untouched starter board's place (docs/features/board-moves.md#a-first-runs-bring).
+ */
+export const openedByFirstRun = (search: object): boolean => (search as { from?: unknown }).from === FIRST_RUN_FROM;
+
+/** What Bring them in sends: nothing but for the first run's, so any other bring works as it always has. */
+export const bringBody = (replaceStarter: boolean): { replaceStarter?: true } =>
+  replaceStarter ? { replaceStarter: true } : {};

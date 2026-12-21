@@ -8,11 +8,11 @@ you start it, you choose where Cortex runs. You can choose again later.
 Download it from the [latest release](https://github.com/AlexSandilands/aboard/releases/latest) ([which file](../../README.md#install)).
 The first time it opens, it asks **Where should the server run?**
 
-| Choice                       | What happens                                                                                                                                                                                         |
-| ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Choice                          | What happens                                                                                                                                                                               |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | **This computer** (the default) | Cortex starts on this computer, with this computer running its tasks, and the board opens. There's nothing to sign in to: anything on this computer, you and your agents, is let in as you |
-| **In the cloud**             | Opens the [hosting guide](hosting.md), to put Cortex on Railway or a machine with Docker. Then enter its address, as below                                                                         |
-| **Somewhere else**           | Enter the address of a Cortex already running on another machine. You sign in through your browser, and this computer joins it as one of its machines, ready to run tasks                        |
+| **In the cloud**                | Opens the [hosting guide](hosting.md), to put Cortex on Railway or a machine with Docker. Then enter its address, as below                                                                 |
+| **Somewhere else**              | Enter the address of a Cortex already running on another machine. You sign in through your browser, and this computer joins it as one of its machines, ready to run tasks                  |
 
 With **This computer**, Cortex is at `http://127.0.0.1:4319`, and this computer's runner, which runs its tasks, is
 started inside it on port 4318. Agents on this computer use the runner's address, `http://127.0.0.1:4318/mcp`
@@ -22,11 +22,15 @@ started inside it on port 4318. Agents on this computer use the runner's address
 **On Windows**, there's no background service, so Cortex runs while the app is open, in the tray. For work that runs
 overnight, put Cortex on a machine that is always on: one in the cloud, or another computer of yours.
 
+Pick one and click **Continue**. The picture beside the choices shows what each one sets up.
+
 **Had a board on this computer before Cortex?** The first run says so. Its data in `~/.aboard` isn't touched: it stays
-there until you bring its boards in, as below. **Bring in my old boards** runs Cortex here and opens Settings where you
-bring them in with one more click, and **Export the old boards to a file…** on the same page writes them to
-a file for a Cortex elsewhere. This version doesn't run the old board server any more, so agents that used it need the
-new address.
+there until you bring its boards in, as below. **This computer** then has a **Bring in my old boards** box, ticked at
+first: Cortex runs here and opens Settings, where you bring them in with one more click. They keep their names, and the
+empty board Cortex started with makes way for them, so the app opens on your old default board. Untick it to start with
+an empty board and leave the old folder as it is. **In the cloud** and **Somewhere else** have **Export the old boards
+to a file…**, which writes them to a file for a Cortex there. This version doesn't run the old board server any more,
+so agents that used it need the new address.
 
 ### Choosing again
 
