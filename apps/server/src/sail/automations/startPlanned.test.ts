@@ -24,6 +24,16 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+/**
+ * Moves the clock on, real or fake, so what is read next is read after the last run ended: a thread read in the very
+ * millisecond a run ended counts as from before its end (liveAgentLinks), which a fast pass would otherwise hit.
+ */
+function nextMillisecond() {
+  const now = Date.now();
+  if (vi.isFakeTimers()) vi.setSystemTime(now + 1);
+  else while (Date.now() <= now);
+}
+
 interface Behaviour {
   /** What the fake agent does once it is started: by default it moves the task to In Progress, as a real one does. */
   onStart?: (request: RunnerRequest, taskId: string) => void;
@@ -158,13 +168,14 @@ function setup(
     await engine.pass();
     await engine.idle();
   };
-  /** What T3's poll would report for the task's thread. */
+  /** What T3's poll would report for the task's thread, asked after everything so far. */
   const thread = (
     taskId: string,
     status: "working" | "waiting" | "input" | "approval" | "idle" | "done",
     flags: { archived?: boolean; settled?: boolean } = {},
   ) => {
     const link = s.tasks.detail(taskId).links.find((l) => l.kind === "t3_thread")!;
+    nextMillisecond();
     s.links.setSnapshot(link.id, { title: "T", status, ...flags, lastActivityAt: new Date().toISOString() });
   };
   const runs = (): SailRun[] => s.sail.runsForProject(project.id);
@@ -747,10 +758,6 @@ describe("start planned tasks: one attempt per entry into Planned", () => {
     machineCap(3);
     turnOn();
     await pass();
-    // Each read in a later millisecond than the run before it ended: one in the same millisecond counts as from before
-    // its end (liveAgentLinks), so on a fast machine it would be ignored.
-    const tick = () => new Promise((resolve) => setTimeout(resolve, 2));
-    await tick();
     thread(t.id, "idle");
     s.tasks.move(t.id, { status: "planned" }, "user");
     behaviour.whileWaiting = (id) => thread(id, "working");
@@ -759,7 +766,6 @@ describe("start planned tasks: one attempt per entry into Planned", () => {
     delete behaviour.whileWaiting;
     await pass();
     expect(requests).toHaveLength(2);
-    await tick();
     thread(t.id, "idle");
     await pass();
     expect(requests).toHaveLength(3);
@@ -1151,6 +1157,7 @@ describe("start planned tasks: an abandoned start's entry (sail.md, Start planne
     ]);
     // Given back: once that thread is done, the next pass starts it.
     delete behaviour.atLaunch;
+    nextMillisecond();
     for (const link of s.tasks.summary(t.id).links) s.links.setSnapshot(link.id, { status: "finished", inApp: false });
     await pass();
     expect(requests).toHaveLength(2);
