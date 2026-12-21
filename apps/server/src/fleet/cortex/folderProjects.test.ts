@@ -40,6 +40,7 @@ beforeAll(() => {
   repo("app-next", "https://github.com/acme/app.git");
   repo("over-443", "ssh://git@ssh.github.com:443/acme/tunnel.git");
   repo("lab", "https://gitlab.example.com/group/sub/lab.git");
+  repo("work", "git@github.com-work:acme/work.git");
   repo("local", null);
   repo("path-origin", "/srv/git/app.git");
   git(at("app"), "worktree", "add", "--quiet", at("app-worktree"));
@@ -133,6 +134,25 @@ describe("adding a folder", () => {
     }
   });
 
+  it("makes a project of the folder when its host may be an SSH alias, unless the board has that address", async () => {
+    const { board, machine, add, folderProjects, checkout } = await setup();
+    const repository = "github.com-work/acme/work";
+    const own = await add(at("work"));
+    expect(own).toMatchObject({
+      repository: null,
+      onMachine: { machineId: machine.id, folder: at("work"), remote: repository },
+      runOn: machine.id,
+      outcome: "added",
+      note: null,
+    });
+    // Nor is it keyed by it later, until the owner says it is an address others can use.
+    await folderProjects.keyNoticed();
+    expect(board.services.projects.get(own.id).repository).toBeNull();
+    expect(await folderProjects.update(own.id, { repository })).toMatchObject({ repository, note: null });
+    expect(checkout(own.id)).toMatchObject({ state: "ready", path: "~/work" });
+    expect(await add(at("work"))).toMatchObject({ id: own.id, outcome: "existing", note: null });
+  });
+
   it("makes a project of the folder on a machine too old to say its repository, as it did before", async () => {
     const { machine, net, add } = await setup();
     net.rewrite = withoutRepository;
@@ -210,6 +230,11 @@ describe("adding a folder", () => {
     const again = await owner.request("/api/projects", init);
     expect(again.status).toBe(200);
     expect((await again.json()) as AddedProject).toMatchObject({ id: added.id, outcome: "existing" });
+    // Two keys at once are refused, rather than one of them dropped.
+    const both = { onMachine: { machineId: machine.id, folder: at("lab") }, repository: "github.com/acme/lab" };
+    const refused = await owner.request("/api/projects", { ...init, body: JSON.stringify(both) });
+    expect(refused.status).toBe(400);
+    expect(board.services.projects.list()).toHaveLength(1);
   });
 });
 

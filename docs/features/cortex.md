@@ -1229,6 +1229,13 @@ project with an `outcome` and a `note` for the user (`AddedProject`):
 | Has one                                            | The palette opens it. The folder becomes its checkout there unless it has one; `note` says which it kept | `existing` |
 | Has an archived one                                | It comes back, and the folder is set the same way                                                        | `restored` |
 | Can't be read, or the folder can't be its checkout | A project of the folder (an older machine, or one that went offline)                                     | `added`    |
+| Is new here, on a host that may be an SSH alias    | A project of the folder, whose settings offer the address                                                | `added`    |
+
+**A host that may be an SSH alias** (`mayBeHostAlias` in contracts) has no dot or an ending no domain has, as in
+`git@github-work:acme/app` or `git@github.com-work:acme/app`. Only the computer whose `~/.ssh/config` has it can use it:
+pull requests on github.com wouldn't match the project, and no other machine could clone it. A host on the user's own
+network can look the same, so the board asks rather than keys. It doesn't look the alias up, so one with a domain's form
+(`github.work`) is taken as a host.
 
 A folder that already has a project of its own stays with it, and that project is keyed as below.
 
@@ -1250,13 +1257,15 @@ A folder that already has a project of its own stays with it, and that project i
 - **It waits** while an agent or a Sail run works on the project, and while the machine is away. A folder the machine
   refuses as a checkout is asked about again after ten minutes, and stays a folder project meanwhile.
 - **It isn't done** when another project has the repository, on this board (archived ones too) or another of the server: two
-  projects can't be merged unasked.
+  projects can't be merged unasked. Nor when its host may be an SSH alias: the notice offers it instead.
 
 Until it is keyed, the project's lane header shows a **Git remote** badge that opens its settings at the Folder row, where a
 notice says what happens (`remoteNotice` in `folderRemote.logic.ts`):
 
 - no project has the repository: that the board keys the project by itself, with **Do it now**, which sets it as in the
   Repository row, without waiting for an agent at work there;
+- the same, but its host may be an SSH alias: that the project stays the folder's, with **Use this address** to key it
+  all the same;
 - a project on this board has it, archived ones too: the notice names it and offers nothing, as one board can't merge two
   projects;
 - a project on another board of this server has it (`GET /api/project-moves/repository?address=`, owner-only):

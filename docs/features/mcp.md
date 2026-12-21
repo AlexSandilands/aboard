@@ -410,7 +410,8 @@ text when both are present.
   the epic, and in `epic_overview`, while `deliveryHintApplies` holds for the epic (no delivery chosen, and its
   open tasks block each other or three or more are Planned). It explains both deliveries in a sentence each and tells
   the agent to ask the user, then `update_task(epic, delivery)`; never to choose unasked (`deliveryHint`). It
-  appears only once GitHub is connected, which the branch is made with (`epicDeliveryHint`).
+  appears only while the server reaches the project's repository on GitHub, with its app or `gh`, as the branch is made
+  there (`epicDeliveryHint`).
 - **Sail flag not set** appears in `set_plan` and `create_task` results for a backlog or planned task
   with a plan, when Start planned tasks resolves On for its project and the flag is still Default. It tells the
   agent to ask the user, then `update_task(sail)`, and never to set it unasked. Epics, started and closed

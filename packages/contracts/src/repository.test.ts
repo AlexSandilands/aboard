@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { remoteRepo, repositoryAddressOf, repositoryName } from "./repository.ts";
+import { mayBeHostAlias, remoteRepo, repositoryAddressOf, repositoryName } from "./repository.ts";
 
 describe("remoteRepo", () => {
   it("reads the host and repository of the URL forms git remotes use", () => {
@@ -61,4 +61,23 @@ describe("repositoryAddressOf", () => {
 
 it("names a project after its repository", () => {
   expect(repositoryName("gitlab.com/group/sub/app")).toBe("app");
+});
+
+describe("mayBeHostAlias", () => {
+  it.each(["git@github-work:acme/app.git", "git@github.com-work:acme/app.git", "git@forge:team/app.git"])(
+    "doubts the host of %s",
+    (origin) => {
+      expect(mayBeHostAlias(repositoryAddressOf(origin)!)).toBe(true);
+    },
+  );
+
+  it.each([
+    "git@github.com:acme/app.git",
+    "https://git.example.co.uk/team/app",
+    "https://my-forge.example.com/team/app",
+    "ssh://git@192.168.1.20:2222/team/app.git",
+    "https://git.xn--p1ai/team/app",
+  ])("takes the host of %s as it is", (origin) => {
+    expect(mayBeHostAlias(repositoryAddressOf(origin)!)).toBe(false);
+  });
 });

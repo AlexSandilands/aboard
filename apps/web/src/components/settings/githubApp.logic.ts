@@ -60,15 +60,19 @@ export function ghRows(gh: GitHostStatus, now = Date.now()): [GitHostRow, ...Git
       ];
 }
 
-/** What disconnecting the app does to the boards: `gh` takes over where it is signed in, else GitHub is out of reach. */
+/**
+ * What disconnecting the app does to the boards: `gh` takes over where it is signed in, else GitHub is out of reach. An
+ * app is on github.com alone, so what `gh` has on another host says nothing here.
+ */
 export function disconnectEffect(gh: GitHostStatus | null): string {
   if (!gh) return "They stop reading and merging pull requests until it is connected again.";
-  const { cli } = gitHostDefinition(gh.kind);
-  if (!gh.authenticated) {
-    return `They stop reading and merging pull requests until ${cli.name} is signed in on this computer (${cli.loginCommand()}) or an app is connected again.`;
+  const { cli, site } = gitHostDefinition(gh.kind);
+  const account = gh.accounts.find((a) => a.host === site);
+  // Signed in with no host listed is a gh too old to list them.
+  if (!gh.authenticated || (gh.accounts.length > 0 && !account?.authenticated)) {
+    return `They stop reading and merging pull requests until ${cli.name} is signed in to ${site} on this computer (${cli.loginCommand()}) or an app is connected again.`;
   }
-  const login = gh.accounts.find((a) => a.authenticated && a.login)?.login;
-  return `They go on with this computer's ${cli.name}, so reviews and merges show as ${login ?? "its account"} instead of the app.`;
+  return `They go on with this computer's ${cli.name}, so reviews and merges show as ${account?.login ?? "its account"} instead of the app.`;
 }
 
 /** The app's own state: connected with every repository reachable is ready; anything less warns. */

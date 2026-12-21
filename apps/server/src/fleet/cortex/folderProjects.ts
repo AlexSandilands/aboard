@@ -1,5 +1,6 @@
 import {
   linkedAgents,
+  mayBeHostAlias,
   repositoryAddressOf,
   type AddedProject,
   type CreateProjectInput,
@@ -24,7 +25,8 @@ export interface FolderProjects {
   /**
    * The project of a folder the user adds. The top of a main checkout whose `origin` names a repository is that
    * repository's project, made or found on the board, with the folder as its checkout there; any other folder, or one
-   * whose machine can't say or can't use it as a checkout, is a project of the folder itself.
+   * whose machine can't say or can't use it as a checkout, is a project of the folder itself. So is one whose `origin`
+   * may name its host by an SSH alias, unless the board has that repository's project.
    */
   add(onMachine: ProjectOnMachine, input: Pick<CreateProjectInput, "title" | "icon">): Promise<AddedProject>;
   /**
@@ -36,8 +38,8 @@ export interface FolderProjects {
   update(projectId: string, input: UpdateProjectInput): Promise<UpdatedProject>;
   /**
    * Keys every folder project whose folder has a repository by now, but those something works in, those whose repository
-   * another project has, here or on another board, and those whose machine can't be asked or refuses. For the timer and
-   * for tests.
+   * another project has, here or on another board, those whose `origin` may name its host by an SSH alias, and those
+   * whose machine can't be asked or refuses. For the timer and for tests.
    */
   keyNoticed(): Promise<void>;
   start(): void;
@@ -121,6 +123,8 @@ export function createFolderProjects(deps: {
     const project = projects.list().find((p) => p.id === projectId);
     const repository = project?.onMachine?.remote;
     if (!project?.onMachine || project.repository || !repository || projects.lockedForMove(projectId)) return null;
+    // No other machine could clone from it, nor would a pull request match it: only the owner knows whether it is one.
+    if (mayBeHostAlias(repository)) return null;
     const { machineId } = project.onMachine;
     if (deps.fleet.list().machines.find((m) => m.id === machineId)?.connection !== "connected") return null;
     if (projects.list({ includeArchived: true }).some((p) => p.repository === repository)) return null;
@@ -239,6 +243,12 @@ export function createFolderProjects(deps: {
         const project = existing.archivedAt ? projects.update(existing.id, { archived: false }) : existing;
         const note = await setFolder(project, onMachine, path);
         return { ...projects.get(project.id), outcome: existing.archivedAt ? "restored" : "existing", note };
+      }
+      if (mayBeHostAlias(repository)) {
+        // The folder's settings offer the address, as only the owner knows whether it is one others can reach.
+        const { id } = projects.create({ ...given, onMachine });
+        projects.noticeRemote(onMachine.machineId, onMachine.folder, repository);
+        return { ...projects.get(id), outcome: "added", note: null };
       }
       const made = projects.create({ ...given, repository });
       const note = await setFolder(made, onMachine, path);

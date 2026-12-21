@@ -97,6 +97,13 @@ describe("disconnecting the app", () => {
       "They go on with this computer's gh, so reviews and merges show as octo instead of the app.",
     );
     expect(disconnectEffect(gh({ accounts: [] }))).toContain("show as its account");
+    // Another host's account is neither whom it shows as nor a way on: the app is on github.com.
+    const work = { host: "ghe.example.com", login: "octo-work", authenticated: true };
+    const own = { host: "github.com", login: "octo", authenticated: true };
+    expect(disconnectEffect(gh({ accounts: [work, own] }))).toContain("show as octo instead");
+    for (const accounts of [[work], [work, { ...own, authenticated: false }]]) {
+      expect(disconnectEffect(gh({ accounts }))).toMatch(/^They stop .* until gh is signed in to github\.com/);
+    }
     expect(disconnectEffect(signedOut)).toMatch(/^They stop reading and merging .* until gh is signed in/);
     expect(disconnectEffect(null)).toBe("They stop reading and merging pull requests until it is connected again.");
   });

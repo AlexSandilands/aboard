@@ -378,14 +378,14 @@ together: ten on a big desktop, say, and two on a small server. Tasks past that 
 
 ## GitHub
 
-The server reads pull requests and merges them through a GitHub App of its own, which you make in one step. It never uses
-your password or a token of yours.
+A server in the cloud reads pull requests and merges them through a GitHub App of its own, which you make in one step. It
+never uses your password or a token of yours.
 
-On your own computer you don't need an app: the board uses the GitHub CLI (`gh`) you're signed in with there, and
-**Settings → Integrations → GitHub** says **Using gh as** and your account. If `gh` is missing or signed out, it shows the
-command to run. What the board merges or posts then shows as you. To have it show as an app instead, click
-**Connect an app** and follow the same steps; the desktop app opens them in your browser. Disconnect the app and the board
-goes back to `gh`.
+On your own computer you don't need an app: until you connect one, the board uses the GitHub CLI (`gh`) you're signed in
+with there, and the token `gh` keeps for you. **Settings → Integrations → GitHub** says **Using gh as** and your account.
+If `gh` is missing or signed out, it shows the command to run. What the board merges or posts then shows as you. To have it
+show as an app instead, click **Connect an app** and follow the same steps; the desktop app opens them in your browser.
+Disconnect the app and the board goes back to `gh`.
 
 1. Open **Settings → Integrations → GitHub** and click **Connect GitHub**, then **Continue to GitHub**. GitHub asks you to confirm a new private app on
    your account, with the permissions the board uses: pull requests, code, checks, Actions and issues.
@@ -396,11 +396,12 @@ goes back to `gh`.
 Every board on the server uses the one app, and each reaches only its own projects' repositories. **Disconnect** forgets it
 for all of them; the app stays on GitHub until you delete it there.
 
-- **Merging from your phone.** **Merge** on a pull request merges it through the app, even while one of your machines runs
-  the task. If something is still at work on it (an agent, a Sail run),
-  the board says what first, and the button reads **Merge anyway**.
-- **Who it shows as.** What the server merges or posts shows as the app (`<name>[bot]`). What your machines do shows as
-  their own GitHub login, as before. A branch rule that only lets certain people merge needs the app added to it.
+- **Merging from your phone.** **Merge** on a pull request merges it on the server, even while one of your machines runs
+  the task. If something is still at work on it (an agent, a Sail run), the board says what first, and the button reads
+  **Merge anyway**.
+- **Who it shows as.** What the server merges or posts shows as the app (`<name>[bot]`), or as you while it uses `gh`.
+  What your machines do shows as their own GitHub login, as before. A branch rule that only lets certain people merge
+  needs the app added to it.
 - **A stuck pull request**, one that conflicts or fails its checks, is flagged. The server can merge but can't fix code,
   so the flag offers **Hand to laptop**: one of your machines then works on it. It never does that by itself.
 

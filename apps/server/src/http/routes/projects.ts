@@ -32,7 +32,8 @@ export function registerProjectRoutes(app: Hono, { services, integrations }: App
       if (input.onMachine && !ownerAtBrowser(c)) {
         return forbidden(c, "Only the owner can make a project of a folder on a machine, signed in with a browser");
       }
-      if (input.onMachine) {
+      // One that names another key as well is for `create` to refuse, as it does.
+      if (input.onMachine && !input.repository && !input.workspaceRoot) {
         // Which project that is depends on the folder's repository (docs/features/cortex.md#adding-a-folder).
         const added = await integrations.folderProjects.add(input.onMachine, input);
         return c.json(added satisfies AddedProject, added.outcome === "existing" ? 200 : 201);

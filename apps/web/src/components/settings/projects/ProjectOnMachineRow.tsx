@@ -36,9 +36,9 @@ export const onMachineName = (onMachine: ProjectOnMachine, machines: readonly Pi
  * (docs/features/cortex.md#projects-by-machine-and-folder): which, and where its tasks run. Change points it at a
  * folder on that machine or another, as when the machine was removed; a project with neither key (moved from a computer
  * none of whose runners was one of the board's machines) chooses one. Once the folder has a git remote, it says that the
- * board keys the project by that repository by itself (cortex.md#adding-a-folder) and offers to do it now, or to move it
- * to the board that has the repository's project. `onMove` opens the
- * project move with a board chosen; null when the viewer can't move projects.
+ * board keys the project by that repository by itself (cortex.md#adding-a-folder) and offers to do it now, asks whether
+ * to when its host may be an SSH alias, or offers to move it to the board that has the repository's project. `onMove`
+ * opens the project move with a board chosen; null when the viewer can't move projects.
  */
 export function ProjectOnMachineRow({
   project,
@@ -134,6 +134,12 @@ export function ProjectOnMachineRow({
                   known by it once nothing works there, with this folder as its checkout, unless this is a subfolder or
                   a worktree. Then any machine can work on it.
                 </>
+              ) : notice.kind === "alias" ? (
+                <>
+                  This folder has a git remote, <span className="font-mono">{notice.remote}</span>, whose host may be a
+                  name only its machine knows, such as an SSH alias. The project stays known by its folder unless you
+                  use that address: pull requests are matched by it, and other machines clone from it.
+                </>
               ) : notice.kind === "here" ? (
                 <>
                   This folder now has a git remote, <span className="font-mono">{notice.remote}</span>, and{" "}
@@ -148,7 +154,7 @@ export function ProjectOnMachineRow({
                 </>
               )}
             </span>
-            {notice.kind === "key" ? (
+            {notice.kind === "key" || notice.kind === "alias" ? (
               <Button
                 size="sm"
                 variant="outline"
@@ -156,7 +162,7 @@ export function ProjectOnMachineRow({
                 disabled={updateProject.isPending}
                 onClick={() => updateProject.mutate({ id: project.id, repository: notice.remote })}
               >
-                Do it now
+                {notice.kind === "key" ? "Do it now" : "Use this address"}
               </Button>
             ) : notice.kind === "elsewhere" && onMove ? (
               <Button

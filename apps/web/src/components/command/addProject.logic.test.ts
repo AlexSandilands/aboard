@@ -109,6 +109,9 @@ describe("a folder that is a checkout", () => {
     expect(folderRepositoryNote(repository, [{ title: "App", repository }])).toMatch(
       /^App is this repository's project/,
     );
+    const alias = "github.com-work/acme/app";
+    expect(folderRepositoryNote(alias, [])).toMatch(/the project is known by this folder/);
+    expect(folderRepositoryNote(alias, [{ title: "App", repository: alias }])).toMatch(/^App is this repository's/);
   });
 
   it("says once it is added whether the project was there, and what is up with its folder", () => {

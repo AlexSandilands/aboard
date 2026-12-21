@@ -40,6 +40,17 @@ export function repositoryAddressOf(value: string): string | null {
   return `${host}/${parts.join("/")}`;
 }
 
+/**
+ * Whether an address's host may be a name only one computer knows: an alias in its `~/.ssh/config`, which people with
+ * two accounts clone by (`git@github-work:acme/app`, `git@github.com-work:acme/app`). A guess from its form, no dot or an
+ * ending no domain has: a host on the user's own network can look the same, and an alias like `github.work` doesn't.
+ */
+export function mayBeHostAlias(address: string): boolean {
+  const labels = address.split("/", 1)[0]!.split(".");
+  if (labels.length === 4 && labels.every((label) => /^\d+$/.test(label))) return false;
+  return labels.length < 2 || !/^(?:[a-z]+|xn--[a-z\d-]+)$/i.test(labels.at(-1)!);
+}
+
 /** The repository's own name, the end of its address: a new project's title. */
 export const repositoryName = (address: string): string => address.slice(address.lastIndexOf("/") + 1);
 

@@ -1,4 +1,4 @@
-import type { Project, RepositoryElsewhere } from "@repo/contracts";
+import { mayBeHostAlias, type Project, type RepositoryElsewhere } from "@repo/contracts";
 
 /*
  * A Cortex project keyed by a folder on a machine whose folder has gained a git remote since
@@ -12,6 +12,8 @@ export const noticedRemote = (project: Pick<Project, "repository" | "onMachine">
 export type RemoteNotice =
   /** No project of that repository anywhere: the board keys this one by it once it can, or the user does now. */
   | { kind: "key"; remote: string }
+  /** The same, but its host may be a name only that machine knows, so the board waits for the user to say. */
+  | { kind: "alias"; remote: string }
   /** One on this board already: agents' calls naming the repository go to it, and merging two isn't offered. */
   | { kind: "here"; remote: string; project: Pick<Project, "id" | "title"> }
   /** One on another board of the server: move this project there, into it. */
@@ -35,5 +37,6 @@ export function remoteNotice(
   if (here) return { kind: "here", remote, project: { id: here.id, title: here.title } };
   if (!elsewhere) return null;
   const [found] = elsewhere;
-  return found ? { kind: "elsewhere", remote, found } : { kind: "key", remote };
+  if (found) return { kind: "elsewhere", remote, found };
+  return { kind: mayBeHostAlias(remote) ? "alias" : "key", remote };
 }
