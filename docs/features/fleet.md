@@ -1543,7 +1543,7 @@ then browses it (`FolderBrowser` in `components/machines/`, over `GET /api/fleet
 a browser), which is the task-less operation `fs.browse` (scope `machine`, capability `fsBrowse`, 15 seconds): the
 folders only, no files, of `path` (from the home folder when relative or absent, `~` expanded), hidden ones left out, in name order. The
 Set up dialog, a project's Folder row (machine and folder for a project keyed by one) and the palette's "add a folder
-as a project" all use it; what is chosen goes to the map as above.
+as a project" (Add project's **Local folder**, only on the board's own computer: [Cortex](cortex.md#in-the-web-app)) all use it; what is chosen goes to the map as above.
 
 **Its images** for the icon picker are the operation `project.icons` (scope `project`, capability `projectIcons`, 30
 seconds; `GET /api/projects/:id/icon-candidates?machine=`, the owner's at a browser): the candidates

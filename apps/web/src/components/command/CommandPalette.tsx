@@ -5,11 +5,14 @@ import {
   ArrowLeftIcon,
   ArrowRightLeftIcon,
   BookmarkIcon,
+  BookMarkedIcon,
   CheckIcon,
   CornerLeftUpIcon,
   FolderIcon,
+  FolderOpenIcon,
   FilterXIcon,
   FolderPlusIcon,
+  GitBranchIcon,
   GroupIcon,
   ImportIcon,
   InboxIcon,
@@ -17,6 +20,7 @@ import {
   LayoutTemplateIcon,
   LightbulbIcon,
   ListTodoIcon,
+  PlusIcon,
   SearchIcon,
   SettingsIcon,
   SunMoonIcon,
@@ -65,7 +69,6 @@ import {
 import {
   filterItems,
   issueImportRow,
-  pathlessProject,
   normalizeDescription,
   queryForEntry,
   queryForParent,
@@ -74,8 +77,24 @@ import {
   taskSearchTerms,
 } from "./palette.logic";
 import { MachinePicker } from "~/components/machines/MachinePicker";
-import { useAddProject, useFolderBrowse } from "./useFolderBrowse";
+import {
+  addProjectSources,
+  type AddProjectSourceKind,
+  projectFromGitHub,
+  projectFromGitUrl,
+  projectFromName,
+} from "./addProject.logic";
+import { useAddProject, useCanBrowseFolders, useFolderBrowse } from "./useFolderBrowse";
 import { useNewGeneralTask } from "./useNewGeneralTask";
+
+type AddByKind = Exclude<AddProjectSourceKind, "local-folder">;
+
+const SOURCE_ICONS: Record<AddProjectSourceKind, typeof PlusIcon> = {
+  "new-name": PlusIcon,
+  "local-folder": FolderOpenIcon,
+  "git-url": GitBranchIcon,
+  "github-repo": BookMarkedIcon,
+};
 
 /** Where the new task lands: Backlog with just a title, Planned via the plan editor, or a new epic. */
 type TaskFlow = "backlog" | "planned" | "epic";
@@ -83,7 +102,10 @@ type TaskFlow = "backlog" | "planned" | "epic";
 type PaletteView =
   | { kind: "root" }
   | { kind: "browse"; initialQuery: string }
-  | { kind: "no-folder" }
+  /** Add project's Sources: a name, a local folder, a Git URL or a GitHub repository. */
+  | { kind: "sources" }
+  /** The form of one Source that takes typed text; the local folder is `browse`. */
+  | { kind: "add-by"; source: AddByKind }
   | { kind: "pick-project"; flow: TaskFlow }
   /** `epicId` puts the new task in that epic. */
   | { kind: "title"; flow: TaskFlow; projectId: string; epicId?: string }
@@ -95,9 +117,8 @@ function initialStack(intent: PaletteIntent): PaletteView[] {
   switch (intent.kind) {
     case "root":
       return [root];
-    // The server has no folders to pick from: a project is added by its repository address, or a name.
     case "add-project":
-      return [root, { kind: "no-folder" }];
+      return [root, { kind: "sources" }];
     case "go-to-task":
       return [root, { kind: "go-to-task" }];
     case "new-task":
@@ -115,6 +136,28 @@ function initialStack(intent: PaletteIntent): PaletteView[] {
 function initialQueryFor(view: PaletteView): string {
   return view.kind === "browse" ? view.initialQuery : "";
 }
+
+/** What each Add project form says: Aboard registers the address and clones nothing, so the project is found by it. */
+const ADD_BY_FORMS: Record<AddByKind, { title: string; placeholder: string; hint: string; ready: string }> = {
+  "new-name": {
+    title: "New project",
+    placeholder: "Project name",
+    hint: "A project with no folder or repository yet",
+    ready: "A project with no folder or repository yet",
+  },
+  "git-url": {
+    title: "Git URL",
+    placeholder: "Repository address (e.g. https://gitlab.com/group/app.git)",
+    hint: "Any git remote or repository page; nothing is cloned",
+    ready: "Agents and machines find the project by this address",
+  },
+  "github-repo": {
+    title: "GitHub repository",
+    placeholder: "owner/repo",
+    hint: "Saved as github.com/owner/repo; nothing is cloned",
+    ready: "Agents and machines find the project by this address",
+  },
+};
 
 const intentKeys = new WeakMap<PaletteIntent, number>();
 let nextIntentKey = 0;
@@ -275,6 +318,8 @@ function PaletteBody({ intent }: { intent: PaletteIntent }) {
   // A typed path is a folder on one of the board's machines, which lists it: Cortex has no folders of its own.
   const [browseMachine, setBrowseMachine] = useState<string | null>(null);
   const browse = useFolderBrowse(query, browseMachine, view.kind === "browse");
+  // Only a browser on the board's own computer offers its folders; a remote board adds projects by address or name.
+  const canBrowse = useCanBrowseFolders();
   // The board snapshot leaves archived tasks out; Go to task lists them in their own group.
   const archivedTasks = useArchivedTasks(view.kind === "go-to-task").data;
   const movedTasks = useMovedTasks(view.kind === "go-to-task" || view.kind === "root").data;
@@ -321,7 +366,7 @@ function PaletteBody({ intent }: { intent: PaletteIntent }) {
   }
 
   function handleQueryChange(next: string): void {
-    if (view.kind === "root" && startsBrowseFromRoot(next)) {
+    if (view.kind === "root" && startsBrowseFromRoot(next, canBrowse)) {
       pushView({ kind: "browse", initialQuery: next });
       return;
     }
@@ -369,10 +414,27 @@ function PaletteBody({ intent }: { intent: PaletteIntent }) {
     );
   }
 
-  function submitPathlessProject(): void {
-    const input = pathlessProject(query);
-    if (!input || addProject.isPending) return;
-    addProject.mutate(input, {
+  /** What the open Add project form would add, or why it can't yet. */
+  function addByInput(
+    source: AddByKind,
+  ): { ok: true; input: { title: string } | { repository: string } } | { ok: false; reason: string } {
+    switch (source) {
+      case "new-name": {
+        const input = projectFromName(query);
+        return input ? { ok: true, input } : { ok: false, reason: "Type a name" };
+      }
+      case "git-url":
+        return projectFromGitUrl(query);
+      case "github-repo":
+        return projectFromGitHub(query);
+    }
+  }
+
+  function submitAddBy(): void {
+    if (view.kind !== "add-by" || addProject.isPending) return;
+    const result = addByInput(view.source);
+    if (!result.ok) return;
+    addProject.mutate(result.input, {
       onSuccess: (project) => {
         toastManager.add({ type: "success", title: "Project added", description: project.title });
         closePalette();
@@ -528,10 +590,10 @@ function PaletteBody({ intent }: { intent: PaletteIntent }) {
           {
             value: "action:add-project",
             title: "Add project…",
-            searchTerms: ["new", "repository", "create"],
+            searchTerms: ["new", "repository", "create", "folder", "local", "git", "github", "url"],
             icon: <FolderPlusIcon className={ITEM_ICON_CLASS} />,
             submenu: true,
-            run: () => pushView({ kind: "no-folder" }),
+            run: () => pushView({ kind: "sources" }),
           },
           {
             value: "action:go-to-task",
@@ -723,8 +785,27 @@ function PaletteBody({ intent }: { intent: PaletteIntent }) {
         items.push(...projects.map(projectJumpItem));
         return [{ value: "projects", label: "Projects", items: filterItems(items, query) }];
       }
+      case "sources": {
+        const items = addProjectSources(canBrowse).map((source): PaletteItem => {
+          const Icon = SOURCE_ICONS[source.kind];
+          const kind = source.kind;
+          return {
+            value: `source:${kind}`,
+            title: source.title,
+            description: source.description,
+            searchTerms: source.searchTerms,
+            icon: <Icon className={ITEM_ICON_CLASS} />,
+            submenu: true,
+            run: () =>
+              kind === "local-folder"
+                ? pushView({ kind: "browse", initialQuery: "~/" })
+                : pushView({ kind: "add-by", source: kind }),
+          };
+        });
+        return [{ value: "sources", label: "Sources", items: filterItems(items, query) }];
+      }
       case "title":
-      case "no-folder":
+      case "add-by":
         return [];
     }
   }
@@ -758,9 +839,9 @@ function PaletteBody({ intent }: { intent: PaletteIntent }) {
         claimKey(event);
         submitTitle(event.shiftKey);
         return;
-      case "no-folder":
+      case "add-by":
         claimKey(event);
-        submitPathlessProject();
+        submitAddBy();
         return;
       case "browse":
         if (!hasHighlightedFolder || isPrimaryModifier(event)) {
@@ -831,31 +912,36 @@ function PaletteBody({ intent }: { intent: PaletteIntent }) {
             : browse.resolved.reason;
       break;
     }
-    case "no-folder":
-      placeholder = "Repository address, or a name";
+    case "sources":
+      placeholder = "Add a project from...";
+      emptyStateMessage = "No matching sources.";
+      break;
+    case "add-by": {
+      const form = ADD_BY_FORMS[view.source];
+      const result = addByInput(view.source);
+      const Icon = SOURCE_ICONS[view.source];
+      placeholder = form.placeholder;
       footerActionLabel = "Add";
       inputAccessory = (
         <InputAction
           label={addProject.isPending ? "Adding" : "Add"}
           shortcut="Enter"
-          disabled={!query.trim() || addProject.isPending}
-          onClick={submitPathlessProject}
+          disabled={!result.ok || addProject.isPending}
+          onClick={submitAddBy}
         />
       );
       inputClassName = "*:data-[slot=autocomplete-input]:pe-24!";
       preamble = (
         <ContextRow
-          icon={<FolderIcon className={ITEM_ICON_CLASS} />}
-          title={query.trim() || "New project"}
-          description={
-            pathlessProject(query)?.repository
-              ? "Agents and machines find the project by this address"
-              : "Type github.com/owner/repo, so that agents and machines can find it"
-          }
+          icon={<Icon className={ITEM_ICON_CLASS} />}
+          title={result.ok ? ("repository" in result.input ? result.input.repository : result.input.title) : form.title}
+          // Until it is valid, say what to type; a typed address says what becomes of it.
+          description={result.ok ? form.ready : query.trim() ? result.reason : form.hint}
         />
       );
       emptyStateMessage = undefined;
       break;
+    }
     case "pick-project":
       placeholder = "Search projects...";
       emptyStateMessage = projects.length === 0 ? "Add a project first." : "No matching projects.";
@@ -961,7 +1047,7 @@ function PaletteBody({ intent }: { intent: PaletteIntent }) {
       <ArrowLeftIcon />
     </button>
   ) : undefined;
-  const autoHighlight = view.kind !== "browse" && view.kind !== "title" && view.kind !== "no-folder";
+  const autoHighlight = view.kind !== "browse" && view.kind !== "title" && view.kind !== "add-by";
 
   return (
     <PaletteContent
