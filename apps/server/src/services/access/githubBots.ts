@@ -23,10 +23,8 @@ export function createGithubBotsService(core: Pick<Core, "server">): GithubBotsS
     list,
     remember(login) {
       const bot = normalizeLogin(login);
-      core.server.write(() => {
-        const kept = list();
-        if (!kept.includes(bot)) core.server.settings.set(GITHUB_BOTS_KEY, [...kept, bot]);
-      });
+      if (list().includes(bot)) return;
+      core.server.write(() => core.server.settings.set(GITHUB_BOTS_KEY, [...list(), bot]));
     },
   };
 }

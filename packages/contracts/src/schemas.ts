@@ -977,6 +977,10 @@ export const AddedProject = Project.extend({
 });
 export type AddedProject = z.infer<typeof AddedProject>;
 
+/** `PATCH /api/projects/:id`: the project, and what the user should know of a folder project's folder once it is keyed. */
+export const UpdatedProject = Project.extend({ note: AddedProject.shape.note });
+export type UpdatedProject = z.infer<typeof UpdatedProject>;
+
 export const UpdateProjectInput = z.object({
   title: z.string().trim().min(1).optional(),
   workspaceRoot: z.string().trim().min(1).nullable().optional(),

@@ -7,6 +7,7 @@ import { LOCAL_SIGN_IN, OWN_COMPUTER, TEST_SIGN_IN } from "../../test/serverConf
 import type { FetchFn } from "../t3/t3.ts";
 import { GhError, type RunGh } from "./gh.ts";
 import type { GitHost } from "./gitHost.ts";
+import { GITHUB_BOTS_KEY } from "../../services/access/githubBots.ts";
 import { GITHUB_APP_SECRET } from "./githubApp.ts";
 
 // Which login a Cortex reaches GitHub with (ADR 0049): on the user's own computer its `gh` while no app is connected,
@@ -250,6 +251,18 @@ describe("changing the login while the server runs", () => {
       [2, false],
       [3, false],
     ]);
+    expect(app.bots()).toEqual([github.app.slug]);
+  });
+
+  it("knows the bot of an app an older version connected, once its key can't be read", async () => {
+    const { h, github, app, connect, refresh } = setup();
+    await connect();
+    // That version kept no bots.
+    h.db.prepare("DELETE FROM settings WHERE key = ?").run(GITHUB_BOTS_KEY);
+    expect(app.bots()).toEqual([]);
+    await refresh();
+    h.services.serverSecrets.set(GITHUB_APP_SECRET, "not an app");
+    app.disconnect();
     expect(app.bots()).toEqual([github.app.slug]);
   });
 });

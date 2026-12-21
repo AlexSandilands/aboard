@@ -12,6 +12,7 @@ import { restoredProjectScope } from "./components/board/projectScope.logic.ts";
 import { restoreBoardScope } from "./components/board/projectScopeRestore.ts";
 import { router } from "./router.tsx";
 import { useProjectScope, useSettingsNav } from "./state/ui.ts";
+import { refetchOnFocus } from "./state/windowFocus.ts";
 import { initAppearance } from "./theme/appearance.ts";
 import "./index.css";
 
@@ -19,6 +20,7 @@ captureTokenFromHash();
 syncDocumentWindowControlsOverlayClass();
 initTheme();
 initAppearance();
+refetchOnFocus(window);
 
 restoreProjectScope();
 

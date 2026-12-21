@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { BRAND, type AddedProject } from "@repo/contracts";
+import { BRAND, type AddedProject, type UpdatedProject } from "@repo/contracts";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { createBoardAndRunner } from "../../test/boardAndRunner.ts";
 import { testEnv } from "../../test/gitEnv.ts";
@@ -330,17 +330,85 @@ describe("a folder project whose folder has gained a repository", () => {
     expect(now().repository).toBe("github.com/acme/app");
   });
 
-  it("keeps the folder as the checkout when the owner gives it the repository by hand", async () => {
-    const { board, project, now, checkout } = await noticed();
+  it("has no checks proposed for it when it is keyed by itself, as when its folder is set up", async () => {
+    const { board, add, machine, now, folderProjects } = await noticed();
+    const checkoutSet = vi.spyOn(board.integrations.projectChecks, "checkoutSet");
+    await folderProjects.keyNoticed();
+    expect(now().repository).toBe("github.com/acme/app");
+    expect(checkoutSet).not.toHaveBeenCalled();
+    const lab = await add(at("lab"));
+    expect(checkoutSet.mock.calls).toEqual([[machine.id, lab.id]]);
+  });
+});
+
+describe("a folder project the owner gives a repository", () => {
+  async function given(folder = at("app")) {
+    const pair = await setup();
+    const { board, machine } = pair;
+    const project = board.services.projects.create({ title: "App", onMachine: { machineId: machine.id, folder } });
     const owner = await signInBrowser(board);
-    const res = await owner.request(`/api/projects/${project.id}`, {
-      method: "PATCH",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ repository: "github.com/acme/app" }),
-    });
-    expect(res.status).toBe(200);
+    const give = async (repository: string) => {
+      const res = await owner.request(`/api/projects/${project.id}`, {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ repository }),
+      });
+      return { status: res.status, body: (await res.json()) as UpdatedProject & { error?: { message: string } } };
+    };
+    return { ...pair, project, give, now: () => board.services.projects.get(project.id) };
+  }
+
+  it("keeps the folder as its checkout there", async () => {
+    const { project, give, now, checkout } = await given();
+    expect(await give("https://github.com/acme/app.git")).toMatchObject({ status: 200, body: { note: null } });
     expect(now()).toMatchObject({ repository: "github.com/acme/app", onMachine: null });
     expect(checkout(project.id)).toMatchObject({ state: "ready", path: "~/app" });
+  });
+
+  it("stays the folder's while the machine runs something there, saying so", async () => {
+    const { runner, machine, project, give, now } = await given();
+    const copy = { id: project.id, title: project.title, remote: null, remoteUrl: null, folder: at("app") };
+    const there = runner.services.workingCopies.folderProject(copy);
+    const run = runner.services.sail.record({
+      automation: "review_prs",
+      candidate: { dedupeKey: "there", summary: "review", projectId: there.id },
+      dryRun: false,
+    })!;
+    runner.services.sail.start(run.id);
+    const refused = await give("github.com/acme/app");
+    expect(refused.status).toBe(409);
+    expect(refused.body.error?.message).toContain("Sail is running something for App");
+    expect(now()).toMatchObject({ repository: null, onMachine: { machineId: machine.id, folder: at("app") } });
+
+    runner.services.sail.finish(run.id, { status: "succeeded" });
+    expect(await give("github.com/acme/app")).toMatchObject({ status: 200, body: { note: null } });
+  });
+
+  it("is keyed by it all the same when the folder can't be its checkout or the machine is away, with a note", async () => {
+    const subfolder = await given(at("app", "docs"));
+    const answer = await subfolder.give("github.com/acme/app");
+    expect(answer).toMatchObject({ status: 200, body: { repository: "github.com/acme/app", onMachine: null } });
+    expect(answer.body.note).toMatch(/^Its folder on engine couldn't be set: ./);
+    expect(subfolder.machineProjects.state(subfolder.machine.id, subfolder.project.id)).toBe("not-set-up");
+
+    const away = await given();
+    await away.link(false);
+    const offline = await away.give("github.com/acme/app");
+    expect(offline).toMatchObject({ status: 200, body: { repository: "github.com/acme/app" } });
+    expect(offline.body.note).toMatch(/^Its folder on engine couldn't be set: ./);
+
+    // One removed from the board has no folder to speak of.
+    const removed = await given();
+    removed.board.services.fleet.remove(removed.machine.id);
+    expect(await removed.give("github.com/acme/app")).toMatchObject({ status: 200, body: { note: null } });
+  });
+
+  it("doesn't touch the machine for a repository the board refuses", async () => {
+    const { board, project, give, now, checkout } = await given();
+    board.services.projects.create({ title: "Other", repository: "github.com/acme/app" });
+    expect((await give("github.com/acme/app")).status).toBe(409);
+    expect(now()).toMatchObject({ repository: null, onMachine: { folder: at("app") } });
+    expect(checkout(project.id)).toBeNull();
   });
 });
 
@@ -445,5 +513,22 @@ describe("a folder on a Windows machine", () => {
     there = false;
     await folderProjects.keyNoticed();
     expect(board.services.projects.get(project.id).repository).toBe("github.com/acme/app");
+  });
+
+  it("is keyed on one board alone when two notice the same repository at once", async () => {
+    const boards: Array<ReturnType<typeof windows>> = [];
+    const has = (board: ReturnType<typeof windows>, address: string) =>
+      board.board.services.projects.list().some((p) => p.repository === address);
+    const first = windows((address) => has(boards[1]!, address));
+    const second = windows((address) => has(boards[0]!, address));
+    boards.push(first, second);
+    for (const { board, machine } of boards) {
+      board.services.projects.create({ onMachine: { machineId: machine.id, folder: FOLDER } });
+      board.services.projects.noticeRemote(machine.id, FOLDER, "https://github.com/acme/app.git");
+    }
+    await Promise.all(boards.map((b) => b.folderProjects.keyNoticed()));
+    // Both asked their machine before either was keyed.
+    expect(boards.map((b) => b.recorded.length)).toEqual([1, 1]);
+    expect(boards.filter((b) => has(b, "github.com/acme/app"))).toHaveLength(1);
   });
 });

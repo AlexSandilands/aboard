@@ -595,7 +595,7 @@ The app is the server's own ([ADR 0034](../decisions/0034-cortex-reaches-github-
   No webhooks: the board polls.
 - **One app for the server.** It is sealed in `server.sqlite`'s `secrets` as [secrets](#secrets) are, so every board has
   it, and **Disconnect** in Settings forgets it for all of them (the app stays on GitHub, where its owner deletes it),
-  saying first whether `gh` takes over. The bot's login is remembered (`services/access/githubBots.ts`), so what it posted
+  saying first whether `gh` takes over. The bot's login is remembered from the app's first use (`services/access/githubBots.ts`), so what it posted
   still counts as the board's own. A
   new cookie secret makes the app unreadable; Settings says to connect again, or, with a `gh`, offers to keep using that.
 - **Tokens.** An installation token is asked for one repository at a time, and only for a repository one of the board's
@@ -1199,8 +1199,11 @@ so its Folder row and placement read it as they read any project's folder there.
   same way, says which repository the folder is a checkout of, and [adds it](#adding-a-folder); it is offered only to a browser on the board's own computer
   ([In the web app](#in-the-web-app)). **Run on**
   shows its machine only, others disabled with the reason.
-- **Giving it a repository** in the Repository row keys it by the repository from then on, and its folder becomes the
-  project's checkout on that machine when it can be one (`keepFolder`); otherwise the project is set up there as any other.
+- **Giving it a repository** in the Repository row keys it by the repository from then on (`folderProjects.update`). Its
+  folder becomes the project's checkout on that machine first, and while the machine runs something there the change is
+  refused with that reason and the project stays the folder's. When the folder can't be the checkout, or the machine can't be
+  asked, the project is keyed all the same and the answer's `note` (`UpdatedProject`), shown as a toast, says why it has no
+  folder there: it is then set up as any other.
   Until then a folder that gains an `origin` still files into its project: when no project has that repository, the
   exact folder on the calling machine is tried before a new project is made. Merging into a project that has the
   repository already is a [project move](project-moves.md).
@@ -1241,8 +1244,9 @@ A folder that already has a project of its own stays with it, and that project i
   noticed while the project is being moved, nor on a board that can't be changed (archived, moved away), which still
   answers the call. Changing the folder or machine clears the address.
 - **Keying** (`keyNoticed`). The machine records the folder as the repository's checkout first, then the project takes the
-  repository as its key. Its id, tasks, numbers and **Runs on** stay, and the server's log says which project was keyed. It
-  is looked at when a project, task, run or machine changes, and every five minutes.
+  repository as its key, unless another project has got it meanwhile, on this board or another. Its id, tasks, numbers and
+  **Runs on** stay, and the server's log says which project was keyed. No checklist is proposed for it, as that is an agent's
+  run. It is looked at when a project, task, run or machine changes, and every five minutes.
 - **It waits** while an agent or a Sail run works on the project, and while the machine is away. A folder the machine
   refuses as a checkout is asked about again after ten minutes, and stays a folder project meanwhile.
 - **It isn't done** when another project has the repository, on this board (archived ones too) or another of the server: two
@@ -1252,7 +1256,7 @@ Until it is keyed, the project's lane header shows a **Git remote** badge that o
 notice says what happens (`remoteNotice` in `folderRemote.logic.ts`):
 
 - no project has the repository: that the board keys the project by itself, with **Do it now**, which sets it as in the
-  Repository row;
+  Repository row, without waiting for an agent at work there;
 - a project on this board has it, archived ones too: the notice names it and offers nothing, as one board can't merge two
   projects;
 - a project on another board of this server has it (`GET /api/project-moves/repository?address=`, owner-only):

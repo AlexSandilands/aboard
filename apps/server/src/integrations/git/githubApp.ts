@@ -146,6 +146,8 @@ export interface GithubApp {
   ownerLogin(): string | null;
   /** The bots of every app the server was connected to, this one's too, without `[bot]` (services/access/githubBots.ts). */
   bots(): string[];
+  /** Keeps the connected app's bot among `bots`, for after it can't be read any more: one connected by an older version. */
+  keepBot(): void;
 }
 
 export interface GithubAppDeps {
@@ -406,6 +408,11 @@ export function createGithubApp(deps: GithubAppDeps): GithubApp {
     }
   };
 
+  const keepBot = () => {
+    const s = stored();
+    if (s.state === "ok") deps.bots.remember(s.app.slug);
+  };
+
   const urls = (a: StoredApp) => ({
     installUrl: `${GITHUB_APP_WEB}/apps/${a.slug}/installations/new`,
     settingsUrl: `${GITHUB_APP_WEB}/settings/apps/${a.slug}`,
@@ -539,8 +546,7 @@ export function createGithubApp(deps: GithubAppDeps): GithubApp {
     },
 
     disconnect() {
-      const s = stored();
-      if (s.state === "ok") deps.bots.remember(s.app.slug);
+      keepBot();
       deps.secrets.remove(GITHUB_APP_SECRET);
       deps.secrets.remove(GITHUB_APP_STATE_SECRET);
       tokens.clear();
@@ -595,6 +601,8 @@ export function createGithubApp(deps: GithubAppDeps): GithubApp {
     },
 
     bots: () => deps.bots.list(),
+
+    keepBot,
   };
 }
 

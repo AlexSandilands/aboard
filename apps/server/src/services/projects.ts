@@ -558,8 +558,8 @@ export function createProjectsService(
     if (hooks.byRepository && path && ref.origin && ref.machineId) noticeRemote(ref.machineId, path, ref.origin);
     // A path says more than a repository, which several folders can share. One the board doesn't know may still be a
     // checkout of a repository it does.
-    // In the cloud, a folder that has a git remote by now is still the project it was keyed as, until the owner gives
-    // that project its repository: never a second project for the same folder.
+    // In the cloud, a folder that has a git remote by now is still the project it was keyed as, until that project is
+    // keyed by the remote: never a second project for the same folder.
     const match =
       (path && !hooks.byRepository ? matchPath(path) : null) ??
       (repository ? matchRepository(addressOf(repository)) : null) ??

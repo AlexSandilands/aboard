@@ -1,12 +1,16 @@
 import {
   linkedAgents,
+  repositoryAddressOf,
   type AddedProject,
   type CreateProjectInput,
   type Project,
   type ProjectOnMachine,
+  type UpdatedProject,
+  type UpdateProjectInput,
 } from "@repo/contracts";
 import { randomUUID } from "node:crypto";
 import type { EventBus } from "../../bus.ts";
+import { AppError } from "../../errors.ts";
 import { logInfo, messageOf, type Logger } from "../../integrations/util.ts";
 import type { Services } from "../../services/types.ts";
 import type { FleetIntegration } from "./index.ts";
@@ -24,10 +28,12 @@ export interface FolderProjects {
    */
   add(onMachine: ProjectOnMachine, input: Pick<CreateProjectInput, "title" | "icon">): Promise<AddedProject>;
   /**
-   * After the user gave a folder project its repository by hand: the folder it was keyed by becomes its checkout on that
-   * machine, when it is one. Best effort: otherwise the project is set up there as any other.
+   * Changes a project as the user asked. One that gives a folder project its repository makes the folder its checkout on
+   * that machine first, as when it is keyed by itself, and is refused while that machine runs something there: the
+   * project stays the folder's. A folder that can't be its checkout, or a machine that can't be asked, doesn't stop it:
+   * `note` says the project has no folder there.
    */
-  keepFolder(before: Project, after: Project): Promise<void>;
+  update(projectId: string, input: UpdateProjectInput): Promise<UpdatedProject>;
   /**
    * Keys every folder project whose folder has a repository by now, but those something works in, those whose repository
    * another project has, here or on another board, and those whose machine can't be asked or refuses. For the timer and
@@ -138,6 +144,9 @@ export function createFolderProjects(deps: {
         if (!toKey(projectId)) return null;
         // The machine first: a project keyed by a repository with no folder there would have nowhere to run.
         await deps.projects.asCheckout(machineId, project, repository, folder, { dryRun: false });
+        // Again, with nothing awaited before the write: another board may have taken the repository meanwhile. The
+        // machine keeps the folder it has for the project either way.
+        if (!toKey(projectId)) return null;
         const keyed = deps.services().projects.keyByRemote(projectId, onMachine);
         if (keyed) {
           logInfo(log, "fleet", `${keyed.title} is known by ${repository} now, which ${folder} is a checkout of`);
@@ -163,6 +172,40 @@ export function createFolderProjects(deps: {
       .projects.list()
       .filter((p) => !p.repository && p.onMachine?.remote);
     for (const { id } of noticed) await key(id);
+  };
+
+  /** Whether `update` with this repository would key a folder project by it: what it refuses needn't reach the machine. */
+  const canKey = (project: Project, repository: string): boolean => {
+    const { projects, fleet } = deps.services();
+    const machineId = project.onMachine?.machineId;
+    return (
+      !project.repository &&
+      projects.lockedForMove(project.id) === null &&
+      // A machine removed from the board has no folder to keep.
+      fleet.list().some((m) => m.id === machineId) &&
+      !projects.list({ includeArchived: true }).some((p) => p.repository === repository)
+    );
+  };
+
+  /**
+   * Makes the project's folder the repository's checkout on its machine; why it can't be, for the user, or null once it
+   * is. Throws CONFLICT when it can be, but the machine refuses it now (it runs something there).
+   */
+  const makeCheckout = async (project: Project, repository: string): Promise<string | null> => {
+    const { machineId, folder } = project.onMachine!;
+    const note = (why: string) => `Its folder on ${machineName(machineId)} couldn't be set: ${why}`;
+    try {
+      const check = await deps.projects.asCheckout(machineId, project, repository, folder, { dryRun: true });
+      if (!check.ok) return note(check.error ?? `${folder} can't be its checkout`);
+    } catch (error) {
+      return note(messageOf(error));
+    }
+    try {
+      await deps.projects.asCheckout(machineId, project, repository, folder, { dryRun: false });
+      return null;
+    } catch (error) {
+      throw new AppError("CONFLICT", messageOf(error));
+    }
   };
 
   /** One look at a time: two at once would ask a machine twice for the same folder. */
@@ -204,14 +247,13 @@ export function createFolderProjects(deps: {
       return { ...projects.get(made.id), outcome: "added", note };
     },
 
-    async keepFolder(before, after) {
-      const folder = before.onMachine;
-      if (!folder || before.repository || !after.repository) return;
-      try {
-        await deps.projects.set(folder.machineId, after.id, folder.folder);
-      } catch (error) {
-        log.warn(`[fleet] ${after.title}: ${folder.folder} isn't its checkout: ${messageOf(error)}`);
-      }
+    async update(projectId, input) {
+      const { projects } = deps.services();
+      const project = projects.get(projectId);
+      const repository = input.repository ? repositoryAddressOf(input.repository) : null;
+      const keys = repository !== null && !input.onMachine && canKey(project, repository);
+      const note = keys ? await makeCheckout(project, repository) : null;
+      return { ...projects.update(projectId, input), note };
     },
 
     keyNoticed,

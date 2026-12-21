@@ -4,6 +4,7 @@ import {
   SetProjectChecklistInput,
   type ProjectChecklistView,
   type ProjectIconCandidates,
+  type UpdatedProject,
   UpdateProjectInput,
 } from "@repo/contracts";
 import type { Hono } from "hono";
@@ -56,10 +57,7 @@ export function registerProjectRoutes(app: Hono, { services, integrations }: App
     "/api/projects/:id",
     handle(async (c) => {
       const input = await parseBody(c, UpdateProjectInput);
-      const before = services.projects.get(idParam(c));
-      const after = services.projects.update(before.id, input);
-      if (input.repository) await integrations.folderProjects.keepFolder(before, after);
-      return c.json(services.projects.get(after.id));
+      return c.json((await integrations.folderProjects.update(idParam(c), input)) satisfies UpdatedProject);
     }),
   );
   // A project with tasks a machine holds is deleted once they are back: 202 with the project, saying what it waits for.

@@ -56,7 +56,8 @@ export interface MachineProjects {
   set(machineId: string, projectId: string, path: string): Promise<MachineCheckoutCheck>;
   /**
    * `check`, or with `dryRun` false `set`, for a project that isn't keyed by `repository` (its address) yet: a folder
-   * about to be added as that repository's project, or a folder project about to be keyed by it.
+   * about to be added as that repository's project, or a folder project about to be keyed by it. Unlike `set` it has no
+   * checks proposed: that is an agent's run, and nobody set the project up.
    */
   asCheckout(
     machineId: string,
@@ -223,7 +224,6 @@ export function createMachineProjects(deps: {
     deps.services().projectFolders.chosen(machineId, project.id, check.path ?? path, project.remote);
     // Shown at once, not after the next half-minute check.
     await deps.fleet.refresh(machineId);
-    deps.checks?.checkoutSet(machineId, project.id);
     changed();
     return check;
   };
@@ -427,7 +427,9 @@ export function createMachineProjects(deps: {
 
     async set(machineId, projectId, path) {
       assertCan(machineId);
-      return setCheckout(machineId, await copiedOf(projectId), path);
+      const check = await setCheckout(machineId, await copiedOf(projectId), path);
+      deps.checks?.checkoutSet(machineId, projectId);
+      return check;
     },
 
     async asCheckout(machineId, { id, title }, repository, path, { dryRun }) {

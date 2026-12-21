@@ -99,6 +99,7 @@ export function createGithubLogins(deps: {
                 ...log,
               })
             : githubAppLogin(app, log);
+        if (bot !== null) app.keepBot();
         last = { bot, login };
       }
       return last.login;
