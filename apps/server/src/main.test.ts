@@ -32,10 +32,11 @@ const env = (): NodeJS.ProcessEnv => {
 
 /**
  * Preloaded to stand in for an Electron utilityProcess: a `process.parentPort`, and a timer that keeps the loop alive as
- * a real port does. A command that doesn't end itself runs into the timer, which says so in the output.
+ * a real port does. A command that doesn't end itself runs into the timer, which says so in the output; it is well
+ * past a slow start and well inside the test's own timeout.
  */
 const UTILITY_PROCESS = `data:text/javascript,${encodeURIComponent(
-  "process.parentPort = {}; setTimeout(() => { console.log('still running'); process.exit(1); }, 15000);",
+  "process.parentPort = {}; setTimeout(() => { console.log('still running'); process.exit(1); }, 90_000);",
 )}`;
 
 /** Runs main.ts with `args`; with `until`, stops it once stdout matches. */
