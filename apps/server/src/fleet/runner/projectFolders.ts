@@ -4,7 +4,7 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { originAddressOf, repositoryUrl, type MachineCheckoutCheck } from "@repo/contracts";
 import type { RunGit } from "../../integrations/backup/backup.ts";
 import { canonicalPath } from "../../sail/worktrees.ts";
-import { remoteIdentity } from "../shared/repositoryOf.ts";
+import { configuredOrigin, remoteIdentity } from "../shared/repositoryOf.ts";
 
 // The folders a runner checks before one becomes a project's checkout there (ADR 0019,
 // docs/features/fleet.md#projects-on-a-machine): what the user typed, a clone's destination, and the clones
@@ -165,9 +165,7 @@ export async function checkCheckout(
     };
   }
 
-  // As configured: `remote get-url` applies `insteadOf` rewrites, which can name a mirror or a local path.
-  const origin = await rules.runGit(["config", "--get", "remote.origin.url"], folder);
-  const url = origin.code === 0 ? origin.stdout.trim() : "";
+  const url = await configuredOrigin(folder, rules.runGit);
   if (!url)
     return { check: refused(`${display} has no \`origin\` remote to check against ${remote}`, display), folder: null };
   const found = remoteIdentity(url);
@@ -262,11 +260,8 @@ export async function checkoutRepository(folder: string, runGit: RunGit): Promis
   } catch {
     return null;
   }
-  // As `checkCheckout` reads it, but of this folder alone: git would go on to the repository around a broken one.
-  const origin = await runGit([`--git-dir=${gitDir}`, "config", "--get", "remote.origin.url"], folder).catch(
-    () => null,
-  );
-  return origin?.code === 0 ? originAddressOf(origin.stdout) : null;
+  // Of this folder alone: git would go on to the repository around a broken one.
+  return originAddressOf(await configuredOrigin(folder, runGit, gitDir).catch(() => ""));
 }
 
 /**

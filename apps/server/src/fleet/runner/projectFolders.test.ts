@@ -28,6 +28,7 @@ import {
   suggestCheckouts,
   type FolderRules,
 } from "./projectFolders.ts";
+import { originOf } from "./t3Projects.ts";
 
 const REMOTE = "github.com/acme/app";
 
@@ -162,12 +163,25 @@ describe("checking a folder for a project's checkout", () => {
     ["in quotes", 'url = "https://github.com/acme/app.git"'],
     ["with a comment after it", "url = https://github.com/acme/app.git ; the main one"],
     ["continued on a second line", "url = https://github.com/acme/\\\napp.git"],
-    ["after an older one", "url = https://github.com/acme/older.git\n\tURL = https://github.com/acme/app.git"],
+    ["after others an empty one clears", "url = /srv/old.git\n\turl =\n\tURL = https://github.com/acme/app.git"],
   ])("reads an origin written %s as git does, for its repository and as a checkout of it", async (_, line) => {
     const dir = repo(join(home, "Projects", "written"), null);
     appendFileSync(join(dir, ".git", "config"), `[remote "origin"]\n\t${line}\n`);
     expect(await checkoutRepository(dir, runGit)).toBe(REMOTE);
     expect((await checkCheckout(dir, REMOTE, rules)).check.ok).toBe(true);
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  it("goes by the first of several URLs, which git fetches from, and not by a mirror it only pushes to", async () => {
+    const dir = repo(join(home, "Projects", "both"), "https://github.com/acme/app.git");
+    git(dir, "remote", "set-url", "--add", "origin", "https://mirror.example/acme/app.git");
+    expect(await checkoutRepository(dir, runGit)).toBe(REMOTE);
+    expect(await originOf(dir, runGit)).toBe(REMOTE);
+    expect((await checkCheckout(dir, REMOTE, rules)).check.ok).toBe(true);
+    expect((await checkCheckout(dir, "mirror.example/acme/app", rules)).check).toMatchObject({
+      ok: false,
+      error: "~/Projects/both is a clone of github.com/acme/app, not mirror.example/acme/app",
+    });
     rmSync(dir, { recursive: true, force: true });
   });
 

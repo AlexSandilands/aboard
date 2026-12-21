@@ -1528,8 +1528,8 @@ is in no backup, as the machines say it again ([Backup](backup.md)).
 - `PUT /fleet/projects/:id {project, path, dryRun}` checks the folder and, unless `dryRun`, records it. The folder
   must be absolute once `~` is expanded, is resolved through symlinks, may not be inside the runner's data dir or
   worktrees nor hold them, and must be the top of a main checkout (not bare, not a linked worktree, not a folder
-  inside a repository) whose `origin` (as configured, not as an `insteadOf` rewrite sends it) names the same
-  `host/owner/repo`. The runner's project it records the folder on, made or brought back from the archive, must have
+  inside a repository) whose `origin` (its first URL, as configured, not as an `insteadOf` rewrite sends it)
+  names the same `host/owner/repo`. The runner's project it records the folder on, made or brought back from the archive, must have
   that folder's own key (`folderKey`) and no other board project, or it is refused and nothing is brought back: the
   projects table keys folders more loosely (`a\b` as `a/b` off Windows). Each refusal is a sentence the dialog shows
   as it is.

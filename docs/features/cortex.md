@@ -1218,7 +1218,8 @@ A folder whose `origin` names a repository, on any host, is that repository's pr
 the machine. Only the top of a main checkout counts: a subfolder, a linked worktree and a folder with no such `origin` are
 [projects of the folder](#projects-by-machine-and-folder). The `origin` is read as git reads it (`originAddressOf` in
 contracts): `mirror.example/team/app.git`, with no scheme and no `host:`, is a path on disk, though typed as a project's
-repository it is an address. `forge:team/app.git`, with no user and no dot in its host, is `forge/team/app`.
+repository it is an address. `forge:team/app.git`, with no user and no dot in its host, is `forge/team/app`. Of
+several URLs the first counts, the one git fetches from (`configuredOrigin` in `fleet/shared/repositoryOf.ts`).
 
 **A new one** (`POST /api/projects` with `onMachine`, `folderProjects.add` in `fleet/cortex/folderProjects.ts`). Cortex
 asks the machine for the folder's repository (`fs.browse`, whose answer has it, read with `git config`) and whether the
