@@ -3,7 +3,6 @@
 import {
   taskLabel,
   parseImportSource,
-  repositoryAddressOf,
   type FsBrowseResult,
   type MovedAwayNow,
   type MovedFrom,
@@ -96,9 +95,12 @@ export function isPathQuery(value: string): boolean {
   return value.startsWith("~") || value.startsWith("/") || value.startsWith("\\") || /^[a-zA-Z]:/.test(value);
 }
 
-/** At the palette root only an unambiguous path prefix starts browsing ("a:" could be a title). */
-export function startsBrowseFromRoot(value: string): boolean {
-  return /^(~[\\/]|[\\/]|[a-zA-Z]:[\\/])/.test(value);
+/**
+ * At the palette root only an unambiguous path prefix starts browsing ("a:" could be a title), and only where this
+ * browser can browse folders (canBrowseFolders): on a remote board a path is just text to search for.
+ */
+export function startsBrowseFromRoot(value: string, canBrowse: boolean): boolean {
+  return canBrowse && /^(~[\\/]|[\\/]|[a-zA-Z]:[\\/])/.test(value);
 }
 
 function lastSeparatorIndex(value: string): number {
@@ -233,15 +235,4 @@ export function issueImportRow(
         ? "Imports it as an epic of its open issues in the background"
         : "Fills in the title, description and labels from the issue in the background",
   };
-}
-
-/**
- * What typing in the Add project form adds: the project at that repository address, since the board knows projects by
- * their repository, or else a project of that name. Null while nothing is typed.
- */
-export function pathlessProject(query: string): { title?: string; repository?: string } | null {
-  const text = query.trim();
-  if (!text) return null;
-  const repository = repositoryAddressOf(text);
-  return repository ? { repository } : { title: text };
 }

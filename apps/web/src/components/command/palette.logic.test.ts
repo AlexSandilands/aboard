@@ -7,7 +7,6 @@ import {
   issueImportRow,
   movedTaskRow,
   normalizeDescription,
-  pathlessProject,
   queryForEntry,
   queryForParent,
   resolveSubmitPath,
@@ -32,8 +31,12 @@ describe("isPathQuery", () => {
 
 describe("startsBrowseFromRoot", () => {
   it("needs a separator after ~ or a drive", () => {
-    for (const value of ["~/", "~\\", "/", "\\", "C:\\", "c:/"]) expect(startsBrowseFromRoot(value)).toBe(true);
-    for (const value of ["~", "C:", "a:b", "#12", "go"]) expect(startsBrowseFromRoot(value)).toBe(false);
+    for (const value of ["~/", "~\\", "/", "\\", "C:\\", "c:/"]) expect(startsBrowseFromRoot(value, true)).toBe(true);
+    for (const value of ["~", "C:", "a:b", "#12", "go"]) expect(startsBrowseFromRoot(value, true)).toBe(false);
+  });
+
+  it("never browses where folders can't be browsed, as on a remote board", () => {
+    for (const value of ["~/", "/", "C:\\"]) expect(startsBrowseFromRoot(value, false)).toBe(false);
   });
 });
 
@@ -206,16 +209,6 @@ describe("issueImportRow", () => {
     expect(issueImportRow("PROJ-123", "backlog")).toBeNull();
     expect(issueImportRow("UTF-8", "backlog", systems)).toBeNull();
     expect(issueImportRow("PROJ-123", "planned", systems)).toBeNull();
-  });
-});
-
-describe("pathlessProject", () => {
-  it("takes a repository's address, in any form, and else a name", () => {
-    for (const address of ["github.com/Acme/App", "git@github.com:Acme/App.git", "https://github.com/acme/app"]) {
-      expect(pathlessProject(address)).toEqual({ repository: "github.com/acme/app" });
-    }
-    expect(pathlessProject(" Garden ")).toEqual({ title: "Garden" });
-    expect(pathlessProject("  ")).toBeNull();
   });
 });
 
