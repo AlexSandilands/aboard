@@ -34,9 +34,11 @@ here, each start logs where it is and where to bring them in (`BoardBringing.not
   folder…**. Once it is gone (removed here or by hand), the section stays only while something is left to do by hand
   (`leftByHand`): a held task's line, a machine to join again, or a folder the runner refused. Folders that wait for the
   runner don't count, as the sweep sets them. **Dismiss** ends it then (`POST /api/old-boards/dismiss`, refused while the
-  folder is there), and `GET /api/old-boards` answers `found: false`, as it does when nothing is left. Dismissed is for good: a folder
-  that still waited then and that the runner refuses later is only in the server's log, and is chosen in Projects. A result kept by a
-  version that didn't tell waiting folders from refused ones counts them all as left, until it is dismissed.
+  folder is there), and `GET /api/old-boards` answers `found: false`, as it does when nothing is left. The page sends the
+  folder lines it showed: one it didn't, a refusal the sweep wrote since, refuses the dismissal and then shows. Dismissed
+  is for good: a folder that still waited then and that the runner refuses later is only in the server's log, and is
+  chosen in Projects. A result kept by a version that didn't tell waiting folders from refused ones counts them all as
+  left, until it is dismissed.
 - The folder is read in full (below) only until its boards are brought, and that read is kept while its databases'
   sizes and times stay the same (`oldDatabasesStamp`): it copies and migrates every database and hashes every image.
   Once they are brought, the section shows what was brought and reads no database.

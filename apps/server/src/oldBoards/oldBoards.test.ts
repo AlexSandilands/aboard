@@ -1276,7 +1276,13 @@ describe("bringing the old folder's boards into a Cortex on this computer", () =
     expect(after.found && after.brought?.boards.length).toBe(2);
     // A machine to join again and a held task to look at: it shows until the owner is done with them.
     expect(after.found && after.removed).toBe(true);
-    expect((await browser.request(`${OLD_BOARDS_PATH}/dismiss`, { method: "POST" })).status).toBe(204);
+    const shownFolders = after.found ? after.brought!.boards.flatMap((b) => b.folders) : [];
+    const dismissed = await browser.request(`${OLD_BOARDS_PATH}/dismiss`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ shown: shownFolders }),
+    });
+    expect(dismissed.status).toBe(204);
     expect(await (await browser.request(OLD_BOARDS_PATH)).json()).toEqual({ found: false, dataDir: old.dir });
   });
 });
@@ -1301,7 +1307,13 @@ describe("the report of a bring", () => {
       waiting,
       write,
       view: async () => (await (await browser.request(OLD_BOARDS_PATH)).json()) as OldBoardsView,
-      dismiss: () => browser.request(`${OLD_BOARDS_PATH}/dismiss`, { method: "POST" }),
+      /** Dismiss as a page that shows `shown` sends it: by default, the report as it is now. */
+      dismiss: (shown = stored().boards.flatMap((b) => b.folders)) =>
+        browser.request(`${OLD_BOARDS_PATH}/dismiss`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ shown }),
+        }),
       /** As a bring with no task held and no machine to join again leaves it: only folders that wait. */
       onlyFolders: () =>
         write("oldBoardsBrought", {
@@ -1385,6 +1397,26 @@ describe("the report of a bring", () => {
     rmSync(report.old.dir, { recursive: true, force: true });
     expect(await report.view()).toMatchObject({ found: true, removed: true });
     expect((await report.dismiss()).status).toBe(204);
+    expect(await report.view()).toMatchObject({ found: false });
+  });
+
+  it("isn't dismissed over a refusal the sweep wrote after the page read it", async () => {
+    const report = await broughtIn();
+    rmSync(report.old.dir, { recursive: true, force: true });
+    const lines = () => report.stored().boards.flatMap((b) => b.folders);
+    const read = lines();
+    report.connectRunner();
+    for (const { ctx } of arrived(report.cloud).values()) {
+      vi.spyOn(ctx.integrations.machineProjects, "set").mockResolvedValue(checkout(false));
+    }
+    // Dismissed while the sweep is under way: it waits its turn, and finds what the sweep wrote.
+    const sweep = report.cloud.host.bringing!.sweep();
+    const stale = await report.dismiss(read);
+    await sweep;
+    expect(stale.status).toBe(409);
+    expect(await stale.text()).toMatch(/Look at this before dismissing it: App: .* can't be its checkout/);
+    expect(await report.view()).toMatchObject({ found: true, removed: true });
+    expect((await report.dismiss(lines())).status).toBe(204);
     expect(await report.view()).toMatchObject({ found: false });
   });
 

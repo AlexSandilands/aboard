@@ -4,6 +4,7 @@ import {
   OLD_BOARDS_SETTINGS_PATH,
   type BoardUpload,
   type BroughtBoards,
+  type DismissOldBoardsInput,
   type OldBoardsView,
   type RemoveOldFolderInput,
 } from "@repo/contracts";
@@ -70,9 +71,10 @@ export function useRemoveOldFolder() {
 export function useDismissOldBoards() {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: () => api<void>(`${OLD_BOARDS_PATH}/dismiss`, { method: "POST" }),
+    mutationFn: (input: DismissOldBoardsInput) => api<void>(`${OLD_BOARDS_PATH}/dismiss`, { body: input }),
     onError: (error) => toastManager.add({ type: "error", title: "Couldn't dismiss this", description: error.message }),
-    // Held until it is read again, so the button stays off until the section goes.
+    // Refused for a line the page didn't show: it shows it now. Held until it is read again, so the button
+    // stays off until the section goes.
     onSettled: () => client.invalidateQueries({ queryKey: queryKeys.oldBoards }),
   });
 }

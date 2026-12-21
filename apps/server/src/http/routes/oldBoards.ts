@@ -2,6 +2,7 @@ import {
   BOARD_FILES_PATH,
   BOARD_FILE_LEFT_OUT_HEADER,
   BringOldInput,
+  DismissOldBoardsInput,
   MOVE_PART_BYTES,
   OLD_BOARDS_PATH,
   RemoveOldFolderInput,
@@ -62,7 +63,7 @@ export function registerOldBoardRoutes(app: Hono, ctx: AppContext): void {
   app.post(
     `${OLD_BOARDS_PATH}/dismiss`,
     handle(async (c) => {
-      await bringing().dismissOld();
+      await bringing().dismissOld(await parseBody(c, DismissOldBoardsInput));
       return noContent(c);
     }),
   );

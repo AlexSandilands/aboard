@@ -347,7 +347,12 @@ function BroughtRow({ data, onRemove }: { data: FoundOldBoards; onRemove: () => 
           }`}
           control={
             removed ? (
-              <Button size="sm" variant="ghost" disabled={dismiss.isPending} onClick={() => dismiss.mutate()}>
+              <Button
+                size="sm"
+                variant="ghost"
+                disabled={dismiss.isPending}
+                onClick={() => dismiss.mutate({ shown: brought.boards.flatMap((b) => b.folders) })}
+              >
                 Dismiss
               </Button>
             ) : (
