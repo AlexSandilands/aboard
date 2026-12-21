@@ -254,6 +254,8 @@ export function createBoardBringing(
       );
     }
     let made: z.infer<typeof Bringing>["boards"] = [];
+    // The starter board this one keeps for the next start: only it clears the key, never an import or another bring.
+    let starter: string | null = null;
     writeBringing(made);
     const result = await bring({
       made: (board) => writeBringing((made = [...made.filter((b) => b.id !== board.id), board])),
@@ -262,7 +264,7 @@ export function createBoardBringing(
         store.write(() => {
           done(kept);
           store.settings.delete(BRINGING_KEY);
-          if (kept.starter) store.settings.set(STARTER_KEY, kept.starter);
+          if (kept.starter) store.settings.set(STARTER_KEY, (starter = kept.starter));
         });
         for (const board of kept.boards) await host.moving.release(board.id);
       },
@@ -275,7 +277,7 @@ export function createBoardBringing(
     store.write(() => {
       store.settings.set(WAITING_KEY, [...readWaiting().filter((w) => !ids.has(w.boardId)), ...result.waiting]);
       // Settled either way, or left to the next start when that failed.
-      if (!result.starterLeft) store.settings.delete(STARTER_KEY);
+      if (starter && !result.starterLeft) store.settings.delete(STARTER_KEY);
       placed?.(result);
     });
     return result;

@@ -431,6 +431,15 @@ describe("the boards of a server", TIMEOUT, () => {
     expect(beside.host.moving.untouchedStarter()).toBeNull();
   });
 
+  it("can't tell a first board it didn't make itself never renamed, so it isn't untouched", async () => {
+    const s = await boardsServer();
+    expect(s.host.moving.untouchedStarter()).toBe(s.host.defaultId());
+    // As a board made by an earlier version, renamed and back maybe, comes up after an update: nothing marks it fresh.
+    s.host.store.write(() => s.host.store.settings.delete("starterBoardFresh"));
+    expect(s.host.moving.untouchedStarter()).toBeNull();
+    expect((await s.restart()).host.moving.untouchedStarter()).toBeNull();
+  });
+
   it("lets nothing but a page of its own change the boards", async () => {
     const s = await boardsServer();
     const { id } = await s.add("Personal");

@@ -72,7 +72,8 @@ old boards** on the desktop app's first run ([desktop](desktop.md#where-the-serv
 (`BringOldInput`).
 
 - The starter board makes way only while it is **untouched** (`moving.untouchedStarter`): the only board, the first,
-  running, still named Main and never renamed (`firstBoardRenamed`, set by any rename, even back to Main), with no task
+  running, still named Main and never renamed (`starterBoardFresh`, its id, set as this version makes it in an empty data
+  dir and taken away by any rename, even back to Main, so a board made before or adopted from older data stays), with no task
   ever numbered (its `task_number` counters, which a purge leaves), nothing in its logbook and no project but General.
   A board beside it would open in the brought boards' place, so then it stays.
 - Then the boards are named as if it weren't there (`listStaged`'s `beside`), so the brought boards keep their own
@@ -82,9 +83,11 @@ old boards** on the desktop app's first run ([desktop](desktop.md#where-the-serv
   It goes only while it is still untouched, every other board is one the bring made and one of those runs. That is
   looked at in the host's queue, and again once the machines have dropped their stores of it, right before it closes,
   as writes to it don't wait for the queue. Otherwise, or when a machine refuses to drop its store, it stays and a
-  brought board that took its name gets a free one, which the bring's result names.
+  brought board that took its name gets a free one, which the bring's result names. A failure after it closed opens it
+  again, so the board that opens still answers.
 - The commit keeps the starter's id (`oldBoardsStarter`) until it is settled, so a stop between the two, or an error
-  while settling it, is finished at the next start (`undoBroken`), and two boards don't keep one name.
+  while settling it, is finished at the next start (`undoBroken`), and two boards don't keep one name. Only the bring
+  that set it clears it: an import meanwhile leaves it.
 - Everything else on the starter board goes with it (its settings, templates, automations), so the row says it makes
   way before the owner clicks.
 - A bring started any other way, or one that fails, leaves the starter board as it was.

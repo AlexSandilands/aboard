@@ -1460,6 +1460,55 @@ describe("a first run's bring, which takes the starter board's place", () => {
     expect(restarted.host.defaultId()).toBe(starter);
   });
 
+  it("opens the starter board again when its deletion fails after it closed, so the board that opens answers", async () => {
+    const old = await oldFolder();
+    const cloud = await cortexOn(old.dir);
+    const starter = cloud.host.defaultId();
+    const remove = vi.spyOn(cloud.host.store.boards, "delete").mockImplementationOnce(() => {
+      throw new Error("the disk is full");
+    });
+    const browser = await ownerBrowser(cloud);
+    const res = await bringReplacing(browser);
+    expect(res.status).toBe(200);
+    expect(remove).toHaveBeenCalled();
+    expect(cloud.host.store.boards.get(starter)).not.toBeNull();
+    expect(cloud.host.defaultId()).toBe(starter);
+    expect(cloud.host.moving.contextOf(starter)).not.toBeNull();
+    expect((await browser.request(`/b/${starter}/api/board`, { headers: { accept: "application/json" } })).status).toBe(
+      200,
+    );
+    expect(names(cloud).toSorted()).toEqual([old.name, `${old.name} 2`, "Side"].toSorted());
+  });
+
+  it("keeps an unsettled starter for the next start, whatever is imported meanwhile", async () => {
+    const old = await oldFolder();
+    const cloud = await cortexOn(old.dir);
+    const starter = cloud.host.defaultId();
+    vi.spyOn(cloud.host.moving, "replaceStarter").mockRejectedValueOnce(new Error("something unexpected"));
+    const browser = await ownerBrowser(cloud);
+    expect((await bringReplacing(browser)).status).toBe(200);
+    expect(cloud.host.store.settings.get("oldBoardsStarter")).toBe(starter);
+    // A board file imported before the next start leaves the key alone.
+    const side = cloud.host.list().find((b) => b.name === "Side")!;
+    const download = await browser.request(`${BOARD_FILES_PATH}/export?board=${side.id}`);
+    expect(download.status).toBe(200);
+    const work = mkdtempSync(join(tmpdir(), `${BRAND.id}-file-`));
+    try {
+      const path = join(work, "side.boards");
+      writeFileSync(path, Buffer.from(await download.arrayBuffer()));
+      expect((await importFile(browser, path)).status).toBe(200);
+    } finally {
+      rmSync(work, { recursive: true, force: true });
+    }
+    expect(cloud.host.store.settings.get("oldBoardsStarter")).toBe(starter);
+    // The next start settles it: kept, as a board the bring didn't make is here now, and no name twice.
+    const restarted = await cloud.restart();
+    await vi.waitFor(() => expect(restarted.host.store.settings.get("oldBoardsStarter")).toBeFalsy());
+    const listed = names(restarted).map((n) => n.toLowerCase());
+    expect(new Set(listed).size).toBe(listed.length);
+    expect(restarted.host.defaultId()).toBe(starter);
+  });
+
   it("keeps it for a bring that didn't ask, and for one that failed", async () => {
     const old = await oldFolder();
     const plain = await cortexOn(old.dir);

@@ -141,7 +141,7 @@ export interface MovingBoards {
   ): Promise<ListedBoard>;
   /**
    * The starter board, while it is the only board and nothing was ever done on it: the first board, running, never
-   * renamed (`STARTER_RENAMED_KEY`), no task ever numbered (purged ones too), nothing in its logbook and no project but
+   * renamed (`STARTER_FRESH_KEY`), no task ever numbered (purged ones too), nothing in its logbook and no project but
    * General. Null for any other, or none.
    */
   untouchedStarter(): string | null;
@@ -182,8 +182,12 @@ const SWEEP_MS = 60 * 1000;
 /** How long a runtime that was replaced keeps its database open, for what was still under way to end on a refusal. */
 const CLOSE_AFTER_MS = 10 * 1000;
 const FIRST_BOARD_NAME = "Main";
-/** Set once the first board is renamed, which a name changed back doesn't undo: a first run's bring keeps it then. */
-const STARTER_RENAMED_KEY = "firstBoardRenamed";
+/**
+ * The starter board's id, set as this version makes it in an empty data dir and taken away by any rename, so a name
+ * changed back doesn't undo it. A board without it (made before, or adopted from an older version's data) can't be told
+ * never renamed, and a first run's bring keeps it.
+ */
+const STARTER_FRESH_KEY = "starterBoardFresh";
 const ID_LETTERS = "abcdefghijklmnopqrstuvwxyz0123456789";
 
 const newId = (): string => Array.from({ length: 8 }, () => ID_LETTERS[randomInt(ID_LETTERS.length)]).join("");
@@ -517,7 +521,7 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
     const runtime = runtimes.get(id);
     const ctx = runtime?.error ? null : runtime?.ctx;
     if (!record?.first || !ctx || held.has(id) || record.archivedAt !== null) return false;
-    if (record.name !== FIRST_BOARD_NAME || store.settings.get(STARTER_RENAMED_KEY)) return false;
+    if (record.name !== FIRST_BOARD_NAME || store.settings.get(STARTER_FRESH_KEY) !== id) return false;
     const general = ctx.services.projects.findGeneral()?.id ?? "";
     return (
       countIn(ctx.db, "SELECT count(*) AS n FROM tasks") === 0 &&
@@ -660,7 +664,10 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
         if (!goes()) return kept("it was used, or the boards brought can't take its place");
         const dropped = await dropBoard(record, undefined, goes).catch((error: unknown) => {
           log.warn(`[boards] couldn't delete the starter board ${record.name}: ${messageOf(error)}`);
-          return !store.boards.get(id);
+          if (!store.boards.get(id)) return true;
+          // Closed before the write that would take it off failed: it opens again, to answer as the board it still is.
+          if (!runtimes.has(id)) reopen(id);
+          return false;
         });
         if (!dropped) return kept("it was used while it was being deleted, or a machine kept its store");
         logInfo(log, "boards", `deleted the starter board ${record.name}, as the boards brought take its place`);
@@ -892,7 +899,8 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
       store.write(() => {
         store.boards.update(id, { name, color: input.color ?? record.color });
         // Named again, even back to its own name, it was used: a first run's bring keeps it (`untouchedStarter`).
-        if (record.first && name !== record.name) store.settings.set(STARTER_RENAMED_KEY, true);
+        if (name !== record.name && store.settings.get(STARTER_FRESH_KEY) === id)
+          store.settings.delete(STARTER_FRESH_KEY);
       });
       changed();
       return listed(recordOf(id));
@@ -1157,6 +1165,8 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
 
   /** Puts the board in the data dir itself on the list. */
   function adopt(): BoardRecord {
+    // Nothing there yet: the starter board is made now, which a first run's bring may replace (`untouchedStarter`).
+    const fresh = inMemory || !existsSync(config.dbPath);
     const db = inMemory ? null : openDatabase(config.dbPath);
     try {
       const taken = new Set(everyRecord().map((b) => b.name.toLowerCase()));
@@ -1171,7 +1181,10 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
         archivedAt: null,
         first: true,
       };
-      store.write(() => store.boards.add(record));
+      store.write(() => {
+        store.boards.add(record);
+        if (fresh && record.name === FIRST_BOARD_NAME) store.settings.set(STARTER_FRESH_KEY, record.id);
+      });
       return record;
     } finally {
       db?.close();
