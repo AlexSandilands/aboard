@@ -1547,8 +1547,8 @@ machine first (`MachinePicker`: this computer in the desktop app, offline machin
 then browses it (`FolderBrowser` in `components/machines/`, over `GET /api/fleet/:id/fs/browse?path=`, the owner's at
 a browser), which is the task-less operation `fs.browse` (scope `machine`, capability `fsBrowse`, 15 seconds): the
 folders only, no files, of `path` (from the home folder when relative or absent, `~` expanded), hidden ones left out, in name order,
-with the `repository` that `path` itself is the top of a main checkout of (`checkoutRepository`, read from `.git/config`
-without git; null for any other folder, absent from an older runner). The
+with the `repository` that `path` itself is the top of a main checkout of (`checkoutRepository`, read with git's own
+config reader, as the check of a checkout does; null for any other folder, absent from an older runner). The
 Set up dialog, a project's Folder row (machine and folder for a project keyed by one) and the palette's "add a folder
 as a project" (Add project's **Local folder**, only on the board's own computer: [Cortex](cortex.md#in-the-web-app)) all use it; what is chosen goes to the map as above.
 

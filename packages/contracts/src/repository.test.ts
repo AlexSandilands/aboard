@@ -82,20 +82,41 @@ describe("originAddressOf", () => {
     expect(originAddressOf(origin)).toBe("github.com/acme/app");
   });
 
+  it.each([
+    ["forge:team/app.git", "forge/team/app"],
+    ["github-work:Acme/App.git", "github-work/acme/app"],
+    ["git_lab:group/sub/app", "git_lab/group/sub/app"],
+    // Not a port: in this form git takes what follows the colon for the path.
+    ["forge.example.com:8443/team/app", "forge.example.com/8443/team/app"],
+  ])("reads %s, git's short form with no user, as it reads it with one", (origin, address) => {
+    expect(originAddressOf(origin)).toBe(address);
+    expect(originAddressOf(`git@${origin}`)).toBe(address);
+  });
+
   it("reads back an address written as a URL, whatever its host", () => {
     expect(originAddressOf(repositoryUrl("forge/team/app"))).toBe("forge/team/app");
   });
 
   // Git takes these for folders beside the checkout, which `repositoryAddressOf` can't know of a value typed in.
-  it.each(["mirror.example/team/app.git", "github.com/acme/app", "forge.example.com:8443/team/app"])(
-    "takes %s for no address, as git does",
-    (origin) => {
-      expect(repositoryAddressOf(origin)).not.toBeNull();
-      expect(originAddressOf(origin)).toBeNull();
-    },
-  );
+  it.each(["mirror.example/team/app.git", "github.com/acme/app"])("takes %s for no address, as git does", (origin) => {
+    expect(repositoryAddressOf(origin)).not.toBeNull();
+    expect(originAddressOf(origin)).toBeNull();
+  });
 
-  it.each(["/srv/git/app.git", "../app", "file:///srv/git/app.git", ""])("refuses %s", (origin) => {
+  it.each([
+    "/srv/git/app.git",
+    "../app",
+    "file:///srv/git/app.git",
+    "",
+    // A colon after a slash is part of a path, one letter before it is a Windows drive, and two are another transport's.
+    "./forge:team/app.git",
+    "sub/forge:team/app.git",
+    "C:/code/app",
+    "c:code/app",
+    "hg::team/app",
+    "forge:/srv/git/app.git",
+    "forge:app.git",
+  ])("refuses %s", (origin) => {
     expect(originAddressOf(origin)).toBeNull();
   });
 });

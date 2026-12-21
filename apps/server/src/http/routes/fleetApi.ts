@@ -76,7 +76,7 @@ import type { AppContext } from "../../app.ts";
 import { checkCheckout, checkoutRepository, shortenHome, suggestCheckouts } from "../../fleet/runner/projectFolders.ts";
 import { machinePairingOf } from "../guard.ts";
 import { AppError } from "../../errors.ts";
-import { elapsed, logInfo, messageOf } from "../../integrations/util.ts";
+import { elapsed, logInfo, mapWithConcurrency, messageOf } from "../../integrations/util.ts";
 import { errorResponse, handle, idParam, noContent, parseBody, parseQuery } from "../respond.ts";
 
 /**
@@ -87,6 +87,9 @@ export const BOARD_POLL_GAP_MS = 2 * 60_000;
 
 /** How long a status answer waits for the login checks, which start programs and may reach for the network. */
 const STATUS_LOGINS_WAIT_MS = 4_000;
+
+/** How many folders are asked for their repository at once: each that has one runs git. */
+const FOLDERS_AT_ONCE = 4;
 
 /** What a runner says it can do. Exported for tests that play an older one. */
 export const CAPABILITIES: MachineCapability[] = [
@@ -428,10 +431,11 @@ export function registerFleetApiRoutes(
     FLEET_FOLDER_REMOTES_PATH,
     handle(async (c) => {
       const asked = await parseBody(c, MachineFolderRemotesRequest);
-      const found = await Promise.all(
-        asked.folders.map(async (folder) => ({ folder, repository: await checkoutRepository(folder) })),
-      );
-      const remotes = found.flatMap(({ folder, repository }) => (repository ? [{ folder, repository }] : []));
+      const remotes: MachineFolderRemotes["remotes"] = [];
+      await mapWithConcurrency(asked.folders, FOLDERS_AT_ONCE, async (folder) => {
+        const repository = await checkoutRepository(folder, folders.runGit);
+        if (repository) remotes.push({ folder, repository });
+      });
       return c.json({ remotes } satisfies MachineFolderRemotes);
     }),
   );

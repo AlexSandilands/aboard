@@ -18,6 +18,12 @@ const BARE_ADDRESS = /^([a-z0-9-]+(?:\.[a-z0-9-]+)+)(?::\d+)?\/(.+?)(?:\.git)?\/
 /** `host:owner/repo`: git's short form with no user, which needs the dot in the host for the same reason. */
 const BARE_SCP = /^([a-z0-9-]+(?:\.[a-z0-9-]+)+):(?!\d+\/)([^/].*?)(?:\.git)?\/?$/i;
 
+/**
+ * `host:owner/repo` as a checkout's remote, whose host needs no dot: git takes it for SSH wherever the colon comes before
+ * any slash. Not a host of one letter (a Windows drive), another transport's `name::address`, nor a path from the root.
+ */
+const ORIGIN_SCP = /^([^@/:\s[\]]{2,}):([^/:].*?)(?:\.git)?\/?$/;
+
 /** Other names GitHub answers to: its website's, and the host of its SSH over the HTTPS port. */
 const GITHUB_HOSTS = new Set(["www.github.com", "ssh.github.com"]);
 
@@ -46,9 +52,10 @@ export const repositoryAddressOf = (value: string): string | null => addressIn(v
 
 /**
  * The address a checkout's configured `origin` names, read as git reads it: with no scheme and no `host:`,
- * `mirror.example/team/app.git` is a folder beside the checkout, not a repository on that host.
+ * `mirror.example/team/app.git` is a folder beside the checkout, not a repository on that host. `forge:team/app.git` is
+ * one on `forge`, which may be a name only that computer knows (`mayBeHostAlias`).
  */
-export const originAddressOf = (origin: string): string | null => addressIn(origin, [BARE_SCP]);
+export const originAddressOf = (origin: string): string | null => addressIn(origin, [ORIGIN_SCP]);
 
 /**
  * An address as a URL, which reads back as that address whatever its host. By itself one whose host has no dot doesn't:

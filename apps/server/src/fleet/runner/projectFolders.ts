@@ -175,9 +175,10 @@ export async function checkCheckout(
   // An origin that names no address is no repository's, whatever the other reads as.
   const address = originAddressOf(url);
   if (found !== remote && (address === null || address !== originAddressOf(repositoryUrl(remote)))) {
+    const named = found ?? address;
     return {
       check: refused(
-        found ? `${display} is a clone of ${found}, not ${remote}` : `${display}'s origin, ${url}, names no repository`,
+        named ? `${display} is a clone of ${named}, not ${remote}` : `${display}'s origin, ${url}, names no repository`,
         display,
       ),
       folder: null,
@@ -242,7 +243,7 @@ export const SCAN_LIMITS: ScanLimits = { depth: 4, folders: 4_000, ms: 2_000, re
 /** Folders nobody keeps a project in, and that are slow to walk. */
 const SKIPPED = new Set(["node_modules", "Library", "AppData", "snap", "go", "venv", "target", "vendor"]);
 
-/** The `origin` URL in a repository's config, read as a file: no git per folder. */
+/** The `origin` URL in a repository's config, read as a file: the scan below looks in too many to run git for each. */
 async function originOf(gitDir: string): Promise<string | null> {
   const config = await readFile(join(gitDir, "config"), "utf8").catch(() => "");
   const section = /\[remote\s+"origin"\]([^[]*)/.exec(config)?.[1] ?? "";
@@ -251,17 +252,21 @@ async function originOf(gitDir: string): Promise<string | null> {
 
 /**
  * The address of the repository `folder` is the top of a main checkout of, by its `origin`; null for anything else: a
- * folder inside a checkout, a linked worktree or submodule (whose `.git` is a file), one with no `origin`. Read from
- * its files, with no git, as it is asked at every step of a folder picker and at every check of a machine.
+ * folder inside a checkout, a linked worktree or submodule (whose `.git` is a file), one with no `origin`. Git is asked
+ * only where there is a `.git` folder, as this runs at every step of a folder picker and at every check of a machine.
  */
-export async function checkoutRepository(folder: string): Promise<string | null> {
+export async function checkoutRepository(folder: string, runGit: RunGit): Promise<string | null> {
+  const gitDir = join(folder, ".git");
   try {
-    if (!statSync(join(folder, ".git")).isDirectory()) return null;
+    if (!statSync(gitDir).isDirectory()) return null;
   } catch {
     return null;
   }
-  const url = await originOf(join(folder, ".git"));
-  return url ? originAddressOf(url) : null;
+  // As `checkCheckout` reads it, but of this folder alone: git would go on to the repository around a broken one.
+  const origin = await runGit([`--git-dir=${gitDir}`, "config", "--get", "remote.origin.url"], folder).catch(
+    () => null,
+  );
+  return origin?.code === 0 ? originAddressOf(origin.stdout) : null;
 }
 
 /**

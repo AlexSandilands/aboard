@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BRAND, repositoryUrl, type AddedProject, type UpdatedProject } from "@repo/contracts";
@@ -42,6 +42,12 @@ beforeAll(() => {
   repo("lab", "https://gitlab.example.com/group/sub/lab.git");
   repo("work", "git@github.com-work:acme/work.git");
   repo("team", "git@github-team:acme/team.git");
+  repo("short", "github-short:acme/short.git");
+  // As somebody may write it by hand, which git reads without the quotes.
+  appendFileSync(
+    join(repo("quoted", null), ".git", "config"),
+    '[remote "origin"]\n\turl = "https://github.com/acme/quoted.git"\n',
+  );
   repo("local", null);
   repo("path-origin", "/srv/git/app.git");
   // To git a folder beside the checkout, though it reads like an address.
@@ -91,6 +97,8 @@ describe("a machine's folder, to a picker", () => {
     expect(await repositoryOf(at("app") + "/")).toBe("github.com/acme/app");
     expect(await repositoryOf(at("lab"))).toBe("gitlab.example.com/group/sub/lab");
     expect(await repositoryOf(at("over-443"))).toBe("github.com/acme/tunnel");
+    expect(await repositoryOf(at("quoted"))).toBe("github.com/acme/quoted");
+    expect(await repositoryOf(at("short"))).toBe("github-short/acme/short");
     const paths = [at("path-origin"), at("relative-origin")];
     const others = [at("app", "docs"), at("app-worktree"), at("local"), ...paths, at("notes"), home];
     expect(await Promise.all(others.map(repositoryOf))).toEqual(others.map(() => null));
@@ -142,6 +150,7 @@ describe("adding a folder", () => {
   it.each([
     ["work", "github.com-work/acme/work"],
     ["team", "github-team/acme/team"],
+    ["short", "github-short/acme/short"],
   ])("makes a project of the folder when its host may be an SSH alias (%s)", async (name, repository) => {
     const { board, machine, add, folderProjects, checkout } = await setup();
     const own = await add(at(name));
@@ -280,6 +289,14 @@ describe("a folder project whose folder has gained a repository", () => {
     expect(runner.services.workingCopies.boardProjects()).toMatchObject([
       { boardId: project.id, project: { id: there, workspaceRoot: at("app") }, checkout: at("app") },
     ]);
+  });
+
+  it("is noticed and keyed by an origin written in quotes", async () => {
+    const { project, now, folderProjects, checkout } = await noticed(at("quoted"));
+    expect(now().onMachine?.remote).toBe("github.com/acme/quoted");
+    await folderProjects.keyNoticed();
+    expect(now()).toMatchObject({ repository: "github.com/acme/quoted", onMachine: null });
+    expect(checkout(project.id)).toMatchObject({ state: "ready", path: "~/quoted" });
   });
 
   it("waits for a real address while its origin may use an SSH alias, and is keyed once the origin has one", async () => {

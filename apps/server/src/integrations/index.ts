@@ -1030,7 +1030,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
           runGit: overrides.sailGit ?? defaultRunGit,
           usage: { report: (input) => deps.services().usage.report(input) },
         }),
-        ...folderOperations(),
+        ...folderOperations({ runGit: folders.runGit }),
       ],
       ...(overrides.runnerHost?.home ? { home: overrides.runnerHost.home } : {}),
       ...(overrides.log ? { log: overrides.log } : {}),

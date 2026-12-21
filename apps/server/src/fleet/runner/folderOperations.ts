@@ -49,14 +49,14 @@ export async function iconCandidatesWithBytes(root: string, runGit?: RunGit): Pr
   return found;
 }
 
-export function folderOperations(deps: { runGit?: RunGit; platform?: NodeJS.Platform } = {}): MachineOperation[] {
+export function folderOperations(deps: { runGit: RunGit; platform?: NodeJS.Platform }): MachineOperation[] {
   return [
     defineOperation({
       spec: FS_BROWSE_OPERATION,
       // `cwd` is the home folder of the user the runner runs as: where an empty path and `~` start.
       run: async ({ args, cwd }): Promise<FsBrowseResult> => {
         const listing = browseDirectory(args.path, deps.platform ?? process.platform, cwd);
-        return { ...listing, repository: await checkoutRepository(listing.path) };
+        return { ...listing, repository: await checkoutRepository(listing.path, deps.runGit) };
       },
     }),
     defineOperation({
