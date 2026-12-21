@@ -215,6 +215,8 @@ export const MachineT3Request = z.discriminatedUnion("op", [
     carried,
     fence: startFence,
   }),
+  /** Its T3 Code's models and favorites, for no task: the board's model pickers (`t3Catalog`). */
+  z.object({ op: z.literal("catalog") }),
   /** Posts a message into one of the task's threads. */
   z.object({
     op: z.literal("message"),

@@ -115,6 +115,7 @@ export const CAPABILITIES: MachineCapability[] = [
   "imports",
   "fsBrowse",
   "projectIcons",
+  "t3Catalog",
 ];
 
 /**

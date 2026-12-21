@@ -1,4 +1,5 @@
 import {
+  machineT3Ready,
   type ConnectMachineT3Response,
   type Machine,
   type MachineBoardInput,
@@ -50,6 +51,14 @@ export function useFleet(enabled = true) {
     queryFn: ({ signal }) => api<FleetResponse>("/api/fleet", { signal }),
     enabled,
   });
+}
+
+/**
+ * Whether T3 Code is ready for the board's model pickers: the board has no T3 Code of its own, so it is when a connected
+ * machine's is (machineT3Ready), and its models are read from that machine.
+ */
+export function useMachineT3Ready(enabled = true): boolean {
+  return useFleet(enabled).data?.machines.some(machineT3Ready) ?? false;
 }
 
 const failed = (title: string) => (error: unknown) =>

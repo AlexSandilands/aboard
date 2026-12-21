@@ -15,11 +15,11 @@ import { inheritDetail } from "~/components/models/choicePicker.logic";
 import { EffortColumn } from "~/components/models/EffortColumn";
 import { ModelChoicePicker } from "~/components/models/ModelChoicePicker";
 import { t3EffortColumn, t3PickerModel, t3SelectionForKey } from "~/components/models/t3Picker.logic";
+import { useMachineT3Ready } from "~/state/fleet";
 import {
   useSailEpicScope,
   useSailOverview,
   useSailScope,
-  useIntegrationsStatus,
   useOperationSettings,
   useSettingsSelect,
   useT3ModelCatalog,
@@ -65,9 +65,8 @@ export function TaskOperationPicker({
 }) {
   const settings = useOperationSettings(op);
   const t3Offered = useSettingsSelect((s) => s.providers.some((p) => p.id === "t3-code" && p.enabled)) ?? false;
-  const t3TokenSet = useSettingsSelect((s) => s.t3TokenSet) ?? false;
-  const t3 = useIntegrationsStatus(t3Offered).data?.t3;
-  const t3Ready = t3TokenSet && t3?.detected === true;
+  // T3 Code is a machine's: its models are read from one whose T3 Code is connected.
+  const t3Ready = useMachineT3Ready(t3Offered);
   const saved = task.operationModels?.[op] ?? null;
   // The board's echo of a change comes back over SSE. Until it does, the pick shows as made, and a second pick right
   // after the first (an effort, then Runs) builds on it rather than on the saved one. Compared by value, so an echo of
@@ -91,11 +90,9 @@ export function TaskOperationPicker({
   const automationModel = ModelChoiceSchema.safeParse(config?.modelChoice).data;
   const runner = config ? (RunnerChoice.safeParse(config.runner).data ?? null) : null;
   const detail = inheritDetail(op, { task, automation: [automationModel] }, settings);
-  const t3Reason = !t3TokenSet
-    ? "Add a T3 Code token under Settings → Agents to pick its models."
-    : t3?.detected === true
-      ? null
-      : "T3 Code isn't running.";
+  const t3Reason = t3Ready
+    ? null
+    : "Connect T3 Code on one of your machines under Settings → Fleet to pick its models.";
   return (
     <ModelChoicePicker
       op={op}

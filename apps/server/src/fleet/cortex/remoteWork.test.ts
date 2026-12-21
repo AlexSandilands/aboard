@@ -235,6 +235,20 @@ describe("a run for a task a machine holds", () => {
   );
 
   it(
+    "sends a nudge to the machine, never to the board's own runner, which starts afresh there with no thread to nudge",
+    async () => {
+      const { jobs, patches, start } = await setup();
+      // As Fix PRs sends it for a task started in a T3 thread; the board's own runner (HERE) refuses anything.
+      const out = await start({ kind: "nudge", prompt: "Fix the PR", workspace: { branch: "feature" } });
+      expect(out.runner).toBe("headless");
+      expect(jobs).toHaveLength(1);
+      const details = patches.flatMap((p) => (p.detail ? [p.detail] : []));
+      expect(details[0]).toMatch(/^Started afresh on engine: the task has no T3 Code thread to nudge\./);
+    },
+    PROCESS_TEST_TIMEOUT,
+  );
+
+  it(
     "runs a terminal run headless on the machine",
     async () => {
       const { jobs, start } = await setup();

@@ -6,6 +6,7 @@ import {
   FLEET_UPDATE_PATH,
   MachinePrefix,
   MachineT3Offer,
+  machineT3Ready,
   machineT3Unavailable,
   MachineStatus,
   UpdateMachineRequest,
@@ -196,5 +197,26 @@ describe("machineT3Unavailable", () => {
     expect(machineT3Unavailable("engine", t3("not-running"))).toBe("T3 Code isn't running on engine");
     expect(machineT3Unavailable("engine", t3("read-only"))).toContain("read-only");
     expect(machineT3Unavailable("engine", t3("error"))).toContain("connect it again");
+  });
+});
+
+describe("machineT3Ready", () => {
+  const machine = (over: Partial<Parameters<typeof machineT3Ready>[0]> = {}) => ({
+    connection: "connected" as const,
+    worksHere: true,
+    t3: { state: "connected" as const, detail: null },
+    ...over,
+  });
+
+  it("is a connected machine of the board whose T3 Code can start threads", () => {
+    expect(machineT3Ready(machine())).toBe(true);
+  });
+
+  it("isn't one that is away, works for another board, or whose T3 Code can't start threads or hasn't said", () => {
+    expect(machineT3Ready(machine({ connection: "unreachable" }))).toBe(false);
+    expect(machineT3Ready(machine({ worksHere: false }))).toBe(false);
+    expect(machineT3Ready(machine({ t3: { state: "read-only", detail: null } }))).toBe(false);
+    expect(machineT3Ready(machine({ t3: { state: "not-connected", detail: null } }))).toBe(false);
+    expect(machineT3Ready(machine({ t3: null }))).toBe(false);
   });
 });
