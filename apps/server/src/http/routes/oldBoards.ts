@@ -59,6 +59,13 @@ export function registerOldBoardRoutes(app: Hono, ctx: AppContext): void {
       return noContent(c);
     }),
   );
+  app.post(
+    `${OLD_BOARDS_PATH}/dismiss`,
+    handle(async (c) => {
+      await bringing().dismissOld();
+      return noContent(c);
+    }),
+  );
 
   app.get(
     `${BOARD_FILES_PATH}/export`,

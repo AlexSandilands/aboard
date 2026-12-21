@@ -8,6 +8,7 @@ import {
   type RemoveOldFolderInput,
 } from "@repo/contracts";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { toastManager } from "~/components/ui/toast";
 import { bringBody, partRange } from "~/components/settings/boards/boardFiles.logic";
 import { api, ApiError, apiBytes } from "~/lib/api";
 import { toBoard } from "~/lib/boardAddress";
@@ -53,8 +54,26 @@ export function useRemoveOldFolder() {
   const client = useQueryClient();
   return useMutation({
     mutationFn: (input: RemoveOldFolderInput) => api<void>(`${OLD_BOARDS_PATH}/remove`, { body: input }),
+    // The section goes with the folder when nothing is left to do by hand, so this says it worked.
+    onSuccess: () =>
+      toastManager.add({
+        type: "success",
+        title: "Old folder removed",
+        description: "The boards brought from it stay as they are.",
+      }),
     // Refused for something the dialog didn't show: it shows it now.
     onSettled: () => void client.invalidateQueries({ queryKey: queryKeys.oldBoards }),
+  });
+}
+
+/** Ends the report of what was brought, once the old folder is gone. */
+export function useDismissOldBoards() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: () => api<void>(`${OLD_BOARDS_PATH}/dismiss`, { method: "POST" }),
+    onError: (error) => toastManager.add({ type: "error", title: "Couldn't dismiss this", description: error.message }),
+    // Held until it is read again, so the button stays off until the section goes.
+    onSettled: () => client.invalidateQueries({ queryKey: queryKeys.oldBoards }),
   });
 }
 

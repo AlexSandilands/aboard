@@ -107,7 +107,10 @@ export const BroughtBoard = z.object({
   counts: OldBoard.shape.counts,
   projects: z.array(MigrationProject),
   held: z.array(z.string()),
-  /** Folders not set on this computer's runner yet, each in a sentence: set once it joins, or chosen in Projects. */
+  /**
+   * Folders not set on this computer's runner, each in a sentence: one that waits for it, gone from here once it is set,
+   * or one it refused, with why, to choose in Projects.
+   */
   folders: z.array(z.string()),
 });
 export type BroughtBoard = z.infer<typeof BroughtBoard>;
@@ -131,14 +134,20 @@ export type BringOldInput = z.infer<typeof BringOldInput>;
 
 /** `GET OLD_BOARDS_PATH`. */
 export const OldBoardsView = z.discriminatedUnion("found", [
-  /** No old folder on this Cortex's computer, or this Cortex can't read one (it runs elsewhere). */
+  /**
+   * No old folder on this Cortex's computer, or this Cortex can't read one (it runs elsewhere); or it is gone, and its
+   * bring left nothing to do by hand, or was dismissed (`POST OLD_BOARDS_PATH/dismiss`).
+   */
   z.object({ found: z.literal(false), dataDir: z.string().nullable() }),
   z.object({
     found: z.literal(true),
     report: OldFolderReport,
     /** The last time its boards were brought here; until they are, null. */
     brought: BroughtBoards.nullable(),
-    /** The folder is gone (removed here, or by hand) after its boards were brought: only what they brought shows. */
+    /**
+     * The folder is gone (removed here, or by hand) after its boards were brought, and something is left to do by hand:
+     * only what they brought shows, until it is dismissed.
+     */
     removed: z.boolean(),
     /**
      * What removing the old folder now would lose, each in a sentence: a board that couldn't be read, one deleted here

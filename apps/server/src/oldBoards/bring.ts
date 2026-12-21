@@ -34,6 +34,11 @@ export interface WaitingFolder {
   folder: string;
   /** The installs of the runners of the computer the folder is on. */
   runners: string[];
+  /**
+   * Its sentence in the board's `folders`, which the sweep takes out or replaces once it is settled. None on one kept
+   * before sentences were, or whose bring a stop cut short before its folders were set.
+   */
+  line?: string;
 }
 
 export interface BringDeps {
@@ -288,17 +293,21 @@ export async function bringBoards(
     const { wanted, titles } = toPlace[i]!;
     // Archived, it takes no folder: they wait for it to run again (`placeWaiting`).
     if (boards[i]!.archived) {
-      for (const w of wanted) waiting.push({ boardId: board.id, ...w, runners: [...deps.runners] });
-      board.folders.push(...wanted.map((w) => archivedLine(titles.get(w.projectId) ?? w.projectId, w.folder)));
+      for (const w of wanted) {
+        const line = archivedLine(titles.get(w.projectId) ?? w.projectId, w.folder);
+        waiting.push({ boardId: board.id, ...w, runners: [...deps.runners], line });
+        board.folders.push(line);
+      }
       logInfo(deps.log, "boards", `brought the board ${board.name} here, with its history`);
       continue;
     }
     const placed = await placeFolders(host, board.id, machineId, wanted, deps.log);
-    for (const entry of placed.waiting) waiting.push({ boardId: board.id, ...entry, runners: [...deps.runners] });
-    board.folders.push(
-      ...placed.notes,
-      ...placed.waiting.map((w) => waitingLine(titles.get(w.projectId) ?? w.projectId, w.folder)),
-    );
+    board.folders.push(...placed.notes);
+    for (const w of placed.waiting) {
+      const line = waitingLine(titles.get(w.projectId) ?? w.projectId, w.folder);
+      waiting.push({ boardId: board.id, ...w, runners: [...deps.runners], line });
+      board.folders.push(line);
+    }
     logInfo(deps.log, "boards", `brought the board ${board.name} here, with its history`);
   }
   return { boards: brought, waiting, starterLeft };

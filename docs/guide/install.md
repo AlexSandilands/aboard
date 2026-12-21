@@ -118,6 +118,8 @@ Either way:
 - Work not committed or not pushed in Sail's worktrees and clones stays where it is, and is listed.
 - Once you have looked the boards over, **Remove the old folder…** deletes it for good. It first lists what only the
   folder still has, such as worktrees with work not committed or not pushed.
+- The section goes once the old folder is gone and nothing is left for you to do by hand. If something is, such as a
+  machine to connect again, it stays until you click **Dismiss**.
 
 The same section exports any board of a Cortex to a file, to import on another Cortex.
 

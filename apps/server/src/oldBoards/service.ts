@@ -87,6 +87,8 @@ const UPLOAD_MS = 24 * 60 * 60_000;
 const Brought = BroughtBoards.extend({
   dataDir: z.string(),
   removed: z.boolean().default(false),
+  /** The owner has done what it left by hand, and is done with the report. Counts only while the folder is gone. */
+  dismissed: z.boolean().default(false),
   /** The boards there that couldn't be read, so weren't brought, each with why: the old folder is their only copy. */
   leftOut: z.array(z.string()).default([]),
 });
@@ -108,6 +110,8 @@ export interface BoardBringing {
    * owner was shown.
    */
   removeOld(input: RemoveOldFolderInput): Promise<void>;
+  /** The owner is done with what the last bring left to do by hand: it shows no more. Only once the old folder is gone. */
+  dismissOld(): Promise<void>;
   /** A file of one board here, or of every one. */
   /** `leftOut`: the boards that couldn't be read, so aren't in a file of every one. */
   export(boardId: string | null): { fileName: string; bytes: number; stream: Readable; leftOut: string[] };
@@ -148,6 +152,34 @@ export function oldBoardDirOf(
   const old = named(dir);
   const inUse = [config.homeDir, config.localRunner?.homeDir].flatMap((home) => (home ? [named(home)] : []));
   return inUse.some((own) => isInside(own, old) || isInside(old, own)) ? null : dir;
+}
+
+/** A folder that waits no more: set, or refused with why (`notes`). */
+type SettledFolder = Pick<WaitingFolder, "boardId" | "line"> & { notes: string[] };
+
+/** The boards of a bring's result with the sentences of settled folders taken out, or replaced with why they were refused. */
+function settleFolders(boards: readonly BroughtBoard[], settled: readonly SettledFolder[]): BroughtBoard[] {
+  return boards.map((board) => {
+    const folders = [...board.folders];
+    for (const { line, notes } of settled.filter((s) => s.boardId === board.id)) {
+      const at = line === undefined ? -1 : folders.indexOf(line);
+      if (at < 0) folders.push(...notes);
+      else folders.splice(at, 1, ...notes);
+    }
+    return { ...board, folders };
+  });
+}
+
+/**
+ * Whether a bring left something for the owner to do by hand: a held task to look at, a machine to join again, or a
+ * folder the runner refused. A folder that still waits isn't: the sweep sets it.
+ */
+export function leftByHand(brought: BroughtBoards, waiting: readonly WaitingFolder[]): boolean {
+  if (brought.machines.length > 0) return true;
+  return brought.boards.some((board) => {
+    const waits = new Set(waiting.filter((w) => w.boardId === board.id).map((w) => w.line));
+    return board.held.length > 0 || board.folders.some((line) => !waits.has(line));
+  });
 }
 
 export function createBoardBringing(
@@ -360,13 +392,20 @@ export function createBoardBringing(
 
   /** A sweep is under way: one slow to hear from a runner isn't joined by the next. */
   let sweeping = false;
-  /** Sets each waiting folder whose runner is connected now, and keeps the rest waiting. */
+  /**
+   * Sets each waiting folder whose runner is connected now, and keeps the rest waiting. The bring's result follows: a
+   * folder that is set loses its sentence, and one the runner refuses has the reason in its place.
+   */
   const placeWaiting = async (): Promise<void> => {
     const waiting = readWaiting();
     const left: WaitingFolder[] = [];
+    const settled: SettledFolder[] = [];
     for (const entry of waiting) {
       const board = store.boards.get(entry.boardId);
-      if (!board) continue;
+      if (!board) {
+        settled.push({ ...entry, notes: [] });
+        continue;
+      }
       // An archived board is read-only: its folders wait until it runs again.
       if (board.archivedAt !== null) {
         left.push(entry);
@@ -374,8 +413,9 @@ export function createBoardBringing(
       }
       const machineId = folderMachineOf(host, entry.runners);
       const machine = machineId ? store.machines.get(machineId) : null;
-      // A checkout is set through the runner, so it waits until it is connected.
-      if (!machineId || !machine || !isConnected(host, machine)) {
+      // A checkout is set through the runner, so it waits until it is connected; and a board that can't be read has no
+      // project to set it on.
+      if (!machineId || !machine || !isConnected(host, machine) || !host.moving.contextOf(entry.boardId)) {
         left.push(entry);
         continue;
       }
@@ -383,13 +423,19 @@ export function createBoardBringing(
         const placed = await placeFolders(host, entry.boardId, machineId, [entry], log);
         for (const w of placed.waiting) left.push({ ...entry, ...w });
         for (const note of placed.notes) log.warn(`[boards] a brought folder couldn't be set: ${note}`);
+        if (placed.waiting.length === 0) settled.push({ ...entry, notes: placed.notes });
       } catch (error) {
         log.warn(`[boards] a brought folder couldn't be set: ${messageOf(error)}`);
         left.push(entry);
       }
     }
     // Written again only if it changed: a sweep that sets nothing changes nothing.
-    if (left.length !== waiting.length) store.write(() => store.settings.set(WAITING_KEY, left));
+    if (left.length === waiting.length) return;
+    store.write(() => {
+      store.settings.set(WAITING_KEY, left);
+      const brought = readBrought();
+      if (brought) store.settings.set(BROUGHT_KEY, { ...brought, boards: settleFolders(brought.boards, settled) });
+    });
   };
 
   return {
@@ -397,8 +443,8 @@ export function createBoardBringing(
       const dir = oldDir();
       if (!dir || !hasOldData(dir)) {
         const brought = readBrought();
-        // Removed since: what it brought still shows.
-        if (brought) {
+        // Removed since: what it brought shows only while something is left to do by hand, until it is dismissed.
+        if (brought && !brought.dismissed && leftByHand(brought, readWaiting())) {
           return {
             found: true,
             report: {
@@ -508,6 +554,7 @@ export function createBoardBringing(
               at: now().toISOString(),
               dataDir: dir,
               removed: false,
+              dismissed: false,
               leftOut: read.report.unreadable,
             };
             store.settings.set(BROUGHT_KEY, result);
@@ -539,9 +586,21 @@ export function createBoardBringing(
       const late = hostedRunnerWarning(dir);
       if (late && !warned.includes(late)) throw new AppError("CONFLICT", `Look at this before removing it: ${late}`);
       rmSync(dir, { recursive: true, force: true });
-      store.write(() => store.settings.set(BROUGHT_KEY, { ...brought, removed: true }));
+      // Read again: a sweep may have settled a folder of it meanwhile.
+      store.write(() => store.settings.set(BROUGHT_KEY, { ...(readBrought() ?? brought), removed: true }));
       logInfo(log, "boards", `removed the old board server's folder ${dir}`);
     },
+
+    dismissOld: () =>
+      inTurn(async () => {
+        const dir = oldDir();
+        if (dir && hasOldData(dir)) {
+          throw new AppError("CONFLICT", "The old folder is still there: remove it first, then dismiss this");
+        }
+        const brought = readBrought();
+        if (!brought) throw new AppError("CONFLICT", "No old boards were brought here, so there is nothing to dismiss");
+        store.write(() => store.settings.set(BROUGHT_KEY, { ...brought, dismissed: true }));
+      }),
 
     export(boardId) {
       const listed = host.list().filter((b) => (boardId ? b.id === boardId : true));
