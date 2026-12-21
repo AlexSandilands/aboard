@@ -1414,7 +1414,11 @@ describe("the report of a bring", () => {
     const stale = await report.dismiss(read);
     await sweep;
     expect(stale.status).toBe(409);
-    expect(await stale.text()).toMatch(/Look at this before dismissing it: App: .* can't be its checkout/);
+    // Projects come in the order of their random ids, so the refusals are in no fixed order.
+    const refusal = ((await stale.json()) as { error: { message: string } }).error.message;
+    expect(refusal).toMatch(/^Look at this before dismissing it: /);
+    expect(lines()).toContainEqual(expect.stringMatching(/^App: .* can't be its checkout/));
+    for (const line of lines()) expect(refusal).toContain(line);
     expect(await report.view()).toMatchObject({ found: true, removed: true });
     expect((await report.dismiss(lines())).status).toBe(204);
     expect(await report.view()).toMatchObject({ found: false });
