@@ -101,6 +101,7 @@ import {
   decideNavigation,
   decideRedirect,
   dismissedPrefs,
+  firstRunAfterTakeover,
   initialUpdateState,
   insidersChoice,
   isDesktopTheme,
@@ -113,6 +114,7 @@ import {
   pendingWhatsNew,
   shouldClearCache,
   takeoverDialog,
+  type Takeover,
   TRAY_TEXT,
   trayMcpItem,
   trayToolTip as trayToolTipText,
@@ -573,9 +575,10 @@ async function loadShown(): Promise<void> {
   const win = window;
   if (!win) return;
   publishBoards();
-  // The first run until a choice is made, staying on its address step if that is on screen.
+  // The first run until a choice is made, staying on its address step if that is on screen, or on the page of a choice
+  // under way (This computer shows Starting the server before it is saved).
   if (chosenSetup() === null) {
-    const onFirstRun = ["first-run", "cortex-address", "old-boards-export"].includes(shellPage?.kind ?? "");
+    const onFirstRun = choosing || ["first-run", "cortex-address", "old-boards-export"].includes(shellPage?.kind ?? "");
     if (!onFirstRun) showShellPage(firstRunPage());
     return;
   }
@@ -858,10 +861,10 @@ async function switchTo(setup: DesktopSetup, cortexUrl: string): Promise<void> {
 
 /**
  * This computer's runner works for another server (joined with `connect`, or Use this computer, before this version):
- * its Cortex here would start no runner beside that, so the user decides, as `setup this-machine` makes them. False
- * leaves everything as it was.
+ * its Cortex here would start no runner beside that, so the user decides, as `setup this-machine` makes them. Unless
+ * it was taken, everything stays as it was.
  */
-async function takeRunnerBack(url: string): Promise<boolean> {
+async function takeRunnerBack(url: string): Promise<Takeover> {
   const options: Electron.MessageBoxOptions = {
     type: "question",
     title: productName,
@@ -871,11 +874,10 @@ async function takeRunnerBack(url: string): Promise<boolean> {
     noLink: true,
   };
   const { response } = window ? await dialog.showMessageBox(window, options) : await dialog.showMessageBox(options);
-  if (response !== 0) return false;
+  if (response !== 0) return { taken: false, refused: null };
   const problem = await ownRunner.leaveCortex(url);
-  if (!problem) return true;
-  showShellPage({ ...firstRunPage(), refused: `This computer's runner didn't stop working for ${url}: ${problem}` });
-  return false;
+  if (!problem) return { taken: true };
+  return { taken: false, refused: `This computer's runner didn't stop working for ${url}: ${problem}` };
 }
 
 /** Runs what the background service, where it is installed, needs for `setup` (serviceHandover). */
@@ -888,9 +890,14 @@ async function handOverService(setup: DesktopSetup): Promise<void> {
 
 /** This computer: start its Cortex, with this computer's runner inside it, and open it with no more questions. */
 async function chooseThisComputer({ oldBoards = false } = {}): Promise<void> {
+  // From the click on: the runner check and the switch run the server's commands, which take a moment.
+  showShellPage({ kind: "cortex-starting" });
   const leaving = chosenSetup() === "elsewhere" ? prefs.cortexUrl : null;
   const elsewhere = await ownRunner.worksElsewhere(leaving);
-  if (elsewhere && !(await takeRunnerBack(elsewhere))) return;
+  if (elsewhere) {
+    const takeover = await takeRunnerBack(elsewhere);
+    if (!takeover.taken) return showShellPage(firstRunAfterTakeover(firstRunPage(), takeover));
+  }
   openOldBoards = oldBoards;
   await switchTo("this-computer", localCortexUrl(process.env));
   forgetBoardSignals();
