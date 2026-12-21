@@ -60,6 +60,7 @@ export interface IntegrationDeps {
         | "releaseUrl"
         | "insideCortex"
         | "signIn"
+        | "localRunner"
         | "bind"
         | "bucket"
         | "basePath"

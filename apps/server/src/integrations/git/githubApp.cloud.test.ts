@@ -82,10 +82,12 @@ describe("a cloud server's poll", () => {
     h.integrations.githubApp!.tokens.clear("github.com", "kay/board");
     const app = createGithubApp({
       secrets: h.services.serverSecrets,
+      bots: h.services.githubBots,
       repositories: () => ["kay/board"],
       fetch: github.fetch,
     });
-    const host = createGithubHost({ login: githubAppLogin(app), fetch: github.fetch });
+    const login = githubAppLogin(app);
+    const host = createGithubHost({ login: () => login, fetch: github.fetch });
     expect(await host.readSnapshot({ host: "github.com", repo: "kay/board", number: 7 })).toMatchObject({
       canMerge: false,
     });
@@ -281,7 +283,8 @@ describe("a cloud server's poll", () => {
     await connect();
     github.install({ id: 1, account: "kay", repositories: ["board"] });
     const app = h.integrations.githubApp!;
-    const host = createGithubHost({ login: githubAppLogin(app), fetch: github.fetch });
+    const login = githubAppLogin(app);
+    const host = createGithubHost({ login: () => login, fetch: github.fetch });
     const snapshot = await host.readSnapshot({ host: "github.com", repo: "kay/board", number: 7 });
     expect(snapshot.reviews?.map((r) => [r.id, r.own])).toEqual([
       [1, true],
@@ -322,7 +325,8 @@ describe("a cloud server's writes and imports", () => {
     });
     await connect();
     github.install({ id: 1, account: "kay", repositories: ["board"] });
-    const host = createGithubHost({ login: githubAppLogin(h.integrations.githubApp!), fetch: github.fetch });
+    const login = githubAppLogin(h.integrations.githubApp!);
+    const host = createGithubHost({ login: () => login, fetch: github.fetch });
     const hosts = createGitHosts([host]);
     expect(await gitHostIssues(hosts).getIssue({ host: "github.com", repo: "kay/board", number: 12 })).toMatchObject({
       title: "Crash on start",

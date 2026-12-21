@@ -84,10 +84,10 @@ export interface GithubAt {
   repo: string | null;
 }
 
-/** Asks `gh auth token --hostname <host>` and keeps the answer in memory for a few minutes. */
-const ghRefused = (host: string) =>
+export const ghRefused = (host: string) =>
   `GitHub refused the credential for ${host}: run \`gh auth login --hostname ${host}\``;
 
+/** Asks `gh auth token --hostname <host>` and keeps the answer in memory for a few minutes. */
 export function createGhTokens(deps: { runGh: RunGh; now?: () => number }): GithubTokens {
   const now = deps.now ?? Date.now;
   const cache = new Map<string, { token: string; expiresAt: number }>();
@@ -287,31 +287,41 @@ export interface RestOptions {
   text?: boolean;
 }
 
-export function createGithubApi(deps: {
+/** What a request needs of the login it goes out with. */
+export interface GithubApiLogin {
   tokens: GithubTokens;
-  fetch?: FetchFn;
-  timeoutMs?: number;
   /** Where each answer's rate-limit headers go; a request its limit would refuse isn't sent. */
   rateLimits?: GithubRateLimits;
   /** What a refused token tells the user to do; running `gh auth login` unless set. */
-  refusedMessage?: (host: string) => string;
+  refusedMessage?(host: string): string;
+}
+
+export function createGithubApi(deps: {
+  /**
+   * The login in use. Asked once for each request and kept to its end, its retry included: the login may change
+   * meanwhile (githubLogins.ts), and one login's token or limits must not be counted as the other's.
+   */
+  login: () => GithubApiLogin;
+  fetch?: FetchFn;
+  timeoutMs?: number;
 }): GithubApi {
   const fetchFn: FetchFn = deps.fetch ?? ((input, init) => fetch(input, init));
   const timeoutMs = deps.timeoutMs ?? REQUEST_TIMEOUT_MS;
-  const limits = deps.rateLimits;
 
   /** Refuses here what GitHub would refuse anyway, until the limit resets: it would only count as another call. */
-  const checkLimit = (host: string, kind: GithubApiKind) => {
-    const hit = limits?.exhausted(host, kind);
+  const checkLimit = (login: GithubApiLogin, host: string, kind: GithubApiKind) => {
+    const hit = login.rateLimits?.exhausted(host, kind);
     if (hit) throw new GithubApiError("rate_limited", host, rateLimitMessage("GitHub", host, hit.resetAt), hit.resetAt);
   };
 
   /** Classifies an answer, noting a rate limit it reports so the next request isn't sent. */
-  const classified = <T>(host: string, kind: GithubApiKind, fn: () => T): T => {
+  const classified = <T>(login: GithubApiLogin, host: string, kind: GithubApiKind, fn: () => T): T => {
     try {
       return fn();
     } catch (error) {
-      if (error instanceof GithubApiError && error.kind === "rate_limited") limits?.refused(host, kind, error.resetAt);
+      if (error instanceof GithubApiError && error.kind === "rate_limited") {
+        login.rateLimits?.refused(host, kind, error.resetAt);
+      }
       throw error;
     }
   };
@@ -355,6 +365,7 @@ export function createGithubApi(deps: {
 
   /** Sends with the call's token, asking for it again once when a cached token is refused. */
   const authorized = async (
+    login: GithubApiLogin,
     host: string,
     repo: string | null,
     body: string | null,
@@ -363,23 +374,23 @@ export function createGithubApi(deps: {
     beforeSend?: () => void,
   ): Promise<Response> => {
     const kind: GithubApiKind = restPath === undefined ? "graphql" : "rest";
-    checkLimit(host, kind);
-    let { token, cached } = await deps.tokens.get(host, repo);
+    checkLimit(login, host, kind);
+    let { token, cached } = await login.tokens.get(host, repo);
     beforeSend?.();
     let response = await send(host, token, body, restPath, method);
-    limits?.record(host, kind, response.headers);
+    login.rateLimits?.record(host, kind, response.headers);
     // A cached token may have been revoked or switched since; ask once more before failing.
     if (response.status === 401 && cached) {
-      deps.tokens.clear(host, repo);
-      ({ token, cached } = await deps.tokens.get(host, repo));
+      login.tokens.clear(host, repo);
+      ({ token, cached } = await login.tokens.get(host, repo));
       // The token was awaited: the caller's word may have changed since the first send.
       beforeSend?.();
       response = await send(host, token, body, restPath, method);
-      limits?.record(host, kind, response.headers);
+      login.rateLimits?.record(host, kind, response.headers);
     }
     if (response.status === 401) {
-      deps.tokens.clear(host, repo);
-      throw new GithubApiError("unauthorized", host, deps.refusedMessage?.(host) ?? ghRefused(host));
+      login.tokens.clear(host, repo);
+      throw new GithubApiError("unauthorized", host, login.refusedMessage?.(host) ?? ghRefused(host));
     }
     return response;
   };
@@ -392,7 +403,9 @@ export function createGithubApi(deps: {
     beforeSend?: () => void,
   ): Promise<{ data: unknown; errors: GraphqlError[] }> => {
     const host = at.host.toLowerCase();
+    const login = deps.login();
     const response = await authorized(
+      login,
       host,
       at.repo,
       JSON.stringify({ query, variables }),
@@ -401,7 +414,7 @@ export function createGithubApi(deps: {
       beforeSend,
     );
     const text = await response.text();
-    return classified(host, "graphql", () =>
+    return classified(login, host, "graphql", () =>
       classifyGraphqlResponse(host, response.status, response.headers, text, partial),
     );
   };
@@ -412,9 +425,10 @@ export function createGithubApi(deps: {
     graphqlBatch: (at, query, variables = {}) => request(at, query, variables, true),
     async rest(at, path, opts = {}) {
       const host = at.host.toLowerCase();
-      const response = await authorized(host, at.repo, null, path, opts.method);
+      const login = deps.login();
+      const response = await authorized(login, host, at.repo, null, path, opts.method);
       const text = await response.text();
-      return classified(host, "rest", () =>
+      return classified(login, host, "rest", () =>
         opts.text
           ? classifyRestText(host, response.status, response.headers, text)
           : classifyRestResponse(host, response.status, response.headers, text),

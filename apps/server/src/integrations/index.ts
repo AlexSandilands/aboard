@@ -41,7 +41,7 @@ import { createSailEngine } from "../sail/engine.ts";
 import { createSailRunner } from "../sail/actions.ts";
 import type { Runner } from "../sail/types.ts";
 import { boardLabel } from "../boards/label.ts";
-import { boardMcpUrl, boardUrlOf } from "../config.ts";
+import { boardMcpUrl, boardUrlOf, isOwnComputer } from "../config.ts";
 import { createAgentModels } from "./agents/agentModels.ts";
 import { createAgentSessionsIntegration, sessionKey } from "./agents/agentSessions.ts";
 import { createRepoGate } from "../sail/repoGate.ts";
@@ -52,8 +52,9 @@ import { createBucketIntegration } from "./bucket/index.ts";
 import { createBucketStore } from "./bucket/s3.ts";
 import { toAppError } from "./git/gitHost.ts";
 import { createGitHosts, gitHostActions, gitHostIssues } from "./git/gitHosts.ts";
-import { createGithubApp, githubAppLogin, githubRepositories } from "./git/githubApp.ts";
+import { createGithubApp, githubRepositories } from "./git/githubApp.ts";
 import { createGithubHost } from "./git/githubHost.ts";
+import { createGithubLogins } from "./git/githubLogins.ts";
 import { createRepoUrls } from "./git/gitRemote.ts";
 import { createRunTokens } from "../mcp/runTokens.ts";
 import { RUN_TOOLS_PATH, type RunToolsContext } from "../mcp/runTools.ts";
@@ -151,7 +152,8 @@ const CURRENT_LINKS_WITHIN_MS = 10_000;
 
 /** Builds the git hosts and T3 Code integrations, the review watchdog, backup and Sail. */
 export function createIntegrations(deps: IntegrationDeps, overrides: IntegrationOverrides = {}): Integrations {
-  // Cortex reaches GitHub through its own app, shared by every board on it; a runner through gh (ADR 0034).
+  // Cortex reaches GitHub through its own app, shared by every board on it (ADR 0034), and while none is connected on the
+  // user's own computer through the gh there (ADR 0049); a runner through gh.
   const githubApp =
     deps.config.role === "cortex"
       ? createGithubApp({
@@ -160,15 +162,27 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
             set: (name, value) => deps.services().serverSecrets.set(name, value),
             remove: (name) => deps.services().serverSecrets.remove(name),
           },
+          bots: {
+            list: () => deps.services().githubBots.list(),
+            remember: (login) => deps.services().githubBots.remember(login),
+          },
           repositories: () => githubRepositories(deps.services().projects.list({ includeArchived: true })),
           ...(overrides.githubFetch ? { fetch: overrides.githubFetch } : {}),
         })
       : null;
+  const githubLogins = githubApp
+    ? createGithubLogins({
+        app: githubApp,
+        ownComputer: isOwnComputer(deps.config),
+        ...(overrides.runGh ? { runGh: overrides.runGh } : {}),
+        ...(overrides.log ? { log: overrides.log } : {}),
+      })
+    : null;
   const github = createGithubHost({
     ...(overrides.runGh ? { runGh: overrides.runGh } : {}),
     ...(overrides.githubFetch ? { fetch: overrides.githubFetch } : {}),
     ...(overrides.log ? { log: overrides.log } : {}),
-    ...(githubApp ? { login: githubAppLogin(githubApp) } : {}),
+    ...(githubLogins ? { login: githubLogins.inUse } : {}),
   });
   const hosts = createGitHosts([github]);
   const poller = createPrPoller({
@@ -1068,6 +1082,10 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     t3Status: () => t3.status(),
     gitHostStatuses: () => hosts.statuses(),
     githubApp,
+    reachesRepository: (address) => {
+      const at = repositoryAt(address);
+      return at !== null && (hosts.forHost(at.host)?.reaches(at.host) ?? false);
+    },
     prHostHoldsTasks: (host) => hosts.holdsTasks(host),
     prAgentHints: (pr) => hosts.agentHints(pr),
     runTools,
@@ -1305,7 +1323,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
         error instanceof AppError
           ? new AppError(error.code, `${couldnt}${error.message}`, error.details)
           : toAppError(error, couldnt);
-      // A cloud server has no folder to push from: it makes the branch on the host, with its GitHub App (ADR 0034).
+      // Cortex has no folder to push from: it makes the branch on the host.
       if (isCortex) {
         const at = project.repository ? repositoryAt(project.repository) : null;
         if (!at) {

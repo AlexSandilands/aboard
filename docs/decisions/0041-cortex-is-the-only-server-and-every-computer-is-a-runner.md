@@ -9,7 +9,8 @@ with serve's forwarding headers no longer holds. With `tailscale` sign-in the se
 believed on that socket alone, where the guard checks `X-Forwarded-Host` against the server's hosts instead of `Host`;
 over TCP it names nobody. Tailscale sign-in is refused on Windows, which has no such socket to restrict. Recorded by #425:
 Windows has no background service for Cortex (#397): there, this computer's Cortex runs in the desktop app or as
-`<id>-server --cortex`.
+`<id>-server --cortex`. Amended by [0049](0049-a-local-cortex-uses-this-computers-gh.md): this computer's Cortex uses its
+`gh` until a GitHub App is connected, and a folder that is a checkout with an `origin` is keyed by its repository.
 
 Supersedes "Local boards stay" in [0025](0025-cortex-cloud-server.md#one-server-one-protocol), and with it the local
 board's guard of [0003](0003-localhost-guard.md) for the server: 0003 stays the guard of a runner. Retires
@@ -96,7 +97,8 @@ server over one protocol, and each board lives on exactly one server.
 
 ### Projects without a repository stay
 
-- **A project with no repository is kept**, keyed by the machine and the folder it is in (#396). 0025's "Cortex keys
+- **A project with no repository is kept**, keyed by the machine and the folder it is in (#396), until its folder has an
+  `origin` ([0049](0049-a-local-cortex-uses-this-computers-gh.md)). 0025's "Cortex keys
   projects by the address" holds for a project that has one.
 
 ### What goes, and when

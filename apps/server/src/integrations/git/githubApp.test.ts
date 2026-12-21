@@ -1,9 +1,10 @@
-import { GITHUB_APP_PATH, type GithubAppStart, type GithubAppStatus } from "@repo/contracts";
+import { GITHUB_APP_CONNECT_PATH, GITHUB_APP_PATH, normalizeLogin, type GithubAppStatus } from "@repo/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { GithubBotsService } from "../../services/access/githubBots.ts";
 import type { Secret, SecretsService } from "../../services/access/secrets.ts";
-import { createFakeGithubApp } from "../../test/fakeGithubApp.ts";
+import { connectForm, createFakeGithubApp } from "../../test/fakeGithubApp.ts";
 import { createTestHarness } from "../../test/harness.ts";
-import { signInBrowser } from "../../test/signIn.ts";
+import { signInBrowser, testBrowser } from "../../test/signIn.ts";
 import {
   createGithubApp,
   GITHUB_APP_PERMISSIONS,
@@ -12,6 +13,7 @@ import {
   githubRepositories,
   STATE_TTL_MS,
   TOKEN_MARGIN_MS,
+  type GithubAppStart,
 } from "./githubApp.ts";
 
 const ORIGIN = "https://board.example.com";
@@ -27,12 +29,19 @@ function memorySecrets(): SecretsService & { values: Map<string, string> } {
   };
 }
 
+/** The bots the server remembers, in memory. */
+function memoryBots(): GithubBotsService {
+  const bots = new Set<string>();
+  return { list: () => [...bots], remember: (login) => void bots.add(normalizeLogin(login)) };
+}
+
 function setup(repositories = ["kay/board"]) {
   let now = Date.parse("2026-12-15T10:00:00Z");
   const github = createFakeGithubApp({ now: () => now });
   const secrets = memorySecrets();
+  const bots = memoryBots();
   const make = (repos: string[]) =>
-    createGithubApp({ secrets, repositories: () => repos, fetch: github.fetch, now: () => now });
+    createGithubApp({ secrets, bots, repositories: () => repos, fetch: github.fetch, now: () => now });
   const app = make(repositories);
   /** Goes through GitHub's page: the state from `start` comes back with a fresh code. */
   const connect = async () => {
@@ -46,13 +55,12 @@ function setup(repositories = ["kay/board"]) {
 const stateOf = (start: GithubAppStart) => new URL(start.action).searchParams.get("state")!;
 
 describe("the manifest", () => {
-  it("asks for what the board uses, makes a private app and turns webhooks off", () => {
+  it("asks for what the board uses, and makes a private app", () => {
     const manifest = githubAppManifest(ORIGIN);
     expect(manifest).toMatchObject({
       public: false,
       redirect_url: `${ORIGIN}/api/github-app/callback`,
       setup_url: `${ORIGIN}/api/github-app/installed`,
-      hook_attributes: { active: false },
       default_events: [],
       default_permissions: GITHUB_APP_PERMISSIONS,
     });
@@ -61,6 +69,16 @@ describe("the manifest", () => {
     );
     // GitHub's longest name.
     expect(String(manifest.name).length).toBeLessThanOrEqual(34);
+  });
+
+  it.each([
+    ["this computer's", "http://127.0.0.1:4319"],
+    ["one on the owner's network", "http://192.168.1.20:4319"],
+    ["a public one", ORIGIN],
+  ])("names no webhook, whose address GitHub checks even while it is off, from %s", (_, origin) => {
+    const manifest = githubAppManifest(origin);
+    expect(manifest).not.toHaveProperty("hook_attributes");
+    expect(manifest).toMatchObject({ url: origin, redirect_url: `${origin}/api/github-app/callback` });
   });
 });
 
@@ -118,6 +136,7 @@ describe("connecting", () => {
     const began = new Promise<void>((resolve) => (begin = resolve));
     const slow = createGithubApp({
       secrets,
+      bots: memoryBots(),
       repositories: () => [],
       fetch: async (...args) => {
         const res = await github.fetch(...args);
@@ -300,12 +319,10 @@ describe("the routes", () => {
     const browser = await signInBrowser(h);
 
     // Only the owner's browser.
-    expect((await h.request(`${GITHUB_APP_PATH}/start`, { method: "POST" })).status).toBe(403);
+    expect((await h.request(GITHUB_APP_CONNECT_PATH)).status).toBe(403);
     expect((await h.request(GITHUB_APP_PATH)).status).toBe(403);
 
-    const start = (await (
-      await browser.request(`${GITHUB_APP_PATH}/start`, { method: "POST" })
-    ).json()) as GithubAppStart;
+    const start = await connectForm(await browser.request(GITHUB_APP_CONNECT_PATH));
     expect(start.action).toMatch(/^https:\/\/github\.com\/settings\/apps\/new\?state=/);
     expect(JSON.parse(start.manifest)).toMatchObject({ redirect_url: "http://127.0.0.1:4317/api/github-app/callback" });
 
@@ -322,9 +339,7 @@ describe("the routes", () => {
     );
     expect(again.headers.get("location")).toContain("github=failed");
     // A code GitHub no longer takes is told as having taken too long, by the error's reason, not its words (m32).
-    const late = (await (
-      await browser.request(`${GITHUB_APP_PATH}/start`, { method: "POST" })
-    ).json()) as GithubAppStart;
+    const late = await connectForm(await browser.request(GITHUB_APP_CONNECT_PATH));
     const lapsed = await browser.request(
       `${GITHUB_APP_PATH}/callback?${new URLSearchParams({ code: "spent", state: stateOf(late) }).toString()}`,
     );
@@ -358,9 +373,44 @@ describe("the routes", () => {
     expect(((await (await browser.request(GITHUB_APP_PATH)).json()) as GithubAppStatus).state).toBe("none");
   });
 
+  it("open GitHub from a page with one button, no script and nowhere else for its form to go", async () => {
+    const github = createFakeGithubApp();
+    const h = createTestHarness({ role: "cortex", integrations: { githubFetch: github.fetch } });
+    const browser = await signInBrowser(h);
+    const res = await browser.request(GITHUB_APP_CONNECT_PATH);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("cache-control")).toBe("no-store");
+    const csp = res.headers.get("content-security-policy")!;
+    expect(csp).toContain("form-action https://github.com;");
+    expect(csp).toContain("default-src 'none'");
+    expect(csp).not.toContain("script-src");
+    const html = await res.clone().text();
+    expect(html.match(/<form/g)).toHaveLength(1);
+    expect(html.match(/<button/g)).toHaveLength(1);
+    expect(html).not.toContain("<script");
+
+    // Opening it again is a new start: the first page's button leads nowhere by then.
+    const first = await connectForm(res);
+    const second = await connectForm(await browser.request(GITHUB_APP_CONNECT_PATH));
+    const back = (start: GithubAppStart) =>
+      browser.request(
+        `${GITHUB_APP_PATH}/callback?${new URLSearchParams({ code: github.issueCode(), state: stateOf(start) }).toString()}`,
+      );
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    expect((await back(first)).headers.get("location")).toContain("github=failed");
+    expect((await back(second)).headers.get("location")).toContain("/installations/new");
+  });
+
+  it("send a browser that isn't signed in to sign in first, and back to the page", async () => {
+    const h = createTestHarness({ role: "cortex" });
+    const res = await testBrowser(h).request(GITHUB_APP_CONNECT_PATH, { headers: { accept: "text/html" } });
+    expect(res.status).toBe(302);
+    expect(new URL(res.headers.get("location")!, ORIGIN).searchParams.get("returnTo")).toBe(GITHUB_APP_CONNECT_PATH);
+  });
+
   it("aren't there on a machine's runner", async () => {
     const h = createTestHarness({ role: "runner" });
     expect(h.integrations.githubApp).toBeNull();
-    expect((await h.request(`${GITHUB_APP_PATH}/start`, { method: "POST" })).status).toBe(404);
+    expect((await h.request(GITHUB_APP_CONNECT_PATH)).status).toBe(404);
   });
 });

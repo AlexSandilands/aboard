@@ -160,7 +160,7 @@ export async function mergeTaskPr(
     !asked || (v.link.id === asked.id && v.headOid === asked.headOid && v.base === asked.base);
   let mayMerge: boolean | undefined;
   if (judged && host?.mergeAllowed) {
-    mayMerge = await host.mergeAllowed(judged.ref);
+    mayMerge = (await host.mergeAllowed(judged.ref)) ?? undefined;
     // Judged again on the task as it is now: its owner may have switched auto-merge off while the host answered, or
     // the PR been replaced, which the answer isn't about.
     task = services.tasks.summary(taskId);

@@ -137,8 +137,10 @@ export interface Integrations {
   t3Status(): T3IntegrationStatus;
   /** Each git host kind's CLI and sign-in, as last read. */
   gitHostStatuses(): GitHostStatus[];
-  /** A cloud server's GitHub App (ADR 0034), which its GitHub calls go through; null in any other role. */
+  /** Cortex's GitHub App (ADR 0034), which its GitHub calls go through while one is connected; null in any other role. */
   githubApp: GithubApp | null;
+  /** Whether a git host is signed in to for the repository at this address, on the last status read. */
+  reachesRepository(address: string): boolean;
   /** Whether an unfinished PR on the host keeps a Review task from Done (see GitHost.holdsTasks). */
   prHostHoldsTasks(host: string): boolean;
   /** The commands an agent fixing the PR runs, in its host's CLI (GitHost.agentHints). */

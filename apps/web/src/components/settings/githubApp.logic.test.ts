@@ -6,7 +6,6 @@ import {
   githubOutcomeNote,
   githubRepositoryRow,
   installedOnText,
-  postManifest,
 } from "./githubApp.logic";
 
 const connected = (
@@ -68,29 +67,5 @@ describe("the GitHub App in Settings", () => {
     expect(githubOutcome("")).toBeNull();
     expect(githubOutcomeNote("expired").tone).toBe("error");
     expect(githubOutcomeNote("installed").tone).toBe("success");
-  });
-
-  it("posts the manifest to GitHub in a form, as its manifest flow asks", () => {
-    const made: Array<Record<string, unknown>> = [];
-    const element = (tag: string) => {
-      const el: Record<string, unknown> = { tag, children: [] as unknown[] };
-      el.append = (child: unknown) => (el.children as unknown[]).push(child);
-      el.submit = () => (el.submitted = true);
-      made.push(el);
-      return el;
-    };
-    const body = element("body");
-    const doc = { createElement: element, body } as unknown as Document;
-    postManifest({ action: "https://github.com/settings/apps/new?state=s1", manifest: '{"name":"x"}' }, doc);
-    const form = made.find((el) => el.tag === "form")!;
-    expect(form).toMatchObject({
-      method: "post",
-      action: "https://github.com/settings/apps/new?state=s1",
-      submitted: true,
-    });
-    expect(form.children).toEqual([
-      expect.objectContaining({ type: "hidden", name: "manifest", value: '{"name":"x"}' }),
-    ]);
-    expect(body.children).toEqual([form]);
   });
 });

@@ -47,6 +47,12 @@ function fakeFetch(handler: (url: string, init: RequestInit) => Response) {
   return { fetch, calls };
 }
 
+/** A login that is one account's, as a machine's `gh` is. */
+const signedIn = (tokens: GithubTokens) => {
+  const login = { tokens };
+  return () => login;
+};
+
 const caught = async (promise: Promise<unknown>): Promise<GithubApiError> => {
   try {
     await promise;
@@ -223,11 +229,8 @@ describe("createGithubApi and the rate limits", () => {
     );
     const warnings: string[] = [];
     const rateLimits = createGithubRateLimits({ log: { warn: (m: string) => void warnings.push(m) } });
-    const api = createGithubApi({
-      tokens: createGhTokens({ runGh: fakeGh([fakeToken(1)]).runGh }),
-      fetch: net.fetch,
-      rateLimits,
-    });
+    const login = { tokens: createGhTokens({ runGh: fakeGh([fakeToken(1)]).runGh }), rateLimits };
+    const api = createGithubApi({ login: () => login, fetch: net.fetch });
     expect(await api.rest({ host: "github.com", repo: "o/r" }, "/repos/o/r")).toEqual({ ok: true });
     expect(warnings).toHaveLength(1);
     const refused = await api.rest({ host: "github.com", repo: "o/r" }, "/repos/o/r").catch((e: unknown) => e);
@@ -242,7 +245,10 @@ describe("createGithubApi and the rate limits", () => {
 describe("createGithubApi", () => {
   it("posts the query with the host's token and returns data", async () => {
     const net = fakeFetch(() => Response.json({ data: { viewer: { login: "me" } } }));
-    const api = createGithubApi({ tokens: createGhTokens({ runGh: fakeGh([fakeToken(7)]).runGh }), fetch: net.fetch });
+    const api = createGithubApi({
+      login: signedIn(createGhTokens({ runGh: fakeGh([fakeToken(7)]).runGh })),
+      fetch: net.fetch,
+    });
     expect(await api.graphql({ host: "ghe.example.com", repo: "o/r" }, "query Q($a: Int!) { x }", { a: 1 })).toEqual({
       viewer: { login: "me" },
     });
@@ -265,7 +271,7 @@ describe("createGithubApi", () => {
         ? Response.json({ data: { ok: true } })
         : new Response("", { status: 401 });
     });
-    const api = createGithubApi({ tokens: createGhTokens({ runGh: gh.runGh }), fetch: net.fetch });
+    const api = createGithubApi({ login: signedIn(createGhTokens({ runGh: gh.runGh })), fetch: net.fetch });
     // The first request has a fresh token: a 401 for it is final.
     expect(await caught(api.graphql({ host: "github.com", repo: "o/r" }, "q"))).toMatchObject({ kind: "unauthorized" });
     expect(await api.graphql({ host: "github.com", repo: "o/r" }, "q")).toEqual({ ok: true });
@@ -280,7 +286,7 @@ describe("createGithubApi", () => {
       if (refuse && auth === `bearer ${fakeToken(1)}`) return new Response("", { status: 401 });
       return Response.json({ data: { auth } });
     });
-    const api = createGithubApi({ tokens: createGhTokens({ runGh: gh.runGh }), fetch: net.fetch });
+    const api = createGithubApi({ login: signedIn(createGhTokens({ runGh: gh.runGh })), fetch: net.fetch });
     await api.graphql({ host: "github.com", repo: "o/r" }, "q");
     refuse = true;
     expect(await api.graphql({ host: "github.com", repo: "o/r" }, "q")).toEqual({ auth: `bearer ${fakeToken(2)}` });
@@ -296,7 +302,7 @@ describe("createGithubApi", () => {
       if (refuse && auth === `bearer ${fakeToken(1)}`) return new Response("", { status: 401 });
       return Response.json({ data: { ok: true } });
     });
-    const api = createGithubApi({ tokens: createGhTokens({ runGh: gh.runGh }), fetch: net.fetch });
+    const api = createGithubApi({ login: signedIn(createGhTokens({ runGh: gh.runGh })), fetch: net.fetch });
     await api.graphql({ host: "github.com", repo: "o/r" }, "q");
     refuse = true;
     sends = 0;
@@ -338,7 +344,7 @@ describe("createGithubApi", () => {
         // The cached token is refused, so a second lookup and a retry follow.
         return new Response("", { status: 401 });
       });
-      const api = createGithubApi({ tokens, fetch: net.fetch });
+      const api = createGithubApi({ login: signedIn(tokens), fetch: net.fetch });
       const stop = new Error("the owner switched it off");
       const beforeSend = () => {
         if (!allowed) throw stop;
@@ -354,7 +360,7 @@ describe("createGithubApi", () => {
   it("sends a REST POST with no body and reads a text answer, failing on an error status", async () => {
     const methods: string[] = [];
     const api = createGithubApi({
-      tokens: createGhTokens({ runGh: fakeGh([fakeToken(1)]).runGh }),
+      login: signedIn(createGhTokens({ runGh: fakeGh([fakeToken(1)]).runGh })),
       fetch: async (url, init = {}) => {
         methods.push(`${init.method} ${new URL(url).pathname}`);
         if (url.endsWith("/logs")) return new Response("line one\nline two", { status: 200 });
@@ -390,7 +396,7 @@ describe("createGithubApi", () => {
 
   it("turns a network failure into a request error", async () => {
     const api = createGithubApi({
-      tokens: createGhTokens({ runGh: fakeGh([fakeToken(1)]).runGh }),
+      login: signedIn(createGhTokens({ runGh: fakeGh([fakeToken(1)]).runGh })),
       fetch: async () => {
         throw new TypeError("fetch failed");
       },
@@ -400,7 +406,7 @@ describe("createGithubApi", () => {
 
   it("returns partial data with its errors for a batch", async () => {
     const api = createGithubApi({
-      tokens: createGhTokens({ runGh: fakeGh([fakeToken(1)]).runGh }),
+      login: signedIn(createGhTokens({ runGh: fakeGh([fakeToken(1)]).runGh })),
       fetch: async () =>
         Response.json({
           data: { repository: { pr0: { title: "ok" }, pr1: null } },

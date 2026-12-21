@@ -1,4 +1,4 @@
-import { BRAND } from "@repo/contracts";
+import { BRAND, GITHUB_APP_CONNECT_PATH } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
 import {
   LogTail,
@@ -48,6 +48,14 @@ describe("decideNavigation", () => {
     expect(decideNavigation("https://github.com/o/r/pull/1", board)).toBe("external");
     expect(decideNavigation("http://localhost:4317/", board)).toBe("external");
     expect(decideNavigation("t3code://threads/env/thread", board)).toBe("external");
+  });
+
+  it("opens the page that connects GitHub in the browser, where its form can be posted", () => {
+    expect(decideNavigation(`${board}${GITHUB_APP_CONNECT_PATH}`, board)).toBe("external");
+    expect(decideNavigation(`${board}/b/k3f9x2ab${GITHUB_APP_CONNECT_PATH}`, board)).toBe("external");
+    // The rest of Settings stays, and so does a page that only starts the same.
+    expect(decideNavigation(`${board}/settings/integrations`, board)).toBe("allow");
+    expect(decideNavigation(`${board}${GITHUB_APP_CONNECT_PATH}ed`, board)).toBe("allow");
   });
 
   it("blocks unsafe schemes and garbage", () => {

@@ -3,7 +3,6 @@ import {
   type GithubAppInstallation,
   type GithubAppOutcome,
   type GithubAppRepository,
-  type GithubAppStart,
   type GithubAppStatus,
 } from "@repo/contracts";
 import type { IntegrationDot } from "./integrations.logic";
@@ -86,21 +85,4 @@ export function githubOutcomeNote(outcome: GithubAppOutcome): { tone: "success" 
     case "failed":
       return { tone: "error", text: "Connecting GitHub failed. Try again; the server's log says why." };
   }
-}
-
-/**
- * Sends the browser to GitHub with the app's manifest: a form posted to `action` (which carries the one-time state),
- * as GitHub's manifest flow asks. Not a fetch: the user signs in and confirms there.
- */
-export function postManifest(start: GithubAppStart, doc: Document): void {
-  const form = doc.createElement("form");
-  form.method = "post";
-  form.action = start.action;
-  const field = doc.createElement("input");
-  field.type = "hidden";
-  field.name = "manifest";
-  field.value = start.manifest;
-  form.append(field);
-  doc.body.append(form);
-  form.submit();
 }

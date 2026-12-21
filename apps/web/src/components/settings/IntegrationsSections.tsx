@@ -1,10 +1,10 @@
-import { type AppSettings } from "@repo/contracts";
+import { GITHUB_APP_CONNECT_PATH, type AppSettings } from "@repo/contracts";
 import { useEffect, useState } from "react";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
-import { Spinner } from "~/components/ui/spinner";
 import { Switch } from "~/components/ui/switch";
-import { useConnectGithub, useDisconnectGithub, useGithubAppStatus } from "~/state/githubApp";
+import { toBoard } from "~/lib/boardAddress";
+import { useDisconnectGithub, useGithubAppStatus } from "~/state/githubApp";
 import { useUpdateSettings } from "~/state/mutations";
 import { Callout } from "./fleet/parts";
 import {
@@ -63,15 +63,13 @@ function useGithubOutcome() {
  */
 export function GithubAppSection({ settings }: { settings: AppSettings }) {
   const status = useGithubAppStatus();
-  const connect = useConnectGithub();
   const disconnect = useDisconnectGithub();
   const [confirming, setConfirming] = useState(false);
   const [outcome, dismissOutcome] = useGithubOutcome();
   const data = status.data;
   const note = outcome ? githubOutcomeNote(outcome) : null;
   const connectButton = (label: string) => (
-    <Button size="sm" disabled={connect.isPending} onClick={() => connect.mutate()}>
-      {connect.isPending ? <Spinner size="xs" /> : null}
+    <Button size="sm" render={<a href={toBoard(GITHUB_APP_CONNECT_PATH)} aria-label={label} />}>
       {label}
     </Button>
   );

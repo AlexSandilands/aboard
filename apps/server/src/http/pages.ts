@@ -14,17 +14,21 @@ const PAGE_CSP =
 /** A small page of the server's own: the web app isn't there before sign-in. `actions` is HTML. */
 export function page(
   c: Context,
-  status: 200 | 400 | 403 | 429 | 502,
+  status: 200 | 400 | 403 | 409 | 429 | 502,
   title: string,
   text: string,
   actions = "",
-  /** Where its forms may lead beside this server: a browser checks the redirect after a post too. */
-  formTo: readonly string[] = [],
+  /**
+   * Where its forms may lead beside this server: a browser checks the redirect after a post too. `only`: there and
+   * nowhere else, this server included.
+   */
+  formTo: readonly string[] | { only: string } = [],
   /** A script of this server's to run, the passkey pages' only: a passkey can't be asked for without one. */
   script?: string,
 ): Response {
   c.header("cache-control", "no-store");
-  let csp = formTo.length ? PAGE_CSP.replace("form-action 'self'", `form-action 'self' ${formTo.join(" ")}`) : PAGE_CSP;
+  const forms = "only" in formTo ? formTo.only : ["'self'", ...formTo].join(" ");
+  let csp = PAGE_CSP.replace("form-action 'self'", `form-action ${forms}`);
   if (script) csp = csp.replace("default-src 'none';", "default-src 'none'; script-src 'self';");
   c.header("content-security-policy", csp);
   return c.html(

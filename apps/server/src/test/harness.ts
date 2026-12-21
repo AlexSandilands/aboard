@@ -101,6 +101,11 @@ export function createTestHarness(
     bind?: Config["bind"];
     /** A cloud server's sign-in, instead of the stand-in. */
     signIn?: SignInConfig;
+    /**
+     * With `local` sign-in: this computer's runner is on (`OWN_COMPUTER` in test/serverConfig.ts), so its `gh` is the
+     * server's too (ADR 0049). Only the config says so: no runner starts.
+     */
+    localRunner?: Config["localRunner"];
     /** Reads an app's metadata document instead of fetching it. */
     readClientMetadata?: ClientMetadataReader;
     proxy?: Config["proxy"];

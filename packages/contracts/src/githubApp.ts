@@ -55,16 +55,15 @@ export const GithubAppStatus = z.discriminatedUnion("state", [
 ]);
 export type GithubAppStatus = z.infer<typeof GithubAppStatus>;
 
-/**
- * What the browser posts to GitHub to make the app: `manifest` goes in a form field of that name, posted to `action`,
- * which carries the one-time state.
- */
-export const GithubAppStart = z.object({ action: z.string(), manifest: z.string() });
-export type GithubAppStart = z.infer<typeof GithubAppStart>;
-
 /** Where GitHub's return lands the browser: Settings, with what happened in `?github=`. */
 export const GITHUB_APP_OUTCOMES = ["connected", "installed", "expired", "failed"] as const;
 export type GithubAppOutcome = (typeof GITHUB_APP_OUTCOMES)[number];
 
 /** Where a cloud server's GitHub App is connected, read and disconnected; owner-only. */
 export const GITHUB_APP_PATH = "/api/github-app";
+
+/**
+ * The server's page that sends the owner to GitHub to make the app, with one button. A link opens it, so the desktop
+ * app can hand it to the owner's browser, where the form is posted (ADR 0049).
+ */
+export const GITHUB_APP_CONNECT_PATH = `${GITHUB_APP_PATH}/connect`;
