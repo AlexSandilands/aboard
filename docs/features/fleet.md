@@ -1785,10 +1785,9 @@ The `project-*` kinds (`machineProjectJobs.ts` in contracts, behind the `project
 runner records, so Cortex reads it again after a restart.
 
 **Runs.** Cortex's runner is wrapped (`remoteWork.runner`): a run sent to a machine (`run.sentTo`, work without a task)
-or whose task a machine holds goes there; a nudge into a T3 thread goes through Cortex's T3 integration, which reaches a
-thread on a machine through it ([T3 Code on the machine](#t3-code-on-the-machine)). Cortex's own defaults (budget,
-timeout) are resolved here and travel in the run's options; a terminal runner becomes headless. On the machine
-`runnerWork` hands it to the machine's runner (`createMachineRunner`) and on to the same `createSailRunner`, so the
+or whose task a machine holds goes there, a nudge into the task's T3 thread too ([nudges](#t3-code-threads-from-sail)):
+Cortex runs no agent, so its own runner only refuses. Cortex's own defaults (budget, timeout) are resolved here and
+travel in the run's options; a terminal runner becomes headless. On the machine `runnerWork` hands it to the machine's runner (`createMachineRunner`) and on to the same `createSailRunner`, so the
 worktree is under the runner's data dir (`<data dir>/worktrees`), with the push guard and, for a run that has them,
 run tools minted and served by the runner itself. Three things differ from a run on the user's own computer:
 
@@ -2318,9 +2317,14 @@ headless without asking. The thread is linked with `ref.machine` like any the ma
 the machine, so Start planned keeps its slot taken while the thread works, Review PRs waits on it
 (`prWaitsForAgent`), and Cortex counts it against the machine's limits (`machineAgentHold`).
 
-**Nudges.** Fix PRs and the review loop nudge the task's thread (`implementingThread`) through Cortex's T3 integration,
-which sends the message to the machine whose T3 Code has the thread (`withMachineThreads`). A thread in another T3 Code
-than the machine's can't be messaged from there, so the fix starts afresh from the PR's branch.
+**Nudges.** Fix PRs' nudge and Review PRs' hand-off to the task's thread (`kind: "nudge"`) are runs like any other:
+they go to the machine that holds the task, never to Cortex's own runner, and the job keeps its kind there
+(`runnerWork`), so the machine's runner posts it into the task's thread (`implementingThread`) when that is in its own
+T3 Code. A thread in another T3 Code than the machine's (the board's, from before the hand-over), or none, can't be
+messaged from there, so the fix starts afresh from the PR's branch and the run's detail says so ("Started afresh on
+engine: …"); the hand-off names no branch, so it isn't told. The review loop's nudge is a message, not a run: it goes
+through Cortex's T3 integration, which sends it to the machine whose T3 Code has the thread (`withMachineThreads`,
+[below](#t3-code-on-the-machine)).
 
 ### Interactive work
 
@@ -2344,6 +2348,7 @@ a task's thread reaches the right T3 Code without knowing there is a machine:
 | A custom hand-off's thread (`launchTaskThread`)                                        | `{op: "launch"}`                                                                                                         |
 | Messaging a thread with `ref.machine` (nudges, the review loop, `message_task_thread`) | `{op: "message", linkId}` to the machine that holds the task                                                             |
 | A thread's workspace, retrying its preparation                                         | Not known here: none, and "retry it there"                                                                               |
+| The model pickers' T3 Code models (`GET /api/integrations/t3/models`), for no task     | `{op: "catalog"}` to the first machine whose T3 Code is connected (`machineT3Catalog`, capability `t3Catalog`)           |
 
 A thread the machine starts comes back in the answer (`CarriedThread`), and Cortex links it (`linkCarried`), so the
 link is on the board when the dialog's call returns. A refusal comes back as the machine's own sentence, prefixed

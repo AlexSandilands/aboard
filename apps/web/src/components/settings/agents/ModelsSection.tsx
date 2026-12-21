@@ -12,7 +12,6 @@ import {
   type ModelProfile,
   type ModelTier,
   type ModelTierSetting,
-  type T3IntegrationStatus,
   type T3ModelCatalog,
   type T3ModelSelection,
 } from "@repo/contracts";
@@ -25,7 +24,7 @@ import { PickerIcon } from "~/components/models/PickerIcon";
 import { Button } from "~/components/ui/button";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "~/components/ui/select";
 import { cn } from "~/lib/utils";
-import { useRescanMachineProviders } from "~/state/fleet";
+import { useMachineT3Ready, useRescanMachineProviders } from "~/state/fleet";
 import { useUpdateSettings } from "~/state/mutations";
 import { useT3ModelCatalog } from "~/state/queries";
 import { useSettingsNav } from "~/state/ui";
@@ -86,24 +85,19 @@ const DESCRIPTION_INFO =
   "Prompts copied from a task name the tier by this, so an agent reading one knows what to start on, e.g. “Sonnet, medium”. Empty: T3 Code's model for the tier, when one is set.";
 
 /** What the Models section reads, so a change elsewhere doesn't re-render it. */
-export type ModelsSettings = Pick<AppSettings, "providers" | "modelTiers" | "modelProfiles" | "t3TokenSet">;
+export type ModelsSettings = Pick<AppSettings, "providers" | "modelTiers" | "modelProfiles">;
 
 /** Picks ModelsSettings for useSettingsSelect. */
-export const selectModelsSettings = ({
+export const selectModelsSettings = ({ providers, modelTiers, modelProfiles }: AppSettings): ModelsSettings => ({
   providers,
   modelTiers,
   modelProfiles,
-  t3TokenSet,
-}: AppSettings): ModelsSettings => ({
-  providers,
-  modelTiers,
-  modelProfiles,
-  t3TokenSet,
 });
 
-export function ModelsSection({ settings, t3 }: { settings: ModelsSettings; t3: T3IntegrationStatus | undefined }) {
+export function ModelsSection({ settings }: { settings: ModelsSettings }) {
   const shown = visibleTierProviders(tierProviderState(settings.providers));
-  const t3Ready = settings.t3TokenSet && t3?.detected === true;
+  // T3 Code is a machine's: the catalog is read from one whose T3 Code is connected.
+  const t3Ready = useMachineT3Ready(shown.includes("t3"));
   const catalog = useT3ModelCatalog(t3Ready && shown.includes("t3"));
   const providers: Providers = {
     shown,

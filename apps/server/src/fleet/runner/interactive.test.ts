@@ -158,6 +158,67 @@ describe("T3 Code threads of a Cortex task on a machine", () => {
     expect(() => runner.services.tasks.summary(task.id)).toThrow("Task not found");
     expect(runner.services.links.listByKind("t3_thread")).toEqual([]);
   });
+
+  it("give the board's model pickers the machine's T3 Code models, Cortex having no T3 Code of its own", async () => {
+    const t3 = fakeMachineT3();
+    stops.push(() => rmSync(t3.t3Home, { recursive: true, force: true }));
+    const pair = await createBoardAndRunner({ boardRole: "cortex", runnerT3Home: t3.t3Home, runner: t3.overrides });
+    stops.push(pair.stop);
+    const { board, runner, machine } = pair;
+    // Not connected there yet: nothing to read the models from.
+    await board.integrations.fleet.check(machine.id);
+    await expect(board.integrations.t3ModelCatalog()).rejects.toMatchObject({ code: "NEEDS_RUNNER" });
+    runner.services.settings.update({ t3Token: "tok" });
+    await runner.integrations.testT3();
+    await board.integrations.fleet.check(machine.id);
+    expect(board.integrations.fleet.list().machines[0]?.t3?.state).toBe("connected");
+    const catalog = await board.integrations.t3ModelCatalog();
+    expect(catalog.providers).toMatchObject([{ instanceId: "claudeAgent", models: [{ slug: "claude-opus-5-5" }] }]);
+    expect(t3.socket.sent.map((f) => f.tag)).toContain("server.getConfig");
+  });
+
+  it("are nudged by Cortex's Sail in the machine's T3 Code, Cortex running no agent itself", async () => {
+    const t3 = fakeMachineT3();
+    stops.push(() => rmSync(t3.t3Home, { recursive: true, force: true }));
+    const pair = await createBoardAndRunner({ boardRole: "cortex", runnerT3Home: t3.t3Home, runner: t3.overrides });
+    stops.push(pair.stop);
+    const { board, runner, machine } = pair;
+    runner.services.settings.update({ t3Token: "tok" });
+    const remote = "github.com/acme/app";
+    const project = board.services.projects.create({ title: "App", repository: remote });
+    await pair.setUpFor({ id: project.id, title: "App", remote, remoteUrl: `https://${remote}` });
+    await board.integrations.fleet.check(machine.id);
+    const plan = { phases: [{ title: "Build", steps: [{ title: "Write it" }] }] };
+    const task = asOwner(() => board.services.tasks.create({ projectId: project.id, title: "Ship it", plan }));
+    await asOwner(() => board.integrations.fleetSync.handOver(task.id, machine.id, "user"));
+    // The task's thread, which the machine's T3 Code started.
+    const engine = { id: runner.instanceId, name: "engine" };
+    const link = board.services.links.add(
+      task.id,
+      { t3Thread: { environmentId: "env-engine", threadId: "thread-1", machine: engine } },
+      "user",
+    );
+    // The machine knows its T3 Code's environment once it has asked it.
+    await runner.integrations.testT3();
+    const run = board.services.sail.record({
+      automation: "fix_prs",
+      candidate: { taskId: task.id, projectId: project.id, dedupeKey: "fix", summary: "Fix PR #7" },
+      dryRun: false,
+    })!;
+    // As Fix PRs starts it, through Cortex's runner, whose own runner only refuses, as on Cortex (withoutComputer).
+    const refusing = { start: () => Promise.reject(new Error("Running an agent needs a runner")) };
+    const out = await board.integrations.remoteWork.runner(refusing).start({
+      run,
+      kind: "nudge",
+      prompt: "Fix the PR's review threads",
+      operation: "prFix",
+      options: { runner: "t3" },
+      workspace: { branch: "feature" },
+    });
+    expect(out).toMatchObject({ runner: "t3", threadUrl: link.url });
+    const sent = t3.socket.sent.filter((f) => f.tag === "orchestration.dispatchCommand");
+    expect(JSON.stringify(sent)).toContain("Fix the PR's review threads");
+  });
 });
 
 describe("CLI sessions of a task a machine holds", () => {
