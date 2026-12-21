@@ -71,16 +71,20 @@ old boards** on the desktop app's first run ([desktop](desktop.md#where-the-serv
 `OLD_BOARDS_FIRST_RUN_PATH` (`?from=first-run`), and **Bring them in** there sends `replaceStarter: true`
 (`BringOldInput`).
 
-- The starter board makes way only while it is **untouched** (`moving.untouchedStarter`): the first board, running,
-  still named Main, with no task row at all (a deleted one counts) and no project but General.
+- The starter board makes way only while it is **untouched** (`moving.untouchedStarter`): the only board, the first,
+  running, still named Main and never renamed (`firstBoardRenamed`, set by any rename, even back to Main), with no task
+  ever numbered (its `task_number` counters, which a purge leaves), nothing in its logbook and no project but General.
+  A board beside it would open in the brought boards' place, so then it stays.
 - Then the boards are named as if it weren't there (`listStaged`'s `beside`), so the brought boards keep their own
   names and the old default board stays Main.
 - Only after the brought boards are let go is the starter deleted, with its files (`moving.replaceStarter`, through
   `dropBoard`, the same path as deleting a board): its devices move to the new first board, the one the app opens.
-  It is looked at again in the host's queue first: if it was used meanwhile, it stays and a brought board that took
-  its name gets a free one, which the bring's result names.
-- The commit keeps the starter's id (`oldBoardsStarter`) until it has gone, so a stop between the two is finished at
-  the next start (`undoBroken`), and two boards don't keep one name.
+  It goes only while it is still untouched, every other board is one the bring made and one of those runs. That is
+  looked at in the host's queue, and again once the machines have dropped their stores of it, right before it closes,
+  as writes to it don't wait for the queue. Otherwise, or when a machine refuses to drop its store, it stays and a
+  brought board that took its name gets a free one, which the bring's result names.
+- The commit keeps the starter's id (`oldBoardsStarter`) until it is settled, so a stop between the two, or an error
+  while settling it, is finished at the next start (`undoBroken`), and two boards don't keep one name.
 - Everything else on the starter board goes with it (its settings, templates, automations), so the row says it makes
   way before the owner clicks.
 - A bring started any other way, or one that fails, leaves the starter board as it was.

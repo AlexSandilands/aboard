@@ -51,7 +51,8 @@ import { boardFileStream, readBoardFile, writeBoardFile } from "./file.ts";
 import { readOldFolder } from "./folder.ts";
 import { oldBoardDirOf } from "./service.ts";
 import { BringCrash } from "./bring.ts";
-import { boardConfig } from "../boards/folders.ts";
+import { boardConfig, boardFolder } from "../boards/folders.ts";
+import { AppError } from "../errors.ts";
 import type { IntegrationOverrides } from "../integrations/deps.ts";
 import { DISK_TEST_TIMEOUT, SERVER_WAIT } from "../test/timeouts.ts";
 
@@ -1386,6 +1387,77 @@ describe("a first run's bring, which takes the starter board's place", () => {
       await (await ownerBrowser(restarted)).request(OLD_BOARDS_PATH, { headers: { accept: "application/json" } })
     ).json()) as { brought: BroughtBoards | null };
     expect(view.brought?.boards.find((b) => b.id === brought.id)?.name).toBe(`${old.name} 2`);
+  });
+
+  it("keeps the starter board when a board is beside it, so the board that opens is still one the owner had", async () => {
+    const old = await oldFolder();
+    const cloud = await cortexOn(old.dir);
+    const starter = cloud.host.defaultId();
+    await cloud.host.create({ name: "Personal", color: 120 }, starter);
+    expect((await bringReplacing(await ownerBrowser(cloud))).status).toBe(200);
+    expect(cloud.host.store.boards.get(starter)).not.toBeNull();
+    expect(names(cloud).toSorted()).toEqual([old.name, "Personal", `${old.name} 2`, "Side"].toSorted());
+    expect((await cloud.restart()).host.defaultId()).toBe(starter);
+  });
+
+  for (const machine of ["has a task made on it", "refuses"] as const) {
+    it(`keeps a starter board that, while the machines drop their stores of it, ${machine}`, async () => {
+      const old = await oldFolder();
+      const cloud = await cortexOn(old.dir);
+      const starter = cloud.host.defaultId();
+      const ctx = cloud.host.moving.contextOf(starter)!;
+      // A machine on the list, which the starter's deletion asks to drop its store of it.
+      cloud.host.store.write(() =>
+        cloud.host.store.machines.put({
+          id: "m-engine",
+          instanceId: "0b8f1f4e-2d4c-4d6b-9a0e-1f2a3b4c5d6e",
+          name: "engine",
+          routes: [],
+          note: null,
+          replacedAt: null,
+          createdAt: "2026-12-01T00:00:00.000Z",
+          prefix: "E",
+          knownAs: cloud.server.ctx.instanceId,
+        }),
+      );
+      const drop = vi.spyOn(ctx.integrations.fleet, "dropStore").mockImplementation(async () => {
+        if (machine === "refuses") throw new AppError("CONFLICT", "engine kept its store of the board");
+        ctx.services.tasks.create({ projectId: ctx.services.projects.findGeneral()!.id, title: "Meanwhile" });
+        return "dropped";
+      });
+      const res = await bringReplacing(await ownerBrowser(cloud));
+      expect(res.status).toBe(200);
+      expect(drop).toHaveBeenCalled();
+      expect(cloud.host.store.boards.get(starter)).not.toBeNull();
+      expect(cloud.host.defaultId()).toBe(starter);
+      const wanted = [`${old.name} 2`, "Side"];
+      expect(((await res.json()) as BroughtBoards).boards.map((b) => b.name)).toEqual(wanted);
+      expect(names(cloud).toSorted()).toEqual([old.name, ...wanted].toSorted());
+      // Settled: kept, with no two boards of one name, so nothing is left for the next start.
+      expect(cloud.host.store.settings.get("oldBoardsStarter")).toBeFalsy();
+      // The task made while it was being deleted is still there.
+      expect(ctx.db.prepare("SELECT title FROM tasks").all()).toEqual(
+        machine === "refuses" ? [] : [{ title: "Meanwhile" }],
+      );
+    });
+  }
+
+  it("at the next start, keeps the starter board when no board brought can open", async () => {
+    const old = await oldFolder();
+    const cloud = await cortexOn(old.dir);
+    const starter = cloud.host.defaultId();
+    expect((await (await ownerBrowser(cloud)).request(`${OLD_BOARDS_PATH}/bring`, { method: "POST" })).status).toBe(
+      200,
+    );
+    const brought = cloud.host.store.boards.all().filter((b) => b.id !== starter);
+    cloud.host.store.write(() => cloud.host.store.settings.set("oldBoardsStarter", starter));
+    const config = cloud.config;
+    await cloud.stop();
+    for (const board of brought) rmSync(boardFolder(config, board), { recursive: true, force: true });
+    const restarted = await boardsServer(config);
+    await vi.waitFor(() => expect(restarted.host.store.settings.get("oldBoardsStarter")).toBeFalsy());
+    expect(restarted.host.store.boards.get(starter)).not.toBeNull();
+    expect(restarted.host.defaultId()).toBe(starter);
   });
 
   it("keeps it for a bring that didn't ask, and for one that failed", async () => {

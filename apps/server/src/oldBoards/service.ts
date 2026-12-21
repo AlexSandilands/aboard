@@ -188,11 +188,16 @@ export function createBoardBringing(
   const finishReplacing = async (): Promise<void> => {
     const starter = z.string().safeParse(store.settings.get(STARTER_KEY)).data;
     if (!starter) return;
-    await host.moving.replaceStarter(starter).catch((error: unknown) => {
-      log.warn(`[boards] couldn't delete the starter board: ${messageOf(error)}`);
-    });
-    // Kept, as it was used since: the brought board that took its name has a free one, which the result names too.
     const brought = readBrought();
+    const settled = await host.moving.replaceStarter(starter, { by: brought?.boards.map((b) => b.id) ?? [] }).then(
+      () => true,
+      (error: unknown) => {
+        log.warn(`[boards] couldn't settle the starter board, and the next start tries again: ${messageOf(error)}`);
+        return false;
+      },
+    );
+    if (!settled) return;
+    // Kept, as it was used since: the brought board that took its name has a free one, which the result names too.
     store.write(() => {
       if (brought) {
         const boards = brought.boards.map((b) => ({ ...b, name: store.boards.get(b.id)?.name ?? b.name }));
@@ -233,7 +238,7 @@ export function createBoardBringing(
   const journaled = async (
     bring: (
       deps: Pick<BringDeps, "made" | "unmade" | "commit">,
-    ) => Promise<{ boards: BroughtBoard[]; waiting: WaitingFolder[] }>,
+    ) => Promise<{ boards: BroughtBoard[]; waiting: WaitingFolder[]; starterLeft?: string | null }>,
     done: (result: { boards: BroughtBoard[]; waiting: WaitingFolder[] }) => void,
     /** Once the folders are set: what was kept may say more now, which lines name the folders that wait. */
     placed?: (result: { boards: BroughtBoard[]; waiting: WaitingFolder[] }) => void,
@@ -269,7 +274,8 @@ export function createBoardBringing(
     const ids = new Set(result.boards.map((b) => b.id));
     store.write(() => {
       store.settings.set(WAITING_KEY, [...readWaiting().filter((w) => !ids.has(w.boardId)), ...result.waiting]);
-      store.settings.delete(STARTER_KEY);
+      // Settled either way, or left to the next start when that failed.
+      if (!result.starterLeft) store.settings.delete(STARTER_KEY);
       placed?.(result);
     });
     return result;

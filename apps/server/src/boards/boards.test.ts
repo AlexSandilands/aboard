@@ -397,7 +397,7 @@ describe("the boards of a server", TIMEOUT, () => {
     expect((await s.list()).map((b) => b.name)).toEqual(["Main", "Home"]);
   });
 
-  it("calls the starter board untouched until it is renamed, has a task (deleted too) or a project", async () => {
+  it("calls the starter board untouched until it is renamed, has a task (purged too), a project or a board beside it", async () => {
     const s = await boardsServer();
     const id = s.host.defaultId();
     expect(s.host.moving.untouchedStarter()).toBe(id);
@@ -405,6 +405,10 @@ describe("the boards of a server", TIMEOUT, () => {
     const { generalProjectId } = await s.json<BoardSnapshot>("/api/board");
     const task = ctx.services.tasks.create({ projectId: generalProjectId!, title: "Gone again" });
     ctx.services.tasks.delete([task.id], {}, "user");
+    expect(s.host.moving.untouchedStarter()).toBeNull();
+    // Purged for good, its number and the logbook still say it was there.
+    ctx.services.tasks.purge([task.id], "user");
+    expect(ctx.db.prepare("SELECT count(*) AS n FROM tasks").get()).toEqual({ n: 0 });
     expect(s.host.moving.untouchedStarter()).toBeNull();
 
     const projects = await boardsServer();
@@ -416,10 +420,15 @@ describe("the boards of a server", TIMEOUT, () => {
       renamed.request(`${BOARDS_PATH}/${renamed.host.defaultId()}`, { method: "PATCH", json: { name } });
     expect((await rename("Home")).status).toBe(200);
     expect(renamed.host.moving.untouchedStarter()).toBeNull();
-    // Another board beside it changes nothing.
+    // Named back, it was still used; a restart doesn't forget it.
     expect((await rename("Main")).status).toBe(200);
-    await renamed.add("Personal");
-    expect(renamed.host.moving.untouchedStarter()).toBe(renamed.host.defaultId());
+    expect(renamed.host.moving.untouchedStarter()).toBeNull();
+    expect((await renamed.restart()).host.moving.untouchedStarter()).toBeNull();
+
+    // A board beside it would open in place of the boards brought.
+    const beside = await boardsServer();
+    await beside.add("Personal");
+    expect(beside.host.moving.untouchedStarter()).toBeNull();
   });
 
   it("lets nothing but a page of its own change the boards", async () => {

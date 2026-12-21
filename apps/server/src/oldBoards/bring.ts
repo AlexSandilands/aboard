@@ -172,7 +172,7 @@ export async function bringBoards(
   host: BoardHost,
   boards: readonly BoardToBring[],
   deps: BringDeps,
-): Promise<{ boards: BroughtBoard[]; waiting: WaitingFolder[] }> {
+): Promise<{ boards: BroughtBoard[]; waiting: WaitingFolder[]; starterLeft?: string | null }> {
   const brought: BroughtBoard[] = [];
   const made: Array<{ id: string; name: string }> = [];
   const machineId = folderMachineOf(host, deps.runners);
@@ -273,9 +273,12 @@ export async function bringBoards(
     throw error;
   }
   // Kept and let go: the starter board goes, and the folders are set now, and those that can't be yet wait.
+  // Left undecided by an error: the caller keeps it for the next start to finish (`starterLeft`).
+  let starterLeft: string | null = null;
   if (starter) {
-    await host.moving.replaceStarter(starter).catch((error: unknown) => {
-      deps.log.warn(`[boards] couldn't delete the starter board: ${messageOf(error)}`);
+    await host.moving.replaceStarter(starter, { by: brought.map((b) => b.id) }).catch((error: unknown) => {
+      deps.log.warn(`[boards] couldn't settle the starter board: ${messageOf(error)}`);
+      starterLeft = starter;
     });
     // Kept, as it was used while the boards came: the one that took its name has a free one now.
     for (const board of brought) board.name = host.store.boards.get(board.id)?.name ?? board.name;
@@ -298,7 +301,7 @@ export async function bringBoards(
     );
     logInfo(deps.log, "boards", `brought the board ${board.name} here, with its history`);
   }
-  return { boards: brought, waiting };
+  return { boards: brought, waiting, starterLeft };
 }
 
 /** Tests: what `crash` throws, which nothing undoes, as nothing would after a real stop. */
