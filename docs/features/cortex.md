@@ -774,7 +774,14 @@ Every page comes from a Cortex, so the web app has no role to tell apart:
 - **Settings** replaces what sets up the user's computer (the terminal) with a note, shows a
   project's repository or its folder on a machine, and **Add machine** gives a join code and the command a machine
   joins with.
-- **Add project** takes a repository address or a name.
+- **Add project** in the command palette lists its Sources, after T3 Code's: **New project** (a name), **Local
+  folder**, **Git URL** (any repository address) and **GitHub repository** (`owner/repo`, saved as
+  `github.com/owner/repo`). Nothing is cloned: the project is known by its address
+  ([below](#projects-by-repository)). **Local folder** opens the folder browser, with a picker of the machine whose
+  folders it lists ([below](#projects-by-machine-and-folder)), and only shows to a browser on the board's own computer:
+  one let in by [`local` sign-in](#local-sign-in), or the desktop app once its computer is one of the board's machines
+  (`useCanBrowseFolders`, `canBrowseFolders` in `addProject.logic.ts`). Typing a path (`~/`, `/`, `C:\`) at the
+  palette's root opens the same browser, on the same terms; elsewhere a path is only text to search for.
 - **Offline:** an open board that loses the server stays on screen, read-only, until it is back
   ([live sync](live-sync.md#offline)).
 
@@ -1156,8 +1163,9 @@ so its Folder row and placement read it as they read any project's folder there.
 - **Settings › Projects › General › Folder** shows the machine and the folder, and **Change** points the project at a
   folder on that machine or another: a machine first (`MachinePicker`), then the folder, typed or found with
   **Browse…**, which lists that machine's folders (`fs.browse`). A project with neither key, as a move can leave one,
-  gets **Choose**. The palette's folder mode (typing a path) picks the machine the same way and makes a project of
-  the folder there. **Run on**
+  gets **Choose**. The palette's folder mode (Add project's **Local folder**, or typing a path) picks the machine the
+  same way and makes a project of the folder there; it is offered only to a browser on the board's own computer
+  ([In the web app](#in-the-web-app)). **Run on**
   shows its machine only, others disabled with the reason.
 - **Giving it a repository** in the Repository row keys it by the repository from then on (the folder is dropped).
   Until then a folder that gains an `origin` still files into its project: when no project has that repository, the

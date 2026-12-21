@@ -1,7 +1,10 @@
 import type { CreateProjectInput, Project } from "@repo/contracts";
 import { useMutation } from "@tanstack/react-query";
-import { useMachineFsBrowse } from "~/state/queries";
+import { useThisComputerInstanceId } from "~/components/settings/fleet/ThisComputerRow";
+import { useFleet } from "~/state/fleet";
+import { useLetInLocally, useMachineFsBrowse } from "~/state/queries";
 import { api } from "~/lib/api";
+import { canBrowseFolders } from "./addProject.logic";
 import { filterBrowseEntries, isPathQuery, resolveSubmitPath, splitBrowseQuery } from "./palette.logic";
 
 /**
@@ -30,4 +33,16 @@ export function useAddProject() {
   return useMutation({
     mutationFn: (input: CreateProjectInput) => api<Project>("/api/projects", { body: input }),
   });
+}
+
+/**
+ * Whether this browser can offer folders on disk to add as a project: on the board's own computer, or in the desktop
+ * app once its computer is one of the board's machines (canBrowseFolders).
+ */
+export function useCanBrowseFolders(): boolean {
+  const local = useLetInLocally();
+  const thisComputer = useThisComputerInstanceId();
+  // The Fleet only matters to the desktop app on a board that didn't let it in locally.
+  const fleet = useFleet(local !== true && thisComputer !== null);
+  return canBrowseFolders({ local, thisComputer, machines: fleet.data?.machines });
 }
