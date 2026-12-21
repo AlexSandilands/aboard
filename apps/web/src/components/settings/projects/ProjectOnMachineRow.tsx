@@ -123,7 +123,7 @@ export function ProjectOnMachineRow({
       }
     >
       {notice && !editing ? (
-        <Alert variant="info" controlAlignment="first-line">
+        <Alert variant="info" controlAlignment="first-line" className="mt-3">
           <GitBranchIcon />
           {/* Its own layout rather than AlertAction: beside the text, the button leaves a phone's text a word wide. */}
           <AlertDescription className="flex-col gap-2 break-words sm:flex-row sm:items-center sm:gap-3">
