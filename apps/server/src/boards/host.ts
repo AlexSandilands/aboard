@@ -41,7 +41,7 @@ import { createFailureLimit, type FailureLimit } from "../services/access/failur
 import { applyTimeZone, storedTimeZone } from "../services/timeZone.ts";
 import { createBucketCopies } from "./bucketCopies.ts";
 import { copySettings } from "./copySettings.ts";
-import { boardConfig, boardFolder, removeBoardFiles } from "./folders.ts";
+import { boardConfig, boardFolder, removeBoardFiles, wasRestored } from "./folders.ts";
 import { boardLabel } from "./label.ts";
 import { createSharedMachines, type MachineBoard } from "./boardMachines.ts";
 import { createMirror, takeIn } from "./mirror.ts";
@@ -141,7 +141,7 @@ export interface MovingBoards {
   ): Promise<ListedBoard>;
   /**
    * The starter board, while it is the only board and nothing was ever done on it: the first board, running, never
-   * renamed (`STARTER_FRESH_KEY`), no task ever numbered (purged ones too), nothing in its logbook and no project but
+   * renamed (`STARTER_FRESH_KEY`), never restored, no task ever numbered (purged ones too), nothing in its logbook and no project but
    * General. Null for any other, or none.
    */
   untouchedStarter(): string | null;
@@ -522,6 +522,9 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
     const ctx = runtime?.error ? null : runtime?.ctx;
     if (!record?.first || !ctx || held.has(id) || record.archivedAt !== null) return false;
     if (record.name !== FIRST_BOARD_NAME || store.settings.get(STARTER_FRESH_KEY) !== id) return false;
+    // A restore puts back tables that may say nothing was done, and keeps the board it replaced beside it, which the
+    // deletion would take too: restored once, it was used.
+    if (!inMemory && wasRestored(config, record)) return false;
     const general = ctx.services.projects.findGeneral()?.id ?? "";
     return (
       countIn(ctx.db, "SELECT count(*) AS n FROM tasks") === 0 &&

@@ -73,7 +73,8 @@ old boards** on the desktop app's first run ([desktop](desktop.md#where-the-serv
 
 - The starter board makes way only while it is **untouched** (`moving.untouchedStarter`): the only board, the first,
   running, still named Main and never renamed (`starterBoardFresh`, its id, set as this version makes it in an empty data
-  dir and taken away by any rename, even back to Main, so a board made before or adopted from older data stays), with no task
+  dir and taken away by any rename, even back to Main, so a board made before or adopted from older data stays), never
+  restored (a restore, live or offline, keeps the database it replaced beside it, which the deletion would take too), with no task
   ever numbered (its `task_number` counters, which a purge leaves), nothing in its logbook and no project but General.
   A board beside it would open in the brought boards' place, so then it stays.
 - Then the boards are named as if it weren't there (`listStaged`'s `beside`), so the brought boards keep their own

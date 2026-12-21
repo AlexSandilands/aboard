@@ -15,7 +15,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, parse } from "node:path";
+import { dirname, join, parse } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import {
   BOARD_FILES_PATH,
@@ -40,6 +40,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { loadConfig, serviceConfigs } from "../config.ts";
 import { openDatabase, migrationNames } from "../db/database.ts";
 import { defaultRunGit } from "../integrations/backup/backup.ts";
+import { dumpBoard } from "../services/backup/dump.ts";
+import { restoreBoardLive } from "../services/backup/restore.ts";
 import { boardsServer, stopServers, type BoardsServer } from "../test/boards.ts";
 import { TEST_SIGN_IN, withoutProcesses } from "../test/harness.ts";
 import { computer, freePort, ownerBrowser, PNG, type MovingContext } from "../test/moves.ts";
@@ -1507,6 +1509,26 @@ describe("a first run's bring, which takes the starter board's place", () => {
     const listed = names(restarted).map((n) => n.toLowerCase());
     expect(new Set(listed).size).toBe(listed.length);
     expect(restarted.host.defaultId()).toBe(starter);
+  });
+
+  it("keeps a starter board restored to a backup from before it was used, with the board the restore kept", async () => {
+    const old = await oldFolder();
+    const cloud = await cortexOn(old.dir);
+    const starter = cloud.host.defaultId();
+    const ctx = cloud.host.moving.contextOf(starter)!;
+    const empty = dumpBoard(ctx.db);
+    ctx.services.tasks.create({ projectId: ctx.services.projects.findGeneral()!.id, title: "Mine" });
+    // The backup says nothing was ever done; the database it replaced, kept beside it, still has the task.
+    restoreBoardLive(ctx.db, empty);
+    expect(ctx.db.prepare("SELECT count(*) AS n FROM tasks").get()).toEqual({ n: 0 });
+    const folder = dirname(cloud.config.dbPath);
+    const copies = () => readdirSync(folder).filter((name) => name.includes(".before-restore-"));
+    expect(copies()).toHaveLength(1);
+    expect(cloud.host.moving.untouchedStarter()).toBeNull();
+    expect((await bringReplacing(await ownerBrowser(cloud))).status).toBe(200);
+    expect(cloud.host.store.boards.get(starter)).not.toBeNull();
+    expect(copies()).toHaveLength(1);
+    expect(names(cloud).toSorted()).toEqual([old.name, `${old.name} 2`, "Side"].toSorted());
   });
 
   it("keeps it for a bring that didn't ask, and for one that failed", async () => {
