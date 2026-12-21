@@ -7,7 +7,7 @@ import {
   BRAND_REPOSITORY,
   HOSTING_GUIDE_URL,
   boardFileName,
-  OLD_BOARDS_SETTINGS_PATH,
+  OLD_BOARDS_FIRST_RUN_PATH,
   JOIN_CODES_PATH,
   NewJoinCode,
   brandEnv,
@@ -127,6 +127,7 @@ import {
   SHELL_ACTION_ORIGIN,
   shellActionOf,
   shellFormAddress,
+  shellFormChoice,
   shellPageUrl,
   type ShellAction,
   type ShellPage,
@@ -614,7 +615,8 @@ async function loadShown(): Promise<void> {
   }
   shellPage = null;
   const page = boardPageUrl(pages, shown.board);
-  void win.loadURL(openOldBoards ? `${page}${OLD_BOARDS_SETTINGS_PATH}` : page);
+  // Marked as the first run's, the row's bring takes the place of the starter board while nothing was done on it.
+  void win.loadURL(openOldBoards ? `${page}${OLD_BOARDS_FIRST_RUN_PATH}` : page);
   openOldBoards = false;
   void refreshBoards();
 }
@@ -656,7 +658,7 @@ const firstRunPage = (): Extract<ShellPage, { kind: "first-run" }> => ({
 });
 
 /**
- * Set by the first run's Bring in my old boards once This computer is taken, until its board opens. Every choice
+ * Set by the first run's This computer with Bring in my old boards ticked, once it is taken, until its board opens. Every choice
  * clears it first, so one cancelled or failed doesn't send a later one to Settings.
  */
 let openOldBoards = false;
@@ -677,21 +679,20 @@ async function oneChoice(choose: () => Promise<void>): Promise<void> {
 
 async function runShellAction(action: ShellAction, url: string): Promise<void> {
   switch (action) {
-    case "choose-this-computer":
-      return oneChoice(() => chooseThisComputer());
-    case "bring-old-boards":
-      // This computer, opened at the row that brings the old boards in: the owner's click there brings them, as only
-      // the owner at a page may.
-      return oneChoice(() => chooseThisComputer({ oldBoards: true }));
-    case "choose-cloud":
-    case "choose-elsewhere":
+    case "choose": {
+      const choice = shellFormChoice(url);
+      if (!choice) return;
+      // This computer with its box ticked opens at the row that brings the old boards in: the owner's click there
+      // brings them, as only the owner at a page may.
+      if (choice.place === "this-computer") return oneChoice(() => chooseThisComputer({ oldBoards: choice.bring }));
       return showShellPage({
         kind: "cortex-address",
-        cloud: action === "choose-cloud",
+        cloud: choice.place === "cloud",
         address: "",
         error: null,
         checking: false,
       });
+    }
     case "connect":
       return oneChoice(() => chooseElsewhere(shellFormAddress(url) ?? ""));
     case "choose-again":
