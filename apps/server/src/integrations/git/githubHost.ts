@@ -16,7 +16,7 @@ import {
 import { createGithubApi, GithubApiError, type GithubApi, type GraphqlError } from "./githubApi.ts";
 import { createGithubCi } from "./githubCi.ts";
 import { hasNoCi, noCiQuery } from "./githubNoCi.ts";
-import { createGhLogin, type GithubLogin } from "./githubLogins.ts";
+import { createGhLogins, type GithubLogin } from "./githubLogins.ts";
 import { createGithubReads } from "./githubReads.ts";
 import { createGithubRepoPrs } from "./githubRepoPrs.ts";
 import {
@@ -347,8 +347,7 @@ export function createGithubHost(
 ): GitHost {
   const ghOnly = (): (() => GithubLogin) => {
     const runGh = deps.runGh ?? defaultRunGh;
-    const gh = createGhLogin({ runGh, status: createGhStatus(runGh), ...(deps.log ? { log: deps.log } : {}) });
-    return () => gh;
+    return createGhLogins({ runGh, status: createGhStatus(runGh), ...(deps.log ? { log: deps.log } : {}) });
   };
   const login = deps.login ?? ghOnly();
   const api: GithubApi = createGithubApi({ login, ...(deps.fetch ? { fetch: deps.fetch } : {}) });

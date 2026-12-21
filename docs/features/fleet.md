@@ -295,6 +295,7 @@ Every call but the descriptor comes over the connection the runner opened ([belo
 | `GET /fleet/projects`           | Each project's folder there, and clones of a repository to suggest ([below](#projects-on-a-machine))                      |
 | `PUT /fleet/projects/:id`       | Check a folder for a project's checkout there, and record it unless a dry run                                             |
 | `DELETE /fleet/projects/:id`    | Forget a project the board no longer has ([below](#projects-on-a-machine))                                                |
+| `POST /fleet/folders/remotes`   | Which of Cortex's folder projects' folders have a repository by now ([below](#projects-on-a-machine))                     |
 | `GET /fleet/projects/:id/t3`    | Whether its T3 Code has the project's checkout ([below](#its-project-in-t3-code)); `POST` adds it                         |
 | `DELETE /fleet/stores/:boardId` | A board the server deleted: its store there goes ([several boards](#a-machine-for-several-boards))                        |
 | `POST /fleet/server-moved`      | Cortex moved to another address ([below](#when-the-server-moves))                                                         |
@@ -1484,9 +1485,10 @@ has run none of its tasks adopts it first rather than refusing it as not set up.
 (T3 Code's project options and a detached session's), where the folder Cortex sends wins over the machine's mapping,
 so a folder the owner moved is followed. A git remote the folder has gained (`onMachine.remote`) changes none of this
 until the project is keyed by it, which Cortex does once nothing works there ([adding a folder](cortex.md#adding-a-folder)):
-the folder is then its checkout here like any other. So that a remote is noticed without a call that names the folder, the
-status lists the repository of each folder project the runner has taken up (`folderRemotes`; one that has run nothing here
-yet isn't listed). The runner records each folder in its mapping
+the folder is then its checkout here like any other. So that a remote is noticed without a call that names the folder,
+Cortex sends the folders of its folder projects here after each status (`noticeRemotes` in `fleet/cortex/index.ts`), and
+the runner answers which are the top of a main checkout and their `origin`'s address. Cortex names them because the
+runner has no record of a project it never ran anything for. The runner records each folder in its mapping
 of the board's projects (`copied_projects.checkout`, as resolved when chosen) and that record is the truth. Cortex
 reads what the runner reports, `checkouts` in `/fleet/status` beside `pushes`, live in memory, and keeps a copy too.
 

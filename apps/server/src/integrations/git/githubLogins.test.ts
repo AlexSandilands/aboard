@@ -16,6 +16,8 @@ import { GITHUB_APP_SECRET } from "./githubApp.ts";
 const PR = { host: "github.com", repo: "kay/board", number: 7 };
 const PR_URL = "https://github.com/kay/board/pull/7";
 const GH_TOKEN = "bearer fake-credential-github.com";
+/** The token of a second account `gh` may be switched to. */
+const OTHER_TOKEN = "bearer fake-credential-ana";
 
 type Harness = Parameters<typeof createTestHarness>[0];
 
@@ -31,8 +33,9 @@ function setup(config: Harness = OWN_COMPUTER, opts: { runGh?: RunGh; rest?: Fet
   const by: string[] = [];
   const githubFetch: FetchFn = (url, init) => {
     const auth = new Headers(init?.headers).get("authorization")?.toLowerCase() ?? "";
-    if (url.endsWith("/graphql")) by.push(auth === GH_TOKEN ? "gh" : "app");
-    return auth === GH_TOKEN ? api(url, init) : github.fetch(url, init);
+    const ofGh = auth === GH_TOKEN || auth === OTHER_TOKEN;
+    if (url.endsWith("/graphql")) by.push(ofGh ? (auth === GH_TOKEN ? "gh" : "gh as ana") : "app");
+    return ofGh ? api(url, init) : github.fetch(url, init);
   };
   const runGh = vi.fn<RunGh>(opts.runGh ?? gh.runGh);
   const h = createTestHarness({
@@ -58,6 +61,29 @@ function setup(config: Harness = OWN_COMPUTER, opts: { runGh?: RunGh; rest?: Fet
   // The whole host, of which runs are given a part.
   const host = () => h.integrations.runTools.gitHost("github.com") as GitHost;
   return { gh, github, by, runGh, h, project, task, link, app, connect, snapshot, refresh, host };
+}
+
+/** What Settings › GitHub reads, as the board's own page on this computer asks. */
+const read = async ({ h }: Pick<ReturnType<typeof setup>, "h">) => {
+  const res = await h.app.request(
+    GITHUB_APP_PATH,
+    { headers: { host: "127.0.0.1:4317", "sec-fetch-site": "same-origin" } },
+    { incoming: { socket: { remoteAddress: "127.0.0.1" } } },
+  );
+  return (await res.json()) as GithubStatus;
+};
+
+/** A `gh` signed in as `me`, until it is switched to `ana`. */
+function switchedGh() {
+  let ana = false;
+  const base = createFakeGithub().runGh;
+  const runGh: RunGh = async (args, opts) => {
+    if (!ana || args[0] !== "auth") return base(args, opts);
+    return args[1] === "token"
+      ? OTHER_TOKEN.replace("bearer ", "")
+      : (await base(args, opts)).replace('"login":"me"', '"login":"ana"');
+  };
+  return { runGh, switchAccount: () => (ana = true) };
 }
 
 describe("a Cortex on the user's own computer, with no app connected", () => {
@@ -208,6 +234,41 @@ describe("changing the login while the server runs", () => {
     expect(await host().getIssue(issue)).toMatchObject({ title: "Crash" });
   });
 
+  it("goes over to the account gh was switched to as soon as Settings shows it", async () => {
+    const { runGh, switchAccount } = switchedGh();
+    const s = setup(OWN_COMPUTER, { runGh });
+    const headOid = "a".repeat(40);
+    s.gh.prs.set("kay/board#7", fakePr({ headRefOid: headOid }));
+    await s.refresh();
+    expect(new Set(s.by.splice(0))).toEqual(new Set(["gh"]));
+    switchAccount();
+    expect((await read(s)).gh?.accounts).toMatchObject([{ host: "github.com", login: "ana" }]);
+    await s.host().postReview(PR, { body: "Looks fine", reviewedSha: headOid, comments: [] });
+    expect(s.gh.mutations.map((m) => m.operation)).toEqual(["PostPullRequestReview"]);
+    expect(new Set(s.by)).toEqual(new Set(["gh as ana"]));
+  });
+
+  it("doesn't hold the account gh was switched to to the limit the other used up", async () => {
+    const { runGh, switchAccount } = switchedGh();
+    const reset = Math.ceil(Date.now() / 1000) + 1800;
+    const usedUp = { status: 403, headers: { "x-ratelimit-remaining": "0", "x-ratelimit-reset": String(reset) } };
+    const s = setup(OWN_COMPUTER, {
+      runGh,
+      rest: (_url, init) =>
+        Promise.resolve(
+          new Headers(init?.headers).get("authorization") === GH_TOKEN
+            ? Response.json({ message: "API rate limit exceeded" }, usedUp)
+            : Response.json({ number: 12, html_url: PR_URL, title: "Crash", state: "open", labels: [] }),
+        ),
+    });
+    await s.refresh();
+    const issue = { host: "github.com", repo: "kay/board", number: 12 };
+    await expect(s.host().getIssue(issue)).rejects.toThrow(/rate limit/i);
+    switchAccount();
+    await read(s);
+    expect(await s.host().getIssue(issue)).toMatchObject({ title: "Crash" });
+  });
+
   it("uses gh while the app that is connected can't be read", async () => {
     const { h, by, app, connect, refresh } = setup();
     await connect();
@@ -277,16 +338,6 @@ describe("what Settings reads of the login", () => {
       if (args[0] === "api" && args[1] === "rate_limit" && rateLimit) return Promise.resolve(rateLimit);
       return Promise.reject(new GhError(`unexpected gh ${args.join(" ")}`, false));
     };
-  /** As the board's own page on this computer asks. */
-  const read = async ({ h }: Pick<ReturnType<typeof setup>, "h">) => {
-    const res = await h.app.request(
-      GITHUB_APP_PATH,
-      { headers: { host: "127.0.0.1:4317", "sec-fetch-site": "same-origin" } },
-      { incoming: { socket: { remoteAddress: "127.0.0.1" } } },
-    );
-    return (await res.json()) as GithubStatus;
-  };
-
   it("names gh's account, before and while an app is connected", async () => {
     const s = setup();
     const gh = { available: true, authenticated: true, accounts: [{ host: "github.com", authenticated: true }] };

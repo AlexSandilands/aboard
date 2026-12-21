@@ -246,27 +246,22 @@ describe("adding a folder", () => {
 });
 
 describe("a folder project whose folder has gained a repository", () => {
-  /** A folder project the machine has taken up, whose folder is a checkout by now. */
+  /** A folder project whose folder is a checkout by now. `takeUp`: its machine makes its own project, as a run does. */
   async function noticed(folder = at("app"), options: Parameters<typeof createBoardAndRunner>[0] = {}) {
     const pair = await setup(options);
     const { board, runner, machine } = pair;
     const project = board.services.projects.create({ title: "App", onMachine: { machineId: machine.id, folder } });
-    runner.services.workingCopies.folderProject({
-      id: project.id,
-      title: project.title,
-      remote: null,
-      remoteUrl: null,
-      folder,
-    });
+    const copy = { id: project.id, title: project.title, remote: null, remoteUrl: null, folder };
+    const takeUp = () => runner.services.workingCopies.folderProject(copy).id;
     await board.integrations.fleet.check(machine.id);
     const now = () => board.services.projects.get(project.id);
-    return { ...pair, project, now };
+    return { ...pair, project, now, takeUp };
   }
 
   it("is noticed from the machine's status, with no call that names the folder, and keyed by it", async () => {
-    const { board, runner, machine, project, now, folderProjects, checkout } = await noticed();
+    const { board, runner, machine, project, now, takeUp, folderProjects, checkout } = await noticed();
     expect(now().onMachine?.remote).toBe("github.com/acme/app");
-    const there = runner.services.workingCopies.boardProjects()[0]!.project.id;
+    const there = takeUp();
 
     await folderProjects.keyNoticed();
     expect(now()).toMatchObject({
@@ -294,6 +289,49 @@ describe("a folder project whose folder has gained a repository", () => {
     await folderProjects.keyNoticed();
     expect(now()).toMatchObject({ repository: "github.com/acme/aliased", onMachine: null });
     expect(checkout(project.id)).toMatchObject({ state: "ready", path: "~/aliased" });
+  });
+
+  it.each([
+    ["had no origin", null],
+    ["may use an SSH alias", "git@github-work:acme/fresh.git"],
+  ])(
+    "is noticed on a machine that never ran anything for it, once an origin that %s names a repository",
+    async (what, url) => {
+      const folder = repo(url ? "fresh-aliased" : "fresh", url);
+      const { board, runner, machine, folderProjects, checkout } = await setup();
+      const owner = await signInBrowser(board);
+      const res = await owner.request("/api/projects", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ onMachine: { machineId: machine.id, folder } }),
+      });
+      const { id } = (await res.json()) as AddedProject;
+      expect(board.services.projects.get(id)).toMatchObject({ repository: null, onMachine: { folder } });
+      expect(runner.services.workingCopies.boardProjects()).toEqual([]);
+
+      git(folder, "remote", url ? "set-url" : "add", "origin", "git@github.com:acme/fresh.git");
+      await board.integrations.fleet.check(machine.id);
+      await folderProjects.keyNoticed();
+      expect(board.services.projects.get(id)).toMatchObject({ repository: "github.com/acme/fresh", onMachine: null });
+      expect(checkout(id)).toMatchObject({ state: "ready" });
+    },
+  );
+
+  it("isn't noticed on a machine too old to be asked, which keeps its status", async () => {
+    const { board, machine, net, project, now } = await noticed(at("lab"));
+    board.services.projects.update(project.id, { onMachine: { machineId: machine.id, folder: at("app") } });
+    net.rewrite = async (path, res) => {
+      if (path !== "/machine/descriptor") return res;
+      const descriptor = (await res.json()) as { capabilities: string[] };
+      return Response.json({
+        ...descriptor,
+        capabilities: descriptor.capabilities.filter((capability) => capability !== "folderRemotes"),
+      });
+    };
+    expect(await board.integrations.fleet.check(machine.id)).toMatchObject({ connection: "connected" });
+    expect(board.integrations.fleet.checkouts(machine.id)).not.toBeNull();
+    expect(net.sent.filter((r) => r.path === "/fleet/folders/remotes")).toHaveLength(1);
+    expect(now().onMachine).toMatchObject({ folder: at("app"), remote: null });
   });
 
   it("isn't reported for a subfolder, and stays one when a call named the subfolder's remote", async () => {
@@ -331,8 +369,8 @@ describe("a folder project whose folder has gained a repository", () => {
   });
 
   it("waits while its machine itself runs something for it, and asks again later", async () => {
-    const { runner, now, folderProjects, clock } = await noticed();
-    const there = runner.services.workingCopies.boardProjects()[0]!.project.id;
+    const { runner, now, takeUp, folderProjects, clock } = await noticed();
+    const there = takeUp();
     const run = runner.services.sail.record({
       automation: "review_prs",
       candidate: { dedupeKey: "there", summary: "review", projectId: there },

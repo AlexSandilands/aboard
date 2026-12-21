@@ -45,7 +45,9 @@ import {
   type MachineProjectT3,
   SetMachineCheckoutRequest,
   type MachineCheckout,
-  type MachineFolderRemote,
+  FLEET_FOLDER_REMOTES_PATH,
+  MachineFolderRemotesRequest,
+  type MachineFolderRemotes,
   type MachineProjectsResponse,
   MachineJobQuery,
   MachineSettingsInput,
@@ -116,6 +118,7 @@ export const CAPABILITIES: MachineCapability[] = [
   "imports",
   "fsBrowse",
   "projectIcons",
+  "folderRemotes",
   "t3Catalog",
 ];
 
@@ -183,15 +186,6 @@ export function registerFleetApiRoutes(
       path: checkout ? shortenHome(checkout, folders.home) : null,
       state: checkout === null ? "not-set-up" : existsSync(checkout) ? "ready" : "missing",
     }));
-  /** The folders of its folder projects that have a repository by now, for the board to know them by it. */
-  const folderRemotes = async (): Promise<MachineFolderRemote[]> => {
-    const found = await Promise.all(
-      services.workingCopies
-        .folderProjects()
-        .map(async (folder) => ({ folder, repository: await checkoutRepository(folder) })),
-    );
-    return found.flatMap(({ folder, repository }) => (repository ? [{ folder, repository }] : []));
-  };
   // A board the server deleted: its store here goes too (ADR 0038).
   app.delete(
     `${FLEET_STORES_PATH}/:boardId`,
@@ -225,7 +219,6 @@ export function registerFleetApiRoutes(
         sudo: ready?.sudo ?? null,
         timeZone: localTimeZone(),
         checkouts: checkouts(),
-        folderRemotes: await folderRemotes(),
         sharesSessions: machineSharesSessions(),
       } satisfies MachineStatusInput);
     }),
@@ -427,6 +420,19 @@ export function registerFleetApiRoutes(
       const machineName = c.req.query("machineName");
       copies.forgetProject(idParam(c), machineName);
       return noContent(c);
+    }),
+  );
+
+  // Which folders of the board's folder projects have a repository by now, for the board to know them by it.
+  app.post(
+    FLEET_FOLDER_REMOTES_PATH,
+    handle(async (c) => {
+      const asked = await parseBody(c, MachineFolderRemotesRequest);
+      const found = await Promise.all(
+        asked.folders.map(async (folder) => ({ folder, repository: await checkoutRepository(folder) })),
+      );
+      const remotes = found.flatMap(({ folder, repository }) => (repository ? [{ folder, repository }] : []));
+      return c.json({ remotes } satisfies MachineFolderRemotes);
     }),
   );
 

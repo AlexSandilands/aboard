@@ -9,10 +9,13 @@ import {
   BRAND,
   MACHINE_PROTOCOL_VERSION,
   FLEET_DESCRIPTOR_PATH,
+  FLEET_FOLDER_REMOTES_PATH,
   FLEET_SESSION_PATH,
   FLEET_STATUS_PATH,
   FLEET_STORES_PATH,
   FLEET_UPDATE_PATH,
+  MachineFolderRemotes,
+  type MachineFolderRemotesRequest,
   MachineStatus,
   MachineUpdateState,
   compareReleaseVersions,
@@ -417,6 +420,31 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
     return state;
   }
 
+  /**
+   * Asks the machine which of this board's folder projects there have a repository by now, those it never ran anything
+   * for too: it has no record of them, so its status can't say.
+   */
+  async function noticeRemotes(machine: MachineRecord, url: string): Promise<void> {
+    try {
+      const { projects } = deps.services();
+      const folders = projects
+        .list()
+        .flatMap((p) => (!p.repository && p.onMachine?.machineId === machine.id ? [p.onMachine.folder] : []));
+      if (folders.length === 0) return;
+      const res = await deps.client.request(targetOf(machine, url), addressed(machine, FLEET_FOLDER_REMOTES_PATH), {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ folders } satisfies MachineFolderRemotesRequest),
+      });
+      if (!res.ok) throw new Error(`it answered ${res.status}`);
+      for (const { folder, repository } of MachineFolderRemotes.parse(await res.json()).remotes) {
+        projects.noticeRemote(machine.id, folder, repositoryUrl(repository));
+      }
+    } catch (error) {
+      log.warn(`[fleet] ${machine.name}: couldn't read its folders' repositories: ${messageOf(error)}`);
+    }
+  }
+
   /** After each pass in which the machine answered: keep what it says, and ask it to update when it is behind. */
   async function reached(id: string, found: LinkProbe, url: string): Promise<void> {
     const entry = live.get(id);
@@ -446,9 +474,6 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
       } catch (error) {
         log.warn(`[fleet] ${machine.name}: couldn't keep its projects' folders: ${messageOf(error)}`);
       }
-    }
-    for (const { folder, repository } of status?.folderRemotes ?? []) {
-      deps.services().projects.noticeRemote(id, folder, repositoryUrl(repository));
     }
     if (found.state === "connected") {
       try {
@@ -490,6 +515,7 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
       await sendUpdate(machine, url, false);
     }
     changed();
+    if (status && descriptor.capabilities.includes("folderRemotes")) await noticeRemotes(machine, url);
   }
 
   /** Closes a machine's link. */

@@ -1250,8 +1250,9 @@ A folder that already has a project of its own stays with it, and that project i
 **An existing folder project** is keyed once its folder's `origin` is noticed, without asking:
 
 - **Noticing.** The address is kept on the project (`noticeRemote` in `services/projects.ts`; `Project.onMachine.remote`,
-  `projects.machine_folder_remote`, migration `086`). Two things tell of it. The machine's status lists the repository of
-  every folder project it has taken up (`folderRemotes`, empty from an older one). And a call it passes on
+  `projects.machine_folder_remote`, migration `086`). Two things tell of it. At each check of the machine (every half
+  minute) Cortex asks it which of the folder projects' folders there have a repository
+  (`POST /fleet/folders/remotes`, capability `folderRemotes`), those it never ran anything for too. And a call it passes on
   says which remote it read from the folder's `origin` (`origins` on `CallToolParams`, by folder, beside the arguments: a
   `repository` the agent named from a folder with no remote is another project's, not the folder's), when that is exactly a
   folder project's folder there, also when the repository already matched another project. A machine that has run one of

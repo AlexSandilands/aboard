@@ -32,7 +32,8 @@ repository. The app only opens the board's projects' repositories, so its pull r
   to connect again.
 - **Everything about the login follows the one in use**: the token, the status, which hosts are reached, whether it may
   merge (`viewerPermission` for `gh`, what the app was granted for the app), whose comments are the board's own, and
-  what an error tells the user to do. Tokens and rate limits seen with one login are dropped when it changes.
+  what an error tells the user to do. Tokens and rate limits seen with one login are dropped when it changes, and when
+  `gh` is seen signed in as another account.
 - **Cortex runs `gh` itself, for the sign-in checks and `gh auth token` only.** It is this computer's `gh`, the one the
   runner in the same process uses. No machine operation returns a token, so a machine elsewhere can't be asked for one,
   and the token is never stored, logged or sent to the browser (0006).

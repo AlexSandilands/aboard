@@ -118,6 +118,23 @@ describe("checking a folder for a project's checkout", () => {
     expect(folder).toBeNull();
   });
 
+  it("takes GitHub's SSH over the HTTPS port and a host with no dot for the repository they name", async () => {
+    const tunnel = repo(join(home, "Projects", "tunnel"), "ssh://git@ssh.github.com:443/acme/app.git");
+    expect((await checkCheckout(tunnel, REMOTE, rules)).check.ok).toBe(true);
+    const forge = repo(join(home, "Projects", "forge"), "git@forge:team/app.git");
+    expect((await checkCheckout(forge, "forge/team/app", rules)).check.ok).toBe(true);
+    for (const dir of [tunnel, forge]) rmSync(dir, { recursive: true, force: true });
+  });
+
+  it("refuses an origin that names no address for a repository whose own has no dot in its host", async () => {
+    const dir = repo(join(home, "Projects", "unrelated"), "git@other:repo.git");
+    expect((await checkCheckout(dir, "forge/team/app", rules)).check).toMatchObject({
+      ok: false,
+      error: "~/Projects/unrelated is a clone of other/repo, not forge/team/app",
+    });
+    rmSync(dir, { recursive: true, force: true });
+  });
+
   it("reads origin as configured, not as an insteadOf rewrite would send it", async () => {
     const dir = repo(join(home, "Projects", "mirrored"), "https://github.com/acme/app.git");
     git(dir, "config", "url./srv/mirror/app.git.insteadOf", "https://github.com/acme/app.git");

@@ -35,7 +35,7 @@ export interface GithubLogin extends GithubApiLogin {
  * This computer's `gh`. `status` is the caller's, so it is kept while another login is in use. `orConnect` adds the other
  * way to reach GitHub to what it says when `gh` can't: connecting an app, which a runner doesn't have.
  */
-export function createGhLogin(deps: {
+function createGhLogin(deps: {
   runGh: RunGh;
   status: GhStatus;
   log?: Logger;
@@ -59,12 +59,34 @@ export function createGhLogin(deps: {
   };
 }
 
+/** Who `gh` is signed in as on each host, as last read. A `gh` too old to list its accounts says nothing. */
+const accountsOf = (gh: GhStatus): string => JSON.stringify(gh.signedInHosts().map(({ host, login }) => [host, login]));
+
+/**
+ * The login `make` makes, made again once `whose` names another: a token or a used-up limit from before the change never
+ * outlives it, one still being read included.
+ */
+function madeFor(whose: () => string, make: () => GithubLogin): () => GithubLogin {
+  let last: { whose: string; login: GithubLogin } | null = null;
+  return () => {
+    const now = whose();
+    if (last?.whose !== now) last = { whose: now, login: make() };
+    return last.login;
+  };
+}
+
+/** `createGhLogin` for the account `gh` is signed in as, asked for at each call: `gh auth switch` changes it. */
+export const createGhLogins = (deps: Parameters<typeof createGhLogin>[0]): (() => GithubLogin) =>
+  madeFor(
+    () => accountsOf(deps.status),
+    () => createGhLogin(deps),
+  );
+
 /** How a Cortex reaches GitHub. */
 export interface GithubLogins {
   /**
    * The login in use now: the app's while one is connected, else this computer's `gh`, else (no `gh` here) the app's,
-   * which says to connect one. Each is made as it comes into use, so a token or a used-up limit from before a change
-   * never outlives it.
+   * which says to connect one. It is another login once the app, or the account `gh` was last seen signed in as, changes.
    */
   inUse: () => GithubLogin;
   /** Who this computer's `gh` is signed in as, read while an app is in use too; null where the server has no `gh`. */
@@ -82,27 +104,27 @@ export function createGithubLogins(deps: {
   const log = deps.log ? { log: deps.log } : {};
   const runGh = deps.runGh ?? defaultRunGh;
   const gh = deps.ownComputer ? createGhStatus(runGh) : null;
-  let last: { bot: string | null; login: GithubLogin } | null = null;
   return {
     gh,
-    inUse() {
-      // Another app has another bot. One that can't be read has none, and is as good as disconnected.
-      const bot = app.botLogin();
-      if (!last || last.bot !== bot) {
-        const login =
-          bot === null && gh
-            ? createGhLogin({
-                runGh,
-                status: gh,
-                orConnect: true,
-                ownLogins: () => ({ users: new Set(), bots: new Set(app.bots()) }),
-                ...log,
-              })
-            : githubAppLogin(app, log);
-        if (bot !== null) app.keepBot();
-        last = { bot, login };
-      }
-      return last.login;
-    },
+    inUse: madeFor(
+      () => {
+        // Another app has another bot. One that can't be read has none, and is as good as disconnected.
+        const bot = app.botLogin();
+        return bot === null && gh ? `gh ${accountsOf(gh)}` : `app ${bot}`;
+      },
+      () => {
+        if (app.botLogin() === null && gh) {
+          return createGhLogin({
+            runGh,
+            status: gh,
+            orConnect: true,
+            ownLogins: () => ({ users: new Set(), bots: new Set(app.bots()) }),
+            ...log,
+          });
+        }
+        app.keepBot();
+        return githubAppLogin(app, log);
+      },
+    ),
   };
 }

@@ -40,7 +40,10 @@ uses `gh`. What follows is `gh`'s.
   `GitHostStatus` per kind. A `gh` too old for `--json` falls
   back to the exit code of `gh auth status`, which can't name hosts, so only github.com is used then.
 - The token is `gh auth token --hostname <host>`, kept in memory for five minutes (`githubApi.ts`).
-  A 401 on a cached token asks `gh` once more before failing.
+  A 401 on a cached token asks `gh` once more before failing. Once a status read finds `gh` signed in as another account
+  (`gh auth switch`), as opening Settings › GitHub does, the token and the rate limits of the one before are dropped, on
+  every host (`createGhLogins` in `githubLogins.ts`). A `gh` too old to list its accounts is followed when the token is
+  read again.
 - **A used-up rate limit isn't being signed out.** `gh auth status` checks a login by calling the API, so when the
   account's limit has run out it calls the token invalid (`HTTP 403: API rate limit exceeded`). `parseGhAuthStatus`
   marks such a host `rateLimited`, and `createGhStatus` confirms it with `gh api rate_limit --hostname <host>`. That
