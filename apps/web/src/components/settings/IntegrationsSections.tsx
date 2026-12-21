@@ -4,6 +4,7 @@ import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import { Switch } from "~/components/ui/switch";
 import { toBoard } from "~/lib/boardAddress";
+import { useOffline } from "~/state/connection";
 import { useDisconnectGithub, useGithubStatus } from "~/state/githubApp";
 import { useUpdateSettings } from "~/state/mutations";
 import { Callout } from "./fleet/parts";
@@ -105,6 +106,7 @@ export function GithubSection({ settings }: { settings: AppSettings }) {
   const disconnect = useDisconnectGithub();
   const [confirming, setConfirming] = useState(false);
   const [outcome, dismissOutcome] = useGithubOutcome();
+  const offline = useOffline();
   const app = status.data?.app;
   const gh = status.data?.gh ?? null;
   const note = outcome ? githubOutcomeNote(outcome) : null;
@@ -112,7 +114,9 @@ export function GithubSection({ settings }: { settings: AppSettings }) {
     <Button
       size="sm"
       variant={gh ? "outline" : "default"}
-      render={<a href={toBoard(GITHUB_APP_CONNECT_PATH)} aria-label={label} />}
+      // A link isn't switched off with the settings around it, and offline it would leave for a page nobody serves.
+      disabled={offline}
+      render={offline ? undefined : <a href={toBoard(GITHUB_APP_CONNECT_PATH)} aria-label={label} />}
     >
       {label}
     </Button>

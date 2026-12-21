@@ -61,8 +61,9 @@ repository. The app only opens the board's projects' repositories, so its pull r
   the machine's checkout, and **Runs on** stays as it was. It waits while a task or a Sail run works in the folder. It
   isn't done when another project has the repository, on this board or another of the server: two projects can't be merged
   unasked, so the notice stays for the owner.
-- **An `origin` whose host may be an SSH alias** (`git@github-work:acme/app`) keys nothing by itself: no other machine
-  could clone from that address, nor would a pull request match it. The folder's settings offer it to the owner.
+- **An `origin` whose host may be an SSH alias** (`git@github-work:acme/app`) keys neither: no other machine could clone
+  from that address, nor would a pull request match it. The folder's settings offer it to the owner. An agent's call that
+  names such an address goes to that address's project, as before.
 
 ## Consequences
 

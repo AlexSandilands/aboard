@@ -41,6 +41,12 @@ export function repositoryAddressOf(value: string): string | null {
 }
 
 /**
+ * An address as a URL, which reads back as that address whatever its host. By itself one whose host has no dot doesn't:
+ * `forge/team/app` may be a path.
+ */
+export const repositoryUrl = (address: string): string => `https://${address}`;
+
+/**
  * Whether an address's host may be a name only one computer knows: an alias in its `~/.ssh/config`, which people with
  * two accounts clone by (`git@github-work:acme/app`, `git@github.com-work:acme/app`). A guess from its form, no dot or an
  * ending no domain has: a host on the user's own network can look the same, and an alias like `github.work` doesn't.

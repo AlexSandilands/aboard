@@ -2,6 +2,7 @@ import {
   linkedAgents,
   mayBeHostAlias,
   repositoryAddressOf,
+  repositoryUrl,
   type AddedProject,
   type CreateProjectInput,
   type Project,
@@ -232,7 +233,7 @@ export function createFolderProjects(deps: {
       const ofFolder = projects.ofFolder(onMachine.machineId, onMachine.folder);
       if (!found || ofFolder) {
         // The folder has a project of its own, whose tasks stay with it: it is keyed by the repository like any other.
-        if (found) projects.noticeRemote(onMachine.machineId, onMachine.folder, found.repository);
+        if (found) projects.noticeRemote(onMachine.machineId, onMachine.folder, repositoryUrl(found.repository));
         const project = projects.create({ ...given, onMachine });
         return { ...project, outcome: ofFolder ? "restored" : "added", note: null };
       }
@@ -247,7 +248,7 @@ export function createFolderProjects(deps: {
       if (mayBeHostAlias(repository)) {
         // The folder's settings offer the address, as only the owner knows whether it is one others can reach.
         const { id } = projects.create({ ...given, onMachine });
-        projects.noticeRemote(onMachine.machineId, onMachine.folder, repository);
+        projects.noticeRemote(onMachine.machineId, onMachine.folder, repositoryUrl(repository));
         return { ...projects.get(id), outcome: "added", note: null };
       }
       const made = projects.create({ ...given, repository });

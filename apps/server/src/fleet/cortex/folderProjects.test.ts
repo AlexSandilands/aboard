@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { BRAND, type AddedProject, type UpdatedProject } from "@repo/contracts";
+import { BRAND, repositoryUrl, type AddedProject, type UpdatedProject } from "@repo/contracts";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { createBoardAndRunner } from "../../test/boardAndRunner.ts";
 import { testEnv } from "../../test/gitEnv.ts";
@@ -41,6 +41,7 @@ beforeAll(() => {
   repo("over-443", "ssh://git@ssh.github.com:443/acme/tunnel.git");
   repo("lab", "https://gitlab.example.com/group/sub/lab.git");
   repo("work", "git@github.com-work:acme/work.git");
+  repo("team", "git@github-team:acme/team.git");
   repo("local", null);
   repo("path-origin", "/srv/git/app.git");
   git(at("app"), "worktree", "add", "--quiet", at("app-worktree"));
@@ -134,13 +135,15 @@ describe("adding a folder", () => {
     }
   });
 
-  it("makes a project of the folder when its host may be an SSH alias, unless the board has that address", async () => {
+  it.each([
+    ["work", "github.com-work/acme/work"],
+    ["team", "github-team/acme/team"],
+  ])("makes a project of the folder when its host may be an SSH alias (%s)", async (name, repository) => {
     const { board, machine, add, folderProjects, checkout } = await setup();
-    const repository = "github.com-work/acme/work";
-    const own = await add(at("work"));
+    const own = await add(at(name));
     expect(own).toMatchObject({
       repository: null,
-      onMachine: { machineId: machine.id, folder: at("work"), remote: repository },
+      onMachine: { machineId: machine.id, folder: at(name), remote: repository },
       runOn: machine.id,
       outcome: "added",
       note: null,
@@ -148,9 +151,13 @@ describe("adding a folder", () => {
     // Nor is it keyed by it later, until the owner says it is an address others can use.
     await folderProjects.keyNoticed();
     expect(board.services.projects.get(own.id).repository).toBeNull();
-    expect(await folderProjects.update(own.id, { repository })).toMatchObject({ repository, note: null });
-    expect(checkout(own.id)).toMatchObject({ state: "ready", path: "~/work" });
-    expect(await add(at("work"))).toMatchObject({ id: own.id, outcome: "existing", note: null });
+    expect(await folderProjects.update(own.id, { repository: repositoryUrl(repository) })).toMatchObject({
+      repository,
+      note: null,
+    });
+    expect(checkout(own.id)).toMatchObject({ state: "ready", path: `~/${name}` });
+    // The board has a project of that address by now, so the folder opens it.
+    expect(await add(at(name))).toMatchObject({ id: own.id, outcome: "existing", note: null });
   });
 
   it("makes a project of the folder on a machine too old to say its repository, as it did before", async () => {
@@ -274,6 +281,19 @@ describe("a folder project whose folder has gained a repository", () => {
     expect(runner.services.workingCopies.boardProjects()).toMatchObject([
       { boardId: project.id, project: { id: there, workspaceRoot: at("app") }, checkout: at("app") },
     ]);
+  });
+
+  it("waits for a real address while its origin may use an SSH alias, and is keyed once the origin has one", async () => {
+    const folder = repo("aliased", "git@github-work:acme/aliased.git");
+    const { board, machine, project, now, folderProjects, checkout } = await noticed(folder);
+    expect(now().onMachine?.remote).toBe("github-work/acme/aliased");
+    await folderProjects.keyNoticed();
+    expect(now().repository).toBeNull();
+    git(folder, "remote", "set-url", "origin", "git@github.com:acme/aliased.git");
+    await board.integrations.fleet.check(machine.id);
+    await folderProjects.keyNoticed();
+    expect(now()).toMatchObject({ repository: "github.com/acme/aliased", onMachine: null });
+    expect(checkout(project.id)).toMatchObject({ state: "ready", path: "~/aliased" });
   });
 
   it("isn't reported for a subfolder, and stays one when a call named the subfolder's remote", async () => {

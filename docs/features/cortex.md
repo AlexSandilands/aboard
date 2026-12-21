@@ -1237,6 +1237,14 @@ pull requests on github.com wouldn't match the project, and no other machine cou
 network can look the same, so the board asks rather than keys. It doesn't look the alias up, so one with a domain's form
 (`github.work`) is taken as a host.
 
+- **To use the real repository**, the folder's `origin` has to name it (`git@github.com:acme/app.git`, with
+  `core.sshCommand` in that checkout to choose the key). The project is then keyed by it as below. Typing the real address
+  in the Repository row instead keys the project but loses the folder, as the machine compares the two by name and takes it
+  for another repository's clone.
+- **An agent's call that names such an address** still makes or finds the project of that address, as for any
+  `repository`: its folder has no project yet that the board could ask about, and one project for each machine's folder
+  would split a team whose host only has a short name.
+
 A folder that already has a project of its own stays with it, and that project is keyed as below.
 
 **An existing folder project** is keyed once its folder's `origin` is noticed, without asking:

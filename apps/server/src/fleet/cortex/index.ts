@@ -1,5 +1,6 @@
 import type { WebSocket } from "ws";
 import {
+  repositoryUrl,
   ApiErrorBody,
   ConnectMachineT3Result,
   FLEET_T3_CONNECT_PATH,
@@ -447,7 +448,7 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
       }
     }
     for (const { folder, repository } of status?.folderRemotes ?? []) {
-      deps.services().projects.noticeRemote(id, folder, repository);
+      deps.services().projects.noticeRemote(id, folder, repositoryUrl(repository));
     }
     if (found.state === "connected") {
       try {

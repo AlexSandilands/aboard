@@ -1,5 +1,6 @@
 import {
   REPOSITORY_ELSEWHERE_PATH,
+  repositoryUrl,
   type Machine,
   type Project,
   type ProjectOnMachine,
@@ -56,7 +57,9 @@ export function ProjectOnMachineRow({
   const elsewhere = useQuery({
     queryKey: ["repositoryElsewhere", remote],
     queryFn: ({ signal }) =>
-      api<RepositoryElsewhere[]>(`${REPOSITORY_ELSEWHERE_PATH}?address=${encodeURIComponent(remote!)}`, { signal }),
+      api<RepositoryElsewhere[]>(`${REPOSITORY_ELSEWHERE_PATH}?address=${encodeURIComponent(repositoryUrl(remote!))}`, {
+        signal,
+      }),
     enabled: remote !== null && onMove !== null,
   });
   // The board's snapshot leaves archived projects out, though one of the repository still takes its calls (and the
@@ -137,8 +140,8 @@ export function ProjectOnMachineRow({
               ) : notice.kind === "alias" ? (
                 <>
                   This folder has a git remote, <span className="font-mono">{notice.remote}</span>, whose host may be a
-                  name only its machine knows, such as an SSH alias. The project stays known by its folder unless you
-                  use that address: pull requests are matched by it, and other machines clone from it.
+                  name only its machine knows, such as an SSH alias. If it is, point the folder&apos;s origin at the
+                  repository&apos;s real address, and the project is known by that. Otherwise use this one.
                 </>
               ) : notice.kind === "here" ? (
                 <>
@@ -160,7 +163,7 @@ export function ProjectOnMachineRow({
                 variant="outline"
                 className="shrink-0 self-start sm:self-center"
                 disabled={updateProject.isPending}
-                onClick={() => updateProject.mutate({ id: project.id, repository: notice.remote })}
+                onClick={() => updateProject.mutate({ id: project.id, repository: repositoryUrl(notice.remote) })}
               >
                 {notice.kind === "key" ? "Do it now" : "Use this address"}
               </Button>

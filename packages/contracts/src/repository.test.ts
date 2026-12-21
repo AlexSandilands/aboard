@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { mayBeHostAlias, remoteRepo, repositoryAddressOf, repositoryName } from "./repository.ts";
+import { mayBeHostAlias, remoteRepo, repositoryAddressOf, repositoryName, repositoryUrl } from "./repository.ts";
 
 describe("remoteRepo", () => {
   it("reads the host and repository of the URL forms git remotes use", () => {
@@ -38,6 +38,11 @@ describe("repositoryAddressOf", () => {
     expect(repositoryAddressOf("https://gitlab.com/group/sub/app/-/merge_requests/3")).toBe("gitlab.com/group/sub/app");
     expect(repositoryAddressOf("forge.example.com:8443/team/app")).toBe("forge.example.com/team/app");
     expect(repositoryAddressOf("git@forge:team/app.git")).toBe("forge/team/app");
+    // Such an address is read back only as a URL: by itself it may be a path.
+    expect(repositoryAddressOf("forge/team/app")).toBeNull();
+    for (const address of ["forge/team/app", "github.com/acme/app", "gitlab.com/group/sub/app"]) {
+      expect(repositoryAddressOf(repositoryUrl(address))).toBe(address);
+    }
   });
 
   it.each([
