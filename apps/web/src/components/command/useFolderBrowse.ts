@@ -1,4 +1,4 @@
-import type { CreateProjectInput, Project } from "@repo/contracts";
+import type { AddedProject, CreateProjectInput } from "@repo/contracts";
 import { useMutation } from "@tanstack/react-query";
 import { useThisComputerInstanceId } from "~/components/settings/fleet/ThisComputerRow";
 import { useFleet } from "~/state/fleet";
@@ -9,19 +9,25 @@ import { filterBrowseEntries, isPathQuery, resolveSubmitPath, splitBrowseQuery }
 
 /**
  * T3-style path typing on a machine: the directory part of `query` is listed by the machine (`fs.browse`), the leaf
- * filters it, and `resolved` is the absolute folder Enter would pick there.
+ * filters it, and `resolved` is the absolute folder Enter would pick there, with the `repository` it is a checkout of
+ * once the machine has said.
  */
 export function useFolderBrowse(query: string, machineId: string | null, enabled: boolean) {
   const { directory, leaf } = splitBrowseQuery(query);
   const browse = useMachineFsBrowse(machineId, directory, enabled && directory.length > 0 && isPathQuery(query));
   const listing = browse.data;
+  const resolved = resolveSubmitPath(query, listing);
+  // A folder typed without a closing slash is only named in its parent's listing, so it is asked about by itself.
+  const named = resolved.ok && leaf !== "";
+  const picked = useMachineFsBrowse(machineId, named ? resolved.path : "", enabled && named);
   return {
     leaf,
     listing,
     entries: listing ? filterBrowseEntries(listing.entries, leaf) : [],
     isPending: browse.isPending && browse.fetchStatus !== "idle",
     error: browse.error,
-    resolved: resolveSubmitPath(query, listing),
+    resolved,
+    repository: (named ? picked.data : listing)?.repository ?? null,
   };
 }
 
@@ -31,7 +37,7 @@ export function useFolderBrowse(query: string, machineId: string | null, enabled
  */
 export function useAddProject() {
   return useMutation({
-    mutationFn: (input: CreateProjectInput) => api<Project>("/api/projects", { body: input }),
+    mutationFn: (input: CreateProjectInput) => api<AddedProject>("/api/projects", { body: input }),
   });
 }
 

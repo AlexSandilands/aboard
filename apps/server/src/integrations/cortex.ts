@@ -51,6 +51,7 @@ export const CLOUD_STANDS = {
   t3Status: HERE,
   gitHostStatuses: HERE,
   githubApp: HERE,
+  githubGh: HERE,
   reachesRepository: HERE,
   prHostHoldsTasks: HERE,
   prAgentHints: HERE,

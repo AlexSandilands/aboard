@@ -1,3 +1,4 @@
+import { GITHUB_APP_PATH, type GithubStatus } from "@repo/contracts";
 import { describe, expect, it, vi } from "vitest";
 import { createFakeGithub, fakePr } from "../../test/fakeGithub.ts";
 import { createFakeGithubApp } from "../../test/fakeGithubApp.ts";
@@ -250,6 +251,68 @@ describe("changing the login while the server runs", () => {
       [3, false],
     ]);
     expect(app.bots()).toEqual([github.app.slug]);
+  });
+});
+
+describe("what Settings reads of the login", () => {
+  /** A `gh` that lists these hosts, with what `gh api rate_limit` prints. */
+  const ghWith =
+    (hosts: object, rateLimit?: string): RunGh =>
+    (args) => {
+      if (args[0] === "--version") return Promise.resolve("gh version 2.96.0 (2026-10-01)");
+      if (args[0] === "auth" && args[1] === "status") return Promise.resolve(JSON.stringify({ hosts }));
+      if (args[0] === "api" && args[1] === "rate_limit" && rateLimit) return Promise.resolve(rateLimit);
+      return Promise.reject(new GhError(`unexpected gh ${args.join(" ")}`, false));
+    };
+  /** As the board's own page on this computer asks. */
+  const read = async ({ h }: Pick<ReturnType<typeof setup>, "h">) => {
+    const res = await h.app.request(
+      GITHUB_APP_PATH,
+      { headers: { host: "127.0.0.1:4317", "sec-fetch-site": "same-origin" } },
+      { incoming: { socket: { remoteAddress: "127.0.0.1" } } },
+    );
+    return (await res.json()) as GithubStatus;
+  };
+
+  it("names gh's account, before and while an app is connected", async () => {
+    const s = setup();
+    const gh = { available: true, authenticated: true, accounts: [{ host: "github.com", authenticated: true }] };
+    expect(await read(s)).toMatchObject({ app: { state: "none" }, gh });
+    await s.connect();
+    expect(await read(s)).toMatchObject({ app: { state: "connected" }, gh });
+  });
+
+  it("says when gh is missing, signed out or out of requests, reading it again each time", async () => {
+    let runGh: RunGh = () => Promise.reject(new GhError("gh CLI not found", true));
+    const s = setup(OWN_COMPUTER, { runGh: (args, opts) => runGh(args, opts) });
+    expect((await read(s)).gh).toMatchObject({ available: false, authenticated: false, accounts: [] });
+    runGh = ghWith({});
+    expect((await read(s)).gh).toMatchObject({ available: true, authenticated: false, accounts: [] });
+    const reset = Math.ceil(Date.now() / 1000) + 1800;
+    runGh = ghWith(
+      {
+        "github.com": [
+          {
+            state: "error",
+            error: "HTTP 403: API rate limit exceeded",
+            active: true,
+            host: "github.com",
+            login: "kay",
+          },
+        ],
+      },
+      JSON.stringify({ resources: { core: { limit: 5000, remaining: 0, reset } } }),
+    );
+    expect((await read(s)).gh).toMatchObject({
+      authenticated: true,
+      accounts: [{ host: "github.com", login: "kay", rateLimit: { resource: "core" } }],
+    });
+  });
+
+  it("has no gh to tell of on a server that never runs it", async () => {
+    const s = setup({ signIn: LOCAL_SIGN_IN, localRunner: null });
+    expect((await read(s)).gh).toBeNull();
+    expect(s.runGh).not.toHaveBeenCalled();
   });
 });
 

@@ -1,4 +1,4 @@
-import { GITHUB_APP_CONNECT_PATH, GITHUB_APP_PATH, normalizeLogin, type GithubAppStatus } from "@repo/contracts";
+import { GITHUB_APP_CONNECT_PATH, GITHUB_APP_PATH, normalizeLogin, type GithubStatus } from "@repo/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { GithubBotsService } from "../../services/access/githubBots.ts";
 import type { Secret, SecretsService } from "../../services/access/secrets.ts";
@@ -349,8 +349,11 @@ describe("the routes", () => {
     const installed = await browser.request(`${GITHUB_APP_PATH}/installed?installation_id=1&setup_action=install`);
     expect(installed.headers.get("location")).toContain("github=installed");
 
-    const status = (await (await browser.request(GITHUB_APP_PATH)).json()) as GithubAppStatus;
-    expect(status).toMatchObject({ state: "connected", repositories: [{ repository: "kay/board", state: "ok" }] });
+    const status = (await (await browser.request(GITHUB_APP_PATH)).json()) as GithubStatus;
+    expect(status).toMatchObject({
+      app: { state: "connected", repositories: [{ repository: "kay/board", state: "ok" }] },
+      gh: null,
+    });
     expect(h.integrations.gitHostStatuses()).toEqual([
       expect.objectContaining({
         authenticated: true,
@@ -370,7 +373,7 @@ describe("the routes", () => {
     expect(rows[0]!.sealed).not.toContain(key);
 
     expect((await browser.request(GITHUB_APP_PATH, { method: "DELETE" })).status).toBe(204);
-    expect(((await (await browser.request(GITHUB_APP_PATH)).json()) as GithubAppStatus).state).toBe("none");
+    expect(((await (await browser.request(GITHUB_APP_PATH)).json()) as GithubStatus).app.state).toBe("none");
   });
 
   it("open GitHub from a page with one button, no script and nowhere else for its form to go", async () => {

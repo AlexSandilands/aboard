@@ -1,6 +1,8 @@
 import { z } from "zod";
+import { GitHostStatus } from "./gitHosts.ts";
 
-// A cloud server's GitHub App (ADR 0034, docs/features/cortex.md#github): what Settings shows of it. Never its key.
+// How Cortex reaches GitHub (docs/features/cortex.md#github), as Settings shows it: its own GitHub App (ADR 0034), never
+// the app's key, and the `gh` of the user's own computer (ADR 0049).
 
 /** One of the board's projects' repositories, as the app reaches it. */
 export const GithubAppRepository = z.object({
@@ -55,11 +57,19 @@ export const GithubAppStatus = z.discriminatedUnion("state", [
 ]);
 export type GithubAppStatus = z.infer<typeof GithubAppStatus>;
 
+/** What `GET /api/github-app` answers: both logins the server can have. A connected app is the one in use. */
+export const GithubStatus = z.object({
+  app: GithubAppStatus,
+  /** The `gh` on this computer, read as it is asked for; null where the server never runs it (in the cloud). */
+  gh: GitHostStatus.nullable(),
+});
+export type GithubStatus = z.infer<typeof GithubStatus>;
+
 /** Where GitHub's return lands the browser: Settings, with what happened in `?github=`. */
 export const GITHUB_APP_OUTCOMES = ["connected", "installed", "expired", "failed"] as const;
 export type GithubAppOutcome = (typeof GITHUB_APP_OUTCOMES)[number];
 
-/** Where a cloud server's GitHub App is connected, read and disconnected; owner-only. */
+/** Where Cortex's GitHub login is read, and its GitHub App connected and disconnected; owner-only. */
 export const GITHUB_APP_PATH = "/api/github-app";
 
 /**

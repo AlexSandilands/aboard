@@ -35,8 +35,9 @@ export const onMachineName = (onMachine: ProjectOnMachine, machines: readonly Pi
  * A project with no repository is keyed by a folder on one machine
  * (docs/features/cortex.md#projects-by-machine-and-folder): which, and where its tasks run. Change points it at a
  * folder on that machine or another, as when the machine was removed; a project with neither key (moved from a computer
- * none of whose runners was one of the board's machines) chooses one. Once the folder has a git remote, it offers to key
- * the project by that repository, or to move it to the board that has the repository's project. `onMove` opens the
+ * none of whose runners was one of the board's machines) chooses one. Once the folder has a git remote, it says that the
+ * board keys the project by that repository by itself (cortex.md#adding-a-folder) and offers to do it now, or to move it
+ * to the board that has the repository's project. `onMove` opens the
  * project move with a board chosen; null when the viewer can't move projects.
  */
 export function ProjectOnMachineRow({
@@ -129,9 +130,9 @@ export function ProjectOnMachineRow({
             <span className="min-w-0 flex-1">
               {notice.kind === "key" ? (
                 <>
-                  This folder now has a git remote: key the project by{" "}
-                  <span className="font-mono">{notice.remote}</span>. Agents then name it by the repository, on any
-                  machine.
+                  This folder now has a git remote, <span className="font-mono">{notice.remote}</span>: the project is
+                  known by it once nothing works there, with this folder as its checkout, unless this is a subfolder or
+                  a worktree. Then any machine can work on it.
                 </>
               ) : notice.kind === "here" ? (
                 <>
@@ -155,7 +156,7 @@ export function ProjectOnMachineRow({
                 disabled={updateProject.isPending}
                 onClick={() => updateProject.mutate({ id: project.id, repository: notice.remote })}
               >
-                Key by repository
+                Do it now
               </Button>
             ) : notice.kind === "elsewhere" && onMove ? (
               <Button

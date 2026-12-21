@@ -162,9 +162,9 @@ export const ProjectOnMachine = z.object({
   /** The folder's absolute path on that machine, as its runner read it. */
   folder: z.string().min(1).max(1024),
   /**
-   * The address of a git remote the folder has gained since (`github.com/owner/repo`), as a call its machine passed on
-   * named it: the board offers to key the project by it. Null (or absent) while none has been seen. Set by the board
-   * only; one given on create or update is ignored.
+   * The address of a git remote the folder has gained since (`github.com/owner/repo`), as its machine told of it: the
+   * board keys the project by it once it can (docs/features/cortex.md#adding-a-folder). Null (or absent) while none has
+   * been seen. Set by the board only; one given on create or update is ignored.
    */
   remote: z.string().nullable().optional(),
 });
@@ -984,7 +984,7 @@ export const UpdateProjectInput = z.object({
   repository: z.string().trim().min(1).max(500).nullable().optional(),
   /**
    * In the cloud: points a project with no repository at a folder, on its machine or another. Giving such a project a
-   * `repository` keys it by that instead, and its machine and folder go.
+   * `repository` keys it by that instead, and the folder becomes its checkout on that machine when it is one.
    */
   onMachine: ProjectOnMachine.optional(),
   icon: ProjectIcon.nullable().optional(),

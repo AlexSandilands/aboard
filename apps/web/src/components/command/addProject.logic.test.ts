@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
+  addedFolderToast,
   addProjectSources,
   canBrowseFolders,
+  folderRepositoryNote,
   projectFromGitHub,
   projectFromGitUrl,
   projectFromName,
@@ -94,5 +96,35 @@ describe("projectFromGitHub", () => {
     ]) {
       expect(projectFromGitHub(text).ok).toBe(false);
     }
+  });
+});
+
+describe("a folder that is a checkout", () => {
+  const repository = "github.com/acme/app";
+
+  it("says before it is added whose project it becomes", () => {
+    expect(folderRepositoryNote(repository, [{ title: "Notes", repository: null }])).toMatch(
+      /^The project is known by/,
+    );
+    expect(folderRepositoryNote(repository, [{ title: "App", repository }])).toMatch(
+      /^App is this repository's project/,
+    );
+  });
+
+  it("says once it is added whether the project was there, and what is up with its folder", () => {
+    const project = { title: "App", repository };
+    expect(addedFolderToast({ ...project, outcome: "added", note: null })).toEqual({
+      type: "success",
+      title: "Project added",
+      description: "App",
+    });
+    expect(addedFolderToast({ ...project, outcome: "restored", note: null }).title).toBe("Project restored");
+    expect(
+      addedFolderToast({ ...project, outcome: "existing", note: "Its folder on shuttle is still /srv/app" }),
+    ).toEqual({
+      type: "info",
+      title: "Already on the board",
+      description: "App is the project of github.com/acme/app. Its folder on shuttle is still /srv/app",
+    });
   });
 });

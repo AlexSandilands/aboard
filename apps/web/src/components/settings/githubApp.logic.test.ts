@@ -1,7 +1,9 @@
-import type { GithubAppStatus } from "@repo/contracts";
+import type { GithubAppStatus, GitHostStatus } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
 import {
-  githubAppDot,
+  disconnectEffect,
+  ghRows,
+  githubDot,
   githubOutcome,
   githubOutcomeNote,
   githubRepositoryRow,
@@ -31,9 +33,78 @@ const repo = (state: "ok" | "not_installed" | "error", canMerge = state === "ok"
   message: state === "error" ? "Bad credentials" : null,
 });
 
+/** The dot of a server that has no `gh`. */
+const githubAppDot = (app: GithubAppStatus) => githubDot({ app, gh: null });
+
+const gh = (patch: Partial<GitHostStatus> = {}): GitHostStatus => ({
+  kind: "github",
+  available: true,
+  version: "2.96.0",
+  authenticated: true,
+  error: null,
+  accounts: [{ host: "github.com", login: "octo", authenticated: true }],
+  ...patch,
+});
+const missing = gh({ available: false, version: null, authenticated: false, accounts: [] });
+const signedOut = gh({ authenticated: false, accounts: [] });
+
+describe("this computer's gh in Settings", () => {
+  it("is ready with no app connected", () => {
+    const none = { state: "none" } as const;
+    expect(githubDot({ app: none, gh: gh() })).toEqual({ tone: "success", label: "Using gh" });
+    expect(githubDot({ app: none, gh: missing })).toEqual({ tone: "warning", label: "gh not found" });
+    expect(githubDot({ app: none, gh: signedOut })).toEqual({ tone: "warning", label: "gh not signed in" });
+  });
+
+  it("gives way to an app: a connected one is what counts, and one that can't be read is still to be put right", () => {
+    expect(githubDot({ app: connected([repo("ok")]), gh: signedOut })).toEqual({ tone: "success", label: "Connected" });
+    expect(githubDot({ app: { state: "unreadable" }, gh: gh() }).label).toBe("Connect again");
+  });
+
+  it("names the account on each host it is signed in to", () => {
+    const rows = ghRows(
+      gh({
+        accounts: [
+          { host: "github.com", login: "octo", authenticated: true },
+          { host: "ghe.example.com", login: "octo-work", authenticated: false },
+        ],
+      }),
+    );
+    expect(rows).toMatchObject([
+      { title: "Using gh as octo", badge: { text: "Signed in" }, command: null },
+      { title: "gh on ghe.example.com", command: "gh auth login --hostname ghe.example.com" },
+    ]);
+    // A gh too old to say as whom.
+    expect(ghRows(gh({ accounts: [] }))).toMatchObject([{ title: "Using gh", command: null }]);
+  });
+
+  it("says what to do when gh is missing or signed out, an app being the other way", () => {
+    for (const [status, badge] of [
+      [missing, "Not installed"],
+      [signedOut, "Not signed in"],
+    ] as const) {
+      const rows = ghRows(status);
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({ title: "GitHub CLI (gh)", badge: { text: badge }, command: "gh auth login" });
+      expect(rows[0].description).toContain("or connect a GitHub App");
+    }
+  });
+});
+
+describe("disconnecting the app", () => {
+  it("says who takes over, or that nobody does", () => {
+    expect(disconnectEffect(gh())).toBe(
+      "They go on with this computer's gh, so reviews and merges show as octo instead of the app.",
+    );
+    expect(disconnectEffect(gh({ accounts: [] }))).toContain("show as its account");
+    expect(disconnectEffect(signedOut)).toMatch(/^They stop reading and merging .* until gh is signed in/);
+    expect(disconnectEffect(null)).toBe("They stop reading and merging pull requests until it is connected again.");
+  });
+});
+
 describe("the GitHub App in Settings", () => {
   it("is ready only once connected and on every repository", () => {
-    expect(githubAppDot(undefined).tone).toBe("muted");
+    expect(githubDot(undefined).tone).toBe("muted");
     expect(githubAppDot({ state: "none" })).toEqual({ tone: "warning", label: "Not connected" });
     expect(githubAppDot({ state: "unreadable" }).label).toBe("Connect again");
     expect(githubAppDot(connected([repo("ok")])).tone).toBe("success");

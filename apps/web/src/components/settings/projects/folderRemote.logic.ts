@@ -10,7 +10,7 @@ export const noticedRemote = (project: Pick<Project, "repository" | "onMachine">
   (!project.repository && project.onMachine?.remote) || null;
 
 export type RemoteNotice =
-  /** No project of that repository anywhere: key this one by it. */
+  /** No project of that repository anywhere: the board keys this one by it once it can, or the user does now. */
   | { kind: "key"; remote: string }
   /** One on this board already: agents' calls naming the repository go to it, and merging two isn't offered. */
   | { kind: "here"; remote: string; project: Pick<Project, "id" | "title"> }

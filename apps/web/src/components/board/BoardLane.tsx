@@ -173,7 +173,7 @@ export const BoardLane = memo(function BoardLane({
 
 /**
  * On Cortex, a project keyed by a folder whose folder has gained a git remote (cortex.md#projects-by-machine-and-folder):
- * a badge that opens the project's Folder row, which offers to key it by that repository.
+ * a badge that opens the project's Folder row, which says when it is keyed by that repository or why it isn't.
  */
 function FolderRemoteBadge({ project }: { project: Project }) {
   const openSettings = useOpenSettings();
