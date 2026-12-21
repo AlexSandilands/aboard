@@ -1276,7 +1276,7 @@ describe("bringing the old folder's boards into a Cortex on this computer", () =
     expect(after.found && after.brought?.boards.length).toBe(2);
     // A machine to join again and a held task to look at: it shows until the owner is done with them.
     expect(after.found && after.removed).toBe(true);
-    const shownFolders = after.found ? after.brought!.boards.flatMap((b) => b.folders) : [];
+    const shownFolders = Object.fromEntries(after.found ? after.brought!.boards.map((b) => [b.id, b.folders]) : []);
     const dismissed = await browser.request(`${OLD_BOARDS_PATH}/dismiss`, {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -1290,6 +1290,9 @@ describe("bringing the old folder's boards into a Cortex on this computer", () =
 describe("the report of a bring", () => {
   type Stored = BroughtBoards & { dismissed?: boolean };
   type Waiting = { boardId: string; folder: string; runners: string[]; line?: string };
+
+  /** Each board's folder lines, as a page that shows `report` sends them. */
+  const shownBy = (report: BroughtBoards) => Object.fromEntries(report.boards.map((b) => [b.id, b.folders]));
 
   async function broughtIn() {
     const old = await oldFolder();
@@ -1308,7 +1311,7 @@ describe("the report of a bring", () => {
       write,
       view: async () => (await (await browser.request(OLD_BOARDS_PATH)).json()) as OldBoardsView,
       /** Dismiss as a page that shows `shown` sends it: by default, the report as it is now. */
-      dismiss: (shown = stored().boards.flatMap((b) => b.folders)) =>
+      dismiss: (shown = shownBy(stored())) =>
         browser.request(`${OLD_BOARDS_PATH}/dismiss`, {
           method: "POST",
           headers: { "content-type": "application/json" },
@@ -1404,7 +1407,7 @@ describe("the report of a bring", () => {
     const report = await broughtIn();
     rmSync(report.old.dir, { recursive: true, force: true });
     const lines = () => report.stored().boards.flatMap((b) => b.folders);
-    const read = lines();
+    const read = shownBy(report.stored());
     report.connectRunner();
     for (const { ctx } of arrived(report.cloud).values()) {
       vi.spyOn(ctx.integrations.machineProjects, "set").mockResolvedValue(checkout(false));
@@ -1420,8 +1423,39 @@ describe("the report of a bring", () => {
     expect(lines()).toContainEqual(expect.stringMatching(/^App: .* can't be its checkout/));
     for (const line of lines()) expect(refusal).toContain(line);
     expect(await report.view()).toMatchObject({ found: true, removed: true });
-    expect((await report.dismiss(lines())).status).toBe(204);
+    expect((await report.dismiss()).status).toBe(204);
     expect(await report.view()).toMatchObject({ found: false });
+  });
+
+  it("isn't dismissed over a refusal another board, or another project, already showed", async () => {
+    const report = await broughtIn();
+    rmSync(report.old.dir, { recursive: true, force: true });
+    const [one, two] = report.stored().boards;
+    const refused = "App: /work/app can't be its checkout: it isn't a checkout of the repository";
+    const waits = "App: /work/app is set on this computer's runner once it is one of Cortex's machines and connected";
+    const folders = (first: string[], second: string[]) =>
+      report.write("oldBoardsBrought", {
+        ...report.stored(),
+        boards: [
+          { ...one!, folders: first },
+          { ...two!, folders: second },
+        ],
+      });
+    // Read while only the first board's was refused; then the sweep refuses the second's, in the same words.
+    folders([refused], [waits]);
+    const read = shownBy(report.stored());
+    folders([refused], [refused]);
+    const stale = await report.dismiss(read);
+    expect(stale.status).toBe(409);
+    expect(((await stale.json()) as { error: { message: string } }).error.message).toBe(
+      `Look at this before dismissing it: ${two!.name}: ${refused}`,
+    );
+    // The same within one board.
+    folders([refused, refused], []);
+    expect((await report.dismiss({ [one!.id]: [refused, waits] })).status).toBe(409);
+    // A line gone since it was read, as its folder was set, is nothing to look at.
+    folders([refused], []);
+    expect((await report.dismiss(read)).status).toBe(204);
   });
 
   it("keeps the sentence of a folder the runner hasn't answered for", async () => {

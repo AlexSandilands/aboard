@@ -169,11 +169,11 @@ export const RemoveOldFolderInput = z.object({
 export type RemoveOldFolderInput = z.infer<typeof RemoveOldFolderInput>;
 
 /**
- * `POST OLD_BOARDS_PATH/dismiss`: every line of the report's `folders` the owner was shown. The sweep may have put a
- * refusal there since: one they weren't shown refuses it.
+ * `POST OLD_BOARDS_PATH/dismiss`: each board's `folders` as the owner was shown them, by its id, as two boards can
+ * have the same line. The sweep may have put a refusal there since: one they weren't shown refuses it.
  */
 export const DismissOldBoardsInput = z.object({
-  shown: z.array(z.string().max(10_000)).max(5000).default([]),
+  shown: z.record(z.string(), z.array(z.string().max(10_000)).max(5000)).default({}),
 });
 export type DismissOldBoardsInput = z.infer<typeof DismissOldBoardsInput>;
 

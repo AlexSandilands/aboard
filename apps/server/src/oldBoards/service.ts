@@ -111,7 +111,7 @@ export interface BoardBringing {
    * owner was shown.
    */
   removeOld(input: RemoveOldFolderInput): Promise<void>;
-  /** The owner is done with what the last bring left to do by hand: it shows no more. Only once the old folder is gone, and with every folder's line in `shown`. */
+  /** The owner is done with what the last bring left to do by hand: it shows no more. Only once the old folder is gone, and with every board's folder lines in `shown`. */
   dismissOld(input: DismissOldBoardsInput): Promise<void>;
   /** A file of one board here, or of every one. */
   /** `leftOut`: the boards that couldn't be read, so aren't in a file of every one. */
@@ -168,6 +168,16 @@ function settleFolders(boards: readonly BroughtBoard[], settled: readonly Settle
       else folders.splice(at, 1, ...notes);
     }
     return { ...board, folders };
+  });
+}
+
+/** The lines of `now` that weren't in `shown`, each counted as often as it is there: two projects can have the same one. */
+function unseenLines(now: readonly string[], shown: readonly string[]): string[] {
+  const left = [...shown];
+  return now.filter((line) => {
+    const at = left.indexOf(line);
+    if (at >= 0) left.splice(at, 1);
+    return at < 0;
   });
 }
 
@@ -601,7 +611,9 @@ export function createBoardBringing(
         const brought = readBrought();
         if (!brought) throw new AppError("CONFLICT", "No old boards were brought here, so there is nothing to dismiss");
         // The sweep may have written a refusal since the page read this: the owner sees it before it goes.
-        const unseen = brought.boards.flatMap((b) => b.folders).filter((line) => !shown.includes(line));
+        const unseen = brought.boards.flatMap((board) =>
+          unseenLines(board.folders, shown[board.id] ?? []).map((line) => `${board.name}: ${line}`),
+        );
         if (unseen.length > 0) throw new AppError("CONFLICT", `Look at this before dismissing it: ${unseen.join(" ")}`);
         store.write(() => store.settings.set(BROUGHT_KEY, { ...brought, dismissed: true }));
       }),

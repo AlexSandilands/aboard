@@ -351,7 +351,9 @@ function BroughtRow({ data, onRemove }: { data: FoundOldBoards; onRemove: () => 
                 size="sm"
                 variant="ghost"
                 disabled={dismiss.isPending}
-                onClick={() => dismiss.mutate({ shown: brought.boards.flatMap((b) => b.folders) })}
+                onClick={() =>
+                  dismiss.mutate({ shown: Object.fromEntries(brought.boards.map((b) => [b.id, b.folders])) })
+                }
               >
                 Dismiss
               </Button>
