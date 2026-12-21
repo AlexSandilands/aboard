@@ -8,6 +8,7 @@ import { labelCounts, toggleLabel } from "~/components/labels/labels.logic";
 import { BookmarkIcon, GroupIcon, InboxIcon, ListFilterIcon, SearchIcon, XIcon } from "lucide-react";
 import { NotificationsBell } from "~/components/notifications/NotificationsBell";
 import { EditingControls } from "~/components/layout/OfflineBanner";
+import { BoardSwitcher } from "~/components/boards/BoardSwitcher";
 import { Button } from "~/components/ui/button";
 import { Kbd, KbdGroup } from "~/components/ui/kbd";
 import {
@@ -71,21 +72,22 @@ export function BoardHeader({ scopedProjects }: { scopedProjects: ReadonlyArray<
   return (
     <header
       className={cn(
-        "drag-region flex h-[var(--workspace-topbar-height)] shrink-0 items-center gap-2 ps-(--workspace-gutter-start) pe-(--workspace-gutter-end)",
+        "@container/topbar drag-region flex h-[var(--workspace-topbar-height)] shrink-0 items-center gap-2 ps-(--workspace-gutter-start) pe-(--workspace-gutter-end)",
         atRightEdge && "wco:pe-(--workspace-native-controls-inset)",
       )}
     >
       {isMobile || !open ? (
         <SidebarTrigger data-vt-left variant="ghost-muted" size="icon-sm" aria-label="Toggle sidebar" />
       ) : null}
-      <h1 data-vt-left className="text-sm font-medium">
-        Board
+      {/* A long board name gives way before the filters beside it do, down to its dot and arrows. */}
+      <h1 data-vt-left className="flex min-w-10 shrink-[999] text-sm font-medium">
+        <BoardSwitcher />
       </h1>
       {/* One snapshot for the filter chips, which move with the board's left edge as the sidebar slides. */}
       <div data-vt-left className="flex min-w-0 items-center gap-2 max-sm:overflow-hidden">
         <FiltersActive />
-        {/* No room for these on a phone: the pill counts them, and the menu lists them. */}
-        <div className="contents max-sm:hidden">
+        {/* No room for these on a phone or beside an open task: the pill counts them, and the menu lists them. */}
+        <div className="contents @max-2xl/topbar:hidden">
           <ActiveEpicFilter />
           <ActiveLabelFilters selected={selectedLabels} onChange={(labels) => void setLabelFilter(labels)} />
         </div>
@@ -366,8 +368,8 @@ function FiltersActive() {
         ) : (
           <>
             {count}
-            {/* A phone's header has room for the number only. */}
-            <span className="max-sm:sr-only"> {count === 1 ? "filter" : "filters"} active</span>
+            {/* A phone's header, or one beside an open task, has room for the number only. */}
+            <span className="@max-2xl/topbar:sr-only"> {count === 1 ? "filter" : "filters"} active</span>
           </>
         )}
       </span>
