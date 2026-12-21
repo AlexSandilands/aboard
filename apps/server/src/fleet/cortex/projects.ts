@@ -21,6 +21,7 @@ import {
   type MachineProjectState,
   type MachineProjectView,
   type MachineProjectsView,
+  type Project,
   type SetMachineCheckoutRequest,
   remoteRepo,
 } from "@repo/contracts";
@@ -53,6 +54,17 @@ export interface MachineProjects {
   check(machineId: string, projectId: string, path: string): Promise<MachineCheckoutCheck>;
   /** Makes a folder on the machine the project's checkout there. Throws the machine's sentence when it can't be. */
   set(machineId: string, projectId: string, path: string): Promise<MachineCheckoutCheck>;
+  /**
+   * `check`, or with `dryRun` false `set`, for a project that isn't keyed by `repository` (its address) yet: a folder
+   * about to be added as that repository's project, or a folder project about to be keyed by it.
+   */
+  asCheckout(
+    machineId: string,
+    project: Pick<Project, "id" | "title">,
+    repository: string,
+    path: string,
+    opts: { dryRun: boolean },
+  ): Promise<MachineCheckoutCheck>;
   /** Starts a clone on the machine, then sets it as the checkout; follow it in `view`. */
   clone(machineId: string, projectId: string, input: CloneMachineProjectInput): void;
   /** Cancels a clone still going, or forgets one that failed. */
@@ -204,6 +216,16 @@ export function createMachineProjects(deps: {
       // A folder's check runs git a few times; a slow disk shouldn't read as a failure.
       15_000,
     );
+  };
+
+  const setCheckout = async (machineId: string, project: CopiedProject & { remote: string }, path: string) => {
+    const check = await put(machineId, { project, path, dryRun: false });
+    deps.services().projectFolders.chosen(machineId, project.id, check.path ?? path, project.remote);
+    // Shown at once, not after the next half-minute check.
+    await deps.fleet.refresh(machineId);
+    deps.checks?.checkoutSet(machineId, project.id);
+    changed();
+    return check;
   };
 
   /**
@@ -405,14 +427,15 @@ export function createMachineProjects(deps: {
 
     async set(machineId, projectId, path) {
       assertCan(machineId);
-      const project = await copiedOf(projectId);
-      const check = await put(machineId, { project, path, dryRun: false });
-      deps.services().projectFolders.chosen(machineId, projectId, check.path ?? path, project.remote);
-      // Shown at once, not after the next half-minute check.
-      await deps.fleet.refresh(machineId);
-      deps.checks?.checkoutSet(machineId, projectId);
-      changed();
-      return check;
+      return setCheckout(machineId, await copiedOf(projectId), path);
+    },
+
+    async asCheckout(machineId, { id, title }, repository, path, { dryRun }) {
+      assertCan(machineId);
+      const found = await repositoryOf({ workspaceRoot: null, repository }, deps.runGit);
+      if (!found) throw new AppError("VALIDATION", `${repository} isn't a repository address`);
+      const project = { id, title, ...found };
+      return dryRun ? put(machineId, { project, path, dryRun: true }) : setCheckout(machineId, project, path);
     },
 
     clone(machineId, projectId, input) {

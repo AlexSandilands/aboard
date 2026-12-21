@@ -68,6 +68,8 @@ export interface WorkingCopiesService {
   checkoutOf(project: CopiedProject): string | null;
   /** Every project the board has given this runner with a repository, and the folder chosen for it (null for none). */
   checkouts(): Array<{ boardId: string; title: string; checkout: string | null }>;
+  /** The folder of every project the board has given this runner with no repository, as the board spells it. */
+  folderProjects(): string[];
   /**
    * Makes `folder` the checkout of one of the board's projects: adopts the project there when this runner has none,
    * otherwise moves the project it has. The folder is checked by the caller. Throws CONFLICT while the runner runs
@@ -319,6 +321,14 @@ export function createWorkingCopiesService(
           return [];
         }
       });
+    },
+
+    folderProjects() {
+      return service
+        .boardProjects()
+        .flatMap(({ project, remoteUrl }) =>
+          remoteUrl === null && project.workspaceRoot ? [project.workspaceRoot] : [],
+        );
     },
 
     setCheckout(project, folder, machineName) {

@@ -32,6 +32,18 @@ export const MachineCheckout = z.object({
 });
 export type MachineCheckout = z.infer<typeof MachineCheckout>;
 
+/**
+ * A folder project's folder on the machine (cortex.md#projects-by-machine-and-folder) that is the main checkout of a
+ * repository by now, so the board learns of it without an agent's call that names the folder.
+ */
+export const MachineFolderRemote = z.object({
+  /** The folder as the board spells it. */
+  folder: z.string(),
+  /** The address its `origin` names, `github.com/owner/repo`. */
+  repository: z.string(),
+});
+export type MachineFolderRemote = z.infer<typeof MachineFolderRemote>;
+
 /** `GET /fleet/projects?remote=host/owner/repo`: with `remote`, the answer also suggests folders. */
 export const MachineProjectsQuery = z.object({ remote: z.string().trim().min(1).max(300).optional() });
 export type MachineProjectsQuery = z.infer<typeof MachineProjectsQuery>;

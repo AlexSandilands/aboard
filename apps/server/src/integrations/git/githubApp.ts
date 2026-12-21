@@ -1,9 +1,16 @@
-import { BRAND, type GitHostStatus, type GithubAppRepository, type GithubAppStatus } from "@repo/contracts";
+import {
+  BRAND,
+  type GitHostStatus,
+  type GithubAppRepository,
+  type GithubAppStatus,
+  type Project,
+} from "@repo/contracts";
 import { createHash, createSign, randomBytes, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import { AppError } from "../../errors.ts";
 import type { GithubBotsService } from "../../services/access/githubBots.ts";
 import type { SecretsService } from "../../services/access/secrets.ts";
+import type { Services } from "../../services/types.ts";
 import { classifyRestResponse, GithubApiError, type GithubTokens } from "./githubApi.ts";
 import type { GithubLogin } from "./githubLogins.ts";
 import { createGithubRateLimits } from "./githubRateLimits.ts";
@@ -146,6 +153,8 @@ export interface GithubAppDeps {
   secrets: SecretsService;
   /** `owner/name` of each repository the board's projects name: the only ones it asks GitHub for a token to. */
   repositories: () => string[];
+  /** The project a repository none of them names was asked for, to say what to change (`projectWanting`). */
+  wanting?: (repo: string) => Pick<Project, "title" | "repository"> | null;
   /** Keeps the bot of each app that was connected, for after it is gone. */
   bots: GithubBotsService;
   fetch?: FetchFn;
@@ -357,13 +366,19 @@ export function createGithubApp(deps: GithubAppDeps): GithubApp {
   /** Refuses a repository none of the board's projects names: another board's, or nobody's. */
   const requireOwn = (repo: string): void => {
     const key = repoKey(repo);
-    if (!deps.repositories().some((r) => repoKey(r) === key)) {
-      throw new GithubApiError(
-        "not_found",
-        GITHUB_APP_HOST,
-        `${repo} isn't the repository of a project on this board, so the server's GitHub App isn't used for it here`,
-      );
-    }
+    if (deps.repositories().some((r) => repoKey(r) === key)) return;
+    const address = `${GITHUB_APP_HOST}/${key}`;
+    const project = deps.wanting?.(key) ?? null;
+    const fix = !project
+      ? `Add a project of ${address} to use it`
+      : project.repository
+        ? `${project.title}'s is ${project.repository}: add a project of ${address}, or change ${project.title}'s Repository in Settings, under Projects`
+        : `Set ${project.title}'s Repository to ${address} in Settings, under Projects`;
+    throw new GithubApiError(
+      "not_found",
+      GITHUB_APP_HOST,
+      `${repo} isn't the repository of a project on this board, so the server's GitHub App isn't used for it here. ${fix}`,
+    );
   };
 
   const canMergeWith = (permissions: Record<string, string>) =>
@@ -649,4 +664,24 @@ export function githubRepositories(projects: ReadonlyArray<{ repository: string 
       }),
     ),
   ];
+}
+
+/**
+ * The project a pull request of `repo` belongs with when none has it as its repository: the folder project whose folder
+ * is a checkout of it, else the one whose task links it, newest first. General has no repository to give it.
+ */
+export function projectWanting(
+  { projects, tasks, links }: Pick<Services, "projects" | "tasks" | "links">,
+  repo: string,
+): Project | null {
+  const of = projects.list().find((p) => p.onMachine?.remote === `${GITHUB_APP_HOST}/${repo}`);
+  if (of) return of;
+  const general = projects.findGeneral()?.id;
+  const link = links
+    .listByKind("pr")
+    .filter((l) => l.kind === "pr" && l.ref?.host === GITHUB_APP_HOST && repoKey(l.ref.repo) === repo)
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
+  if (!link) return null;
+  const project = projects.get(tasks.summary(link.taskId).projectId);
+  return project.id === general ? null : project;
 }

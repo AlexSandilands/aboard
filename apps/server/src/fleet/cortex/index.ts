@@ -446,6 +446,9 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
         log.warn(`[fleet] ${machine.name}: couldn't keep its projects' folders: ${messageOf(error)}`);
       }
     }
+    for (const { folder, repository } of status?.folderRemotes ?? []) {
+      deps.services().projects.noticeRemote(id, folder, repository);
+    }
     if (found.state === "connected") {
       try {
         deps.onConnected?.(id);

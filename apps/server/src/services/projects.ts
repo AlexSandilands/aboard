@@ -601,8 +601,8 @@ export function createProjectsService(
   };
 
   /**
-   * In the cloud: a call `machineId` passed on names a repository for a folder that is a project's key there, so that
-   * folder has gained a git remote. It is kept on the project, for the owner to key it by
+   * In the cloud: a call `machineId` passed on, or its status, names a repository for a folder that is a project's key
+   * there, so that folder has gained a git remote. It is kept on the project, which is then keyed by it
    * (cortex.md#projects-by-machine-and-folder). A project being moved is left alone: nothing changes it meanwhile.
    */
   function noticeRemote(machineId: string, path: string, repository: string) {
@@ -902,6 +902,23 @@ export function createProjectsService(
         fx.project(id);
       });
     },
+
+    noticeRemote,
+
+    keyByRemote(id, noticed) {
+      return core.write(() => {
+        const current = repos.projects.get(id);
+        const key = current?.onMachine;
+        if (!key?.remote || current?.archivedAt || locked.has(id)) return null;
+        if (key.machineId !== noticed.machineId || key.folder !== noticed.folder || key.remote !== noticed.remote) {
+          return null;
+        }
+        if (repos.projects.byRepository(key.remote).some((p) => p.id !== id)) return null;
+        return service.update(id, { repository: key.remote });
+      });
+    },
+
+    ofFolder: (machineId, folder) => ownFolderOn(machineId, folder) ?? null,
 
     setT3Project(id, t3ProjectId) {
       return core.write((fx) => {

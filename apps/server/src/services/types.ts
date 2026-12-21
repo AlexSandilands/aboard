@@ -20,6 +20,7 @@ import type {
   PlanStep,
   PlanStepInput,
   Project,
+  ProjectOnMachine,
   ChecklistSource,
   LastVerifyRun,
   ProjectCheckFields,
@@ -222,6 +223,18 @@ export interface ProjectsService {
    * than the one it was read from.
    */
   fillRepository(id: string, workspaceRoot: string, address: string): void;
+  /**
+   * In the cloud: `folder` on that machine is a checkout of `repository` by now. Kept on the project the folder is the
+   * key of, if any (`Project.onMachine.remote`), until it is keyed by it (fleet/cortex/folderProjects.ts).
+   */
+  noticeRemote(machineId: string, folder: string, repository: string): void;
+  /**
+   * Keys a folder project by the remote noticed in its folder; its **Runs on** stays. Null when it no longer is that
+   * folder with that remote, is being moved, or another project here has the repository.
+   */
+  keyByRemote(id: string, noticed: ProjectOnMachine): Project | null;
+  /** The project keyed by that very folder on the machine, archived ones too; null for none. */
+  ofFolder(machineId: string, folder: string): Project | null;
   update(id: string, input: UpdateProjectInput): Project;
   /**
    * A task's machine choice in the project as it is stored: null for this machine, or the machine's id. Throws

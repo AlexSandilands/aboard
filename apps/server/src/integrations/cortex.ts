@@ -65,6 +65,7 @@ export const CLOUD_STANDS = {
   remoteWork: HERE,
   machineProviders: HERE,
   machineProjects: HERE,
+  folderProjects: HERE,
   // Run and proposed on the machines with the project's checkout.
   projectChecks: HERE,
   // Sent to the connected machines (skillSyncs.ts).

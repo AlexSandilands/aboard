@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { createFakeGithub, fakePr } from "../../test/fakeGithub.ts";
 import { createFakeGithubApp } from "../../test/fakeGithubApp.ts";
@@ -300,9 +301,40 @@ describe("a cloud server's poll", () => {
     github.install({ id: 1, account: "kay", repositories: null });
     const added = h.services.links.add(task.id, { value: "https://github.com/kay/other/pull/3" }, "test");
     await expect(h.integrations.refreshLink(added.id)).rejects.toThrow(
-      "isn't the repository of a project on this board",
+      "kay/other isn't the repository of a project on this board, so the server's GitHub App isn't used for it here. " +
+        "Board's is github.com/kay/board: add a project of github.com/kay/other, or change Board's Repository in Settings",
     );
     expect(github.requests.filter((r) => r.path === "/graphql")).toEqual([]);
+  });
+
+  it("names the project to give a repository none has, and where", async () => {
+    const { h, connect } = cloud();
+    await connect();
+    const { projects, tasks, links, fleet } = h.services;
+    const refusal = async (repo: string, projectId: string) => {
+      const task = tasks.create({ title: "Task", projectId });
+      const added = links.add(task.id, { value: `https://github.com/${repo}/pull/3` }, "test");
+      return h.integrations.refreshLink(added.id).then(
+        () => "",
+        (error: Error) => error.message,
+      );
+    };
+    // The task's project has none.
+    const site = projects.create({ title: "Site" });
+    expect(await refusal("kay/site", site.id)).toContain(
+      "Set Site's Repository to github.com/kay/site in Settings, under Projects",
+    );
+    // The folder that is a checkout of it says more than which task links it.
+    const machine = fleet.add({ instanceId: randomUUID(), name: "pc", routes: [{ kind: "socket", deviceId: "pc" }] });
+    const notes = projects.create({ title: "Notes", onMachine: { machineId: machine.id, folder: "/srv/notes" } });
+    projects.noticeRemote(machine.id, "/srv/notes", "git@github.com:Kay/Notes.git");
+    expect(await refusal("Kay/Notes", site.id)).toContain(
+      `Set ${notes.title}'s Repository to github.com/kay/notes in Settings, under Projects`,
+    );
+    // General is no repository's.
+    expect(await refusal("kay/loose", projects.general().id)).toContain(
+      "Add a project of github.com/kay/loose to use it",
+    );
   });
 });
 

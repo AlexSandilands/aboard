@@ -30,7 +30,8 @@ export type ProjectFolder = z.infer<typeof ProjectFolder>;
 
 /**
  * `fs.browse`: a machine's sub-folders of `path` (its user's home folder when left out), for the folder pickers. Folders
- * only, hidden ones left out; on Windows "/" lists the drives. Read only.
+ * only, hidden ones left out; on Windows "/" lists the drives. It says which repository `path` itself is a checkout of,
+ * so a folder added as a project is known by it (cortex.md#adding-a-folder). Read only.
  */
 export const FS_BROWSE_OPERATION = defineMachineOperation({
   id: "fs.browse",

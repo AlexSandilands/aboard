@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, realpathSync, statSync, type Dirent } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
-import type { MachineCheckoutCheck } from "@repo/contracts";
+import { repositoryAddressOf, type MachineCheckoutCheck } from "@repo/contracts";
 import type { RunGit } from "../../integrations/backup/backup.ts";
 import { canonicalPath } from "../../sail/worktrees.ts";
 import { remoteIdentity } from "../shared/repositoryOf.ts";
@@ -171,7 +171,8 @@ export async function checkCheckout(
   if (!url)
     return { check: refused(`${display} has no \`origin\` remote to check against ${remote}`, display), folder: null };
   const found = remoteIdentity(url);
-  if (found !== remote) {
+  // By address too: GitHub's SSH over the HTTPS port (`ssh.github.com`) is the repository the board calls `github.com`.
+  if (found !== remote && (found === null || repositoryAddressOf(url) !== repositoryAddressOf(remote))) {
     return {
       check: refused(
         found ? `${display} is a clone of ${found}, not ${remote}` : `${display}'s origin, ${url}, names no repository`,
@@ -244,6 +245,21 @@ async function originOf(gitDir: string): Promise<string | null> {
   const config = await readFile(join(gitDir, "config"), "utf8").catch(() => "");
   const section = /\[remote\s+"origin"\]([^[]*)/.exec(config)?.[1] ?? "";
   return /^\s*url\s*=\s*(.+?)\s*$/m.exec(section)?.[1] ?? null;
+}
+
+/**
+ * The address of the repository `folder` is the top of a main checkout of, by its `origin`; null for anything else: a
+ * folder inside a checkout, a linked worktree or submodule (whose `.git` is a file), one with no `origin`. Read from
+ * its files, with no git, as it is asked at every step of a folder picker and in every status.
+ */
+export async function checkoutRepository(folder: string): Promise<string | null> {
+  try {
+    if (!statSync(join(folder, ".git")).isDirectory()) return null;
+  } catch {
+    return null;
+  }
+  const url = await originOf(join(folder, ".git"));
+  return url ? repositoryAddressOf(url) : null;
 }
 
 /**

@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { CallerTrust } from "../access/devices.ts";
 import { ProviderId } from "../providers/providers.ts";
-import { MachineCheckout } from "./machineProjects.ts";
+import { MachineCheckout, MachineFolderRemote } from "./machineProjects.ts";
 import { SERVER_LAUNCHER_NAME } from "./runnerInstall.ts";
 import { AnyServerRole } from "../schemas.ts";
 import { SailLimitsOverride } from "../sail/sailLimits.ts";
@@ -402,6 +402,13 @@ export const MachineStatus = z.object({
     .optional()
     .transform((value) =>
       Array.isArray(value) ? value.flatMap((p) => MachineCheckout.safeParse(p).data ?? []) : null,
+    ),
+  /** Its folder projects' folders that have a repository by now; empty from a runner that doesn't say. */
+  folderRemotes: z
+    .unknown()
+    .optional()
+    .transform((value) =>
+      Array.isArray(value) ? value.flatMap((f) => MachineFolderRemote.safeParse(f).data ?? []) : [],
     ),
   /** The zone its clock goes by; null from a runner without `projectWork`, or one this board doesn't know. */
   timeZone: z

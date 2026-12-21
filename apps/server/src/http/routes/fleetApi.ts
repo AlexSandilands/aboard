@@ -45,6 +45,7 @@ import {
   type MachineProjectT3,
   SetMachineCheckoutRequest,
   type MachineCheckout,
+  type MachineFolderRemote,
   type MachineProjectsResponse,
   MachineJobQuery,
   MachineSettingsInput,
@@ -70,7 +71,7 @@ import type { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
 import type { AppContext } from "../../app.ts";
-import { checkCheckout, shortenHome, suggestCheckouts } from "../../fleet/runner/projectFolders.ts";
+import { checkCheckout, checkoutRepository, shortenHome, suggestCheckouts } from "../../fleet/runner/projectFolders.ts";
 import { machinePairingOf } from "../guard.ts";
 import { AppError } from "../../errors.ts";
 import { elapsed, logInfo, messageOf } from "../../integrations/util.ts";
@@ -182,6 +183,15 @@ export function registerFleetApiRoutes(
       path: checkout ? shortenHome(checkout, folders.home) : null,
       state: checkout === null ? "not-set-up" : existsSync(checkout) ? "ready" : "missing",
     }));
+  /** The folders of its folder projects that have a repository by now, for the board to know them by it. */
+  const folderRemotes = async (): Promise<MachineFolderRemote[]> => {
+    const found = await Promise.all(
+      services.workingCopies
+        .folderProjects()
+        .map(async (folder) => ({ folder, repository: await checkoutRepository(folder) })),
+    );
+    return found.flatMap(({ folder, repository }) => (repository ? [{ folder, repository }] : []));
+  };
   // A board the server deleted: its store here goes too (ADR 0038).
   app.delete(
     `${FLEET_STORES_PATH}/:boardId`,
@@ -215,6 +225,7 @@ export function registerFleetApiRoutes(
         sudo: ready?.sudo ?? null,
         timeZone: localTimeZone(),
         checkouts: checkouts(),
+        folderRemotes: await folderRemotes(),
         sharesSessions: machineSharesSessions(),
       } satisfies MachineStatusInput);
     }),

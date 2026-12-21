@@ -965,6 +965,18 @@ export const CreateProjectInput = z.object({
 });
 export type CreateProjectInput = z.infer<typeof CreateProjectInput>;
 
+/**
+ * `POST /api/projects`: the project, and for one asked for by a folder on a machine, how it came about, as the folder's
+ * repository may have a project already (docs/features/cortex.md#adding-a-folder).
+ */
+export const AddedProject = Project.extend({
+  /** `added` just now, `restored` from the archive, or `existing`: the repository's project, already on the board. */
+  outcome: z.enum(["added", "restored", "existing"]).optional(),
+  /** What the user should know of its folder on that machine: it keeps another one, or this one couldn't be set. */
+  note: z.string().nullable().optional(),
+});
+export type AddedProject = z.infer<typeof AddedProject>;
+
 export const UpdateProjectInput = z.object({
   title: z.string().trim().min(1).optional(),
   workspaceRoot: z.string().trim().min(1).nullable().optional(),
@@ -1414,6 +1426,11 @@ export const FsBrowseResult = z.object({
   path: z.string(),
   parentPath: z.string().nullable(),
   entries: z.array(z.object({ name: z.string(), fullPath: z.string() })),
+  /**
+   * The address of the repository the folder is a checkout of (`github.com/owner/repo`), by its `origin`: only for the
+   * top of a main checkout. Null for any other folder; left out by a machine from before it was read.
+   */
+  repository: z.string().nullable().optional(),
 });
 export type FsBrowseResult = z.infer<typeof FsBrowseResult>;
 

@@ -67,6 +67,7 @@ import type { Checkouts } from "../fleet/runner/checkouts.ts";
 import type { MachineJobs } from "../fleet/runner/jobs.ts";
 import type { LoginDetector } from "../fleet/runner/logins.ts";
 import type { MachineFixes } from "../fleet/cortex/fixes.ts";
+import type { FolderProjects } from "../fleet/cortex/folderProjects.ts";
 import type { MachineProjects } from "../fleet/cortex/projects.ts";
 import type { ProjectChecks } from "../fleet/cortex/projectChecks.ts";
 import type { SkillSyncs } from "../fleet/cortex/skillSyncs.ts";
@@ -168,6 +169,8 @@ export interface Integrations {
   readonly machineProviders: MachineProvidersIntegration;
   /** Each project's folder on a board's machines: what they report, checking a folder, setting one up (ADR 0019). */
   readonly machineProjects: MachineProjects;
+  /** Folders on machines as projects: adding one, and keying a folder project by the repository its folder has gained. */
+  readonly folderProjects: FolderProjects;
   /** Each project's checklist: an agent proposing it, the board running it on each machine (docs/features/fleet.md#a-projects-checklist). */
   readonly projectChecks: ProjectChecks;
   /** The board's skills on each machine: sending them, what each answered (docs/features/mcp.md#the-boards-skills). */

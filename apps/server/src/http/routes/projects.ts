@@ -1,4 +1,5 @@
 import {
+  type AddedProject,
   CreateProjectInput,
   SetProjectChecklistInput,
   type ProjectChecklistView,
@@ -30,7 +31,12 @@ export function registerProjectRoutes(app: Hono, { services, integrations }: App
       if (input.onMachine && !ownerAtBrowser(c)) {
         return forbidden(c, "Only the owner can make a project of a folder on a machine, signed in with a browser");
       }
-      return c.json(services.projects.create(input), 201);
+      if (input.onMachine) {
+        // Which project that is depends on the folder's repository (docs/features/cortex.md#adding-a-folder).
+        const added = await integrations.folderProjects.add(input.onMachine, input);
+        return c.json(added satisfies AddedProject, added.outcome === "existing" ? 200 : 201);
+      }
+      return c.json(services.projects.create(input) satisfies AddedProject, 201);
     }),
   );
   // The lane for work with no code project; brought back if it was archived or deleted.
@@ -48,7 +54,13 @@ export function registerProjectRoutes(app: Hono, { services, integrations }: App
   );
   app.patch(
     "/api/projects/:id",
-    handle(async (c) => c.json(services.projects.update(idParam(c), await parseBody(c, UpdateProjectInput)))),
+    handle(async (c) => {
+      const input = await parseBody(c, UpdateProjectInput);
+      const before = services.projects.get(idParam(c));
+      const after = services.projects.update(before.id, input);
+      if (input.repository) await integrations.folderProjects.keepFolder(before, after);
+      return c.json(services.projects.get(after.id));
+    }),
   );
   // A project with tasks a machine holds is deleted once they are back: 202 with the project, saying what it waits for.
   app.delete(

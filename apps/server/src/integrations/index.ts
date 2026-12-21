@@ -52,7 +52,7 @@ import { createBucketIntegration } from "./bucket/index.ts";
 import { createBucketStore } from "./bucket/s3.ts";
 import { toAppError } from "./git/gitHost.ts";
 import { createGitHosts, gitHostActions, gitHostIssues } from "./git/gitHosts.ts";
-import { createGithubApp, githubRepositories } from "./git/githubApp.ts";
+import { createGithubApp, githubRepositories, projectWanting } from "./git/githubApp.ts";
 import { createGithubHost } from "./git/githubHost.ts";
 import { createGithubLogins } from "./git/githubLogins.ts";
 import { createRepoUrls } from "./git/gitRemote.ts";
@@ -88,6 +88,7 @@ import { createLaunchHandOver, noLaunchHandOver, type LaunchHandOver } from "../
 import { createMachineJobs } from "../fleet/runner/jobs.ts";
 import { createReattacher } from "../fleet/cortex/reattach.ts";
 import { createMachineFixes } from "../fleet/cortex/fixes.ts";
+import { createFolderProjects } from "../fleet/cortex/folderProjects.ts";
 import { createMachineProjects } from "../fleet/cortex/projects.ts";
 import { createProjectChecks } from "../fleet/cortex/projectChecks.ts";
 import { createChecklistGenerator } from "./projectChecklist.ts";
@@ -167,6 +168,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
             remember: (login) => deps.services().githubBots.remember(login),
           },
           repositories: () => githubRepositories(deps.services().projects.list({ includeArchived: true })),
+          wanting: (repo) => projectWanting(deps.services(), repo),
           ...(overrides.githubFetch ? { fetch: overrides.githubFetch } : {}),
         })
       : null;
@@ -819,6 +821,18 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     ...(overrides.log ? { log: overrides.log } : {}),
     ...(overrides.now ? { now: overrides.now } : {}),
   });
+  const folderProjects = createFolderProjects({
+    services: deps.services,
+    fleet,
+    projects: machineProjects,
+    elsewhere: (address) => {
+      const { server } = deps;
+      return (server?.projectMoves?.().repositoryElsewhere(server.boardId, address) ?? []).length > 0;
+    },
+    bus: deps.bus,
+    ...(overrides.now ? { now: overrides.now } : {}),
+    ...(overrides.log ? { log: overrides.log } : {}),
+  });
   const machineFixes = createMachineFixes({
     services: deps.services,
     fleet,
@@ -1157,6 +1171,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     remoteWork,
     machineProviders,
     machineProjects,
+    folderProjects,
     projectChecks,
     skillSyncs,
     machineFixes,
@@ -1210,6 +1225,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
         fleetSync.start();
         sailSync.start();
         projectChecks.start();
+        folderProjects.start();
         // A skill, a machine's choice or the providers switched on changed, or a restore replaced them: the machines get the
         // new list.
         unfollowSkills = deps.bus.subscribe((event) => {
@@ -1244,6 +1260,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
       fleetSync.stop();
       sailSync.stop();
       projectChecks.stop();
+      folderProjects.stop();
       unfollowSkills?.();
       unfollowSkills = null;
       skillSyncs.stop();
