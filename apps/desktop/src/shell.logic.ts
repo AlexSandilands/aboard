@@ -14,6 +14,7 @@ import {
   type DesktopUpdateState,
   type GitHubRepository,
 } from "@repo/contracts";
+import type { ShellPage } from "./shellPage.logic.ts";
 
 /**
  * True when a `/api/health` body comes from our server in `role`, not some other app holding the port, nor one of ours
@@ -576,4 +577,20 @@ export function takeoverDialog(url: string): { message: string; detail: string; 
       "remove it from that server's machines afterwards. Nothing on that server is deleted.",
     buttons: ["Stop and run the server here", "Cancel"],
   };
+}
+
+type FirstRunPage = Extract<ShellPage, { kind: "first-run" }>;
+
+/** How asking to take this computer's runner back from another server went: `refused` when it didn't stop there. */
+export type Takeover = { taken: true } | { taken: false; refused: string | null };
+
+/**
+ * The first run again after This computer stopped at the takeover: with why when the runner refused, and as it was
+ * when the user cancelled.
+ */
+export function firstRunAfterTakeover(
+  firstRun: FirstRunPage,
+  takeover: Extract<Takeover, { taken: false }>,
+): FirstRunPage {
+  return takeover.refused ? { ...firstRun, refused: takeover.refused } : firstRun;
 }
