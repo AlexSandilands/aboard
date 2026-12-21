@@ -397,6 +397,31 @@ describe("the boards of a server", TIMEOUT, () => {
     expect((await s.list()).map((b) => b.name)).toEqual(["Main", "Home"]);
   });
 
+  it("calls the starter board untouched until it is renamed, has a task (deleted too) or a project", async () => {
+    const s = await boardsServer();
+    const id = s.host.defaultId();
+    expect(s.host.moving.untouchedStarter()).toBe(id);
+    const ctx = s.host.moving.contextOf(id)!;
+    const { generalProjectId } = await s.json<BoardSnapshot>("/api/board");
+    const task = ctx.services.tasks.create({ projectId: generalProjectId!, title: "Gone again" });
+    ctx.services.tasks.delete([task.id], {}, "user");
+    expect(s.host.moving.untouchedStarter()).toBeNull();
+
+    const projects = await boardsServer();
+    projects.host.moving.contextOf(projects.host.defaultId())!.services.projects.create({ title: "App" });
+    expect(projects.host.moving.untouchedStarter()).toBeNull();
+
+    const renamed = await boardsServer();
+    const rename = (name: string) =>
+      renamed.request(`${BOARDS_PATH}/${renamed.host.defaultId()}`, { method: "PATCH", json: { name } });
+    expect((await rename("Home")).status).toBe(200);
+    expect(renamed.host.moving.untouchedStarter()).toBeNull();
+    // Another board beside it changes nothing.
+    expect((await rename("Main")).status).toBe(200);
+    await renamed.add("Personal");
+    expect(renamed.host.moving.untouchedStarter()).toBe(renamed.host.defaultId());
+  });
+
   it("lets nothing but a page of its own change the boards", async () => {
     const s = await boardsServer();
     const { id } = await s.add("Personal");

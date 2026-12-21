@@ -1275,6 +1275,69 @@ describe("bringing the old folder's boards into a Cortex on this computer", () =
   });
 });
 
+describe("a first run's bring, which takes the starter board's place", () => {
+  const bringReplacing = (browser: Awaited<ReturnType<typeof ownerBrowser>>) =>
+    browser.request(`${OLD_BOARDS_PATH}/bring`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ replaceStarter: true }),
+    });
+  const names = (cloud: BoardsServer) => cloud.host.list().map((b) => b.name);
+
+  it("deletes the untouched starter board: the brought boards keep their names, and the old default one opens", async () => {
+    const old = await oldFolder();
+    const cloud = await cortexOn(old.dir);
+    const starter = cloud.host.defaultId();
+    expect(names(cloud)).toEqual([old.name]);
+    const res = await bringReplacing(await ownerBrowser(cloud));
+    expect(res.status).toBe(200);
+    expect(((await res.json()) as BroughtBoards).boards.map((b) => b.name)).toEqual([old.name, "Side"]);
+    await vi.waitFor(() => expect(names(cloud)).toEqual([old.name, "Side"]));
+    expect(cloud.host.store.boards.get(starter)).toBeNull();
+    const opens = cloud.host.list().find((b) => b.id === cloud.host.defaultId())!;
+    expect(opens.name).toBe(old.name);
+    expect(cloud.host.moving.contextOf(opens.id)!.services.tasks.detail(old.task.id).title).toBeTruthy();
+    // Its files went with it, and a restart makes no new one.
+    expect(existsSync(join(cloud.config.homeDir, "data.sqlite"))).toBe(false);
+    const restarted = await cloud.restart();
+    expect(names(restarted)).toEqual([old.name, "Side"]);
+    expect(restarted.host.list().find((b) => b.id === restarted.host.defaultId())!.name).toBe(old.name);
+  });
+
+  it("keeps a starter board that was used, and the brought ones get free names", async () => {
+    const old = await oldFolder();
+    const cloud = await cortexOn(old.dir);
+    const starter = cloud.host.defaultId();
+    const ctx = cloud.host.moving.contextOf(starter)!;
+    ctx.services.tasks.create({ projectId: ctx.services.projects.findGeneral()!.id, title: "Mine" });
+    expect((await bringReplacing(await ownerBrowser(cloud))).status).toBe(200);
+    expect(names(cloud).toSorted()).toEqual([old.name, `${old.name} 2`, "Side"].toSorted());
+    expect(cloud.host.defaultId()).toBe(starter);
+  });
+
+  it("keeps it for a bring that didn't ask, and for one that failed", async () => {
+    const old = await oldFolder();
+    const plain = await cortexOn(old.dir);
+    const starter = plain.host.defaultId();
+    expect((await (await ownerBrowser(plain)).request(`${OLD_BOARDS_PATH}/bring`, { method: "POST" })).status).toBe(
+      200,
+    );
+    expect(names(plain).toSorted()).toEqual([old.name, `${old.name} 2`, "Side"].toSorted());
+    expect(plain.host.defaultId()).toBe(starter);
+
+    const failing = await cortexOn(old.dir, {
+      bringCrash: (n) => {
+        if (n === 1) throw new Error("the disk is full");
+      },
+    });
+    const kept = failing.host.defaultId();
+    expect((await bringReplacing(await ownerBrowser(failing))).status).toBe(500);
+    expect(names(failing)).toEqual([old.name]);
+    expect(failing.host.defaultId()).toBe(kept);
+    expect(failing.host.moving.untouchedStarter()).toBe(kept);
+  });
+});
+
 /** Uploads a file to Cortex in parts, as the page does, and imports it. */
 async function importFile(browser: Awaited<ReturnType<typeof ownerBrowser>>, path: string): Promise<Response> {
   const bytes = readFileSync(path);

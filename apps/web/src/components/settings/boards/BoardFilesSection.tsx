@@ -1,6 +1,7 @@
 import {
   BOARD_FILE_EXTENSION,
   broughtBoardLine,
+  FIRST_RUN_FROM,
   migrationProjectLine,
   oldFolderSummary,
   oldWorktreeWork,
@@ -11,6 +12,7 @@ import {
   typedPathMatches,
 } from "@repo/contracts";
 import { DownloadIcon, FolderInputIcon, UploadIcon } from "lucide-react";
+import { useLocation } from "@tanstack/react-router";
 import { useId, useRef, useState } from "react";
 import { BoardDot } from "~/components/boards/BoardDot";
 import { Button } from "~/components/ui/button";
@@ -255,7 +257,9 @@ function RemoveFolderDialog({
  */
 function OldBoardsSection() {
   const view = useOldBoards();
-  const bring = useBringOldBoards();
+  // Opened by the desktop's first run, Bring them in takes the starter board's place.
+  const fromFirstRun = useLocation({ select: (l) => (l.search as { from?: string }).from === FIRST_RUN_FROM });
+  const bring = useBringOldBoards({ replaceStarter: fromFirstRun });
   const [removing, setRemoving] = useState(false);
   const row = oldBoardsRow(view);
   if (row === null) return null;

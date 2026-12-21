@@ -132,9 +132,23 @@ export interface MovingBoards {
   /**
    * Puts a staged board on the list and opens it, under a name no board has, held: it answers no request and starts no
    * work until `release`, so nothing is done in a board the bring may take off again. Throws if it can't open, taking it
-   * off the list again but keeping its files; throws CONFLICT while the server moves away.
+   * off the list again but keeping its files; throws CONFLICT while the server moves away. `beside`: a board whose name
+   * it may take, as it goes once the bring is done (`replaceStarter`).
    */
-  listStaged(id: string, board: { name: string; color: number; archived?: boolean }): Promise<ListedBoard>;
+  listStaged(
+    id: string,
+    board: { name: string; color: number; archived?: boolean; beside?: string | null },
+  ): Promise<ListedBoard>;
+  /**
+   * The starter board, while nothing was ever done on it: the first board, running, never renamed, with no task ever
+   * made (deleted ones too) and no project but General. Null for any other, or none.
+   */
+  untouchedStarter(): string | null;
+  /**
+   * A first-run bring is done: deletes the starter board and its files, so the boards brought are all there is and the
+   * first of them opens. One that was used meanwhile stays, and a brought board that took its name gets a free one.
+   */
+  replaceStarter(id: string): Promise<void>;
   /** The bring that listed it is done: the board answers and starts. */
   release(id: string): Promise<void>;
   /** Takes a board a bring holds off the list again, and its files: only that bring's, or the next start's undo. */
@@ -478,8 +492,8 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
     return result;
   };
 
-  const freeName = (wanted: string): string => {
-    const taken = new Set(everyRecord().map((b) => b.name.toLowerCase()));
+  const freeName = (wanted: string, beside: string | null = null): string => {
+    const taken = new Set(everyRecord().flatMap((b) => (b.id === beside ? [] : [b.name.toLowerCase()])));
     if (!taken.has(wanted.toLowerCase())) return wanted;
     // "Main 2" taken too becomes "Main 3", not "Main 2 2".
     const base = wanted.replace(/ \d+$/, "").slice(0, 55);
@@ -487,6 +501,41 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
       const name = `${base} ${n}`;
       if (!taken.has(name.toLowerCase())) return name;
     }
+  };
+  const countIn = (db: Db, sql: string, ...args: string[]): number => (db.prepare(sql).get(...args) as { n: number }).n;
+  /** See `MovingBoards.untouchedStarter`. */
+  const untouchedStarter = (): BoardRecord | null => {
+    const record = firstRecord();
+    const ctx = record ? runtimes.get(record.id)?.ctx : null;
+    if (!record || !ctx || record.archivedAt !== null || record.name !== FIRST_BOARD_NAME) return null;
+    const general = ctx.services.projects.findGeneral()?.id ?? "";
+    const tasks = countIn(ctx.db, "SELECT count(*) AS n FROM tasks");
+    const projects = countIn(ctx.db, "SELECT count(*) AS n FROM projects WHERE id != ?", general);
+    return tasks === 0 && projects === 0 ? record : null;
+  };
+  /**
+   * Takes a board off the list for good, with its files: what `delete` does once it is allowed. `beforeFiles` runs once
+   * it is off the list and closed, before its files go.
+   */
+  const dropBoard = async (record: BoardRecord, beforeFiles?: () => Promise<void>): Promise<void> => {
+    const { id } = record;
+    // The machines' worktrees of it are checked as these were, and their refusal keeps the board too.
+    await machines.dropStores(id);
+    shut(runtimes.get(id));
+    runtimes.delete(id);
+    for (const close of closing) close();
+    if (record.first) mirror.flush();
+    store.write(() => {
+      store.boards.delete(record, new Date().toISOString());
+      // Its machines work for the other boards too, with the same credentials.
+      if (machines.ready()) store.devices.moveOfBoard(id, defaultId());
+      else store.devices.deleteOfBoard(id);
+    });
+    await beforeFiles?.();
+    machines.boardDeleted(id);
+    const left = removeBoardFiles(config, record);
+    store.boards.setFilesLeft(id, left);
+    if (left.length > 0) log.warn(`[boards] some files of ${record.name} are in use and go at the next start`);
   };
   const stagedRecord = (id: string): BoardRecord => ({
     id,
@@ -507,7 +556,7 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
       const place = boardConfig(config, stagedRecord(id));
       return { id, dbPath: place.dbPath, attachmentsDir: place.attachmentsDir, folder: place.homeDir };
     },
-    listStaged: (id, { name, color, archived }) =>
+    listStaged: (id, { name, color, archived, beside = null }) =>
       inTurn(() => {
         const there = store.boards.get(id);
         if (there) return listed(there);
@@ -516,7 +565,7 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
         const now = new Date().toISOString();
         const record: BoardRecord = {
           ...stagedRecord(id),
-          name: freeName(name),
+          name: freeName(name, beside),
           color,
           createdAt: now,
           lastUsedAt: now,
@@ -559,6 +608,24 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
         changed();
       }),
     held: (id) => held.has(id),
+    untouchedStarter: () => untouchedStarter()?.id ?? null,
+    replaceStarter: (id) =>
+      inTurn(async () => {
+        const record = store.boards.get(id);
+        if (!record) return;
+        const others = records().filter((b) => b.id !== id);
+        // Looked at again: a task made on it while the bring ran keeps it.
+        if (untouchedStarter()?.id === id && others.some((b) => b.archivedAt === null)) {
+          await dropBoard(record);
+          logInfo(log, "boards", `deleted the starter board ${record.name}, as the boards brought take its place`);
+          changed();
+          return;
+        }
+        for (const other of others.filter((b) => b.name.toLowerCase() === record.name.toLowerCase())) {
+          store.write(() => store.boards.update(other.id, { name: freeName(other.name), color: other.color }));
+        }
+        changed();
+      }),
     checkStaged(id) {
       if (store.boards.get(id)) return;
       const runtime = open(stagedRecord(id));
@@ -871,28 +938,14 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
               `changes that aren't committed, or can't be read: ${unsaved.join(", ")}. Commit the changes or remove the folder first.`,
           );
         }
-        // The machines' worktrees of it are checked as these were, and their refusal keeps the board too.
-        await machines.dropStores(id);
-        shut(runtimes.get(id));
-        runtimes.delete(id);
-        for (const close of closing) close();
-        if (record.first) mirror.flush();
-        store.write(() => {
-          store.boards.delete(record, new Date().toISOString());
-          // Its machines work for the other boards too, with the same credentials.
-          if (machines.ready()) store.devices.moveOfBoard(id, defaultId());
-          else store.devices.deleteOfBoard(id);
+        await dropBoard(record, async () => {
+          // By git, so that their repositories don't keep the branches for folders that are gone. The branches stay.
+          for (const path of worktrees) {
+            await removeWorktree(runGit, path, { branchPrefixes: [] }).catch((error: unknown) =>
+              log.warn(`[boards] git still lists the worktree ${path}: ${messageOf(error)}`),
+            );
+          }
         });
-        // By git, so that their repositories don't keep the branches for folders that are gone. The branches stay.
-        for (const path of worktrees) {
-          await removeWorktree(runGit, path, { branchPrefixes: [] }).catch((error: unknown) =>
-            log.warn(`[boards] git still lists the worktree ${path}: ${messageOf(error)}`),
-          );
-        }
-        machines.boardDeleted(id);
-        const left = removeBoardFiles(config, record);
-        store.boards.setFilesLeft(id, left);
-        if (left.length > 0) log.warn(`[boards] some files of ${record.name} are in use and go at the next start`);
         logInfo(log, "boards", `deleted ${record.name}`);
         changed();
       }),

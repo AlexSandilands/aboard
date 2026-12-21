@@ -97,7 +97,7 @@ export interface BoardBringing {
   /** The old folder on this computer, and what bringing it last did. */
   old(): Promise<OldBoardsView>;
   /** Reads the old folder and builds its boards here. */
-  bringOld(by: Requester): Promise<BroughtBoards>;
+  bringOld(by: Requester, options?: { replaceStarter?: boolean }): Promise<BroughtBoards>;
   /**
    * Deletes the old folder for good, once its boards are here: `typed` is its path, `warned` the view's warnings the
    * owner was shown.
@@ -419,7 +419,7 @@ export function createBoardBringing(
       return { found: true, report: read.report, brought: null, removed: false, warnings: [] };
     },
 
-    bringOld: (by) =>
+    bringOld: (by, { replaceStarter = false } = {}) =>
       inTurn(async () => {
         const dir = oldDir();
         if (!dir || !hasOldData(dir))
@@ -457,7 +457,16 @@ export function createBoardBringing(
                 held: b.preview.held,
               })),
               // The folders are this computer's, and so on this Cortex's own runner.
-              { by, now, log, runners: ownRunner ? [ownRunner] : [], from: "old-folder", ...journal, ...testCrash },
+              {
+                by,
+                now,
+                log,
+                runners: ownRunner ? [ownRunner] : [],
+                from: "old-folder",
+                replaceStarter,
+                ...journal,
+                ...testCrash,
+              },
             ),
           (done) => {
             result = {

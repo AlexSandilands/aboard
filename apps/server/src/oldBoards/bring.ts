@@ -58,6 +58,11 @@ export interface BringDeps {
    * go. A stop before it ends is undone; after it, nothing is.
    */
   commit: (result: { boards: BroughtBoard[]; waiting: WaitingFolder[] }) => Promise<void>;
+  /**
+   * The app's first run asked for it: the boards take the place of the starter board, while it is untouched
+   * (`MovingBoards.untouchedStarter`). They keep their own names, and once they are let go it is deleted.
+   */
+  replaceStarter?: boolean;
   /** Tests: stops after the `n`th board (from 0) is on the list, as if the server died there. */
   crash?: (n: number) => void;
 }
@@ -172,6 +177,8 @@ export async function bringBoards(
   const machineId = folderMachineOf(host, deps.runners);
   /** Each board's folders to set once it is let go, and the titles to name them by. */
   const toPlace: Array<{ wanted: Array<{ projectId: string; folder: string }>; titles: Map<string, string> }> = [];
+  // Set aside before any is named, so the old default board stays "Main". Only with a board that runs to take its place.
+  const starter = deps.replaceStarter && boards.some((b) => !b.archived) ? host.moving.untouchedStarter() : null;
   try {
     for (const board of boards) {
       const at = deps.now().toISOString();
@@ -209,6 +216,7 @@ export async function bringBoards(
         name: board.name,
         color: board.color,
         archived: board.archived,
+        beside: starter,
       });
       // The name it got: one taken already gets the next free number.
       made[made.length - 1] = { id: listed.id, name: listed.name };
@@ -263,7 +271,12 @@ export async function bringBoards(
     }
     throw error;
   }
-  // Kept and let go: the folders are set now, and those that can't be yet wait.
+  // Kept and let go: the starter board goes, and the folders are set now, and those that can't be yet wait.
+  if (starter) {
+    await host.moving.replaceStarter(starter).catch((error: unknown) => {
+      deps.log.warn(`[boards] couldn't delete the starter board: ${messageOf(error)}`);
+    });
+  }
   const waiting: WaitingFolder[] = [];
   for (const [i, board] of brought.entries()) {
     const { wanted, titles } = toPlace[i]!;
