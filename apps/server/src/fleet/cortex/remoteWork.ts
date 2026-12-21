@@ -16,6 +16,7 @@ import {
   type MachineDetachedSessionRequest,
   FLEET_SETTINGS_PATH,
   FLEET_T3_PATH,
+  T3ModelCatalog,
   FLEET_TRANSCRIPT_PATH,
   keptOnMachine,
   notSharingSessions,
@@ -162,6 +163,11 @@ export interface RemoteWork {
     machine: { id: string; name: string },
     request: Extract<MachineT3Request, { op: "projectOptions" }>,
   ): Promise<unknown>;
+  /**
+   * The models of the machine's own T3 Code (`catalog`), for the board's model pickers. Throws an AppError saying so
+   * for a machine too old to answer, one that can't be reached, and with the machine's own sentence for a refusal.
+   */
+  t3Catalog(machine: { id: string; name: string }): Promise<T3ModelCatalog>;
   /** Has the machine holding the task make a CLI session's folder and link it; null for a task the board holds. */
   prepareSession(
     taskId: string,
@@ -1319,6 +1325,18 @@ export function createRemoteWork(deps: {
         `${machine.name} can't be reached`,
       ),
 
+    t3Catalog: async (machine) =>
+      T3ModelCatalog.parse(
+        await askNow(
+          machine,
+          "t3Catalog",
+          "read its T3 Code's models",
+          FLEET_T3_PATH,
+          { op: "catalog" },
+          `${machine.name} can't be reached`,
+        ),
+      ),
+
     prepareSession(taskId, request) {
       const machine = holderOf(taskId);
       if (!machine) return null;
@@ -1396,10 +1414,10 @@ export function createRemoteWork(deps: {
       start(request, update = () => {}) {
         if (request.run.sentTo) return sendRun(request.run.sentTo, request, update, false);
         const machine = holderOf(request.run.taskId);
-        // A nudge goes into the task's thread through the board's T3 integration, which reaches a thread in the
-        // holding machine's T3 Code through that machine (withMachineThreads).
-        if (!machine || request.kind === "nudge") return local.start(request, update);
-        // A machine keeps no copy: the run goes with its task (ADR 0042).
+        if (!machine) return local.start(request, update);
+        // A machine keeps no copy: the run goes with its task (ADR 0042). A nudge goes too, never to `local`, which on
+        // Cortex runs no agent: the machine posts it into the task's thread when that is in its own T3 Code, and
+        // otherwise starts the work afresh from the branch the request names (createMachineRunner).
         return sendRun(machine, request, update, true);
       },
     }),

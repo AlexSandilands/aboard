@@ -1,4 +1,11 @@
-import type { T3LaunchOptions, TaskLink } from "@repo/contracts";
+import {
+  machineT3Ready,
+  type Machine,
+  type T3LaunchOptions,
+  type T3ModelCatalog,
+  type TaskLink,
+} from "@repo/contracts";
+import { needsRunner } from "../../errors.ts";
 import type { Services } from "../../services/types.ts";
 import { messageOf, type Logger } from "../../integrations/util.ts";
 import type { T3Integration, TaskThreadLaunch } from "../../integrations/t3/t3.ts";
@@ -90,4 +97,28 @@ export function withMachineThreads(
       return t3.retryPreparation(link, runId, commandId, options);
     },
   };
+}
+
+/**
+ * T3 Code's models for the board's model pickers, from the first machine in the Fleet's order whose T3 Code is ready
+ * (machineT3Ready): Cortex has no T3 Code of its own. One that can't answer (too old, unreachable) leaves it to the next;
+ * when none can, the first one's error is the answer.
+ */
+export async function machineT3Catalog(
+  machines: readonly Pick<Machine, "id" | "name" | "connection" | "worksHere" | "t3">[],
+  read: (machine: { id: string; name: string }) => Promise<T3ModelCatalog>,
+): Promise<T3ModelCatalog> {
+  const ready = machines.filter(machineT3Ready);
+  if (ready.length === 0) {
+    throw needsRunner("Reading T3 Code's models", "Connect T3 Code on one of your machines, under Settings › Fleet.");
+  }
+  let first: unknown = null;
+  for (const machine of ready) {
+    try {
+      return await read({ id: machine.id, name: machine.name });
+    } catch (error) {
+      first ??= error;
+    }
+  }
+  throw first;
 }

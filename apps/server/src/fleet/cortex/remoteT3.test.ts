@@ -1,7 +1,7 @@
 import type { TaskLink } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
 import type { T3Integration } from "../../integrations/t3/t3.ts";
-import { withMachineThreads } from "./remoteT3.ts";
+import { machineT3Catalog, withMachineThreads } from "./remoteT3.ts";
 
 const LINK = {
   id: "link-1",
@@ -77,5 +77,40 @@ describe("a held task's T3 Code threads, from the board", () => {
   it("refuse to message a machine's thread once the task is taken back", async () => {
     const { t3 } = wrapped({ held: false });
     await expect(t3.sendToThread(LINK, "Carry on", "cmd-1")).rejects.toThrow("no longer holds the task");
+  });
+});
+
+describe("T3 Code's models for the board's pickers", () => {
+  const machine = (
+    id: string,
+    t3: "connected" | "not-connected",
+    connection: "connected" | "unreachable" = "connected",
+  ) => ({ id, name: id, connection, worksHere: true, t3: { state: t3, detail: null } }) as const;
+  const catalog = (from: string) => ({ providers: [], favorites: [{ instanceId: "claudeAgent", model: from }] });
+
+  it("are read from the first machine whose T3 Code is connected, the next when it can't answer", async () => {
+    const asked: string[] = [];
+    const read = (m: { id: string }) => {
+      asked.push(m.id);
+      return m.id === "laptop" ? Promise.reject(new Error("laptop can't be reached")) : Promise.resolve(catalog(m.id));
+    };
+    const machines = [
+      machine("away", "connected", "unreachable"),
+      machine("server", "not-connected"),
+      machine("laptop", "connected"),
+      machine("desk", "connected"),
+    ];
+    await expect(machineT3Catalog(machines, read)).resolves.toEqual(catalog("desk"));
+    expect(asked).toEqual(["laptop", "desk"]);
+    // None answers: the first one's error says why.
+    await expect(machineT3Catalog([machine("laptop", "connected")], read)).rejects.toThrow("laptop can't be reached");
+  });
+
+  it("need a machine whose T3 Code is connected", async () => {
+    const read = () => Promise.resolve(catalog("x"));
+    await expect(machineT3Catalog([machine("server", "not-connected")], read)).rejects.toMatchObject({
+      code: "NEEDS_RUNNER",
+      message: expect.stringContaining("Connect T3 Code on one of your machines"),
+    });
   });
 });
