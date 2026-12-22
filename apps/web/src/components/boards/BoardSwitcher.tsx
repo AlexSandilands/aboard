@@ -2,34 +2,35 @@ import { CheckIcon, ChevronsUpDownIcon, LayoutListIcon } from "lucide-react";
 import { BoardDot } from "~/components/boards/BoardDot";
 import { switcherBoards } from "~/components/boards/boards.logic";
 import { useOpenSettings } from "~/components/settings/shell/settingsNavigation";
+import { Button } from "~/components/ui/button";
 import { Menu, MenuGroup, MenuGroupLabel, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "~/components/ui/menu";
-import { SidebarMenuButton } from "~/components/ui/sidebar";
 import { goToBoard, useBoards } from "~/state/boards";
 
-/** Which board is open, and the others to go to. Not there while the server has only one. */
+/** The top bar's title: which board is open, and the others to go to. Just "Board" while the server has only one. */
 export function BoardSwitcher() {
   const list = useBoards().data;
   const openSettings = useOpenSettings();
   const boards = list ? switcherBoards(list, list.current) : null;
   const open = boards?.find(({ id }) => id === list?.current);
-  if (!boards || !open) return null;
+  if (!boards || !open) return "Board";
   return (
     <Menu>
       <MenuTrigger
         render={
-          <SidebarMenuButton
+          // Pulled back by its own padding, so the dot lines up where the plain title starts.
+          <Button
+            variant="ghost"
+            size="sm"
             aria-label={`Board: ${open.name}. Switch to another`}
-            className="text-sidebar-foreground"
+            className="-ms-2 min-w-0 shrink px-[calc(--spacing(2)-1px)] text-sm"
           />
         }
       >
-        <span className="flex size-4 shrink-0 items-center justify-center">
-          <BoardDot color={open.color} />
-        </span>
-        <span className="min-w-0 flex-1 truncate">{open.name}</span>
-        <ChevronsUpDownIcon className="size-3.5! opacity-70" />
+        <BoardDot color={open.color} />
+        <span className="max-w-64 min-w-0 truncate max-sm:max-w-28">{open.name}</span>
+        <ChevronsUpDownIcon className="size-3.5!" />
       </MenuTrigger>
-      <MenuPopup align="start" className="w-(--anchor-width) min-w-56">
+      <MenuPopup align="start" className="w-64">
         <MenuGroup>
           <MenuGroupLabel>Boards</MenuGroupLabel>
           {boards.map((board) => (
