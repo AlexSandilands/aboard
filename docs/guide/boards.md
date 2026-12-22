@@ -17,8 +17,8 @@ there.
 
 ## Switch between boards
 
-Once there are two, the board's name is at the top of the sidebar. Click it and pick another. Each board has its own
-address, so you can bookmark one or keep two open in two tabs. The tab says which board it is.
+Once there are two, the open board's name is in the top bar, where it said **Board** before. Click it and pick another.
+Each board has its own address, so you can bookmark one or keep two open in two tabs. The tab says which board it is.
 
 Pop-ups and badges come from the boards you have open. A board you haven't open keeps its notifications in its inbox.
 
