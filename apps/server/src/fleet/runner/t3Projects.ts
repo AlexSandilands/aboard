@@ -11,7 +11,7 @@ import type { Services } from "../../services/types.ts";
 import type { RunGit } from "../../integrations/backup/backup.ts";
 import type { T3Integration, T3ShellProject } from "../../integrations/t3/t3.ts";
 import { messageOf } from "../../integrations/util.ts";
-import { remoteIdentity } from "../shared/repositoryOf.ts";
+import { configuredOrigin, remoteIdentity } from "../shared/repositoryOf.ts";
 import { shortenHome } from "./projectFolders.ts";
 
 // A project's checkout on this runner as a project in this machine's own T3 Code
@@ -34,8 +34,7 @@ const folderKey = (path: string): string => {
 
 /** The repository a folder's `origin` names, as configured (as the checkout was checked); null for none. */
 export async function originOf(folder: string, runGit: RunGit): Promise<string | null> {
-  const result = await runGit(["config", "--get", "remote.origin.url"], folder).catch(() => null);
-  const url = result?.code === 0 ? result.stdout.trim() : "";
+  const url = await configuredOrigin(folder, runGit).catch(() => "");
   return url ? remoteIdentity(url) : null;
 }
 

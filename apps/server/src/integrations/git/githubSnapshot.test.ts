@@ -246,10 +246,10 @@ describe("mapPrSnapshot", () => {
   it("asks for the reviews, the newest 10 conversation comments and the newest 30 threads, without thread bodies", () => {
     const { query } = pollQuery([1]);
     expect(query).toContain(
-      "reviews(last: 20) { nodes { databaseId state submittedAt authorAssociation viewerDidAuthor author { login } body commit { oid } } }",
+      "reviews(last: 20) { nodes { databaseId state submittedAt authorAssociation viewerDidAuthor author { __typename login } body commit { oid } } }",
     );
     expect(query).toContain(
-      "comments(last: 10) { nodes { databaseId createdAt authorAssociation viewerDidAuthor author { login } body } }",
+      "comments(last: 10) { nodes { databaseId createdAt authorAssociation viewerDidAuthor author { __typename login } body } }",
     );
     expect(query).toContain("commit { committedDate statusCheckRollup");
     expect(query).toContain("reviewThreads(last: 30) { nodes { id isResolved viewerCanResolve");

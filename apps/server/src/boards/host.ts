@@ -26,6 +26,7 @@ import { machinesByDevice, serverMachines } from "../fleet/cortex/deviceMachines
 import { CLOUD_MACHINE_NAME } from "../integrations/backup/cloudBackup.ts";
 import { defaultRunGit } from "../integrations/backup/backup.ts";
 import type { IntegrationOverrides } from "../integrations/deps.ts";
+import { createSharedGitLogins } from "../integrations/index.ts";
 import { newPriceList } from "../integrations/usage/modelPrices.ts";
 import { logInfo, messageOf } from "../integrations/util.ts";
 import { withLogPrefix } from "../logging.ts";
@@ -219,6 +220,7 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
   /** Boards a bring has listed and not finished (`MovingBoards.listStaged`), and those of one a stop cut short. */
   const held = new Set<string>();
   const priceList = newPriceList();
+  const gitLogins = createSharedGitLogins(config, overrides);
   // Counted for the server: with a count for each board, every board would be another round of tries.
   const wrongCodes = createFailureLimit(() => new Date());
   const failedSignIns = createFailureLimit(() => new Date());
@@ -373,6 +375,7 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
     failedSignIns,
     appSignIns,
     priceList,
+    gitLogins,
     machines,
     projectMoves: () => host.projectMoves,
     serverMoves: () => host.serverMoves,

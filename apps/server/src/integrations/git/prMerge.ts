@@ -240,7 +240,7 @@ export function createPrMerges(deps: {
       if (!snapshot) throw new AppError("VALIDATION", "Refresh the PR before merging it");
       // The snapshot may be older than the app's current grant, which is what counts here.
       const known = hosts.forHost(link.ref.host);
-      const canMerge = known?.mergeAllowed ? await known.mergeAllowed(link.ref) : snapshot.canMerge;
+      const canMerge = (await known?.mergeAllowed?.(link.ref)) ?? snapshot.canMerge;
       if (!canMerge) {
         const label = known?.definition.label ?? kindLabels();
         throw new AppError("VALIDATION", `The signed-in ${label} account can't merge this PR`);

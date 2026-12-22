@@ -45,6 +45,9 @@ import {
   type MachineProjectT3,
   SetMachineCheckoutRequest,
   type MachineCheckout,
+  FLEET_FOLDER_REMOTES_PATH,
+  MachineFolderRemotesRequest,
+  type MachineFolderRemotes,
   type MachineProjectsResponse,
   MachineJobQuery,
   MachineSettingsInput,
@@ -70,10 +73,10 @@ import type { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
 import type { AppContext } from "../../app.ts";
-import { checkCheckout, shortenHome, suggestCheckouts } from "../../fleet/runner/projectFolders.ts";
+import { checkCheckout, checkoutRepository, shortenHome, suggestCheckouts } from "../../fleet/runner/projectFolders.ts";
 import { machinePairingOf } from "../guard.ts";
 import { AppError } from "../../errors.ts";
-import { elapsed, logInfo, messageOf } from "../../integrations/util.ts";
+import { elapsed, logInfo, mapWithConcurrency, messageOf } from "../../integrations/util.ts";
 import { errorResponse, handle, idParam, noContent, parseBody, parseQuery } from "../respond.ts";
 
 /**
@@ -84,6 +87,9 @@ export const BOARD_POLL_GAP_MS = 2 * 60_000;
 
 /** How long a status answer waits for the login checks, which start programs and may reach for the network. */
 const STATUS_LOGINS_WAIT_MS = 4_000;
+
+/** How many folders are asked for their repository at once: each that has one runs git. */
+const FOLDERS_AT_ONCE = 4;
 
 /** What a runner says it can do. Exported for tests that play an older one. */
 export const CAPABILITIES: MachineCapability[] = [
@@ -115,6 +121,7 @@ export const CAPABILITIES: MachineCapability[] = [
   "imports",
   "fsBrowse",
   "projectIcons",
+  "folderRemotes",
   "t3Catalog",
 ];
 
@@ -416,6 +423,23 @@ export function registerFleetApiRoutes(
       const machineName = c.req.query("machineName");
       copies.forgetProject(idParam(c), machineName);
       return noContent(c);
+    }),
+  );
+
+  // The repository each folder of the board's folder projects has by now, for the board to know them by it.
+  app.post(
+    FLEET_FOLDER_REMOTES_PATH,
+    handle(async (c) => {
+      const asked = await parseBody(c, MachineFolderRemotesRequest);
+      const remotes: MachineFolderRemotes["remotes"] = [];
+      await mapWithConcurrency(asked.folders, FOLDERS_AT_ONCE, async (folder) => {
+        try {
+          remotes.push({ folder, repository: await checkoutRepository(folder, folders.runGit) });
+        } catch {
+          // Can't be told now (a drive that isn't mounted, say): left out, so the board keeps what it knew.
+        }
+      });
+      return c.json({ remotes } satisfies MachineFolderRemotes);
     }),
   );
 

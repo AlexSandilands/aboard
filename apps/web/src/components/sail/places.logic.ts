@@ -75,7 +75,7 @@ export function placesInfo(automation: string, custom: Pick<CustomAutomation, "t
     return "Orchestrate looks over a project from its machine, unless you pick another here; on Any machine, each look goes to whichever has room. The sessions it asks for run where each task is.";
   }
   if (automation === SAIL_REVIEW_PRS) {
-    return "The board finds other people's pull requests with its GitHub App and posts the reviews; the review itself runs on the project's machine, or on Any machine on whichever has room. A task's own pull request is reviewed where the task is.";
+    return "The board finds other people's pull requests and posts the reviews with its own GitHub sign-in (Settings, under Integrations › GitHub); the review itself runs on the project's machine, or on Any machine on whichever has room. A task's own pull request is reviewed where the task is.";
   }
   if (!custom) return null;
   return custom.trigger.kind === "schedule"

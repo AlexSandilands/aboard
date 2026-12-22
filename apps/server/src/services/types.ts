@@ -20,6 +20,7 @@ import type {
   PlanStep,
   PlanStepInput,
   Project,
+  ProjectOnMachine,
   ChecklistSource,
   LastVerifyRun,
   ProjectCheckFields,
@@ -58,6 +59,7 @@ import type { ApprovalsService } from "./approvals.ts";
 import type { AttachmentsService } from "./attachments.ts";
 import type { SailService } from "./sail.ts";
 import type { ImageCopiesService } from "./imageCopies.ts";
+import type { GithubBotsService } from "./access/githubBots.ts";
 import type { SecretsService } from "./access/secrets.ts";
 import type { BackupService } from "./backup/index.ts";
 import type { CustomAutomationsService } from "./customAutomations.ts";
@@ -114,6 +116,8 @@ export interface Services {
   secrets: SecretsService;
   /** The same, on the server's own database: what every board on it shares (ADR 0034). */
   serverSecrets: SecretsService;
+  /** The bot accounts of the GitHub Apps this server was ever connected to. */
+  githubBots: GithubBotsService;
   backup: BackupService;
   templates: TemplatesService;
   sail: SailService;
@@ -219,6 +223,19 @@ export interface ProjectsService {
    * than the one it was read from.
    */
   fillRepository(id: string, workspaceRoot: string, address: string): void;
+  /**
+   * In the cloud: `folder` on that machine has this git `origin` by now. The repository it names is kept on the project
+   * the folder is the key of, if any (`Project.onMachine.remote`), until it is keyed by it (fleet/cortex/folderProjects.ts).
+   * Null when the machine looked and the folder has none: one kept before is forgotten.
+   */
+  noticeRemote(machineId: string, folder: string, origin: string | null): void;
+  /**
+   * Keys a folder project by the remote noticed in its folder; its **Runs on** stays. Null when it no longer is that
+   * folder with that remote, is being moved, or another project here has the repository.
+   */
+  keyByRemote(id: string, noticed: ProjectOnMachine): Project | null;
+  /** The project keyed by that very folder on the machine, archived ones too; null for none. */
+  ofFolder(machineId: string, folder: string): Project | null;
   update(id: string, input: UpdateProjectInput): Project;
   /**
    * A task's machine choice in the project as it is stored: null for this machine, or the machine's id. Throws

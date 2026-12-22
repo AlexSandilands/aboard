@@ -273,7 +273,10 @@ export interface RepoPr {
   headRef: string;
   baseRef: string;
   isCrossRepository: boolean;
-  /** The signed-in account, which Sail posts as. */
+  /**
+   * The signed-in account, which Sail posts as. What Sail posted with another login of the server's (`gh` before an app
+   * was connected, an app since disconnected) is under this one too, so it knows its own posts (ADR 0049).
+   */
   viewer: string;
   /**
    * Who steers Sail on the PR with `/sail stop` and `/sail resume` besides the viewer: on a cloud server, which reads as
@@ -550,9 +553,9 @@ export interface GitHost extends GitHostReads, GitHostCi {
   /**
    * Whether this server may merge in the repository, where its own login decides that rather than a snapshot's
    * `canMerge`: a cloud server's app (ADR 0034), whose grant holds whoever read the PR last, a machine for a task it
-   * holds included. Left out where the snapshot's reading stands.
+   * holds included. Null (or left out) where the snapshot's reading stands, as with `gh`'s account.
    */
-  mergeAllowed?(at: RepoAt): Promise<boolean>;
+  mergeAllowed?(at: RepoAt): Promise<boolean | null>;
   /**
    * Whether an unfinished PR on the host keeps a Review task from Done. github.com always does, so not knowing yet
    * whether gh works can't let one merge finish a task whose other PR is open. Other hosts only while they're polled.

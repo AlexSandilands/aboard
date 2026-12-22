@@ -2,18 +2,21 @@ import {
   BRAND,
   type GitHostStatus,
   type GithubAppRepository,
-  type GithubAppStart,
   type GithubAppStatus,
+  type Project,
 } from "@repo/contracts";
 import { createHash, createSign, randomBytes, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import { AppError } from "../../errors.ts";
+import type { GithubBotsService } from "../../services/access/githubBots.ts";
 import type { SecretsService } from "../../services/access/secrets.ts";
+import type { Services } from "../../services/types.ts";
 import { classifyRestResponse, GithubApiError, type GithubTokens } from "./githubApi.ts";
-import type { GithubLogin } from "./githubHost.ts";
+import type { GithubLogin } from "./githubLogins.ts";
+import { createGithubRateLimits } from "./githubRateLimits.ts";
 import type { GhStatus } from "./githubStatus.ts";
 import type { FetchFn } from "../t3/t3.ts";
-import { messageOf } from "../util.ts";
+import { messageOf, type Logger } from "../util.ts";
 
 // A cloud server's GitHub App (ADR 0034, docs/features/cortex.md#github). The owner makes it with GitHub's manifest flow
 // and installs it on the repositories they choose; the server keeps its id and private key sealed in `server.sqlite`, so
@@ -23,7 +26,8 @@ import { messageOf } from "../util.ts";
 /** The only host an app made by this flow is on. */
 export const GITHUB_APP_HOST = "github.com";
 const API = "https://api.github.com";
-const WEB = "https://github.com";
+/** Where the owner makes, installs and deletes the app. */
+export const GITHUB_APP_WEB = "https://github.com";
 
 /** Where the app's id and key are kept, in the server's secrets (services/access/secrets.ts). */
 export const GITHUB_APP_SECRET = "github-app";
@@ -140,6 +144,10 @@ export interface GithubApp {
   botLogin(): string | null;
   /** The account that owns the app, and so the board: whose comments count as the board's own too. */
   ownerLogin(): string | null;
+  /** The bots of every app the server was connected to, this one's too, without `[bot]` (services/access/githubBots.ts). */
+  bots(): string[];
+  /** Keeps the connected app's bot among `bots`, for after it can't be read any more: one connected by an older version. */
+  keepBot(): void;
 }
 
 export interface GithubAppDeps {
@@ -147,6 +155,10 @@ export interface GithubAppDeps {
   secrets: SecretsService;
   /** `owner/name` of each repository the board's projects name: the only ones it asks GitHub for a token to. */
   repositories: () => string[];
+  /** The project a repository none of them names was asked for, to say what to change (`projectWanting`). */
+  wanting?: (repo: string) => Pick<Project, "title" | "repository"> | null;
+  /** Keeps the bot of each app that was connected, for after it is gone. */
+  bots: GithubBotsService;
   fetch?: FetchFn;
   now?: () => number;
 }
@@ -154,7 +166,20 @@ export interface GithubAppDeps {
 const sha256 = (value: string) => createHash("sha256").update(value).digest();
 const repoKey = (repo: string) => repo.trim().toLowerCase();
 
-/** The manifest GitHub makes the app from: private, no webhooks, only the permissions the board uses. */
+/**
+ * What the owner's browser posts to GitHub to make the app: `manifest` in a form field of that name, to `action`, which
+ * carries the one-time state.
+ */
+export interface GithubAppStart {
+  action: string;
+  manifest: string;
+}
+
+/**
+ * The manifest GitHub makes the app from: private, only the permissions the board uses, and no webhook. It doesn't name
+ * one that is off either: GitHub refuses a manifest whose webhook address isn't on the public internet even then, and
+ * this computer's never is (ADR 0049).
+ */
 export function githubAppManifest(origin: string): Record<string, unknown> {
   const host = new URL(origin).host;
   return {
@@ -166,7 +191,6 @@ export function githubAppManifest(origin: string): Record<string, unknown> {
     setup_url: `${origin}/api/github-app/installed`,
     setup_on_update: true,
     public: false,
-    hook_attributes: { url: `${origin}/`, active: false },
     default_permissions: GITHUB_APP_PERMISSIONS,
     default_events: [],
   };
@@ -344,13 +368,19 @@ export function createGithubApp(deps: GithubAppDeps): GithubApp {
   /** Refuses a repository none of the board's projects names: another board's, or nobody's. */
   const requireOwn = (repo: string): void => {
     const key = repoKey(repo);
-    if (!deps.repositories().some((r) => repoKey(r) === key)) {
-      throw new GithubApiError(
-        "not_found",
-        GITHUB_APP_HOST,
-        `${repo} isn't the repository of a project on this board, so the server's GitHub App isn't used for it here`,
-      );
-    }
+    if (deps.repositories().some((r) => repoKey(r) === key)) return;
+    const address = `${GITHUB_APP_HOST}/${key}`;
+    const project = deps.wanting?.(key) ?? null;
+    const fix = !project
+      ? `Add a project of ${address} to use it`
+      : project.repository
+        ? `${project.title}'s is ${project.repository}: add a project of ${address}, or change ${project.title}'s Repository in Settings, under Projects`
+        : `Set ${project.title}'s Repository to ${address} in Settings, under Projects`;
+    throw new GithubApiError(
+      "not_found",
+      GITHUB_APP_HOST,
+      `${repo} isn't the repository of a project on this board, so the server's GitHub App isn't used for it here. ${fix}`,
+    );
   };
 
   const canMergeWith = (permissions: Record<string, string>) =>
@@ -378,9 +408,14 @@ export function createGithubApp(deps: GithubAppDeps): GithubApp {
     }
   };
 
+  const keepBot = () => {
+    const s = stored();
+    if (s.state === "ok") deps.bots.remember(s.app.slug);
+  };
+
   const urls = (a: StoredApp) => ({
-    installUrl: `${WEB}/apps/${a.slug}/installations/new`,
-    settingsUrl: `${WEB}/settings/apps/${a.slug}`,
+    installUrl: `${GITHUB_APP_WEB}/apps/${a.slug}/installations/new`,
+    settingsUrl: `${GITHUB_APP_WEB}/settings/apps/${a.slug}`,
   });
 
   return {
@@ -422,7 +457,7 @@ export function createGithubApp(deps: GithubAppDeps): GithubApp {
         installations: listed.map((i) => ({
           account: i.account?.login ?? "",
           repositorySelection: i.repository_selection,
-          settingsUrl: i.html_url ?? `${WEB}/settings/installations/${i.id}`,
+          settingsUrl: i.html_url ?? `${GITHUB_APP_WEB}/settings/installations/${i.id}`,
         })),
         repositories: await Promise.all(repositories.map((r) => repositoryState(a, r))),
         error: null,
@@ -436,7 +471,7 @@ export function createGithubApp(deps: GithubAppDeps): GithubApp {
         JSON.stringify({ hash: sha256(state).toString("hex"), expiresAt: now() + STATE_TTL_MS }),
       );
       return {
-        action: `${WEB}/settings/apps/new?state=${encodeURIComponent(state)}`,
+        action: `${GITHUB_APP_WEB}/settings/apps/new?state=${encodeURIComponent(state)}`,
         manifest: JSON.stringify(githubAppManifest(origin)),
       };
     },
@@ -499,6 +534,8 @@ export function createGithubApp(deps: GithubAppDeps): GithubApp {
           createdAt: new Date(now()).toISOString(),
         };
         deps.secrets.set(GITHUB_APP_SECRET, JSON.stringify(record));
+        // Now rather than at Disconnect alone: an app that can't be read by then doesn't say what its bot is called.
+        deps.bots.remember(record.slug);
         tokens.clear();
         installations.clear();
         jwt = null;
@@ -509,6 +546,7 @@ export function createGithubApp(deps: GithubAppDeps): GithubApp {
     },
 
     disconnect() {
+      keepBot();
       deps.secrets.remove(GITHUB_APP_SECRET);
       deps.secrets.remove(GITHUB_APP_STATE_SECRET);
       tokens.clear();
@@ -561,14 +599,19 @@ export function createGithubApp(deps: GithubAppDeps): GithubApp {
       const s = stored();
       return s.state === "ok" && s.app.owner ? s.app.owner : null;
     },
+
+    bots: () => deps.bots.list(),
+
+    keepBot,
   };
 }
 
 /**
- * The app as the GitHub host's login (githubHost.ts): its status stands in for `gh auth status`, read from what is stored
- * without asking GitHub, so a poll never waits on it. Whether a repository is installed shows on the call that needs it.
+ * The app as a login (githubLogins.ts): its status stands in for `gh auth status`, read from what is stored without
+ * asking GitHub, so a poll never waits on it. Whether a repository is installed shows on the call that needs it.
  */
-export function githubAppLogin(app: GithubApp): GithubLogin {
+export function githubAppLogin(app: GithubApp, opts: { log?: Logger } = {}): GithubLogin {
+  const UNREADABLE = "The server's GitHub App can't be read since the cookie secret changed: connect GitHub again";
   const read = (): GitHostStatus => {
     const state = app.connected();
     const bot = app.botLogin();
@@ -594,18 +637,27 @@ export function githubAppLogin(app: GithubApp): GithubLogin {
     signedInTo: (host) => host.toLowerCase() === GITHUB_APP_HOST && app.connected() === "ok",
     rateLimit: () => null,
   };
+  const notSignedIn = (host: string) =>
+    host.toLowerCase() !== GITHUB_APP_HOST
+      ? `The server's GitHub App only reaches ${GITHUB_APP_HOST}, not ${host}`
+      : app.connected() === "unreadable"
+        ? `${UNREADABLE} in Settings`
+        : "GitHub isn't connected to this server: connect it in Settings, under GitHub";
   return {
+    kind: "app",
     tokens: app.tokens,
+    rateLimits: createGithubRateLimits(opts.log ? { log: opts.log } : {}),
     status,
-    notSignedIn: (host) =>
-      host.toLowerCase() !== GITHUB_APP_HOST
-        ? `The server's GitHub App only reaches ${GITHUB_APP_HOST}, not ${host}`
-        : app.connected() === "unreadable"
-          ? "The server's GitHub App can't be read since the cookie secret changed: connect GitHub again in Settings"
-          : "GitHub isn't connected to this server: connect it in Settings, under GitHub",
+    refusedMessage: notSignedIn,
+    // Never asked: the app needs nothing installed.
+    unavailable: () => notSignedIn(GITHUB_APP_HOST),
+    notSignedIn,
     canMerge: (repo) => app.canMerge(repo),
     // The app's own comments are the token's. The owner's, by hand or by their machines' Sail, are under their login.
-    ownLogins: () => new Set(app.ownerLogin() ? [app.ownerLogin()!.toLowerCase()] : []),
+    ownLogins: () => {
+      const owner = app.ownerLogin();
+      return { users: new Set(owner ? [owner.toLowerCase()] : []), bots: new Set(app.bots()) };
+    },
   };
 }
 
@@ -620,4 +672,24 @@ export function githubRepositories(projects: ReadonlyArray<{ repository: string 
       }),
     ),
   ];
+}
+
+/**
+ * The project a pull request of `repo` belongs with when none has it as its repository: the folder project whose folder
+ * is a checkout of it, else the one whose task links it, newest first. General has no repository to give it.
+ */
+export function projectWanting(
+  { projects, tasks, links }: Pick<Services, "projects" | "tasks" | "links">,
+  repo: string,
+): Project | null {
+  const of = projects.list().find((p) => p.onMachine?.remote === `${GITHUB_APP_HOST}/${repo}`);
+  if (of) return of;
+  const general = projects.findGeneral()?.id;
+  const link = links
+    .listByKind("pr")
+    .filter((l) => l.kind === "pr" && l.ref?.host === GITHUB_APP_HOST && repoKey(l.ref.repo) === repo)
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
+  if (!link) return null;
+  const project = projects.get(tasks.summary(link.taskId).projectId);
+  return project.id === general ? null : project;
 }

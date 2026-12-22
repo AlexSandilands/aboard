@@ -22,6 +22,25 @@ export const LOCAL_SIGN_IN: SignInConfig = {
   cookieSecret: "a cookie secret that only tests use",
 };
 
+/** What makes a test's one-board Cortex the user's own computer's (`isOwnComputer`), for `createTestHarness`. */
+export const OWN_COMPUTER = {
+  signIn: LOCAL_SIGN_IN,
+  localRunner: {
+    homeDir: "/nonexistent/runner",
+    port: 0,
+    userHome: "/nonexistent",
+    harnessHomes: harnessHomesFrom({}, "/nonexistent"),
+    t3Home: "/nonexistent",
+    sessionDirs: {
+      claudeDir: "/nonexistent/.claude",
+      copilotDir: "/nonexistent/.copilot",
+      antigravityDir: "/nonexistent/.gemini/antigravity-cli",
+      antigravityAppDir: "/nonexistent/.gemini/antigravity",
+      codexHome: "/nonexistent/.codex",
+    },
+  },
+} satisfies Pick<Config, "signIn" | "localRunner">;
+
 /**
  * The config of a whole server for a test: a free port, a new temp data dir (the test removes `homeDir`) and nothing of
  * the developer's own.

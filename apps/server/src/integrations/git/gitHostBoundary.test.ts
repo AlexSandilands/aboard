@@ -57,7 +57,9 @@ describe("the git host boundary", () => {
   it("builds GitHub's host only where the hosts are wired", () => {
     const builders = files
       .filter(({ file }) => !isTest(file) && !isGithubModule(file))
-      .filter(({ text }) => imports(text).some(({ module }) => module === "githubHost.ts"))
+      .filter(({ text }) =>
+        imports(text).some(({ module }) => module === "githubHost.ts" || module === "githubLogins.ts"),
+      )
       .map(({ file }) => file);
     expect(builders).toEqual(["integrations/index.ts"]);
   });

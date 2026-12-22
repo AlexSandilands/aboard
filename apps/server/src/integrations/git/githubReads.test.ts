@@ -58,8 +58,8 @@ describe("GithubApi.rest", () => {
         return new Response("{}", { status: 403, headers: { "x-ratelimit-remaining": "0" } });
       return new Response(JSON.stringify({ ok: true }), { status: 200 });
     };
-    const tokens = createGhTokens({ runGh: async () => "secret-ish\n" });
-    const api = createGithubApi({ tokens, fetch });
+    const login = { tokens: createGhTokens({ runGh: async () => "secret-ish\n" }) };
+    const api = createGithubApi({ login: () => login, fetch });
     expect(await api.rest({ host: "git.example.org", repo: "a/b" }, "/repos/a/b")).toEqual({ ok: true });
     expect(seen[0]).toEqual({
       url: "https://git.example.org/api/v3/repos/a/b",

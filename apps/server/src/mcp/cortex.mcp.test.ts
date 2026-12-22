@@ -323,7 +323,7 @@ describe("MCP on a cloud server", () => {
     });
   });
 
-  it("has the user choose an epic's delivery only once GitHub is connected, which makes the branch", async () => {
+  it("has the user choose an epic's delivery only once the server reaches its repository, where it makes the branch", async () => {
     const epic = await call("create_epic", { repository, title: "Epic" });
     expect(epic.isError).toBe(false);
     const phases = [{ title: "Build", steps: [{ title: "Do it" }] }];
@@ -332,7 +332,7 @@ describe("MCP on a cloud server", () => {
     expect(second.isError).toBe(false);
     expect(second.text).not.toContain("Epic delivery not chosen");
 
-    vi.spyOn(h.integrations.githubApp!, "connected").mockReturnValue("ok");
+    vi.spyOn(h.integrations, "reachesRepository").mockReturnValue(true);
     const third = await call("create_task", { repository, title: "Three", epic: "#1", blockedBy: ["#3"], phases });
     expect(third.text).toContain("Epic delivery not chosen");
   });

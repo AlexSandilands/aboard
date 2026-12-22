@@ -4,6 +4,7 @@ import {
   overrideValue,
   proposeChecks,
   withLastVerify,
+  originAddressOf,
   repositoryAddressOf,
   repositoryName,
   RUN_HERE,
@@ -558,8 +559,8 @@ export function createProjectsService(
     if (hooks.byRepository && path && ref.origin && ref.machineId) noticeRemote(ref.machineId, path, ref.origin);
     // A path says more than a repository, which several folders can share. One the board doesn't know may still be a
     // checkout of a repository it does.
-    // In the cloud, a folder that has a git remote by now is still the project it was keyed as, until the owner gives
-    // that project its repository: never a second project for the same folder.
+    // In the cloud, a folder that has a git remote by now is still the project it was keyed as, until that project is
+    // keyed by the remote: never a second project for the same folder.
     const match =
       (path && !hooks.byRepository ? matchPath(path) : null) ??
       (repository ? matchRepository(addressOf(repository)) : null) ??
@@ -601,14 +602,17 @@ export function createProjectsService(
   };
 
   /**
-   * In the cloud: a call `machineId` passed on names a repository for a folder that is a project's key there, so that
-   * folder has gained a git remote. It is kept on the project, for the owner to key it by
-   * (cortex.md#projects-by-machine-and-folder). A project being moved is left alone: nothing changes it meanwhile.
+   * In the cloud: a call `machineId` passed on, or its status, names a repository for a folder that is a project's key
+   * there, so that folder has gained a git remote. It is kept on the project, which is then keyed by it
+   * (cortex.md#projects-by-machine-and-folder). Null, from its status, forgets one the folder no longer has. A project
+   * being moved is left alone: nothing changes it meanwhile.
    */
-  function noticeRemote(machineId: string, path: string, repository: string) {
-    const address = repositoryAddressOf(repository);
-    const project = address ? ownFolderOn(machineId, path) : undefined;
-    if (!address || !project?.onMachine || project.onMachine.remote === address || locked.has(project.id)) return;
+  function noticeRemote(machineId: string, path: string, origin: string | null) {
+    const address = origin === null ? null : originAddressOf(origin);
+    // An origin that names no repository says nothing by itself: a call's may be rewritten (`insteadOf`) to a path.
+    if (origin !== null && address === null) return;
+    const project = ownFolderOn(machineId, path);
+    if (!project?.onMachine || (project.onMachine.remote ?? null) === address || locked.has(project.id)) return;
     const onMachine = { ...project.onMachine, remote: address };
     try {
       core.write((fx) => {
@@ -902,6 +906,23 @@ export function createProjectsService(
         fx.project(id);
       });
     },
+
+    noticeRemote,
+
+    keyByRemote(id, noticed) {
+      return core.write(() => {
+        const current = repos.projects.get(id);
+        const key = current?.onMachine;
+        if (!key?.remote || current?.archivedAt || locked.has(id)) return null;
+        if (key.machineId !== noticed.machineId || key.folder !== noticed.folder || key.remote !== noticed.remote) {
+          return null;
+        }
+        if (repos.projects.byRepository(key.remote).some((p) => p.id !== id)) return null;
+        return service.update(id, { repository: key.remote });
+      });
+    },
+
+    ofFolder: (machineId, folder) => ownFolderOn(machineId, folder) ?? null,
 
     setT3Project(id, t3ProjectId) {
       return core.write((fx) => {

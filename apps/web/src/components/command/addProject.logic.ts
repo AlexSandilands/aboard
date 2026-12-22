@@ -1,5 +1,5 @@
 // Add project in the command palette: the Sources it offers, after T3 Code's (MIT, see NOTICE), and what each form adds.
-import { repositoryAddressOf } from "@repo/contracts";
+import { mayBeHostAlias, repositoryAddressOf, type AddedProject, type Project } from "@repo/contracts";
 
 /**
  * Whether this browser may browse folders on disk to add one: it was let in for being on the board's own computer
@@ -85,4 +85,40 @@ export function projectFromGitHub(query: string): ProjectFromText<{ repository: 
   return repository?.startsWith("github.com/")
     ? { ok: true, input: { repository } }
     : { ok: false, reason: "Type owner/repo, like acme/app" };
+}
+
+/**
+ * What becomes of a folder that is a checkout of `repository`, said before it is added
+ * (docs/features/cortex.md#adding-a-folder). `projects` are the board's active ones.
+ */
+export function folderRepositoryNote(
+  repository: string,
+  projects: readonly Pick<Project, "title" | "repository">[],
+): string {
+  const project = projects.find((p) => p.repository === repository);
+  if (project) {
+    return `${project.title} is this repository's project: adding the folder opens it, and makes the folder its checkout there if it has none.`;
+  }
+  return mayBeHostAlias(repository)
+    ? "The host may be a name only that computer knows, such as an SSH alias, so the project is known by this folder. Its settings offer the address."
+    : "The project is known by this repository, with this folder as its checkout there.";
+}
+
+export interface AddedFolderToast {
+  type: "success" | "info";
+  title: string;
+  description: string;
+}
+
+/** What adding a folder did: its repository may have had a project already, or one in the archive. */
+export function addedFolderToast(
+  project: Pick<AddedProject, "title" | "repository" | "outcome" | "note">,
+): AddedFolderToast {
+  const existing = project.outcome === "existing";
+  const what = existing ? `${project.title} is the project of ${project.repository ?? "this folder"}` : project.title;
+  return {
+    type: existing || project.note ? "info" : "success",
+    title: existing ? "Already on the board" : project.outcome === "restored" ? "Project restored" : "Project added",
+    description: project.note ? `${what}. ${project.note}` : what,
+  };
 }

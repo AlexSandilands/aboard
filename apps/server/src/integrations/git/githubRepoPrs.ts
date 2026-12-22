@@ -1,7 +1,8 @@
-import type { PrRef } from "@repo/contracts";
+import { normalizeLogin, parseReviewMarker, startsWithSailMark, type PrRef } from "@repo/contracts";
 import { z } from "zod";
 import type { OpenPrListing, PostedComment, RepoPr } from "./gitHost.ts";
 import type { GithubApi, GithubAt } from "./githubApi.ts";
+import { isBotOf, NO_OWN_LOGINS, type OwnLogins } from "./githubSnapshot.ts";
 
 // GitHub's side of Review PRs' other-people's-PRs source (docs/features/sail.md#other-peoples-prs): the open PRs of
 // a repository, one PR read in full (history, threads, checks), whether a push changed anything the author wrote, and
@@ -45,23 +46,23 @@ export const REPO_PR_QUERY = `query RepoPullRequest($owner: String!, $name: Stri
           checkSuite { app { databaseId } workflowRun { workflow { databaseId } } } }
         ... on StatusContext { context state createdAt isRequired(pullRequestNumber: $number) }
       } } } } } }
-      latestReviews(first: 30) { nodes { author { login } state body } }
-      reviews(last: 100) { nodes { databaseId author { login } state body submittedAt commit { oid } } }
-      comments(last: 100) { nodes { id databaseId url author { login } body createdAt lastEditedAt } }
+      latestReviews(first: 30) { nodes { author { __typename login } state body } }
+      reviews(last: 100) { nodes { databaseId author { __typename login } state body submittedAt commit { oid } } }
+      comments(last: 100) { nodes { id databaseId url author { __typename login } body createdAt lastEditedAt } }
       reviewThreads(first: 100) { nodes { id isResolved viewerCanResolve
-        comments(first: 50) { nodes { databaseId author { login } body createdAt path line } }
+        comments(first: 50) { nodes { databaseId author { __typename login } body createdAt path line } }
       } }
       timelineItems(last: 100, itemTypes: [REVIEW_DISMISSED_EVENT, CROSS_REFERENCED_EVENT]) { nodes {
         kind: __typename
         ... on ReviewDismissedEvent { createdAt previousReviewState actor { login }
-          review { author { login } body submittedAt commit { oid } } }
+          review { author { __typename login } body submittedAt commit { oid } } }
         ... on CrossReferencedEvent { source { kind: __typename ... on Issue { number state repository { nameWithOwner } } } }
       } }
     }
   }
 }`;
 
-const Login = z.object({ login: z.string() }).nullish();
+const Login = z.object({ __typename: z.string().nullish(), login: z.string() }).nullish();
 const Commit = z.object({ oid: z.string() }).nullish();
 const nodes = <T extends z.ZodTypeAny>(item: T) => z.object({ nodes: z.array(item.nullable()) });
 
@@ -245,8 +246,13 @@ export function mapRepoPrChecks(items: readonly CheckItem[], requiredContexts: r
   return { pending: unique(pending), failing: unique(failing), missing: unique(missing), latestAt };
 }
 
-/** Maps the detail query's answer (and the base branch's required checks) to a RepoPr. */
-export function mapRepoPr(raw: unknown, repo: string, requiredContexts: readonly string[]): RepoPr {
+/** Maps the detail query's answer (and the base branch's required checks) to a RepoPr. `own`: whose posts are Sail's too. */
+export function mapRepoPr(
+  raw: unknown,
+  repo: string,
+  requiredContexts: readonly string[],
+  own: OwnLogins = NO_OWN_LOGINS,
+): RepoPr {
   const parsed = RepoPrData.safeParse(raw);
   if (!parsed.success) throw new Error("GitHub returned an unexpected PR shape");
   const pr = parsed.data.repository.pullRequest;
@@ -255,6 +261,19 @@ export function mapRepoPr(raw: unknown, repo: string, requiredContexts: readonly
   const checks = present(head?.statusCheckRollup?.contexts.nodes);
   const sameRepo = repo.toLowerCase();
   const timeline = present(pr.timelineItems?.nodes);
+  const viewer = parsed.data.viewer.login.toLowerCase();
+  // An app reading as itself is `slug[bot]` as the viewer and `slug` as an author.
+  const bots = viewer.endsWith("[bot]") ? new Set([...own.bots, normalizeLogin(viewer)]) : own.bots;
+  /**
+   * Who wrote a post: the viewer for one of Sail's, whichever login it had then (RepoPr.viewer). That is anything by an
+   * app of the server's, and what the app's owner posted only where it carries Sail's mark: the rest is their own word.
+   */
+  const poster = (author: z.infer<typeof Login>, body: string | null | undefined): string | null => {
+    if (isBotOf(author, bots)) return viewer;
+    const login = lower(author);
+    const marked = () => parseReviewMarker(body) !== null || startsWithSailMark(body ?? "");
+    return login !== null && own.users.has(login) && marked() ? viewer : login;
+  };
   return {
     number: pr.number,
     url: pr.url,
@@ -266,7 +285,7 @@ export function mapRepoPr(raw: unknown, repo: string, requiredContexts: readonly
     headRef: pr.headRefName,
     baseRef: pr.baseRefName,
     isCrossRepository: pr.isCrossRepository ?? false,
-    viewer: parsed.data.viewer.login.toLowerCase(),
+    viewer,
     closingIssues: present(pr.closingIssuesReferences?.nodes).map((n) => n.number),
     referencingIssues: [
       ...new Set(
@@ -294,13 +313,13 @@ export function mapRepoPr(raw: unknown, repo: string, requiredContexts: readonly
       ...new Set([...requiredContexts, ...(pr.baseRef?.branchProtectionRule?.requiredStatusCheckContexts ?? [])]),
     ]),
     latestReviews: present(pr.latestReviews?.nodes).map((r) => ({
-      author: lower(r.author),
+      author: poster(r.author, r.body),
       state: r.state.toUpperCase(),
       body: r.body ?? "",
     })),
     reviews: present(pr.reviews?.nodes).map((r) => ({
       id: r.databaseId ?? null,
-      author: lower(r.author),
+      author: poster(r.author, r.body),
       state: r.state.toUpperCase(),
       body: r.body ?? "",
       submittedAt: r.submittedAt ?? null,
@@ -313,7 +332,7 @@ export function mapRepoPr(raw: unknown, repo: string, requiredContexts: readonly
               id: c.databaseId,
               nodeId: c.id,
               url: c.url,
-              author: lower(c.author),
+              author: poster(c.author, c.body),
               body: c.body ?? "",
               createdAt: c.createdAt,
               editedAt: c.lastEditedAt ?? null,
@@ -330,7 +349,7 @@ export function mapRepoPr(raw: unknown, repo: string, requiredContexts: readonly
           ? [
               {
                 id: c.databaseId,
-                author: lower(c.author),
+                author: poster(c.author, c.body),
                 body: c.body ?? "",
                 createdAt: c.createdAt,
                 path: c.path ?? null,
@@ -349,7 +368,7 @@ export function mapRepoPr(raw: unknown, repo: string, requiredContexts: readonly
               previousState: (t.previousReviewState ?? "").toUpperCase(),
               review: t.review
                 ? {
-                    author: lower(t.review.author),
+                    author: poster(t.review.author, t.review.body),
                     body: t.review.body ?? "",
                     submittedAt: t.review.submittedAt ?? null,
                     commitOid: t.review.commit?.oid ?? null,
@@ -470,13 +489,13 @@ export function createGithubRepoPrs(api: GithubApi) {
       }));
     },
 
-    async readRepoPr(ref: PrRef): Promise<RepoPr> {
+    async readRepoPr(ref: PrRef, own?: OwnLogins): Promise<RepoPr> {
       const [owner, name] = splitRepo(ref.repo);
       const raw = await api.graphql(ref, REPO_PR_QUERY, { owner, name, number: ref.number });
       const base = RepoPrData.safeParse(raw);
       const branch = base.success ? base.data.repository.pullRequest.baseRefName : null;
       const required = branch ? await requiredContexts(ref.host, ref.repo, branch) : [];
-      return mapRepoPr(raw, ref.repo, required);
+      return mapRepoPr(raw, ref.repo, required, own);
     },
 
     /**

@@ -1,6 +1,8 @@
+import { reviewMarker } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
 import type { GithubApi } from "./githubApi.ts";
 import { createGithubRepoPrs, mapRepoPr, mapRepoPrChecks, type RepoPrData } from "./githubRepoPrs.ts";
+import type { OwnLogins } from "./githubSnapshot.ts";
 
 const HEAD = "a".repeat(40);
 
@@ -184,6 +186,54 @@ describe("mapRepoPr", () => {
         previousState: "APPROVED",
         review: { author: "owner", body: "ok", submittedAt: "2026-11-07T08:00:00Z", commitOid: "b".repeat(40) },
       },
+    ]);
+  });
+
+  it("takes what Sail posted with another of the server's logins for the viewer's, and nothing else of theirs", () => {
+    const comment = (id: number, author: { __typename: string; login: string }, body: string) => ({
+      id: `IC_${id}`,
+      databaseId: id,
+      url: `https://github.com/acme/app/pull/42#issuecomment-${id}`,
+      author,
+      body,
+      createdAt: "2026-11-07T07:00:00Z",
+      lastEditedAt: null,
+    });
+    const marked = `${reviewMarker({ event: "escalated", head: HEAD })}\nOver to you`;
+    const raw = (viewer: string) => ({
+      ...recorded({
+        comments: {
+          nodes: [
+            comment(1, { __typename: "Bot", login: "old-board" }, "From an app since disconnected"),
+            comment(2, { __typename: "User", login: "old-board" }, "A person of that name"),
+            comment(3, { __typename: "User", login: "Alex" }, marked),
+            comment(4, { __typename: "User", login: "Alex" }, "/sail stop"),
+            comment(5, { __typename: "Bot", login: "board" }, "From the app in use"),
+            comment(6, { __typename: "User", login: "eve" }, marked),
+          ],
+        },
+      }),
+      viewer: { login: viewer },
+    });
+    const authors = (viewer: string, own: OwnLogins) =>
+      mapRepoPr(raw(viewer), "acme/app", [], own).comments.map((c) => c.author);
+    // The app, whose owner's gh posted before it was connected.
+    expect(authors("board[bot]", { users: new Set(["alex"]), bots: new Set(["old-board"]) })).toEqual([
+      "board[bot]",
+      "old-board",
+      "board[bot]",
+      "alex",
+      "board[bot]",
+      "eve",
+    ]);
+    // gh, after both apps were disconnected.
+    expect(authors("Alex", { users: new Set(), bots: new Set(["old-board", "board"]) })).toEqual([
+      "alex",
+      "old-board",
+      "alex",
+      "alex",
+      "alex",
+      "eve",
     ]);
   });
 

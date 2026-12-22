@@ -51,6 +51,8 @@ export const CLOUD_STANDS = {
   t3Status: HERE,
   gitHostStatuses: HERE,
   githubApp: HERE,
+  checkGh: HERE,
+  reachesRepository: HERE,
   prHostHoldsTasks: HERE,
   prAgentHints: HERE,
   runTools: HERE,
@@ -64,6 +66,7 @@ export const CLOUD_STANDS = {
   remoteWork: HERE,
   machineProviders: HERE,
   machineProjects: HERE,
+  folderProjects: HERE,
   // Run and proposed on the machines with the project's checkout.
   projectChecks: HERE,
   // Sent to the connected machines (skillSyncs.ts).
@@ -88,7 +91,7 @@ export const CLOUD_STANDS = {
   mergePr: HERE,
   mergeWarning: HERE,
   mergeTaskPr: HERE,
-  // The branch is made with the server's GitHub App rather than git (index.ts).
+  // The branch is made on the host rather than with git (index.ts).
   setEpicDelivery: HERE,
   t3LaunchOptions: PARTLY,
   moveCheck: PARTLY,
@@ -307,14 +310,16 @@ export function inTheCloud(all: Integrations, look: CloudLookups): Integrations 
 
 /**
  * The overrides of the cortex role, over a test's: everything that starts an agent, a shell, a terminal or git in a
- * project's folder refuses. Only the backup keeps a git, for its own clone.
+ * project's folder refuses. Only the backup keeps a git, for its own clone. `gh` is kept where it is the user's own
+ * (`isOwnComputer` in config.ts, ADR 0049).
  */
-export function withoutComputer(overrides: IntegrationOverrides): IntegrationOverrides {
+export function withoutComputer(overrides: IntegrationOverrides, { gh }: { gh: boolean }): IntegrationOverrides {
   const agent = rejecting("Running an agent");
   const projectGit = rejecting("Running git in a project's folder");
   return {
     ...overrides,
     headlessExecutor: { driverFor: headlessDriverFor, run: agent, realProcess: false },
+    ...(gh ? {} : { runGh: rejecting("Running gh") }),
     runAgent: agent,
     runHeadless: agent,
     sailRunner: { start: agent },

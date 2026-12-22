@@ -45,6 +45,7 @@ import type {
   UpdateSailEngineInput,
   UpdateSailSettingInput,
   TaskTemplate,
+  UpdatedProject,
   UpdateProjectInput,
   UpdateTaskInput,
   UpdateTemplateInput,
@@ -77,7 +78,7 @@ export interface MutationOpts {
 function useApiMutation<TVars, TResult>(
   fn: (vars: TVars) => Promise<TResult>,
   opts?: MutationOpts,
-  onSuccess?: () => void,
+  onSuccess?: (result: TResult) => void,
 ) {
   return useMutation({
     mutationFn: fn,
@@ -98,8 +99,12 @@ function useApiMutation<TVars, TResult>(
 export const useUpdateProject = (opts?: MutationOpts) =>
   useApiMutation(
     ({ id, ...input }: UpdateProjectInput & { id: string }) =>
-      api<Project>(`/api/projects/${enc(id)}`, { method: "PATCH", body: input }),
+      api<UpdatedProject>(`/api/projects/${enc(id)}`, { method: "PATCH", body: input }),
     opts,
+    // Keyed by its repository, but its folder isn't the checkout: nothing else says so until a task has nowhere to run.
+    ({ title, note }) => {
+      if (note) toastManager.add({ type: "info", title: `${title} is known by its repository now`, description: note });
+    },
   );
 /** The General project, unarchived or made again when needed. */
 export const useGeneralProject = (opts?: MutationOpts) =>

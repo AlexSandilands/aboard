@@ -1,25 +1,28 @@
-import { type AppSettings } from "@repo/contracts";
+import { GITHUB_APP_CONNECT_PATH, type AppSettings, type GitHostStatus } from "@repo/contracts";
 import { useEffect, useState } from "react";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
-import { Spinner } from "~/components/ui/spinner";
 import { Switch } from "~/components/ui/switch";
-import { useConnectGithub, useDisconnectGithub, useGithubAppStatus } from "~/state/githubApp";
+import { toBoard } from "~/lib/boardAddress";
+import { useOffline } from "~/state/connection";
+import { useDisconnectGithub, useGithubStatus } from "~/state/githubApp";
 import { useUpdateSettings } from "~/state/mutations";
 import { Callout } from "./fleet/parts";
 import {
-  githubAppDot,
+  disconnectEffect,
+  ghRows,
+  githubDot,
   githubOutcome,
   githubOutcomeNote,
   githubRepositoryRow,
   installedOnText,
 } from "./githubApp.logic";
-import { type IntegrationDot } from "./integrations.logic";
-import { SettingsNote, SettingsRow, SettingsSection, StatusDot } from "./shell/settingsLayout";
+import type { GitHostRow, IntegrationDot } from "./integrations.logic";
+import { CommandSnippet, SettingsNote, SettingsRow, SettingsSection, StatusDot } from "./shell/settingsLayout";
 
 const Dot = ({ dot }: { dot: IntegrationDot }) => <StatusDot tone={dot.tone} label={dot.label} />;
 
-/** Polling is one setting for every host, under the app's section. */
+/** Polling is one setting for every host, whatever login it is read with. */
 function PollRow({ settings }: { settings: AppSettings }) {
   const updateSettings = useUpdateSettings();
   return (
@@ -57,26 +60,69 @@ function useGithubOutcome() {
   return [outcome, () => setOutcome(null)] as const;
 }
 
+function GhRow({ row, installed, id }: { row: GitHostRow; installed: boolean; id?: string }) {
+  return (
+    <SettingsRow
+      id={id}
+      title={row.title}
+      description={row.description}
+      control={
+        <>
+          {installed ? null : <GithubLink href="https://cli.github.com" label="Get gh" />}
+          <Badge variant={row.badge.variant}>{row.badge.text}</Badge>
+        </>
+      }
+    >
+      {row.command ? (
+        <div className="max-w-xl pt-2">
+          <CommandSnippet command={row.command} />
+        </div>
+      ) : null}
+    </SettingsRow>
+  );
+}
+
+/** This computer's `gh`, which reaches GitHub while no app does (ADR 0049): who it is signed in as, or how to get there. */
+function GhRows({ gh }: { gh: GitHostStatus }) {
+  const [first, ...others] = ghRows(gh);
+  return (
+    <>
+      <GhRow id="integrations.github.gh" row={first} installed={gh.available} />
+      {others.map((row, i) => (
+        // One host each, in gh's order; two hosts may have the same account.
+        <GhRow key={`${row.title} ${String(i)}`} row={row} installed />
+      ))}
+    </>
+  );
+}
+
 /**
- * Settings › Integrations › GitHub (ADR 0034): the server's own GitHub App in place of `gh`. Connecting and
- * disconnecting are the owner's, and apply to every board on the server.
+ * Settings › Integrations › GitHub: this computer's `gh` (ADR 0049), and the server's own GitHub App (ADR 0034), which
+ * takes its place and is all that a server elsewhere has. Connecting and disconnecting the app are the owner's, and apply
+ * to every board on the server.
  */
-export function GithubAppSection({ settings }: { settings: AppSettings }) {
-  const status = useGithubAppStatus();
-  const connect = useConnectGithub();
+export function GithubSection({ settings }: { settings: AppSettings }) {
+  const status = useGithubStatus();
   const disconnect = useDisconnectGithub();
   const [confirming, setConfirming] = useState(false);
   const [outcome, dismissOutcome] = useGithubOutcome();
-  const data = status.data;
+  const offline = useOffline();
+  const app = status.data?.app;
+  const gh = status.data?.gh ?? null;
   const note = outcome ? githubOutcomeNote(outcome) : null;
   const connectButton = (label: string) => (
-    <Button size="sm" disabled={connect.isPending} onClick={() => connect.mutate()}>
-      {connect.isPending ? <Spinner size="xs" /> : null}
+    <Button
+      size="sm"
+      variant={gh ? "outline" : "default"}
+      // A link isn't switched off with the settings around it, and offline it would leave for a page nobody serves.
+      disabled={offline}
+      render={offline ? undefined : <a href={toBoard(GITHUB_APP_CONNECT_PATH)} aria-label={label} />}
+    >
       {label}
     </Button>
   );
   return (
-    <SettingsSection id="integrations.github.status" title="GitHub" status={<Dot dot={githubAppDot(data)} />}>
+    <SettingsSection id="integrations.github.status" title="GitHub" status={<Dot dot={githubDot(status.data)} />}>
       {note ? (
         <div className="px-3 pt-3 sm:px-4">
           <Callout tone={note.tone === "error" ? "error" : "success"}>
@@ -89,45 +135,64 @@ export function GithubAppSection({ settings }: { settings: AppSettings }) {
           </Callout>
         </div>
       ) : null}
+      {!status.error && app && app.state !== "connected" && gh ? <GhRows gh={gh} /> : null}
       {status.error ? (
         <SettingsRow
           id="integrations.github.app"
-          title="GitHub App"
-          description={`Couldn't read the app's status. ${status.error.message}`}
+          title="GitHub"
+          description={`Couldn't read how this server reaches GitHub. ${status.error.message}`}
           control={
             <Button size="sm" variant="outline" disabled={status.isFetching} onClick={() => void status.refetch()}>
               {status.isFetching ? "Trying…" : "Try again"}
             </Button>
           }
         />
-      ) : !data ? (
-        <SettingsNote>Checking the GitHub App...</SettingsNote>
-      ) : data.state === "none" ? (
+      ) : !app ? (
+        <SettingsNote>Checking GitHub...</SettingsNote>
+      ) : app.state === "none" ? (
         <SettingsRow
           id="integrations.github.app"
           title="GitHub App"
-          description="One app for every board on this server."
+          description={
+            gh
+              ? "Optional. Connect one and every board on this server uses it instead of gh, so reviews and merges show as the app rather than as you."
+              : "One app for every board on this server."
+          }
           info="You make it on GitHub in one step and install it on the repositories it may use. It reads pull requests and issues, and merges as the app; each board reaches only its own projects' repositories."
-          control={connectButton("Connect GitHub")}
+          control={connectButton(gh ? "Connect an app" : "Connect GitHub")}
         />
-      ) : data.state === "unreadable" ? (
+      ) : app.state === "unreadable" ? (
         <SettingsRow
           id="integrations.github.app"
           title="GitHub App"
-          description="The app was saved with another sign-in secret, so this server can't use its key. Connect again, then delete the old app on GitHub."
-          control={connectButton("Connect again")}
+          description={`The app was saved with another sign-in secret, so this server can't use its key${gh ? " and uses gh meanwhile" : ""}. Connect again, then delete the old app on GitHub.`}
+          control={
+            <>
+              {connectButton("Connect again")}
+              {gh ? (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  disabled={disconnect.isPending}
+                  onClick={() => disconnect.mutate(undefined)}
+                >
+                  Keep using gh
+                </Button>
+              ) : null}
+            </>
+          }
         />
       ) : (
         <>
           <SettingsRow
             id="integrations.github.app"
-            title={data.app.name}
+            title={app.app.name}
             // Unread, its installations aren't known: the error says why instead.
-            description={`Owned by ${data.app.owner}. ${data.error ? "" : installedOnText(data.installations)}`.trim()}
-            status={data.error ?? undefined}
+            description={`Owned by ${app.app.owner}. ${app.error ? "" : installedOnText(app.installations)}`.trim()}
+            status={app.error ?? undefined}
             control={
               <>
-                <GithubLink href={data.app.installUrl} label="Install on more" />
+                <GithubLink href={app.app.installUrl} label="Install on more" />
                 <Button size="sm" variant="destructive-outline" onClick={() => setConfirming(true)}>
                   Disconnect…
                 </Button>
@@ -138,10 +203,9 @@ export function GithubAppSection({ settings }: { settings: AppSettings }) {
               <div className="pt-3">
                 <Callout tone="error">
                   <p>
-                    <strong className="font-semibold">Disconnect GitHub from every board on this server?</strong> They
-                    stop reading and merging pull requests until it is connected again. The app stays on GitHub: delete
-                    it from{" "}
-                    <a className="underline" href={data.app.settingsUrl} target="_blank" rel="noreferrer">
+                    <strong className="font-semibold">Disconnect the app from every board on this server?</strong>{" "}
+                    {disconnectEffect(gh)} The app stays on GitHub: delete it from{" "}
+                    <a className="underline" href={app.app.settingsUrl} target="_blank" rel="noreferrer">
                       its settings there
                     </a>
                     .
@@ -163,7 +227,7 @@ export function GithubAppSection({ settings }: { settings: AppSettings }) {
               </div>
             ) : null}
           </SettingsRow>
-          {data.repositories.map((repo) => {
+          {app.repositories.map((repo) => {
             const row = githubRepositoryRow(repo);
             return (
               <SettingsRow
@@ -173,7 +237,7 @@ export function GithubAppSection({ settings }: { settings: AppSettings }) {
                 description={row.description}
                 control={
                   <>
-                    {row.install ? <GithubLink href={data.app.installUrl} label="Install" /> : null}
+                    {row.install ? <GithubLink href={app.app.installUrl} label="Install" /> : null}
                     <Badge variant={row.badge.variant}>{row.badge.text}</Badge>
                   </>
                 }

@@ -78,8 +78,10 @@ import {
 } from "./palette.logic";
 import { MachinePicker } from "~/components/machines/MachinePicker";
 import {
+  addedFolderToast,
   addProjectSources,
   type AddProjectSourceKind,
+  folderRepositoryNote,
   projectFromGitHub,
   projectFromGitUrl,
   projectFromName,
@@ -383,6 +385,14 @@ function PaletteBody({ intent }: { intent: PaletteIntent }) {
     void openTaskAndReveal(taskId);
   }
 
+  function openProject(projectId: string): void {
+    // The in-progress filter looks across every project, so jumping to one ends it.
+    void navigate({
+      to: "/",
+      search: (prev) => ({ ...boardSearchFrom(prev), project: projectId, inprogress: undefined }),
+    });
+  }
+
   // ── Actions ────────────────────────────────────────────────────────────
 
   function submitFolder(): void {
@@ -392,14 +402,9 @@ function PaletteBody({ intent }: { intent: PaletteIntent }) {
       { onMachine: { machineId: browseMachine, folder: browse.resolved.path } },
       {
         onSuccess: (project) => {
-          // Re-adding an archived project's folder restores that project (with its tasks).
-          const restored = project.createdAt !== project.updatedAt;
-          toastManager.add({
-            type: "success",
-            title: restored ? "Project restored" : "Project added",
-            description: project.title,
-          });
+          toastManager.add(addedFolderToast(project));
           closePalette();
+          if (project.outcome === "existing") openProject(project.id);
         },
         onError: (error) => {
           // Only an active project can conflict now; archived ones are restored instead.
@@ -542,11 +547,7 @@ function PaletteBody({ intent }: { intent: PaletteIntent }) {
       icon: projectIcon(project),
       run: () => {
         closePalette();
-        // The in-progress filter looks across every project, so jumping to one ends it.
-        void navigate({
-          to: "/",
-          search: (prev) => ({ ...boardSearchFrom(prev), project: project.id, inprogress: undefined }),
-        });
+        openProject(project.id);
       },
     };
   }
@@ -900,6 +901,14 @@ function PaletteBody({ intent }: { intent: PaletteIntent }) {
           ) : browse.isPending && !browse.listing && browseMachine ? (
             <div role="status" className="px-4 py-3 text-sm text-muted-foreground">
               Loading folders...
+            </div>
+          ) : browse.repository ? (
+            <div role="status" className="flex items-start gap-2 px-4 pt-1 pb-1.5 text-xs text-muted-foreground">
+              <GitBranchIcon className="mt-0.5 size-3.5 shrink-0" />
+              <span className="min-w-0">
+                <span className="font-mono break-all text-foreground">{browse.repository}</span>
+                <span className="block">{folderRepositoryNote(browse.repository, projects)}</span>
+              </span>
             </div>
           ) : null}
         </>

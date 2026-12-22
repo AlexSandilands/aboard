@@ -43,10 +43,13 @@ export function gitHostDot(status: GitHostStatus | undefined, now = Date.now()):
   return dot("success", "Ready");
 }
 
-/** One signed-in host's row: what it says and its badge. */
-export interface GitHostAccountRow {
+/** What a row says of a git host's CLI, or of one host it is signed in to. */
+export interface GitHostRow {
+  title: string;
   description: string;
   badge: { variant: "success" | "warning"; text: string };
+  /** What to run in a terminal to put it right, when that is what it takes. */
+  command: string | null;
 }
 
 /**
@@ -54,21 +57,21 @@ export interface GitHostAccountRow {
  * signing in again wouldn't help, the limit is the account's. Nor would it for a host the CLI couldn't reach (the
  * network is down): the board checks again shortly.
  */
-export function gitHostAccountRow(
-  kind: GitHostStatus["kind"],
-  account: GitHostAccount,
-  now = Date.now(),
-): GitHostAccountRow {
-  const definition = gitHostDefinition(kind);
+export function gitHostAccountRow(kind: GitHostStatus["kind"], account: GitHostAccount, now = Date.now()): GitHostRow {
+  const { cli, label } = gitHostDefinition(kind);
   if (!account.authenticated) {
     return {
-      description: `Sign-in expired. Run \`${definition.cli.loginCommand(account.host)}\`.`,
+      title: `${cli.name} on ${account.host}`,
+      description: `The sign-in${account.login ? ` of ${account.login}` : ""} has expired. Sign in again in a terminal:`,
       badge: { variant: "warning", text: "Not signed in" },
+      command: cli.loginCommand(account.host),
     };
   }
-  const signedIn = `Signed in${account.login ? ` as ${account.login}` : ""}.`;
+  const row = { title: `Using ${cli.name}${account.login ? ` as ${account.login}` : ""}`, command: null };
+  const signedIn = `Signed in to ${account.host} on this computer.`;
   if (account.unreachable) {
     return {
+      ...row,
       description: `${signedIn} Couldn't reach ${account.host} to check the sign-in, so requests to it may fail until the network is back. The board checks again shortly.`,
       badge: { variant: "warning", text: `Can't reach ${account.host}` },
     };
@@ -76,11 +79,16 @@ export function gitHostAccountRow(
   const limit = liveRateLimit(account, now);
   if (limit) {
     return {
-      description: `${signedIn} ${definition.label}'s ${apiName(limit.resource)} limit reached, resets at ${clockTime(limit.resetAt)}: requests that use it wait until then.`,
+      ...row,
+      description: `${signedIn} ${label}'s ${apiName(limit.resource)} limit reached, resets at ${clockTime(limit.resetAt)}: requests that use it wait until then.`,
       badge: { variant: "warning", text: "Rate limited" },
     };
   }
-  return { description: signedIn, badge: { variant: "success", text: "Signed in" } };
+  return {
+    ...row,
+    description: `${signedIn} Pull requests are read, reviewed and merged with this account.`,
+    badge: { variant: "success", text: "Signed in" },
+  };
 }
 
 /** The model prices' dot: LiteLLM's list in use is ready, the built-in table because of a failure warns. */

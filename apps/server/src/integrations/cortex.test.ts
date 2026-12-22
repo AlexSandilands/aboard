@@ -163,8 +163,9 @@ describe("a cloud server's integrations", () => {
       runShell: ran,
       runScript: ran,
       spawnTerminal: ran,
+      runGh: ran,
     };
-    const without = withoutComputer(given) as unknown as Record<string, () => Promise<unknown>>;
+    const without = withoutComputer(given, { gh: false }) as unknown as Record<string, () => Promise<unknown>>;
     const codes = await Promise.all(Object.keys(given).map((name) => codeOf(() => without[name]!())));
     expect(new Set(codes)).toEqual(new Set(["NEEDS_RUNNER"]));
     expect(ran).not.toHaveBeenCalled();

@@ -583,8 +583,8 @@ describe("moving a project to another board", () => {
       A.services.projects.resolve({
         workspacePath: "/srv/site",
         machineId: engine,
-        repository: "github.com/acme/site",
-        origin: "github.com/acme/site",
+        repository: "git@github.com:acme/site.git",
+        origin: "git@github.com:acme/site.git",
       });
       const there = ctxOf(s, personal).services.projects.create({
         repository: "github.com/acme/site",

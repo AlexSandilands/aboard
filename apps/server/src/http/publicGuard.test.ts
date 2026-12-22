@@ -4,6 +4,7 @@ import {
   DEVICES_PATH,
   FLEET_CONNECT_PATH,
   FLEET_JOIN_PATH,
+  GITHUB_APP_CONNECT_PATH,
   GITHUB_APP_PATH,
   JOIN_CODES_PATH,
   SESSION_PATH,
@@ -11,13 +12,12 @@ import {
   SIGN_OUT_PATH,
   SIGN_IN_PATH,
   type BoardEvent,
-  type GithubAppStart,
 } from "@repo/contracts";
 import { createHash } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createApp } from "../app.ts";
 import { createMachineToolCaller } from "../mcp/server.ts";
-import { createFakeGithubApp } from "../test/fakeGithubApp.ts";
+import { connectForm, createFakeGithubApp } from "../test/fakeGithubApp.ts";
 import { createTestHarness } from "../test/harness.ts";
 import type { RedirectSignIn } from "../integrations/signIn/types.ts";
 import { signInBrowser, testBrowser } from "../test/signIn.ts";
@@ -522,14 +522,14 @@ describe("a Cortex with local sign-in", () => {
     const github = createFakeGithubApp();
     vi.spyOn(console, "warn").mockImplementation(() => {});
     const h = createTestHarness({ role: "cortex", signIn: LOCAL_SIGN_IN, integrations: { githubFetch: github.fetch } });
-    const ask = (path: string, headers: Record<string, string>, method = "GET") =>
+    const ask = (path: string, headers: Record<string, string>) =>
       h.app.request(
         path,
-        { method, headers: { host: "127.0.0.1:4317", ...headers } },
+        { headers: { host: "127.0.0.1:4317", ...headers } },
         { incoming: { socket: { remoteAddress: "127.0.0.1" } } },
       );
-    const page = { origin: "http://127.0.0.1:4317", "sec-fetch-site": "same-origin" };
-    const start = (await (await ask(`${GITHUB_APP_PATH}/start`, page, "POST")).json()) as GithubAppStart;
+    // As the desktop app opens it in the browser: an address the owner might have typed.
+    const start = await connectForm(await ask(GITHUB_APP_CONNECT_PATH, { "sec-fetch-site": "none" }));
     const state = new URLSearchParams(new URL(start.action).search).get("state")!;
     const fromGithub = { "sec-fetch-site": "cross-site", "sec-fetch-mode": "navigate", "sec-fetch-dest": "document" };
     const query = new URLSearchParams({ code: github.issueCode(), state }).toString();
@@ -540,7 +540,9 @@ describe("a Cortex with local sign-in", () => {
     expect(installed.headers.get("location")).toContain("github=installed");
     // The rest of the GitHub App's routes stay a page's of this server.
     expect((await ask(GITHUB_APP_PATH, fromGithub)).status).toBe(403);
-    expect((await ask(`${GITHUB_APP_PATH}/start`, { "sec-fetch-site": "cross-site" }, "POST")).status).toBe(403);
+    expect((await ask(GITHUB_APP_CONNECT_PATH, fromGithub)).status).toBe(403);
+    // An agent on this computer is no browser.
+    expect((await ask(GITHUB_APP_CONNECT_PATH, {})).status).toBe(403);
   });
 
   it("lets a program on this computer approve a machine's task, as the owner (m6: #E8's decision, ADR 0046)", async () => {
