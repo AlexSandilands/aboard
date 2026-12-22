@@ -274,7 +274,7 @@ export function checkInvocation(
 /**
  * Runs each check in `cwd`, one after another, each with its own timeout, and says what each showed: the one way a
  * checklist runs on a machine, in the project's checkout (`project.checks`) or a worktree of a merged branch
- * (`pr.baseMergeCheck`). Nothing here installs or fixes anything.
+ * (`pr.base-merge-check`). Nothing here installs or fixes anything.
  */
 export async function runProjectChecks(
   host: CheckHost,
