@@ -39,7 +39,8 @@ afterwards; paste an issue added later on its own. The milestone's due date isn'
 ## What you need
 
 Cortex reads GitHub through its own [GitHub App](hosting.md#github), so the app has to be installed on the issue's
-repository. A connected machine summarises it; with none, the issue is imported as it is written.
+repository. On your own computer, with no app connected, it uses the `gh` you're signed in with, and any issue that account
+can open works. A connected machine summarises it; with none, the issue is imported as it is written.
 
 For a ticket, set up its system under **Settings → Integrations → Ticket systems**: the **Import tools** the agent may
 call to read a ticket (your MCP server's read and search tools), the **Import instructions** it is told, and the

@@ -65,7 +65,7 @@ a CLI session gets each image's file path) and are kept with the task.
 A task can link to:
 
 - **GitHub PRs**, on github.com or GitHub Enterprise, with their live state (checks, review, conflicts)
-  and a **Merge** button once the task is in Review, through the account the `gh` CLI is signed in with. When
+  and a **Merge** button once the task is in Review, through the board's [GitHub login](hosting.md#github). When
   checks fail, the PR conflicts or changes are requested, **Fix in** takes the button's place (see
   [Fixing a PR](#fixing-a-pr)). Checks follow GitHub's merge box: when the base branch requires some, only those
   count, and optional ones that are still running or failing show beside the icon instead. A PR is read every

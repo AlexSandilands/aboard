@@ -10,7 +10,7 @@ import {
   type MachineLoad,
   type MachinePick,
 } from "@repo/contracts";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { MachineWaitError } from "../../sail/types.ts";
 import { createBoardAndRunner } from "../../test/boardAndRunner.ts";
 import { createTestHarness } from "../../test/harness.ts";
@@ -26,6 +26,7 @@ import { canTakeNow, handOverAtStart, handOverFirst } from "./startOn.ts";
 
 const stops: Array<() => void> = [];
 afterEach(() => {
+  vi.useRealTimers();
   for (const stop of stops.splice(0)) stop();
 });
 
@@ -307,6 +308,9 @@ describe("what a machine says of its free slots", () => {
   });
 
   it("passes over a machine Sail's daily cap or quiet hours hold there, but not for the user's own start", async () => {
+    // The quiet window below leaves out 23:59, and the caps start again at midnight: keep to midday.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(2026, 9, 17, 12, 0));
     const { board, machine, project, task, addSpare } = await setup();
     const s = board.services;
     const spare = await addSpare();

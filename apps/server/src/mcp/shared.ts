@@ -706,14 +706,16 @@ function startPlannedOn(services: Services, projectId: string, epicId: string | 
 
 /**
  * The question to put to the user about an epic's delivery (deliveryHint), when deliveryHintApplies to it: nobody chose
- * one yet and its tasks look like they build on each other. Null otherwise, for a task with no epic, and until GitHub
- * is connected to the server, since it makes the integration branch the question offers with its app.
+ * one yet and its tasks look like they build on each other. Null otherwise, for a task with no epic, and while the
+ * server can't reach the project's repository, where it would make the integration branch the question offers.
  */
 export function epicDeliveryHint(ctx: AppContext, epicId: string | null): string | null {
-  if (!epicId || ctx.integrations.githubApp?.connected() !== "ok") return null;
+  if (!epicId) return null;
   const { services } = ctx;
   const epic = services.tasks.summary(epicId);
   if (epic.kind !== "epic") return null;
+  const repository = services.projects.get(epic.projectId).repository;
+  if (!repository || !ctx.integrations.reachesRepository(repository)) return null;
   const children = services.tasks.summaries({ projectId: epic.projectId }).filter((t) => t.parent?.id === epic.id);
   return deliveryHintApplies(epic, children) ? deliveryHint(epic) : null;
 }

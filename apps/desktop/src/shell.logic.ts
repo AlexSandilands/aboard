@@ -1,9 +1,11 @@
 import {
   BRAND,
   type AnyServerRole,
+  GITHUB_APP_CONNECT_PATH,
   GitHubApiRelease,
   Health,
   INSIDERS_PACKAGE_TYPE,
+  splitBoardPath,
   splitReleaseNotes,
   DesktopBoardChoice,
   type DesktopBadge,
@@ -42,6 +44,13 @@ const EXTERNAL_PROTOCOLS = new Set(["http:", "https:", "mailto:", "t3code:"]);
 
 export type NavigationDecision = "allow" | "external" | "block";
 
+/**
+ * The server's page that posts the GitHub App's manifest to GitHub, on any board. It is the browser's: the window goes
+ * to no other site, and an address handed to the OS carries no form, so posted from in here the manifest would be lost
+ * (ADR 0049). The owner is signed in to GitHub there as well.
+ */
+const isGithubConnectPage = (url: URL): boolean => splitBoardPath(url.pathname).path === GITHUB_APP_CONNECT_PATH;
+
 /** Board pages stay in the window; links elsewhere (PRs, tickets, T3 Code threads) go to the OS. */
 export function decideNavigation(target: string, boardUrl: string): NavigationDecision {
   let url: URL;
@@ -50,7 +59,7 @@ export function decideNavigation(target: string, boardUrl: string): NavigationDe
   } catch {
     return "block";
   }
-  if (url.origin === new URL(boardUrl).origin) return "allow";
+  if (url.origin === new URL(boardUrl).origin) return isGithubConnectPage(url) ? "external" : "allow";
   return EXTERNAL_PROTOCOLS.has(url.protocol) ? "external" : "block";
 }
 

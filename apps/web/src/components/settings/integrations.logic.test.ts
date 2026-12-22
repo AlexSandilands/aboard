@@ -34,23 +34,26 @@ describe("integration dots", () => {
     expect(gitHostDot(gh({ accounts: [account] }), now)).toEqual({ tone: "warning", label: "API rate limit reached" });
     const row = gitHostAccountRow("github", account, now);
     expect(row).toEqual({
-      description: `Signed in as octo. GitHub's REST API limit reached, resets at ${clockTime(resetAt)}: requests that use it wait until then.`,
+      title: "Using gh as octo",
+      description: `Signed in to github.com on this computer. GitHub's REST API limit reached, resets at ${clockTime(resetAt)}: requests that use it wait until then.`,
       badge: { variant: "warning", text: "Rate limited" },
+      command: null,
     });
-    expect(row.description).not.toMatch(/gh auth login/);
     expect(
       gitHostAccountRow("github", { ...account, rateLimit: { resource: "graphql", resetAt } }, now).description,
     ).toContain("GitHub's GraphQL API limit reached");
     // Once the reset has passed, the last status read's limit no longer shows.
     const after = Date.parse("2026-11-28T19:55:00Z");
     expect(gitHostDot(gh({ accounts: [account] }), after).tone).toBe("success");
-    expect(gitHostAccountRow("github", account, after)).toEqual({
-      description: "Signed in as octo.",
+    expect(gitHostAccountRow("github", account, after)).toMatchObject({
+      title: "Using gh as octo",
       badge: { variant: "success", text: "Signed in" },
     });
     expect(gitHostAccountRow("github", { host: "ghe.example.com", login: null, authenticated: false }, now)).toEqual({
-      description: "Sign-in expired. Run `gh auth login --hostname ghe.example.com`.",
+      title: "gh on ghe.example.com",
+      description: "The sign-in has expired. Sign in again in a terminal:",
       badge: { variant: "warning", text: "Not signed in" },
+      command: "gh auth login --hostname ghe.example.com",
     });
   });
 
@@ -58,9 +61,11 @@ describe("integration dots", () => {
     const account = { host: "github.com", login: "octo", authenticated: true, unreachable: true };
     expect(gitHostDot(gh({ accounts: [account] }))).toEqual({ tone: "warning", label: "Couldn't reach GitHub" });
     expect(gitHostAccountRow("github", account)).toEqual({
+      title: "Using gh as octo",
       description:
-        "Signed in as octo. Couldn't reach github.com to check the sign-in, so requests to it may fail until the network is back. The board checks again shortly.",
+        "Signed in to github.com on this computer. Couldn't reach github.com to check the sign-in, so requests to it may fail until the network is back. The board checks again shortly.",
       badge: { variant: "warning", text: "Can't reach github.com" },
+      command: null,
     });
   });
 });

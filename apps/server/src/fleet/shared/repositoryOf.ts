@@ -8,6 +8,25 @@ export function remoteIdentity(url: string): string | null {
 }
 
 /**
+ * The URL git fetches a folder's `origin` from, or "" for none: the first of several (it only pushes to the others),
+ * counted from after an empty one, which clears those before it. As configured: `git remote get-url` applies `insteadOf`
+ * rewrites, which can name a mirror or a local path. `gitDir` reads that repository alone, never one around the folder.
+ * Throws when git can't read the config.
+ */
+export async function configuredOrigin(folder: string, runGit: RunGit, gitDir?: string): Promise<string> {
+  const of = gitDir ? [`--git-dir=${gitDir}`] : [];
+  const result = await runGit([...of, "config", "--get-all", "remote.origin.url"], folder);
+  // What `git config` answers for a key that isn't set.
+  if (result.code === 1) return "";
+  if (result.code !== 0) throw new Error(result.stderr.trim() || `git config failed in ${folder}`);
+  const urls = result.stdout
+    .replace(/\r?\n$/, "")
+    .split("\n")
+    .map((url) => url.trim());
+  return urls[urls.lastIndexOf("") + 1] ?? "";
+}
+
+/**
  * The repository a machine knows a project by: what its folder's `origin` names, or in the cloud, where a project has no
  * folder, its address. Null without either. The address is fetched over https, as it says nothing of how.
  */
@@ -35,8 +54,8 @@ export function folderFor(project: Pick<Project, "onMachine">, machineId: string
 /**
  * A project job's target extra for a project keyed by a folder on `machineId` with no repository: the project, so a
  * machine that hasn't run one of its tasks yet, and so has no copy of it, makes one at that folder first. A remote the
- * folder has gained (`onMachine.remote`) changes nothing until the owner keys the project by it: it is sent as a
- * carried task's project is, by its folder.
+ * folder has gained (`onMachine.remote`) changes nothing until the project is keyed by it: it is sent as a carried
+ * task's project is, by its folder.
  */
 export function folderTarget(project: Project, machineId: string): { project?: CopiedProject } {
   const { folder } = folderFor(project, machineId);

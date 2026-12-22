@@ -28,6 +28,6 @@ threads' status.
 
 The board server from before Cortex could import projects from T3 Code and choose whether its links open the
 desktop app or the browser; neither is available on Cortex yet. Add a project from **Add project…** in the command palette instead: by its repository address, or as a local folder
-when the board runs on your computer.
+when the board runs on your computer. A folder that is a checkout of a repository is added as that repository's project.
 
 More detail: [docs/features/agent-handoff.md](../features/agent-handoff.md).

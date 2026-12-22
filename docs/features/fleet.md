@@ -295,6 +295,7 @@ Every call but the descriptor comes over the connection the runner opened ([belo
 | `GET /fleet/projects`           | Each project's folder there, and clones of a repository to suggest ([below](#projects-on-a-machine))                      |
 | `PUT /fleet/projects/:id`       | Check a folder for a project's checkout there, and record it unless a dry run                                             |
 | `DELETE /fleet/projects/:id`    | Forget a project the board no longer has ([below](#projects-on-a-machine))                                                |
+| `POST /fleet/folders/remotes`   | Which of Cortex's folder projects' folders have a repository by now ([below](#projects-on-a-machine))                     |
 | `GET /fleet/projects/:id/t3`    | Whether its T3 Code has the project's checkout ([below](#its-project-in-t3-code)); `POST` adds it                         |
 | `DELETE /fleet/stores/:boardId` | A board the server deleted: its store there goes ([several boards](#a-machine-for-several-boards))                        |
 | `POST /fleet/server-moved`      | Cortex moved to another address ([below](#when-the-server-moves))                                                         |
@@ -1483,7 +1484,12 @@ activity read, its icons, a review) carries that folder too (`folderTarget` in `
 has run none of its tasks adopts it first rather than refusing it as not set up. So do the launch dialogs' requests
 (T3 Code's project options and a detached session's), where the folder Cortex sends wins over the machine's mapping,
 so a folder the owner moved is followed. A git remote the folder has gained (`onMachine.remote`) changes none of this
-until the owner keys the project by it. The runner records each folder in its mapping
+until the project is keyed by it, which Cortex does once nothing works there ([adding a folder](cortex.md#adding-a-folder)):
+the folder is then its checkout here like any other. So that a remote is noticed without a call that names the folder,
+Cortex sends the folders of its folder projects here after each status (`noticeRemotes` in `fleet/cortex/index.ts`), and
+the runner answers the address of each one's `origin`, or that it is no main checkout of a repository, which clears an
+address noticed before. One it can't look at (a drive that isn't mounted) is left out, and keeps what was noticed. Cortex
+names them because the runner has no record of a project it never ran anything for. The runner records each folder in its mapping
 of the board's projects (`copied_projects.checkout`, as resolved when chosen) and that record is the truth. Cortex
 reads what the runner reports, `checkouts` in `/fleet/status` beside `pushes`, live in memory, and keeps a copy too.
 
@@ -1523,8 +1529,8 @@ is in no backup, as the machines say it again ([Backup](backup.md)).
 - `PUT /fleet/projects/:id {project, path, dryRun}` checks the folder and, unless `dryRun`, records it. The folder
   must be absolute once `~` is expanded, is resolved through symlinks, may not be inside the runner's data dir or
   worktrees nor hold them, and must be the top of a main checkout (not bare, not a linked worktree, not a folder
-  inside a repository) whose `origin` (as configured, not as an `insteadOf` rewrite sends it) names the same
-  `host/owner/repo`. The runner's project it records the folder on, made or brought back from the archive, must have
+  inside a repository) whose `origin` (its first URL, as configured, not as an `insteadOf` rewrite sends it)
+  names the same `host/owner/repo`. The runner's project it records the folder on, made or brought back from the archive, must have
   that folder's own key (`folderKey`) and no other board project, or it is refused and nothing is brought back: the
   projects table keys folders more loosely (`a\b` as `a/b` off Windows). Each refusal is a sentence the dialog shows
   as it is.
@@ -1541,7 +1547,9 @@ is in no backup, as the machines say it again ([Backup](backup.md)).
 machine first (`MachinePicker`: this computer in the desktop app, offline machines disabled with "Offline since …"),
 then browses it (`FolderBrowser` in `components/machines/`, over `GET /api/fleet/:id/fs/browse?path=`, the owner's at
 a browser), which is the task-less operation `fs.browse` (scope `machine`, capability `fsBrowse`, 15 seconds): the
-folders only, no files, of `path` (from the home folder when relative or absent, `~` expanded), hidden ones left out, in name order. The
+folders only, no files, of `path` (from the home folder when relative or absent, `~` expanded), hidden ones left out, in name order,
+with the `repository` that `path` itself is the top of a main checkout of (`checkoutRepository`, read with git's own
+config reader, as the check of a checkout does; null for any other folder, absent from an older runner). The
 Set up dialog, a project's Folder row (machine and folder for a project keyed by one) and the palette's "add a folder
 as a project" (Add project's **Local folder**, only on the board's own computer: [Cortex](cortex.md#in-the-web-app)) all use it; what is chosen goes to the map as above.
 
@@ -1624,7 +1632,7 @@ CLI there, read-only, isolated and under the untrusted lockdown, since a reposit
 access wrote, with a $0.25 budget and four minutes (the operation six). It answers the agent's rows unjudged, the
 fingerprint, the run's token usage and cost, and the verify step. Cortex records the cost as the run `checklist` (Usage
 and Stats show it as Project checklists). It starts by itself the first time a project with no checklist is set up on a
-machine (`projectChecks.checkoutSet`, from Set up and after a clone; a checklist that only holds a base merge's
+machine (`projectChecks.checkoutSet`, from Set up, a folder [added as its repository's project](cortex.md#adding-a-folder) and after a clone, but not when a folder project is keyed by its repository; a checklist that only holds a base merge's
 `lastVerify`, never proposed or edited, counts as none: `listedChecklist`), one run per project at a time, so a second folder
 set meanwhile sends none; and again only on Propose again (`POST /api/projects/:id/checklist/generate`, which answers
 409 with why when no machine can take it now). While it runs, `generation.machine` names the machine. Its answer is
@@ -2469,7 +2477,7 @@ way:
   `moveToRepository`): the project whose folder the user chose here, else the repository `origin` names, else a project
   of its own for that folder on this machine. The `origin` read for each folder goes beside the arguments too
   (`origins` on `CallToolParams`), so Cortex can tell the folder's own remote from a `repository` the agent named
-  ([projects by machine and folder](cortex.md#projects-by-machine-and-folder)).
+  ([adding a folder](cortex.md#adding-a-folder)).
 - `images` on `update_step` are read here and carried along (`files`); Cortex stores them from what came, and refuses a
   path that didn't. `get_task`'s images are fetched here ([images](#images)).
 - `link`: the runner drops a `tmux` the agent gave and sends the terminal it found for the session beside the
@@ -2737,6 +2745,7 @@ switch on. For an agent without a real one, set a stand-in script as the provide
 | `apps/server/src/fleet/cortex/freshness.ts`                                           | Whether a machine's log has been read since a wake                                                                                                 |
 | `apps/server/src/fleet/runner/checkouts.ts`, `projectFolders.ts`                      | On a runner: the board's projects' folders, checking a folder for a checkout, clone targets, suggestions                                           |
 | `apps/server/src/fleet/cortex/projects.ts`                                            | On Cortex: each machine's Projects view, Set up and clones, browsing a machine's folders, a project's images                                       |
+| `apps/server/src/fleet/cortex/folderProjects.ts`                                      | On Cortex: a folder added as a project, and keying folder projects by their repository                                                             |
 | `apps/server/src/services/machines/projectFolders.ts`, `db/repos/projectFolders.ts`                  | On Cortex: the board's map of each project's folder on each machine                                                                                |
 | `apps/server/src/fleet/runner/folderOperations.ts`                                    | On a runner: `fs.browse` and `project.icons`                                                                                                       |
 | `packages/contracts/src/fleet/machineProjects.ts`                                                 | Checkouts on a machine: states, `/fleet/projects`, `project.clone`, Cortex's API                                                                   |

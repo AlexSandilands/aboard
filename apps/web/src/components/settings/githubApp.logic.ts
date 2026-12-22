@@ -3,16 +3,80 @@ import {
   type GithubAppInstallation,
   type GithubAppOutcome,
   type GithubAppRepository,
-  type GithubAppStart,
   type GithubAppStatus,
+  type GithubStatus,
+  type GitHostStatus,
+  gitHostDefinition,
 } from "@repo/contracts";
-import type { IntegrationDot } from "./integrations.logic";
+import { gitHostAccountRow, gitHostDot, type GitHostRow, type IntegrationDot } from "./integrations.logic";
 
-// The server's GitHub App in Settings (docs/features/cortex.md#github): what each state says.
+// GitHub in Settings (docs/features/cortex.md#github): the server's GitHub App and, on the user's own computer, its
+// `gh`, and what each state of the two says.
 
-/** The section's dot: connected with every repository reachable is ready; anything less warns. */
-export function githubAppDot(status: GithubAppStatus | undefined): IntegrationDot {
+/** The section's dot: the login in use, or what is wrong with the one that should be. */
+export function githubDot(status: GithubStatus | undefined, now = Date.now()): IntegrationDot {
   if (!status) return { tone: "muted", label: "Checking" };
+  if (status.app.state !== "none" || !status.gh) return githubAppDot(status.app);
+  const dot = gitHostDot(status.gh, now);
+  return dot.tone === "success" ? { ...dot, label: `Using ${gitHostDefinition(status.gh.kind).cli.name}` } : dot;
+}
+
+/**
+ * The rows of this computer's `gh` while it is the login in use: one for each host it is signed in to, else what it
+ * takes to get there. The first is where a search for `gh` leads.
+ */
+export function ghRows(gh: GitHostStatus, now = Date.now()): [GitHostRow, ...GitHostRow[]] {
+  const { cli, label } = gitHostDefinition(gh.kind);
+  const title = `${cli.label} (${cli.name})`;
+  if (!gh.available) {
+    return [
+      {
+        title,
+        description: `Not installed on this computer, so pull requests can't be read or merged. Install it from cli.github.com and sign in with the command below, or connect a ${label} App.`,
+        badge: { variant: "warning", text: "Not installed" },
+        command: cli.loginCommand(),
+      },
+    ];
+  }
+  const [first, ...others] = gh.accounts.map((account) => gitHostAccountRow(gh.kind, account, now));
+  if (first) return [first, ...others];
+  // Signed in with no host listed is a gh too old to list them.
+  return gh.authenticated
+    ? [
+        {
+          title: `Using ${cli.name}`,
+          description: "Signed in on this computer. Pull requests are read, reviewed and merged with its account.",
+          badge: { variant: "success", text: "Signed in" },
+          command: null,
+        },
+      ]
+    : [
+        {
+          title,
+          description: `Not signed in on this computer, so pull requests can't be read or merged. Sign in with the command below, or connect a ${label} App.`,
+          badge: { variant: "warning", text: "Not signed in" },
+          command: cli.loginCommand(),
+        },
+      ];
+}
+
+/**
+ * What disconnecting the app does to the boards: `gh` takes over where it is signed in, else GitHub is out of reach. An
+ * app is on github.com alone, so what `gh` has on another host says nothing here.
+ */
+export function disconnectEffect(gh: GitHostStatus | null): string {
+  if (!gh) return "They stop reading and merging pull requests until it is connected again.";
+  const { cli, site } = gitHostDefinition(gh.kind);
+  const account = gh.accounts.find((a) => a.host === site);
+  // Signed in with no host listed is a gh too old to list them.
+  if (!gh.authenticated || (gh.accounts.length > 0 && !account?.authenticated)) {
+    return `They stop reading and merging pull requests until ${cli.name} is signed in to ${site} on this computer (${cli.loginCommand()}) or an app is connected again.`;
+  }
+  return `They go on with this computer's ${cli.name}, so reviews and merges show as ${account?.login ?? "its account"} instead of the app.`;
+}
+
+/** The app's own state: connected with every repository reachable is ready; anything less warns. */
+function githubAppDot(status: GithubAppStatus): IntegrationDot {
   if (status.state === "none") return { tone: "warning", label: "Not connected" };
   if (status.state === "unreadable") return { tone: "warning", label: "Connect again" };
   if (status.error) return { tone: "warning", label: "Couldn't read the app" };
@@ -86,21 +150,4 @@ export function githubOutcomeNote(outcome: GithubAppOutcome): { tone: "success" 
     case "failed":
       return { tone: "error", text: "Connecting GitHub failed. Try again; the server's log says why." };
   }
-}
-
-/**
- * Sends the browser to GitHub with the app's manifest: a form posted to `action` (which carries the one-time state),
- * as GitHub's manifest flow asks. Not a fetch: the user signs in and confirms there.
- */
-export function postManifest(start: GithubAppStart, doc: Document): void {
-  const form = doc.createElement("form");
-  form.method = "post";
-  form.action = start.action;
-  const field = doc.createElement("input");
-  field.type = "hidden";
-  field.name = "manifest";
-  field.value = start.manifest;
-  form.append(field);
-  doc.body.append(form);
-  form.submit();
 }

@@ -4,6 +4,7 @@ import {
   APP_SIGN_IN_TOKEN_PATH,
   FLEET_CONNECT_PATH,
   FLEET_JOIN_PATH,
+  GITHUB_APP_CONNECT_PATH,
   PASSKEY_NEW_OPTIONS_PATH,
   SERVER_MOVE_ALLOW_PATH,
   SERVER_MOVE_KEY_PATH,
@@ -62,7 +63,8 @@ const OPEN_PATHS = new Set([
 ]);
 
 /** Paths a program calls, which get a 401 to act on. Anything else a browser opens is a page: it goes to sign in. */
-const isProgramPath = (path: string) => /^\/(?:api|mcp|events|fleet|machine|auth|server-moves)(?:\/|$)/.test(path);
+const isProgramPath = (path: string) =>
+  path !== GITHUB_APP_CONNECT_PATH && /^\/(?:api|mcp|events|fleet|machine|auth|server-moves)(?:\/|$)/.test(path);
 
 /** What a runner's credential opens: the machine API, and asking whose credential it is. Never the board. */
 const isRunnerPath = (path: string) => path.startsWith("/fleet/") || path === SESSION_PATH;

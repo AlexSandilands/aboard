@@ -13,6 +13,7 @@ import { browseDirectory } from "../../fs.ts";
 import { findIconCandidatesCached, resolveIconFile } from "../../projectIcons.ts";
 import type { RunGit } from "../../integrations/backup/backup.ts";
 import { defineOperation, type MachineOperation } from "./operations.ts";
+import { checkoutRepository } from "./projectFolders.ts";
 
 // The machine's side of the board's folder and icon pickers (docs/features/fleet.md#projects-on-a-machine): Cortex has
 // no disk of the user's, so it asks the machine the user picked for its folders, or for the images in a project's
@@ -48,13 +49,17 @@ export async function iconCandidatesWithBytes(root: string, runGit?: RunGit): Pr
   return found;
 }
 
-export function folderOperations(deps: { runGit?: RunGit; platform?: NodeJS.Platform } = {}): MachineOperation[] {
+export function folderOperations(deps: { runGit: RunGit; platform?: NodeJS.Platform }): MachineOperation[] {
   return [
     defineOperation({
       spec: FS_BROWSE_OPERATION,
       // `cwd` is the home folder of the user the runner runs as: where an empty path and `~` start.
-      run: async ({ args, cwd }): Promise<FsBrowseResult> =>
-        browseDirectory(args.path, deps.platform ?? process.platform, cwd),
+      run: async ({ args, cwd }): Promise<FsBrowseResult> => {
+        const listing = browseDirectory(args.path, deps.platform ?? process.platform, cwd);
+        // A folder git can't read is still one to pick.
+        const repository = await checkoutRepository(listing.path, deps.runGit).catch(() => null);
+        return { ...listing, repository };
+      },
     }),
     defineOperation({
       spec: PROJECT_ICONS_OPERATION,
