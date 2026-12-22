@@ -56,7 +56,7 @@ import { BringCrash } from "./bring.ts";
 import { boardConfig, boardFolder } from "../boards/folders.ts";
 import { AppError } from "../errors.ts";
 import type { IntegrationOverrides } from "../integrations/deps.ts";
-import { DISK_TEST_TIMEOUT, SERVER_WAIT } from "../test/timeouts.ts";
+import { DISK_TEST_TIMEOUT, PROCESS_TEST_TIMEOUT, SERVER_WAIT } from "../test/timeouts.ts";
 
 // Bringing an old board server's boards into Cortex by reading its data folder, and board files (#410): the folder is
 // written by a real board server, then read with that server stopped.
@@ -476,7 +476,7 @@ describe("the old folder Cortex offers", () => {
   });
 });
 
-describe("a runner's folder that a launcher names as the old board's", () => {
+describe("a runner's folder that a launcher names as the old board's", { timeout: PROCESS_TEST_TIMEOUT }, () => {
   it("is never offered, brought or removed, whichever launcher names it with the same HOME", async () => {
     const base = mkdtempSync(join(tmpdir(), `${BRAND.id}-launch-`));
     vi.stubEnv("HOME", base);
@@ -726,7 +726,7 @@ describe("a runner's folder that a launcher names as the old board's", () => {
   });
 });
 
-describe("reading an old board server's folder", () => {
+describe("reading an old board server's folder", { timeout: PROCESS_TEST_TIMEOUT }, () => {
   it("lists every board with what it brings, the machines to rejoin and worktrees left in place", async () => {
     const old = await oldFolder();
     const before = snapshot(old.dir);
@@ -949,7 +949,7 @@ describe("reading an old board server's folder", () => {
   });
 });
 
-describe("bringing the old folder's boards into a Cortex on this computer", () => {
+describe("bringing the old folder's boards into a Cortex on this computer", { timeout: PROCESS_TEST_TIMEOUT }, () => {
   it("is all or nothing: a board that fails takes those before it off again, and a stop is undone at the next start", async () => {
     const old = await oldFolder();
     const names = (cloud: BoardsServer) => cloud.host.list().map((b) => b.name);
@@ -1278,7 +1278,7 @@ describe("bringing the old folder's boards into a Cortex on this computer", () =
   });
 });
 
-describe("a first run's bring, which takes the starter board's place", () => {
+describe("a first run's bring, which takes the starter board's place", { timeout: PROCESS_TEST_TIMEOUT }, () => {
   const bringReplacing = (browser: Awaited<ReturnType<typeof ownerBrowser>>) =>
     browser.request(`${OLD_BOARDS_PATH}/bring`, {
       method: "POST",

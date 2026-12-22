@@ -74,9 +74,9 @@ The server's list decides what a page shows (`components/boards/boards.logic.ts`
 `state/boards.ts`). A page stays with the board it was opened on: when the address without a board comes to mean another
 one, as after archiving the first, it moves itself to `/b/<id>/`.
 
-- **The switcher** (`BoardSwitcher`) is at the top of the sidebar while there is another board to go to. Archived
-  boards aren't in it, apart from the one that is open. It has no unread count: notifications, pop-ups and badges are
-  delivered by a board's own open page.
+- **The switcher** (`BoardSwitcher`) is the top bar's title while there is another board to go to: the open board's
+  dot and name, cut off when long. With one board the title is "Board". Archived boards aren't in it, apart from the
+  one that is open. It has no unread count: notifications, pop-ups and badges are delivered by a board's own open page.
 - **An archived board** shows a banner with **Restore** and is read-only, like an offline one
   ([Live sync](live-sync.md#offline)): what it holds still reads, with its controls disabled, and the board's own
   add and lane actions (`EditingControls hideWhenArchived`) go rather than show disabled. The page writes nothing by
