@@ -30,6 +30,15 @@ here, each start logs where it is and where to bring them in (`BoardBringing.not
   old board after the bring (a database newer than the bring), and each of Sail's worktrees, or the old runner's
   clones in `repos`, with changes not committed or commits on branches no remote has, looked at again with git. The removal sends the warnings it showed, and one it didn't show refuses it, so
   the dialog shows that too.
+- **The section goes once it is done with.** While the folder is there, what was brought shows with **Remove the old
+  folder…**. Once it is gone (removed here or by hand), the section stays only while something is left to do by hand
+  (`leftByHand`): a held task's line, a machine to join again, or a folder the runner refused. Folders that wait for the
+  runner don't count, as the sweep sets them. **Dismiss** ends it then (`POST /api/old-boards/dismiss`, refused while the
+  folder is there), and `GET /api/old-boards` answers `found: false`, as it does when nothing is left. The page sends each
+  board's folder lines as it showed them: one it didn't, a refusal the sweep wrote since, refuses the dismissal and then shows. Dismissed
+  is for good: a folder that still waited then and that the runner refuses later is only in the server's log, and is
+  chosen in Projects. A result kept by a version that didn't tell waiting folders from refused ones counts them all as
+  left, until it is dismissed.
 - The folder is read in full (below) only until its boards are brought, and that read is kept while its databases'
   sizes and times stay the same (`oldDatabasesStamp`): it copies and migrates every database and hashes every image.
   Once they are brought, the section shows what was brought and reads no database.
@@ -155,7 +164,9 @@ checkout once the board is on the list (`placeFolders`), when that runner is con
 (`broughtFolders`), and Cortex's sweep sets it once the runner is there. A folder the runner refuses (it isn't a
 checkout of the repository, say) is named in the result, to choose again on Cortex. An archived board is read-only
 and has no machines, so its folders wait until it runs again, and the sweep leaves them alone meanwhile. What the result
-says of each folder is kept with it (`oldBoardsBrought`), so Settings shows it after a reload too.
+says of each folder is kept with it (`oldBoardsBrought`), so Settings shows it after a reload too. A waiting folder keeps
+its own sentence (`WaitingFolder.line`): the sweep takes it out of the result once the folder is set, and puts the reason
+in its place when the runner refuses it.
 
 ## Board files
 
@@ -209,7 +220,7 @@ Cross-cutting choices are in [ADR 0045](../decisions/0045-cortex-reads-the-old-b
 | [apps/server/src/oldBoards/build.ts](../../apps/server/src/oldBoards/build.ts)                                                       | Hashing the images, building a board apart                                                               |
 | [apps/server/src/oldBoards/bring.ts](../../apps/server/src/oldBoards/bring.ts)                                                       | Building the boards, all or nothing; setting their folders, or keeping them to wait; a first run's bring |
 | [apps/server/src/oldBoards/file.ts](../../apps/server/src/oldBoards/file.ts)                                                         | Writing and reading a board file                                                                         |
-| [apps/server/src/oldBoards/service.ts](../../apps/server/src/oldBoards/service.ts)                                                   | Cortex's side: the folder, bring, remove, export, uploads, import, the sweep                             |
+| [apps/server/src/oldBoards/service.ts](../../apps/server/src/oldBoards/service.ts)                                                   | Cortex's side: the folder, bring, remove, dismiss, export, uploads, import, the sweep                             |
 | [apps/server/src/oldBoards/cli.ts](../../apps/server/src/oldBoards/cli.ts)                                                           | `<id>-server old-boards` and `old-boards export`                                                         |
 | [apps/server/src/boards/host.ts](../../apps/server/src/boards/host.ts)                                                               | A board built apart until it is whole, then listed (`moving.stage`, `listStaged`); the sweep             |
 | [apps/server/src/http/routes/oldBoards.ts](../../apps/server/src/http/routes/oldBoards.ts)                                           | `/api/old-boards` and `/api/board-files`, owner only                                                     |

@@ -31,6 +31,7 @@ import { useBoards } from "~/state/boards";
 import {
   exportHref,
   useBringOldBoards,
+  useDismissOldBoards,
   useImportBoardFile,
   useOldBoards,
   useRemoveOldFolder,
@@ -326,9 +327,13 @@ function OldBoardsSection() {
 
 type FoundOldBoards = Extract<OldBoardsView, { found: true }>;
 
-/** What came from the old folder, and Remove the old folder while it is there. */
+/**
+ * What came from the old folder, and Remove the old folder while it is there. Once it is gone, this shows only while
+ * something is left to do by hand, and Dismiss ends it.
+ */
 function BroughtRow({ data, onRemove }: { data: FoundOldBoards; onRemove: () => void }) {
   const { report, brought, removed } = data;
+  const dismiss = useDismissOldBoards();
   return (
     <>
       {brought ? (
@@ -336,10 +341,23 @@ function BroughtRow({ data, onRemove }: { data: FoundOldBoards; onRemove: () => 
           id="server.boards.old-brought"
           title="Brought in"
           description={`From ${report.dataDir} on ${new Date(brought.at).toLocaleString()}. ${
-            removed ? "The old folder is gone." : "The old folder stays as it was until you remove it."
+            removed
+              ? "The old folder is gone: dismiss this once you have done what is left."
+              : "The old folder stays as it was until you remove it."
           }`}
           control={
-            removed ? null : (
+            removed ? (
+              <Button
+                size="sm"
+                variant="ghost"
+                disabled={dismiss.isPending}
+                onClick={() =>
+                  dismiss.mutate({ shown: Object.fromEntries(brought.boards.map((b) => [b.id, b.folders])) })
+                }
+              >
+                Dismiss
+              </Button>
+            ) : (
               <Button size="sm" variant="destructive-outline" onClick={onRemove}>
                 Remove the old folder…
               </Button>
@@ -347,7 +365,8 @@ function BroughtRow({ data, onRemove }: { data: FoundOldBoards; onRemove: () => 
           }
         >
           <div className="mt-3 flex flex-col gap-3 text-sm">
-            <Brought brought={brought} />
+            {/* Its worktrees went with the folder: there is nothing left to commit or copy. */}
+            <Brought brought={removed ? { ...brought, worktrees: [] } : brought} />
             {report.unreadable.length > 0 ? (
               <Callout tone="warning">
                 <p>Couldn&apos;t be read, so they weren&apos;t brought:</p>

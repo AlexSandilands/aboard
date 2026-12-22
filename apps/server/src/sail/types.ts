@@ -463,14 +463,14 @@ export interface Runner {
 }
 
 /** The runner until one is configured: every agent action fails with a clear reason. */
-/** What a machine's `pr.baseMergeCheck` found, and which machine it was. */
+/** What a machine's `pr.base-merge-check` found, and which machine it was. */
 export interface BaseMergeCheckOutcome {
   machine: { id: string; name: string };
   result: BaseMergeCheckResult;
 }
 
 /**
- * Runs `pr.baseMergeCheck` for a task's PR on the machine that holds the task, else one with the project's checkout.
+ * Runs `pr.base-merge-check` for a task's PR on the machine that holds the task, else one with the project's checkout.
  * Throws when no machine can take it now, or it fails there.
  */
 export type BaseMergeCheck = (request: {

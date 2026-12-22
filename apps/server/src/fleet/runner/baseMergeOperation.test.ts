@@ -13,8 +13,8 @@ import {
 import { readRepoVerifyFile } from "./checklistOperation.ts";
 import { operationExec, type CheckHost } from "./operations.ts";
 
-// `pr.baseMergeCheck` against real git: the machine's checkout (`reader`) only sees what was pushed, as a runner's does.
-describe("pr.baseMergeCheck on the machine", { timeout: 60_000 }, () => {
+// `pr.base-merge-check` against real git: the machine's checkout (`reader`) only sees what was pushed, as a runner's does.
+describe("pr.base-merge-check on the machine", { timeout: 60_000 }, () => {
   let repo: ReturnType<typeof createGitFixture>;
   let reader: string;
   /** Where the operation makes its worktree, so a test can see it gone. */
@@ -84,11 +84,14 @@ describe("pr.baseMergeCheck on the machine", { timeout: 60_000 }, () => {
     after: string,
     opts: {
       checks?: Array<{ id: string; program: string; args: string[] }>;
-      deadlineMs?: number;
+      /** The job's end, this long after its verify step starts: git before it takes seconds on a slow machine. */
+      stepDeadlineMs?: number;
       signal?: AbortSignal;
     } = {},
   ): Promise<BaseMergeCheckResult> {
     const signal = opts.signal ?? new AbortController().signal;
+    const { stepDeadlineMs } = opts;
+    const exec = operationExec(reader, signal, Date.now() + 60_000);
     const raw = await operation().run({
       args: PR_BASE_MERGE_CHECK_OPERATION.args.parse({
         pr: { number: 7, headRef: "feature" },
@@ -100,7 +103,10 @@ describe("pr.baseMergeCheck on the machine", { timeout: 60_000 }, () => {
       cwd: reader,
       signal,
       update: () => {},
-      exec: operationExec(reader, signal, Date.now() + (opts.deadlineMs ?? 60_000)),
+      exec: (exe, args, execOpts) =>
+        exe === "git" || stepDeadlineMs === undefined
+          ? exec(exe, args, execOpts)
+          : operationExec(reader, signal, Date.now() + stepDeadlineMs)(exe, args, execOpts),
     });
     return BaseMergeCheckResult.parse(raw);
   }
@@ -275,7 +281,7 @@ describe("pr.baseMergeCheck on the machine", { timeout: 60_000 }, () => {
     commit("main", verifyFilePath(), verifyFile([node, "-e", "setTimeout(() => {}, 60000)"]));
     const merged = mergeMain();
     // The job's own end comes first here: the step is stopped there, as at its own timeout.
-    const result = await check(reviewed, merged, { deadlineMs: 4_000 });
+    const result = await check(reviewed, merged, { stepDeadlineMs: 1_000 });
     expect(result.verify).toMatchObject({ declared: true, ok: false, exitCode: null, timedOut: true });
     leftNothing();
   });

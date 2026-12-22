@@ -36,12 +36,12 @@ describe("sizeLine", () => {
 });
 
 describe("oldBoardsRow", () => {
-  const found = (brought: boolean) =>
+  const found = (brought: boolean, removed = false) =>
     ({
       found: true,
       report: {},
       brought: brought ? { at: "2026-12-19T00:00:00.000Z" } : null,
-      removed: false,
+      removed,
       warnings: [],
     }) as unknown as OldBoardsView;
   const read = (data: OldBoardsView | undefined, error: Error | null = null) => ({ data, error });
@@ -62,6 +62,8 @@ describe("oldBoardsRow", () => {
   it("shows nothing without an old folder, and what came once its boards are brought", () => {
     expect(oldBoardsRow(read({ found: false, dataDir: null }))).toBeNull();
     expect(oldBoardsRow(read(found(true)))).toBe("brought");
+    // The folder is gone, with something left to do by hand; done or dismissed, the server finds nothing.
+    expect(oldBoardsRow(read(found(true, true)))).toBe("brought");
   });
 });
 

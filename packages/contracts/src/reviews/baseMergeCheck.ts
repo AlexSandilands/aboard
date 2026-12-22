@@ -20,14 +20,14 @@ const Branch = z
   .refine((name) => !name.startsWith("-") && !name.includes("..") && !name.endsWith(".lock"), "is a branch name");
 
 /**
- * `pr.baseMergeCheck`: in the project's checkout on the machine, fetches the PR's base and head branches and classifies
+ * `pr.base-merge-check`: in the project's checkout on the machine, fetches the PR's base and head branches and classifies
  * the move from `before` (the head the last verdict was about) to `after`. When it only merged `base` in with nothing
  * resolved by hand, it checks `after` out in a worktree of its own, runs `checks` there, then the repository's verify
  * step as committed at `after`, and removes the worktree. When the verify file at `after` isn't the one on
  * `origin/<base>` (added, removed or changed), the PR changes its own gate: it says so and runs nothing.
  */
 export const PR_BASE_MERGE_CHECK_OPERATION = defineMachineOperation({
-  id: "pr.baseMergeCheck",
+  id: "pr.base-merge-check",
   scopes: ["project"],
   args: z.object({
     pr: z.object({ number: z.number().int().positive(), headRef: Branch }),
@@ -61,7 +61,7 @@ export const HeadMoveResult = z.discriminatedUnion("kind", [
 export type HeadMoveResult = z.infer<typeof HeadMoveResult>;
 
 /**
- * `pr.baseMergeCheck`'s result. `checks` and `verify` are null unless the move was a clean base merge, and when
+ * `pr.base-merge-check`'s result. `checks` and `verify` are null unless the move was a clean base merge, and when
  * `verifyChanged`: the PR changes the step that would vouch for it, so nothing was run. Either the verify file at the
  * merged head isn't the one on the base branch (compared ignoring case, as a Mac's or Windows' disk reads a path), or
  * the PR's own changes touch a file the step's command names: `verifyChangedFile` says which.
