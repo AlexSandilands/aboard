@@ -51,7 +51,7 @@ Both writes return all overrides. `PUT` publishes `labels.colors_changed`, which
 
 - The board filter menu lists the labels on cards in scope, with counts. Selecting several shows cards
   with **any** of them. The selection lives in the URL as `?labels=a,b`, like `?project=`, and shows as
-  removable chips in the header. Lanes with no match are hidden, as with the other filters.
+  removable chips in the header while it has room for them. Lanes with no match are hidden, as with the other filters.
 - The sidebar search, the Ctrl+K palette, `list_tasks`' `query` and `GET /api/tasks?q=` all match label
   names.
 - `list_tasks(labels)` and `GET /api/tasks?labels=a,b` filter by any of the labels. Filter terms are

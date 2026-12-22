@@ -2,7 +2,6 @@ import { Skeleton } from "~/components/ui/skeleton";
 import { SidebarContent, SidebarGroup } from "~/components/ui/sidebar";
 import { useBoard } from "~/state/queries";
 import { AttentionSection } from "./AttentionSection";
-import { BoardSwitcher } from "./BoardSwitcher";
 import { ProjectsSection } from "./ProjectsSection";
 import { SidebarBrandRow } from "./SidebarBrandRow";
 import { SidebarFooterMenu } from "./SidebarFooterMenu";
@@ -19,7 +18,6 @@ export function AppSidebar() {
         fixedHeader={
           // Lifted above the stage backdrop, whose fade bleeds below the brand row.
           <SidebarGroup className="z-[1]">
-            <BoardSwitcher />
             <SidebarSearchHeader projects={board?.projects ?? []} />
           </SidebarGroup>
         }
