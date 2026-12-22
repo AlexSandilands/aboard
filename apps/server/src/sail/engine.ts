@@ -62,7 +62,7 @@ export function createSailEngine(deps: {
   bus: EventBus;
   runner?: Runner;
   gitHosts?: GitHostActions;
-  /** A machine's check of how a PR's head moved, for Review PRs (`pr.baseMergeCheck`). */
+  /** A machine's check of how a PR's head moved, for Review PRs (`pr.base-merge-check`). */
   baseMergeCheck?: BaseMergeCheck;
   /** The repository a project's folder pushes to (its `origin`), for checks that read the git host. */
   repoOf?: (project: Project) => Promise<{ host: string; repo: string } | null>;

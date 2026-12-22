@@ -13,8 +13,8 @@ import {
 import { readRepoVerifyFile } from "./checklistOperation.ts";
 import { operationExec, type CheckHost } from "./operations.ts";
 
-// `pr.baseMergeCheck` against real git: the machine's checkout (`reader`) only sees what was pushed, as a runner's does.
-describe("pr.baseMergeCheck on the machine", { timeout: 60_000 }, () => {
+// `pr.base-merge-check` against real git: the machine's checkout (`reader`) only sees what was pushed, as a runner's does.
+describe("pr.base-merge-check on the machine", { timeout: 60_000 }, () => {
   let repo: ReturnType<typeof createGitFixture>;
   let reader: string;
   /** Where the operation makes its worktree, so a test can see it gone. */

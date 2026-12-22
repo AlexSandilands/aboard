@@ -92,7 +92,7 @@ it to the other. Copies of a checkout or a home go stale and need a second path 
    file that isn't valid, a PR that changes the verify file or a file its command names, and no machine that can be reached to check.
 7. **The conflict resolution review, and its cap of 5 per PR, are removed.** A hand-resolved merge is a change like any
    other.
-8. **The check is the task-less operation `pr.baseMergeCheck`**, behind the `baseMergeChecks` capability, whose job id
+8. **The check is the task-less operation `pr.base-merge-check`**, behind the `baseMergeChecks` capability, whose job id
    is the pair of heads, so reviewers asking about the same move share one run.
 9. **Each verify run is recorded on the project's checklist** (`lastVerify`) and shown there with where it ran and the
    end of its output.

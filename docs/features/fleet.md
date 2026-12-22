@@ -1658,7 +1658,7 @@ fail every base merge's check and so cost a fresh review each time. A suggestion
 the agent nor Cortex writes it into the repository.
 
 Once committed, it is a gate on Review PRs keeping a verdict across a base merge
-([sail.md](../guide/sail.md#review-prs)): the machine running `pr.baseMergeCheck` reads the file at the PR's merged head, not
+([sail.md](../guide/sail.md#review-prs)): the machine running `pr.base-merge-check` reads the file at the PR's merged head, not
 the checkout's branch, and runs its command in a throwaway worktree of that head (`runVerifyStep` in
 `fleet/runner/baseMergeOperation.ts`). It reads the file from git, never the worktree's disk, and also as it is on the base
 branch being merged in (`origin/<base>`, the base the check is given). Both sides list every entry at the path ignoring
@@ -2050,7 +2050,9 @@ commits and token usage, [stats.md](stats.md#commits)). It goes as a job of the 
   ones in `MACHINE_OPERATIONS` (`fleet/runner/operations.ts`), so Cortex (or whoever holds its side of the
   connection) can't run a command line there. Each operation's spec (`defineMachineOperation` in contracts: its id,
   the scopes it runs in, a zod schema of its arguments, its longest run) is shared: Cortex checks the arguments before
-  sending, the runner again before running. A feature that needs one adds its spec and what it does.
+  sending, the runner again before running. A feature that needs one adds its spec and what it does. An id is lower-case
+  words joined by dots and hyphens (`pr.base-merge-check`): a machine refuses any other as a job it can't read
+  (`machineOperations.test.ts` checks them all).
 - **Where it runs.** `{scope: "machine"}` runs in the home folder of the user the runner runs as. `{scope:
 "project", projectId}` (the board's id) runs in the project's folder on the machine
   ([projects on a machine](#projects-on-a-machine)); a project it has no folder for is refused with a CONFLICT saying
@@ -2742,8 +2744,8 @@ switch on. For an agent without a real one, set a stand-in script as the provide
 | `apps/server/src/integrations/projectChecklist.ts`                                          | Cortex's side of a checklist proposal: the machine, the prompt, reading the rows                                                                   |
 | `apps/server/src/fleet/runner/checklistOperation.ts`                                  | `project.checklist` on the machine: the agent reading the checkout, the verify file                                                                |
 | `packages/contracts/src/repoVerify.ts`                                                      | The repository's verify step: `RepoVerifyStep`, reading and writing the file                                                                       |
-| `packages/contracts/src/reviews/baseMergeCheck.ts`                                                  | `pr.baseMergeCheck`: how a PR's head moved, and its merged head's checks, for Review PRs                                                           |
-| `apps/server/src/fleet/runner/baseMergeOperation.ts`                                  | `pr.baseMergeCheck` on the machine: a worktree of the merged head, the checks, the verify step                                                     |
+| `packages/contracts/src/reviews/baseMergeCheck.ts`                                                  | `pr.base-merge-check`: how a PR's head moved, and its merged head's checks, for Review PRs                                                           |
+| `apps/server/src/fleet/runner/baseMergeOperation.ts`                                  | `pr.base-merge-check` on the machine: a worktree of the merged head, the checks, the verify step                                                     |
 | `apps/server/src/fleet/cortex/projectChecks.ts`                                       | On Cortex: running each project's checks on its machines, the schedule, judging, `stale`                                                           |
 | `apps/server/src/integrations/git/stackFingerprint.ts`                                          | What a checklist was made from: lockfiles, version files, CI workflows                                                                             |
 | `apps/web/src/components/settings/projects/ProjectChecklistSection.tsx`, `projectChecklist.logic.ts` | Project settings' checklist editor, and what a machine's card shows of each project's checks                                                       |
