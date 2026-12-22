@@ -913,7 +913,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
   const machineWorkInFlight = () => deps.runner?.workInFlight() ?? workInFlight();
   // How a project's checks find and start programs on this machine: the checklist's, and a base merge's.
   const checkHost = {
-    loginPath: createLoginPath(),
+    loginPath: createLoginPath(overrides.runnerHost?.readiness),
     platform: process.platform,
     ...(process.env.PATHEXT ? { pathExt: process.env.PATHEXT } : {}),
     ...(process.env.ComSpec ? { comSpec: process.env.ComSpec } : {}),

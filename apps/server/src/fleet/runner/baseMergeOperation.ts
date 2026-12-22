@@ -28,7 +28,7 @@ import {
   type OperationContext,
 } from "./operations.ts";
 
-// `pr.baseMergeCheck` on the machine (docs/guide/sail.md#review-prs): Review PRs on Cortex asks how a PR's head
+// `pr.base-merge-check` on the machine (docs/guide/sail.md#review-prs): Review PRs on Cortex asks how a PR's head
 // moved since its last verdict, and on a clean merge of the base branch, whether the merged head still passes the
 // project's checklist and the repository's own verify step. Both run in a worktree of the merged head made for the
 // check, never in the checkout, which may be on any branch with work in it, and the worktree goes when the check ends,
