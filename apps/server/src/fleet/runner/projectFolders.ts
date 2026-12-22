@@ -1,10 +1,10 @@
 import { existsSync, readdirSync, realpathSync, statSync, type Dirent } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
-import type { MachineCheckoutCheck } from "@repo/contracts";
+import { originAddressOf, repositoryUrl, type MachineCheckoutCheck } from "@repo/contracts";
 import type { RunGit } from "../../integrations/backup/backup.ts";
 import { canonicalPath } from "../../sail/worktrees.ts";
-import { remoteIdentity } from "../shared/repositoryOf.ts";
+import { configuredOrigin, remoteIdentity } from "../shared/repositoryOf.ts";
 
 // The folders a runner checks before one becomes a project's checkout there (ADR 0019,
 // docs/features/fleet.md#projects-on-a-machine): what the user typed, a clone's destination, and the clones
@@ -165,16 +165,18 @@ export async function checkCheckout(
     };
   }
 
-  // As configured: `remote get-url` applies `insteadOf` rewrites, which can name a mirror or a local path.
-  const origin = await rules.runGit(["config", "--get", "remote.origin.url"], folder);
-  const url = origin.code === 0 ? origin.stdout.trim() : "";
+  const url = await configuredOrigin(folder, rules.runGit);
   if (!url)
     return { check: refused(`${display} has no \`origin\` remote to check against ${remote}`, display), folder: null };
   const found = remoteIdentity(url);
-  if (found !== remote) {
+  // By address too: GitHub's SSH over the HTTPS port (`ssh.github.com`) is the repository the board calls `github.com`.
+  // An origin that names no address is no repository's, whatever the other reads as.
+  const address = originAddressOf(url);
+  if (found !== remote && (address === null || address !== originAddressOf(repositoryUrl(remote)))) {
+    const named = found ?? address;
     return {
       check: refused(
-        found ? `${display} is a clone of ${found}, not ${remote}` : `${display}'s origin, ${url}, names no repository`,
+        named ? `${display} is a clone of ${named}, not ${remote}` : `${display}'s origin, ${url}, names no repository`,
         display,
       ),
       folder: null,
@@ -239,11 +241,43 @@ export const SCAN_LIMITS: ScanLimits = { depth: 4, folders: 4_000, ms: 2_000, re
 /** Folders nobody keeps a project in, and that are slow to walk. */
 const SKIPPED = new Set(["node_modules", "Library", "AppData", "snap", "go", "venv", "target", "vendor"]);
 
-/** The `origin` URL in a repository's config, read as a file: no git per folder. */
+/** The `origin` URL in a repository's config, read as a file: the scan below looks in too many to run git for each. */
 async function originOf(gitDir: string): Promise<string | null> {
   const config = await readFile(join(gitDir, "config"), "utf8").catch(() => "");
   const section = /\[remote\s+"origin"\]([^[]*)/.exec(config)?.[1] ?? "";
   return /^\s*url\s*=\s*(.+?)\s*$/m.exec(section)?.[1] ?? null;
+}
+
+/**
+ * The Git directory of the main checkout `folder` is the top of; null when it is the top of none. Its `.git` is a file for
+ * a linked worktree and a submodule, which aren't one, and for a checkout made with `--separate-git-dir`, which is.
+ */
+async function mainGitDir(folder: string, runGit: RunGit): Promise<string | null> {
+  const dotGit = join(folder, ".git");
+  try {
+    if (statSync(dotGit).isDirectory()) return dotGit;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT" && existsSync(folder)) return null;
+    throw error;
+  }
+  const asked = ["--absolute-git-dir", "--git-common-dir", "--show-superproject-working-tree"];
+  const parsed = await runGit(["rev-parse", ...asked], folder);
+  if (parsed.code !== 0) throw new Error(parsed.stderr.trim() || `git can't read ${folder}`);
+  const [gitDir = "", common = "", superproject = ""] = parsed.stdout.trim().split("\n");
+  const own = samePath(canonicalPath(gitDir.trim()), canonicalPath(resolve(folder, common.trim())));
+  return own && !superproject ? gitDir.trim() : null;
+}
+
+/**
+ * The address of the repository `folder` is the top of a main checkout of, by its `origin`; null for anything else: a
+ * folder inside a checkout, a linked worktree, a submodule, one with no `origin` or one that names none. Throws when it
+ * can't be told now: the folder isn't there, or git can't read it. Git is asked only where there is a `.git`, as this runs
+ * at every step of a folder picker and at every check of a machine.
+ */
+export async function checkoutRepository(folder: string, runGit: RunGit): Promise<string | null> {
+  const gitDir = await mainGitDir(folder, runGit);
+  // Of this folder alone: git would go on to the repository around a broken one.
+  return gitDir === null ? null : originAddressOf(await configuredOrigin(folder, runGit, gitDir));
 }
 
 /**

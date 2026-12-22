@@ -541,6 +541,12 @@ const WRITTEN: ReadonlyArray<Draft> = [
   ),
   // Integrations › GitHub, Ticket systems
   draft(
+    "integrations.github.gh",
+    "GitHub CLI (gh)",
+    "The account this computer's gh is signed in with, which reads and merges pull requests while no GitHub App is connected.",
+    ["gh", "gh auth login", "account", "sign in", "signed out", "rate limit", "token", "merge"],
+  ),
+  draft(
     "integrations.github.app",
     "GitHub App",
     "The server's own GitHub App, which reads and merges pull requests. Connect it, see the repositories it reaches, or disconnect it from every board.",

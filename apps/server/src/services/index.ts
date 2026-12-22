@@ -38,6 +38,7 @@ import { createAttentionService } from "./attention.ts";
 import { createSailService } from "./sail.ts";
 import { createAttachmentsService } from "./attachments.ts";
 import { createImageCopiesService } from "./imageCopies.ts";
+import { createGithubBotsService } from "./access/githubBots.ts";
 import { createSecretsService, createServerSecretsService } from "./access/secrets.ts";
 import { createBackupService } from "./backup/index.ts";
 import { createBoardService } from "./board.ts";
@@ -501,6 +502,7 @@ export function createServices(deps: ServiceDeps): Services {
     imageCopies: createImageCopiesService(core),
     secrets: createSecretsService(core, deps.cookieSecret ?? null),
     serverSecrets: createServerSecretsService(core, deps.cookieSecret ?? null),
+    githubBots: createGithubBotsService(core),
     mergeClaims,
     backup: createBackupService(core, deps.attachmentsDir, {
       instanceId: deps.instanceId ?? randomUUID(),

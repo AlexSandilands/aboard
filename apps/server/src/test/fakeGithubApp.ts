@@ -1,4 +1,5 @@
 import { createPublicKey, createVerify, generateKeyPairSync, randomBytes } from "node:crypto";
+import type { GithubAppStart } from "../integrations/git/githubApp.ts";
 import type { FetchFn } from "../integrations/t3/t3.ts";
 
 // GitHub's side of a GitHub App for tests (ADR 0034): the manifest conversion, installations, and tokens for one
@@ -19,6 +20,19 @@ export interface FakeInstallation {
 /** The PEM of a fresh 2048-bit RSA key, as GitHub hands one out. */
 export const newAppKey = (): string =>
   generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey.export({ type: "pkcs1", format: "pem" }).toString();
+
+const unescapeHtml = (text: string) =>
+  text.replace(/&#(\d+);/g, (_, code: string) => String.fromCharCode(Number(code)));
+
+/** What the connect page's button posts to GitHub, read from its one form as a browser would. */
+export async function connectForm(res: Response): Promise<GithubAppStart> {
+  const html = await res.text();
+  const read = (pattern: RegExp) => unescapeHtml(pattern.exec(html)?.[1] ?? "");
+  return {
+    action: read(/<form method="post" action="([^"]*)"/),
+    manifest: read(/<input type="hidden" name="manifest" value="([^"]*)"/),
+  };
+}
 
 /**
  * `api`: what answers the API itself once the token checks out (createFakeGithub's fetch, say); `onGraphql` answers

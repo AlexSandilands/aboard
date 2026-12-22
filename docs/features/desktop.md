@@ -173,7 +173,9 @@ elsewhere ([Where the server runs](#where-the-server-runs)).
 - A single-instance lock brings the existing window forward. The dev app is named `<Name> Dev`, so its
   data folders and lock never clash with an installed copy.
 - Navigation: URLs on the origin of the server on screen load in the window; `http`, `https`, `mailto` and `t3code` links open in
-  the system; anything else is blocked (`decideNavigation` in `shell.logic.ts`). A server's redirect, which
+  the system; anything else is blocked (`decideNavigation` in `shell.logic.ts`). One page of the server's opens in the
+  system too: [connecting its GitHub App](cortex.md#with-a-github-app), whose button posts a form to GitHub, which this
+  window would turn into a plain link and lose. A server's redirect, which
   will-navigate never sees, is held to the same rule, and a sub-frame's to its srcdoc (`decideRedirect`): a board on
   another computer can't send the window elsewhere.
 

@@ -13,7 +13,7 @@ import { AppearanceSection } from "../theme/AppearanceSection";
 import { ArchivedProjectsSection } from "../projects/ArchivedProjectsSection";
 import { RecentlyDeletedSection } from "../backup/RecentlyDeletedSection";
 import { CloudBackupSection } from "../backup/CloudBackupSection";
-import { GithubAppSection } from "../IntegrationsSections";
+import { GithubSection } from "../IntegrationsSections";
 import { IssueImportSection } from "../IssueImportSection";
 import { KeybindingsSection } from "../KeybindingsSection";
 import { BoardsSection } from "../boards/BoardsSection";
@@ -134,7 +134,7 @@ function IntegrationsContent() {
     <div className="space-y-8">
       <EditingControls className="space-y-8">
         <SettingsSubsection id="integrations.github">
-          <WithSettings>{(settings) => <GithubAppSection settings={settings} />}</WithSettings>
+          <WithSettings>{(settings) => <GithubSection settings={settings} />}</WithSettings>
         </SettingsSubsection>
         <SettingsSubsection id="integrations.tickets">
           <WithSettings>{(settings) => <TicketSystemsSection settings={settings} />}</WithSettings>

@@ -41,7 +41,7 @@ import { createSailEngine } from "../sail/engine.ts";
 import { createSailRunner } from "../sail/actions.ts";
 import type { Runner } from "../sail/types.ts";
 import { boardLabel } from "../boards/label.ts";
-import { boardMcpUrl, boardUrlOf } from "../config.ts";
+import { boardMcpUrl, boardUrlOf, type Config } from "../config.ts";
 import { createAgentModels } from "./agents/agentModels.ts";
 import { createAgentSessionsIntegration, sessionKey } from "./agents/agentSessions.ts";
 import { createRepoGate } from "../sail/repoGate.ts";
@@ -52,8 +52,9 @@ import { createBucketIntegration } from "./bucket/index.ts";
 import { createBucketStore } from "./bucket/s3.ts";
 import { toAppError } from "./git/gitHost.ts";
 import { createGitHosts, gitHostActions, gitHostIssues } from "./git/gitHosts.ts";
-import { createGithubApp, githubAppLogin, githubRepositories } from "./git/githubApp.ts";
+import { createGithubApp, githubRepositories, projectWanting } from "./git/githubApp.ts";
 import { createGithubHost } from "./git/githubHost.ts";
+import { createGithubLogins, ownGhStatus, type GithubLogins } from "./git/githubLogins.ts";
 import { createRepoUrls } from "./git/gitRemote.ts";
 import { createRunTokens } from "../mcp/runTokens.ts";
 import { RUN_TOOLS_PATH, type RunToolsContext } from "../mcp/runTools.ts";
@@ -87,6 +88,7 @@ import { createLaunchHandOver, noLaunchHandOver, type LaunchHandOver } from "../
 import { createMachineJobs } from "../fleet/runner/jobs.ts";
 import { createReattacher } from "../fleet/cortex/reattach.ts";
 import { createMachineFixes } from "../fleet/cortex/fixes.ts";
+import { createFolderProjects } from "../fleet/cortex/folderProjects.ts";
 import { createMachineProjects } from "../fleet/cortex/projects.ts";
 import { createProjectChecks } from "../fleet/cortex/projectChecks.ts";
 import { createChecklistGenerator } from "./projectChecklist.ts";
@@ -149,9 +151,20 @@ const WARM_PROVIDERS_AFTER_MS = 5_000;
 /** How long a stop waits for Cortex to say a carried task's links before it goes by what it has. */
 const CURRENT_LINKS_WITHIN_MS = 10_000;
 
+/**
+ * What the boards of one server share of its logins at git hosts, made once for all of them and only passed on by them:
+ * who this computer's `gh` is signed in as (githubLogins.ts).
+ */
+export type SharedGitLogins = Pick<GithubLogins, "gh">;
+export const createSharedGitLogins = (
+  config: Pick<Config, "role" | "signIn" | "localRunner">,
+  overrides: IntegrationOverrides = {},
+): SharedGitLogins => ({ gh: ownGhStatus(config, overrides.runGh) });
+
 /** Builds the git hosts and T3 Code integrations, the review watchdog, backup and Sail. */
 export function createIntegrations(deps: IntegrationDeps, overrides: IntegrationOverrides = {}): Integrations {
-  // Cortex reaches GitHub through its own app, shared by every board on it; a runner through gh (ADR 0034).
+  // Cortex reaches GitHub through its own app, shared by every board on it (ADR 0034), and while none is connected on the
+  // user's own computer through the gh there (ADR 0049); a runner through gh.
   const githubApp =
     deps.config.role === "cortex"
       ? createGithubApp({
@@ -160,15 +173,28 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
             set: (name, value) => deps.services().serverSecrets.set(name, value),
             remove: (name) => deps.services().serverSecrets.remove(name),
           },
+          bots: {
+            list: () => deps.services().githubBots.list(),
+            remember: (login) => deps.services().githubBots.remember(login),
+          },
           repositories: () => githubRepositories(deps.services().projects.list({ includeArchived: true })),
+          wanting: (repo) => projectWanting(deps.services(), repo),
           ...(overrides.githubFetch ? { fetch: overrides.githubFetch } : {}),
         })
       : null;
+  const githubLogins = githubApp
+    ? createGithubLogins({
+        app: githubApp,
+        ...(deps.server?.gitLogins ?? createSharedGitLogins(deps.config, overrides)),
+        ...(overrides.runGh ? { runGh: overrides.runGh } : {}),
+        ...(overrides.log ? { log: overrides.log } : {}),
+      })
+    : null;
   const github = createGithubHost({
     ...(overrides.runGh ? { runGh: overrides.runGh } : {}),
     ...(overrides.githubFetch ? { fetch: overrides.githubFetch } : {}),
     ...(overrides.log ? { log: overrides.log } : {}),
-    ...(githubApp ? { login: githubAppLogin(githubApp) } : {}),
+    ...(githubLogins ? { login: githubLogins.inUse } : {}),
   });
   const hosts = createGitHosts([github]);
   const poller = createPrPoller({
@@ -805,6 +831,18 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     ...(overrides.log ? { log: overrides.log } : {}),
     ...(overrides.now ? { now: overrides.now } : {}),
   });
+  const folderProjects = createFolderProjects({
+    services: deps.services,
+    fleet,
+    projects: machineProjects,
+    elsewhere: (address) => {
+      const { server } = deps;
+      return (server?.projectMoves?.().repositoryElsewhere(server.boardId, address) ?? []).length > 0;
+    },
+    bus: deps.bus,
+    ...(overrides.now ? { now: overrides.now } : {}),
+    ...(overrides.log ? { log: overrides.log } : {}),
+  });
   const machineFixes = createMachineFixes({
     services: deps.services,
     fleet,
@@ -992,7 +1030,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
           runGit: overrides.sailGit ?? defaultRunGit,
           usage: { report: (input) => deps.services().usage.report(input) },
         }),
-        ...folderOperations(),
+        ...folderOperations({ runGit: folders.runGit }),
       ],
       ...(overrides.runnerHost?.home ? { home: overrides.runnerHost.home } : {}),
       ...(overrides.log ? { log: overrides.log } : {}),
@@ -1068,6 +1106,11 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     t3Status: () => t3.status(),
     gitHostStatuses: () => hosts.statuses(),
     githubApp,
+    checkGh: async () => (await githubLogins?.gh?.check()) ?? null,
+    reachesRepository: (address) => {
+      const at = repositoryAt(address);
+      return at !== null && (hosts.forHost(at.host)?.reaches(at.host) ?? false);
+    },
     prHostHoldsTasks: (host) => hosts.holdsTasks(host),
     prAgentHints: (pr) => hosts.agentHints(pr),
     runTools,
@@ -1139,6 +1182,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     remoteWork,
     machineProviders,
     machineProjects,
+    folderProjects,
     projectChecks,
     skillSyncs,
     machineFixes,
@@ -1192,6 +1236,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
         fleetSync.start();
         sailSync.start();
         projectChecks.start();
+        folderProjects.start();
         // A skill, a machine's choice or the providers switched on changed, or a restore replaced them: the machines get the
         // new list.
         unfollowSkills = deps.bus.subscribe((event) => {
@@ -1226,6 +1271,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
       fleetSync.stop();
       sailSync.stop();
       projectChecks.stop();
+      folderProjects.stop();
       unfollowSkills?.();
       unfollowSkills = null;
       skillSyncs.stop();
@@ -1305,7 +1351,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
         error instanceof AppError
           ? new AppError(error.code, `${couldnt}${error.message}`, error.details)
           : toAppError(error, couldnt);
-      // A cloud server has no folder to push from: it makes the branch on the host, with its GitHub App (ADR 0034).
+      // Cortex has no folder to push from: it makes the branch on the host.
       if (isCortex) {
         const at = project.repository ? repositoryAt(project.repository) : null;
         if (!at) {

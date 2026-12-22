@@ -36,6 +36,13 @@ describe("remoteNotice", () => {
     });
   });
 
+  it("asks the user about a remote whose host may be an SSH alias, unless a project has it", () => {
+    const alias = "github-work/acme/notes";
+    expect(remoteNotice(folder(alias), [], [])).toEqual({ kind: "alias", remote: alias });
+    expect(remoteNotice(folder(alias), [project("live", alias)], [])).toMatchObject({ kind: "here" });
+    expect(remoteNotice(folder(alias), [], [elsewhere])).toMatchObject({ kind: "elsewhere" });
+  });
+
   it("names this board's project of the repository, an active one first, before any on another board", () => {
     const projects = [
       project("old", "github.com/acme/notes", "2026-01-01T00:00:00.000Z"),

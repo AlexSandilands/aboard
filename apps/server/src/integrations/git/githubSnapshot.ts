@@ -7,7 +7,7 @@ import type {
   PrReviewThreadInfo,
   PrSnapshot,
 } from "@repo/contracts";
-import { PrMergeState, isSailMarked, parseSailReply } from "@repo/contracts";
+import { PrMergeState, isSailMarked, normalizeLogin, parseSailReply } from "@repo/contracts";
 import { z } from "zod";
 import type { ReviewThreadDetail } from "./gitHost.ts";
 
@@ -38,7 +38,8 @@ const RollupItem = z
 
 const MergeMethodJson = z.string().transform((m) => m.toLowerCase());
 
-const Author = z.object({ login: z.string() }).nullish();
+/** `__typename` tells a bot from a person with the same login: GitHub's GraphQL leaves the `[bot]` off. */
+const Author = z.object({ __typename: z.string().nullish(), login: z.string() }).nullish();
 
 /** A review. Its body is read only to tell whether it has one and carries Sail's mark: it is never kept. */
 const ReviewNode = z.object({
@@ -161,23 +162,36 @@ const REVIEW_STATES: Record<string, PrReviewInfo["state"]> = {
   DISMISSED: "dismissed",
 };
 
-/** Submitted reviews, oldest first; a pending one is only its author's draft. */
 /**
- * Logins whose comments are the board's own beside the token's: on a cloud server, which reads as its app, the app's
- * owner, whose machines and own hands post as them (ADR 0034). Lower case. Empty on a board, where the token is theirs.
+ * Logins whose comments are the board's own beside the token's, lower case. `users`: where the token is the server's
+ * app, the app's owner, whose machines and own hands post as them (ADR 0034). `bots`: apps the server was connected to
+ * before, without the `[bot]`, whose reviews are still Sail's (ADR 0049).
  */
-export type OwnLogins = ReadonlySet<string>;
-const NO_OWN_LOGINS: OwnLogins = new Set();
+export interface OwnLogins {
+  users: ReadonlySet<string>;
+  bots: ReadonlySet<string>;
+}
+export const NO_OWN_LOGINS: OwnLogins = { users: new Set(), bots: new Set() };
+
+/** Whether one of `bots` (normalized logins) wrote it. */
+export function isBotOf(
+  author: { __typename?: string | null | undefined; login: string } | null | undefined,
+  bots: ReadonlySet<string>,
+): boolean {
+  if (!author) return false;
+  const { __typename: type, login } = author;
+  return type === "Bot" && bots.has(normalizeLogin(login));
+}
 
 /** Whether the signed-in account wrote it, or one of `own`. */
 const isOwn = (
-  node:
-    | { viewerDidAuthor?: boolean | null | undefined; author?: { login: string } | null | undefined }
-    | null
-    | undefined,
+  node: { viewerDidAuthor?: boolean | null | undefined; author?: z.infer<typeof Author> } | null | undefined,
   own: OwnLogins,
-): boolean => node?.viewerDidAuthor === true || (own.size > 0 && own.has(node?.author?.login.toLowerCase() ?? "\0"));
+): boolean =>
+  node?.viewerDidAuthor === true ||
+  (node?.author != null && (own.users.has(node.author.login.toLowerCase()) || isBotOf(node.author, own.bots)));
 
+/** Submitted reviews, oldest first; a pending one is only its author's draft. */
 function mapReviews(
   nodes: ReadonlyArray<z.infer<typeof ReviewNode> | null> | undefined,
   own: OwnLogins,
@@ -451,7 +465,7 @@ export function mapPrSnapshot(input: GraphqlPr, repoInput: GraphqlRepo, own: Own
 
 const REPO_FIELDS = "squashMergeAllowed mergeCommitAllowed rebaseMergeAllowed autoMergeAllowed viewerPermission";
 const COMMENT_FIELDS = `comments(last: 5) { nodes {
-          databaseId createdAt authorAssociation viewerDidAuthor author { login } pullRequestReview { databaseId }
+          databaseId createdAt authorAssociation viewerDidAuthor author { __typename login } pullRequestReview { databaseId }
         } }`;
 /**
  * What every poll reads of a PR's threads: the newest 30, with no bodies. Each thread's comments are a connection of
@@ -465,16 +479,16 @@ const THREAD_FIELDS = `reviewThreads(last: 30) { nodes { id isResolved viewerCan
  * comment and its newest one's body, only to match Sail's marked reply. Never put in a prompt.
  */
 const THREAD_DETAIL_FIELDS = `reviewThreads(last: 100) { nodes { id isResolved viewerCanResolve
-        root: comments(first: 1) { nodes { databaseId author { login } pullRequestReview { databaseId } } }
+        root: comments(first: 1) { nodes { databaseId author { __typename login } pullRequestReview { databaseId } } }
         ${COMMENT_FIELDS}
-        latest: comments(last: 1) { nodes { body viewerDidAuthor author { login } } }
+        latest: comments(last: 1) { nodes { body viewerDidAuthor author { __typename login } } }
       } }`;
 const prFields = (
   numberVar: string,
 ) => `number title state isDraft reviewDecision mergeable mergeStateStatus headRefName baseRefName headRefOid isCrossRepository updatedAt
       autoMergeRequest { mergeMethod }
-      reviews(last: 20) { nodes { databaseId state submittedAt authorAssociation viewerDidAuthor author { login } body commit { oid } } }
-      comments(last: 10) { nodes { databaseId createdAt authorAssociation viewerDidAuthor author { login } body } }
+      reviews(last: 20) { nodes { databaseId state submittedAt authorAssociation viewerDidAuthor author { __typename login } body commit { oid } } }
+      comments(last: 10) { nodes { databaseId createdAt authorAssociation viewerDidAuthor author { __typename login } body } }
       ${THREAD_FIELDS}
       commits(last: 1) { nodes { commit { committedDate statusCheckRollup { contexts(first: 100) { nodes {
         __typename

@@ -67,6 +67,7 @@ import type { Checkouts } from "../fleet/runner/checkouts.ts";
 import type { MachineJobs } from "../fleet/runner/jobs.ts";
 import type { LoginDetector } from "../fleet/runner/logins.ts";
 import type { MachineFixes } from "../fleet/cortex/fixes.ts";
+import type { FolderProjects } from "../fleet/cortex/folderProjects.ts";
 import type { MachineProjects } from "../fleet/cortex/projects.ts";
 import type { ProjectChecks } from "../fleet/cortex/projectChecks.ts";
 import type { SkillSyncs } from "../fleet/cortex/skillSyncs.ts";
@@ -137,8 +138,15 @@ export interface Integrations {
   t3Status(): T3IntegrationStatus;
   /** Each git host kind's CLI and sign-in, as last read. */
   gitHostStatuses(): GitHostStatus[];
-  /** A cloud server's GitHub App (ADR 0034), which its GitHub calls go through; null in any other role. */
+  /** Cortex's GitHub App (ADR 0034), which its GitHub calls go through while one is connected; null in any other role. */
   githubApp: GithubApp | null;
+  /**
+   * The `gh` of the user's own computer, read now: what Cortex reaches GitHub with while no app is connected (ADR 0049).
+   * Null where it never runs one.
+   */
+  checkGh(): Promise<GitHostStatus | null>;
+  /** Whether a git host is signed in to for the repository at this address, on the last status read. */
+  reachesRepository(address: string): boolean;
   /** Whether an unfinished PR on the host keeps a Review task from Done (see GitHost.holdsTasks). */
   prHostHoldsTasks(host: string): boolean;
   /** The commands an agent fixing the PR runs, in its host's CLI (GitHost.agentHints). */
@@ -166,6 +174,8 @@ export interface Integrations {
   readonly machineProviders: MachineProvidersIntegration;
   /** Each project's folder on a board's machines: what they report, checking a folder, setting one up (ADR 0019). */
   readonly machineProjects: MachineProjects;
+  /** Folders on machines as projects: adding one, and keying a folder project by the repository its folder has gained. */
+  readonly folderProjects: FolderProjects;
   /** Each project's checklist: an agent proposing it, the board running it on each machine (docs/features/fleet.md#a-projects-checklist). */
   readonly projectChecks: ProjectChecks;
   /** The board's skills on each machine: sending them, what each answered (docs/features/mcp.md#the-boards-skills). */

@@ -35,8 +35,8 @@ export function deliveryDescription(epic: EpicLike): string {
 }
 
 /**
- * Whether the board can make an epic's branch: it makes it on GitHub with its GitHub App, so only once that is
- * connected. Null while the answer is still on its way.
+ * Whether the board can make an epic's branch: it makes it on GitHub, so only while it is signed in there, with its
+ * GitHub App or this computer's `gh`. Null while the answer is still on its way.
  */
 function useCanMakeBranch(): boolean | null {
   const status = useIntegrationsStatus();
@@ -46,8 +46,7 @@ function useCanMakeBranch(): boolean | null {
 
 /**
  * How the epic's tasks are delivered: pull requests to main, or an integration branch of the epic's own. Switching to
- * the integration branch makes it on GitHub (`epic/<n>-<slug>`) with the board's GitHub App; going back is refused once
- * a task has started.
+ * the integration branch makes it on GitHub (`epic/<n>-<slug>`); going back is refused once a task has started.
  */
 export function EpicDeliveryControl({ epic }: { epic: EpicLike }) {
   const set = useSetEpicDelivery(epic.id);
@@ -86,7 +85,7 @@ export function EpicDeliveryControl({ epic }: { epic: EpicLike }) {
       </p>
       {ready === false && value !== "integration" ? (
         <p className="text-2xs text-muted-foreground">
-          An integration branch is made on GitHub with this server&apos;s GitHub App: connect GitHub in Settings, under
+          An integration branch is made on GitHub, which this server isn&apos;t signed in to: Settings says how, under
           Integrations › GitHub.
         </p>
       ) : null}

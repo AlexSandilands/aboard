@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { EventBus } from "./bus.ts";
 import type { BoardScope } from "./boards/types.ts";
-import { configWith, type Config } from "./config.ts";
+import { configWith, isOwnComputer, type Config } from "./config.ts";
 import { openDatabase, type Db } from "./db/database.ts";
 import { createRepos } from "./db/repos/index.ts";
 import { instanceIdOf } from "./instance.ts";
@@ -65,6 +65,7 @@ type ContextConfig = Pick<
       | "releaseUrl"
       | "insideCortex"
       | "signIn"
+      | "localRunner"
       | "proxy"
       | "bucket"
     >
@@ -84,7 +85,13 @@ export function createContext(
 ): AppContext & { db: Db } {
   const db = openDatabase(config.dbPath);
   try {
-    return wire(db, config, config.role === "cortex" ? withoutComputer(given) : given, server, runner);
+    return wire(
+      db,
+      config,
+      config.role === "cortex" ? withoutComputer(given, { gh: isOwnComputer(config) }) : given,
+      server,
+      runner,
+    );
   } catch (error) {
     db.close();
     throw error;

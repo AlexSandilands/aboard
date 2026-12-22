@@ -1320,7 +1320,7 @@ describe("a folder project's folder on its machine", () => {
     board.services.projects.resolve({
       projectId: project.id,
       workspacePath: folder,
-      origin: "github.com/acme/notes",
+      origin: "git@github.com:acme/notes.git",
       machineId: machine.id,
     });
     expect(board.services.projects.get(project.id)).toMatchObject({

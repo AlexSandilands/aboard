@@ -167,7 +167,7 @@ epic's orchestrator can start its tasks; for a Done task it defaults to mode `fo
 ([agent-handoff.md](agent-handoff.md#follow-up-finished-tasks)), which `start_task_thread` also takes; with `tasks: ["#3", "#4"]` instead of `task`, it returns the prompt that
 plans several of a project's tasks with the user ([agent-handoff.md](agent-handoff.md#plan-tasks-several-tasks-at-once)).
 `create_epic` and `update_task` (epics only) take `delivery: "main" |
-"integration"`; switching to integration makes the epic's branch on origin first (on GitHub, with Cortex's GitHub App). See [epics.md](epics.md#delivery).
+"integration"`; switching to integration makes the epic's branch on origin first (on GitHub, with Cortex's [GitHub login](cortex.md#github)). See [epics.md](epics.md#delivery).
 
 `add_to_backlog` and `create_task` take `template` (a name or id; `list_templates` shows them) and then need no
 title, or, for `create_task`, no plan, when the template supplies one. Agents can't create or edit templates. See
@@ -410,7 +410,8 @@ text when both are present.
   the epic, and in `epic_overview`, while `deliveryHintApplies` holds for the epic (no delivery chosen, and its
   open tasks block each other or three or more are Planned). It explains both deliveries in a sentence each and tells
   the agent to ask the user, then `update_task(epic, delivery)`; never to choose unasked (`deliveryHint`). It
-  appears only once GitHub is connected, which the branch is made with (`epicDeliveryHint`).
+  appears only while the server reaches the project's repository on GitHub, with its app or `gh`, as the branch is made
+  there (`epicDeliveryHint`).
 - **Sail flag not set** appears in `set_plan` and `create_task` results for a backlog or planned task
   with a plan, when Start planned tasks resolves On for its project and the flag is still Default. It tells the
   agent to ask the user, then `update_task(sail)`, and never to set it unasked. Epics, started and closed

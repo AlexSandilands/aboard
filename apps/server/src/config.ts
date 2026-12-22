@@ -107,6 +107,17 @@ export interface LocalRunnerConfig extends LocalHomes {
   port: number;
 }
 
+/**
+ * Whether this is the Cortex of the user's own computer: nobody signs in, and the computer's runner is inside it. Its
+ * `gh` is then the user's, and the server may use it (ADR 0049); a server anywhere else never runs one.
+ */
+export const isOwnComputer = ({
+  role,
+  signIn,
+  localRunner,
+}: Pick<Config, "role" | "signIn" | "localRunner">): boolean =>
+  role === "cortex" && signIn?.provider.kind === "local" && Boolean(localRunner);
+
 /** `config` with some of it replaced. Its port stays `config`'s own: one asked for as 0 is only known once the server listens. */
 export function configWith<C extends Pick<Config, "port">, O extends object>(config: C, own: O): C & O {
   return Object.defineProperty({ ...config, ...own }, "port", { get: () => config.port, enumerable: true });

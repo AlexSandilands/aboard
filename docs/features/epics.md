@@ -210,7 +210,7 @@ reads it from the task.
 - **Switching.** `PUT /api/tasks/:id/delivery` (the panel's branch button next to the Sail button, and the
   bottom of the epic's Sail popover: `EpicDelivery.tsx`), `update_task(epic, delivery)` and
   `create_epic(delivery)` all go through `Integrations.setEpicDelivery`. Switching to integration first makes the
-  branch. Cortex has no checkout, so it makes it on GitHub with its app ([Cortex](cortex.md#github)); a project
+  branch. Cortex has no checkout, so it makes it on GitHub with its login there, the app or this computer's `gh` ([Cortex](cortex.md#github)); a project
   without a repository address is refused. `GitHost.ensureBranch` reads the repository's default branch and newest commit and whether the branch exists in one
   GraphQL query, then `createRef` makes it from that commit. The same rules hold: never the default branch, an existing
   branch (one made at the same moment included) used as it is, and a refusal (not connected, not installed, an empty

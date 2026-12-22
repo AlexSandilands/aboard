@@ -39,7 +39,7 @@ and sends the run there as a task-less job; the machine runs its own CLI and ans
 
 - **GitHub.** The git host the issue is on reads it (`getIssue` through `gitHostIssues`, `integrations/git/gitHosts.ts`;
   GitHub's reads REST `repos/{o}/{r}/issues/{n}`), and its state is stored as the `issue`
-  link's snapshot (with Cortex's GitHub App instead of `gh`, [GitHub PRs](github-prs.md#hosts-and-sign-in)). Without a
+  link's snapshot (with the board's GitHub login, its app or this computer's `gh`, [Cortex](cortex.md#github)). Without a
   login for the host, the import fails saying so. A headless CLI on the issue import operation's model and provider (the light tier by
   default, see [Settings](#settings)), on any connected machine (`import.summarise`), then turns it into a concise
   title, a summary and labels. The issue text goes in
@@ -162,7 +162,7 @@ An issue that is an epic becomes one on the board, and its children become its t
   listed first); the child is created with `tasks.create(…, { ticketSystem })` so its link and import record name the
   same system. A child that isn't the same kind of issue as its epic, or that its system doesn't recognise (another
   system's URL, say), is dropped and counted: a ticket epic's list comes from the model, and a GitHub URL in it would
-  be read with the user's `gh`. The rest are
+  be read with the board's GitHub login. The rest are
   matched against the unarchived tasks in the project linked to the same issue (system and key, or GitHub host, repo
   and number):
   - none, or only archived ones: a new task in the epic with the child as its `sourceUrl`, created by `import`;
@@ -300,8 +300,8 @@ over as that model on Claude Code; an install that never saved one now runs the 
 - **Create first, fill in later.** A paste is never slower than typing a title, and a failed import costs
   nothing but a warning. The cost is a placeholder title for a few seconds.
 - **State in a table, not memory.** A restart mid-import doesn't lose it, and the card can say why one failed.
-- **GitHub through its API, tickets through the user's MCP.** The board already reads GitHub (with its app, or `gh` on
-  a runner) and holds no tracker credentials, so the only way to read a ticket is the access the user's own CLI already has: the one they chose for
+- **GitHub through its API, tickets through the user's MCP.** The board already reads GitHub (with its app or
+  `gh`) and holds no tracker credentials, so the only way to read a ticket is the access the user's own CLI already has: the one they chose for
   their MCP servers (ADR 0022), where they set the server up themselves.
 - **The agent runs on a machine, the prompt is written on Cortex.** Cortex has no CLI and none of the user's MCP
   servers, so the run goes to a machine; Cortex keeps the prompt, the model choice and the reading of the answer, so

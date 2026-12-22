@@ -1,9 +1,11 @@
 # 0034 A cloud server reaches GitHub through a GitHub App of its own, and merges what nobody else is merging
 
 Status: Accepted. The app, its secrets and the one merge per task hold. Amended in three places by what was built
-later, recorded by #425:
-- **No `gh` at home.** Every server is a Cortex since [0041](0041-cortex-is-the-only-server-and-every-computer-is-a-runner.md),
-  so the one on this computer reaches GitHub through its app too; `gh` is a runner's, for what runs on its machine.
+later, recorded by #425 and [0049](0049-a-local-cortex-uses-this-computers-gh.md):
+- **`gh` at home, until an app is connected.** Every server is a Cortex since
+  [0041](0041-cortex-is-the-only-server-and-every-computer-is-a-runner.md), and for a while the one on this computer
+  needed the app too. Since [0049](0049-a-local-cortex-uses-this-computers-gh.md) it uses this computer's `gh` while no
+  app is connected, and merges then show as the user. A Cortex anywhere else needs the app.
 - **No merges by a machine's Sail.** A machine keeps no copy and runs no Sail of its own
   ([0042](0042-runners-pass-every-call-through-to-cortex.md), [0044](0044-cortex-decides-every-run-of-work-without-a-task.md)):
   Cortex's Sail, the Merge button and `merge_task_pr` merge every task, through the app.
@@ -50,7 +52,7 @@ The outline was decided with the owner on #345 (2026-12-14).
   neither can read a repository that only the other tracks.
 - **Tokens are kept in memory** and asked for again five minutes before their hour ends, or when GitHub refuses one. An
   installation removed on GitHub makes the repository say "not installed", with the way to install it.
-- **Boards on a computer keep using `gh`**, unchanged (no longer holds: see Status). The role decides; nothing mixes the two.
+- **Boards on a computer keep using `gh`**, unchanged (now only while no app is connected: see Status). The role decides; nothing mixes the two.
 
 ### Who merges
 

@@ -64,8 +64,10 @@ The server explains the basics when an agent connects. For the full workflow:
 
 Through the runner, agents identify the project by passing their working directory, so there's nothing to configure
 per repo. A folder Cortex hasn't seen becomes a project: one with a git remote is the project of that repository, one
-without is a project of that folder on that machine. With [several boards](boards.md#agents), the same connection
-reaches all of them.
+without is a project of that folder on that machine, and becomes the repository's project once the folder gets a remote.
+The same goes for a folder you add yourself, with **Add project…** in the command palette, unless its remote names a host
+that only your computer may know, such as an alias from your SSH config: the project's settings then ask you. With
+[several boards](boards.md#agents), the same connection reaches all of them.
 
 ## Antigravity
 

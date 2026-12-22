@@ -11,19 +11,12 @@ import {
   type HostBranch,
   type MergeTarget,
   type PostedReview,
-  type RepoAt,
   type ReviewComment,
 } from "./gitHost.ts";
-import {
-  createGhTokens,
-  createGithubApi,
-  GithubApiError,
-  type GithubApi,
-  type GithubTokens,
-  type GraphqlError,
-} from "./githubApi.ts";
+import { createGithubApi, GithubApiError, type GithubApi, type GraphqlError } from "./githubApi.ts";
 import { createGithubCi } from "./githubCi.ts";
 import { hasNoCi, noCiQuery } from "./githubNoCi.ts";
+import { createGhLogins, type GithubLogin } from "./githubLogins.ts";
 import { createGithubReads } from "./githubReads.ts";
 import { createGithubRepoPrs } from "./githubRepoPrs.ts";
 import {
@@ -32,19 +25,19 @@ import {
   GraphqlRepo,
   mapPrSnapshot,
   mapReviewThreadDetails,
-  type OwnLogins,
   pollQuery,
   THREAD_STATE_QUERY,
   ThreadState,
 } from "./githubSnapshot.ts";
-import { createGithubRateLimits, type GithubApiKind } from "./githubRateLimits.ts";
-import { createGhStatus, GH_STATUS_INTERVAL_MS, type GhStatus } from "./githubStatus.ts";
+import type { GithubApiKind } from "./githubRateLimits.ts";
+import { createGhStatus, GH_STATUS_INTERVAL_MS } from "./githubStatus.ts";
 import type { FetchFn } from "../t3/t3.ts";
 import { squashCommitMessage, type CommitMessage } from "./squashMessage.ts";
 import { messageOf, type Logger } from "../util.ts";
 
-// GitHub's GitHost: GraphQL and REST with the token gh holds for each host (ADR 0006). The board's own rules (which PRs
-// to poll, when, the merge guards) are host-neutral and live in prPoller.ts and prMerge.ts.
+// GitHub's GitHost: GraphQL and REST with the login in use (githubLogins.ts), which is the token gh holds for each host
+// (ADR 0006) or the server's app (ADR 0034). The board's own rules (which PRs to poll, when, the merge guards) are
+// host-neutral and live in prPoller.ts and prMerge.ts.
 
 // ── Queries and mutations ────────────────────────────────────────────────
 
@@ -348,36 +341,16 @@ const GITHUB = "github.com";
 /** The API whose limit each of `gh api rate_limit`'s resources is. */
 const GH_RESOURCE_KIND: Partial<Record<string, GithubApiKind>> = { core: "rest", graphql: "graphql" };
 
-/**
- * Whose login GitHub is reached with, in place of `gh`'s: a cloud server's own app (githubApp.ts, ADR 0034). Its status
- * stands in for `gh auth status`, and what it may merge for the account's permission on the repository.
- */
-export interface GithubLogin {
-  tokens: GithubTokens;
-  status: GhStatus;
-  /** What to do about a host it isn't signed in to. */
-  notSignedIn(host: string): string;
-  /** Whether it may merge in the repository; null when that can't be told now. */
-  canMerge(repo: string): Promise<boolean | null>;
-  /** Logins whose comments count as the board's own beside its own (githubSnapshot.ts). */
-  ownLogins(): OwnLogins;
-}
-
+/** `login`: the one in use now, asked at each call (githubLogins.ts); a machine's `gh` alone unless set. */
 export function createGithubHost(
-  deps: { runGh?: RunGh; fetch?: FetchFn; log?: Logger; login?: GithubLogin } = {},
+  deps: { runGh?: RunGh; fetch?: FetchFn; log?: Logger; login?: () => GithubLogin } = {},
 ): GitHost {
-  const runGh = deps.runGh ?? defaultRunGh;
-  const login = deps.login ?? null;
-  const tokens = login?.tokens ?? createGhTokens({ runGh });
-  const rateLimits = createGithubRateLimits(deps.log ? { log: deps.log } : {});
-  const api: GithubApi = createGithubApi({
-    tokens,
-    rateLimits,
-    ...(deps.fetch ? { fetch: deps.fetch } : {}),
-    ...(login ? { refusedMessage: (host: string) => login.notSignedIn(host) } : {}),
-  });
-  const gh = login?.status ?? createGhStatus(runGh);
-  const ownLogins = (): OwnLogins => login?.ownLogins() ?? new Set();
+  const ghOnly = (): (() => GithubLogin) => {
+    const runGh = deps.runGh ?? defaultRunGh;
+    return createGhLogins({ runGh, status: createGhStatus(runGh), ...(deps.log ? { log: deps.log } : {}) });
+  };
+  const login = deps.login ?? ghOnly();
+  const api: GithubApi = createGithubApi({ login, ...(deps.fetch ? { fetch: deps.fetch } : {}) });
   const repoPrs = createGithubRepoPrs(api);
   const reads = createGithubReads(api);
   const ci = createGithubCi(api);
@@ -385,24 +358,26 @@ export function createGithubHost(
 
   const claims = (host: string): boolean => {
     const h = host.toLowerCase();
-    return GITHUB_HOST.claimsHost(h) || gh.signedInHosts().some((s) => s.host === h);
+    return (
+      GITHUB_HOST.claimsHost(h) ||
+      login()
+        .status.signedInHosts()
+        .some((s) => s.host === h)
+    );
   };
-  const polls = (host: string): boolean => claims(host) && gh.signedInTo(host);
+  const polls = (host: string): boolean => claims(host) && login().status.signedInTo(host);
 
   const requireSignedIn = async (host: string): Promise<void> => {
-    const cached = gh.current();
-    const current = await gh.ensure();
-    if (!current.available) throw new AppError("VALIDATION", "GitHub CLI (gh) is not installed");
+    const { status, unavailable, notSignedIn } = login();
+    const cached = status.current();
+    const current = await status.ensure();
+    if (!current.available) throw new AppError("VALIDATION", unavailable(current));
     // A cached status can be up to GH_STATUS_INTERVAL_MS old, and one bad check (the network still down after a resume
     // from sleep, say) would refuse every action until the next. Ask gh again before telling the user to sign in,
     // unless ensure() just did.
-    if (!polls(host) && claims(host) && current === cached) await gh.check();
+    if (!polls(host) && claims(host) && current === cached) await status.check();
     if (!polls(host)) {
-      throw new AppError(
-        "VALIDATION",
-        login?.notSignedIn(host) ??
-          `GitHub CLI (gh) is not signed in to ${host}: run \`${GITHUB_HOST.cli.loginCommand(host)}\``,
-      );
+      throw new AppError("VALIDATION", notSignedIn(host));
     }
     seedRateLimit(host);
   };
@@ -413,7 +388,8 @@ export function createGithubHost(
    * say) aren't spent by the board.
    */
   const seedRateLimit = (host: string): void => {
-    const limit = gh.rateLimit(host);
+    const { status, rateLimits } = login();
+    const limit = status.rateLimit(host);
     const kind = limit ? GH_RESOURCE_KIND[limit.resource] : undefined;
     if (limit && kind) rateLimits.refused(host, kind, limit.resetAt);
   };
@@ -446,7 +422,7 @@ export function createGithubHost(
         ? [{ index: i, number: numbers[i]!, headOid: r.headOid }]
         : [],
     );
-    if (asked.length === 0 || rateLimits.low(host, "graphql")) return [...results];
+    if (asked.length === 0 || login().rateLimits.low(host, "graphql")) return [...results];
     const [owner, name] = splitRepo(repo);
     const { query, variables } = noCiQuery(asked.map((a) => a.number));
     let answer: Awaited<ReturnType<GithubApi["graphqlBatch"]>>;
@@ -464,8 +440,9 @@ export function createGithubHost(
    * `viewerPermission`, which GitHub may leave empty for an app (ADR 0034).
    */
   const withCanMerge = async <T extends PrSnapshot | { error: string }>(repo: string, results: T[]): Promise<T[]> => {
-    if (!login || !results.some((r) => "state" in r)) return results;
-    const can = (await login.canMerge(repo)) ?? false;
+    const { canMerge } = login();
+    if (!canMerge || !results.some((r) => "state" in r)) return results;
+    const can = (await canMerge(repo)) ?? false;
     return results.map((r) => ("state" in r ? { ...r, canMerge: can } : r));
   };
 
@@ -479,7 +456,7 @@ export function createGithubHost(
     if (!pr.success || !repo.success) throw new Error("GitHub returned an unexpected PR shape");
     const [snapshot] = await withCanMerge(
       ref.repo,
-      await withNoCi(ref.host, ref.repo, [ref.number], [mapPrSnapshot(pr.data, repo.data, ownLogins())]),
+      await withNoCi(ref.host, ref.repo, [ref.number], [mapPrSnapshot(pr.data, repo.data, login().ownLogins())]),
     );
     return snapshot!;
   };
@@ -559,15 +536,18 @@ export function createGithubHost(
       await asAppError(() => ci.rerunFailedJobs(host, repo, runId), `GitHub couldn't rerun CI run ${runId}: `);
     },
 
-    status: () => gh.current(),
-    checkStatus: () => gh.check(),
-    ensureStatus: () => gh.ensure(),
+    status: () => login().status.current(),
+    checkStatus: () => login().status.check(),
+    ensureStatus: () => login().status.ensure(),
     claims,
-    reaches: (host) => gh.signedInTo(host.toLowerCase()),
+    reaches: (host) => login().status.signedInTo(host.toLowerCase()),
     requireSignedIn,
-    ...(login ? { mergeAllowed: async (at: RepoAt) => (await login.canMerge(at.repo)) ?? false } : {}),
+    async mergeAllowed(at) {
+      const { canMerge } = login();
+      return canMerge ? ((await canMerge(at.repo)) ?? false) : null;
+    },
     // The poll reads over GraphQL, which has a limit of its own.
-    pollBudgetLow: (host) => rateLimits.low(host, "graphql"),
+    pollBudgetLow: (host) => login().rateLimits.low(host, "graphql"),
     holdsTasks: (host) => {
       const h = host.toLowerCase();
       return h === GITHUB || polls(h);
@@ -579,10 +559,11 @@ export function createGithubHost(
       const { data, errors } = await api.graphqlBatch({ host, repo }, query, { owner, name, ...variables });
       const repository = (data as { repository?: Record<string, unknown> | null } | null)?.repository ?? null;
       const repoParsed = repository ? GraphqlRepo.safeParse(repository) : null;
+      const own = login().ownLogins();
       const results = numbers.map((_, i) => {
         const pr = repository?.[`pr${i}`];
         const parsed = pr ? GraphqlPr.safeParse(pr) : null;
-        if (parsed?.success && repoParsed?.success) return mapPrSnapshot(parsed.data, repoParsed.data, ownLogins());
+        if (parsed?.success && repoParsed?.success) return mapPrSnapshot(parsed.data, repoParsed.data, own);
         return {
           error: errorFor(errors, `pr${i}`) ?? (pr ? "GitHub returned an unexpected PR shape" : "PR not found"),
         };
@@ -755,7 +736,7 @@ export function createGithubHost(
         return {
           headOid: pr.headRefOid,
           commits: pr.commits.nodes.flatMap((n) => (n ? [n.commit.oid] : [])),
-          threads: mapReviewThreadDetails(pr.reviewThreads.nodes, ownLogins()),
+          threads: mapReviewThreadDetails(pr.reviewThreads.nodes, login().ownLogins()),
         };
       });
     },
@@ -765,9 +746,9 @@ export function createGithubHost(
     },
     async readRepoPr(ref) {
       await requireSignedIn(ref.host);
-      const pr = await asAppError(() => repoPrs.readRepoPr(ref));
-      const owners = [...ownLogins()];
-      return owners.length > 0 ? { ...pr, owners } : pr;
+      const own = login().ownLogins();
+      const pr = await asAppError(() => repoPrs.readRepoPr(ref, own));
+      return own.users.size > 0 ? { ...pr, owners: [...own.users] } : pr;
     },
     async unchangedSince(ref, base, head, baseRef) {
       await requireSignedIn(ref.host);
@@ -949,8 +930,8 @@ export function createGithubHost(
     agentHints: githubAgentHints,
 
     start() {
-      void gh.check();
-      timers.push(setInterval(() => void gh.check(), GH_STATUS_INTERVAL_MS).unref());
+      void login().status.check();
+      timers.push(setInterval(() => void login().status.check(), GH_STATUS_INTERVAL_MS).unref());
     },
     stop() {
       for (const timer of timers.splice(0)) clearInterval(timer);

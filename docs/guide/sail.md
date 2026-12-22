@@ -120,7 +120,7 @@ job. Their old runs stay in the run history under their old names.
 ## Review PRs
 
 When a task has a pull request linked, **Review PRs** has an agent review it and post the review on GitHub as
-comments, from your own `gh` account. The review starts with a line naming this app's Sail, and each inline
+comments, from the board's [GitHub login](hosting.md#github): your own `gh` account, or its app. The review starts with a line naming this app's Sail, and each inline
 comment carries a short mark. It only ever comments: it never approves or requests changes, and it never merges. The
 agent itself only reads the pull request and reports its findings; Sail posts them.
 
@@ -235,7 +235,7 @@ reads what it posted (its hidden `autopilot-review` markers), so rounds, approva
 - **Review summaries and PR comments**: what someone asks for outside a review thread: a reviewer's summary on the
   latest commit (some review bots only comment there), comments on the PR's conversation since the last push, and
   the points of a request for changes that aren't in any of its threads. **Your own comments count too**, in threads
-  as well. Sail posts as your own `gh` account, so it starts everything it writes with its mark ("📋 … Sail
+  as well. Sail often posts as your own GitHub account, so it starts everything it writes with its mark ("📋 … Sail
   …"), and a session you start with **Fix in** marks its replies "📋 … · fix session"; anything of yours without a
   mark is read as yours.
 - **Sail's review**: when **Review PRs** found points at or above the **fix threshold**. The agent fixes only
@@ -424,8 +424,9 @@ start means the epic stops every time a task is done. An epic can instead delive
 
 - Set it with the branch button next to the epic's Sail button in its panel, or at the bottom of the epic's
   Sail popover: **Delivery: Pull requests to main** (the default) or **Integration branch**. The board makes
-  the branch `epic/<number>-<title>` on origin from your default branch, on GitHub with its GitHub App, so the choice
-  waits until you connect GitHub in Settings, and the app has to be installed on the repository. A branch of that name already there is used as it is. Agents ask you about this when they plan
+  the branch `epic/<number>-<title>` on origin from your default branch, on GitHub, so the choice waits until the board is
+  [signed in there](hosting.md#github): with your `gh` on your own computer, or with its app, installed on the repository.
+  A branch of that name already there is used as it is. Agents ask you about this when they plan
   an epic whose tasks depend on each other; they never choose for you.
 - The epic isn't Done until that branch has merged into main. With every task done it waits in **Review**, with a
   **waiting for merge into main** badge, and finishes by itself once you merge its pull request (the draft one Sail
