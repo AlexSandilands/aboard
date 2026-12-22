@@ -62,7 +62,8 @@ describe("Review PRs' base-merge check on a machine", () => {
         args: { pr: { number: 7, headRef: "feature" }, before, after, base: "main", checks: [] },
       };
       net.sent.length = 0;
-      const [first, second] = await Promise.all([check(request), check(request)]);
+      // Each reviewer builds a request of its own.
+      const [first, second] = await Promise.all([check(request), check(structuredClone(request))]);
       expect(first).toMatchObject({
         machine: { id: machine.id, name: machine.name },
         result: {
