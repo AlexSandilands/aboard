@@ -341,7 +341,8 @@ function arrived(cloud: BoardsServer): Map<string, { id: string; ctx: MovingCont
   return new Map(boards.map((b) => [b.name, { id: b.id, ctx: cloud.host.moving.contextOf(b.id)! }]));
 }
 
-describe("the old folder Cortex offers", () => {
+// Each test opens real database files, which a busy Windows runner has taken past the default 15s to write.
+describe("the old folder Cortex offers", { timeout: DISK_TEST_TIMEOUT }, () => {
   it("is never its own data dir or its runner's, which an old install's HOME names", () => {
     const base = mkdtempSync(join(tmpdir(), `${BRAND.id}-homes-`));
     // The default runner folder is under the user's home: a throwaway one, never the real one.
@@ -1274,7 +1275,215 @@ describe("bringing the old folder's boards into a Cortex on this computer", { ti
     expect(existsSync(old.dir)).toBe(false);
     const after = (await (await browser.request(OLD_BOARDS_PATH)).json()) as OldBoardsView;
     expect(after.found && after.brought?.boards.length).toBe(2);
+    // A machine to join again and a held task to look at: it shows until the owner is done with them.
     expect(after.found && after.removed).toBe(true);
+    const shownFolders = Object.fromEntries(after.found ? after.brought!.boards.map((b) => [b.id, b.folders]) : []);
+    const dismissed = await browser.request(`${OLD_BOARDS_PATH}/dismiss`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ shown: shownFolders }),
+    });
+    expect(dismissed.status).toBe(204);
+    expect(await (await browser.request(OLD_BOARDS_PATH)).json()).toEqual({ found: false, dataDir: old.dir });
+  });
+});
+
+describe("the report of a bring", { timeout: PROCESS_TEST_TIMEOUT }, () => {
+  type Stored = BroughtBoards & { dismissed?: boolean };
+  type Waiting = { boardId: string; folder: string; runners: string[]; line?: string };
+
+  /** Each board's folder lines, as a page that shows `report` sends them. */
+  const shownBy = (report: BroughtBoards) => Object.fromEntries(report.boards.map((b) => [b.id, b.folders]));
+
+  async function broughtIn() {
+    const old = await oldFolder();
+    const cloud = await cortexOn(old.dir);
+    const browser = await ownerBrowser(cloud);
+    expect((await browser.request(`${OLD_BOARDS_PATH}/bring`, { method: "POST" })).status).toBe(200);
+    const settings = cloud.host.store.settings;
+    const stored = () => settings.get("oldBoardsBrought") as Stored;
+    const waiting = () => settings.get("broughtFolders") as Waiting[];
+    const write = (key: string, value: unknown) => cloud.host.store.write(() => settings.set(key, value));
+    return {
+      old,
+      cloud,
+      stored,
+      waiting,
+      write,
+      view: async () => (await (await browser.request(OLD_BOARDS_PATH)).json()) as OldBoardsView,
+      /** Dismiss as a page that shows `shown` sends it: by default, the report as it is now. */
+      dismiss: (shown = shownBy(stored())) =>
+        browser.request(`${OLD_BOARDS_PATH}/dismiss`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ shown }),
+        }),
+      /** As a bring with no task held and no machine to join again leaves it: only folders that wait. */
+      onlyFolders: () =>
+        write("oldBoardsBrought", {
+          ...stored(),
+          machines: [],
+          boards: stored().boards.map((b) => ({ ...b, held: [] })),
+        }),
+      /** This computer's runner becomes one of Cortex's machines, connected, and the folders wait for it. */
+      connectRunner: () => {
+        write(
+          "broughtFolders",
+          waiting().map((w) => ({ ...w, runners: ["runner-of-home"] })),
+        );
+        cloud.server.ctx.services.fleet.add({
+          instanceId: "runner-of-home",
+          name: "home",
+          routes: [{ kind: "socket", deviceId: "home" }],
+        });
+        vi.spyOn(cloud.host.scope(cloud.host.defaultId()).machines.connections, "connected").mockReturnValue(true);
+      },
+    };
+  }
+  const checkout = (ok: boolean) =>
+    ({ ok, error: ok ? null : "it isn't a checkout of the repository" }) as unknown as Awaited<
+      ReturnType<MovingContext["integrations"]["machineProjects"]["set"]>
+    >;
+
+  it("goes by itself once the folder is gone, with only folders left for the runner", async () => {
+    const report = await broughtIn();
+    report.onlyFolders();
+    // Whatever is left, it shows while the folder is there, to be removed.
+    expect(await report.view()).toMatchObject({ found: true, removed: false });
+    expect(report.waiting().length).toBeGreaterThan(0);
+    // Deleted by hand, not with Remove the old folder.
+    rmSync(report.old.dir, { recursive: true, force: true });
+    expect(await report.view()).toEqual({ found: false, dataDir: report.old.dir });
+  });
+
+  it("stays for a machine to join again or a held task, each on its own", async () => {
+    const report = await broughtIn();
+    rmSync(report.old.dir, { recursive: true, force: true });
+    const all = report.stored();
+    report.write("oldBoardsBrought", { ...all, machines: [] });
+    expect(await report.view()).toMatchObject({ found: true, removed: true });
+    report.write("oldBoardsBrought", { ...all, boards: all.boards.map((b) => ({ ...b, held: [] })) });
+    expect(await report.view()).toMatchObject({ found: true, removed: true });
+  });
+
+  it("is dismissed only once the folder is gone, and only when something was brought", async () => {
+    const report = await broughtIn();
+    const early = await report.dismiss();
+    expect(early.status).toBe(409);
+    expect(await early.text()).toMatch(/remove it first/);
+    // Counts only while the folder is gone.
+    report.write("oldBoardsBrought", { ...report.stored(), dismissed: true });
+    expect(await report.view()).toMatchObject({ found: true, removed: false });
+
+    const none = await cortexOn(join(report.old.dir, "none"));
+    const nothing = await (await ownerBrowser(none)).request(`${OLD_BOARDS_PATH}/dismiss`, { method: "POST" });
+    expect(nothing.status).toBe(409);
+    expect(await nothing.text()).toMatch(/nothing to dismiss/);
+    // Only the owner at a browser.
+    expect((await fetch(`${none.server.url}${OLD_BOARDS_PATH}/dismiss`, { method: "POST" })).status).toBe(401);
+  });
+
+  it("loses a folder's sentence once the sweep sets it, and says why one is refused", async () => {
+    const report = await broughtIn();
+    report.onlyFolders();
+    const lines = () => report.stored().boards.flatMap((b) => b.folders);
+    expect(report.waiting().map((w) => w.line)).toEqual(lines());
+    report.connectRunner();
+    for (const { ctx } of arrived(report.cloud).values()) {
+      vi.spyOn(ctx.integrations.machineProjects, "set").mockImplementation(async (_machine, _project, folder) =>
+        checkout(folder !== report.old.folder),
+      );
+    }
+    await report.cloud.host.bringing!.sweep();
+    expect(report.waiting()).toEqual([]);
+    expect(lines()).toEqual([`App: ${report.old.folder} can't be its checkout: it isn't a checkout of the repository`]);
+    // Refused, it is the owner's to choose again: the report stays until dismissed.
+    rmSync(report.old.dir, { recursive: true, force: true });
+    expect(await report.view()).toMatchObject({ found: true, removed: true });
+    expect((await report.dismiss()).status).toBe(204);
+    expect(await report.view()).toMatchObject({ found: false });
+  });
+
+  it("isn't dismissed over a refusal the sweep wrote after the page read it", async () => {
+    const report = await broughtIn();
+    rmSync(report.old.dir, { recursive: true, force: true });
+    const lines = () => report.stored().boards.flatMap((b) => b.folders);
+    const read = shownBy(report.stored());
+    report.connectRunner();
+    for (const { ctx } of arrived(report.cloud).values()) {
+      vi.spyOn(ctx.integrations.machineProjects, "set").mockResolvedValue(checkout(false));
+    }
+    // Dismissed while the sweep is under way: it waits its turn, and finds what the sweep wrote.
+    const sweep = report.cloud.host.bringing!.sweep();
+    const stale = await report.dismiss(read);
+    await sweep;
+    expect(stale.status).toBe(409);
+    // Projects come in the order of their random ids, so the refusals are in no fixed order.
+    const refusal = ((await stale.json()) as { error: { message: string } }).error.message;
+    expect(refusal).toMatch(/^Look at this before dismissing it: /);
+    expect(lines()).toContainEqual(expect.stringMatching(/^App: .* can't be its checkout/));
+    for (const line of lines()) expect(refusal).toContain(line);
+    expect(await report.view()).toMatchObject({ found: true, removed: true });
+    expect((await report.dismiss()).status).toBe(204);
+    expect(await report.view()).toMatchObject({ found: false });
+  });
+
+  it("isn't dismissed over a refusal another board, or another project, already showed", async () => {
+    const report = await broughtIn();
+    rmSync(report.old.dir, { recursive: true, force: true });
+    const [one, two] = report.stored().boards;
+    const refused = "App: /work/app can't be its checkout: it isn't a checkout of the repository";
+    const waits = "App: /work/app is set on this computer's runner once it is one of Cortex's machines and connected";
+    const folders = (first: string[], second: string[]) =>
+      report.write("oldBoardsBrought", {
+        ...report.stored(),
+        boards: [
+          { ...one!, folders: first },
+          { ...two!, folders: second },
+        ],
+      });
+    // Read while only the first board's was refused; then the sweep refuses the second's, in the same words.
+    folders([refused], [waits]);
+    const read = shownBy(report.stored());
+    folders([refused], [refused]);
+    const stale = await report.dismiss(read);
+    expect(stale.status).toBe(409);
+    expect(((await stale.json()) as { error: { message: string } }).error.message).toBe(
+      `Look at this before dismissing it: ${two!.name}: ${refused}`,
+    );
+    // The same within one board.
+    folders([refused, refused], []);
+    expect((await report.dismiss({ [one!.id]: [refused, waits] })).status).toBe(409);
+    // A line gone since it was read, as its folder was set, is nothing to look at.
+    folders([refused], []);
+    expect((await report.dismiss(read)).status).toBe(204);
+  });
+
+  it("keeps the sentence of a folder the runner hasn't answered for", async () => {
+    const report = await broughtIn();
+    report.connectRunner();
+    for (const { ctx } of arrived(report.cloud).values()) {
+      vi.spyOn(ctx.integrations.machineProjects, "set").mockRejectedValue(new AppError("CONFLICT", "not connected"));
+    }
+    const before = report.stored();
+    await report.cloud.host.bringing!.sweep();
+    expect(report.stored()).toEqual(before);
+    expect(report.waiting().map((w) => w.line)).toEqual(before.boards.flatMap((b) => b.folders));
+  });
+
+  it("of a version that kept no sentence with a waiting folder stays until it is dismissed", async () => {
+    const report = await broughtIn();
+    report.onlyFolders();
+    const { dismissed: _, ...before } = report.stored();
+    report.write("oldBoardsBrought", before);
+    report.write(
+      "broughtFolders",
+      report.waiting().map(({ line: _line, ...w }) => w),
+    );
+    rmSync(report.old.dir, { recursive: true, force: true });
+    expect(await report.view()).toMatchObject({ found: true, removed: true });
+    expect((await report.dismiss()).status).toBe(204);
+    expect(await report.view()).toMatchObject({ found: false });
   });
 });
 
