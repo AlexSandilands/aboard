@@ -688,8 +688,8 @@ const WRITTEN: ReadonlyArray<Draft> = [
   draft(
     "server.boards.old-brought",
     "Brought in",
-    "What came from the old folder, board by board, the machines to connect again, and Remove the old folder.",
-    ["migrated", "machines", "connect", "worktrees", "remove old folder", "delete", "old data"],
+    "What came from the old folder, board by board, the machines to connect again, Remove the old folder, and Dismiss once it is gone.",
+    ["migrated", "machines", "connect", "worktrees", "remove old folder", "delete", "old data", "dismiss", "hide"],
   ),
   draft(
     "server.boards.files",
