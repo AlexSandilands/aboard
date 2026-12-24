@@ -286,6 +286,30 @@ const MIGRATIONS: readonly string[] = [
   ALTER TABLE sail_custom ADD COLUMN off_because TEXT;
   DELETE FROM settings WHERE key = 'automationVariables';
   `,
+  // What a board's own migration (112) does to the settings it kept: budgets, the daily caps, quiet hours, Preview
+  // everything, how long worktrees are kept and the owner's model prices go, and what Preview everything held back stays
+  // in Preview. A project's or an epic's own switch is its board's (a server from between the two was never released).
+  `
+  UPDATE sail_settings SET mode = 'preview', last_on_mode = 'preview'
+  WHERE mode = 'on'
+    AND EXISTS (SELECT 1 FROM settings WHERE key = 'sailEngine' AND json_extract(value_json, '$.dryRun') = 1);
+  UPDATE settings SET value_json = json_remove(value_json, '$.dailyRunCap', '$.dailySpendCapUsd', '$.quietHours',
+    '$.dryRun', '$.worktreeRetentionDays', '$.agentDefaults.budgetUsd')
+  WHERE key = 'sailEngine';
+  UPDATE settings SET value_json = json_remove(value_json, '$.muteInQuietHours') WHERE key = 'notifications';
+  DELETE FROM settings
+  WHERE key IN ('headlessReviewBudgetUsd', 'issueImportBudgetUsd', 'modelPriceOverrides', 'modelPriceFetch');
+  UPDATE sail_settings SET config_json = json_remove(config_json, '$.budgetUsd')
+  WHERE json_type(config_json, '$.budgetUsd') IS NOT NULL;
+  UPDATE machines SET sail_limits_json = CASE
+    WHEN json_type(sail_limits_json, '$.maxConcurrent') IS NULL THEN NULL
+    ELSE json_object('maxConcurrent', json_extract(sail_limits_json, '$.maxConcurrent')) END
+  WHERE sail_limits_json IS NOT NULL;
+  UPDATE machine_boards SET sail_limits_json = CASE
+    WHEN json_type(sail_limits_json, '$.maxConcurrent') IS NULL THEN NULL
+    ELSE json_object('maxConcurrent', json_extract(sail_limits_json, '$.maxConcurrent')) END
+  WHERE sail_limits_json IS NOT NULL;
+  `,
 ];
 
 /** The schema this version writes: a copy from a newer one can't be read (a server move, ADR 0043). */

@@ -723,7 +723,7 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
 
   /**
    * The reading with the free slots of this board's own store there (ADR 0039): another board's room is no use to this
-   * one, whose Sail there may be paused or in its quiet hours. A machine from before `byBoard` says only the most of them;
+   * one, whose Sail there may be paused. A machine from before `byBoard` says only the most of them;
    * one without a store of this board yet says nothing for it, so the board's own room decides.
    */
   function ownReading(machine: MachineRecord, load: MachineLoad): MachineLoad {

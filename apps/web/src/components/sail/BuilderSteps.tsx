@@ -747,7 +747,7 @@ function AgentDetails({ form, patch, setForm, projects }: StepProps) {
             />
           ) : null}
           <p className="text-xs text-muted-foreground">
-            The runner, budget and timeout are this automation&apos;s settings in the Sail list, per scope.
+            The runner and timeout are this automation&apos;s settings in the Sail list, per scope.
           </p>
         </Block>
       </MoreOptions>

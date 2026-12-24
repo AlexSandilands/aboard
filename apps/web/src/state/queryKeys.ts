@@ -38,7 +38,6 @@ export const queryKeys = {
   sailOrchestrateAll: ["sailOrchestrate"] as const,
   sailOrchestrate: (projectId: string) => ["sailOrchestrate", projectId] as const,
   sailRuns: (scope: SailRunsScope) => ["sailRuns", scope] as const,
-  modelPrices: ["modelPrices"] as const,
   /** The full detection; also the prefix of the CLI-only one, so invalidating it refreshes both. */
   agentModels: ["agentModels"] as const,
   userMcpServers: (provider: string) => ["providers", "mcpServers", provider] as const,

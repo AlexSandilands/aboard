@@ -733,7 +733,7 @@ describe("review PRs: the agent", () => {
     });
     expect(request!.outputSchema).toMatchObject({ required: ["summary", "issues"] });
     // The board's agent defaults: Auto, which for a review is headless.
-    expect(request!.options).toMatchObject({ runner: "auto", budgetUsd: 5, timeoutMinutes: 60 });
+    expect(request!.options).toMatchObject({ runner: "auto", timeoutMinutes: 60 });
   });
 
   it("reads this PR through the board's run tools, and has no gh rules to write to GitHub with", async () => {
@@ -941,6 +941,7 @@ describe("review PRs: the agent", () => {
       now: new Date(Date.now() + 3 * 60_000),
       projects: s.projects.list().map((project) => ({ project, config: reviewPrs.defaults, dryRun: false })),
       board: null,
+      dryRun: false,
     });
     expect(candidate).toBeDefined();
     // The head changes between the check and the action.

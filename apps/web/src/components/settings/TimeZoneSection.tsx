@@ -30,8 +30,8 @@ export function TimeZoneSection({ settings }: { settings: AppSettings }) {
         id="board.time-zone.zone"
         // The server's, which every board's schedules go by.
         title="Time zone, for every board"
-        description="The clock for schedules, recurring tasks, daily limits and Stats."
-        info="It sets the clock of every board on this server: automations' schedules, Orchestrate's checks, recurring tasks, muted pop-ups, daily limits and the days in Stats. A machine's own quiet hours and caps go by its own clock. After a change, schedules carry on from that moment, and nothing runs a second time."
+        description="The clock for schedules, recurring tasks and Stats."
+        info="It sets the clock of every board on this server: automations' schedules, Orchestrate's checks, recurring tasks and the days in Stats. After a change, schedules carry on from that moment, and nothing runs a second time."
         status={
           elsewhere ? (
             <span className="flex flex-wrap items-center gap-x-1.5 gap-y-1">

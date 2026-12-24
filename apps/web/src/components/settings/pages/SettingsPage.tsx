@@ -32,7 +32,6 @@ import { SettingsSubsection } from "../shell/settingsLayout";
 import { SuggestionsSection } from "../SuggestionsSection";
 import { isSettingsPage, pageInstead, type SettingsPageId } from "../shell/settingsNav.logic";
 import { useSettingsSetup } from "../shell/useSettingsSetup";
-import { ModelPricesSection } from "../ModelPricesSection";
 import { TicketSystemsSection } from "../TicketSystemsSection";
 import { TimeZoneSection } from "../TimeZoneSection";
 import { ProjectSettingsPage } from "./ProjectSettingsPage";
@@ -128,9 +127,6 @@ function pageContent(page: Exclude<SettingsPageId, "projects">): ReactNode {
               <>
                 <Models />
                 <OperationsSection blocked={activeProviderIds(settings).length === 0} />
-                <SettingsSubsection id="integrations.model-prices">
-                  <ModelPricesSection settings={settings} />
-                </SettingsSubsection>
               </>
             )}
           </WithSettings>

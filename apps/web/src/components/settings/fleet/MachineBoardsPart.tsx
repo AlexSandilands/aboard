@@ -1,13 +1,11 @@
-import { SAIL_LIMIT_KEYS, type Machine, type SailLimits, type SailLimitsOverride } from "@repo/contracts";
+import type { Machine, SailLimits, SailLimitsOverride } from "@repo/contracts";
 import { useState, type ReactNode } from "react";
 import {
-  LIMIT_LABELS,
+  LIMIT_LABEL,
   boardCell,
   boardRowNote,
   editMachineLimit,
   editOverride,
-  limitText,
-  type LimitKey,
 } from "~/components/boards/machineBoards.logic";
 import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
@@ -18,8 +16,8 @@ import { useSetMachineBoard } from "~/state/fleet";
 import { useSailMachines, useUpdateMachineLimits } from "~/state/sailFleet";
 import { Part } from "./parts";
 
-// The boards of the server a machine works for, on its card (ADR 0038, mockup layout 2): the machine's limits in the
-// first row, shared by every board, then a row for each board with its switch and the limits it sets for itself. An
+// The boards of the server a machine works for, on its card (ADR 0038, mockup layout 2): the machine's limit in the
+// first row, shared by every board, then a row for each board with its switch and the limit it sets for itself. An
 // empty cell follows the machine, whose value shows in it in gray.
 
 const refuse = (problem: string) => toastManager.add({ type: "warning", title: "Not saved", description: problem });
@@ -29,7 +27,6 @@ function LimitCell({
   value,
   placeholder,
   label,
-  wide,
   own,
   disabled,
   onSave,
@@ -37,7 +34,6 @@ function LimitCell({
   value: string;
   placeholder: string;
   label: string;
-  wide: boolean;
   /** A board's own value, which stands out from one that follows the machine. */
   own: boolean;
   disabled: boolean;
@@ -56,9 +52,9 @@ function LimitCell({
       size="sm"
       aria-label={label}
       autoComplete="off"
-      inputMode={wide ? "text" : "decimal"}
+      inputMode="numeric"
       disabled={disabled}
-      className={cn(wide ? "w-32" : "w-20", own && "border-primary/60")}
+      className={cn("w-20", own && "border-primary/60")}
       value={text}
       placeholder={placeholder}
       onChange={(e) => setText(e.target.value)}
@@ -86,25 +82,22 @@ function MachineRow({ machine, totals }: { machine: Machine; totals: SailLimits 
       <td className="px-2 py-1.5 max-sm:col-span-2">
         <span className="text-sm font-medium">{machine.boards ? "Every board" : machine.name}</span>
       </td>
-      {SAIL_LIMIT_KEYS.map((key) => (
-        <td key={key} data-label={LIMIT_LABELS[key]} className={cellClass}>
-          <LimitCell
-            value={limitText(totals, key)}
-            placeholder={key === "quietHours" ? "None" : "No cap"}
-            label={`${LIMIT_LABELS[key]} on ${machine.name}`}
-            wide={key === "quietHours"}
-            own={false}
-            disabled={save.isPending}
-            onSave={(text, undo) => {
-              const edit = editMachineLimit(key, text);
-              if ("problem" in edit) {
-                refuse(edit.problem);
-                undo();
-              } else save.mutate(edit.input, { onError: undo });
-            }}
-          />
-        </td>
-      ))}
+      <td data-label={LIMIT_LABEL} className={cellClass}>
+        <LimitCell
+          value={String(totals.maxConcurrent)}
+          placeholder=""
+          label={`${LIMIT_LABEL} on ${machine.name}`}
+          own={false}
+          disabled={save.isPending}
+          onSave={(text, undo) => {
+            const edit = editMachineLimit(text);
+            if ("problem" in edit) {
+              refuse(edit.problem);
+              undo();
+            } else save.mutate(edit.input, { onError: undo });
+          }}
+        />
+      </td>
     </tr>
   );
 }
@@ -118,12 +111,13 @@ function BoardRow({
   machine: Machine;
   board: { id: string; name: string; on: boolean; limits: SailLimitsOverride | null };
   totals: SailLimits | null;
-  /** Whether its own limits show: they are one click deeper, behind "Limits per board". */
+  /** Whether its own limit shows: it is one click deeper, behind "Limits per board". */
   cells: boolean;
 }) {
   const set = useSetMachineBoard();
-  const saveCell = (key: LimitKey, text: string, undo: () => void) => {
-    const edit = editOverride(board.limits, totals, key, text);
+  const cell = boardCell(board.limits, totals);
+  const saveCell = (text: string, undo: () => void) => {
+    const edit = editOverride(totals, text);
     if ("problem" in edit) {
       refuse(edit.problem);
       undo();
@@ -131,7 +125,7 @@ function BoardRow({
   };
   return (
     <tr className={cn(rowClass, !board.on && "text-muted-foreground")}>
-      <td className="px-2 py-1.5 max-sm:col-span-2" colSpan={cells ? undefined : SAIL_LIMIT_KEYS.length + 1}>
+      <td className="px-2 py-1.5 max-sm:col-span-2" colSpan={cells ? undefined : 2}>
         <span className="flex items-center gap-2.5">
           <Switch
             size="sm"
@@ -153,28 +147,24 @@ function BoardRow({
           </span>
         </span>
       </td>
-      {(cells ? SAIL_LIMIT_KEYS : []).map((key) => {
-        const cell = boardCell(board.limits, totals, key);
-        return (
-          <td key={key} data-label={LIMIT_LABELS[key]} className={cellClass}>
-            <LimitCell
-              value={cell.value}
-              placeholder={cell.placeholder}
-              label={`${LIMIT_LABELS[key]} for ${board.name} on ${machine.name}`}
-              wide={key === "quietHours"}
-              own={!cell.follows}
-              disabled={set.isPending || !board.on}
-              onSave={(text, undo) => saveCell(key, text, undo)}
-            />
-          </td>
-        );
-      })}
+      {cells ? (
+        <td data-label={LIMIT_LABEL} className={cellClass}>
+          <LimitCell
+            value={cell.value}
+            placeholder={cell.placeholder}
+            label={`${LIMIT_LABEL} for ${board.name} on ${machine.name}`}
+            own={!cell.follows}
+            disabled={set.isPending || !board.on}
+            onSave={saveCell}
+          />
+        </td>
+      ) : null}
     </tr>
   );
 }
 
 /**
- * The machine's limits, the one place they are edited (Agent controls has what a machine without its own goes by), and with several boards which
+ * The machine's limit, the one place it is edited (Agent controls has what a machine without its own goes by), and with several boards which
  * ones it works for and what each asks of it for itself, one click deeper.
  */
 export function MachineBoardsPart({ machine }: { machine: Machine }) {
@@ -186,13 +176,13 @@ export function MachineBoardsPart({ machine }: { machine: Machine }) {
   const own = sail?.ownLimits ? (
     <div>
       <Button size="sm" variant="outline" disabled={reset.isPending} onClick={() => reset.mutate({ reset: true })}>
-        Use Agent controls&apos; limits
+        Use Agent controls&apos; limit
       </Button>
     </div>
   ) : null;
   if (!machine.boards) {
     return totals ? (
-      <Part title="Limits">
+      <Part title="Limit">
         <LimitsTable machine={machine} totals={totals} />
         {own}
       </Part>
@@ -206,8 +196,7 @@ export function MachineBoardsPart({ machine }: { machine: Machine }) {
       info={
         <>
           Switched off, {machine.name} takes nothing new from the board and finishes what it has. An empty cell follows
-          the machine, and a board&apos;s own number can&apos;t go above it. A board&apos;s quiet hours replace the
-          machine&apos;s.
+          the machine, and a board&apos;s own number can&apos;t go above it.
         </>
       }
       action={
@@ -243,11 +232,7 @@ function LimitsTable({
             <th className="px-2 py-1 text-start text-xs font-medium text-muted-foreground">
               {machine.boards ? "Board" : "Machine"}
             </th>
-            {SAIL_LIMIT_KEYS.map((key) => (
-              <th key={key} className="px-2 py-1 text-start text-xs font-medium text-muted-foreground">
-                {LIMIT_LABELS[key]}
-              </th>
-            ))}
+            <th className="px-2 py-1 text-start text-xs font-medium text-muted-foreground">{LIMIT_LABEL}</th>
           </tr>
         </thead>
         <tbody>

@@ -121,7 +121,7 @@ function seed() {
   h.db.exec(`INSERT INTO sail_settings (scope_kind, scope_id, automation, mode, config_json, updated_at) VALUES
     ('board', '', 'noop', 'on', '{}', '2026-10-16T00:00:00.000Z'),
     ('project', '${project.id}', 'noop', 'off', '{"days":3}', '2026-10-16T00:00:00.000Z')`);
-  s.sail.updateEngine({ maxConcurrent: 2, quietHours: { enabled: true } });
+  s.sail.updateEngine({ maxConcurrent: 2 });
   s.sail.setPaused(true);
   s.sail.record({
     automation: "noop",

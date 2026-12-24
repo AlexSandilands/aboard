@@ -263,7 +263,6 @@ describe("Sail runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
       label: "Fix PRs · PR #7",
       options: {
         runner: "auto",
-        budgetUsd: 2,
         timeoutMinutes: 5,
         modelChoice: { provider: "claude-code", model: "haiku" },
       },
@@ -293,7 +292,8 @@ describe("Sail runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
     const job = jobs[0]!;
     expect(job.cwd).toBe(path);
     expect(job.timeoutMs).toBe(5 * 60_000);
-    expect(job.args[job.args.indexOf("--max-budget-usd") + 1]).toBe("2");
+    // Only its time limit stops it.
+    expect(job.args).not.toContain("--max-budget-usd");
     expect(job.args[job.args.indexOf("--session-id") + 1]).toBe(SESSION);
     expect(job.args[job.args.indexOf("--model") + 1]).toBe("haiku");
     expect(job.args[job.args.indexOf("--name") + 1]).toBe("#1 Add exports · Sail: Fix PRs · PR #7");
@@ -2334,7 +2334,7 @@ describe("Sail runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
           run: { ...run, taskId: null },
           access: "none",
           operation: "customDetached",
-          options: { budgetUsd: 1 },
+          options: {},
         });
         expect(out).toEqual({ runner: "headless", sessionId: SESSION, costUsd: 0.75, result: "Done" });
         expect(patches).toEqual([

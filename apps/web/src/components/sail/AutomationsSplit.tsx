@@ -844,7 +844,7 @@ function ModelLine({
 }
 
 /**
- * Runner, budget, timeout and T3 access as one line: the defaults from Agent controls, or how many are set
+ * Runner, timeout and T3 access as one line: the defaults from Agent controls, or how many are set
  * here, with what they come to now. Override opens a row per field; a field's ↶ shows only while it differs from its
  * default and resets that field alone, and the line's ↶ Reset puts them all back and closes it.
  */

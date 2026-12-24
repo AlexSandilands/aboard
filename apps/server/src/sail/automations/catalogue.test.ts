@@ -18,7 +18,7 @@ describe("the built-in catalogue", () => {
   });
 
   it("keeps the agent's runner, model, budget, timeout and T3 access under Advanced", () => {
-    const runnerKeys = new Set(["runner", "modelChoice", "budgetUsd", "timeoutMinutes", "t3Access"]);
+    const runnerKeys = new Set(["runner", "modelChoice", "timeoutMinutes", "t3Access"]);
     const upFront = AUTOMATIONS.flatMap((a) =>
       a.fields.filter((f) => runnerKeys.has(f.key) && fieldTier(f) === "essential").map((f) => `${a.key}.${f.key}`),
     );

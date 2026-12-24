@@ -383,11 +383,13 @@ describe("other people's PRs in a cloud server's project", () => {
   });
   it("posts nothing once Sail was paused or put in Preview while the review ran", async () => {
     for (const change of ["pause", "preview"] as const) {
-      const { board, machine, hub, asked, answer, runOn, pass } = await setup();
+      const { board, machine, project, hub, asked, answer, runOn, pass } = await setup();
       runOn(machine.id);
       answer.meanwhile = () =>
         asOwner(() =>
-          change === "pause" ? board.services.sail.setPaused(true) : board.services.sail.updateEngine({ dryRun: true }),
+          change === "pause"
+            ? board.services.sail.setPaused(true)
+            : board.services.sail.setScope("project", project.id, SAIL_REVIEW_PRS, { mode: "preview" }),
         );
       await pass(board);
       expect([change, asked.length, hub.reviews]).toEqual([change, 1, []]);

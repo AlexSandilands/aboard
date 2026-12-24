@@ -37,7 +37,7 @@ export const automationField = z
 
 /**
  * retry_sail_run, which lifts no limit but one (the engine decides whether there is still work, under the user's
- * switches, pause and caps; retrying Review PRs' "rounds used up" notice allows the PR one more review round, which its
+ * switches, pause and limits; retrying Review PRs' "rounds used up" notice allows the PR one more review round, which its
  * description says to do only when the user asks, and retrying Fix PRs' "gave up" notice gives that budget a fresh
  * start, at most FRESH_BUDGETS_PER_PR times). It doesn't switch Sail on or change what it may do; draft_automation is in
  * tools/automations.ts.

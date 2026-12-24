@@ -34,17 +34,16 @@ describe("text", () => {
     expect(pausedText([pause, { ...pause, projectId: "q" }])).toBe("Paused in 2 projects");
   });
 
-  it("picks the hints about one automation, or Sail-wide ones", () => {
-    const hint = (automation: string | null) => ({
-      id: String(automation),
+  it("picks the hints about one automation", () => {
+    const hint = (automation: string) => ({
+      id: automation,
       automation,
       tone: "info" as const,
       text: "",
-      action: { kind: "open_limits" as const, label: "" },
+      action: { kind: "ask_agent" as const, prompt: "", label: "" },
     });
-    const hints = [hint("a"), hint(null), hint("b")];
+    const hints = [hint("a"), hint("b")];
     expect(hintsFor(hints, "a").map((h) => h.id)).toEqual(["a"]);
-    expect(hintsFor(hints, null).map((h) => h.id)).toEqual(["null"]);
   });
 });
 

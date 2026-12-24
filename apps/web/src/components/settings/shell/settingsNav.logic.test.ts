@@ -57,17 +57,15 @@ describe("parseSettingsTarget", () => {
     expect(page("board.appearance.theme")).toBe("appearance");
     expect(page("board.notifications")).toBe("general");
     expect(page("board.time-zone")).toBe("cortex");
-    expect(page("integrations.model-prices")).toBe("models");
     expect(page("tasks.suggestions")).toBe("skills");
-    expect(page("sail.limits.quiet-hours")).toBe("agent-controls");
+    expect(page("sail.limits.timeout")).toBe("agent-controls");
     expect(page("server.devices.add")).toBe("devices");
     // Sections that were split: the backups, the archived projects and the deleted tasks; the two halves of New tasks.
     expect(page("board.data.backup-interval")).toBe("backups");
     expect(page("board.data.machine-name")).toBe("backups");
     expect(page("board.data.archived-projects")).toBe("projects");
     expect(page("board.data.trash-retention")).toBe("tasks");
-    expect(page("tasks.new-tasks.templates")).toBe("tasks");
-    expect(page("tasks.new-tasks.import-budget")).toBe("source-control");
+    expect(page("tasks.new-tasks.import-enabled")).toBe("source-control");
   });
 
   it("opens the old groups on the page that took their first section", () => {
@@ -173,7 +171,7 @@ describe("parseSettingsTarget", () => {
 describe("sectionOf", () => {
   it("maps a section or a row inside it to the section", () => {
     expect(sectionOf("sail.automations")?.label).toBe("Automations");
-    expect(sectionOf("sail.limits.quiet-hours")?.id).toBe("sail.limits");
+    expect(sectionOf("sail.limits.timeout")?.id).toBe("sail.limits");
     expect(sectionOf("agents.providers.claude-code.cli-path")?.id).toBe("agents.providers");
   });
 
@@ -204,7 +202,7 @@ describe("what a target selects", () => {
     expect(automationOfTarget("sail.automations.custom:abc")).toBe("custom:abc");
     expect(automationOfTarget("sail.automations.pause-sail")).toBeNull();
     expect(automationOfTarget("sail.automations")).toBeNull();
-    expect(automationOfTarget("sail.limits.preview-everything")).toBeNull();
+    expect(automationOfTarget("sail.limits.runner")).toBeNull();
   });
 
   it("knows a target on the Runs tab", () => {

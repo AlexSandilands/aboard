@@ -27,8 +27,8 @@ export function spendText(usd: number): string {
   return usd < 0.01 ? `$${usd.toFixed(3)}` : `$${usd.toFixed(2)}`;
 }
 
-/** The hints about one automation; with null, Sail-wide ones. */
-export const hintsFor = (hints: readonly SailHint[], automation: string | null): SailHint[] =>
+/** The hints about one automation. */
+export const hintsFor = (hints: readonly SailHint[], automation: string): SailHint[] =>
   hints.filter((h) => h.automation === automation);
 
 /** The projects an automation has paused itself in. */

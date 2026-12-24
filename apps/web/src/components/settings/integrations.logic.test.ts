@@ -1,6 +1,6 @@
 import { clockTime, type GitHostStatus } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
-import { gitHostAccountRow, gitHostDot, modelPricesDot, modelPricesLine } from "./integrations.logic";
+import { gitHostAccountRow, gitHostDot } from "./integrations.logic";
 
 const gh = (patch: Partial<GitHostStatus> = {}): GitHostStatus => ({
   kind: "github",
@@ -67,35 +67,5 @@ describe("integration dots", () => {
       badge: { variant: "warning", text: "Can't reach github.com" },
       command: null,
     });
-  });
-});
-
-describe("model prices", () => {
-  const base = { models: 242, lastFailedAt: null } as const;
-  const rel = (iso: string) => `at ${iso}`;
-
-  it("says which prices estimates use, and a failed fetch", () => {
-    const fresh = { ...base, source: "litellm", asOf: "T1", status: "fresh" } as const;
-    expect(modelPricesLine(fresh, rel)).toBe("LiteLLM's prices for 242 models, fetched at T1.");
-    expect(modelPricesDot(fresh).tone).toBe("success");
-    const failed = { ...fresh, status: "cached", lastFailedAt: "T2" } as const;
-    expect(modelPricesLine(failed, rel)).toBe(
-      "LiteLLM's prices for 242 models, fetched at T1. The last fetch failed at T2.",
-    );
-    expect(modelPricesDot(failed).tone).toBe("warning");
-    const none = {
-      models: null,
-      lastFailedAt: null,
-      source: "built_in",
-      asOf: "2026-11-11",
-      status: "unavailable",
-    } as const;
-    expect(modelPricesLine(none, rel)).toBe(
-      "Nothing fetched yet, so estimates use the board's built-in prices (as of 2026-11-11).",
-    );
-    const off = { ...none, status: "off" } as const;
-    expect(modelPricesLine(off, rel)).toBe("Estimates use the board's built-in prices (as of 2026-11-11).");
-    expect(modelPricesDot(off).tone).toBe("muted");
-    expect(modelPricesDot(undefined).label).toBe("Checking");
   });
 });

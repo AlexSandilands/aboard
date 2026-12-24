@@ -78,14 +78,14 @@ const sum = (rows: Array<{ tokens: TokenUsage }>) =>
   rows.reduce((n, r) => n + r.tokens.input + r.tokens.output + r.tokens.cacheRead, 0);
 
 describe("usage service", () => {
-  it("prices rows from the fetched LiteLLM table and says so, overrides still first", async () => {
+  it("prices rows from the fetched LiteLLM table and says so", async () => {
     const fetched: PriceTable = {
       entries: [
         { key: "claude-sonnet-5-5", price: { input: 1, output: 1, cacheRead: 1, cacheWrite5m: 1, cacheWrite1h: 1 } },
       ],
     };
     const source = { source: "litellm", asOf: AT, status: "cached" } as const;
-    const { s, task, transcript, usage, linkSession } = setup({}, () => ({ table: fetched, source }));
+    const { task, transcript, usage, linkSession } = setup({}, () => ({ table: fetched, source }));
     const a = task("A");
     transcript(S1, message(S1, "m1", 5));
     linkSession(a.id, S1);
@@ -94,8 +94,6 @@ describe("usage service", () => {
     expect(usage.taskUsage(a.id)).toMatchObject({ costUsd: 115 / 1e6, prices: source });
     expect(usage.attributed("2000-01-01", "3000-01-01")[0]!.costUsd).toBeCloseTo(115 / 1e6);
     expect(usage.prices()).toEqual(source);
-    s.settings.update({ modelPriceOverrides: { "claude-sonnet-5-5": { input: 2, output: 2, cacheRead: 2 } } });
-    expect(usage.taskUsage(a.id)!.costUsd).toBeCloseTo(230 / 1e6);
     usage.stop();
   });
 

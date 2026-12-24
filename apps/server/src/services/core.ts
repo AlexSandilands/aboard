@@ -35,8 +35,8 @@ export interface Effects {
   labelColors(): void;
   /** Sail runs, settings or pause changed (publishes sail.changed). */
   sail(): void;
-  /** A notification was recorded; `popup` is false when quiet hours keep it to the inbox (publishes notification.created). */
-  notified(notification: InboxNotification, popup: boolean): void;
+  /** A notification was recorded (publishes notification.created). */
+  notified(notification: InboxNotification): void;
   /** Notifications were read (publishes notifications.changed). */
   notificationsChanged(): void;
   /** A suggested change was made or decided (publishes suggestions.changed). */
@@ -90,7 +90,7 @@ interface Pending {
   sail: boolean;
   /** Tasks logged as moved, closed or archived in this write: the ones that may have just finished. */
   finishing: Set<string>;
-  notified: Array<{ notification: InboxNotification; popup: boolean }>;
+  notified: InboxNotification[];
   notificationsChanged: boolean;
   suggestions: boolean;
   skills: boolean;
@@ -234,8 +234,8 @@ export function createCore(deps: {
     sail: () => {
       p.sail = true;
     },
-    notified: (notification, popup) => {
-      p.notified.push({ notification, popup });
+    notified: (notification) => {
+      p.notified.push(notification);
     },
     notificationsChanged: () => {
       p.notificationsChanged = true;
@@ -295,7 +295,7 @@ export function createCore(deps: {
    * quietly read something new, and skips a task notified in this same write: that one is news.
    */
   const readFinished = (p: Pending): void => {
-    const fresh = new Set(p.notified.map((n) => n.notification.taskId));
+    const fresh = new Set(p.notified.map((n) => n.taskId));
     const ids = [...p.finishing].filter((id) => !p.deletedTasks.has(id) && !fresh.has(id));
     if (ids.length === 0) return;
     const at = now().toISOString();
@@ -365,8 +365,8 @@ export function createCore(deps: {
     // A deleted task takes its notifications with it, which only matters when some of them were unread.
     if (p.notified.length > 0 || p.notificationsChanged || p.deletedTasks.size > 0) {
       const unread = unreadNotifications(repos, now());
-      for (const { notification, popup } of p.notified) {
-        events.push({ type: "notification.created", notification, unread, popup });
+      for (const notification of p.notified) {
+        events.push({ type: "notification.created", notification, unread });
       }
       if (p.notified.length === 0 && (p.notificationsChanged || unread !== lastUnread)) {
         events.push({ type: "notifications.changed", unread });

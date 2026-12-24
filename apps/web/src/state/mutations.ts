@@ -1,6 +1,5 @@
 import { applyWhereWrites, type SailMode, type WhereTarget } from "@repo/contracts";
 import type {
-  ModelPricesStatus,
   DeleteTasksResult,
   AddLinkResult,
   AppSettings,
@@ -505,28 +504,6 @@ export function useAskSettings() {
   });
 }
 
-/**
- * Fetches LiteLLM's price list now (the server allows one a minute) and re-reads what the prices change: task usage and
- * the stats.
- */
-export function useRefreshModelPrices() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: () => api<ModelPricesStatus>("/api/model-prices/refresh", { method: "POST" }),
-    onSuccess: (status) => {
-      queryClient.setQueryData(queryKeys.modelPrices, status);
-      void queryClient.invalidateQueries({ queryKey: ["task"] });
-      void queryClient.invalidateQueries({ queryKey: ["stats"] });
-    },
-    onError: (error) =>
-      toastManager.add({
-        type: "error",
-        title: "Couldn't refresh model prices",
-        description: error instanceof Error ? error.message : String(error),
-      }),
-  });
-}
-
 /** Saves settings, optimistically and in order (settingsWriteOptions). `errorTitle` heads the toast a failure shows. */
 export function useUpdateSettings(errorTitle = "Couldn't save settings") {
   const queryClient = useQueryClient();
@@ -731,7 +708,7 @@ export function useApplyQuickSetup() {
   });
 }
 
-/** Updates the engine's limits; `quietHours` may be partial. */
+/** Updates the engine's limit and the defaults for agent runs. */
 export function useUpdateSailEngine() {
   const queryClient = useQueryClient();
   return useMutation({
@@ -798,7 +775,7 @@ export const useDismissSailRun = () =>
 
 /**
  * Orchestrate's Run now in a project. The reply is the new state, written into the cache so the button shows the
- * request at once; sail.changed brings the run. A refusal (off, paused, quiet hours, a cap) is the toast.
+ * request at once; sail.changed brings the run. A refusal (off, paused) is the toast.
  */
 export function useRunOrchestrateNow(projectId: string) {
   const queryClient = useQueryClient();

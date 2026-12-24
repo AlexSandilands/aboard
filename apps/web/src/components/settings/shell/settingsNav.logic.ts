@@ -68,7 +68,7 @@ export const SETTINGS_GROUPS: ReadonlyArray<SettingsGroupDef> = [
         id: "general",
         label: "General",
         sections: [
-          section("board.notifications", "Notifications", ["pop-ups", "alerts", "quiet hours"]),
+          section("board.notifications", "Notifications", ["pop-ups", "alerts"]),
           section("board.desktop", "Desktop app", [
             "cortex",
             "board on screen",
@@ -135,7 +135,7 @@ export const SETTINGS_GROUPS: ReadonlyArray<SettingsGroupDef> = [
         id: "tasks",
         label: "Tasks",
         sections: [
-          section("tasks.review", "Review", ["local review", "rounds", "board reviewer", "skill", "budget"]),
+          section("tasks.review", "Review", ["local review", "rounds", "board reviewer", "skill"]),
           section("tasks.planning", "Planning", ["plan tasks", "planning skill", "bulk planning"]),
           section(
             "board.data.recently-deleted",
@@ -161,7 +161,7 @@ export const SETTINGS_GROUPS: ReadonlyArray<SettingsGroupDef> = [
             "tasks.new-tasks.issue-import",
             "Issue import",
             ["new tasks", "tickets", "github issues"],
-            ["tasks.new-tasks.import-enabled", "tasks.new-tasks.import-budget"],
+            ["tasks.new-tasks.import-enabled"],
           ),
         ],
       },
@@ -230,7 +230,6 @@ export const SETTINGS_GROUPS: ReadonlyArray<SettingsGroupDef> = [
             "headless",
             "automation model",
           ]),
-          section("integrations.model-prices", "Model prices", ["litellm", "cost", "pricing", "usage", "tokens"]),
         ],
       },
       {
@@ -299,16 +298,7 @@ export const SETTINGS_GROUPS: ReadonlyArray<SettingsGroupDef> = [
         id: "agent-controls",
         label: "Agent controls",
         sections: [
-          section("sail.limits", "Agent controls", [
-            "limits",
-            "limits & safety",
-            "quiet hours",
-            "dry run",
-            "preview everything",
-            "caps",
-            "concurrency",
-            "worktrees",
-          ]),
+          section("sail.limits", "Agent controls", ["limits", "limits & safety", "caps", "concurrency", "timeout"]),
         ],
       },
     ],

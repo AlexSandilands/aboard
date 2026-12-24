@@ -31,7 +31,7 @@ const duration = (ms: number): string => {
  * The reminders the engine's tick sends to the inbox (docs/features/notifications.md): an In Progress task gone quiet,
  * a T3 thread or agent session that has waited on the user, a task whose last blocker finished. They need no agent and start nothing,
  * so they are notification settings, not automations; Pause Sail doesn't hold them back either (they only tell the
- * user), and quiet hours only keep their popups quiet. They come from the Unstick and Unblock dependents automations,
+ * user). They come from the Unstick and Unblock dependents automations,
  * which lived in the catalogue until then, with the same detection and dedupe keys, so a state they had already
  * reported (a run under the same key) isn't reported again.
  *

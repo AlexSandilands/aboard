@@ -202,23 +202,6 @@ describe("recurring tasks", () => {
     expect(tasks()).toHaveLength(2);
   });
 
-  it("only previews in dry-run, and creates the task once dry-run is off", async () => {
-    const { s, rule, pass, tasks, runs } = setup();
-    const r = rule({});
-    s.sail.updateEngine({ dryRun: true });
-    await pass(at(12, 9, 1));
-    expect(tasks()).toEqual([]);
-    expect(runs()).toMatchObject([
-      { status: "skipped", dryRun: true, summary: 'Would create a task from recurring rule "Weekly bump"' },
-    ]);
-    // The preview doesn't use the slot up.
-    expect(s.recurring.get(r.id).lastDueAt).not.toBe(localStamp(at(12, 9)));
-
-    s.sail.updateEngine({ dryRun: false });
-    await pass(at(12, 9, 2));
-    expect(tasks()).toHaveLength(1);
-  });
-
   it("works on an every-N-days schedule from a start date", async () => {
     const { rule, pass, tasks, runs } = setup();
     rule({ schedule: { kind: "every", everyDays: 10, startDate: "2026-10-01", time: "06:30" } });

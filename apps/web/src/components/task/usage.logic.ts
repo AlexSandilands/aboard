@@ -121,8 +121,7 @@ export function priceSourceText(prices: PriceSource): string {
   // Non-breaking hyphens, so a footnote never wraps in the middle of the date.
   const day = (d: string) => d.replaceAll("-", "\u2011");
   if (prices.source === "litellm") return `LiteLLM's list prices (fetched ${day(localDay(prices.asOf))})`;
-  const why = prices.status === "off" ? "fetching is off" : "LiteLLM's list unavailable";
-  return `the board's built-in list prices (as of ${day(prices.asOf)}; ${why})`;
+  return `the board's built-in list prices (as of ${day(prices.asOf)}; LiteLLM's list unavailable)`;
 }
 
 const formatRequests = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(1));

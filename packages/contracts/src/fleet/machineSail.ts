@@ -14,11 +14,7 @@ export const FLEET_SAIL_PATH = "/fleet/sail";
  * `PUT /api/sail/fleet/:id/limits`: a machine's limits, partially. `reset` drops them, and the machine goes
  * back to the board's own.
  */
-export const UpdateSailLimitsInput = SailLimits.extend({
-  quietHours: SailLimits.shape.quietHours.partial(),
-})
-  .partial()
-  .extend({ reset: z.literal(true).optional() });
+export const UpdateSailLimitsInput = SailLimits.partial().extend({ reset: z.literal(true).optional() });
 export type UpdateSailLimitsInput = z.infer<typeof UpdateSailLimitsInput>;
 
 /**

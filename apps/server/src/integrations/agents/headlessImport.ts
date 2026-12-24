@@ -76,7 +76,6 @@ export interface ImportRun {
   model: string | null;
   /** As `--effort` takes it; absent or null keeps the CLI's default. */
   effort?: CliEffort | null;
-  budgetUsd: number;
   prompt: string;
   /** Permission rules for the tools the run may call: the ticket system's import tools. Only used for a ticket. */
   importTools: readonly string[];
@@ -113,7 +112,7 @@ export function importSettings(job: Pick<ImportRun, "importTools" | "denyTools">
  * can't take a command line past 8191.
  */
 export function importArgs(
-  job: Pick<ImportRun, "model" | "effort" | "budgetUsd" | "kind"> & { settingsPath: string | null },
+  job: Pick<ImportRun, "model" | "effort" | "kind"> & { settingsPath: string | null },
 ): string[] {
   const args = [
     "-p",
@@ -134,8 +133,6 @@ export function importArgs(
     // ours. The user's own stay, since that is where sign-in can live.
     "--setting-sources",
     "user",
-    "--max-budget-usd",
-    String(job.budgetUsd),
     "--no-session-persistence",
   ];
   // A GitHub issue or milestone is in the prompt already, so no MCP server is needed. A ticket is read through the
@@ -260,7 +257,6 @@ export async function runImportAgent(
       provider: run.provider,
       model: run.model,
       effort: run.effort ?? null,
-      budgetUsd: run.budgetUsd,
       shape: ticket ? "ticketImport" : "githubImport",
       timeoutMs: ticket ? TICKET_TIMEOUT_MS : SUMMARY_TIMEOUT_MS,
       what: "import",

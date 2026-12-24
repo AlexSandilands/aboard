@@ -5,7 +5,6 @@ import {
   runnerShort,
   canRetryRun,
   describeInherited,
-  inQuietHours,
   isSailSessionName,
   isSupersededRun,
   orchestrateChanged,
@@ -73,31 +72,6 @@ describe("resolveSail", () => {
   it("labels an inherit switch by what it resolves to", () => {
     expect(describeInherited({ enabled: true, source: "board" })).toBe("Inherit (On from board)");
     expect(describeInherited({ enabled: false, source: "default" })).toBe("Inherit (Off by default)");
-  });
-});
-
-describe("inQuietHours", () => {
-  const at = (h: number, m = 0) => h * 60 + m;
-
-  it("is never quiet while off, or with equal ends", () => {
-    expect(inQuietHours({ enabled: false, start: "00:00", end: "23:59" }, at(12))).toBe(false);
-    expect(inQuietHours({ enabled: true, start: "09:00", end: "09:00" }, at(9))).toBe(false);
-  });
-
-  it("covers a same-day window, start inclusive and end exclusive", () => {
-    const quiet = { enabled: true, start: "09:00", end: "17:30" };
-    expect(inQuietHours(quiet, at(8, 59))).toBe(false);
-    expect(inQuietHours(quiet, at(9))).toBe(true);
-    expect(inQuietHours(quiet, at(17, 29))).toBe(true);
-    expect(inQuietHours(quiet, at(17, 30))).toBe(false);
-  });
-
-  it("wraps past midnight", () => {
-    const quiet = { enabled: true, start: "22:00", end: "07:00" };
-    expect(inQuietHours(quiet, at(23))).toBe(true);
-    expect(inQuietHours(quiet, at(3))).toBe(true);
-    expect(inQuietHours(quiet, at(7))).toBe(false);
-    expect(inQuietHours(quiet, at(12))).toBe(false);
   });
 });
 

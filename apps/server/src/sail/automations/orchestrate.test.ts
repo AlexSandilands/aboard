@@ -42,8 +42,7 @@ const middayClock = () => {
 };
 
 function setup(opts: { agent?: (request: RunnerRequest) => Promise<RunnerResult> } = {}) {
-  // Midday, so the next slot and the daily caps never straddle local midnight, which they do in the last half hour of
-  // a real day (the caps don't hold a slot that falls on the next day).
+  // Midday, so the next slot never straddles local midnight, which it does in the last half hour of a real day.
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date(2026, 9, 17, 13, 44));
   let offsetMs = 0;
@@ -475,34 +474,21 @@ describe("Orchestrate skipping slots with nothing new", () => {
     expect(s.tasks.summary(task.id).attentionRequest).toMatchObject({ actor: ORCHESTRATE_ACTOR });
   });
 
-  it("doesn't ask while Orchestrate is auto-paused in the project or in quiet hours", async () => {
+  it("doesn't ask while Orchestrate is auto-paused in the project", async () => {
     const { s, project, busyTask, pass, on } = setup();
     const task = busyTask();
     on({ everyMinutes: 60 });
     await pass();
     await pass(8 * 60 * MINUTE);
-    const at = new Date(Date.now() + 24 * 60 * MINUTE);
-    const hhmm = (d: Date) => `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
-    s.sail.updateEngine({
-      quietHours: {
-        enabled: true,
-        start: hhmm(new Date(at.getTime() - 60 * MINUTE)),
-        end: hhmm(new Date(at.getTime() + 60 * MINUTE)),
-      },
-    });
-    await pass(24 * 60 * MINUTE);
-    expect(s.tasks.summary(task.id).attentionRequest).toBeNull();
-    s.sail.updateEngine({ quietHours: { enabled: false } });
     vi.spyOn(s.sail, "isAutoPaused").mockImplementation((_a, projectId) => projectId === project.id);
     await pass(25 * 60 * MINUTE);
     expect(s.tasks.summary(task.id).attentionRequest).toBeNull();
   });
 
   it("doesn't ask the user in Preview", async () => {
-    const { s, busyTask, pass, on } = setup();
+    const { s, busyTask, pass } = setup();
     const task = busyTask();
-    on();
-    s.sail.updateEngine({ dryRun: true });
+    s.sail.setScope("board", null, SAIL_ORCHESTRATE, { mode: "preview" });
     await pass(25 * 60 * MINUTE);
     expect(s.tasks.summary(task.id).attentionRequest).toBeNull();
   });
@@ -579,13 +565,6 @@ describe("Orchestrate's Run now and state", () => {
     vi.useRealTimers();
   });
 
-  const hhmm = (d: Date) => `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
-  const quietAroundNow = () => ({
-    enabled: true,
-    start: hhmm(new Date(Date.now() - 60 * MINUTE)),
-    end: hhmm(new Date(Date.now() + 120 * MINUTE)),
-  });
-
   it("runs at once on request, even with nothing to look at, under its own key, and only once", async () => {
     const { s, project, busyTask, pass, on, agentRuns } = setup();
     on();
@@ -612,7 +591,7 @@ describe("Orchestrate's Run now and state", () => {
     expect(agentRuns[1]!.run.dedupeKey).not.toContain(":manual:");
   });
 
-  it("refuses when off, paused, already running, in quiet hours or at a daily cap", async () => {
+  it("refuses when off, paused or already running", async () => {
     const { s, project, busyTask, pass, on } = setup({ agent: () => new Promise(() => {}) });
     const ask = () => requestOrchestrateRun(s, project.id, new Date());
     expect(ask).toThrow("Orchestrate is off in Alpha");
@@ -620,10 +599,7 @@ describe("Orchestrate's Run now and state", () => {
     s.sail.setPaused(true);
     expect(ask).toThrow("Sail is paused");
     s.sail.setPaused(false);
-    s.sail.updateEngine({ quietHours: quietAroundNow() });
-    expect(ask).toThrow("It's quiet hours");
-    s.sail.updateEngine({ quietHours: { enabled: false } });
-    s.sail.updateEngine({ dailyRunCap: 1, maxConcurrent: 2 });
+    s.sail.updateEngine({ maxConcurrent: 2 });
     busyTask();
     await pass(0, { wait: false });
     expect(ask).toThrow("Orchestrate is already running in Alpha");
@@ -644,17 +620,9 @@ describe("Orchestrate's Run now and state", () => {
     expect(orchestrateState(s, project.id, new Date()).requestedAt).toBe(state.requestedAt);
   });
 
-  it("refuses at a daily cap even while every run slot is taken, and drops a request when switched off", async () => {
-    middayClock();
-    const { s, project, other, busyTask, pass, on } = setup({ agent: () => new Promise(() => {}) });
+  it("drops a request when switched off", async () => {
+    const { s, project, on } = setup();
     on();
-    busyTask(other.id);
-    await pass(0, { wait: false });
-    s.sail.updateEngine({ dailyRunCap: 1 });
-    expect(() => requestOrchestrateRun(s, project.id, new Date())).toThrow("Today's Sail run cap on engine is reached");
-    expect(orchestrateState(s, project.id, new Date()).hold).toBe("daily_cap");
-
-    s.sail.updateEngine({ dailyRunCap: null });
     requestOrchestrateRun(s, project.id, new Date());
     s.sail.setScope("project", project.id, SAIL_ORCHESTRATE, { mode: "off" });
     expect(s.sail.runRequest(SAIL_ORCHESTRATE, project.id)).toBeNull();
@@ -689,9 +657,6 @@ describe("Orchestrate's Run now and state", () => {
     expect(new Date(state().nextSlotAt)).toEqual(new Date(2026, 9, 17, 13, 45));
     busyTask();
     expect(state().hold).toBeNull();
-    s.sail.updateEngine({ quietHours: { enabled: true, start: "13:45", end: "14:00" } });
-    expect(state().hold).toBe("quiet_hours");
-    s.sail.updateEngine({ quietHours: { enabled: false } });
     s.sail.setPaused(true);
     expect(state().hold).toBe("paused");
     s.sail.setPaused(false);
@@ -701,8 +666,5 @@ describe("Orchestrate's Run now and state", () => {
       status: "succeeded",
       summary: "Looked over Alpha",
     });
-    s.sail.updateEngine({ dailyRunCap: 1 });
-    expect(orchestrateState(s, project.id, new Date()).hold).toBe("daily_cap");
-    expect(() => requestOrchestrateRun(s, project.id, new Date())).toThrow("Today's Sail run cap on engine is reached");
   });
 });

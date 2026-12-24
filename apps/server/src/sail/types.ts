@@ -39,7 +39,7 @@ export interface Candidate {
   data?: unknown;
   /** What the action would run (a filled prompt, a command): kept on a dry run's record. */
   preview?: string;
-  /** The action starts no agent (Fix PRs giving up), so an agent automation's quiet hours and caps don't hold it. */
+  /** The action starts no agent (Fix PRs giving up), so an agent automation's limit on agents at once doesn't hold it. */
   startsNoAgent?: boolean;
   /** Kept on the run's record from the start, a dry run's included; an output the action returns replaces it. */
   output?: Record<string, unknown>;
@@ -55,7 +55,7 @@ export interface ProjectScope<C> {
   project: Project;
   config: C;
   /**
-   * Nothing runs for real here: Preview everything is set, or the automation is in Preview in the project and no epic
+   * Nothing runs for real here: the automation is in Preview in the project and no epic
    * of it switches it on for real. The engine still decides each candidate's dry run on its own task's scopes.
    */
   dryRun: boolean;
@@ -63,11 +63,12 @@ export interface ProjectScope<C> {
 
 export interface CheckContext<C> {
   services: Services;
-  /**
-   * The engine settings, with `dryRun` set when nothing of this automation runs for real anywhere: Preview everything,
-   * or every scope it is on in is in Preview. Where scopes differ, `ProjectScope.dryRun` says it per project.
-   */
   engine: SailEngineSettings;
+  /**
+   * Nothing of this automation runs for real anywhere: every scope it is on in is in Preview. Where scopes differ,
+   * `ProjectScope.dryRun` says it per project.
+   */
+  dryRun: boolean;
   now: Date;
   /** The engine's clock, for work a check started that ends after the pass (`now` is the pass's time). */
   clock?: () => Date;
@@ -178,12 +179,12 @@ export interface Automation<C extends AutomationConfig = AutomationConfig> {
   key: string;
   title: string;
   description: string;
-  /** Starts an agent: counts against the concurrency and daily caps and waits out quiet hours. */
+  /** Starts an agent: counts against the limit on agents at once. */
   needsAgent: boolean;
   /** Where Settings → Automations lists it; unset is the user's own (a custom automation). */
   group?: AutomationGroup;
   /**
-   * The action can take long (a shell command, or waiting on an agent) without being an agent run for the caps, so
+   * The action can take long (a shell command, or waiting on an agent) without counting as an agent run, so
    * the engine doesn't hold up the rest of its pass for it. At most SAIL_BACKGROUND_MAX of these that aren't
    * agent runs go at once. Agent automations are always like this.
    */

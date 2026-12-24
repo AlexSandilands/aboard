@@ -254,7 +254,7 @@ function registerStartTaskSession(server: McpServer, grant: RunGrant, projectId:
         "live T3 thread to message, and nothing Fix PRs or a retry would cover. The session starts with the task's " +
         "hand-off prompt and your note, on the runner and provider the user set for task runs (T3 Code or a headless " +
         "CLI), on the task's open PR branch when it has one, else on a new branch. It starts on a later Sail " +
-        `pass, as a Sail run under the user's pause, quiet hours and caps, which may hold it for up to ${hours} ` +
+        `pass, as a Sail run under the user's pause and limit on agents at once, which may hold it for up to ${hours} ` +
         "hours. " +
         "Refused, with the reason, for a manual task, an epic, a task in Planned (Start planned's to start), " +
         "Backlog or Done, a blocked task, one with a T3 thread or agent session working on it (message the thread " +

@@ -171,7 +171,7 @@ describe("a board review sent to a machine again", () => {
       "claude",
     );
     const review = reviewOnMachine(board.integrations.remoteWork);
-    const job = { provider: "claude-code" as const, budgetUsd: 1, model: null, effort: null, prompt: "Review it" };
+    const job = { provider: "claude-code" as const, model: null, effort: null, prompt: "Review it" };
     const held = board.services.tasks.summary(task.id);
     const first = review(machine.id, held, job, { id: "round-1", images: [] });
     await vi.waitFor(() => expect(calls).toBe(1));
@@ -232,7 +232,6 @@ describe("a board review sent to a machine again", () => {
         provider: "claude-code",
         model: null,
         effort: null,
-        budgetUsd: 1,
         prompt: "Review it",
       },
       timeoutMs: 60_000,

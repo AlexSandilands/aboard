@@ -44,7 +44,6 @@ export const REVIEW_OUTPUT_SCHEMA = {
 } as const;
 
 export function headlessArgs(
-  budgetUsd: number,
   model: string | null = null,
   effort: CliEffort | null = null,
   /** Folders outside the checkout the reviewer may read, such as the task's screenshots. */
@@ -69,8 +68,6 @@ export function headlessArgs(
     ...(addDirs.length ? ["--add-dir", ...addDirs] : []),
     // No MCP servers: the user's config may register this board, and the reviewer must not record twice.
     "--strict-mcp-config",
-    "--max-budget-usd",
-    String(budgetUsd),
     "--no-session-persistence",
   ];
 }
@@ -169,7 +166,6 @@ export interface HeadlessJob {
   cli: string | null;
   cwd: string;
   prompt: string;
-  budgetUsd: number;
   /** As `--model` takes it; null keeps the CLI's default. */
   model: string | null;
   /** As `--effort` takes it; absent or null keeps the CLI's default. */
@@ -186,24 +182,13 @@ export type RunHeadless = (job: HeadlessJob) => Promise<HeadlessReview>;
 
 /**
  * The headless review on the job's provider, through the headless executor seam. Claude Code keeps its own argv
- * (headlessArgs: its read-only tool list, extra folders from readDirs, and budget; no `--setting-sources user`,
+ * (headlessArgs: its read-only tool list, and extra folders from readDirs; no `--setting-sources user`,
  * push deny rules or `--session-id`). Any other driver runs read-only and isolated (no writes, no network, none of
  * the user's MCP servers), with no session kept, and still receives `readDirs` for the task's screenshot folders.
  */
 export function createHeadlessReviewer(executor?: HeadlessExecutor | RunAgent): RunHeadless {
   const exec = asHeadlessExecutor(executor);
-  return async ({
-    provider = "claude-code",
-    cli,
-    cwd,
-    prompt,
-    budgetUsd,
-    model,
-    effort,
-    addDirs,
-    signal,
-    beforeStart,
-  }) => {
+  return async ({ provider = "claude-code", cli, cwd, prompt, model, effort, addDirs, signal, beforeStart }) => {
     const { output, costUsd, usage } = await runStructured({
       executor: exec,
       driver: exec.driverFor(provider),
@@ -217,7 +202,6 @@ export function createHeadlessReviewer(executor?: HeadlessExecutor | RunAgent): 
       input: {
         ...requestLockdown("boardReviewer"),
         ephemeral: true,
-        budgetUsd,
         sessionId: "",
         model,
         effort: effort ?? null,
@@ -225,9 +209,7 @@ export function createHeadlessReviewer(executor?: HeadlessExecutor | RunAgent): 
         outputSchema: REVIEW_OUTPUT_SCHEMA,
       },
       // Keep Claude Code's reviewer argv byte-for-byte, deriving `--add-dir` from the job's readDirs.
-      ...(provider === "claude-code"
-        ? { args: (_input, readDirs) => headlessArgs(budgetUsd, model, effort, readDirs) }
-        : {}),
+      ...(provider === "claude-code" ? { args: (_input, readDirs) => headlessArgs(model, effort, readDirs) } : {}),
       schema: ReviewOutput,
       what: "review",
     });

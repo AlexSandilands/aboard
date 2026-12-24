@@ -14,7 +14,6 @@ import {
 import { ApprovingVersion, CameFrom, TaskGate } from "./access/approvals.ts";
 import { BackupSettings, MachineName } from "./backup.ts";
 import { ModelChoice } from "./providers/modelProfiles.ts";
-import { ModelPriceOverrides } from "./providers/modelPricing.ts";
 import { TaskUsage } from "./usage.ts";
 import { OperationId, OperationModels, TaskOperationModels, TaskOperationModelsInput } from "./operations.ts";
 import { ModelProfiles } from "./providers/modelProfiles.ts";
@@ -890,14 +889,13 @@ export const BoardEvent = z.discriminatedUnion("type", [
   /** A run started or finished, or Sail settings or pause changed. Sent whole: it is small and board-wide. */
   z.object({ type: z.literal("sail.changed"), sail: SailStatus }),
   /**
-   * Something worth the user's attention happened. `unread` counts every unread notification; `popup` is false when
-   * quiet hours keep it to the inbox. The window shows the OS notification and badge from this.
+   * Something worth the user's attention happened. `unread` counts every unread notification. The window shows the OS
+   * notification and badge from this.
    */
   z.object({
     type: z.literal("notification.created"),
     notification: InboxNotification,
     unread: z.number(),
-    popup: z.boolean(),
   }),
   /** Notifications were read or removed (their task was deleted); the inbox refetches. */
   z.object({ type: z.literal("notifications.changed"), unread: z.number() }),
@@ -1282,7 +1280,6 @@ export const AppSettings = z
     handoffMenus: z.record(HandoffTarget, z.boolean()),
     /** The user's saved prompts for the hand-off menus, in the order the menus list them. */
     customHandoffs: CustomHandoffs,
-    headlessReviewBudgetUsd: z.number().positive().max(100),
     /** Fill in tasks created from a ticket or a GitHub issue URL in the background. */
     issueImportEnabled: z.boolean(),
     /**
@@ -1290,7 +1287,6 @@ export const AppSettings = z
      * Replaced reviewModel and issueImportModel in 041_operation_models.
      */
     operationModels: OperationModels,
-    issueImportBudgetUsd: z.number().positive().max(100),
     /** What each suggested model tier means: a description for prompts and an optional T3 Code model. */
     modelTiers: ModelTiers,
     /** Named models beyond the tiers, in the user's order; a task label can pick one (modelProfiles.ts). */
@@ -1299,7 +1295,7 @@ export const AppSettings = z
     terminal: TerminalSetting,
     /** Windows Terminal only: a tab in its last window, or a new window. */
     terminalOpenIn: TerminalOpenIn,
-    /** Which notifications are recorded, and whether quiet hours silence their popups. */
+    /** Which notifications are recorded. */
     notifications: NotificationSettings,
     /** Named sets of board filters, in the order the user keeps them. */
     savedViews: SavedViews,
@@ -1309,10 +1305,6 @@ export const AppSettings = z
     socialNetwork: z.boolean(),
     /** Days a deleted task stays in the trash, restorable, before the purge removes it for good. */
     trashRetentionDays: TrashRetentionDays,
-    /** The user's per-model prices, which win over the built-in table for usage estimates (modelPricing.ts). */
-    modelPriceOverrides: ModelPriceOverrides,
-    /** Fetch model prices from LiteLLM once a day; off uses the overrides and the built-in table only. */
-    modelPriceFetch: z.boolean(),
     /**
      * The zone Cortex's clock runs in. Null until a browser fills it in, when the server goes by its host's clock.
      */
@@ -1341,11 +1333,9 @@ export const UpdateSettingsInput = z.object({
   handoffMenus: z.partialRecord(HandoffTarget, z.boolean()).optional(),
   /** Replaces the whole list of custom hand-offs. */
   customHandoffs: CustomHandoffs.optional(),
-  headlessReviewBudgetUsd: z.number().positive().max(100).optional(),
   issueImportEnabled: z.boolean().optional(),
   /** Merges into the operations' models: one left out keeps its model, and null puts one back to its default. */
   operationModels: z.partialRecord(OperationId, ModelChoice.nullable()).optional(),
-  issueImportBudgetUsd: z.number().positive().max(100).optional(),
   /** Replaces the tiers given; tiers left out keep their setting. */
   modelTiers: ModelTiers.partial().optional(),
   /** Replaces the whole list of custom models. */
@@ -1361,8 +1351,6 @@ export const UpdateSettingsInput = z.object({
   socialNetwork: z.boolean().optional(),
   trashRetentionDays: TrashRetentionDays.optional(),
   /** Replaces the whole set of price overrides. */
-  modelPriceOverrides: ModelPriceOverrides.optional(),
-  modelPriceFetch: z.boolean().optional(),
   /** A cloud server's only. */
   timeZone: TimeZone.optional(),
   backupEnabled: z.boolean().optional(),

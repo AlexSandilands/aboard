@@ -1,9 +1,7 @@
 import type { InboxNotification, NotificationList } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
-import { clockOf } from "~/lib/boardClock.logic";
 import {
   deliveryTarget,
-  describeQuietHours,
   filterByGroup,
   isDeliveringTab,
   groupsPresent,
@@ -64,7 +62,6 @@ describe("filtering", () => {
 
 describe("deliveryTarget", () => {
   const base: DeliveryContext = {
-    popup: true,
     desktop: false,
     focused: false,
     deliveringTab: true,
@@ -84,11 +81,9 @@ describe("deliveryTarget", () => {
     expect(deliveryTarget({ ...base, permission: "unsupported" })).toBeNull();
   });
 
-  it("stays quiet when the user is looking, or the server says no popup", () => {
+  it("stays quiet when the user is looking", () => {
     expect(deliveryTarget({ ...base, focused: true })).toBeNull();
     expect(deliveryTarget({ ...base, desktop: true, focused: true })).toBeNull();
-    expect(deliveryTarget({ ...base, popup: false })).toBeNull();
-    expect(deliveryTarget({ ...base, desktop: true, popup: false })).toBeNull();
   });
 });
 
@@ -116,21 +111,5 @@ describe("the delivering tab", () => {
   it("lets go when the delivering tab closes", () => {
     expect(reduceTabs({ current: "a" }, { type: "bye", tab: "a" })).toEqual({ current: null });
     expect(reduceTabs({ current: "a" }, { type: "bye", tab: "b" })).toEqual({ current: "a" });
-  });
-});
-
-describe("describeQuietHours", () => {
-  it("says so when there is no window", () => {
-    expect(describeQuietHours({ enabled: false, start: "22:00", end: "07:00" })).toContain("off");
-    expect(describeQuietHours({ enabled: true, start: "08:00", end: "08:00" })).toContain("off");
-  });
-
-  it("says whose clock the window is on, for a board with a time zone of its own", () => {
-    const quiet = { enabled: true, start: "22:00", end: "07:00" };
-    expect(describeQuietHours(quiet)).toBe("Quiet hours are 22:00 to 07:00 (set in Sail's settings).");
-    expect(describeQuietHours(quiet, clockOf("Europe/London", "Asia/Tokyo"))).toContain("07:00 in Europe/London (");
-    expect(describeQuietHours(quiet, clockOf("Europe/London", "Europe/London"))).toContain(
-      "07:00 in this board's time zone (",
-    );
   });
 });

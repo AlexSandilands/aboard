@@ -125,17 +125,8 @@ describe("automationSentence", () => {
 
 describe("the status strip's lines", () => {
   it("sums up the limits", () => {
-    expect(limitsSummary(DEFAULT_SAIL_ENGINE)).toBe("1 at a time · no caps · no quiet hours");
-    expect(
-      limitsSummary({
-        ...DEFAULT_SAIL_ENGINE,
-        maxConcurrent: 2,
-        dailyRunCap: 10,
-        dailySpendCapUsd: 5,
-        quietHours: { enabled: true, start: "22:00", end: "07:00" },
-        dryRun: true,
-      }),
-    ).toBe("2 at a time · 10 runs a day, $5.00 a day · quiet 22:00–07:00 · dry run");
+    expect(limitsSummary(DEFAULT_SAIL_ENGINE)).toBe("1 at a time");
+    expect(limitsSummary({ ...DEFAULT_SAIL_ENGINE, maxConcurrent: 2 })).toBe("2 at a time");
   });
 });
 

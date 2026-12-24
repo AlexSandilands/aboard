@@ -12,7 +12,7 @@ import { git } from "../test/gitRepo.ts";
 import { withoutProcesses } from "../test/harness.ts";
 import { LOCAL_SIGN_IN, serverConfig } from "../test/serverConfig.ts";
 import { machineRoom } from "../sail/capacity.ts";
-import { dailyCapHold, machineAgentHold } from "../sail/limits.ts";
+import { machineAgentsFull } from "../sail/limits.ts";
 import { asOwner } from "../test/signIn.ts";
 import { asRequester } from "../services/requester.ts";
 import { SERVER_DB_FILE } from "./onDisk.ts";
@@ -663,40 +663,25 @@ describe("a machine of a server with several boards", { timeout: 30_000 }, () =>
     });
 
     // Set on one board, they are the machine's on every board.
-    main.services.sail.setMachineLimits(machine.id, {
-      maxConcurrent: 3,
-      dailyRunCap: 20,
-    });
+    main.services.sail.setMachineLimits(machine.id, { maxConcurrent: 3 });
     expect(other.services.sail.machineLimits(machine.id)).toMatchObject({
       own: true,
-      limits: { maxConcurrent: 3, dailyRunCap: 20 },
-      here: { maxConcurrent: 3, dailyRunCap: 20 },
+      limits: { maxConcurrent: 3 },
+      here: { maxConcurrent: 3 },
     });
 
     // The side board asks for less, and more than the machine has gets it no more.
-    const evenings = { enabled: true, start: "20:00", end: "08:00" };
     other.integrations.fleet.setForBoard(machine.id, side, {
-      limits: { maxConcurrent: 1, dailyRunCap: 50, quietHours: evenings },
+      limits: { maxConcurrent: 1 },
     });
-    expect(other.services.sail.machineLimits(machine.id).here).toEqual({
-      maxConcurrent: 1,
-      dailyRunCap: 20,
-      dailySpendCapUsd: null,
-      quietHours: evenings,
-    });
+    expect(other.services.sail.machineLimits(machine.id).here).toEqual({ maxConcurrent: 1 });
     expect(main.services.sail.machineLimits(machine.id).here.maxConcurrent).toBe(3);
     expect(machinesOn(main)[0]!.boards?.find((b) => b.id === side)?.limits).toMatchObject({ maxConcurrent: 1 });
 
     // The machine is told both: what the board's runs go by, and the machine's for all of them.
     const config = other.services.sail.machineConfig(machine.id);
-    expect(config.engine).toMatchObject({
-      maxConcurrent: 1,
-      quietHours: evenings,
-    });
-    expect(config.machineTotals).toMatchObject({
-      maxConcurrent: 3,
-      dailyRunCap: 20,
-    });
+    expect(config.engine).toMatchObject({ maxConcurrent: 1 });
+    expect(config.machineTotals).toMatchObject({ maxConcurrent: 3 });
 
     other.integrations.fleet.setForBoard(machine.id, side, { limits: null });
     expect(other.services.sail.machineLimits(machine.id).here.maxConcurrent).toBe(3);
@@ -719,10 +704,7 @@ describe("a machine of a server with several boards", { timeout: 30_000 }, () =>
       expect(found?.connection).toBe("connected");
       return found!;
     });
-    main.sail.setMachineLimits(machine.id, {
-      maxConcurrent: 2,
-      dailyRunCap: 3,
-    });
+    main.sail.setMachineLimits(machine.id, { maxConcurrent: 2 });
     const at = new Date();
 
     // What the machine's own Sail runs for a board, as the board read it from the machine's log.
@@ -753,16 +735,13 @@ describe("a machine of a server with several boards", { timeout: 30_000 }, () =>
 
     expect(machineRoom(other, machine.id, at)).toBe(2);
     runOn(main, "one");
-    expect(other.sail.machineShareOn(machine.id, at)).toMatchObject({
-      active: 1,
-      started: 1,
-    });
+    expect(other.sail.machineShareOn(machine.id, at)).toMatchObject({ active: 1 });
     expect(machineRoom(other, machine.id, at)).toBe(1);
-    expect(machineAgentHold(other, machine.id, at)).toBeNull();
+    expect(machineAgentsFull(other, machine.id, at)).toBe(false);
     runOn(main, "two");
     // The main board's two fill it, though the side board has none there.
     expect(machineRoom(other, machine.id, at)).toBe(0);
-    expect(machineAgentHold(other, machine.id, at)).toBe("concurrency");
+    expect(machineAgentsFull(other, machine.id, at)).toBe(true);
 
     // A board's own lower limit holds it back first.
     other.sail.setMachineLimits(machine.id, { maxConcurrent: 4 });
@@ -774,10 +753,7 @@ describe("a machine of a server with several boards", { timeout: 30_000 }, () =>
     expect(machineRoom(other, machine.id, at)).toBe(0);
     // The machine still has room for the main board, under its total of four.
     expect(machineRoom(main, machine.id, at)).toBe(1);
-    // The day's runs count across both boards: three started, the machine's cap, though the main board started two.
-    expect(machineAgentHold(main, machine.id, at)).toBe("daily run cap");
-    // As Orchestrate's own check of the caps finds, which a full slot doesn't hide.
-    expect(dailyCapHold(main, main.sail.machineLimits(machine.id).here, at, machine.id)).toBe("daily run cap");
+    expect(machineAgentsFull(main, machine.id, at)).toBe(false);
   });
 });
 

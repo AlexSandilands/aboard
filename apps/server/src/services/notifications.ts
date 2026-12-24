@@ -1,7 +1,6 @@
 import { randomUUID } from "node:crypto";
 import {
   SAIL_ACTOR,
-  inQuietHours,
   type InboxNotification,
   type NotificationKind,
   type NotificationList,
@@ -12,7 +11,6 @@ import {
 import { parseJson } from "../db/database.ts";
 import type { Repos } from "../db/repos/index.ts";
 import { notFound } from "../errors.ts";
-import { loadSailEngine } from "./sail.ts";
 import type { Core } from "./core.ts";
 import { loadSettings } from "./settings.ts";
 
@@ -43,8 +41,7 @@ export type ResolveMatch = { keyPrefix: string } | { taskId: string; kind: Notif
 export interface NotificationsService {
   /**
    * Records a state change for the inbox, unless its kind is switched off or its dedupe key already has one (null
-   * then). Joins an open write, so a producer's change and its notification commit together. A notification made
-   * during quiet hours is recorded but sent without a popup.
+   * then). Joins an open write, so a producer's change and its notification commit together.
    */
   notify(input: NotifyInput): InboxNotification | null;
   /** Whether a notification with this dedupe key exists (read or not), so a producer can skip `notify`'s write. */
@@ -112,10 +109,7 @@ export function createNotificationsService(
           readAt: null,
         };
         repos.notifications.insert(notification, input.dedupeKey);
-        const quiet =
-          settings.muteInQuietHours &&
-          inQuietHours(loadSailEngine(repos).quietHours, now.getHours() * 60 + now.getMinutes());
-        fx.notified(notification, !quiet);
+        fx.notified(notification);
         return notification;
       });
     },

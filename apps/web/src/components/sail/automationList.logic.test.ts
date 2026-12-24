@@ -202,34 +202,34 @@ describe("an automation that another board's projects have on themselves", () =>
 const off3 = () => automationReach("a", entry("a", false), [{ title: "p", entries: [entry("a", false)] }]);
 
 describe("advanced fields against their defaults", () => {
-  const budget = { key: "budgetUsd", label: "Headless budget", kind: "number" as const, unit: "USD" };
+  const timeout = { key: "timeoutMinutes", label: "Time limit", kind: "number" as const, unit: "minutes" };
   const model = { key: "model", label: "Model", kind: "model" as const };
   const automation = {
     fields: [
       { key: "days", label: "Days", kind: "number" as const, tier: "essential" as const },
-      budget,
+      timeout,
       model,
       { key: "skill", label: "Skill", kind: "skill" as const, tier: "advanced" as const },
     ],
-    defaults: { days: 14, budgetUsd: 5, skill: { source: "builtin" } },
+    defaults: { days: 14, timeoutMinutes: 60, skill: { source: "builtin" } },
   };
   // Agent controls' defaults beat the automation's own.
-  const agentDefaults = { budgetUsd: 10 };
+  const agentDefaults = { timeoutMinutes: 45 };
 
   it("counts what is set here and differs from its default, the board's agent default for the agent's keys", () => {
     expect(advancedChangedCount(automation, {}, agentDefaults)).toBe(0);
     // Set by hand to the default: unchanged.
-    expect(advancedChangedCount(automation, { budgetUsd: 10, model: "inherit" }, agentDefaults)).toBe(0);
-    expect(advancedChangedCount(automation, { budgetUsd: 5 }, agentDefaults)).toBe(1);
+    expect(advancedChangedCount(automation, { timeoutMinutes: 45, model: "inherit" }, agentDefaults)).toBe(0);
+    expect(advancedChangedCount(automation, { timeoutMinutes: 60 }, agentDefaults)).toBe(1);
     expect(
       advancedChangedCount(
         automation,
-        { budgetUsd: 7, model: { tier: "deep" }, skill: { source: "global", name: "mine" } },
+        { timeoutMinutes: 30, model: { tier: "deep" }, skill: { source: "global", name: "mine" } },
         agentDefaults,
       ),
     ).toBe(3);
-    expect(fieldChanged(automation, budget, { budgetUsd: 10 }, agentDefaults)).toBe(false);
-    expect(fieldDefault(automation, budget, agentDefaults)).toBe(10);
+    expect(fieldChanged(automation, timeout, { timeoutMinutes: 45 }, agentDefaults)).toBe(false);
+    expect(fieldDefault(automation, timeout, agentDefaults)).toBe(45);
     expect(fieldDefault(automation, model)).toBe("inherit");
   });
 
@@ -252,26 +252,23 @@ describe("agent fields", () => {
     { key: "skill", label: "Review skill", kind: "skill" as const },
     { key: "runner", label: "Runner", kind: "select" as const },
     { key: "modelChoice", label: "Model", kind: "model" as const },
-    { key: "budgetUsd", label: "Budget", kind: "number" as const },
     { key: "timeoutMinutes", label: "Timeout", kind: "number" as const },
   ];
 
   it("splits out the model and the fields the board's agent defaults cover", () => {
     const { model, runner, rest } = splitAgentFields(fields);
     expect(model?.key).toBe("modelChoice");
-    expect(runner.map((f) => f.key)).toEqual(["runner", "budgetUsd", "timeoutMinutes"]);
+    expect(runner.map((f) => f.key)).toEqual(["runner", "timeoutMinutes"]);
     expect(rest.map((f) => f.key)).toEqual(["skill"]);
     expect(advancedFieldNames(fields)).toEqual(["Agent", "Review skill"]);
     expect(advancedFieldNames([fields[0]!])).toEqual(["Review skill"]);
   });
 
   it("summarises the effective values, and T3 access only when it isn't T3's default", () => {
-    const keys = [{ key: "runner" }, { key: "budgetUsd" }, { key: "timeoutMinutes" }, { key: "t3Access" }];
-    expect(agentSummary(keys, { runner: "auto", budgetUsd: 5, timeoutMinutes: 60, t3Access: "default" })).toBe(
-      "Auto · $5 · 60 min",
-    );
-    expect(agentSummary(keys, { runner: "headless", budgetUsd: 2.5, timeoutMinutes: 20, t3Access: "auto" })).toMatch(
-      /^Headless · \$2\.50 · 20 min · T3: /,
+    const keys = [{ key: "runner" }, { key: "timeoutMinutes" }, { key: "t3Access" }];
+    expect(agentSummary(keys, { runner: "auto", timeoutMinutes: 60, t3Access: "default" })).toBe("Auto · 60 min");
+    expect(agentSummary(keys, { runner: "headless", timeoutMinutes: 20, t3Access: "auto" })).toMatch(
+      /^Headless · 20 min · T3: /,
     );
   });
 });

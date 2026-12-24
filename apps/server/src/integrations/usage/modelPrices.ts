@@ -1,12 +1,6 @@
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
-import {
-  MODEL_PRICES_AS_OF,
-  parseLiteLlmPrices,
-  type ModelPricesStatus,
-  type PriceSource,
-  type PriceTable,
-} from "@repo/contracts";
+import { MODEL_PRICES_AS_OF, parseLiteLlmPrices, type PriceSource, type PriceTable } from "@repo/contracts";
 import { z } from "zod";
 import type { FetchFn } from "../t3/t3.ts";
 import { messageOf, type Logger } from "../util.ts";
@@ -21,7 +15,7 @@ export const LITELLM_PRICES_API_URL =
   "https://api.github.com/repos/BerriAI/litellm/contents/model_prices_and_context_window.json?ref=main";
 
 export const PRICES_TTL_MS = 24 * 60 * 60_000;
-/** A forced refresh at most this often, and at least this long after a failed fetch. */
+/** At least this long after a failed fetch. */
 export const PRICES_FLOOR_MS = 60_000;
 const FETCH_TIMEOUT_MS = 10_000;
 /** How often the timer checks whether the list is a day old; hourly, so a laptop waking from sleep catches up. */
@@ -31,11 +25,10 @@ const CHECK_EVERY_MS = 60 * 60_000;
 const CacheFile = z.object({ fetchedAt: z.string(), document: z.unknown() });
 
 export interface ModelPriceService {
-  /** The fetched table usage pricing uses (null when off or there is none) and where prices come from. */
+  /** The fetched table usage pricing uses (null when there is none) and where prices come from. */
   current(): { table: PriceTable | null; source: PriceSource };
-  status(): ModelPricesStatus;
-  /** Fetches when the list is a day old, or a minute old with `force`; calls already in flight are shared. */
-  refresh(opts?: { force?: boolean }): Promise<ModelPricesStatus>;
+  /** Fetches when the list is a day old; calls already in flight are shared. */
+  refresh(): Promise<void>;
   /** Fetches if due, then checks hourly. Only with pollers on. */
   start(): void;
   stop(): void;
@@ -49,7 +42,7 @@ export interface PriceListState {
   fresh: boolean;
   lastFailedAt: number | null;
   loaded: boolean;
-  inflight: Promise<ModelPricesStatus> | null;
+  inflight: Promise<void> | null;
 }
 
 export const newPriceList = (): PriceListState => ({
@@ -65,8 +58,6 @@ export function createModelPriceService(deps: {
   /** Null keeps nothing on disk (an in-memory test board). */
   cachePath: string | null;
   fetch: FetchFn;
-  /** The modelPriceFetch setting: off fetches nothing and uses no fetched price. */
-  enabled: () => boolean;
   /** Shared with the server's other boards; this one's own unless set. */
   list?: PriceListState;
   now?: () => Date;
@@ -106,25 +97,6 @@ export function createModelPriceService(deps: {
     }
   };
 
-  const status = (): ModelPricesStatus => {
-    loadFromDisk();
-    const models = list.table?.entries.length ?? null;
-    const failed = list.lastFailedAt === null ? null : new Date(list.lastFailedAt).toISOString();
-    if (!deps.enabled()) {
-      return { source: "built_in", asOf: MODEL_PRICES_AS_OF, status: "off", models, lastFailedAt: failed };
-    }
-    if (list.table && list.fetchedAt !== null) {
-      return {
-        source: "litellm",
-        asOf: new Date(list.fetchedAt).toISOString(),
-        status: list.fresh ? "fresh" : "cached",
-        models,
-        lastFailedAt: failed,
-      };
-    }
-    return { source: "built_in", asOf: MODEL_PRICES_AS_OF, status: "unavailable", models, lastFailedAt: failed };
-  };
-
   const fetchOne = async (url: string, accept: string): Promise<{ document: unknown; parsed: PriceTable } | null> => {
     try {
       const res = await deps.fetch(url, { headers: { accept }, signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
@@ -137,7 +109,7 @@ export function createModelPriceService(deps: {
     }
   };
 
-  const fetchNow = async (): Promise<ModelPricesStatus> => {
+  const fetchNow = async (): Promise<void> => {
     const got =
       (await fetchOne(LITELLM_PRICES_URL, "application/json")) ??
       (await fetchOne(LITELLM_PRICES_API_URL, "application/vnd.github.raw+json"));
@@ -146,24 +118,21 @@ export function createModelPriceService(deps: {
       list.lastFailedAt = at;
       list.fresh = false;
       log.warn("[model-prices] couldn't fetch LiteLLM's price list; using the last one kept, or the built-in table");
-      return status();
+      return;
     }
     list.table = got.parsed;
     list.fetchedAt = at;
     list.fresh = true;
     list.lastFailedAt = null;
     writeCache(got.document, at);
-    return status();
   };
 
-  const refresh: ModelPriceService["refresh"] = (opts = {}) => {
+  const refresh: ModelPriceService["refresh"] = () => {
     loadFromDisk();
-    if (!deps.enabled()) return Promise.resolve(status());
     if (list.inflight) return list.inflight;
     const t = now();
-    const maxAge = opts.force ? PRICES_FLOOR_MS : PRICES_TTL_MS;
-    if (list.fetchedAt !== null && t - list.fetchedAt < maxAge) return Promise.resolve(status());
-    if (list.lastFailedAt !== null && t - list.lastFailedAt < PRICES_FLOOR_MS) return Promise.resolve(status());
+    if (list.fetchedAt !== null && t - list.fetchedAt < PRICES_TTL_MS) return Promise.resolve();
+    if (list.lastFailedAt !== null && t - list.lastFailedAt < PRICES_FLOOR_MS) return Promise.resolve();
     list.inflight = fetchNow().finally(() => {
       list.inflight = null;
     });
@@ -172,13 +141,13 @@ export function createModelPriceService(deps: {
 
   return {
     current() {
-      const s = status();
-      return {
-        table: s.source === "litellm" ? list.table : null,
-        source: { source: s.source, asOf: s.asOf, status: s.status },
-      };
+      loadFromDisk();
+      if (list.table && list.fetchedAt !== null) {
+        const asOf = new Date(list.fetchedAt).toISOString();
+        return { table: list.table, source: { source: "litellm", asOf, status: list.fresh ? "fresh" : "cached" } };
+      }
+      return { table: null, source: { source: "built_in", asOf: MODEL_PRICES_AS_OF, status: "unavailable" } };
     },
-    status,
     refresh,
     start() {
       if (timer) return;

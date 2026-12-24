@@ -10,7 +10,6 @@ import {
 } from "./orchestrate.logic";
 
 const MINUTE = 60_000;
-const quiet = { quietHours: { enabled: true, start: "22:00", end: "07:00" } };
 
 const entry = (enabled: boolean, everyMinutes = 30): SailScopeEntry => ({
   automation: SAIL_ORCHESTRATE,
@@ -29,7 +28,6 @@ const state = (patch: Partial<Parameters<typeof orchestrateLine>[0]> = {}) => ({
   hold: null,
   running: false,
   requestedAt: null,
-  quietUntil: "07:00",
   ...patch,
 });
 
@@ -64,8 +62,6 @@ describe("orchestrateLine", () => {
       "Waiting: nothing has changed since the last check",
     );
     expect(orchestrateLine(state({ hold: "paused" }), now).text).toContain("Paused");
-    expect(orchestrateLine(state({ hold: "quiet_hours" }), now).text).toBe("Quiet hours: no checks until 07:00");
-    expect(orchestrateLine(state({ hold: "daily_cap" }), now).text).toContain("until tomorrow");
     expect(orchestrateLine(state({ enabled: false, hold: "off" }), now).text).toBe("Off in this project");
   });
 
@@ -76,9 +72,6 @@ describe("orchestrateLine", () => {
     );
     expect(orchestrateLine(state({ hold: "machine", machineName: null }), now).text).toBe(
       "Choose a machine: no checks until you do",
-    );
-    expect(orchestrateLine(state({ hold: "quiet_hours", machineName: "attic" }), now).text).toBe(
-      "Quiet hours on attic: no checks until 07:00",
     );
     const full = { reason: "none-free" as const, detail: "attic has no free slot" };
     expect(orchestrateLine(state({ hold: "machine", machineName: null, wait: full }), now).text).toBe(
@@ -119,27 +112,27 @@ describe("lastRunText", () => {
 
 describe("pillTimerAt", () => {
   const now = new Date(2026, 9, 17, 13, 44);
-  const base = { entries: [entry(true)], paused: false, running: false, engine: quiet, hasWork: true, now };
+  const base = { entries: [entry(true)], paused: false, running: false, hasWork: true, now };
 
   it("is the next slot while Orchestrate is on and has work to look at", () => {
     expect(pillTimerAt(base)).toEqual(new Date(2026, 9, 17, 14, 0));
     expect(pillTimerAt({ ...base, entries: [entry(true, 5)] })).toEqual(new Date(2026, 9, 17, 13, 45));
   });
 
-  it("shows no timer when off, paused, running, idle or in quiet hours at the slot", () => {
+  it("shows no timer when off, paused, running or idle", () => {
     expect(pillTimerAt({ ...base, entries: [entry(false)] })).toBeNull();
     expect(pillTimerAt({ ...base, entries: undefined })).toBeNull();
     expect(pillTimerAt({ ...base, paused: true })).toBeNull();
     expect(pillTimerAt({ ...base, running: true })).toBeNull();
     expect(pillTimerAt({ ...base, hasWork: false })).toBeNull();
-    expect(pillTimerAt({ ...base, now: new Date(2026, 9, 17, 21, 50) })).toBeNull();
   });
 
-  it("goes by the machine's clock and limits on a cloud board", () => {
-    // 22:30 in Tokyo.
-    const at = new Date("2026-01-05T13:30:00Z");
-    expect(pillTimerAt({ ...base, now: at, timeZone: "Asia/Tokyo" })).toBeNull();
-    expect(pillTimerAt({ ...base, now: at, timeZone: "UTC" })?.toISOString()).toBe("2026-01-05T14:00:00.000Z");
+  it("goes by the machine's clock on a cloud board", () => {
+    // Every hour: 19:30 in Kolkata is 14:00 in UTC.
+    const at = new Date("2026-01-05T13:35:00Z");
+    const hourly = { ...base, entries: [entry(true, 60)], now: at };
+    expect(pillTimerAt({ ...hourly, timeZone: "Asia/Kolkata" })?.toISOString()).toBe("2026-01-05T14:30:00.000Z");
+    expect(pillTimerAt({ ...hourly, timeZone: "UTC" })?.toISOString()).toBe("2026-01-05T14:00:00.000Z");
     expect(pillTimerAt({ ...base, waiting: true })).toBeNull();
   });
 

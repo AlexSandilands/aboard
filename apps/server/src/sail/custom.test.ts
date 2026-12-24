@@ -148,7 +148,7 @@ async function setup(
   /** A task the owner made, and so approved: an agent may start on it (cortex.md#approval). */
   const task = (title: string, extra: { projectId?: string; labels?: string[]; blockedBy?: string[] } = {}) =>
     asOwner(() => s.tasks.create({ projectId: extra.projectId ?? project.id, title, plan, ...extra }));
-  const define = (input: CreateCustomAutomationInput, mode: "on" | null = "on") => {
+  const define = (input: CreateCustomAutomationInput, mode: "on" | "preview" | null = "on") => {
     const custom = s.customAutomations.create(input);
     // Only in the projects it was made for, as the builder's Where it runs leaves it; else everywhere.
     const projectIds = input.projectIds ?? [];
@@ -854,7 +854,7 @@ describe("custom automations: filters and scopes", () => {
       await tick();
       s.sail.setScope("project", project.id, key, { mode: "on" });
       // A row for the epic that only tunes config: its tasks now follow the epic, which inherits On.
-      s.sail.setScope("epic", epic.id, key, { mode: "inherit", config: { budgetUsd: 2 } }, project.id);
+      s.sail.setScope("epic", epic.id, key, { mode: "inherit", config: { timeoutMinutes: 20 } }, project.id);
       expect(s.sail.epicsWithOwnSetting({ key }).has(epic.id)).toBe(true);
       await pass();
       expect(ctx.agentRuns).toEqual([]);
@@ -914,28 +914,28 @@ describe("custom automations: filters and scopes", () => {
     expect(shellRuns).toHaveLength(0);
   });
 
-  it("holds agent actions at the caps and in quiet hours, but not shell commands", async () => {
-    // The quiet window below leaves out 23:59, so a run landing in that minute would fail; keep to midday.
-    vi.useFakeTimers({ toFake: ["Date"] });
-    vi.setSystemTime(new Date(2026, 9, 17, 12, 0));
-    const { s, task, define, pass, shellRuns, agentRuns, shell } = await setup();
-    s.sail.updateEngine({ quietHours: { enabled: true, start: "00:00", end: "23:59" } });
-    define({
+  it("holds agent actions while every agent slot is taken, but not shell commands", async () => {
+    const { s, machine, project, task, define, pass, shellRuns, agentRuns, shell } = await setup();
+    s.sail.updateEngine({ maxConcurrent: 1 });
+    const agentOnReview = define({
       name: "Agent",
       trigger: { kind: "status_change", to: "review" },
       action: { kind: "agent", prompt: "Go" },
     });
+    const busy = s.sail.record({
+      automation: customAutomationKey(agentOnReview.id),
+      candidate: { dedupeKey: "busy", summary: "go", projectId: project.id },
+      dryRun: false,
+      sentTo: { id: machine.id, name: machine.name },
+    })!;
+    s.sail.start(busy.id);
     define({ name: "Shell", trigger: { kind: "status_change", to: "review" }, action: shell() });
     const t = task("Moves");
     s.tasks.move(t.id, { status: "review" }, "agent");
     await pass();
     expect(agentRuns).toHaveLength(0);
     expect(shellRuns).toHaveLength(1);
-    s.sail.updateEngine({ quietHours: { enabled: false }, dailyRunCap: 1 });
-    await pass();
-    expect(agentRuns).toHaveLength(1);
-    const second = task("Second");
-    s.tasks.move(second.id, { status: "review" }, "agent");
+    s.sail.finish(busy.id, {});
     await pass();
     expect(agentRuns).toHaveLength(1);
   });
@@ -972,7 +972,7 @@ describe("custom automations: actions", () => {
     expect(request.prompt).toContain("The suite fails on Windows.");
     expect(request.modelChoice).toEqual({ tier: "light" });
     expect(request.workspace).toEqual({ branch: "feature/x" });
-    expect(request.options).toMatchObject({ runner: "auto", budgetUsd: 5 });
+    expect(request.options).toMatchObject({ runner: "auto" });
     expect(runsOf()[0]).toMatchObject({ status: "succeeded", threadUrl: "t3code://threads/env/t1" });
   });
 
@@ -1176,19 +1176,24 @@ describe("custom automations: actions", () => {
     expect(plain.options).toMatchObject({ runner: "t3" });
   });
 
-  it("records the filled prompt or the command in a dry run, and runs nothing", async () => {
+  it("records the filled prompt or the command in Preview, and runs nothing", async () => {
     const { s, task, define, pass, runsOf, shellRuns, agentRuns } = await setup();
-    s.sail.updateEngine({ dryRun: true });
-    define({
-      name: "Agent",
-      trigger: { kind: "status_change", to: "review" },
-      action: { kind: "agent", prompt: "Look at {{task.title}}", allowedTools: ["mcp__issue-tracker__search_jira"] },
-    });
-    define({
-      name: "Shell",
-      trigger: { kind: "status_change", to: "review" },
-      action: { kind: "shell", command: "make check", timeoutSeconds: 5 },
-    });
+    define(
+      {
+        name: "Agent",
+        trigger: { kind: "status_change", to: "review" },
+        action: { kind: "agent", prompt: "Look at {{task.title}}", allowedTools: ["mcp__issue-tracker__search_jira"] },
+      },
+      "preview",
+    );
+    define(
+      {
+        name: "Shell",
+        trigger: { kind: "status_change", to: "review" },
+        action: { kind: "shell", command: "make check", timeoutSeconds: 5 },
+      },
+      "preview",
+    );
     const t = task("Dry");
     s.tasks.move(t.id, { status: "review" }, "agent");
     await pass();
@@ -1272,8 +1277,8 @@ describe("custom automations: definitions", () => {
       needsAgent: true,
       description: "When a task moves into Review: start an agent.",
     });
-    expect(entry!.fields.map((f) => f.key)).toContain("budgetUsd");
-    s.sail.setScope("board", null, key, { mode: "on", config: { budgetUsd: 2 } });
+    expect(entry!.fields.map((f) => f.key)).toContain("timeoutMinutes");
+    s.sail.setScope("board", null, key, { mode: "on", config: { timeoutMinutes: 20 } });
     expect(s.sail.scope("board", null).find((e) => e.automation === key)).toMatchObject({ enabled: true });
     s.customAutomations.delete(custom.id);
     expect(s.sail.overview().automations.find((a) => a.key === key)).toBeUndefined();
@@ -1539,8 +1544,7 @@ describe("custom automations: an agent with a check script", () => {
     });
     expect(failed!.dedupeKey).toMatch(new RegExp(`^check-failed:${project.id}:`));
     expect(failed!.summary).toMatch(/The check of "Triage" in Alpha exited with 2/);
-    // A failed check started no agent, so it doesn't count against the daily run cap.
-    s.sail.updateEngine({ dailyRunCap: 1 });
+    // A failed check started no agent.
     expect(s.sail.usage([failed!.automation], new Date(0).toISOString()).started).toBe(0);
     s.sail.retry(failed!.id, "user");
     await slot(SLOT);
@@ -1683,24 +1687,11 @@ describe("custom automations: an agent with a check script", () => {
     await engine.idle();
   });
 
-  it("doesn't run the check in quiet hours", async () => {
-    vi.useFakeTimers({ toFake: ["Date"] });
-    vi.setSystemTime(new Date(2026, 9, 17, 12, 0));
-    const { s, slot, scriptRuns, agentRuns } = await checkSetup(() => printed({ key: "a" }));
-    s.sail.updateEngine({ quietHours: { enabled: true, start: "00:00", end: "23:59" } });
-    await slot(SLOT);
-    expect(scriptRuns).toHaveLength(0);
-    s.sail.updateEngine({ quietHours: { enabled: false } });
-    await slot(SLOT);
-    expect(scriptRuns).toHaveLength(1);
-    expect(agentRuns).toHaveLength(1);
-  });
-
-  it("runs the check in a dry run, and records each item with its prompt instead of starting it", async () => {
-    const { s, slot, scriptRuns, agentRuns, runsOf } = await checkSetup(() =>
+  it("still runs the check for real in the automation's own Preview, and starts no agent for what it printed", async () => {
+    const { s, custom, slot, scriptRuns, agentRuns, runsOf, project } = await checkSetup(() =>
       printed({ key: "a", title: "Alpha item" }, { key: "b", title: "Beta item" }),
     );
-    s.sail.updateEngine({ dryRun: true });
+    s.sail.setScope("project", project.id, customAutomationKey(custom.id), { mode: "preview" });
     await slot(SLOT);
     expect(scriptRuns).toHaveLength(1);
     expect(agentRuns).toHaveLength(0);
@@ -1709,22 +1700,10 @@ describe("custom automations: an agent with a check script", () => {
       [true, "skipped"],
       [true, "skipped"],
     ]);
-    expect(runs[0]!.detail).toContain("The check script really ran");
+    expect(runs[0]!.detail).toContain("The check script really ran (Preview still runs it)");
     expect(runs[0]!.detail).toContain("printed 2 items");
     expect(runs[0]!.detail).toContain("Look at Alpha item");
     expect(runs[1]!.detail).toContain("Look at Beta item");
-  });
-
-  it("still runs the check for real in the automation's own Preview, and starts no agent for what it printed", async () => {
-    const { s, custom, slot, scriptRuns, agentRuns, runsOf, project } = await checkSetup(() =>
-      printed({ key: "a", title: "Alpha" }),
-    );
-    s.sail.setScope("project", project.id, customAutomationKey(custom.id), { mode: "preview" });
-    await slot(SLOT);
-    expect(scriptRuns).toHaveLength(1);
-    expect(agentRuns).toHaveLength(0);
-    expect(runsOf()).toMatchObject([{ dryRun: true, status: "skipped" }]);
-    expect(runsOf()[0]!.detail).toContain("The check script really ran (Preview still runs it)");
   });
 
   it("gives trusted items' agents the usual access and the allowed tools", async () => {

@@ -141,7 +141,7 @@ export function retryRefusal(run: SailRun, services: Services | undefined): stri
  * Task sessions: one Sail run per request Orchestrate's start_task_session made, which starts a new agent session
  * on the task through the runner, on the runner its Sessions it starts setting picks and, headless, on the provider and
  * model Settings → Models gives `taskRun`. It is part of Orchestrate: on wherever Orchestrate is, with its settings,
- * and listed under it. The engine adds pause, quiet hours and the caps; a request still held after
+ * and listed under it. The engine adds pause and the limit on agents at once; a request still held after
  * TASK_SESSION_REQUEST_TTL_MS, or whose project Orchestrate is no longer on in, is dropped.
  */
 export const taskSessions = defineAutomation({
@@ -157,7 +157,7 @@ export const taskSessions = defineAutomation({
   fields: [],
   defaults: orchestrateDefaults,
   retryRefusal: (run, _runs, services) => retryRefusal(run, services),
-  check: ({ services, projects, engine, now, handsOver }) => {
+  check: ({ services, projects, engine, dryRun, now, handsOver }) => {
     const on = new Map(projects.map((scope) => [scope.project.id, scope]));
     const candidates: Array<{ candidate: Candidate; preview: boolean }> = [];
     for (const request of services.taskSessions.open()) {
@@ -184,7 +184,7 @@ export const taskSessions = defineAutomation({
           summary: `start a session on ${taskLabel(task)} "${task.title}"`,
           taskId: task.id,
           data: { requestId: request.id },
-          // A cloud server gives the task to its machine, which starts the session under its own limits.
+          // A cloud server gives the task to its machine, which starts the session under its own limit.
           ...(!services.sail.runsAgents() && handsOver?.(task.id) ? { startsNoAgent: true } : {}),
           preview: `Orchestrate's note for the session:\n${request.note}`,
         },
@@ -192,7 +192,7 @@ export const taskSessions = defineAutomation({
       });
     }
     const previewed = candidates.filter((c) => c.preview).map((c) => c.candidate);
-    if (engine.dryRun) return previewed;
+    if (dryRun) return previewed;
     const actual = candidates.filter((c) => !c.preview).map((c) => c.candidate);
     const handOvers = actual.filter((c) => c.startsNoAgent);
     const fresh = actual.filter((c) => !c.startsNoAgent);
@@ -239,8 +239,8 @@ export const taskSessions = defineAutomation({
         prompt: taskSessionPrompt({ task, boardUrl, note: request.note }),
         operation: "taskRun",
         shape: "taskRun",
-        // Only the runner choice: budget, timeout and T3 access are the board's agent defaults, and the model is the
-        // board's for task runs (Orchestrate's own budget, timeout and model are for its look-over).
+        // Only the runner choice: timeout and T3 access are the board's agent defaults, and the model is the
+        // board's for task runs (Orchestrate's own timeout and model are for its look-over).
         options,
         // A wait for T3 can take minutes: the task may have moved on, or got an agent, meanwhile.
         stillWanted: () => {

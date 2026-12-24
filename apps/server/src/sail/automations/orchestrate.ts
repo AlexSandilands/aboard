@@ -4,13 +4,11 @@ import {
   SAIL_ORCHESTRATE,
   BRAND,
   capHandover,
-  inQuietHours,
   INHERIT,
   isRetried,
   clockIn,
   localStamp,
   localTimeZone,
-  minuteOfDayIn,
   minutesSlotsIn,
   ORCHESTRATE_ACTOR,
   ORCHESTRATE_ESCALATE_BUCKET,
@@ -27,8 +25,6 @@ import {
   SCHEDULED_AGENT_OUTPUT_SCHEMA,
   type OrchestrateHold,
   type OrchestrateState,
-  startOfDayIn,
-  type SailLimits,
   type SailRun,
   type WorkWait,
   type Project,
@@ -37,7 +33,6 @@ import {
 import { z } from "zod";
 import { AppError } from "../../errors.ts";
 import type { Services } from "../../services/types.ts";
-import { agentHold, dailyCapHold, machineAgentHold } from "../limits.ts";
 import { RUN_SERVER_NAME, type RunToolScope } from "../../mcp/runTokens.ts";
 import { MACHINE_STATUS, START_TASK_SESSION } from "../../mcp/runTools.ts";
 import { RUNNER_DEFAULTS, RUNNER_FIELDS, RUNNER_OPTION_SHAPE, runnerFields } from "../runnerOptions.ts";
@@ -48,14 +43,13 @@ export { SAIL_ORCHESTRATE };
 const TITLE = "Orchestrate";
 
 /**
- * Orchestrate's settings, which Task sessions goes by too (taskSessions.ts). Budget, timeout and model are its own
+ * Orchestrate's settings, which Task sessions goes by too (taskSessions.ts). Timeout and model are its own
  * run's; `runner` is only the sessions' (Orchestrate's own run is always headless), and the board's agent default
  * fills it in where no scope sets it.
  */
 export const orchestrateSchema = z.object({
   everyMinutes: z.number().int().min(5).max(1440),
   instructions: z.string().max(10_000),
-  budgetUsd: RUNNER_OPTION_SHAPE.budgetUsd,
   timeoutMinutes: RUNNER_OPTION_SHAPE.timeoutMinutes,
   modelChoice: RUNNER_OPTION_SHAPE.modelChoice,
   runner: RUNNER_OPTION_SHAPE.runner,
@@ -66,7 +60,6 @@ export type OrchestrateConfig = z.infer<typeof orchestrateSchema>;
 export const orchestrateDefaults: OrchestrateConfig = {
   everyMinutes: 30,
   instructions: "",
-  budgetUsd: RUNNER_DEFAULTS.budgetUsd,
   timeoutMinutes: RUNNER_DEFAULTS.timeoutMinutes,
   modelChoice: INHERIT,
   runner: RUNNER_DEFAULTS.runner,
@@ -82,7 +75,7 @@ const manualKey = (projectId: string, requestedAt: string) => `orchestrate:${pro
  */
 const slotKey = (projectId: string, slot: Date) => `orchestrate:${projectId}:${slot.toISOString()}`;
 
-/** Whose clock and limits a project's looks go by. */
+/** Where a project's looks run, and whose clock they go by. */
 interface LookPlace {
   /**
    * The machine a cloud server sends them to (ADR 0044): the one named, or on Any machine the one a run would pick now;
@@ -94,9 +87,6 @@ interface LookPlace {
   any: boolean;
   /** Whose clock the slots go by: the board's. */
   zone: string;
-  /** Whose clock the limits go by (quiet hours, the day of a cap): the machine's own, which they are set in. */
-  limitsZone: string;
-  limits: SailLimits;
 }
 
 /** Where a cloud server would send a look now (`sailPlace`): the machine, or why none can take it. */
@@ -108,27 +98,18 @@ export interface LookAt {
 
 function lookPlace(services: Services, projectId: string, at: LookAt | null = null): LookPlace {
   // A cloud server's process runs on the board's clock (services/timeZone.ts), which its slots go by too (ADR 0044).
-  const here = {
-    zone: localTimeZone(),
-    limitsZone: localTimeZone(),
-    limits: services.sail.engine(),
-  };
-  if (services.sail.runsAgents()) return { machineId: undefined, machineName: null, any: false, ...here };
+  const zone = localTimeZone();
+  if (services.sail.runsAgents()) return { machineId: undefined, machineName: null, any: false, zone };
   const named = services.workPlaces.placeOf(SAIL_ORCHESTRATE, projectId);
   const machineId = named.machineId ?? at?.machineId ?? null;
-  if (!machineId) return { machineId: null, machineName: null, any: named.any, ...here };
+  if (!machineId) return { machineId: null, machineName: null, any: named.any, zone };
   return {
     machineId,
     machineName: named.machineName ?? at?.machineName ?? null,
     any: named.any,
-    zone: here.zone,
-    limitsZone: services.fleet.get(machineId).timeZone ?? here.zone,
-    limits: services.sail.machineLimits(machineId).here,
+    zone,
   };
 }
-
-const quietAt = (place: LookPlace, at: Date): boolean =>
-  inQuietHours(place.limits.quietHours, minuteOfDayIn(place.limitsZone, at));
 
 /** Orchestrate's runs in the project, newest first. */
 const runsIn = (services: Services, projectId: string, limit = 20): SailRun[] =>
@@ -347,7 +328,7 @@ export const orchestrate = defineAutomation({
       help: "Added to the end of the built-in prompt, and win where they differ.",
     },
     ...runnerFields("orchestrate")
-      .filter((f) => ["modelChoice", "budgetUsd", "timeoutMinutes"].includes(f.key))
+      .filter((f) => ["modelChoice", "timeoutMinutes"].includes(f.key))
       .map((f) =>
         f.key === "modelChoice"
           ? {
@@ -363,7 +344,7 @@ export const orchestrate = defineAutomation({
       info:
         "Orchestrate starts a session on a task that has stalled with no agent on it. Auto is T3 Code when it's " +
         "connected, else headless, on the provider and model Settings → Models gives task runs. The session's " +
-        "budget and timeout are the board's defaults for agent runs.",
+        "timeout is the board's default for agent runs.",
     })),
   ],
   defaults,
@@ -387,12 +368,8 @@ export const orchestrate = defineAutomation({
       const tasks = fingerprintTasks(services, project.id, now);
       const last = lastFingerprint(services, project.id, dryRun);
       // Asking the user changes the board, so not in Preview, and not while Orchestrate would be held here: paused,
-      // auto-paused after failures, or quiet hours.
-      const held =
-        dryRun ||
-        services.sail.status().paused ||
-        services.sail.isAutoPaused(SAIL_ORCHESTRATE, project.id) ||
-        quietAt(place, now);
+      // or auto-paused after failures.
+      const held = dryRun || services.sail.status().paused || services.sail.isAutoPaused(SAIL_ORCHESTRATE, project.id);
       const asked = held ? [] : escalateStuck(services, tasks, last, now);
       const fingerprint = orchestrateFingerprint(
         tasks.filter((t) => !asked.includes(t.id)),
@@ -508,17 +485,12 @@ function holdAt(
   enabled: boolean,
   dryRun: boolean,
   slot: Date,
-  now: Date,
   place: LookPlace,
   wait: WorkWait | null,
 ): OrchestrateHold | null {
   if (!enabled) return "off";
   if (services.sail.status().paused) return "paused";
   if (wait || (place.machineId === null && !place.any)) return "machine";
-  if (quietAt(place, slot)) return "quiet_hours";
-  // The caps as they stand now; a slot after midnight starts a new day, so they don't hold it.
-  const sameDay = startOfDayIn(place.limitsZone, slot).getTime() === startOfDayIn(place.limitsZone, now).getTime();
-  if (sameDay && dailyCapHold(services, place.limits, now, place.machineId)) return "daily_cap";
   // As the check will find it at the slot: a session at work then is activity then.
   const fingerprint = orchestrateFingerprint(fingerprintTasks(services, projectId, slot), slot);
   if (fingerprint.length === 0) return "idle";
@@ -544,7 +516,7 @@ export function orchestrateState(
   const place = lookPlace(services, project.id, at);
   const { next } = minutesSlotsIn(place.zone, everyMinutes, now);
   const requested = resolved.enabled ? services.sail.runRequest(SAIL_ORCHESTRATE, project.id) : null;
-  const dryRun = services.sail.engine().dryRun || resolved.preview;
+  const dryRun = resolved.preview;
   const lastRun = runsIn(services, project.id).find((r) => !r.dryRun && !isRetried(r.dedupeKey)) ?? null;
   return {
     enabled: resolved.enabled,
@@ -553,8 +525,7 @@ export function orchestrateState(
     timeZone: place.zone,
     machineName: place.machineName,
     wait,
-    quietUntil: place.limits.quietHours.end,
-    hold: holdAt(services, project.id, resolved.enabled, dryRun, next, now, place, wait),
+    hold: holdAt(services, project.id, resolved.enabled, dryRun, next, place, wait),
     running: services.sail.status().active.some((r) => r.automation === SAIL_ORCHESTRATE && r.projectId === project.id),
     // A request is cleared by the pass after its run; until then the run stands for it.
     requestedAt:
@@ -565,8 +536,8 @@ export function orchestrateState(
 
 /**
  * Run now: asks the engine for an Orchestrate run in the project at once, whether or not it has anything to look at.
- * Refused with the reason where no run could start: switched off, paused, already going, no machine that can take it,
- * quiet hours or a daily cap. At the concurrency cap it waits for a free slot like any run.
+ * Refused with the reason where no run could start: switched off, paused, already going, or no machine that can
+ * take it. At the limit on agents at once it waits for a free slot like any run.
  */
 export function requestOrchestrateRun(
   services: Services,
@@ -582,7 +553,7 @@ export function requestOrchestrateRun(
     if (!state.enabled) return `Orchestrate is off in ${project.title}`;
     if (services.sail.status().paused) return "Sail is paused: resume it to run Orchestrate";
     if (state.running) return `Orchestrate is already running in ${project.title}`;
-    const { machineId, machineName, limits } = place;
+    const { machineId, machineName } = place;
     if (machineId === null && project.repository === null && !project.onMachine) {
       return `${project.title} has no repository, so no machine can run Orchestrate there`;
     }
@@ -594,21 +565,7 @@ export function requestOrchestrateRun(
       const on = machineName ? ` on ${machineName}` : "";
       return `Orchestrate can't run in ${project.title}${on} now: ${wait.detail}`;
     }
-    const hold = machineId
-      ? machineAgentHold(services, machineId, now)
-      : agentHold(services, services.sail.engine(), now);
-    const on = machineName ? ` on ${machineName}` : "";
-    // Concurrency only makes the request wait, so the caps are checked on their own.
-    switch (hold === "quiet hours" ? hold : dailyCapHold(services, limits, now, machineId)) {
-      case "quiet hours":
-        return `It's quiet hours${on}: no agent runs start until ${limits.quietHours.end}`;
-      case "daily run cap":
-        return `Today's Sail run cap${on} is reached`;
-      case "daily spend cap":
-        return `Today's Sail spend cap${on} is reached`;
-      default:
-        return null;
-    }
+    return null;
   })();
   if (refusal) throw new AppError("CONFLICT", refusal);
   services.sail.requestRun(SAIL_ORCHESTRATE, project.id);

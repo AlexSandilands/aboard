@@ -13,7 +13,7 @@ import { Button } from "~/components/ui/button";
 import { Switch } from "~/components/ui/switch";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { boardToday, withZone } from "~/lib/boardClock.logic";
-import { useSailOverview, useBoard, useBoardClock } from "~/state/queries";
+import { useBoard, useBoardClock } from "~/state/queries";
 import {
   useCreateRecurringRule,
   useDeleteRecurringRule,
@@ -69,9 +69,7 @@ export function ProjectRuleRows({ project, withAdd = false }: { project: Project
   const rules = useRecurringRules(project.id);
   const clock = useBoardClock();
   const paused = useBoard().data?.sail.paused ?? false;
-  const dryRun = useSailOverview().data?.engine.dryRun ?? false;
-  // A rule has no switch above it any more: it acts unless Sail is paused or previewing everything.
-  const running = !paused && !dryRun;
+  // A rule has no switch above it any more: it acts unless Sail is paused.
   const update = useUpdateRecurringRule();
   const remove = useDeleteRecurringRule();
   const [deleting, setDeleting] = useState<RecurringRuleView | null>(null);
@@ -104,7 +102,7 @@ export function ProjectRuleRows({ project, withAdd = false }: { project: Project
               }
               description={[
                 withZone(describeSchedule(rule.schedule), clock),
-                rule.enabled ? `Next: ${nextDueLabel(rule, running, undefined, clock.timeZone)}` : null,
+                rule.enabled ? `Next: ${nextDueLabel(rule, !paused, undefined, clock.timeZone)}` : null,
                 last ? `Last: ${last}` : null,
                 rule.flagSail ? "Flagged for Sail" : null,
               ]

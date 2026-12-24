@@ -11,11 +11,11 @@ const codexAnswer = (text: string) =>
   ].join("\n");
 
 describe("headless review", () => {
-  it("runs read-only, without MCP servers, within the budget", () => {
-    const args = headlessArgs(1.5);
+  it("runs read-only, without MCP servers, with no spend limit", () => {
+    const args = headlessArgs();
     expect(args).toEqual(expect.arrayContaining(["-p", "--strict-mcp-config", "--no-session-persistence"]));
     expect(args[args.indexOf("--permission-mode") + 1]).toBe("dontAsk");
-    expect(args[args.indexOf("--max-budget-usd") + 1]).toBe("1.5");
+    expect(args).not.toContain("--max-budget-usd");
     expect(args).toContain("Bash(git diff *)");
     expect(args.slice(args.indexOf("--disallowedTools") + 1, args.indexOf("--disallowedTools") + 4)).toEqual([
       "Edit",
@@ -26,22 +26,22 @@ describe("headless review", () => {
   });
 
   it("passes the chosen model and effort, and neither otherwise", () => {
-    const args = headlessArgs(1.5, "sonnet", "high");
+    const args = headlessArgs("sonnet", "high");
     expect(args[args.indexOf("--model") + 1]).toBe("sonnet");
     expect(args[args.indexOf("--effort") + 1]).toBe("high");
-    expect(headlessArgs(1.5, "sonnet")).not.toContain("--effort");
-    expect(headlessArgs(1.5, null)).not.toContain("--model");
-    expect(headlessArgs(1.5)).not.toContain("--model");
-    expect(headlessArgs(1.5, null, null)).not.toContain("--effort");
+    expect(headlessArgs("sonnet")).not.toContain("--effort");
+    expect(headlessArgs(null)).not.toContain("--model");
+    expect(headlessArgs()).not.toContain("--model");
+    expect(headlessArgs(null, null)).not.toContain("--effort");
   });
 
   it("may read the folders it is given, and none otherwise", () => {
-    const args = headlessArgs(1.5, null, null, ["/data/attachments/t1"]);
+    const args = headlessArgs(null, null, ["/data/attachments/t1"]);
     expect(args.slice(args.indexOf("--add-dir"), args.indexOf("--add-dir") + 2)).toEqual([
       "--add-dir",
       "/data/attachments/t1",
     ]);
-    expect(headlessArgs(1.5)).not.toContain("--add-dir");
+    expect(headlessArgs()).not.toContain("--add-dir");
   });
 
   it("tells the reviewer to open the screenshots only when the task has some", () => {
@@ -104,7 +104,6 @@ describe("headless review", () => {
       cli: "/opt/codex",
       cwd: "/w",
       prompt: "p",
-      budgetUsd: 1,
       model: "gpt-5.5",
       effort: "high",
     });
@@ -127,7 +126,7 @@ describe("headless review", () => {
     const failing = createHeadlessReviewer(async () =>
       JSON.stringify({ type: "turn.failed", error: { message: "rate limited" } }),
     );
-    const job = { provider: "codex", cli: null, cwd: "/w", prompt: "p", budgetUsd: 1, model: null } as const;
+    const job = { provider: "codex", cli: null, cwd: "/w", prompt: "p", model: null } as const;
     await expect(failing(job)).rejects.toThrow("Codex's review failed: rate limited");
     const odd = createHeadlessReviewer(async () => codexAnswer(JSON.stringify({ summary: 3 })));
     await expect(odd(job)).rejects.toThrow("Codex's result didn't match the expected shape");
@@ -144,12 +143,12 @@ describe("headless review", () => {
         structured_output: { summary: "ok", findings: [] },
       });
     });
-    await review({ cli: null, cwd: "/w", prompt: "p", budgetUsd: 2, model: "sonnet" });
-    expect(jobs[0]!.args).toEqual(headlessArgs(2, "sonnet", null, []));
+    await review({ cli: null, cwd: "/w", prompt: "p", model: "sonnet" });
+    expect(jobs[0]!.args).toEqual(headlessArgs("sonnet", null, []));
   });
 
   it("parses structured findings and surfaces failures", async () => {
-    const job = { cli: null, cwd: "/w", prompt: "p", budgetUsd: 1, model: null } as const;
+    const job = { cli: null, cwd: "/w", prompt: "p", model: null } as const;
     const ok = JSON.stringify({
       type: "result",
       subtype: "success",

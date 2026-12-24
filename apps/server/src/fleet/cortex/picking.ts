@@ -1,9 +1,7 @@
 import { pickMachine, READING_STALE_AFTER_MS, type MachinePick, type PickCandidate } from "@repo/contracts";
 import { machineRoomOf } from "../../sail/capacity.ts";
-import { machineAgentHold } from "../../sail/limits.ts";
 import type { Services } from "../../services/types.ts";
 import type { FleetIntegration } from "./index.ts";
-import { HELD } from "./workWait.ts";
 
 // Which machine a cloud board gives a task on Any machine (docs/features/fleet.md#any-machine, ADR 0039): every machine
 // it has, as contracts' pickMachine sees them, picked from with the latest word of each. Asked as Start planned looks
@@ -11,16 +9,9 @@ import { HELD } from "./workWait.ts";
 
 export type PickFleet = Pick<FleetIntegration, "waitFor" | "can" | "checkouts" | "clonesProjects" | "reading">;
 
-/** Who the pick is for: Sail's start, which the machine's limits hold, or a session the user starts by hand. */
-export interface PickFor {
-  byHand?: boolean;
-}
-
 /**
  * Each machine the board has, as a candidate for the task. `roomOf` is how many more tasks the board may give a machine
- * now: its room (machineRoom) unless the caller has already counted some of it out for other tasks this pass. For Sail,
- * a machine in its quiet hours or past a daily cap is passed over: Cortex starts the agent there itself (ADR 0042), so
- * nothing else holds it to them, as `workPickCandidates` does for work without a task. Its room covers concurrency.
+ * now: its room (machineRoom) unless the caller has already counted some of it out for other tasks this pass.
  */
 export function pickCandidates(
   services: Services,
@@ -28,7 +19,6 @@ export function pickCandidates(
   taskId: string,
   now: Date,
   roomOf?: (machineId: string) => number,
-  { byHand = false }: PickFor = {},
 ): PickCandidate[] {
   const project = services.projects.get(services.tasks.summary(taskId).projectId);
   const lettingGo = new Set(services.holds.stillToTell(taskId));
@@ -37,12 +27,10 @@ export function pickCandidates(
     const load = fleet.reading(id);
     const base = machineRoomOf(services, id, now);
     const room = roomOf ? roomOf(id) : base.room;
-    const hold = byHand ? null : machineAgentHold(services, id, now);
-    const held = hold && hold !== "concurrency" ? { detail: HELD[hold](name) } : null;
     return {
       id,
       name,
-      wait: waitOf(services, fleet, taskId, id, name, project, lettingGo) ?? held,
+      wait: waitOf(services, fleet, taskId, id, name, project, lettingGo),
       freeSlots: Math.max(0, Math.min(room, saidFree(load, base.pending + Math.max(0, base.room - room)))),
       load,
       alwaysOn: services.fleet.alwaysOn(id, now),
@@ -91,7 +79,6 @@ export function pickFor(
   taskId: string,
   now: Date,
   roomOf?: (machineId: string) => number,
-  forWhom: PickFor = {},
 ): MachinePick {
-  return pickMachine(pickCandidates(services, fleet, taskId, now, roomOf, forWhom));
+  return pickMachine(pickCandidates(services, fleet, taskId, now, roomOf));
 }

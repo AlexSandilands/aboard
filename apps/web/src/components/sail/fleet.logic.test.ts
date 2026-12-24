@@ -7,12 +7,7 @@ const machine = (over: Partial<SailMachine> = {}): SailMachine => ({
   name: "engine",
   connection: "connected",
   runsSail: true,
-  limits: {
-    maxConcurrent: 1,
-    dailyRunCap: null,
-    dailySpendCapUsd: null,
-    quietHours: { enabled: false, start: "22:00", end: "07:00" },
-  },
+  limits: { maxConcurrent: 1 },
   ownLimits: false,
   synced: true,
   pauseDelivered: true,

@@ -1,9 +1,6 @@
 import {
   SAIL_START_PLANNED,
-  minuteOfDayIn,
-  startOfDayIn,
   SAIL_TASK_SESSIONS,
-  inQuietHours,
   t3RunWorking,
   type SailEngineSettings,
   type SailLimits,
@@ -17,80 +14,41 @@ import type { Services } from "../services/types.ts";
  */
 export interface OthersOnMachine {
   active: number;
-  started: number;
-  spendUsd: number;
   waiting: number;
 }
 
-/** Why an agent run can't start, as the engine holds candidates back. */
-export type AgentHold = "quiet hours" | "concurrency" | "daily run cap" | "daily spend cap";
-
-/** Local midnight of `now`, for the daily caps. */
+/** Local midnight of `now`, for what Sail did today. */
 export const startOfDay = (now: Date): string =>
   new Date(now.getFullYear(), now.getMonth(), now.getDate()).toISOString();
 
-/** The zone a machine's quiet hours and days go by; null for this server's own, and until the machine has said. */
-const zoneOf = (s: Services, machineId: string | null): string | null =>
-  machineId ? s.fleet.get(machineId).timeZone : null;
-
-const usageAt = (s: Services, at: Date, machineId: string | null = null) => {
+/** Agent runs going now: this server's own, or a machine's. */
+const activeRuns = (s: Services, at: Date, machineId: string | null = null): number => {
   const agents = s.sail
     .automations()
     .filter((a) => a.needsAgent)
     .map((a) => a.key);
-  const zone = zoneOf(s, machineId);
-  return s.sail.usage(agents, zone ? startOfDayIn(zone, at).toISOString() : startOfDay(at), machineId);
+  return s.sail.usage(agents, at.toISOString(), machineId).active;
 };
-
-type Usage = ReturnType<typeof usageAt>;
-
-const capHold = (engine: SailLimits, usage: Usage): "daily run cap" | "daily spend cap" | null => {
-  if (engine.dailyRunCap !== null && usage.started >= engine.dailyRunCap) return "daily run cap";
-  if (engine.dailySpendCapUsd !== null && usage.spendUsd >= engine.dailySpendCapUsd) return "daily spend cap";
-  return null;
-};
-
-const holdOf = (limits: SailLimits, usage: Usage, at: Date, zone: string | null = null): AgentHold | null => {
-  const minute = zone ? minuteOfDayIn(zone, at) : at.getHours() * 60 + at.getMinutes();
-  if (inQuietHours(limits.quietHours, minute)) return "quiet hours";
-  if (usage.active >= limits.maxConcurrent) return "concurrency";
-  return capHold(limits, usage);
-};
-
-/** Why an agent run can't start at `at` by this board's own limits, leaving out what the machine's other boards use. */
-export function ownAgentHold(s: Services, engine: SailEngineSettings, at: Date): AgentHold | null {
-  const usage = usageAt(s, at);
-  return holdOf(engine, { ...usage, active: usage.active + s.sail.agentsElsewhere() }, at);
-}
 
 /**
- * Why an agent run can't start at `at`, or null when it can. Agents the server's other boards have at work fill this
- * board's slots too: they run on the same computer (ADR 0033).
+ * Whether no agent run can start at `at`: this board is at its limit, or the machine at its limit for all its boards.
+ * Agents the server's other boards have at work fill this board's slots too: they run on the same computer (ADR 0033).
  */
-export function agentHold(s: Services, engine: SailEngineSettings, at: Date): AgentHold | null {
-  const own = ownAgentHold(s, engine, at);
-  if (own) return own;
-  const usage = usageAt(s, at);
-  const share = s.sail.machineShare(at);
-  if (!share) return null;
-  if (roomOnMachine(share, usage.active) <= 0) return "concurrency";
-  return capHold(share.totals, {
-    active: usage.active + share.active,
-    started: usage.started + share.started,
-    spendUsd: usage.spendUsd + share.spendUsd,
-  });
+export function agentsFull(s: Services, engine: SailEngineSettings, at: Date): boolean {
+  const active = activeRuns(s, at);
+  if (active + s.sail.agentsElsewhere() >= engine.maxConcurrent) return true;
+  return roomOnMachine(s.sail.machineShare(at), active) <= 0;
 }
 
 /**
- * How many more agents this board's Sail could start at `at`: none in its quiet hours, past a daily cap or while paused,
- * else its limit less those at work, and its turn of the machine's limit for all its boards (roomOnMachine). `working`:
- * its agents still at work whose run has ended (startPlanned.ts' workingAgents: T3 threads, terminal sessions), which
- * fill a slot as Start planned counts them. What a runner reports with its heartbeat (fleet/runner/share.ts'
- * freeSlotsOnMachine).
+ * How many more agents this board's Sail could start at `at`: none while paused, else its limit less those at work, and
+ * its turn of the machine's limit for all its boards (roomOnMachine). `working`: its agents still at work whose run has
+ * ended (startPlanned.ts' workingAgents: T3 threads, terminal sessions), which fill a slot as Start planned counts them.
+ * What a runner reports with its heartbeat (fleet/runner/share.ts' freeSlotsOnMachine).
  */
 export function freeSlots(s: Services, engine: SailEngineSettings, at: Date, working = 0): number {
-  if (s.sail.status().paused || agentHold(s, engine, at) !== null) return 0;
-  const atWork = usageAt(s, at).active + working;
+  if (s.sail.status().paused) return 0;
+  const atWork = activeRuns(s, at) + working;
   const own = engine.maxConcurrent - atWork - s.sail.agentsElsewhere();
   return Math.max(0, Math.min(own, roomOnMachine(s.sail.machineShare(at), atWork)));
 }
@@ -150,49 +108,11 @@ const machineThreadsSeen = (task: Pick<TaskSummary, "links">, at: Date): Pick<Ta
 });
 
 /**
- * Why Cortex can't start an agent on a machine at `at` (the machine's limits, its runs and its agents still at work
- * in T3 threads), or null when it can. Its quiet hours and its day are by the machine's own clock.
+ * Whether Cortex can't start another agent on a machine at `at`: its limit is reached, by its runs and its agents still
+ * at work in T3 threads, or what the other boards it works for have taken of it leaves no room.
  */
-export function machineAgentHold(s: Services, machineId: string, at: Date): AgentHold | null {
-  const usage = usageAt(s, at, machineId);
-  const active = usage.active + machineWorkingAgents(s, machineId, at);
-  const own = holdOf(s.sail.machineLimits(machineId).here, { ...usage, active }, at, zoneOf(s, machineId));
-  if (own) return own;
-  // A machine that works for several boards: what the others have taken of it counts too.
-  const share = s.sail.machineShareOn(machineId, at);
-  if (!share) return null;
-  if (roomOnMachine(share, active) <= 0) return "concurrency";
-  return capHold(share.totals, {
-    active: active + share.active,
-    started: usage.started + share.started,
-    spendUsd: usage.spendUsd + share.spendUsd,
-  });
-}
-
-/** A board's runs on a machine today, by the machine's day. */
-export const machineUsageToday = (s: Services, machineId: string, at: Date): { started: number; spendUsd: number } =>
-  usageAt(s, at, machineId);
-
-/**
- * The daily cap reached on `at`'s day, or null. Apart from agentHold, so a full concurrency slot doesn't hide it: a
- * request made then would otherwise wait for a slot and start once the cap resets at midnight. With `machineId`, by the
- * machine's own runs and day. On a machine that works for several boards, what the others ran today counts towards the
- * machine's caps for all of them too.
- */
-export function dailyCapHold(
-  s: Services,
-  limits: SailLimits,
-  at: Date,
-  machineId: string | null = null,
-): "daily run cap" | "daily spend cap" | null {
-  const usage = usageAt(s, at, machineId);
-  const own = capHold(limits, usage);
-  if (own) return own;
-  const share = machineId ? s.sail.machineShareOn(machineId, at) : s.sail.machineShare(at);
-  if (!share) return null;
-  return capHold(share.totals, {
-    ...usage,
-    started: usage.started + share.started,
-    spendUsd: usage.spendUsd + share.spendUsd,
-  });
+export function machineAgentsFull(s: Services, machineId: string, at: Date): boolean {
+  const active = activeRuns(s, at, machineId) + machineWorkingAgents(s, machineId, at);
+  if (active >= s.sail.machineLimits(machineId).here.maxConcurrent) return true;
+  return roomOnMachine(s.sail.machineShareOn(machineId, at), active) <= 0;
 }

@@ -16,7 +16,7 @@ const baseSettings = (): AppSettings =>
       standard: { description: "Everyday", t3: null },
       deep: { description: null, t3: null },
     },
-    notifications: { muteInQuietHours: false, kinds: { thread_waiting: true, pr_checks_failing: true } },
+    notifications: { kinds: { thread_waiting: true, pr_checks_failing: true } },
     keybindings: { "board.search": "mod+k" },
     backupDir: "/backups",
     backupRemote: null,
@@ -57,7 +57,6 @@ describe("applySettingsPatch", () => {
     expect(next.modelTiers.light.description).toBe("Cheap");
     expect(next.modelTiers.standard.description).toBe("Everyday");
     expect(next.notifications).toEqual({
-      muteInQuietHours: false,
       kinds: { thread_waiting: true, pr_checks_failing: false },
     });
   });

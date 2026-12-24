@@ -199,17 +199,11 @@ const WRITTEN: ReadonlyArray<Draft> = [
     "An alert when something needs you and the board isn't in front of you. The inbox behind the bell keeps all of them.",
     ["notifications", "alerts", "permission", "desktop"],
   ),
-  draft(
-    "board.notifications.mute-quiet-hours",
-    "Mute during quiet hours",
-    "No pop-up while quiet hours are on; they still land in the inbox.",
-    ["silence", "do not disturb", "night"],
-  ),
   // Cortex › Time zone
   draft(
     "board.time-zone.zone",
     "Time zone, for every board",
-    "The clock of every board on this server: automations' schedules, Orchestrate's checks, recurring tasks, muted pop-ups, daily limits and the days in Stats. A machine's own quiet hours and caps go by its own clock.",
+    "The clock of every board on this server: automations' schedules, Orchestrate's checks, recurring tasks and the days in Stats.",
     ["timezone", "time zone", "clock", "utc", "gmt", "local time", "schedule", "hour", "travel", "summer time"],
   ),
   // General › Desktop app (only in the desktop shell)
@@ -342,13 +336,6 @@ const WRITTEN: ReadonlyArray<Draft> = [
     "An agent on one of your machines fills in a pasted ticket's or GitHub issue's title, description and labels.",
     ["issue import", "ticket", "github issue", "machine", "autofill"],
   ),
-  draft("tasks.new-tasks.import-budget", "Budget per import", "The most one import may spend, in US dollars.", [
-    "issue import",
-    "cost",
-    "spend",
-    "dollars",
-    "limit",
-  ]),
   // Tasks › Planning
   draft(
     "tasks.planning.skill",
@@ -381,13 +368,6 @@ const WRITTEN: ReadonlyArray<Draft> = [
     "When no agent reviews a round, the board runs an agent headless and read-only to review it, on the machine the task runs on.",
     ["local review", "headless", "claude", "codex", "fallback", "automatic"],
   ),
-  draft("tasks.review.budget", "Budget per review", "The most one board review may spend, in US dollars.", [
-    "board reviewer",
-    "cost",
-    "spend",
-    "dollars",
-    "limit",
-  ]),
   // Automations
   draft(
     "sail.automations.pause-sail",
@@ -398,32 +378,16 @@ const WRITTEN: ReadonlyArray<Draft> = [
   draft(
     "sail.automations.needs-you",
     "Needs you",
-    "Failed runs to retry or dismiss, automations and changes agents proposed, and automations missing a tool or variable.",
+    "Failed runs to retry or dismiss, automations and changes agents proposed, and automations missing a tool or input.",
     ["failed", "retry", "dismiss", "proposals", "review", "attention"],
   ),
   // Agent controls
-  draft(
-    "sail.limits.spending",
-    "Spending & timing",
-    "How many agent runs Sail has open at once, its daily caps on runs and spend, and its quiet hours.",
-    ["limits", "caps", "budget", "concurrency"],
-  ),
+  draft("sail.limits.concurrency", "Limits", "How many agent runs Sail has open at once.", ["caps", "concurrency"]),
   draft(
     "sail.limits.agent-defaults",
     "Defaults for agent runs",
-    "Where Sail's agents run, their budget and timeout, and T3 Code access. Each automation can override them; models are set on the Models page.",
-    ["runner", "budget", "timeout", "headless", "t3 code", "defaults"],
-  ),
-  draft("sail.limits.advanced", "Advanced", "Preview everything, and how long a finished run's worktree is kept.", [
-    "dry run",
-    "preview",
-    "simulate",
-  ]),
-  draft(
-    "sail.limits.preview-everything",
-    "Preview everything",
-    "Every automation records what it would do as a run marked Preview and does nothing. To try one automation, set its own Mode to Preview instead.",
-    ["dry run", "preview", "simulate", "test", "watch", "skipped"],
+    "Where Sail's agents run, how long they may take, and T3 Code access. Each automation can override them; models are set on the Models page.",
+    ["runner", "timeout", "headless", "t3 code", "defaults"],
   ),
   draft(
     "sail.limits.max-concurrent",
@@ -432,34 +396,10 @@ const WRITTEN: ReadonlyArray<Draft> = [
     ["concurrency", "parallel", "limit", "simultaneous"],
   ),
   draft(
-    "sail.limits.daily-run-cap",
-    "Daily run cap",
-    "The most agent runs to start per day (local time where they run). Leave empty for no cap.",
-    ["limit", "per day", "maximum", "runs"],
-  ),
-  draft(
-    "sail.limits.daily-spend-cap",
-    "Daily spend cap",
-    "No more agent runs start once today's runs have cost this much. Leave empty for no cap.",
-    ["budget", "limit", "cost", "dollars", "money"],
-  ),
-  draft(
-    "sail.limits.quiet-hours",
-    "Quiet hours",
-    "No agent runs start in this window (local time where they run, and it may cross midnight). Automations that only change the board still run.",
-    ["night", "schedule", "time window", "sleep", "off hours"],
-  ),
-  draft(
     "sail.limits.runner",
     "Where agents run",
     "Auto: a T3 Code thread when T3 Code is connected, else a headless CLI in a worktree. Each automation can override it.",
     ["runner", "headless", "t3 code", "auto", "cli"],
-  ),
-  draft(
-    "sail.limits.budget",
-    "Budget per headless run",
-    "The most a headless Claude Code run may spend. Each automation can override it.",
-    ["cost", "dollars", "money", "max budget", "headless"],
   ),
   draft(
     "sail.limits.timeout",
@@ -472,12 +412,6 @@ const WRITTEN: ReadonlyArray<Draft> = [
     "T3 Code access",
     "The most access a T3 Code thread Sail starts gets, never more than T3 Code's own default.",
     ["runtime mode", "permissions", "approval", "full access"],
-  ),
-  draft(
-    "sail.limits.worktree-retention",
-    "Worktree retention",
-    "How long a finished headless run's worktree is kept when its PR hasn't merged.",
-    ["cleanup", "delete", "days", "git worktree", "disk"],
   ),
   // Providers
   draft(
@@ -561,7 +495,6 @@ const WRITTEN: ReadonlyArray<Draft> = [
     "works for",
     "boards",
     "limits per board",
-    "quiet hours",
   ]),
   draft("server.fleet.add", "Add machine", "Join a computer to the server with a code.", [
     "join",
@@ -698,19 +631,6 @@ const WRITTEN: ReadonlyArray<Draft> = [
     "Import a board file",
     "Upload a board file and build its boards here, with their history. Sail pauses on every board.",
     ["import", "upload", "file", "boards file", "migrate", "restore", "transfer"],
-  ),
-  // Models › Model prices
-  draft(
-    "integrations.model-prices.fetch",
-    "Fetch prices from LiteLLM",
-    "Download LiteLLM's model price list once a day for usage cost estimates. Off, estimates use the board's built-in prices.",
-    ["litellm", "cost", "pricing", "price list", "estimate", "network", "offline", "download"],
-  ),
-  draft(
-    "integrations.model-prices.refresh",
-    "Prices in use",
-    "Which prices usage estimates use and when they were fetched, with Refresh now.",
-    ["refresh", "update prices", "fetch now", "litellm", "built-in"],
   ),
   // Projects
   draft("project.general.name", "Project name", "Shown on the lane header and in the sidebar.", [
@@ -915,9 +835,8 @@ function generated(): Draft[] {
 // Cards that name a thing the user would call a section: the entry says "card" so a row of the same name sorts first.
 const CARD_IDS: ReadonlySet<string> = new Set([
   ORCHESTRATE_ID,
-  "sail.limits.spending",
+  "sail.limits.concurrency",
   "sail.limits.agent-defaults",
-  "sail.limits.advanced",
   "agents.models.tiers.list",
   "agents.models.custom.list",
   "agents.skills.library",

@@ -1,8 +1,8 @@
 import { TimeZone, resolveTimeZone } from "@repo/contracts";
 import type { Repos } from "../db/repos/index.ts";
 
-// A cloud server's time zone (docs/features/cortex.md#time-zone). The whole process is switched: schedules, caps, quiet
-// hours and Stats all read the local time of a `Date`. SQLite's 'localtime' doesn't follow, so no query may use it.
+// A cloud server's time zone (docs/features/cortex.md#time-zone). The whole process is switched: schedules and Stats
+// read the local time of a `Date`. SQLite's 'localtime' doesn't follow, so no query may use it.
 
 export const TIME_ZONE_KEY = "timeZone";
 

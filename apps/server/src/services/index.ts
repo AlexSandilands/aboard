@@ -127,7 +127,7 @@ export interface ServiceDeps {
   runGit?: RunGit;
   /** Where pasted images are stored: `<data dir>/attachments`; tests use a temp folder. */
   attachmentsDir: string;
-  /** The clock for notifications (retention, quiet hours); tests swap in their own. */
+  /** The clock for notifications; tests swap in their own. */
   now?: () => Date;
   /** The monotonic clock start grants are also timed on (milliseconds); tests swap in their own. */
   mono?: () => number;

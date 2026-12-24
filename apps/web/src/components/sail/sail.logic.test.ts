@@ -225,18 +225,10 @@ describe("config forms", () => {
 });
 
 describe("parseLimit", () => {
-  const whole = { min: 1, max: 1000, integer: true };
-  it("treats empty as no limit", () => {
-    expect(parseLimit("  ", whole)).toBeNull();
-  });
-
-  it("accepts numbers in range and rejects the rest", () => {
-    expect(parseLimit("25", whole)).toBe(25);
-    expect(parseLimit("0", whole)).toBeUndefined();
-    expect(parseLimit("1001", whole)).toBeUndefined();
-    expect(parseLimit("2.5", whole)).toBeUndefined();
-    expect(parseLimit("x", whole)).toBeUndefined();
-    expect(parseLimit("2.5", { min: 0.01, max: 100, integer: false })).toBe(2.5);
+  it("accepts whole numbers in range and rejects the rest", () => {
+    const range = { min: 1, max: 1000 };
+    expect(parseLimit(" 25 ", range)).toBe(25);
+    for (const text of ["", "  ", "0", "1001", "2.5", "x"]) expect(parseLimit(text, range)).toBeUndefined();
   });
 });
 

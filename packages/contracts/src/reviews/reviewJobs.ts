@@ -47,7 +47,6 @@ export const REVIEW_TASK_OPERATION = defineMachineOperation({
     /** As `--model` takes it; null keeps the CLI's default. */
     model: z.string().nullable(),
     effort: CliEffort.nullable(),
-    budgetUsd: z.number().positive(),
     /** The whole prompt, written on Cortex, which has the task and its review skill. */
     prompt: z.string().min(1),
     /** The task's images, up to `REVIEW_IMAGES_MAX_BYTES`, which the prompt names. */
