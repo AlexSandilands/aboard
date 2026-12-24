@@ -129,10 +129,12 @@ export function followBoardReads(queryClient: QueryClient): {
  * Reads what `devices.changed` refetches once more when that was missed during its first read. Invalidating a query that
  * has no data yet joins the read under way, whose answer may be from before the change, and these never go stale: a
  * device would stay without the permission it was just given, or keep showing the one it lost. `missed` is for the event
- * and for a reconnect, before their caller invalidates.
+ * and for a reconnect, before their caller invalidates. `connected` is for the first connection, and invalidates by
+ * itself: what was read before the stream was open may be from before a change that no event will tell of.
  */
-export function followDeviceReads(queryClient: QueryClient): { missed(): void; stop(): void } {
+export function followDeviceReads(queryClient: QueryClient): { missed(): void; connected(): void; stop(): void } {
   const cache = queryClient.getQueryCache();
+  const keys = EVENT_REFETCHES["devices.changed"] ?? [];
   const older = new Set<string>();
   const stop = cache.subscribe(({ type, query }) => {
     if (type === "removed") older.delete(query.queryHash);
@@ -142,13 +144,18 @@ export function followDeviceReads(queryClient: QueryClient): { missed(): void; s
       void queryClient.invalidateQueries({ queryKey: query.queryKey, exact: true });
     }
   });
-  return {
-    missed() {
-      for (const queryKey of EVENT_REFETCHES["devices.changed"] ?? []) {
-        for (const { queryHash, state } of cache.findAll({ queryKey })) {
-          if (state.fetchStatus === "fetching" && state.data === undefined) older.add(queryHash);
-        }
+  const missed = () => {
+    for (const queryKey of keys) {
+      for (const { queryHash, state } of cache.findAll({ queryKey })) {
+        if (state.fetchStatus === "fetching" && state.data === undefined) older.add(queryHash);
       }
+    }
+  };
+  return {
+    missed,
+    connected() {
+      missed();
+      for (const queryKey of keys) void queryClient.invalidateQueries({ queryKey });
     },
     stop,
   };

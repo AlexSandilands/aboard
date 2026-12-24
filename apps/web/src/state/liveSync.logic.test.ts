@@ -185,7 +185,7 @@ describe("followDeviceReads", () => {
       unsubscribe();
       client.clear();
     };
-    return { reads, changed, canManage, done };
+    return { reads, follow, changed, canManage, done };
   }
 
   it.each([
@@ -217,6 +217,39 @@ describe("followDeviceReads", () => {
     expect(first.canManage()).toBe(false);
     expect(first.reads).toHaveLength(2);
     first.done();
+  });
+
+  // Between the first read and the first connection no event reaches the page, and none is sent again.
+  it.each([
+    ["allowed", false, true],
+    ["no longer allowed", true, false],
+  ])("reads again once first connected, as the device may be %s since the read", async (_, before, after) => {
+    const { reads, follow, canManage, done } = session();
+    reads[0]!.land({ canManage: before });
+    await settle();
+    expect(canManage()).toBe(before);
+    follow.connected();
+    await settle();
+    expect(reads).toHaveLength(2);
+    reads[1]!.land({ canManage: after });
+    await settle();
+    expect(canManage()).toBe(after);
+    expect(reads).toHaveLength(2);
+    done();
+  });
+
+  it("reads once more after a first read that was under way when it connected", async () => {
+    const { reads, follow, canManage, done } = session();
+    follow.connected();
+    await settle();
+    expect(reads).toHaveLength(1);
+    reads[0]!.land({ canManage: true });
+    await settle();
+    reads[1]!.land({ canManage: false });
+    await settle();
+    expect(canManage()).toBe(false);
+    expect(reads).toHaveLength(2);
+    done();
   });
 
   it("leaves a first read that failed to Try again", async () => {

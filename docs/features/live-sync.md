@@ -60,7 +60,8 @@ board counts that machine as disconnected; a change in either is a `task.upserte
   (`resync`) marks it the same way: invalidating a query with no data joins the read in flight, so without the mark the
   snapshot from before would land as fresh.
 - **Who can manage Cortex** (`followDeviceReads`): what `devices.changed` refetches (the session, the devices and the
-  boards) is read once more too, when that event or a reconnect came during its first read. A device could else miss the
+  boards) is read once more too, when that event or a reconnect came during its first read. The first `ready` also reads
+  it again, as no event tells of a change between the page's first read and that connection. A device could else miss the
   permission it was just given, or keep showing the one it lost.
 - **A task gone:** a `NOT_FOUND` for an open task wins over its cached detail, so the panel says it moved or was
   deleted instead of showing a task nothing can save.

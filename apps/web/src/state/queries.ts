@@ -739,6 +739,8 @@ export function useBoardEvents() {
         boardReads.resync();
         deviceReads.missed();
         for (const queryKey of RECONNECT_REFETCHES) void queryClient.invalidateQueries({ queryKey });
+      } else {
+        deviceReads.connected();
       }
       connectedOnce = true;
     };
