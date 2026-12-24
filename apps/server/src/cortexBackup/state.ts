@@ -28,6 +28,9 @@ const BackupState = z.object({
 });
 export type BackupState = z.infer<typeof BackupState>;
 
+/** What is kept of a backup that never was: reading it writes nothing, as `takeOverBackups` goes by whether there is any. */
+export const NO_BACKUP: BackupState = BackupState.parse({});
+
 /** Null while there never was one. */
 export const readBackupState = (store: Pick<ServerStore, "settings">): BackupState | null =>
   BackupState.safeParse(store.settings.get(BACKUP_KEY)).data ?? null;

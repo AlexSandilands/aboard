@@ -1683,7 +1683,7 @@ describe("a first run's bring, which takes the starter board's place", { timeout
     vi.spyOn(cloud.host.moving, "replaceStarter").mockRejectedValueOnce(new Error("something unexpected"));
     const browser = await ownerBrowser(cloud);
     expect((await bringReplacing(browser)).status).toBe(200);
-    expect(cloud.host.store.settings.get("oldBoardsStarter")).toBe(starter);
+    expect(cloud.host.store.settings.get("oldBoardsStarter")).toMatchObject({ id: starter });
     // A board file imported before the next start leaves the key alone.
     const side = cloud.host.list().find((b) => b.name === "Side")!;
     const download = await browser.request(`${BOARD_FILES_PATH}/export?board=${side.id}`);
@@ -1696,7 +1696,7 @@ describe("a first run's bring, which takes the starter board's place", { timeout
     } finally {
       rmSync(work, { recursive: true, force: true });
     }
-    expect(cloud.host.store.settings.get("oldBoardsStarter")).toBe(starter);
+    expect(cloud.host.store.settings.get("oldBoardsStarter")).toMatchObject({ id: starter });
     // The next start settles it: kept, as a board the bring didn't make is here now, and no name twice.
     const restarted = await cloud.restart();
     await vi.waitFor(() => expect(restarted.host.store.settings.get("oldBoardsStarter")).toBeFalsy());

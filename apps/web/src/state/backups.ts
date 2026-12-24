@@ -91,7 +91,7 @@ export function useRestoreTasks() {
  * first of them.
  */
 async function boardsCame(client: QueryClient, openOn: string | undefined, came: string): Promise<void> {
-  // The page says how many boards are backed up.
+  // The page says how many boards the next backup adds.
   void client.invalidateQueries({ queryKey: queryKeys.backups });
   await client.invalidateQueries({ queryKey: queryKeys.boards });
   const list = client.getQueryData<{ boards: Array<{ id: string; path: string }> }>(queryKeys.boards);

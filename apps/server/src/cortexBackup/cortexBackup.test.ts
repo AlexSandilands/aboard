@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { hostname } from "node:os";
 import { join } from "node:path";
 import {
@@ -76,7 +76,8 @@ describe("the backup of every board", { timeout: PROCESS_TEST_TIMEOUT }, () => {
     // A new board joins by itself, under a free name; a renamed one stays where it is.
     await b.s.json(`${BOARDS_PATH}/${personal.id}`, { method: "PATCH", json: { name: "Home" } });
     await b.s.add("Personal");
-    expect((await b.run()).boards).toBe(3);
+    expect(await b.view()).toMatchObject({ boards: 2, waiting: 1 });
+    expect(await b.run()).toMatchObject({ boards: 3, waiting: 0 });
     expect(b.folders()).toEqual(["main", "personal", "personal-2"]);
     expect(b.read("personal/manifest.json")).toMatchObject({ board: { name: "Home" } });
     expect(b.read("personal-2/manifest.json")).toMatchObject({ board: { name: "Personal", tasks: 0 } });
@@ -100,6 +101,22 @@ describe("the backup of every board", { timeout: PROCESS_TEST_TIMEOUT }, () => {
     await b.s.add("Gone");
     await b.run();
     expect(b.folders()).toEqual(["gone", "gone-2", "main", "old-work"]);
+  });
+
+  it("goes on by itself after a first backup that failed, and past a lock a stopped git left", async () => {
+    const b = await backupServer();
+    b.github.createRepository(REPO);
+    const hook = join(b.github.folderOf(REPO), "hooks", "pre-receive");
+    mkdirSync(join(hook, ".."), { recursive: true });
+    writeFileSync(hook, "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+    // Connected either way: the key is in use, so there is none left to check, and another run is what helps.
+    expect(await b.connect()).toMatchObject({ repository: { name: REPO }, status: { lastSuccessAt: null } });
+    expect((await b.view()).status.lastError).toContain("push");
+    rmSync(hook);
+    writeFileSync(join(b.s.config.homeDir, "git-backup", ".git", "index.lock"), "");
+    addTask(b.s, (await b.s.list())[0]!, "Ship it");
+    expect((await b.run()).status).toMatchObject({ lastError: null, lastSuccessAt: expect.any(String) });
+    expect(b.folders()).toEqual(["main"]);
   });
 
   it("keeps the last backup of a board it can't read, says which, and saves the rest", async () => {

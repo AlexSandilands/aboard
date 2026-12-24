@@ -31,7 +31,7 @@ const failed = (lastError: string, lastSuccessAt: string | null = "2026-12-23T18
 });
 const now = (over: Partial<Backups>, place = "this computer") =>
   backupNow(
-    { bucket: null, repository, status: GOOD, unread: [], boards: 3, ...over },
+    { bucket: null, repository, status: GOOD, unread: [], boards: 3, waiting: 0, ...over },
     { place, now: NOW, locale: "en-GB" },
   );
 
@@ -56,6 +56,17 @@ describe("the status, on the owner's computer", () => {
     });
     expect(now({ boards: 1 }).line).toMatch(/^1 board, with its settings/);
     expect(now({ status })).toMatchObject({ tone: "muted", title: "Not backed up yet", action: "run" });
+  });
+
+  it("counts no board that isn't in a backup yet", () => {
+    expect(now({ waiting: 2 }).line).toBe(
+      "3 boards, with their settings and history. The next backup adds 2 new boards. Changes are saved every hour.",
+    );
+    expect(now({ status, boards: 0, waiting: 1 }).line).toBe(
+      "The next backup adds 1 board. Changes are saved every hour.",
+    );
+    // Only the empty board a new Cortex starts with, beside others' backups.
+    expect(now({ boards: 0 }).line).toBe("Changes are saved every hour.");
   });
 
   it("says why it failed, and offers a new key only where that helps", () => {
@@ -93,7 +104,6 @@ describe("the status, on the owner's computer", () => {
       action: "run",
     });
     expect(now({ unread: [{ ...unread[0]!, saved: false }] })).toMatchObject({
-      line: "2 boards, with their settings and history. Changes are saved every hour.",
       notes: ["Home isn't backed up, as it can't be read."],
     });
   });

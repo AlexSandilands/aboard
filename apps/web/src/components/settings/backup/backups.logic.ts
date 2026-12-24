@@ -77,11 +77,13 @@ export const bucketProblem = ({ database, images }: BucketStatus): string | null
 
 /** Whether everything is backed up, and what to do when it isn't. GitHub speaks first: it is what can be restored from. */
 export function backupNow(
-  { bucket, repository, status, unread, boards }: Backups,
+  { bucket, repository, status, unread, boards, waiting }: Backups,
   { place, now, locale }: { place: string; now: Date; locale?: string | undefined },
 ): BackupNow {
-  const inIt = boards - unread.filter(({ saved }) => !saved).length;
-  const what = `${plural(inIt, "board")}, with ${inIt === 1 ? "its" : "their"} settings and history.`;
+  const what = [
+    ...(boards > 0 ? [`${plural(boards, "board")}, with ${boards === 1 ? "its" : "their"} settings and history.`] : []),
+    ...(waiting > 0 ? [`The next backup adds ${plural(waiting, boards > 0 ? "new board" : "board")}.`] : []),
+  ].join(" ");
   const notes = unread.map(({ name, since, saved }) =>
     saved
       ? `${name} hasn't been backed up since ${sinceWords(since, now, locale)}, as it can't be read. Its last backup is kept.`
@@ -136,7 +138,7 @@ export function backupNow(
   return {
     tone: good ? (notes.length > 0 || bucketError ? "warning" : "success") : "muted",
     title: good ? `Backed up ${agoWords(good, now, locale)}` : "Not backed up yet",
-    line: `${what} Changes are saved every hour.`,
+    line: `${what} Changes are saved every hour.`.trim(),
     notes: bucketError ? [...notes, "The storage bucket has a problem."] : notes,
     action: "run",
   };

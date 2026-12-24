@@ -22,7 +22,7 @@ import { createServerSecretsService } from "../services/access/secrets.ts";
 import { MACHINE_INFO_FILE, writeDumpDir } from "../services/backup/files.ts";
 import { writeRepoIndex } from "../services/backup/repo.ts";
 import { createRestoring, type Restoring } from "./restore.ts";
-import { CLONE_FOLDER, patchBackupState, readBackupState, SAVED_BY_FILE } from "./state.ts";
+import { CLONE_FOLDER, NO_BACKUP, patchBackupState, readBackupState, SAVED_BY_FILE } from "./state.ts";
 
 // Cortex's one backup, of all its boards, to a GitHub repository of its owner's (docs/features/backup.md, ADR 0051): every
 // board into a folder of its own, in one commit, every hour. The clone it commits in is the server's own.
@@ -67,7 +67,7 @@ export function createCortexBackup(
     ...(deps.ssh ? { ssh: deps.ssh } : {}),
   });
   const clone = createBackupClone({ dir: join(config.homeDir, CLONE_FOLDER), runGit: keys.git, log });
-  const state = () => readBackupState(store) ?? patchBackupState(store, {});
+  const state = () => readBackupState(store) ?? NO_BACKUP;
   const patch = (change: Parameters<typeof patchBackupState>[1]) => patchBackupState(store, change);
 
   /** When the last run since the server started ended. */
@@ -128,15 +128,23 @@ export function createCortexBackup(
     rmSync(join(path, MACHINE_INFO_FILE), { force: true });
   };
 
+  /**
+   * The empty board a new Cortex starts with, beside others' folders: it makes way for those brought back (`bringSaved`), so
+   * it takes none.
+   */
+  const leftOut = (folders: Record<string, string>): string | null => {
+    const starter = clone.folders().length > 0 ? host.moving.untouchedStarter() : null;
+    return starter && !folders[starter] ? starter : null;
+  };
+
   /** Writes every board, each on its own: one that can't be read keeps its last backup, and the rest go on. */
   const writeBoards = async (): Promise<void> => {
-    const { unread: before, folders } = state();
+    const { unread: before, folders: kept } = state();
+    const folders = { ...kept };
     const unread: typeof before = {};
     const claimed = new Set<string>();
-    // The empty board a new Cortex starts with makes way for those brought back (`bringSaved`), so it takes no folder
-    // beside theirs.
-    const starter = clone.folders().length > 0 ? host.moving.untouchedStarter() : null;
-    const all = boards().filter(({ id }) => id !== starter || folders[id]);
+    const starter = leftOut(folders);
+    const all = boards().filter(({ id }) => id !== starter);
     for (const { id } of all) {
       // The server answers between two boards: a dump is read and written in one go.
       await nextTurn();
@@ -241,6 +249,8 @@ export function createCortexBackup(
   const view = (): Backups => {
     const { repository, lastSuccessAt, failing, unread, folders } = state();
     const all = boards();
+    const saved = all.filter(({ id }) => id in folders);
+    const starter = repository ? leftOut(folders) : null;
     return {
       bucket: bucketOf(host),
       repository: repository
@@ -260,7 +270,8 @@ export function createCortexBackup(
         failingSince: failing?.since ?? null,
       },
       unread: all.flatMap(({ id, name }) => (unread[id] ? [{ id, name, ...unread[id], saved: id in folders }] : [])),
-      boards: all.length,
+      boards: repository ? saved.length : all.length,
+      waiting: repository ? all.filter(({ id }) => !(id in folders) && !(id in unread) && id !== starter).length : 0,
     };
   };
 

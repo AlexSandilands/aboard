@@ -233,7 +233,8 @@ personal/
   one free, such as `personal-2`, ignoring case as Windows and macOS do. Nobody is asked. It then stays: renaming the board
   doesn't move it, and boards from before this keep the folder they had.
 - **Several Cortexes can share a repository.** Each writes only its own boards' folders, and `backup.json` holds nothing of
-  any, so their pushes don't conflict.
+  any, so their pushes conflict only when both give a new board the same free name before either has pulled the other's.
+  Step 2 of [a run](#the-backup-to-github) says what happens then.
 - **A deleted board's folder stays**, and can be brought back. Only the user deletes it, on GitHub.
 - **A flat backup**, a dump at the repository's root from before there were folders, is moved into `old-board/` and committed
   as `Move the backup into old-board/`, so `git log --follow` keeps each file's history. The dump's entries are
@@ -293,7 +294,9 @@ bring back, while the server runs.
 
 - **Which board a folder is of** goes by the id in its manifest. An older manifest has no name, so its folder's name is shown.
 - **Reading a commit.** `history` follows the folder's manifest (`git log --follow`) to the names it had before and to the flat
-  dump at the root it was moved from (`placesOf`); commits that only moved a folder aren't listed. A commit is a hash or
+  dump at the root it was moved from (`placesOf`), each only for as long as it was this board's: another board may have had
+  the name before, and its backups are neither listed nor read, whatever commit is asked for (`placeAt`). A folder deleted on
+  GitHub and written again by the same board keeps its history. Commits that only moved a folder aren't listed. A commit is a hash or
   `HEAD`, nothing git could read as an option. It is checked out with `git worktree add --detach` into a temporary folder
   outside the clone and removed after, so a run can go on beside it.
 - **Some tasks** runs `restoreTask` for each, with the images copied from the worktree. It always forces, since picking a
@@ -346,6 +349,9 @@ Before this, each board had a repository, a key, a clone and an interval of its 
 sealed again as the server's, and the board loses its own only once the server's can be read. The other boards' connections
 stop, with a line in the log; their repositories stay on GitHub, and can be connected again and restored from. Every board
 keeps the folder it had. Stopped at any point, the next start goes on.
+
+A board that can't be read then, or whose backup can't be stopped, doesn't keep Cortex from starting: it stays as it is, and
+each start tries again. Its connection becomes the server's if none has been made the server's or been connected since.
 
 A key that can't be read, as the cookie secret changed, stays where it is, and the page asks for a new one.
 
@@ -405,8 +411,8 @@ archived its copies. That is gone: a machine has no board of its own
   for it. It isn't the [GitHub App](cortex.md#github): a leaked app key then can't reach the backup, and the backup works for
   an owner who never installs the app.
 - **One repo, a folder per board** rather than a repo per board or one shared dump. Boards are databases of their own, so
-  their dumps can't be merged; folders keep them side by side, and each server only ever writing its own boards' means the
-  rebase never meets a conflict.
+  their dumps can't be merged; folders keep them side by side, and each server only ever writes its own boards', so
+  the rebase meets a conflict only when two give a new board the same name between each other's pulls.
 - **No list of boards in `backup.json`.** A list every server edits would conflict when two add themselves between each
   other's pull and push. Each folder's manifest says whose it is instead.
 - **A board brought back is a new board in a new folder.** Going on in the old one would need a question nobody can answer for

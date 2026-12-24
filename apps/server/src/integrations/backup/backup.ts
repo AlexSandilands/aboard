@@ -2,7 +2,7 @@ import { execFile } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { BRAND, type BackupCommit } from "@repo/contracts";
+import { BackupManifest, BRAND, type BackupCommit } from "@repo/contracts";
 import { AppError } from "../../errors.ts";
 import { DUMP_ENTRIES } from "../../services/backup/files.ts";
 import { isBackupRepo, isFlatDump, machineFolders, writeRepoIndex } from "../../services/backup/repo.ts";
@@ -75,6 +75,14 @@ const MOVED_FOLDER = /^(Move the backup into|Rename the backup folder) /;
 
 export type BackupClone = ReturnType<typeof createBackupClone>;
 
+/** A folder a board's backup was in ("" for the repo's root), from the commit that put it there until one took it away. */
+interface Place {
+  place: string;
+  since: string;
+  /** Null while it is still there. */
+  until: string | null;
+}
+
 /** The clone of the backup repository in `dir`, which the server keeps to itself. */
 export function createBackupClone({ dir, runGit, log }: { dir: string; runGit: RunGit; log: Logger }) {
   const git = async (...args: string[]): Promise<string> => {
@@ -87,6 +95,9 @@ export function createBackupClone({ dir, runGit, log }: { dir: string; runGit: R
   /** Clones `remote`, or points the clone there is at it. Refuses a repository that holds something else. */
   const prepare = async (remote: string) => {
     mkdirSync(dir, { recursive: true });
+    // Left by a git that was killed with the server, it would fail every run from then on. Runs are one at a time, and
+    // nothing else changes this clone's index.
+    rmSync(join(dir, ".git", "index.lock"), { force: true });
     if (!exists()) {
       // What a clone that was cut short left.
       for (const name of readdirSync(dir)) rmSync(join(dir, name), { recursive: true, force: true });
@@ -196,37 +207,85 @@ export function createBackupClone({ dir, runGit, log }: { dir: string; runGit: R
     await runGit(["clean", "-fdq", "--", folder], dir);
   };
 
-  /**
-   * Every place a board's backup has been: its folder, the names that had before a rename, and "" for the repo's root
-   * before folders. Found by following its manifest across the commits that moved it, back to the one that made it. Git
-   * goes on from there when the new file looks like a copy of another, which two boards' manifests do: that one is
-   * another board's.
-   */
-  const placesOf = async (folder: string): Promise<Set<string>> => {
-    const moved = await runGit(["log", "--follow", "--name-status", "--format=", "--", `${folder}/manifest.json`], dir);
-    const places = new Set([folder]);
-    for (const line of moved.code === 0 ? moved.stdout.split("\n").filter(Boolean) : []) {
-      const [change = "", ...paths] = line.split("\t");
-      if (/^[AC]/.test(change)) break;
-      for (const path of paths) places.add(path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "");
+  /** Whose folder a commit has, by its manifest; null when that doesn't say, or there is none. */
+  const ownerAt = async (commit: string, folder: string): Promise<string | null> => {
+    const shown = await runGit(["show", `${commit}:${folder}/manifest.json`], dir);
+    try {
+      return shown.code === 0 ? (BackupManifest.parse(JSON.parse(shown.stdout)).instanceId ?? null) : null;
+    } catch {
+      return null;
     }
-    return places;
+  };
+
+  /**
+   * Every place a board's backup has been, newest first, each with the commits it was there: its folder, the names that had
+   * before a rename, and "" for the repo's root before folders. Found by following its manifest across the commits that
+   * moved it, back to the one that made it. What had the name before that is another board's, unless its manifest says
+   * that this one was deleted and written again.
+   */
+  const placesOf = async (folder: string): Promise<Place[]> => {
+    const places: Place[] = [];
+    let place = folder;
+    let until: string | null = null;
+    for (;;) {
+      const path = place ? `${place}/manifest.json` : "manifest.json";
+      const from = until ? `${until}^` : "HEAD";
+      const moves = await runGit(["log", "--follow", "--name-status", "--format=%x1e%H", from, "--", path], dir);
+      const commits = moves.code === 0 ? moves.stdout.split("\x1e").slice(1) : [];
+      let made: string | null = null;
+      for (const commit of commits) {
+        const [sha = "", line = ""] = commit.split("\n").filter(Boolean);
+        const [change = "", before = ""] = line.split("\t");
+        // Written, and not committed yet: what the log has is of a folder that was deleted.
+        if (change.startsWith("D")) return places;
+        // Git goes on from a copy too, which two boards' manifests look like: that one is another board's.
+        if (!/^[RAC]/.test(change)) continue;
+        places.push({ place, since: sha, until });
+        if (!change.startsWith("R")) {
+          made = sha;
+          break;
+        }
+        place = before.includes("/") ? before.slice(0, before.lastIndexOf("/")) : "";
+        until = sha;
+      }
+      if (!made || !place) return places;
+      const gone = await runGit(
+        ["log", "-n1", "--diff-filter=D", "--format=%H", `${made}^`, "--", `${place}/manifest.json`],
+        dir,
+      );
+      const deleted = gone.code === 0 ? gone.stdout.trim() : "";
+      const owner = deleted && (await ownerAt(made, place));
+      if (!owner || owner !== (await ownerAt(`${deleted}^`, place))) return places;
+      until = deleted;
+    }
+  };
+
+  /** Where a commit has the board that is in `folder` now; null when it is from before the board was backed up. */
+  const placeAt = async (folder: string, commit: string): Promise<string | null> => {
+    for (const { place, since } of await placesOf(folder)) {
+      if ((await runGit(["merge-base", "--is-ancestor", since, commit], dir)).code === 0) return place;
+    }
+    return null;
   };
 
   /** The commits that saved a board, newest first. */
   const history = async (folder: string, limit = HISTORY_LIMIT): Promise<BackupCommit[]> => {
-    // The root's dump entries stand for the flat dump that was moved into this folder.
-    const paths = [...(await placesOf(folder))].flatMap((place) => (place ? [place] : DUMP_ENTRIES));
-    const lines = await git("log", `-n${limit + 10}`, "--format=%H%x1f%h%x1f%cI%x1f%s", "--", ...paths);
-    return lines
-      .split("\n")
-      .filter(Boolean)
-      .map((line) => {
+    const found: BackupCommit[] = [];
+    const add = async (...args: string[]) => {
+      const lines = await git("log", `-n${limit + 10}`, "--format=%H%x1f%h%x1f%cI%x1f%s", ...args);
+      for (const line of lines.split("\n").filter(Boolean)) {
         const [commit = "", shortCommit = "", at = "", subject = ""] = line.split("\x1f");
-        return { commit, shortCommit, committedAt: new Date(at).toISOString(), subject };
-      })
-      .filter((commit) => !MOVED_FOLDER.test(commit.subject))
-      .slice(0, limit);
+        if (MOVED_FOLDER.test(subject)) continue;
+        found.push({ commit, shortCommit, committedAt: new Date(at).toISOString(), subject });
+      }
+    };
+    for (const { place, since, until } of await placesOf(folder)) {
+      if (found.length >= limit) break;
+      // The root's dump entries stand for the flat dump that was moved into this folder.
+      await add(until ? `${until}^` : "HEAD", `^${since}`, "--", ...(place ? [place] : DUMP_ENTRIES));
+      await add("--no-walk", since);
+    }
+    return found.slice(0, limit);
   };
 
   /**
@@ -261,7 +320,7 @@ export function createBackupClone({ dir, runGit, log }: { dir: string; runGit: R
     commitAll,
     moveFlat,
     discard,
-    placesOf,
+    placeAt,
     history,
     withTree,
     /** Forgets it: the backup goes somewhere else from now on, or nowhere. */

@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import {
@@ -13,7 +13,7 @@ import {
   type RestoreBoardResult,
   type RestoreTasksResult,
 } from "@repo/contracts";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { boardConfig } from "../boards/folders.ts";
 import { addTask, backupServer, contextOf, endBackups, git, pushTo, REPO } from "../test/backups.ts";
 import { PROCESS_TEST_TIMEOUT } from "../test/timeouts.ts";
@@ -179,6 +179,24 @@ describe("backups a released version made", { timeout: PROCESS_TEST_TIMEOUT }, (
     expect((await b.s.request(`${BACKUPS_PATH}/diff?folder=work-laptop&commit=HEAD`)).status).toBe(409);
   });
 
+  it("offers none of the backups another board made under a name it had before", async () => {
+    const b = await backupServer();
+    const r = restoring(b);
+    releasedRepository(b, "last");
+    const old = git(b.github.folderOf(REPO), "log", "--format=%H", "main", "--", "laptop").split("\n");
+    await b.connect();
+    // The released app's folder was called this until it was renamed.
+    const laptop = await b.s.add("Laptop");
+    addTask(b.s, laptop, "Mine");
+    await b.run();
+    expect(b.folders()).toContain("laptop");
+    expect((await r.history("laptop")).map((commit) => commit.subject)).toEqual(["Back up: 1 added"]);
+    for (const commit of old) {
+      expect((await r.refusal("restore-board", { folder: "laptop", commit }))[0]).toBe(404);
+    }
+    expect(titles(b, laptop)).toEqual(["Mine"]);
+  });
+
   it("fits a released app's backup over the board it is of", async () => {
     const b = await backupServer();
     const r = restoring(b);
@@ -281,6 +299,48 @@ describe("restoring", { timeout: PROCESS_TEST_TIMEOUT }, () => {
     expect(titles(b, older.board)).toEqual(["Buy bread", "Buy milk"]);
     expect((await r.refusal("bring-back", { folders: ["nope"] }))[0]).toBe(404);
     expect((await r.refusal("restore-board", { folder: "home", commit: "0000000" }))[0]).toBeGreaterThanOrEqual(400);
+  });
+
+  it("tells a deleted board's backups from those of a new board in its folder", async () => {
+    const { b, r, home, earlier } = await changed();
+    await b.s.json(`${BOARDS_PATH}/${home.id}/archive`, { method: "POST" });
+    await b.s.request(`${BOARDS_PATH}/${home.id}`, { method: "DELETE", json: { name: "Home" } });
+    pushTo(b.github, REPO, (work) => rmSync(join(work, "home"), { recursive: true }));
+    await b.run();
+    const next = await b.s.add("Home");
+    addTask(b.s, next, "New here");
+    await b.run();
+    expect(b.folders()).toEqual(["home", "main"]);
+    expect(await r.history("home")).toHaveLength(1);
+    expect((await r.refusal("restore-board", { folder: "home", commit: earlier }))[0]).toBe(404);
+    expect((await b.s.request(`${BACKUPS_PATH}/diff?folder=home&commit=${earlier}`)).status).toBe(404);
+    expect(titles(b, next)).toEqual(["New here"]);
+  });
+
+  it("keeps the history of a board whose folder was deleted on GitHub and is written again", async () => {
+    const { b, r, home, earlier } = await changed();
+    const before = await r.history("home");
+    pushTo(b.github, REPO, (work) => rmSync(join(work, "home"), { recursive: true }));
+    expect((await b.run()).status.lastError).toBeNull();
+    const after = await r.history("home");
+    expect(after.slice(1)).toEqual(before);
+    await r.board({ folder: "home", commit: earlier });
+    expect(titles(b, home)).toEqual(["Buy bread", "Buy milk"]);
+  });
+
+  it("lets the empty board go at the next start, when a stop came as soon as the others were back", async () => {
+    const { b, main } = await changed();
+    const next = await backupServer({ github: b.github });
+    await next.connect();
+    // Connected, and nothing of this Cortex is in it.
+    expect(await next.view()).toMatchObject({ boards: 0, waiting: 0 });
+    const starter = next.s.host.defaultId();
+    vi.spyOn(next.s.host.moving, "replaceStarter").mockRejectedValueOnce(new Error("stopped"));
+    await restoring(next).bringBack("main", "home");
+    expect(await next.view()).toMatchObject({ boards: 0, waiting: 3 });
+    const restarted = await next.s.restart();
+    await vi.waitFor(() => expect(restarted.host.store.boards.get(starter)).toBeNull());
+    expect((await restarted.list()).map((x) => x.name)).toEqual([main.name, "Home"]);
   });
 
   it("brings every board onto an empty Cortex, the first one's settings with it, Sail paused", async () => {

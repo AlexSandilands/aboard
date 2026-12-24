@@ -136,20 +136,18 @@ export function createRestoring(
     if (!ownerOf(folder)) throw new AppError("NOT_FOUND", `The backup has no folder ${folder}`);
   };
 
-  /** Reads a board as a commit has it, under the name its folder had then. */
+  /** Reads a board as a commit has it, under the name its folder had then. One of before the board had it is refused. */
   const withSaved = async <T>(
     { folder, commit = "HEAD" }: BackupSource,
     fn: (saved: Saved, commit: string) => T | Promise<T>,
   ): Promise<T> => {
     await known(folder);
-    const places = await clone.placesOf(folder);
-    return clone.withTree(commit, (tree, sha) => {
-      const then = machineFolders(tree);
-      const found = then.find((f) => f.folder === folder) ?? then.find((f) => places.has(f.folder));
-      if (!found && !(places.has("") && isFlatDump(tree))) {
+    return clone.withTree(commit, async (tree, sha) => {
+      const place = await clone.placeAt(folder, sha);
+      if (place === null || !(place ? machineFolders(tree).some((f) => f.folder === place) : isFlatDump(tree))) {
         throw new AppError("NOT_FOUND", `The backup of ${sha.slice(0, 7)} doesn't have ${folder} yet`);
       }
-      return fn(readSaved(join(tree, found?.folder ?? "")), sha);
+      return fn(readSaved(join(tree, place)), sha);
     });
   };
 

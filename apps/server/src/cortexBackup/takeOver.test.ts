@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { BACKUPS_PATH, type BackupCommit, type ListedBoard } from "@repo/contracts";
 import { afterEach, describe, expect, it } from "vitest";
@@ -101,15 +101,23 @@ async function before(backups: (boards: ListedBoard[]) => Own[], cookieSecret?: 
   }
   for (const each of own) ownBackup(b.s, b.github, each, cookieSecret);
   b.s.host.store.write(() => b.s.host.store.settings.delete("boardBackupsTaken"));
+  const { dbPath } = configOf(b.s, personal);
   await b.s.stop();
-  return { ...b, main, personal, start: () => backupServer({ github: b.github, config: b.s.config }) };
+  return {
+    ...b,
+    main,
+    personal,
+    /** Personal's database. */
+    dbPath,
+    start: () => backupServer({ github: b.github, config: b.s.config }),
+  };
 }
 
 describe("the first start after boards had backups of their own", { timeout: PROCESS_TEST_TIMEOUT }, () => {
   it("goes on with the one there is, in the same folder, and takes the other boards in", async () => {
     const old = await before(([main]) => [{ board: main!, repository: REPO, folder: "cortex" }]);
     const b = await old.start();
-    expect(await b.view()).toMatchObject({ repository: { name: REPO, keyReadable: true }, boards: 2 });
+    expect(await b.view()).toMatchObject({ repository: { name: REPO, keyReadable: true }, boards: 1, waiting: 1 });
     expect(leftOf(b.s, old.main)).toEqual(NOTHING);
     // The clone goes on as the server's.
     expect(existsSync(join(b.s.config.homeDir, "git-backup", ".git"))).toBe(true);
@@ -157,6 +165,69 @@ describe("the first start after boards had backups of their own", { timeout: PRO
     const b = await old.start();
     expect((await b.view()).repository).toBeNull();
     expect(b.s.host.store.settings.get("boardBackupsTaken")).toBe(true);
+  });
+
+  it("leaves a board it can't read as it is, and takes its backup over once it can", async () => {
+    const old = await before(([, personal]) => [{ board: personal!, repository: REPO, folder: "home" }]);
+    const { dbPath } = old;
+    const bytes = readFileSync(dbPath);
+    writeFileSync(dbPath, "not a database".repeat(1000));
+    const b = await old.start();
+    // Asking how it is doing, as the page and the schedule do, decides nothing.
+    expect(await b.view()).toMatchObject({ repository: null });
+    expect(b.s.host.store.settings.get("boardBackupsTaken")).toBeFalsy();
+    await b.s.stop();
+
+    writeFileSync(dbPath, bytes);
+    const next = await old.start();
+    expect((await next.view()).repository).toMatchObject({ name: REPO, keyReadable: true });
+    expect((await next.run()).status.lastError).toBeNull();
+    expect(next.folders()).toEqual(["home", "main"]);
+    expect(leftOf(next.s, old.personal)).toEqual(NOTHING);
+  });
+
+  it("says so when the board that couldn't be read had the backup that stops", async () => {
+    const old = await before(([main, personal]) => [
+      { board: main!, repository: REPO, folder: "cortex" },
+      { board: personal!, repository: "kay/personal", folder: "home" },
+    ]);
+    const { dbPath } = old;
+    const bytes = readFileSync(dbPath);
+    writeFileSync(dbPath, "not a database".repeat(1000));
+    const b = await old.start();
+    expect((await b.view()).repository?.name).toBe(REPO);
+    await b.s.stop();
+    writeFileSync(dbPath, bytes);
+    const next = await old.start();
+    expect(next.warnings.join("\n")).toContain("Personal isn't backed up to kay/personal any more");
+    expect((await next.view()).repository?.name).toBe(REPO);
+    expect(leftOf(next.s, old.personal)).toEqual(NOTHING);
+  });
+
+  it("starts though one board's backup can't be stopped, and tries that again", async () => {
+    const old = await before(([main, personal]) => [
+      { board: main!, repository: REPO, folder: "cortex" },
+      { board: personal!, repository: REPO, folder: "home" },
+    ]);
+    const { dbPath } = old;
+    const change = (sql: string) => {
+      const db = openDatabase(dbPath);
+      db.exec(sql);
+      db.close();
+    };
+    change(`CREATE TRIGGER stuck BEFORE DELETE ON settings WHEN OLD.key = 'backupEnabled'
+      BEGIN SELECT RAISE(ABORT, 'disk I/O error'); END`);
+    const b = await old.start();
+    expect(b.warnings.join("\n")).toContain("couldn't stop the backup Personal had of its own: disk I/O error");
+    expect((await b.view()).repository?.name).toBe(REPO);
+    expect(leftOf(b.s, old.main)).toEqual(NOTHING);
+    expect(leftOf(b.s, old.personal).secrets).toContain("backup-key");
+    await b.s.stop();
+    change("DROP TRIGGER stuck");
+    const next = await old.start();
+    expect(leftOf(next.s, old.personal)).toEqual(NOTHING);
+    expect((await next.run()).status.lastError).toBeNull();
+    expect(next.folders()).toEqual(["cortex", "home"]);
   });
 
   it("keeps a key it can't read for the next start, until the owner has replaced it", async () => {

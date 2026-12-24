@@ -16,7 +16,7 @@ export const BACKUP_FORMAT_VERSION = 1;
 //   personal/
 //
 // Several servers can share one: each writes only its own boards' folders, and backup.json holds nothing of any, so two
-// that push to it never conflict. Whose folder is whose is in each folder's manifest (instanceId). A flat repo (a dump at
+// that push to it conflict only when both give a new board the same free name before either has the other's. Whose folder is whose is in each folder's manifest (instanceId). A flat repo (a dump at
 // the root, from before folders) is moved into a folder by the next backup.
 
 /** Bumped when the repo layout (backup.json, the boards' folders) changes. */
@@ -363,8 +363,10 @@ export const Backups = z.object({
   status: BackupStatus,
   /** The boards the last run couldn't read. */
   unread: z.array(UnreadBoard),
-  /** How many boards are backed up: archived ones too. */
+  /** How many boards are backed up: archived ones too. Without a repository, those the bucket copies. */
   boards: z.number().int(),
+  /** How many the next backup saves for the first time. */
+  waiting: z.number().int(),
 });
 export type Backups = z.infer<typeof Backups>;
 

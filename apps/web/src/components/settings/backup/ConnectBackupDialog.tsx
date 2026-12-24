@@ -42,20 +42,26 @@ export function ConnectBackupDialog({
   const id = useId();
   const [address, setAddress] = useState("");
   const [check, setCheck] = useState<DeployKeyCheck | null>(null);
+  /** The key is in use, whether its first backup worked or not: there is none left to check. */
+  const [connected, setConnected] = useState(false);
 
   const makeKey = useMutation({ mutationFn: (repository: string) => post<DeployKey>("key", { repository }) });
   const key = makeKey.data;
   const connect = useMutation({
     mutationFn: async ({ evenPublic }: { evenPublic: boolean }) => {
-      const checked = await post<DeployKeyCheck>("check", {});
-      setCheck(checked);
-      // A public one gets nothing before its owner has said so.
-      if (keyProblem(checked) || (checked.public && !evenPublic)) return null;
-      const backups = await post<Backups>("connect", {});
+      if (!connected) {
+        const checked = await post<DeployKeyCheck>("check", {});
+        setCheck(checked);
+        // A public one gets nothing before its owner has said so.
+        if (keyProblem(checked) || (checked.public && !evenPublic)) return null;
+      }
+      const backups = await post<Backups>(connected ? "run" : "connect", {});
+      setConnected(true);
       queryClient.setQueryData(queryKeys.backups, backups);
       forgetRepository(queryClient);
       // The next run tries again by itself, but whoever set it up is still here to put it right.
-      if (backups.status.lastError) throw new Error(backupFailure(backups.status.lastError));
+      const { lastError } = backups.status;
+      if (lastError) throw new Error(`${backupFailure(lastError)} It is connected, and is tried again every hour.`);
       if (replacing) return { found: 0 };
       // Not worth failing over: they are under Restore too.
       const boards = await queryClient.fetchQuery(backedUpBoardsQuery).catch(() => []);
@@ -190,9 +196,9 @@ export function ConnectBackupDialog({
           ) : null}
         </DialogPanel>
         <DialogFooter>
-          {replacing ? (
+          {replacing || connected ? (
             <Button size="sm" variant="outline" disabled={busy} onClick={onClose}>
-              Cancel
+              {connected ? "Close" : "Cancel"}
             </Button>
           ) : (
             <Button
