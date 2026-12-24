@@ -31,6 +31,12 @@ export type SignInKind = z.infer<typeof SignInKind>;
 export const SESSION_PATH = "/api/session";
 /** The owner's devices. Only a signed-in browser may use it. */
 export const DEVICES_PATH = "/api/devices";
+/** PUT `SetCanManageInput`: gives a device "Can manage Cortex" (ADR 0051), or takes it away. */
+export const canManagePath = (id: string): string => `${DEVICES_PATH}/${encodeURIComponent(id)}/can-manage`;
+/** DELETE: Not now, the answer to a device that asks to manage Cortex. It may ask again. */
+export const manageAskPath = (id: string): string => `${DEVICES_PATH}/${encodeURIComponent(id)}/ask`;
+/** POST: this browser asks to manage Cortex. DELETE: it takes that back. Any signed-in browser may. */
+export const MANAGE_ASK_PATH = `${SESSION_PATH}/ask`;
 /** POST: signs out every browser but the one that asks. Agents and machines keep their credentials. */
 export const SIGN_OUT_OTHERS_PATH = `${DEVICES_PATH}/sign-out-others`;
 
@@ -50,7 +56,7 @@ export const TOKEN_PATH = "/oauth/token";
 export const REGISTER_PATH = "/oauth/register";
 
 /**
- * - `browser`: a browser the owner signed in with. The only kind that may manage devices.
+ * - `browser`: a browser the owner signed in with, or the desktop app. The only kind that can manage Cortex, once allowed.
  * - `client`: an app or an agent, which sends its credential as a bearer token. It uses the board, not the devices.
  * - `connector`: the assistant the owner talks to. A `client` that may also pass on their spoken approval of a task.
  * - `runner`: a machine that runs tasks. It opens the machine API only, never the board's.
@@ -95,6 +101,11 @@ export const Device = z.object({
    * once it has been used, after which it lasts until it is revoked.
    */
   expiresAt: z.string().nullable(),
+  /**
+   * Whether it can manage Cortex (ADR 0051): its machines, devices, boards, backups and Sail. A `browser`'s only, and off
+   * for a new one until the owner allows it.
+   */
+  canManage: z.boolean().default(false),
 });
 export type Device = z.infer<typeof Device>;
 
@@ -124,11 +135,26 @@ export const ListedDevice = Device.extend({
   app: ConnectedApp.nullable().default(null),
   /** A `runner` credential's trust (ADR 0046); null for the other kinds. */
   trust: CallerTrust.nullable().default(null),
+  /** When a `browser` that can't manage Cortex asked to; null while it doesn't ask. */
+  askedAt: z.string().nullable().default(null),
+  /** The instance id of the runner this desktop app says it is beside. The app's own word: nothing checked it. */
+  appOf: z.string().nullable().default(null),
 });
 export type ListedDevice = z.infer<typeof ListedDevice>;
 
-/** `GET /api/devices`. `current` is the browser that asked; null when nobody signed in (`local` sign-in). */
-export const DeviceList = z.object({ devices: z.array(ListedDevice), current: z.string().nullable() });
+/**
+ * `GET /api/devices`. `current` is the browser that asked; null when nobody signed in (`local` sign-in). `signInAs` is the
+ * address the owner signs in with, and `signInAt` the OpenID Connect provider's host; null where there is none.
+ * `othersManage`: another browser than `current` can manage Cortex. The rows don't say: one signed in with an earlier
+ * sign-in setup keeps its permission, but can't come back to use it.
+ */
+export const DeviceList = z.object({
+  devices: z.array(ListedDevice),
+  current: z.string().nullable(),
+  othersManage: z.boolean().default(true),
+  signInAs: z.string().nullable().default(null),
+  signInAt: z.string().nullable().default(null),
+});
 export type DeviceList = z.infer<typeof DeviceList>;
 
 /** `POST /api/devices/sign-out-others`: how many browsers were signed out. The one that asked stays in. */
@@ -146,8 +172,16 @@ export type AddDeviceResult = z.infer<typeof AddDeviceResult>;
 export const RenameDeviceInput = z.object({ name: DeviceName });
 export type RenameDeviceInput = z.infer<typeof RenameDeviceInput>;
 
+/** A device that asks to manage Cortex, as the ones that can answer it are told. */
+export const ManageAsk = z.object({ id: z.string(), name: z.string(), signedInAt: z.string(), askedAt: z.string() });
+export type ManageAsk = z.infer<typeof ManageAsk>;
+
+/** `PUT canManagePath(id)`. Only a device that can manage Cortex itself may, and never the last one's off. */
+export const SetCanManageInput = z.object({ canManage: z.boolean() });
+export type SetCanManageInput = z.infer<typeof SetCanManageInput>;
+
 /**
- * `GET /api/session`. `owner`: whether this credential may manage devices. `local`: let in for being on the server's own
+ * `GET /api/session`. `owner`: whether this is the owner at a browser, not a program. `local`: let in for being on the server's own
  * computer, with no sign-in to leave (ADR 0041).
  */
 export const SessionInfo = z.object({
@@ -158,6 +192,14 @@ export const SessionInfo = z.object({
   signIn: SignInKind.nullable().default(null),
   /** Whether other computers reach this server. With `local` sign-in too, each needs a credential of its own. */
   network: z.boolean().default(false),
+  /** Whether this device can manage Cortex (ADR 0051), as it is now. */
+  canManage: z.boolean().default(false),
+  /** When this browser asked to; null while it doesn't ask. */
+  askedAt: z.string().nullable().default(null),
+  /** Whether any signed-in device can. While none can, the next browser to sign in gets it. */
+  managed: z.boolean().default(true),
+  /** Who asks, for a device that can answer; empty for every other. */
+  asks: z.array(ManageAsk).default([]),
 });
 export type SessionInfo = z.infer<typeof SessionInfo>;
 
@@ -203,6 +245,11 @@ export const AppSignInRequest = z.object({
   state: Base64Url43,
   /** The computer's name, which the session is named after. */
   computer: z.string().trim().min(1).max(60),
+  /**
+   * The instance id of the runner beside the app, so that machine's page can show this device. The app's own word: it
+   * opens nothing, and the page names the device it is about.
+   */
+  runner: z.string().trim().min(1).max(100).optional(),
 });
 export type AppSignInRequest = z.infer<typeof AppSignInRequest>;
 

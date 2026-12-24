@@ -248,8 +248,8 @@ export function createConnectorAccess(
           return { ended: parts.id, why: "a refresh token was used again after it was replaced" };
         }
         repo.replaceToken(hash, now.toISOString());
-        const { id, kind, name, createdAt, lastUsedAt, expiresAt } = device;
-        return issue({ id, kind, name, createdAt, lastUsedAt, expiresAt });
+        const { id, kind, name, createdAt, lastUsedAt, expiresAt, canManage } = device;
+        return issue({ id, kind, name, createdAt, lastUsedAt, expiresAt, canManage });
       });
     },
 

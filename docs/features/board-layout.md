@@ -649,7 +649,8 @@ deleted tasks are the board's own.
 **Pages that depend on the setup** (`PAGE_NEEDS`, `useSettingsSetup`): Models and Skills show once a provider is on, and
 Skills also while there are suggestions, open or decided, as they are answered there alone. Sign-in & devices shows where
 anyone needs a credential: not with [`local` sign-in](cortex.md#local-sign-in), unless other computers reach the server
-(`network` in `/api/session`). The sidebar, search
+(`network` in `/api/session`). On a device that [can't manage Cortex](cortex.md#who-can-manage-cortex) the Server group is
+the Cortex page alone, which has the button that asks; its own rows aren't in search (`isTargetShown`). The sidebar, search
 and the palette leave such a page out (`isPageShown`), also while the setup is still loading, and its address opens
 Providers or Cortex instead (`pageInstead`).
 

@@ -56,6 +56,7 @@ import { BOARD_DB_FILE, SERVER_DB_FILE } from "./onDisk.ts";
 import { openServerStore, type ServerStore } from "./store.ts";
 import { boardsBringing, createBoardBringing, type BoardBringing } from "../oldBoards/service.ts";
 import type { Boards, BoardScope, ReadableBoard } from "./types.ts";
+import { sessionMark } from "../signInConfig.ts";
 import { followZone } from "./zone.ts";
 
 // The boards of one server (ADR 0033): which there are, and each one's runtime, which is its context, its app and what it
@@ -308,6 +309,10 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
   const changed = (): void => {
     for (const { ctx } of runtimes.values()) ctx?.bus.publish({ type: "boards.changed" });
   };
+  // The devices are the server's, and a page is open at any of its boards, an archived one too.
+  store.onDevicesChanged(() => {
+    for (const { ctx } of runtimes.values()) ctx?.bus.publish({ type: "devices.changed" });
+  });
   const pagePath = (id: string): string => {
     const record = store.boards.get(id);
     return record?.first && record.archivedAt === null ? "" : boardBasePath(id);
@@ -402,6 +407,7 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
     secrets: store.secrets,
     write: (fn) => store.write(fn),
     open: () => store.open(),
+    devicesChanged: () => store.devicesChanged(),
     readOnly: () => {
       const record = store.boards.get(id);
       if (!record || record.archivedAt === null) return null;
@@ -1221,6 +1227,8 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
         log.warn(`[boards] couldn't read the first board's copy of the devices: ${messageOf(error)}`);
       }
     }
+    // Those signed in at the update, or taken in from an older version: their cookies are from the setup until now.
+    if (config.signIn) store.write(() => store.devices.markSessions(sessionMark(config.signIn!)));
     // Before any board is opened: they read the local time of dates from then on.
     const zone = storedTimeZone(store);
     if (zone) applyTimeZone(zone);

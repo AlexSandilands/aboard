@@ -122,7 +122,18 @@ where a pop-up belongs:
   and on click brings the window forward and sends it back, and the page opens the task and marks it read.
 - **Browser:** the Notification API, once the user allowed it in Settings, and only from one tab. Tabs elect
   it over a `BroadcastChannel`: the tab focused last delivers; with none focused yet, the tab holding a Web
-  Lock does. Inside the desktop app the browser API isn't used.
+  Lock does. Inside the desktop app the browser API isn't used. Chrome on Android grants the permission but lets only a
+  service worker show pop-ups, which the app has none of: the first try throws, which is caught, and from then on the page
+  counts the browser as one that can't show them. The bell has everything there.
+
+### Asks to manage Cortex
+
+A device that asks to [manage Cortex](cortex.md#who-can-manage-cortex) isn't a notification of a board's: it has no row,
+no group and no switch, as an ask is the server's and has to be seen. Devices that can manage read the open ones with
+their session (`asks` in `/api/session`), and the bell shows them above the inbox, whatever its filter, with **Allow** and
+**Not now** (`devices/ManageAskRow.tsx`). They count in the badge until they are answered on any device. A new one pops up
+once where pop-ups are on (`newAsks`, `askPopup`), not those already waiting when the page opened, and its click opens
+Sign-in & devices (`settingsTarget`).
 
 ### Badges
 

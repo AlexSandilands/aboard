@@ -14,10 +14,13 @@ import type { Hono } from "hono";
 import { z } from "zod";
 import type { AppContext } from "../../app.ts";
 import { manualFix } from "../../sail/automations/fixPrs.ts";
+import { canManage } from "../caller.ts";
+import { forbidden } from "../guard.ts";
+import { CANT_MANAGE, changesManaged } from "../managePaths.ts";
 import { actorOf, handle, noContent, parseBody, parseQuery, idParam } from "../respond.ts";
 
 /** Board snapshot, links, settings, integrations and the folder picker. */
-export function registerSystemRoutes(app: Hono, { services, integrations }: AppContext): void {
+export function registerSystemRoutes(app: Hono, { services, integrations, config }: AppContext): void {
   app.get(
     "/api/board",
     handle((c) => c.json(services.board.snapshot())),
@@ -137,7 +140,10 @@ export function registerSystemRoutes(app: Hono, { services, integrations }: AppC
   app.patch(
     "/api/settings",
     handle(async (c) => {
-      return c.json(services.settings.update(await parseBody(c, UpdateSettingsInput)));
+      const input = await parseBody(c, UpdateSettingsInput);
+      // The others are open to the owner on every device, so the guard can't tell by the path (managePaths.ts).
+      if (config.role === "cortex" && changesManaged(input) && !canManage(c)) return forbidden(c, CANT_MANAGE);
+      return c.json(services.settings.update(input));
     }),
   );
 

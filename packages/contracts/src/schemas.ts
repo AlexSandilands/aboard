@@ -920,6 +920,11 @@ export const BoardEvent = z.discriminatedUnion("type", [
   z.object({ type: z.literal("fleet.changed") }),
   /** One of the server's boards was made, changed, archived, restored or deleted; sent to every board's pages. */
   z.object({ type: z.literal("boards.changed") }),
+  /**
+   * A device signed in or out, was renamed, asks to manage Cortex or was answered; sent to every board's pages, which
+   * read again what they may do (ADR 0051).
+   */
+  z.object({ type: z.literal("devices.changed") }),
 ]);
 export type BoardEvent = z.infer<typeof BoardEvent>;
 

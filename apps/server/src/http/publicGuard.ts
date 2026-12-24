@@ -6,6 +6,7 @@ import {
   FLEET_JOIN_PATH,
   GITHUB_APP_CONNECT_PATH,
   PASSKEY_NEW_OPTIONS_PATH,
+  SERVER_MOVE_ALLOWED_PATH,
   SERVER_MOVE_ALLOW_PATH,
   SERVER_MOVE_KEY_PATH,
   PASSKEY_NEW_PATH,
@@ -26,11 +27,21 @@ import { publicOrigin, type SignInConfig } from "../signInConfig.ts";
 import { STAND_IN_PATH } from "../integrations/signIn/standIn.ts";
 import { addressKind } from "./addresses.ts";
 import { readSessionCookie } from "./authCookies.ts";
-import { LOCAL_OWNER, fromPage, ownerAtBrowser, setCaller } from "./caller.ts";
+import {
+  LOCAL_OWNER,
+  canManage,
+  deviceOf,
+  fromPage,
+  isLocalOwner,
+  ownerAtBrowser,
+  passedAsManager,
+  setCaller,
+} from "./caller.ts";
 import { forbidden, peerAddress, unauthorized } from "./guard.ts";
 import { cameThroughServe } from "../integrations/signIn/serveSocket.ts";
 import { readForwarding } from "./proxy.ts";
 import { isConnectPath, resourceMetadataPath, resourceOpens } from "./connectPaths.ts";
+import { CANT_MANAGE, needsManage } from "./managePaths.ts";
 import { isMoveApiPath } from "./movePaths.ts";
 import type { ConnectorAccess } from "../services/access/connectorAccess.ts";
 
@@ -112,6 +123,27 @@ export function ownerOnlyTo(what: string): MiddlewareHandler {
     ownerAtBrowser(c) ? next() : forbidden(c, `Only the owner can ${what}, signed in with a browser`);
 }
 
+/**
+ * The refusal of a request that takes a device that can manage Cortex (ADR 0051), or null when it may go on. Asked after
+ * `setCaller`, and beside `OWNERS_WRITES` and `ownerOnly`: what is open here is still refused to a program there.
+ */
+function refusedToManage(c: Context, path: string, reading: boolean): Response | null {
+  const program = !ownerAtBrowser(c);
+  if (!needsManage(path, { reading, program })) return null;
+  if (canManage(c)) {
+    passedAsManager(c);
+    return null;
+  }
+  // The browser comes back here from the new Cortex, another site, so with `local` it doesn't count as a page of ours. The
+  // answer's one-time state ties it to a move started here.
+  if (reading && path === SERVER_MOVE_ALLOWED_PATH && isLocalOwner(deviceOf(c))) return null;
+  // The routes that were always the owner's say so themselves, and count as no use of an agent's credential.
+  return forbidden(
+    c,
+    program ? "Only the owner can do this, signed in with a browser that can manage Cortex" : CANT_MANAGE,
+  );
+}
+
 /** How often the log repeats one reason for refusing: a stranger can cause any of them at will. */
 const REFUSAL_LOG_MS = 60 * 1000;
 
@@ -133,7 +165,7 @@ function refusalLog() {
 export interface PublicGuardOptions {
   config: Pick<Config, "port"> & Partial<Pick<Config, "bind" | "proxy" | "webPort">>;
   signIn: SignInConfig;
-  devices: Pick<DevicesService, "verify" | "keep">;
+  devices: Pick<DevicesService, "verify" | "keep" | "canManage">;
   /** The connections apps made by signing in, whose keys open the resource they were issued for only (ADR 0035). */
   connections: Pick<ConnectorAccess, "resourceOf">;
 }
@@ -150,6 +182,7 @@ export interface PublicGuardOptions {
  *   needs a device's, and a browser there is told which sign-in would let it in.
  * - A runner's credential opens the machine API only; devices are the owner's browser's alone (`ownerOnly`), and so is
  *   changing what a start is made of (`OWNERS_WRITES`).
+ * - Of the owner's browsers, only one that can manage Cortex reaches what `needsManage` names (managePaths.ts).
  */
 export function publicGuard({ config, signIn, devices, connections }: PublicGuardOptions): MiddlewareHandler {
   const logRefusal = refusalLog();
@@ -236,7 +269,7 @@ export function publicGuard({ config, signIn, devices, connections }: PublicGuar
         );
       }
       setCaller(c, { device: LOCAL_OWNER, address });
-      return withHeaders(c, next, origin);
+      return refusedToManage(c, path, reading) ?? withHeaders(c, next, origin);
     }
     // Every browser sends Origin with a write. Without one it isn't a page of ours, whatever cookie came along.
     if (bearer === undefined && !reading && from === undefined && (await readSessionCookie(c, signIn))) {
@@ -287,7 +320,9 @@ export function publicGuard({ config, signIn, devices, connections }: PublicGuar
         "Only the owner changes this, signed in with a browser: it decides what tasks are started with",
       );
     }
-    setCaller(c, { device: accepted, address });
+    setCaller(c, { device: accepted, address, managesNow: () => devices.canManage(accepted.id) });
+    const refused = refusedToManage(c, path, reading);
+    if (refused) return refused;
     await withHeaders(c, next, origin);
     // An agent's first request, unless the route refused it: some have a check of their own, such as `ownerOnly`. A
     // machine's credential is in use once it has joined, which the Fleet says.

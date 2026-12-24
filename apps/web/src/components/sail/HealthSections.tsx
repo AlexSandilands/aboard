@@ -169,7 +169,7 @@ export function HintNotice({ hint, target }: { hint: SailHint; target?: HintTarg
       {HINT_ICONS[hint.tone]}
       <span className="min-w-0 flex-1 basis-48 text-foreground">{hint.text}</span>
       <span className="flex shrink-0 items-center gap-1">
-        <EditingControls>
+        <EditingControls needsManage>
           <Button size="xs" variant="outline" disabled={pending} onClick={() => void apply(hint, target)}>
             {hint.action.label}
           </Button>

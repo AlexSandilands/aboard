@@ -95,12 +95,15 @@ holds() {
 }
 
 # api <method> <path> [JSON]: the answer to the owner, signed in from inside the container. A board's /api/attachments
-# is sent the smallest PNG instead of JSON. Needs a server started with "${inside[@]}".
+# is sent the smallest PNG instead of JSON. Needs a server started with "${inside[@]}". It is one browser for as long as
+# the container lives, as its cookies are kept in node's home: only the first to sign in can manage Cortex by itself.
 api() {
   docker exec -u node "$server" node -e '
     const [method, path, json] = process.argv.slice(1);
     const origin = "http://127.0.0.1:4319";
-    const cookies = new Map();
+    const { existsSync, readFileSync, writeFileSync } = require("node:fs");
+    const jar = "/home/node/image-test-cookies.json";
+    const cookies = new Map(existsSync(jar) ? JSON.parse(readFileSync(jar, "utf8")) : []);
     const ask = async (path, init = {}) => {
       const cookie = [...cookies].map((pair) => pair.join("=")).join("; ");
       const res = await fetch(new URL(path, origin), { redirect: "manual", ...init, headers: { cookie, ...init.headers } });
@@ -111,9 +114,12 @@ api() {
       return res;
     };
     (async () => {
-      const page = (await ask("/auth/sign-in")).headers.get("location");
-      const owner = /href="([^"]+code=owner[^"]+)"/.exec(await (await ask(page)).text())[1];
-      await ask(owner.replaceAll("&#38;", "&"));
+      if (cookies.size === 0) {
+        const page = (await ask("/auth/sign-in")).headers.get("location");
+        const owner = /href="([^"]+code=owner[^"]+)"/.exec(await (await ask(page)).text())[1];
+        await ask(owner.replaceAll("&#38;", "&"));
+        writeFileSync(jar, JSON.stringify([...cookies]));
+      }
       const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
       const image = method === "POST" && path.endsWith("/api/attachments");
       const res = await ask(path, {

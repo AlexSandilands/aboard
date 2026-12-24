@@ -136,6 +136,8 @@ export interface ServiceDeps {
   ownFolders?: readonly string[];
   /** Each harness's folder for the board skill; defaults under `userHome`. */
   harnessHomes?: HarnessHomes;
+  /** Which sign-in setup browsers' cookies are read with (`sessionMark` in signInConfig.ts); null where nobody signs in. */
+  sessionMark?: string | null;
   /** What a cloud server encrypts its own credentials with (services/access/secrets.ts); null anywhere else. */
   cookieSecret?: string | null;
   /** This board's id (instance.ts), which tasks moved away from it name; a fresh one when unset (tests). */
@@ -398,6 +400,7 @@ export function createServices(deps: ServiceDeps): Services {
   const devices = createDevicesService(core, {
     boardId: shared?.boardId ?? null,
     machinesShared: () => shared?.machines?.ready() ?? false,
+    sessionMark: deps.sessionMark ?? null,
   });
   const sharedMachines = shared?.machines;
   const fleet = createFleetService(core, sharedMachines?.switches);

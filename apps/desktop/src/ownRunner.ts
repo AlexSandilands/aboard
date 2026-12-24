@@ -43,6 +43,21 @@ export interface OwnRunner extends RunnerBackend {
   worksElsewhere(leaving: string | null): Promise<string | null>;
 }
 
+/**
+ * How a try to join this computer's runner to a Cortex elsewhere went. `failed` is before Cortex made a code: this
+ * computer's runner or Cortex didn't answer as it should.
+ */
+export type JoinTry = "done" | "signedOut" | "unreachable" | "notAllowed" | "failed";
+
+/**
+ * Whether the app tries again by itself. While it isn't allowed to manage Cortex (ADR 0051) it does until it is, which can
+ * be hours later: a try in between that fails, as a laptop wakes before its network does, doesn't end the wait
+ * (`awaitingYes`). A wait for the network alone does end at such a failure, which may never clear. Not once a code was
+ * made: a join that failed would make a new one each time.
+ */
+export const triesJoiningAgain = (tried: JoinTry, awaitingYes: boolean): boolean =>
+  tried === "notAllowed" || tried === "unreachable" || (tried === "failed" && awaitingYes);
+
 type Asked = { ok: true; status: OutwardStatus } | { ok: false; error: string };
 
 const TIMEOUT_MS = 8_000;

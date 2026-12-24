@@ -3,6 +3,7 @@ import {
   currentBoardTakesWrites,
   taskToMarkRead,
   editingControlsState,
+  manageState,
   nextPhase,
   reconnectDelay,
   type ConnectionEvent,
@@ -59,6 +60,35 @@ describe("editingControlsState", () => {
   it("leaves the server's own controls alone on an archived board", () => {
     expect(editingControlsState(archived, { ofServer: true })).toBe("enabled");
     expect(editingControlsState({ archived: true, offline: true }, { ofServer: true })).toBe("disabled");
+  });
+});
+
+describe("manageState", () => {
+  it("is a yes only once the server has said so, through a read that fails and one that then works", () => {
+    expect(manageState({ data: undefined, errorUpdateCount: 0 })).toBe("reading");
+    expect(manageState({ data: undefined, errorUpdateCount: 1 })).toBe("unread");
+    expect(manageState({ data: { canManage: true }, errorUpdateCount: 1 })).toBe("yes");
+    expect(manageState({ data: { canManage: false }, errorUpdateCount: 0 })).toBe("no");
+  });
+
+  it("keeps the answer it has while a later read fails", () => {
+    expect(manageState({ data: { canManage: true }, errorUpdateCount: 1 })).toBe("yes");
+    expect(manageState({ data: { canManage: false }, errorUpdateCount: 1 })).toBe("no");
+  });
+});
+
+describe("editingControlsState on a device that can't manage Cortex", () => {
+  const open = { archived: false, offline: false };
+  it("switches off what only one that can manage it changes, and nothing else", () => {
+    expect(editingControlsState({ ...open, canManage: false }, { needsManage: true })).toBe("disabled");
+    expect(editingControlsState({ ...open, canManage: false })).toBe("enabled");
+    expect(editingControlsState({ ...open, canManage: true }, { needsManage: true })).toBe("enabled");
+    // Not known yet, or it couldn't be read.
+    expect(editingControlsState(open, { needsManage: true })).toBe("disabled");
+    expect(editingControlsState(open)).toBe("enabled");
+    expect(editingControlsState({ archived: true, offline: false, canManage: true }, { needsManage: true })).toBe(
+      "disabled",
+    );
   });
 });
 

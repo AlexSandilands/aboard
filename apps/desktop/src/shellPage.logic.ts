@@ -169,7 +169,7 @@ export function shellPageContent(page: ShellPage): PageContent {
       return {
         title: page.cloud ? "Connect to your server in the cloud" : "Connect to your server",
         // Connecting also joins this computer to the server, to run its tasks (joinChosenCortex): say so.
-        text: "After sign-in, this computer will run tasks for this server.",
+        text: "After sign-in, this computer will run tasks for this server. If another device manages it, allow this app there first.",
         detail: null,
         form: {
           error: page.error,

@@ -29,6 +29,7 @@ import { moveOrigin } from "../../serverMoves/receiver.ts";
 import { publicOrigin } from "../../signInConfig.ts";
 import { readSessionCookie } from "../authCookies.ts";
 import { clientAddressOf, deviceOf, fromPage, isLocalOwner } from "../caller.ts";
+import { CANT_MANAGE } from "../managePaths.ts";
 import { ownerOnlyTo } from "../publicGuard.ts";
 import { errorResponse, handle, idParam, noContent, parseBody } from "../respond.ts";
 import { escapeHtml, page } from "../pages.ts";
@@ -163,6 +164,7 @@ function registerNewSide(
       c.header("cache-control", "no-store");
       return c.redirect(`${origin()}${SIGN_IN_PAGE_PATH}?${new URLSearchParams({ returnTo }).toString()}`);
     }
+    if (!(await browserOf(c))?.canManage) return page(c, 403, "This device can't manage Cortex", `${CANT_MANAGE}.`);
     const fields = hidden(request.data);
     const cancel =
       `<form method="post" action="${SERVER_MOVE_ALLOW_PATH}">${fields}` +
@@ -202,6 +204,7 @@ function registerNewSide(
     if (form.decision !== "allow") return answer({ state, error: "cancelled" });
     const device = await browserOf(c);
     if (!device) return page(c, 403, "Sign in first", "Only the owner's browser can allow a server move.");
+    if (!device.canManage) return page(c, 403, "This device can't manage Cortex", `${CANT_MANAGE}.`);
     try {
       const code = receiver().allow(request.data, { kind: "owner", id: device.id, name: device.name });
       return answer({ state, code });

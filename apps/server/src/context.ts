@@ -18,6 +18,7 @@ import { machineWorkWait, taskWorkMachine, workMachine } from "./fleet/cortex/wo
 import { createServices } from "./services/index.ts";
 import { applyTimeZone, storedTimeZone } from "./services/timeZone.ts";
 import type { Services } from "./services/types.ts";
+import { sessionMark } from "./signInConfig.ts";
 import type { AppContext } from "./app.ts";
 
 /** The repository a folder's `origin` names, read on the spot (a runner logs it with a task made in that folder). */
@@ -157,6 +158,7 @@ function wire(
     attachmentsDir,
     instanceId,
     cookieSecret: config.signIn?.cookieSecret ?? null,
+    sessionMark: config.signIn ? sessionMark(config.signIn) : null,
     userHome: config.userHome,
     // Its data dir (beside the database), the process's whole data dir (a runner's other boards' stores and its own
     // files) and worktrees; an in-memory board (tests) has no data dir.

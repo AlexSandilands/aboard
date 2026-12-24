@@ -274,7 +274,8 @@ public half, and the user adds that to the repository once with **Allow write ac
 alone, and deleting it on GitHub cuts Cortex off.
 
 Everything is under `/api/backup` (`http/routes/backup.ts`), the same at every board's address and closed to all but the
-owner, reading included, since it holds every task of every board:
+owner, reading included, since it holds every task of every board. Whatever changes something also takes a device that
+[can manage Cortex](cortex.md#who-can-manage-cortex), as the page itself does:
 
 | Route                      | What it does                                                                                                                                     |
 | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |

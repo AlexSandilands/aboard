@@ -157,6 +157,7 @@ export function registerSignIn(
       signIn,
       access: connectorAccess,
       startSignIn: flow.start,
+      browserOf: flow.browserOf,
       failures,
       readMetadata: readClientMetadata ?? (processMetadataReader ??= createClientMetadataReader()),
       boardName: boardName ?? (() => null),

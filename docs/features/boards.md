@@ -158,8 +158,9 @@ ways.
 | `POST /api/boards/:id/restore` | Also tries a board again that couldn't be opened                                                           |
 | `DELETE /api/boards/:id`       | With its name typed, when it is archived or can't be opened, and no worktree of it has uncommitted changes |
 
-All but the first are the owner's browser's (`ownerAtBrowser`): signed in, or with [`local`
-sign-in](cortex.md#local-sign-in) a page of the server's own. No MCP tool does any of it.
+All but the first are for the owner's browser (`ownerAtBrowser`) on a device that
+[can manage Cortex](cortex.md#who-can-manage-cortex), or with [`local` sign-in](cortex.md#local-sign-in) a page of the server's
+own. `BoardList.canManage` says so to the web app. No MCP tool does any of it.
 
 ### Deleting
 

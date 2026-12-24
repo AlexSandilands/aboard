@@ -13,10 +13,12 @@ import {
   PASSKEY_NEW_PATH,
   SERVER_MOVES_PATH,
   type Backups,
+  SESSION_PATH,
   type CurrentServerMove,
   type DeployKey,
   type ServerMovePreview,
   type ServerMoveView,
+  type SessionInfo,
   type StartedServerMove,
 } from "@repo/contracts";
 import type { PublicKeyCredentialCreationOptionsJSON } from "@simplewebauthn/server";
@@ -207,6 +209,9 @@ describe("moving the whole server to another Cortex", () => {
     expect(now.host.store.machines.all().map((m) => m.name)).toEqual(["engine"]);
     // What the new Cortex had before is kept apart, not deleted.
     expect(existsSync(join(now.config.homeDir, "server-moves"))).toBe(true);
+    // The old host's browser could manage Cortex there, and has no cookie here: the first to sign in here can (ADR 0051).
+    const session = await (await ownerBrowser(now)).json<SessionInfo>(SESSION_PATH);
+    expect(session).toMatchObject({ canManage: true });
 
     const done = await atOld.json<ServerMoveView>(`${LOCAL_SERVER_MOVES_PATH}/${started.id}/finish`, {
       method: "POST",
@@ -274,7 +279,7 @@ describe("moving the whole server to another Cortex", () => {
 
     hold = false;
     const again = await sending.restart({ serverMoveTiming: FAST_MOVES, moveFetch });
-    const verifying = await until(await ownerBrowser(again), "verifying");
+    const verifying = await until(atOld, "verifying");
     await fresh.restarted();
     expect(verifying.id).toBe(started.id);
     const first = fresh.now().host.moving.contextOf(fresh.now().host.defaultId())!;

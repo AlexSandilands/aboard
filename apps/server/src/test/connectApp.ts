@@ -2,7 +2,7 @@ import { AUTHORIZE_PATH, CONNECT_CONFIRM_PATH, TOKEN_PATH } from "@repo/contract
 import { createHash } from "node:crypto";
 import type { StandInAccount } from "../integrations/signIn/standIn.ts";
 import type { createTestHarness } from "./harness.ts";
-import { testBrowser } from "./signIn.ts";
+import { managingBrowser } from "./signIn.ts";
 
 // An assistant app connecting to a test's cloud server by signing in (ADR 0035), step by step, as the app and the
 // owner's browser would.
@@ -49,15 +49,15 @@ export const authorizeQuery = ({
   }).toString();
 
 /**
- * The owner's browser through the authorization page, the sign-in and the confirm page. Returns where the browser was
- * sent at the end, and the browser.
+ * The owner's browser, signed in to Cortex and able to manage it, through the authorization page, the sign-in and the
+ * confirm page. Returns where the browser was sent at the end, and the browser.
  */
 export async function authorizeInBrowser(
   h: Harness,
   input: AuthorizeInput = {},
   { account = "owner", decision = "allow" }: { account?: StandInAccount; decision?: "allow" | "cancel" } = {},
 ) {
-  const browser = testBrowser(h);
+  const browser = await managingBrowser(h);
   const started = await browser.request(`${AUTHORIZE_PATH}?${authorizeQuery(input)}`);
   if (started.status !== 302) return { browser, response: started, location: null };
   const standIn = new URL(started.headers.get("location")!, TEST_ORIGIN);

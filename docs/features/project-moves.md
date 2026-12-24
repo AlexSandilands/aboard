@@ -14,7 +14,7 @@ A project doesn't move to another server: only the whole server moves ([Moving t
 ### From the settings
 
 Settings › Projects › the project › Archive or delete › **Move to another board…** opens the dialog. The button is there only for
-someone who may manage boards (`BoardList.canManage`), and never for General. The command palette finds it through the
+a device that [can manage Cortex](cortex.md#who-can-manage-cortex) (`BoardList.canManage`), and never for General. The command palette finds it through the
 settings index.
 
 1. **Board.** The server's other open boards, or **New board…** with a name and a colour. The settings and

@@ -16,6 +16,7 @@ import {
   useRescanMachineProviders,
   useSetMachineCliPath,
 } from "~/state/fleet";
+import { useCantManage } from "~/state/queries";
 import { BlurInput } from "../shell/BlurInput";
 import { useThisComputerInstanceId } from "../fleet/thisComputer";
 import { cliPathRowId, versionOf } from "../providers.logic";
@@ -115,6 +116,7 @@ function MachineCard({
 }) {
   const rescan = useRescanMachineProviders();
   const update = useRequestMachineUpdate();
+  const cantManage = useCantManage();
   const state = machineCardState(entry);
   const rows = machineProviderRows(entry, providers);
   const error = providersError(entry);
@@ -147,7 +149,7 @@ function MachineCard({
         }
         control={
           <>
-            {entry.state === "needsUpdate" ? (
+            {entry.state === "needsUpdate" && !cantManage ? (
               <Button
                 size="sm"
                 variant="outline"

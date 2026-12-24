@@ -171,11 +171,15 @@ export function AddCredentialDialog({ kind, onClose }: { kind: Kind; onClose: ()
               <p className="flex items-center gap-2 font-semibold">
                 <StatusDot tone="success" label="Connected" /> {made.device.name} {copy.connected}
               </p>
-              <p className="text-muted-foreground">Its credential works from now on, until you revoke it.</p>
+              <p className="text-muted-foreground">
+                Its credential works from now on, until you {kind === "client" ? "disconnect" : "remove"} it.
+              </p>
             </div>
           ) : (
             <p role="status">
-              {step === "expired" ? copy.expired : "The credential doesn't work any more: it was revoked or ran out."}
+              {step === "expired"
+                ? copy.expired
+                : "The credential doesn't work any more: it was taken away or ran out."}
             </p>
           )}
           {error ? (

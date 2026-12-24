@@ -8,6 +8,7 @@ import { Button } from "~/components/ui/button";
 import { toastManager } from "~/components/ui/toast";
 import { cn } from "~/lib/utils";
 import { formatRelativeTimeLabel } from "~/lib/timestampFormat";
+import { useManageState } from "~/state/queries";
 import { useAcceptSuggestion, useRejectSuggestion, useSuggestions } from "~/state/suggestions";
 import { SettingsRow, SettingsSection } from "./shell/settingsLayout";
 import { foldDiff, lineDiff, parseEvidence, type DiffHunkLine } from "./suggestions.logic";
@@ -64,7 +65,10 @@ function OpenSuggestion({ suggestion: s, taskLinks }: { suggestion: SuggestionVi
   const reject = useRejectSuggestion();
   const [full, setFull] = useState(false);
   const needsComputer = s.target.kind === "skill";
-  const busy = accept.isPending || reject.isPending;
+  // It changes one of Sail's automations, which takes a device that can manage Cortex.
+  const manages = useManageState();
+  const refused = manages !== "yes" && s.target.kind === "automation";
+  const busy = accept.isPending || reject.isPending || refused;
   const onAccept = () =>
     accept.mutate(s.id, {
       onSuccess: (result) =>
@@ -94,7 +98,7 @@ function OpenSuggestion({ suggestion: s, taskLinks }: { suggestion: SuggestionVi
           {s.rationale}
         </Markdown>
         {s.evidence.length > 0 ? <EvidenceList evidence={s.evidence} taskLinks={taskLinks} /> : null}
-        <Notes suggestion={s} />
+        <Notes suggestion={s} refused={refused && manages !== "reading"} />
         <div className="flex items-center justify-between gap-2">
           <span className="text-xs text-muted-foreground">{full ? "Proposed text" : "Changes"}</span>
           <Button size="micro" variant="ghost-muted" onClick={() => setFull(!full)}>
@@ -114,8 +118,14 @@ function OpenSuggestion({ suggestion: s, taskLinks }: { suggestion: SuggestionVi
 }
 
 /** What accepting will do, and why it may not be possible. */
-function Notes({ suggestion: s }: { suggestion: SuggestionView }) {
+function Notes({ suggestion: s, refused }: { suggestion: SuggestionView; refused: boolean }) {
   const notes: Array<{ tone: "warning" | "info"; text: string }> = [];
+  if (refused) {
+    notes.push({
+      tone: "info",
+      text: "It changes an automation, so it is answered on a device that can manage Cortex.",
+    });
+  }
   if (s.current === "changed") {
     notes.push({
       tone: "warning",

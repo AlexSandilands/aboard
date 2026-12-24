@@ -3,11 +3,13 @@ import {
   type CallerTrust,
   AddDeviceInput,
   DEVICES_PATH,
+  MANAGE_ASK_PATH,
   PASSKEYS_PATH,
   RenameDeviceInput,
   RenamePasskeyInput,
   SESSION_PATH,
   SIGN_OUT_OTHERS_PATH,
+  SetCanManageInput,
   type AddDeviceResult,
   type DeviceList,
   type DeviceMachine,
@@ -20,8 +22,8 @@ import type { AppContext } from "../../app.ts";
 import { AppError } from "../../errors.ts";
 import type { DevicesService } from "../../services/access/devices.ts";
 import type { PasskeysService } from "../../services/access/passkeys.ts";
-import { deviceOf, isLocalOwner } from "../caller.ts";
-import { ownerOnly } from "../publicGuard.ts";
+import { canManage, deviceOf, isLocalOwner } from "../caller.ts";
+import { ownerOnly, ownerOnlyTo } from "../publicGuard.ts";
 import { errorResponse, handle, idParam, noContent, parseBody } from "../respond.ts";
 
 export interface DeviceRoutes {
@@ -52,8 +54,14 @@ const returnHost = (redirectUri: string): string => {
  * Who `GET /api/session` says is calling: a board's, and an unavailable board's too (boards/front.ts). This answer is an
  * agent's first use, if it had none, and the guard ends its limit right after: so it says the limit is gone (m44).
  */
-export function sessionOf(c: Context, config: Pick<AppContext["config"], "signIn" | "bind">): SessionInfo {
+export function sessionOf(
+  c: Context,
+  config: Pick<AppContext["config"], "signIn" | "bind">,
+  devices: Pick<DevicesService, "managed" | "asks">,
+): SessionInfo {
   const device = deviceOf(c)!;
+  const manages = canManage(c);
+  const asks = device.kind === "browser" ? devices.asks() : [];
   const agent = device.kind === "client" || device.kind === "connector";
   return {
     device: agent ? { ...device, expiresAt: null } : device,
@@ -61,6 +69,11 @@ export function sessionOf(c: Context, config: Pick<AppContext["config"], "signIn
     local: isLocalOwner(device),
     signIn: config.signIn?.provider.kind ?? null,
     network: config.bind !== "loopback",
+    canManage: manages,
+    askedAt: asks.find((ask) => ask.id === device.id)?.askedAt ?? null,
+    managed: isLocalOwner(device) || devices.managed(),
+    // For the ones who can answer: another device's name is the devices page's, which is theirs alone.
+    asks: manages ? asks : [],
   };
 }
 
@@ -84,7 +97,26 @@ export function registerDeviceRoutes(
 
   app.get(
     SESSION_PATH,
-    handle((c) => c.json(sessionOf(c, config))),
+    handle((c) => c.json(sessionOf(c, config, devices))),
+  );
+  // Asking is for the owner's browser that can't manage Cortex (ADR 0051), so it isn't under the closed paths. It asks for
+  // itself alone: an answer is a device's that can (below).
+  const askOnly = ownerOnlyTo("ask to manage Cortex");
+  app.use(MANAGE_ASK_PATH, askOnly);
+  app.post(
+    MANAGE_ASK_PATH,
+    handle((c) => {
+      const device = deviceOf(c)!;
+      if (!isLocalOwner(device)) devices.ask(device.id);
+      return noContent(c);
+    }),
+  );
+  app.delete(
+    MANAGE_ASK_PATH,
+    handle((c) => {
+      devices.endAsk(deviceOf(c)!.id);
+      return noContent(c);
+    }),
   );
   // Covers the path itself too, and whatever is added under it.
   app.use(`${DEVICES_PATH}/*`, ownerOnly);
@@ -121,6 +153,8 @@ export function registerDeviceRoutes(
     DEVICES_PATH,
     handle((c) => {
       const joined = machines();
+      const asks = new Map(devices.asks().map((ask) => [ask.id, ask.askedAt]));
+      const apps = devices.appsOf();
       const listed = devices.list().map((device) => {
         const redirect = device.kind === "connector" ? redirectOf(device.id) : null;
         return {
@@ -128,9 +162,18 @@ export function registerDeviceRoutes(
           machine: joined.get(device.id) ?? null,
           app: redirect === null ? null : { returnsTo: returnHost(redirect) },
           trust: device.kind === "runner" ? trustOf(device.id) : null,
+          askedAt: asks.get(device.id) ?? null,
+          appOf: apps.get(device.id) ?? null,
         };
       });
-      return c.json({ devices: listed, current: deviceOf(c)?.id ?? null } satisfies DeviceList);
+      const provider = config.signIn?.provider;
+      return c.json({
+        devices: listed,
+        current: deviceOf(c)?.id ?? null,
+        othersManage: devices.managed(deviceOf(c)?.id),
+        signInAs: config.signIn?.ownerEmail || null,
+        signInAt: provider?.kind === "oidc" ? new URL(provider.issuer).host : null,
+      } satisfies DeviceList);
     }),
   );
   app.post(
@@ -146,6 +189,21 @@ export function registerDeviceRoutes(
   app.patch(
     `${DEVICES_PATH}/:id`,
     handle(async (c) => c.json(devices.rename(idParam(c), (await parseBody(c, RenameDeviceInput)).name))),
+  );
+  // Behind the guard's check that the one who answers can manage Cortex itself, as it is at this request.
+  app.put(
+    `${DEVICES_PATH}/:id/can-manage`,
+    handle(async (c) => {
+      const { canManage: on } = await parseBody(c, SetCanManageInput);
+      return c.json(devices.setCanManage(idParam(c), on));
+    }),
+  );
+  app.delete(
+    `${DEVICES_PATH}/:id/ask`,
+    handle((c) => {
+      devices.endAsk(idParam(c));
+      return noContent(c);
+    }),
   );
   app.delete(
     `${DEVICES_PATH}/:id`,
