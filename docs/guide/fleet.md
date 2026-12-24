@@ -111,6 +111,9 @@ Under each machine's name is how it is:
 - **Tasks its agents create**: whether they wait for you, go to Backlog, or can start by themselves
   ([trusting a machine](hosting.md#trusting-a-machine)).
 - **Share session history** lets agents on your other machines read past sessions here.
+- **Can manage Cortex** lets the desktop app on this machine change the server
+  ([who can](hosting.md#who-can-manage-cortex)). It shows only where you're signed in with the app, and never applies to the
+  machine's agents.
 
 **On this machine** says which agents are signed in there, how many projects are set up and whether T3 Code is connected,
 and takes you to where each is set.

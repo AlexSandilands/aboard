@@ -32,7 +32,7 @@ versions before Cortex was the only server, reads as no choice, so the first run
   choice. The app then starts the runner, and the usual sign-in page follows.
 - **The runner joins the Cortex by itself** (`ownRunner.ts`). Once signed in, the app makes a join code on that Cortex
   with its own session (`POST /api/fleet/join-codes`, with the Cortex's Origin, which owner-only calls need), and an app that can't
-  [manage Cortex](cortex.md#who-can-manage-cortex) yet tries again every half minute until it is allowed. With the code it runs
+  [manage Cortex](cortex.md#who-can-manage-cortex) yet tries again every half minute until it is allowed, past a try that finds no network too (`triesJoiningAgain`). With the code it runs
   `<id>-server connect <url> <code>` from its bundle (`runBundleCommand`) on the runner's home. It reads
   `GET /api/connection` first: already that Cortex's, nothing to do; still connected to this computer's own Cortex, it
   runs `connect stop` first; working for another remote Cortex, it leaves it alone and logs why, as a machine works for
