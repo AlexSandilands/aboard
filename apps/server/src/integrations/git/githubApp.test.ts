@@ -328,7 +328,7 @@ describe("the routes", () => {
 
     const forged = await browser.request(`${GITHUB_APP_PATH}/callback?code=${github.issueCode()}&state=forged`);
     expect(forged.status).toBe(302);
-    expect(forged.headers.get("location")).toContain("/settings/integrations?github=failed");
+    expect(forged.headers.get("location")).toContain("/settings/source-control?github=failed");
 
     const back = await browser.request(
       `${GITHUB_APP_PATH}/callback?${new URLSearchParams({ code: github.issueCode(), state: stateOf(start) }).toString()}`,

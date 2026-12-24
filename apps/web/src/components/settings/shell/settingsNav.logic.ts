@@ -1,306 +1,519 @@
-// Pure helpers for the settings page: its groups and sub-sections, scroll-spy, where old targets moved, and the
-// provider its Providers page edits.
+// Pure helpers for the settings page: its pages under their headings, the sections each shows, where old targets
+// moved, and the provider or automation a target picks.
 import { PROVIDERS, SAIL_RECURRING, ProviderId } from "@repo/contracts";
 import { keybindingGroups } from "../keybindings.logic";
 
-export const SETTINGS_GROUP_IDS = [
-  "board",
+/** Every settings page: its address is `/settings/<id>`. */
+export const SETTINGS_PAGE_IDS = [
+  "general",
+  "appearance",
   "keybindings",
+  "projects",
   "tasks",
-  "agents",
-  "sail",
-  "integrations",
-  "server",
-  "project",
+  "source-control",
+  "providers",
+  "models",
+  "skills",
+  "handoffs",
+  "automations",
+  "agent-controls",
+  "cortex",
+  "devices",
+  "boards",
+  "backups",
 ] as const;
-export type SettingsGroupId = (typeof SETTINGS_GROUP_IDS)[number];
+export type SettingsPageId = (typeof SETTINGS_PAGE_IDS)[number];
+
+/** The page Settings opens on, and what an address or a target nothing knows reads as. */
+export const FIRST_SETTINGS_PAGE: SettingsPageId = "general";
 
 export interface SettingsSectionDef {
-  /** Stable id, `<group>.<section>`: the element id and URL hash, and the prefix of its rows' ids. */
+  /** Stable id: the element id and URL hash, and the start of its rows' ids. */
   id: string;
   label: string;
   /** Extra words the command palette matches on. */
   keywords: ReadonlyArray<string>;
+  /** The rows it shows whose ids don't start with its own: they keep the id they had on the page they came from. */
+  rows: ReadonlyArray<string>;
 }
 
-export interface SettingsGroupDef {
-  id: SettingsGroupId;
+export interface SettingsPageDef {
+  id: SettingsPageId;
   label: string;
+  /** In the order the page shows them. A page's only section has the page's name. */
   sections: ReadonlyArray<SettingsSectionDef>;
 }
 
-const section = (id: string, label: string, keywords: ReadonlyArray<string> = []): SettingsSectionDef => ({
-  id,
-  label,
-  keywords,
-});
+export interface SettingsGroupDef {
+  label: string;
+  pages: ReadonlyArray<SettingsPageDef>;
+}
 
-/** Every settings page and its sub-sections, in sidebar order. Section ids are stable: search targets them. */
+const section = (
+  id: string,
+  label: string,
+  keywords: ReadonlyArray<string> = [],
+  rows: ReadonlyArray<string> = [],
+): SettingsSectionDef => ({ id, label, keywords, rows });
+
+/**
+ * The sidebar: the pages under their headings, and the sections on each. This is the one place that says which page a
+ * setting is on. Section ids are stable and say nothing about the page: search, links and bookmarks target them.
+ */
 export const SETTINGS_GROUPS: ReadonlyArray<SettingsGroupDef> = [
   {
-    id: "board",
-    label: "Board",
-    sections: [
-      section("board.appearance", "Appearance", ["theme", "dark", "light", "banner", "contrast", "font"]),
-      section("board.notifications", "Notifications", ["pop-ups", "alerts", "quiet hours"]),
-      section("board.time-zone", "Time zone", ["timezone", "clock", "utc", "local time", "schedule", "travel"]),
-      section("board.desktop", "Desktop app", [
-        "cortex",
-        "board on screen",
-        "switch board",
-        "updates",
-        "update",
-        "version",
-        "auto-update",
-        "check for updates",
-        "insiders",
-        "pre-release",
-        "restart to update",
-        "release notes",
-        "what's new",
-        "changelog",
-      ]),
-      section("board.data", "Data", ["backup", "git", "machine name", "archived projects", "restore"]),
+    label: "App",
+    pages: [
+      {
+        id: "general",
+        label: "General",
+        sections: [
+          section("board.notifications", "Notifications", ["pop-ups", "alerts", "quiet hours"]),
+          section("board.desktop", "Desktop app", [
+            "cortex",
+            "board on screen",
+            "switch board",
+            "updates",
+            "update",
+            "version",
+            "auto-update",
+            "check for updates",
+            "insiders",
+            "pre-release",
+            "restart to update",
+            "release notes",
+            "what's new",
+            "changelog",
+          ]),
+        ],
+      },
+      {
+        id: "appearance",
+        label: "Appearance",
+        sections: [section("board.appearance", "Appearance", ["theme", "dark", "light", "banner", "contrast", "font"])],
+      },
+      {
+        id: "keybindings",
+        label: "Keybindings",
+        // One section per group of the keybinding registry, so a command in a new group needs no wiring here.
+        sections: keybindingGroups().map(({ label, sectionId }) =>
+          section(sectionId, label, ["shortcuts", "hotkeys", "keys", "keyboard", "when"]),
+        ),
+      },
     ],
   },
   {
-    id: "keybindings",
-    label: "Keybindings",
-    // One sub-section per group of the keybinding registry, so a command in a new group needs no wiring here.
-    sections: keybindingGroups().map(({ label, sectionId }) =>
-      section(sectionId, label, ["shortcuts", "hotkeys", "keys", "keyboard", "when"]),
-    ),
-  },
-  {
-    id: "tasks",
-    label: "Tasks",
-    sections: [
-      section("tasks.new-tasks", "New tasks", ["templates", "issue import", "tickets", "github issues"]),
-      section("tasks.planning", "Planning", ["plan tasks", "planning skill", "bulk planning"]),
-      section("tasks.review", "Review", ["local review", "rounds", "board reviewer", "skill", "budget"]),
-      section("tasks.suggestions", "Suggestions", ["suggested changes", "prompts", "skills", "improve", "accept"]),
+    label: "Workflow",
+    pages: [
+      {
+        id: "projects",
+        label: "Projects",
+        sections: [
+          // The project picked at the top of the page: itself, and the few settings it sets over the board's.
+          section("project.general", "Project details", ["name", "icon", "folder", "workspace"]),
+          section("project.checks", "Checks on each machine", [
+            "checklist",
+            "prerequisites",
+            "pnpm",
+            "node version",
+            "tools",
+            "propose",
+            "verify",
+          ]),
+          section("project.overrides", "This project's overrides", [
+            "per project",
+            "override",
+            "planning skill",
+            "review skill",
+            "reviewer model",
+          ]),
+          section("project.danger-zone", "Danger zone", ["archive", "move", "board", "delete"]),
+          section("board.data.archived-projects", "Archived projects", ["restore", "unarchive"]),
+        ],
+      },
+      {
+        id: "tasks",
+        label: "Tasks",
+        sections: [
+          section("tasks.new-tasks.templates", "Templates", ["new tasks", "task templates"]),
+          section("tasks.review", "Review", ["local review", "rounds", "board reviewer", "skill", "budget"]),
+          section("tasks.planning", "Planning", ["plan tasks", "planning skill", "bulk planning"]),
+          section(
+            "board.data.recently-deleted",
+            "Recently deleted",
+            ["trash", "deleted tasks", "restore"],
+            ["board.data.trash-retention"],
+          ),
+        ],
+      },
+      {
+        id: "source-control",
+        label: "Source control & issues",
+        sections: [
+          section("integrations.github", "GitHub", [
+            "gh",
+            "pull requests",
+            "enterprise",
+            "github app",
+            "connect github",
+          ]),
+          section("integrations.tickets", "Ticket systems", ["jira", "linear", "issue keys", "presets"]),
+          section(
+            "tasks.new-tasks.issue-import",
+            "Issue import",
+            ["new tasks", "tickets", "github issues"],
+            ["tasks.new-tasks.import-enabled", "tasks.new-tasks.import-budget"],
+          ),
+        ],
+      },
     ],
   },
   {
-    id: "agents",
     label: "Agents",
-    // Providers come first: until one is added, the other sections have nothing to set and are hidden.
-    sections: [
-      section("agents.providers", "Providers", [
-        "t3 code",
-        "claude code",
-        "codex",
-        "antigravity",
-        "agy",
-        "mcp",
-        "cli",
-        "session",
-        "machine",
-        "rescan",
-        "version",
-        "installed",
-        "threads",
-        "openai",
-        "vs code",
-        "add provider",
-      ]),
-      section("agents.models", "Models", [
-        "light",
-        "standard",
-        "deep",
-        "model",
-        "suggested model",
-        "session model",
-        "--model",
-        "t3 code",
-        "claude code",
-        "codex",
-        "antigravity",
-        "effort",
-        "preferred provider",
-        "model tiers",
-        "custom model",
-        "profile",
-        "label",
-        "model per label",
-      ]),
-      section("agents.handoffs", "Custom hand-offs", [
-        "hand-off",
-        "handoff",
-        "custom prompt",
-        "saved prompt",
-        "preset",
-        "hand-off menu",
-        "skip dialog",
-        "start without the dialog",
-        "placeholder",
-        "sandbox",
-      ]),
-      section("agents.skills", "Skills", [
-        "skill",
-        "skills",
-        "skill.md",
-        "skill sync",
-        "sync now",
-        "overwrite",
-        "differs",
-        "add skill",
-        "board skill",
-        "snippet",
-      ]),
-      section("agents.operations", "Operations", [
-        "operation",
-        "reviewer model",
-        "board reviewer",
-        "pr review",
-        "fix prs",
-        "orchestrate",
-        "issue import",
-        "ask",
-        "headless",
-        "automation model",
-      ]),
+    pages: [
+      {
+        id: "providers",
+        label: "Providers",
+        sections: [
+          section("agents.providers", "Providers", [
+            "t3 code",
+            "claude code",
+            "codex",
+            "antigravity",
+            "agy",
+            "mcp",
+            "cli",
+            "session",
+            "machine",
+            "rescan",
+            "version",
+            "installed",
+            "threads",
+            "openai",
+            "vs code",
+            "add provider",
+          ]),
+        ],
+      },
+      {
+        id: "models",
+        label: "Models",
+        sections: [
+          section("agents.models", "Models", [
+            "light",
+            "standard",
+            "deep",
+            "model",
+            "suggested model",
+            "session model",
+            "--model",
+            "t3 code",
+            "claude code",
+            "codex",
+            "antigravity",
+            "effort",
+            "preferred provider",
+            "model tiers",
+            "custom model",
+            "profile",
+            "label",
+            "model per label",
+          ]),
+          section("agents.operations", "Operations", [
+            "operation",
+            "reviewer model",
+            "board reviewer",
+            "pr review",
+            "fix prs",
+            "orchestrate",
+            "issue import",
+            "ask",
+            "headless",
+            "automation model",
+          ]),
+          section("integrations.model-prices", "Model prices", ["litellm", "cost", "pricing", "usage", "tokens"]),
+        ],
+      },
+      {
+        id: "skills",
+        label: "Skills",
+        sections: [
+          section("agents.skills", "Skills", [
+            "skill",
+            "skills",
+            "skill.md",
+            "skill sync",
+            "sync now",
+            "overwrite",
+            "differs",
+            "add skill",
+            "board skill",
+            "snippet",
+          ]),
+          section("tasks.suggestions", "Suggestions", ["suggested changes", "prompts", "skills", "improve", "accept"]),
+        ],
+      },
+      {
+        id: "handoffs",
+        label: "Custom hand-offs",
+        sections: [
+          section("agents.handoffs", "Custom hand-offs", [
+            "hand-off",
+            "handoff",
+            "custom prompt",
+            "saved prompt",
+            "preset",
+            "hand-off menu",
+            "skip dialog",
+            "start without the dialog",
+            "placeholder",
+            "sandbox",
+          ]),
+        ],
+      },
     ],
   },
   {
-    id: "sail",
     label: "Sail",
-    // Three tabs of one page, each a sub-section: the list of automations, their run history, and the engine's limits.
-    sections: [
-      section("sail.automations", "Automations", [
-        "custom automations",
-        "recurring tasks",
-        "schedule",
-        "needs you",
-        "pause",
-        "orchestrate",
-        "triggers",
-        "commands",
-        "drafts",
-        "import",
-      ]),
-      section("sail.runs", "Runs", ["run history", "history", "failed runs", "handover", "delete runs"]),
-      section("sail.limits", "Limits & safety", [
-        "limits",
-        "quiet hours",
-        "dry run",
-        "preview everything",
-        "caps",
-        "concurrency",
-        "variables",
-        "worktrees",
-      ]),
+    pages: [
+      {
+        id: "automations",
+        label: "Automations",
+        // Two tabs of one page: the list of automations, and their run history.
+        sections: [
+          section("sail.automations", "Automations", [
+            "custom automations",
+            "recurring tasks",
+            "schedule",
+            "needs you",
+            "pause",
+            "orchestrate",
+            "triggers",
+            "commands",
+            "drafts",
+            "import",
+          ]),
+          section("sail.runs", "Runs", ["run history", "history", "failed runs", "handover", "delete runs"]),
+        ],
+      },
+      {
+        id: "agent-controls",
+        label: "Agent controls",
+        sections: [
+          section("sail.limits", "Agent controls", [
+            "limits",
+            "limits & safety",
+            "quiet hours",
+            "dry run",
+            "preview everything",
+            "caps",
+            "concurrency",
+            "variables",
+            "worktrees",
+          ]),
+        ],
+      },
     ],
   },
   {
-    id: "integrations",
-    label: "Integrations",
-    sections: [
-      section("integrations.github", "GitHub", ["gh", "pull requests", "enterprise", "github app", "connect github"]),
-      section("integrations.tickets", "Ticket systems", ["jira", "linear", "issue keys", "presets"]),
-      section("integrations.model-prices", "Model prices", ["litellm", "cost", "pricing", "usage", "tokens"]),
-    ],
-  },
-  {
-    // The server's, for every board on it: its machines, who holds a credential, its boards and where it runs.
-    id: "server",
+    // The server's, for every board on it: its machines, who holds a credential, its boards and their backups.
     label: "Server",
-    sections: [
-      section("server.fleet", "Fleet", [
-        "machines",
-        "remote",
-        "runner",
-        "tailscale",
-        "server",
-        "another computer",
-        "join code",
-        "session history",
-        "transcripts",
-      ]),
-      section("server.devices", "Devices", [
-        "browsers",
-        "agents",
-        "credential",
-        "token",
-        "sign out",
-        "signed in",
-        "revoke",
-        "connect an agent",
-        "mcp",
-      ]),
-      section("server.boards", "Boards", [
-        "new board",
-        "another board",
-        "switch board",
-        "archive",
-        "restore",
-        "delete board",
-        "migrate into cortex",
-        "export",
-        "import",
-        "board file",
-        "cortex",
-        "personal",
-        "work",
-        "where is it stored",
-        "folder",
-        "other machines",
-      ]),
-      section("server.moves", "Move server", [
-        "move server",
-        "migrate",
-        "another machine",
-        "always on",
-        "move back",
-        "rollback",
-        "roll back",
-        "new host",
-        "cortex",
-      ]),
-    ],
-  },
-  {
-    id: "project",
-    label: "Projects",
-    sections: [
-      // The project picked at the top of the page: itself, and the few settings it sets over the board's.
-      section("project.general", "General", ["name", "icon", "folder", "workspace"]),
-      section("project.checks", "Checks on each machine", [
-        "checklist",
-        "prerequisites",
-        "pnpm",
-        "node version",
-        "tools",
-        "propose",
-        "verify",
-      ]),
-      section("project.overrides", "This project's overrides", [
-        "per project",
-        "override",
-        "planning skill",
-        "review skill",
-        "reviewer model",
-      ]),
-      section("project.danger-zone", "Danger zone", ["archive", "move", "board", "delete"]),
+    pages: [
+      {
+        id: "cortex",
+        label: "Cortex",
+        sections: [
+          section("server.fleet", "Fleet", [
+            "machines",
+            "remote",
+            "runner",
+            "tailscale",
+            "server",
+            "another computer",
+            "join code",
+            "session history",
+            "transcripts",
+          ]),
+          section("board.time-zone", "Time zone", ["timezone", "clock", "utc", "local time", "schedule", "travel"]),
+          section("server.moves", "Move server", [
+            "move server",
+            "migrate",
+            "another machine",
+            "always on",
+            "move back",
+            "rollback",
+            "roll back",
+            "new host",
+            "cortex",
+          ]),
+        ],
+      },
+      {
+        id: "devices",
+        label: "Sign-in & devices",
+        sections: [
+          section("server.devices", "Sign-in & devices", [
+            "browsers",
+            "agents",
+            "credential",
+            "token",
+            "sign out",
+            "signed in",
+            "revoke",
+            "connect an agent",
+            "mcp",
+          ]),
+        ],
+      },
+      {
+        id: "boards",
+        label: "Boards",
+        sections: [
+          section("server.boards", "Boards", [
+            "new board",
+            "another board",
+            "switch board",
+            "archive",
+            "restore",
+            "delete board",
+            "migrate into cortex",
+            "export",
+            "import",
+            "board file",
+            "cortex",
+            "personal",
+            "work",
+            "where is it stored",
+            "folder",
+            "other machines",
+          ]),
+        ],
+      },
+      {
+        id: "backups",
+        label: "Backups",
+        sections: [
+          section(
+            "board.data.backup",
+            "Backups",
+            ["backup", "git", "machine name", "restore"],
+            [
+              "board.data.backup-none",
+              "board.data.backup-bucket",
+              "board.data.backup-github",
+              "board.data.backup-interval",
+              "board.data.backup-last",
+              "board.data.backup-restore",
+              "board.data.backup-move-tasks",
+              "board.data.machine-name",
+            ],
+          ),
+        ],
+      },
     ],
   },
 ];
 
-export function isSettingsGroup(value: unknown): value is SettingsGroupId {
-  return typeof value === "string" && (SETTINGS_GROUP_IDS as ReadonlyArray<string>).includes(value);
+export const SETTINGS_PAGES: ReadonlyArray<SettingsPageDef> = SETTINGS_GROUPS.flatMap((group) => group.pages);
+
+export function isSettingsPage(value: unknown): value is SettingsPageId {
+  return typeof value === "string" && (SETTINGS_PAGE_IDS as ReadonlyArray<string>).includes(value);
 }
 
-export function settingsGroup(id: SettingsGroupId): SettingsGroupDef {
-  return SETTINGS_GROUPS.find((group) => group.id === id)!;
+export function settingsPage(id: SettingsPageId): SettingsPageDef {
+  return SETTINGS_PAGES.find((page) => page.id === id)!;
 }
 
-/** The provider sections that moved out of Integrations, by their old id. */
-const MOVED_PROVIDER_SECTIONS: Record<string, ProviderId> = {
-  "integrations.t3-code": "t3-code",
-  "integrations.claude-code": "claude-code",
-  "integrations.copilot": "copilot-cli",
-  "integrations.codex": "codex",
-};
+/** The heading a page sits under. */
+export function groupOfPage(id: SettingsPageId): SettingsGroupDef {
+  return SETTINGS_GROUPS.find((group) => group.pages.some((page) => page.id === id))!;
+}
+
+const isUnder = (target: string, id: string) => target === id || target.startsWith(`${id}.`);
+
+interface Place {
+  page: SettingsPageDef;
+  section: SettingsSectionDef;
+  /** How much of the target the section's own id, or its row's, covers. */
+  length: number;
+}
+
+/** Where a target is, or null when no section holds it. The longest id that matches wins. */
+function placeOf(target: string): Place | null {
+  let best: Place | null = null;
+  for (const page of SETTINGS_PAGES) {
+    for (const entry of page.sections) {
+      for (const id of [entry.id, ...entry.rows]) {
+        if (isUnder(target, id) && id.length > (best?.length ?? 0)) best = { page, section: entry, length: id.length };
+      }
+    }
+  }
+  return best;
+}
+
+/** The section that holds a target (a section id, or a row id under one). */
+export const sectionOf = (target: string): SettingsSectionDef | null => placeOf(target)?.section ?? null;
+
+/**
+ * Where old targets and addresses go: `[from, to]`, the longest `from` that matches winning. `x.*` moves x and every
+ * row under it, each keeping the rest of its id; plain `x` sends x, and what is under it unless `x.*` is listed too,
+ * to one place. `to` is a page or a target of now.
+ */
+const MOVED: ReadonlyArray<[from: string, to: string]> = [
+  // The eight groups from before each page had its own address: `/settings/board`, `/settings/sail`…
+  ["board", "general"],
+  ["agents", "providers"],
+  ["sail", "automations"],
+  ["integrations", "source-control"],
+  ["server", "cortex"],
+  ["project", "projects"],
+  // Sections whose parts went to different pages.
+  ["board.data", "board.data.backup"],
+  ["tasks.new-tasks", "tasks.new-tasks.templates"],
+  // Providers and Models as pages of their own, before Agents gathered them.
+  ["providers.*", "agents.providers.*"],
+  ["models.*", "agents.models.*"],
+  ["models.tiers", "agents.models.tiers.list"],
+  ["models.tiers.custom", "agents.models.custom.list"],
+  ["models.tiers.custom.*", "agents.models.custom.*"],
+  ["models.operations.*", "agents.operations.*"],
+  ["tasks.review.model", "agents.operations.reviewer"],
+  ["tasks.new-tasks.import-model", "agents.operations.issueImport"],
+  // The providers' sections in Integrations.
+  ["integrations.t3-code.*", "agents.providers.t3-code.*"],
+  ["integrations.claude-code.*", "agents.providers.claude-code.*"],
+  ["integrations.copilot.*", "agents.providers.copilot-cli.*"],
+  ["integrations.codex.*", "agents.providers.codex.*"],
+  // The server's sections in Integrations.
+  ["integrations.fleet.*", "server.fleet.*"],
+  ["integrations.devices.*", "server.devices.*"],
+  ["integrations.boards.*", "server.boards.*"],
+  ["integrations.server.*", "server.moves.*"],
+  // The project page's old overrides sections, gathered in its overrides section.
+  ["project.review-skill", "project.overrides"],
+  ["project.review-skill.model", "project.overrides.reviewer"],
+  ["project.review-skill.skill", "project.overrides.review-skill"],
+  ["project.models", "project.overrides"],
+  ["project.models.reviewer", "project.overrides.reviewer"],
+  ["project.plan-skill", "project.overrides"],
+  ["project.plan-skill.skill", "project.overrides.plan-skill"],
+  ["project.recurring", `sail.automations.${SAIL_RECURRING}`],
+];
+
+function moved(target: string): string {
+  // A target that a section holds stays there: only an entry for a longer part of it moves it (`tasks.review.model`).
+  const held = placeOf(target)?.length ?? 0;
+  let best: { length: number; to: string } | null = null;
+  for (const [from, to] of MOVED) {
+    const keepsRest = from.endsWith(".*");
+    const id = keepsRest ? from.slice(0, -2) : from;
+    if (!isUnder(target, id) || id.length <= held) continue;
+    // With both listed for one id, the plain entry is for the id itself and the other for what is under it.
+    const beats = !best || id.length > best.length || (id.length === best.length && keepsRest === (target !== id));
+    if (beats) best = { length: id.length, to: keepsRest ? to.slice(0, -2) + target.slice(id.length) : to };
+  }
+  return best?.to ?? target;
+}
 
 /** A provider's rows that are still where they were; the board-wide ones for T3 Code too. */
 const PROVIDER_ROWS: ReadonlySet<string> = new Set(["cli-path", "handoff-menus", "open-links-in", "agent-threads"]);
@@ -319,83 +532,18 @@ function providerRow(target: string): string {
   return PROVIDERS[provider.data].cli ? `agents.providers.${id}.cli-path` : `agents.providers.${id}`;
 }
 
-/**
- * Targets that moved to the Models page, or to their own section, by their old id; one ending in "." moves every row
- * under it.
- */
-const MOVED_TARGETS: ReadonlyArray<[string, string]> = [
-  ["models.tiers.custom.", "models.custom."],
-  ["models.tiers.custom", "models.custom.list"],
-  ["models.tiers", "models.tiers.list"],
-  ["tasks.review.model", "models.operations.reviewer"],
-  ["tasks.new-tasks.import-model", "models.operations.issueImport"],
-  // The project page's old overrides sections, gathered in its overrides section.
-  ["project.review-skill.model", "project.overrides.reviewer"],
-  ["project.models.reviewer", "project.overrides.reviewer"],
-  ["project.models", "project.overrides"],
-  ["project.review-skill.skill", "project.overrides.review-skill"],
-  ["project.review-skill", "project.overrides"],
-  ["project.plan-skill.skill", "project.overrides.plan-skill"],
-  ["project.plan-skill", "project.overrides"],
-  ["project.recurring.rules", `sail.automations.${SAIL_RECURRING}`],
-  ["project.recurring.examples", `sail.automations.${SAIL_RECURRING}`],
-  ["project.recurring", `sail.automations.${SAIL_RECURRING}`],
-  // The dead Terminal section.
-  ["integrations.terminal", "integrations"],
-];
+/** Whether a target is on the Automations page's Runs tab, which has a path of its own. */
+export const isRunsTarget = (target: string | null | undefined): boolean => !!target && isUnder(target, "sail.runs");
 
-/** The server's sections, out of Integrations into a group of their own: their old targets by prefix. */
-const MOVED_TO_SERVER: ReadonlyArray<[string, string]> = [
-  ["integrations.fleet", "server.fleet"],
-  ["integrations.devices", "server.devices"],
-  ["integrations.boards", "server.boards"],
-  ["integrations.server", "server.moves"],
-];
-
-function movedToServer(target: string): string {
-  for (const [old, moved] of MOVED_TO_SERVER) {
-    if (target === old || target.startsWith(`${old}.`)) return moved + target.slice(old.length);
-  }
-  return target;
-}
-
-/**
- * The Providers and Models pages, merged into Agents: their old targets by prefix (the longest that matches wins), so
- * bookmarks and links into either keep working.
- */
-const MOVED_TO_AGENTS: ReadonlyArray<[string, string]> = [
-  ["providers", "agents.providers"],
-  ["models.operations", "agents.operations"],
-  ["models.tiers", "agents.models.tiers"],
-  ["models.custom", "agents.models.custom"],
-  ["models", "agents.models"],
-];
-
-function movedToAgents(target: string): string {
-  for (const [old, moved] of MOVED_TO_AGENTS) {
-    if (target === old || target.startsWith(`${old}.`)) return moved + target.slice(old.length);
-  }
-  return target;
-}
-
-/** The Sail tab a target is on. */
-export type SailTab = "automations" | "runs" | "limits";
-
-export function sailTabOf(target: string | null | undefined): SailTab {
-  if (target === "sail.runs" || target?.startsWith("sail.runs.")) return "runs";
-  if (target === "sail.limits" || target?.startsWith("sail.limits.")) return "limits";
-  return "automations";
-}
-
-/** Rows of the Automations tab that aren't automations. */
-const AUTOMATIONS_TAB_ROWS: ReadonlySet<string> = new Set(["pause-sail", "needs-you"]);
+/** Rows of the Automations page that aren't automations. */
+const AUTOMATIONS_PAGE_ROWS: ReadonlySet<string> = new Set(["pause-sail", "needs-you"]);
 
 /** The automation a target selects (`sail.automations.review_prs` → review_prs), or null. */
 export function automationOfTarget(target: string | null | undefined): string | null {
   const prefix = "sail.automations.";
   if (!target?.startsWith(prefix)) return null;
   const key = target.slice(prefix.length);
-  return key === "" || AUTOMATIONS_TAB_ROWS.has(key) ? null : key;
+  return key === "" || AUTOMATIONS_PAGE_ROWS.has(key) ? null : key;
 }
 
 /**
@@ -409,45 +557,39 @@ const PROJECT_OVERRIDE_ROWS: ReadonlyArray<[string, string]> = [
 ];
 
 /**
- * A target from before it moved: a provider's from before providers had their own page
- * (`integrations.claude-code.cli-path`, a bookmark or an old link) and anything on the old Providers and Models pages
- * as it is now on Agents (`agents.providers.claude-code.cli-path`), and the model settings that moved to the Models
- * page. Any other target as it is. With a project, a board row it overrides is read as its row on the Projects page.
+ * A target as it is now: a page, or a section or row under one, with old ones read through `MOVED`. With a project, a
+ * board row it overrides is read as its row on the Projects page. A target nothing knows comes back as it was.
  */
 export function redirectSettingsTarget(target: string, project?: string | null): string {
-  const moved = movedTarget(target);
-  if (!project) return moved;
-  return PROJECT_OVERRIDE_ROWS.find(([row]) => row === moved)?.[1] ?? moved;
-}
-
-function movedTarget(asked: string): string {
-  const target = movedToServer(asked);
-  for (const [old, moved] of MOVED_TARGETS) {
-    if (old.endsWith(".") ? target.startsWith(old) : target === old) {
-      return movedToAgents(old.endsWith(".") ? moved + target.slice(old.length) : moved);
-    }
-  }
-  for (const [old, provider] of Object.entries(MOVED_PROVIDER_SECTIONS)) {
-    if (target !== old && !target.startsWith(`${old}.`)) continue;
-    return providerRow(movedToAgents(`providers.${provider}${target.slice(old.length)}`));
-  }
-  return providerRow(movedToAgents(target));
+  if (isSettingsPage(target)) return target;
+  const now = providerRow(moved(target));
+  if (!project) return now;
+  return PROJECT_OVERRIDE_ROWS.find(([row]) => row === now)?.[1] ?? now;
 }
 
 /**
- * Where a settings target lives: a group (`"tasks"`), a section (`"tasks.review"`) or a row
- * (`"agents.providers.claude-code.cli-path"`). The group is the first segment; anything longer is the anchor to scroll
- * to. Null when the first segment isn't a group. An old target is read as the one it moved to, and with a project a
- * board row it overrides as the project's row.
+ * Where a settings target lives: a page (`"tasks"`), a section (`"tasks.review"`) or a row
+ * (`"agents.providers.claude-code.cli-path"`), as its page and the anchor to scroll to there (null for the page
+ * itself). Null when nothing knows it. Old targets are read as in `redirectSettingsTarget`.
  */
 export function parseSettingsTarget(
   target: string,
   project?: string | null,
-): { group: SettingsGroupId; anchor: string | null } | null {
-  const current = redirectSettingsTarget(target, project);
-  const group = current.split(".")[0];
-  if (!isSettingsGroup(group)) return null;
-  return { group, anchor: current === group ? null : current };
+): { page: SettingsPageId; anchor: string | null } | null {
+  const now = redirectSettingsTarget(target, project);
+  if (isSettingsPage(now)) return { page: now, anchor: null };
+  const place = placeOf(now);
+  return place && { page: place.page.id, anchor: now };
+}
+
+/**
+ * Where `/settings/<old path>` under one of the old groups is now: the rest of the path moves along, and the group
+ * itself is its page.
+ */
+export function movedSettingsPath(path: string): string {
+  const [group = "", rest = ""] = path.split(/\/(.*)/s);
+  if (rest === "") return parseSettingsTarget(group)?.page ?? FIRST_SETTINGS_PAGE;
+  return path === "sail/limits" ? "agent-controls" : `automations/${rest}`;
 }
 
 /** The provider a Providers target is about (`agents.providers.codex.cli-path` → codex), or null. */
@@ -460,88 +602,99 @@ export function providerOfTarget(target: string | null | undefined): ProviderId 
 /** Sections that only exist in the desktop app. */
 export const DESKTOP_ONLY_SECTIONS: ReadonlySet<string> = new Set(["board.desktop"]);
 
-/**
- * The sub-sections the list shows for a group: on Agents only Providers and Custom hand-offs (which start on the
- * machines) until the user adds a provider, since Models and Operations have nothing to set without one; Board's
- * Desktop app only in the desktop shell; and never the hidden ones.
- */
-export function visibleSections(
-  group: SettingsGroupDef,
-  added: ReadonlyArray<{ id: ProviderId }> | undefined,
-  desktop = false,
-): ReadonlyArray<SettingsSectionDef> {
-  const hidden = (s: SettingsSectionDef) => !desktop && DESKTOP_ONLY_SECTIONS.has(s.id);
-  if (group.sections.some(hidden)) return group.sections.filter((s) => !hidden(s));
-  if (group.id !== "agents" || (added?.length ?? 0) > 0) return group.sections;
-  return group.sections.filter((entry) => entry.id === "agents.providers" || entry.id === "agents.handoffs");
+/** What decides which pages there are. Undefined while it isn't known yet. */
+export interface SettingsSetup {
+  /** Whether people sign in to this server, rather than being let in for sitting at its computer. */
+  signsIn: boolean | undefined;
+  /** Whether a provider is on. */
+  hasProvider: boolean | undefined;
 }
 
-/** The sidebar section that holds an anchor (a section id, or a row id under one). */
-export function sectionOf(anchor: string): SettingsSectionDef | null {
-  for (const group of SETTINGS_GROUPS) {
-    for (const entry of group.sections) {
-      if (anchor === entry.id || anchor.startsWith(`${entry.id}.`)) return entry;
-    }
-  }
+/** The pages that need something of the setup, and the page to open in their place where it doesn't have it. */
+const PAGE_NEEDS: Partial<Record<SettingsPageId, { needs: keyof SettingsSetup; instead: SettingsPageId }>> = {
+  devices: { needs: "signsIn", instead: "cortex" },
+  // Both have nothing to set until a provider is on.
+  models: { needs: "hasProvider", instead: "providers" },
+  skills: { needs: "hasProvider", instead: "providers" },
+};
+
+/** Whether the sidebar, search and the palette list a page. Not while its setup isn't known, so none flashes by. */
+export function isPageShown(page: SettingsPageId, setup: SettingsSetup): boolean {
+  const rule = PAGE_NEEDS[page];
+  return !rule || setup[rule.needs] === true;
+}
+
+/** The page to open instead of one this setup doesn't have; null when it has it, or that isn't known yet. */
+export function pageInstead(page: SettingsPageId, setup: SettingsSetup): SettingsPageId | null {
+  const rule = PAGE_NEEDS[page];
+  return rule && setup[rule.needs] === false ? rule.instead : null;
+}
+
+/** `/settings/tasks/templates/new` → ["tasks", "templates", "new"]. */
+const settingsPathParts = (pathname: string) => pathname.split("/").filter(Boolean).slice(1);
+
+/** The page a settings path is on, or null. */
+export function pageOfPath(pathname: string): SettingsPageId | null {
+  const [page] = settingsPathParts(pathname);
+  return isSettingsPage(page) ? page : null;
+}
+
+/** Where what an editor sub-page edits is listed, which leaving the editor returns to; null off one. */
+export function editorListSection(pathname: string): string | null {
+  const [page, kind] = settingsPathParts(pathname);
+  if (page === "tasks" && kind === "templates") return "tasks.new-tasks.templates";
+  // A recurring rule is listed in the Recurring tasks automation.
+  if (page === "automations" && kind === "recurring") return RECURRING_LIST;
+  if (page === "automations" && kind === "custom") return "automations";
   return null;
 }
+export const RECURRING_LIST = `sail.automations.${SAIL_RECURRING}`;
 
-/** The section listing what an editor sub-page edits, which leaving the editor returns to. */
-export function editorListSection(group: SettingsGroupId): string {
-  switch (group) {
-    case "tasks":
-      return "tasks.new-tasks";
-    case "sail":
-      return "sail.automations";
-    // The rule editor's path is still under project/, but the rules are listed in the Recurring tasks automation.
-    case "project":
-      return `sail.automations.${SAIL_RECURRING}`;
-    default:
-      return group;
-  }
-}
+/** Whether a settings path is an editor sub-page (`/settings/automations/custom/new`) rather than a page. */
+export const isEditorPath = (pathname: string): boolean => editorListSection(pathname) !== null;
 
-/**
- * Whether a settings path is an editor sub-page (`/settings/sail/custom/new`) rather than a page: the Sail
- * tabs at `/settings/sail/runs/…` and `/settings/sail/limits` are pages.
- */
-export function isEditorPath(pathname: string): boolean {
-  const parts = pathname.split("/").filter(Boolean);
-  if (parts.length <= 2) return false;
-  return !(parts[1] === "sail" && (parts[2] === "runs" || parts[2] === "limits"));
-}
-
-/** The top bar's crumbs: Settings, the group, then the editor open on a sub-page. */
-export function settingsCrumbs(group: SettingsGroupId, editor: string | null): string[] {
-  return ["Settings", settingsGroup(group).label, ...(editor ? [editor] : [])];
+/** The top bar's crumbs: the heading, the page, then the editor open on a sub-page. */
+export function settingsCrumbs(page: SettingsPageId, editor: string | null): string[] {
+  return [groupOfPage(page).label, settingsPage(page).label, ...(editor ? [editor] : [])];
 }
 
 export interface SettingsPaletteEntry {
-  /** The settings target: a group id or a section id. */
+  /** The settings target: a page or a section id. */
   target: string;
+  page: SettingsPageId;
   title: string;
   searchTerms: string[];
-  /** Groups always show; sections only once the user types, so the root list stays short. */
-  isGroup: boolean;
+  /** Pages always show; sections only once the user types, so the root list stays short. */
+  isPage: boolean;
 }
 
-/** "Settings: <group>" and "Settings: <section>" for the command palette. */
+/** "Settings: <page>" and "Settings: <section>" for the command palette. */
 export function settingsPaletteEntries(): SettingsPaletteEntry[] {
-  return SETTINGS_GROUPS.flatMap((group) => [
-    {
-      target: group.id,
-      title: `Settings: ${group.label}`,
-      searchTerms: ["preferences", ...group.sections.map((s) => s.label)],
-      isGroup: true,
-    },
-    // A section named like its group (Sail's own) is the top of the group's page: the group entry covers it.
-    ...group.sections
-      .filter((entry) => entry.label !== group.label)
-      .map((entry) => ({
-        target: entry.id,
-        title: `Settings: ${entry.label}`,
-        searchTerms: ["preferences", group.label, ...entry.keywords],
-        isGroup: false,
-      })),
-  ]);
+  // Keybindings has sections named after pages (General, Tasks): those say where they are.
+  const pageLabels = new Set(SETTINGS_PAGES.map((page) => page.label));
+  return SETTINGS_GROUPS.flatMap((group) =>
+    group.pages.flatMap((page) => [
+      {
+        target: page.id,
+        page: page.id,
+        title: `Settings: ${page.label}`,
+        searchTerms: [
+          "preferences",
+          group.label,
+          ...page.sections.flatMap((s) => (s.label === page.label ? s.keywords : [s.label])),
+        ],
+        isPage: true,
+      },
+      // A section named like its page is what the page is about: the page's entry covers it.
+      ...page.sections
+        .filter((entry) => entry.label !== page.label)
+        .map((entry) => ({
+          target: entry.id,
+          page: page.id,
+          title: `Settings: ${pageLabels.has(entry.label) ? `${page.label} › ` : ""}${entry.label}`,
+          searchTerms: ["preferences", group.label, page.label, ...entry.keywords],
+          isPage: false,
+        })),
+    ]),
+  );
 }

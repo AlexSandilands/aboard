@@ -102,7 +102,7 @@ describe("automations agents write on a cloud board", () => {
     expect(text).toContain("switched off. Nothing runs yet.");
     expect(text).toContain("- Alpha: on engine");
     expect(text).toContain("there is no tool for you to do it");
-    expect(text).toContain(`/settings/sail/custom/${custom().id}/review`);
+    expect(text).toContain(`/settings/automations/custom/${custom().id}/review`);
     expect(modes()).toEqual([]);
 
     for (const mode of ["on", "preview"] as const) {

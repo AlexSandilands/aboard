@@ -68,7 +68,7 @@ export const OperationsSection = memo(function OperationsSection({ blocked }: { 
                   <EmptyTitle>Finish setting up your providers</EmptyTitle>
                   <EmptyDescription>
                     Reviews, Sail and the board's tools run on {listOr(HEADLESS_LABELS)}. Add or switch on one of them
-                    in Providers above.
+                    in <SettingsLink to="agents.providers">Providers</SettingsLink>.
                   </EmptyDescription>
                 </EmptyHeader>
               </Empty>

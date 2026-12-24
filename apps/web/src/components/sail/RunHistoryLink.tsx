@@ -29,7 +29,7 @@ export function RunHistoryLink({
       variant="outline"
       onClick={() =>
         void navigate({
-          to: "/settings/sail/runs/$automation",
+          to: "/settings/automations/runs/$automation",
           params: { automation },
           search: project ? { project } : {},
           state: fromSettings ? FROM_SETTINGS_LIST : undefined,

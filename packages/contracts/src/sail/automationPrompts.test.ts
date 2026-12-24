@@ -41,7 +41,7 @@ describe("createAutomationPrompt", () => {
     expect(prompt).toContain(`${BRAND.id}-automations`);
     expect(prompt).toContain("draft_automation(automation, note)");
     expect(prompt).toContain("never tell me it is active");
-    expect(prompt).toContain("Board: http://127.0.0.1:5317/settings/sail");
+    expect(prompt).toContain("Board: http://127.0.0.1:5317/settings/automations");
   });
 });
 

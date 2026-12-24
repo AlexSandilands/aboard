@@ -54,7 +54,7 @@ describe("decideNavigation", () => {
     expect(decideNavigation(`${board}${GITHUB_APP_CONNECT_PATH}`, board)).toBe("external");
     expect(decideNavigation(`${board}/b/k3f9x2ab${GITHUB_APP_CONNECT_PATH}`, board)).toBe("external");
     // The rest of Settings stays, and so does a page that only starts the same.
-    expect(decideNavigation(`${board}/settings/integrations`, board)).toBe("allow");
+    expect(decideNavigation(`${board}/settings/source-control`, board)).toBe("allow");
     expect(decideNavigation(`${board}${GITHUB_APP_CONNECT_PATH}ed`, board)).toBe("allow");
   });
 

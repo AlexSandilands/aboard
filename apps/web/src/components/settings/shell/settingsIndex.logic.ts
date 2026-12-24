@@ -1,7 +1,7 @@
-// The settings index: every sub-section and row of the settings page with the words people search for it by, and
-// where it lives. Settings search matches over it, and the settings "Ask" puts it in its prompt, so it stays
-// plain data. Sub-sections come from `SETTINGS_GROUPS` and the rows that are generated (notification kinds, model
-// tiers) from their contracts; the rest are listed here by hand, which `settingsIndex.logic.test.ts` checks against
+// The settings index: every page, section and row of Settings with the words people search for it by, and where it
+// lives. Settings search matches over it, and the settings "Ask" puts it in its prompt, so it stays plain data. Pages
+// and sections come from `SETTINGS_GROUPS` and the rows that are generated (notification kinds, model tiers) from
+// their contracts; the rest are listed here by hand, which `settingsIndex.logic.test.ts` checks against
 // the ids the components render, so a row added without an entry fails a test.
 import {
   SAIL_FIX_PRS,
@@ -18,20 +18,22 @@ import {
 } from "@repo/contracts";
 import { OPERATION_DESCRIPTIONS, OPERATION_GROUPS, operationTarget } from "~/components/models/operations.logic";
 import { keybindingSectionId } from "../keybindings.logic";
-import { SETTINGS_GROUPS, sectionOf, type SettingsGroupId } from "./settingsNav.logic";
+import { SETTINGS_GROUPS, sectionOf, type SettingsPageId, type SettingsSectionDef } from "./settingsNav.logic";
 
 export interface SettingsIndexEntry {
   /** The settings target: what `useOpenSettings` takes, and the element id on the page. */
   id: string;
-  /** A sidebar sub-section, a titled card inside one, or a single setting. */
+  /** A page or one of its sections, a titled card inside one, or a single setting. */
   kind: "section" | "card" | "row";
   title: string;
   description: string;
   /** Extra words that find it: other names for the thing, or for what it does. */
   keywords: ReadonlyArray<string>;
-  group: SettingsGroupId;
+  /** The page that shows it, and the heading the page is under. */
+  page: SettingsPageId;
+  pageLabel: string;
   groupLabel: string;
-  /** The sidebar sub-section it sits in. */
+  /** The section of the page it sits in; the page's own id for a page. */
   sectionId: string;
   sectionLabel: string;
   /** The folded section that has to be opened to see it, when it is inside one. */
@@ -97,7 +99,7 @@ export const AUTOMATION_ENTRIES: ReadonlyArray<{
 ];
 
 const WRITTEN: ReadonlyArray<Draft> = [
-  // Board › Appearance
+  // Appearance
   draft(
     "board.appearance.theme",
     "Colors & themes",
@@ -190,7 +192,7 @@ const WRITTEN: ReadonlyArray<Draft> = [
     "Pointing at the strip of section icons beside a task opens it into a named list. Off, each icon has a tooltip. The strip itself is switched off in Customize sections.",
     ["sections", "jump", "navigation", "icons", "sidebar", "task panel", "tooltip", "menu"],
   ),
-  // Board › Notifications
+  // General › Notifications
   draft(
     "board.notifications.popups",
     "Pop-ups",
@@ -203,14 +205,14 @@ const WRITTEN: ReadonlyArray<Draft> = [
     "No pop-up while quiet hours are on; they still land in the inbox.",
     ["silence", "do not disturb", "night"],
   ),
-  // Board › Time zone
+  // Cortex › Time zone
   draft(
     "board.time-zone.zone",
     "Time zone, for every board",
     "The clock of every board on this server: automations' schedules, Orchestrate's checks, recurring tasks, muted pop-ups, daily limits and the days in Stats. A machine's own quiet hours and caps go by its own clock.",
     ["timezone", "time zone", "clock", "utc", "gmt", "local time", "schedule", "hour", "travel", "summer time"],
   ),
-  // Board › Desktop app (only in the desktop shell)
+  // General › Desktop app (only in the desktop shell)
   draft(
     "board.desktop.board",
     "Board on screen",
@@ -253,7 +255,7 @@ const WRITTEN: ReadonlyArray<Draft> = [
     "Opens the release notes on the first launch of a new version.",
     ["release notes", "what's new", "after update", "changelog"],
   ),
-  // Board › Data
+  // Backups; Projects › Archived projects; Tasks › Recently deleted
   draft(
     "board.data.backup",
     "Backup",
@@ -327,7 +329,7 @@ const WRITTEN: ReadonlyArray<Draft> = [
     "How many days a deleted task stays in the trash before it is removed for good.",
     ["trash", "retention", "days", "expire"],
   ),
-  // Tasks › New tasks
+  // Tasks › Templates; Source control & issues › Issue import
   draft(
     "tasks.new-tasks.templates",
     "Templates",
@@ -392,7 +394,7 @@ const WRITTEN: ReadonlyArray<Draft> = [
     "dollars",
     "limit",
   ]),
-  // Sail › automations
+  // Automations
   draft(
     "sail.automations.pause-sail",
     "Pause Sail",
@@ -405,7 +407,7 @@ const WRITTEN: ReadonlyArray<Draft> = [
     "Failed runs to retry or dismiss, automations and changes agents proposed, and automations missing a tool or variable.",
     ["failed", "retry", "dismiss", "proposals", "review", "attention"],
   ),
-  // Sail › limits & safety
+  // Agent controls
   draft(
     "sail.limits.spending",
     "Spending & timing",
@@ -415,7 +417,7 @@ const WRITTEN: ReadonlyArray<Draft> = [
   draft(
     "sail.limits.agent-defaults",
     "Defaults for agent runs",
-    "Where Sail's agents run, their budget and timeout, and T3 Code access. Each automation can override them; models are set in Agents → Operations.",
+    "Where Sail's agents run, their budget and timeout, and T3 Code access. Each automation can override them; models are set on the Models page.",
     ["runner", "budget", "timeout", "headless", "t3 code", "defaults"],
   ),
   draft("sail.limits.advanced", "Advanced", "Preview everything, and how long a finished run's worktree is kept.", [
@@ -495,7 +497,7 @@ const WRITTEN: ReadonlyArray<Draft> = [
     "Values custom automations read as {{vars.name}}, an environment variable or vars on stdin. An automation that needs one doesn't run in a project where it has no value. Not for secrets.",
     ["vars", "parameters", "environment variable", "stdin", "{{vars", "project", "per project", "override"],
   ),
-  // Agents › Providers
+  // Providers
   draft(
     "agents.providers.t3-code.open-links-in",
     "Open thread links in",
@@ -520,7 +522,7 @@ const WRITTEN: ReadonlyArray<Draft> = [
     "What each machine has of the providers switched on: each CLI's version and path, the board's MCP server in it, its models and your own MCP servers, as the machine last said. Rescan asks again.",
     ["machine", "fleet", "rescan", "version", "installed", "cli path", "offline", "last report", "this computer"],
   ),
-  // Agents › Skills
+  // Skills
   draft(
     "agents.skills.library",
     "The board's skills",
@@ -539,7 +541,7 @@ const WRITTEN: ReadonlyArray<Draft> = [
     "The AGENTS.md snippet to copy for an agent that reads no skills.",
     ["agents.md", "snippet", "copy", "instructions"],
   ),
-  // Integrations › GitHub, Ticket systems
+  // Source control & issues › GitHub, Ticket systems
   draft(
     "integrations.github.gh",
     "GitHub CLI (gh)",
@@ -564,7 +566,7 @@ const WRITTEN: ReadonlyArray<Draft> = [
     "The issue trackers whose keys and URLs become links, and whose tickets can be imported as tasks.",
     ["jira", "linear", "issue key", "ticket", "link template", "key pattern", "import tools", "preset"],
   ),
-  // Server › Fleet
+  // Cortex › Fleet
   draft("server.fleet.list", "Fleet", "The computers the server runs tasks on, for every board.", [
     "machines",
     "remote machine",
@@ -596,7 +598,7 @@ const WRITTEN: ReadonlyArray<Draft> = [
     "Let this board run tasks on the computer this app runs on, with its runner. The app asks you first.",
     ["desktop app", "this computer", "runner", "join", "cortex", "laptop"],
   ),
-  // Server › Devices
+  // Sign-in & devices
   draft(
     "server.devices.sign-in",
     "Sign-in",
@@ -621,7 +623,7 @@ const WRITTEN: ReadonlyArray<Draft> = [
     "Ends every other browser's session at once. Agents and machines stay connected.",
     ["log out", "sign out everywhere", "sessions", "signed in"],
   ),
-  // Server › Move server
+  // Cortex › Move server
   draft(
     "server.fleet.always-on",
     "Put your server on an always-on machine",
@@ -652,7 +654,7 @@ const WRITTEN: ReadonlyArray<Draft> = [
     "On the server that moved: where it went, and how long this copy stays.",
     ["moved", "archived", "read-only", "new address"],
   ),
-  // Server › Boards
+  // Boards
   draft(
     "server.boards.list",
     "Boards",
@@ -715,7 +717,7 @@ const WRITTEN: ReadonlyArray<Draft> = [
     "Upload a board file and build its boards here, with their history. Sail is paused on each.",
     ["import", "upload", "file", "boards file", "migrate", "restore", "transfer"],
   ),
-  // Integrations › Model prices
+  // Models › Model prices
   draft(
     "integrations.model-prices.fetch",
     "Fetch prices from LiteLLM",
@@ -728,7 +730,7 @@ const WRITTEN: ReadonlyArray<Draft> = [
     "Which prices usage estimates use and when they were fetched, with Refresh now.",
     ["refresh", "update prices", "fetch now", "litellm", "built-in"],
   ),
-  // Project
+  // Projects
   draft("project.general.name", "Project name", "Shown on the lane header and in the sidebar.", [
     "rename",
     "title",
@@ -794,7 +796,7 @@ const WRITTEN: ReadonlyArray<Draft> = [
   draft(
     "project.danger-zone.archive",
     "Archive project",
-    "Hides the lane and its tasks. Restore it any time from Board settings.",
+    "Hides the lane and its tasks. Restore it any time under Archived projects.",
     ["hide", "remove", "restore"],
   ),
   draft(
@@ -928,32 +930,12 @@ function generated(): Draft[] {
   ];
 }
 
-function resolve(entry: Draft): SettingsIndexEntry {
-  const section = sectionOf(entry.id);
-  if (!section) throw new Error(`Settings index: ${entry.id} is not under a sub-section`);
-  const group = SETTINGS_GROUPS.find((g) => g.sections.includes(section))!;
-  return {
-    kind: "row",
-    foldedIn: null,
-    ...entry,
-    group: group.id,
-    groupLabel: group.label,
-    sectionId: section.id,
-    sectionLabel: section.label,
-  };
-}
-
 // Cards that name a thing the user would call a section: the entry says "card" so a row of the same name sorts first.
 const CARD_IDS: ReadonlySet<string> = new Set([
   ORCHESTRATE_ID,
   "sail.limits.spending",
   "sail.limits.agent-defaults",
   "sail.limits.advanced",
-  "board.data.backup",
-  "board.data.archived-projects",
-  "board.data.recently-deleted",
-  "tasks.new-tasks.templates",
-  "tasks.new-tasks.issue-import",
   "agents.models.tiers.list",
   "agents.models.custom.list",
   "agents.skills.library",
@@ -961,39 +943,64 @@ const CARD_IDS: ReadonlySet<string> = new Set([
   "sail.limits.variables",
 ]);
 
-/** Every sub-section, card and row of the settings page, in page order. */
+/** Every page, section, card and row of Settings, in sidebar order. */
 export function settingsIndex(): SettingsIndexEntry[] {
-  const sections: SettingsIndexEntry[] = SETTINGS_GROUPS.flatMap((group) =>
-    group.sections.map((section) => ({
-      id: section.id,
-      kind: "section" as const,
-      title: section.label,
-      description: `${group.label} settings`,
-      keywords: section.keywords,
-      group: group.id,
-      groupLabel: group.label,
-      sectionId: section.id,
-      sectionLabel: section.label,
-      foldedIn: null,
-    })),
-  );
-  const rows = [...WRITTEN, ...generated()].map((entry) =>
-    resolve(CARD_IDS.has(entry.id) ? { ...entry, kind: "card" } : entry),
-  );
-  const order = new Map(SETTINGS_GROUPS.flatMap((g) => g.sections).map((s, i) => [s.id, i] as const));
-  // A stable sort: within a sub-section, the section itself first, then its entries as written above.
-  return [...sections, ...rows].sort(
-    (a, b) => order.get(a.sectionId)! - order.get(b.sectionId)! || kindRank(a) - kindRank(b),
+  const rows = new Map<SettingsSectionDef, Draft[]>();
+  // What the index says of a section that is one card, whose id is the section's.
+  const own = new Map<SettingsSectionDef, Draft>();
+  for (const entry of [...WRITTEN, ...generated()]) {
+    const section = sectionOf(entry.id);
+    if (!section) throw new Error(`Settings index: ${entry.id} is not under a section`);
+    if (entry.id === section.id) own.set(section, entry);
+    else rows.set(section, [...(rows.get(section) ?? []), entry]);
+  }
+  return SETTINGS_GROUPS.flatMap((group) =>
+    group.pages.flatMap((page) => {
+      const onPage = { page: page.id, pageLabel: page.label, groupLabel: group.label, foldedIn: null };
+      const entries = page.sections.flatMap((section): SettingsIndexEntry[] => {
+        const inSection = { ...onPage, sectionId: section.id, sectionLabel: section.label };
+        const written = own.get(section);
+        return [
+          {
+            ...inSection,
+            id: section.id,
+            kind: "section",
+            title: section.label,
+            description: written?.description ?? `${page.label} settings`,
+            keywords: [...section.keywords, ...(written?.keywords ?? [])],
+          },
+          ...(rows.get(section) ?? []).map((entry): SettingsIndexEntry => ({
+            kind: CARD_IDS.has(entry.id) ? "card" : "row",
+            ...inSection,
+            ...entry,
+          })),
+        ];
+      });
+      // A section named like its page stands for the page; other pages get an entry of their own.
+      if (page.sections.some((section) => section.label === page.label)) return entries;
+      const itself: SettingsIndexEntry = {
+        ...onPage,
+        id: page.id,
+        kind: "section",
+        title: page.label,
+        description: `${page.sections.map((section) => section.label).join(", ")}.`,
+        keywords: [],
+        sectionId: page.id,
+        sectionLabel: page.label,
+      };
+      return [itself, ...entries];
+    }),
   );
 }
 
-const kindRank = (entry: SettingsIndexEntry) => (entry.kind === "section" ? 0 : 1);
+/** Whether an entry stands for its whole page: its own, or its section of the same name. */
+export const isPageEntry = (entry: SettingsIndexEntry): boolean =>
+  entry.kind === "section" && entry.sectionLabel === entry.pageLabel;
 
-/** "Group › Sub-section": where an entry is, as shown under its title. */
+/** "Heading › Page": where an entry is, as shown under its title. */
 export function settingsLocation(entry: SettingsIndexEntry): string {
-  // A sub-section named like its group (Sail's own) adds nothing.
-  if (entry.kind === "section" || entry.sectionLabel === entry.groupLabel) return entry.groupLabel;
-  return `${entry.groupLabel} › ${entry.sectionLabel}`;
+  // A page itself is under its heading.
+  return isPageEntry(entry) ? entry.groupLabel : `${entry.groupLabel} › ${entry.pageLabel}`;
 }
 
 /**

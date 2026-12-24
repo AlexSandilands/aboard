@@ -1,44 +1,89 @@
 import { describe, expect, it } from "vitest";
 import {
   automationOfTarget,
-  sailTabOf,
   editorListSection,
+  FIRST_SETTINGS_PAGE,
   isEditorPath,
-  isSettingsGroup,
+  isPageShown,
+  isRunsTarget,
+  isSettingsPage,
+  movedSettingsPath,
+  pageInstead,
+  pageOfPath,
   parseSettingsTarget,
   providerOfTarget,
   redirectSettingsTarget,
   sectionOf,
   SETTINGS_GROUPS,
-  settingsGroup,
+  SETTINGS_PAGE_IDS,
+  SETTINGS_PAGES,
+  settingsCrumbs,
   settingsPaletteEntries,
-  visibleSections,
 } from "./settingsNav.logic";
 
 describe("SETTINGS_GROUPS", () => {
-  it("gives every section a unique id under its group", () => {
-    const ids = SETTINGS_GROUPS.flatMap((group) => group.sections.map((s) => s.id));
+  it("has every page once, in the sidebar's order, under five headings", () => {
+    expect(SETTINGS_GROUPS.map((group) => group.label)).toEqual(["App", "Workflow", "Agents", "Sail", "Server"]);
+    expect(SETTINGS_PAGES.map((page) => page.id)).toEqual([...SETTINGS_PAGE_IDS]);
+    expect(SETTINGS_PAGES[0]!.id).toBe(FIRST_SETTINGS_PAGE);
+  });
+
+  it("gives every section a unique id, and every row one place", () => {
+    const ids = SETTINGS_PAGES.flatMap((page) => page.sections.flatMap((s) => [s.id, ...s.rows]));
     expect(new Set(ids).size).toBe(ids.length);
-    for (const group of SETTINGS_GROUPS) {
-      for (const section of group.sections) expect(section.id.startsWith(`${group.id}.`)).toBe(true);
-    }
+  });
+
+  it("gives every page a section, and a single section the page's name", () => {
+    expect(SETTINGS_PAGES.filter((page) => page.sections.length === 0)).toEqual([]);
+    const alone = SETTINGS_PAGES.filter((page) => page.sections.length === 1);
+    expect(alone.map((page) => page.sections[0]!.label)).toEqual(alone.map((page) => page.label));
   });
 });
 
 describe("parseSettingsTarget", () => {
-  it("splits a target into its group and the anchor to scroll to", () => {
-    expect(parseSettingsTarget("tasks")).toEqual({ group: "tasks", anchor: null });
-    expect(parseSettingsTarget("tasks.review")).toEqual({ group: "tasks", anchor: "tasks.review" });
+  it("splits a target into its page and the anchor to scroll to", () => {
+    expect(parseSettingsTarget("tasks")).toEqual({ page: "tasks", anchor: null });
+    expect(parseSettingsTarget("tasks.review")).toEqual({ page: "tasks", anchor: "tasks.review" });
     expect(parseSettingsTarget("agents.providers.claude-code.cli-path")).toEqual({
-      group: "agents",
+      page: "providers",
       anchor: "agents.providers.claude-code.cli-path",
     });
   });
 
-  it("reads a target on the old Providers and Models pages as the one on Agents", () => {
-    expect(redirectSettingsTarget("providers")).toBe("agents.providers");
+  it("finds the page of a section that left the page its id names", () => {
+    const page = (target: string) => parseSettingsTarget(target)?.page;
+    expect(page("board.appearance.theme")).toBe("appearance");
+    expect(page("board.notifications")).toBe("general");
+    expect(page("board.time-zone")).toBe("cortex");
+    expect(page("integrations.model-prices")).toBe("models");
+    expect(page("tasks.suggestions")).toBe("skills");
+    expect(page("sail.limits.quiet-hours")).toBe("agent-controls");
+    expect(page("server.devices.add")).toBe("devices");
+    // Sections that were split: the backups, the archived projects and the deleted tasks; the two halves of New tasks.
+    expect(page("board.data.backup-interval")).toBe("backups");
+    expect(page("board.data.machine-name")).toBe("backups");
+    expect(page("board.data.archived-projects")).toBe("projects");
+    expect(page("board.data.trash-retention")).toBe("tasks");
+    expect(page("tasks.new-tasks.templates")).toBe("tasks");
+    expect(page("tasks.new-tasks.import-budget")).toBe("source-control");
+  });
+
+  it("opens the old groups on the page that took their first section", () => {
+    const page = (target: string) => parseSettingsTarget(target);
+    expect(page("board")).toEqual({ page: "general", anchor: null });
+    expect(page("agents")).toEqual({ page: "providers", anchor: null });
+    expect(page("sail")).toEqual({ page: "automations", anchor: null });
+    expect(page("integrations")).toEqual({ page: "source-control", anchor: null });
+    expect(page("server")).toEqual({ page: "cortex", anchor: null });
+    expect(page("project")).toEqual({ page: "projects", anchor: null });
+    expect(page("board.data")).toEqual({ page: "backups", anchor: "board.data.backup" });
+    expect(page("tasks.new-tasks")).toEqual({ page: "tasks", anchor: "tasks.new-tasks.templates" });
+  });
+
+  it("reads a target on the old Providers and Models pages as the one it is now", () => {
+    expect(redirectSettingsTarget("providers")).toBe("providers");
     expect(redirectSettingsTarget("providers.codex.cli-path")).toBe("agents.providers.codex.cli-path");
-    expect(redirectSettingsTarget("models")).toBe("agents.models");
+    expect(redirectSettingsTarget("models")).toBe("models");
     expect(redirectSettingsTarget("models.custom.list")).toBe("agents.models.custom.list");
     expect(redirectSettingsTarget("models.operations.reviewer")).toBe("agents.operations.reviewer");
     expect(redirectSettingsTarget("modelsx")).toBe("modelsx");
@@ -46,7 +91,7 @@ describe("parseSettingsTarget", () => {
 
   it("reads a target from before Providers had its own page as the one it moved to", () => {
     expect(parseSettingsTarget("integrations.claude-code.cli-path")).toEqual({
-      group: "agents",
+      page: "providers",
       anchor: "agents.providers.claude-code.cli-path",
     });
     // A provider the board no longer offers lands on the Providers section.
@@ -60,120 +105,17 @@ describe("parseSettingsTarget", () => {
     expect(redirectSettingsTarget("agents.providers.t3-code.open-links-in")).toBe(
       "agents.providers.t3-code.open-links-in",
     );
-    // What stayed in Integrations stays put, and a lookalike prefix isn't moved.
+    // What stayed where it was isn't moved, and a lookalike prefix isn't read as a provider.
     expect(redirectSettingsTarget("integrations.github.poll-prs")).toBe("integrations.github.poll-prs");
-    expect(redirectSettingsTarget("integrations.codexes")).toBe("integrations.codexes");
+    expect(redirectSettingsTarget("integrations.codexes")).toBe("source-control");
   });
 
-  it("rejects a target outside the groups", () => {
-    expect(parseSettingsTarget("nope.thing")).toBeNull();
-    expect(isSettingsGroup("nope")).toBe(false);
-    expect(isSettingsGroup("project")).toBe(true);
-  });
-});
-
-describe("sectionOf", () => {
-  it("maps a section or a row inside it to the section", () => {
-    expect(sectionOf("sail.automations")?.label).toBe("Automations");
-    expect(sectionOf("sail.limits.quiet-hours")?.id).toBe("sail.limits");
-    expect(sectionOf("agents.providers.claude-code.cli-path")?.id).toBe("agents.providers");
-  });
-
-  it("doesn't match a section whose id is only a prefix of another word", () => {
-    expect(sectionOf("tasks.reviewer")).toBeNull();
-    expect(sectionOf("unknown")).toBeNull();
-  });
-});
-
-describe("providers in the list", () => {
-  it("reads the provider a target is about", () => {
-    expect(providerOfTarget("agents.providers.codex.cli-path")).toBe("codex");
-    expect(providerOfTarget("agents.providers.copilot-cli")).toBe("copilot-cli");
-    expect(providerOfTarget("agents.providers")).toBeNull();
-    expect(providerOfTarget("agents.providers.gemini")).toBeNull();
-    expect(providerOfTarget("agents.models.codex")).toBeNull();
-    expect(providerOfTarget("tasks.codex")).toBeNull();
-    expect(providerOfTarget(null)).toBeNull();
-  });
-
-  it("shows only Providers and Custom hand-offs on Agents until one is added, and every other group's sections", () => {
-    const agents = settingsGroup("agents");
-    // No provider can be added yet, but a machine starts the custom hand-offs.
-    expect(visibleSections(agents, []).map((s) => s.id)).toEqual(["agents.providers", "agents.handoffs"]);
-    expect(visibleSections(agents, [{ id: "codex" }]).map((s) => s.id)).toEqual([
-      "agents.providers",
-      "agents.models",
-      "agents.handoffs",
-      "agents.skills",
-      "agents.operations",
-    ]);
-    expect(visibleSections(settingsGroup("tasks"), undefined)).toBe(settingsGroup("tasks").sections);
-  });
-
-  it("shows Board's Desktop app only in the desktop shell", () => {
-    const board = settingsGroup("board");
-    expect(visibleSections(board, undefined).map((s) => s.id)).not.toContain("board.desktop");
-    expect(visibleSections(board, undefined, true).map((s) => s.id)).toContain("board.desktop");
-  });
-
-  it("shows the board's Time zone, in the nav and the palette", () => {
-    expect(visibleSections(settingsGroup("board"), undefined).map((s) => s.id)).toContain("board.time-zone");
-    expect(settingsPaletteEntries().map((e) => e.target)).toContain("board.time-zone");
-  });
-
-  it("shows Devices right below Fleet, then Boards, then Move server", () => {
-    const ids = visibleSections(settingsGroup("server"), undefined).map((s) => s.id);
-    const after = (id: string) => ids[ids.indexOf(id) + 1];
-    expect([after("server.fleet"), after("server.devices"), after("server.boards")]).toEqual([
-      "server.devices",
-      "server.boards",
-      "server.moves",
-    ]);
-    expect(settingsPaletteEntries().map((e) => e.target)).toContain("server.devices");
-  });
-
-  it("shows a project's checks, which its machines run and propose", () => {
-    expect(visibleSections(settingsGroup("project"), undefined).map((s) => s.id)).toContain("project.checks");
-    expect(settingsPaletteEntries().map((e) => e.target)).toContain("project.checks");
-  });
-});
-
-describe("editorListSection", () => {
-  it("returns each editor to the section listing what it edits", () => {
-    expect(editorListSection("tasks")).toBe("tasks.new-tasks");
-    expect(editorListSection("sail")).toBe("sail.automations");
-    // The rule editor's path is under project/, but the rules are listed in the Recurring tasks automation.
-    expect(editorListSection("project")).toBe("sail.automations.recurring");
-    expect(editorListSection("board")).toBe("board");
-  });
-
-  it("names sections that exist", () => {
-    for (const group of ["tasks", "sail"] as const) {
-      expect(sectionOf(editorListSection(group))?.id).toBe(editorListSection(group));
-    }
-    expect(sectionOf(editorListSection("project"))?.id).toBe("sail.automations");
-  });
-});
-
-describe("settingsPaletteEntries", () => {
-  it("has an entry per group and per section, groups marked", () => {
-    const entries = settingsPaletteEntries();
-    expect(entries.filter((e) => e.isGroup).map((e) => e.title)).toEqual([
-      "Settings: Board",
-      "Settings: Keybindings",
-      "Settings: Tasks",
-      "Settings: Agents",
-      "Settings: Sail",
-      "Settings: Integrations",
-      "Settings: Server",
-      "Settings: Projects",
-    ]);
-    const review = entries.find((e) => e.target === "tasks.review");
-    expect(review).toMatchObject({ title: "Settings: Review", isGroup: false });
-    expect(review?.searchTerms).toContain("Tasks");
-    // No second "Settings: Sail" for the Sail page's own section.
-    expect(entries.filter((e) => e.title === "Settings: Sail")).toHaveLength(1);
-    expect(entries.filter((e) => e.title === "Settings: Models")).toHaveLength(1);
+  it("reads targets from when the server's sections were in Integrations", () => {
+    expect(parseSettingsTarget("integrations.fleet")).toEqual({ page: "cortex", anchor: "server.fleet" });
+    expect(redirectSettingsTarget("integrations.devices.add")).toBe("server.devices.add");
+    expect(redirectSettingsTarget("integrations.boards.files")).toBe("server.boards.files");
+    expect(redirectSettingsTarget("integrations.server.move")).toBe("server.moves.move");
+    expect(redirectSettingsTarget("integrations.github.app")).toBe("integrations.github.app");
   });
 
   it("sends the model settings that moved to where they are now", () => {
@@ -183,7 +125,7 @@ describe("settingsPaletteEntries", () => {
     expect(redirectSettingsTarget("tasks.review.model")).toBe("agents.operations.reviewer");
     expect(redirectSettingsTarget("tasks.new-tasks.import-model")).toBe("agents.operations.issueImport");
     expect(parseSettingsTarget("project.review-skill.model")).toEqual({
-      group: "project",
+      page: "projects",
       anchor: "project.overrides.reviewer",
     });
     expect(redirectSettingsTarget("tasks.review.rounds")).toBe("tasks.review.rounds");
@@ -208,7 +150,7 @@ describe("settingsPaletteEntries", () => {
     // Through an older move too.
     expect(redirectSettingsTarget("tasks.review.model", "p1")).toBe("project.overrides.reviewer");
     expect(parseSettingsTarget("tasks.planning.skill", "p1")).toEqual({
-      group: "project",
+      page: "projects",
       anchor: "project.overrides.plan-skill",
     });
     // Without a project they are the board's rows, and other rows stay where they are.
@@ -216,35 +158,47 @@ describe("settingsPaletteEntries", () => {
     expect(redirectSettingsTarget("tasks.review.rounds", "p1")).toBe("tasks.review.rounds");
     expect(redirectSettingsTarget("sail.limits.variables.list", "p1")).toBe("sail.limits.variables.list");
   });
-});
 
-describe("the Server group", () => {
-  it("reads targets from when its sections were in Integrations", () => {
-    expect(parseSettingsTarget("integrations.fleet")).toEqual({ group: "server", anchor: "server.fleet" });
-    expect(redirectSettingsTarget("integrations.devices.add")).toBe("server.devices.add");
-    expect(redirectSettingsTarget("integrations.boards.files")).toBe("server.boards.files");
-    expect(redirectSettingsTarget("integrations.server.move")).toBe("server.moves.move");
-    expect(redirectSettingsTarget("integrations.terminal")).toBe("integrations");
-    expect(redirectSettingsTarget("integrations.github.app")).toBe("integrations.github.app");
-  });
-});
-
-describe("the Sail tabs", () => {
-  it("doesn't read targets from before the rename (ADR 0024)", () => {
-    expect(redirectSettingsTarget("autopilot.limits.quiet-hours")).toBe("autopilot.limits.quiet-hours");
+  it("rejects a target nothing knows", () => {
+    expect(parseSettingsTarget("nope.thing")).toBeNull();
+    // Targets from before the rename aren't read (ADR 0024).
     expect(parseSettingsTarget("autopilot.automations")).toBeNull();
-    expect(parseSettingsTarget("server.fleet")).toEqual({ group: "server", anchor: "server.fleet" });
+    expect(isSettingsPage("nope")).toBe(false);
+    expect(isSettingsPage("project")).toBe(false);
+    expect(isSettingsPage("projects")).toBe(true);
+  });
+});
+
+describe("sectionOf", () => {
+  it("maps a section or a row inside it to the section", () => {
+    expect(sectionOf("sail.automations")?.label).toBe("Automations");
+    expect(sectionOf("sail.limits.quiet-hours")?.id).toBe("sail.limits");
+    expect(sectionOf("agents.providers.claude-code.cli-path")?.id).toBe("agents.providers");
   });
 
-  it("knows which tab a target is on", () => {
-    expect(sailTabOf("sail.limits.quiet-hours")).toBe("limits");
-    expect(sailTabOf("sail.runs")).toBe("runs");
-    expect(sailTabOf("sail.automations.fix_prs")).toBe("automations");
-    expect(sailTabOf("sail.limitsx")).toBe("automations");
-    expect(sailTabOf(null)).toBe("automations");
+  it("maps a row that kept its old id to the section showing it now", () => {
+    expect(sectionOf("board.data.trash-retention")?.id).toBe("board.data.recently-deleted");
+    expect(sectionOf("tasks.new-tasks.import-enabled")?.id).toBe("tasks.new-tasks.issue-import");
   });
 
-  it("reads the automation a target picks, but not the tab's own rows", () => {
+  it("doesn't match a section whose id is only a prefix of another word", () => {
+    expect(sectionOf("tasks.reviewer")).toBeNull();
+    expect(sectionOf("unknown")).toBeNull();
+  });
+});
+
+describe("what a target selects", () => {
+  it("reads the provider a target is about", () => {
+    expect(providerOfTarget("agents.providers.codex.cli-path")).toBe("codex");
+    expect(providerOfTarget("agents.providers.copilot-cli")).toBe("copilot-cli");
+    expect(providerOfTarget("agents.providers")).toBeNull();
+    expect(providerOfTarget("agents.providers.gemini")).toBeNull();
+    expect(providerOfTarget("agents.models.codex")).toBeNull();
+    expect(providerOfTarget("tasks.codex")).toBeNull();
+    expect(providerOfTarget(null)).toBeNull();
+  });
+
+  it("reads the automation a target picks, but not the page's own rows", () => {
     expect(automationOfTarget("sail.automations.review_prs")).toBe("review_prs");
     expect(automationOfTarget("sail.automations.custom:abc")).toBe("custom:abc");
     expect(automationOfTarget("sail.automations.pause-sail")).toBeNull();
@@ -252,11 +206,111 @@ describe("the Sail tabs", () => {
     expect(automationOfTarget("sail.limits.preview-everything")).toBeNull();
   });
 
-  it("counts the Runs and Limits tabs as pages, not editors", () => {
-    expect(isEditorPath("/settings/sail")).toBe(false);
-    expect(isEditorPath("/settings/sail/limits")).toBe(false);
-    expect(isEditorPath("/settings/sail/runs/all")).toBe(false);
-    expect(isEditorPath("/settings/sail/custom/new")).toBe(true);
+  it("knows a target on the Runs tab", () => {
+    expect(isRunsTarget("sail.runs")).toBe(true);
+    expect(isRunsTarget("sail.runs.delete")).toBe(true);
+    expect(isRunsTarget("sail.runsx")).toBe(false);
+    expect(isRunsTarget(null)).toBe(false);
+  });
+});
+
+describe("pages by setup", () => {
+  const all = { signsIn: true, hasProvider: true };
+  const shown = (setup: Parameters<typeof isPageShown>[1]) => SETTINGS_PAGE_IDS.filter((id) => isPageShown(id, setup));
+
+  it("shows all sixteen where people sign in and a provider is on", () => {
+    expect(shown(all)).toHaveLength(16);
+    expect(SETTINGS_PAGE_IDS.map((id) => pageInstead(id, all)).filter(Boolean)).toEqual([]);
+  });
+
+  it("hides Sign-in & devices where nobody signs in, and opens Cortex for it", () => {
+    const setup = { ...all, signsIn: false };
+    expect(shown(setup)).toEqual(SETTINGS_PAGE_IDS.filter((id) => id !== "devices"));
+    expect(pageInstead("devices", setup)).toBe("cortex");
+  });
+
+  it("hides Models and Skills until a provider is on, and opens Providers for them", () => {
+    const setup = { ...all, hasProvider: false };
+    expect(shown(setup)).toEqual(SETTINGS_PAGE_IDS.filter((id) => id !== "models" && id !== "skills"));
+    expect(pageInstead("models", setup)).toBe("providers");
+    expect(pageInstead("skills", setup)).toBe("providers");
+    // A machine starts the custom hand-offs, with no provider on this board.
+    expect(isPageShown("handoffs", setup)).toBe(true);
+  });
+
+  it("lists no such page, and sends nobody away from one, while the setup is unknown", () => {
+    const setup = { signsIn: undefined, hasProvider: undefined };
+    expect(shown(setup)).toHaveLength(13);
+    for (const id of ["devices", "models", "skills"] as const) expect(pageInstead(id, setup)).toBeNull();
+  });
+
+  it("never opens a page that can be missing itself", () => {
+    const none = { signsIn: false, hasProvider: false };
+    const opened = SETTINGS_PAGE_IDS.map((id) => pageInstead(id, none)).filter((id) => id !== null);
+    expect(opened).toEqual(["providers", "providers", "cortex"]);
+    expect(opened.every((id) => isPageShown(id, none))).toBe(true);
+  });
+});
+
+describe("settings paths", () => {
+  it("reads the page a path is on", () => {
+    expect(pageOfPath("/settings/tasks")).toBe("tasks");
+    expect(pageOfPath("/settings/automations/runs/all")).toBe("automations");
+    expect(pageOfPath("/settings/board")).toBeNull();
+    expect(pageOfPath("/settings")).toBeNull();
+  });
+
+  it("moves the old Sail and Projects sub-pages, keeping what they point at", () => {
+    expect(movedSettingsPath("sail/limits")).toBe("agent-controls");
+    expect(movedSettingsPath("sail/runs/all")).toBe("automations/runs/all");
+    expect(movedSettingsPath("sail/custom/c1/review")).toBe("automations/custom/c1/review");
+    expect(movedSettingsPath("project/recurring/r1")).toBe("automations/recurring/r1");
+    // The router's catch-all for them takes the page's own address too.
+    expect(movedSettingsPath("project/")).toBe("projects");
+    expect(movedSettingsPath("sail/")).toBe("automations");
+  });
+
+  it("returns each editor to where what it edits is listed", () => {
+    expect(editorListSection("/settings/tasks/templates/new")).toBe("tasks.new-tasks.templates");
+    // The page itself: its list's own anchor is past the tabs.
+    expect(editorListSection("/settings/automations/custom/new")).toBe("automations");
+    expect(editorListSection("/settings/automations/recurring/r1")).toBe("sail.automations.recurring");
+    expect(sectionOf("tasks.new-tasks.templates")?.id).toBe("tasks.new-tasks.templates");
+    expect(sectionOf("sail.automations.recurring")?.id).toBe("sail.automations");
+  });
+
+  it("counts the Runs tab as a page, not an editor", () => {
+    expect(isEditorPath("/settings/automations")).toBe(false);
+    expect(isEditorPath("/settings/automations/runs/all")).toBe(false);
+    expect(isEditorPath("/settings/automations/custom/new")).toBe(true);
     expect(isEditorPath("/settings/tasks/templates/new")).toBe(true);
+  });
+
+  it("names the heading, the page and the editor in the top bar", () => {
+    expect(settingsCrumbs("agent-controls", null)).toEqual(["Sail", "Agent controls"]);
+    expect(settingsCrumbs("tasks", "New template")).toEqual(["Workflow", "Tasks", "New template"]);
+  });
+});
+
+describe("settingsPaletteEntries", () => {
+  const entries = settingsPaletteEntries();
+
+  it("has an entry per page, marked, in the sidebar's order", () => {
+    expect(entries.filter((e) => e.isPage).map((e) => e.title)).toEqual(
+      SETTINGS_PAGES.map((page) => `Settings: ${page.label}`),
+    );
+  });
+
+  it("has an entry per section that isn't its page by another name", () => {
+    const review = entries.find((e) => e.target === "tasks.review");
+    expect(review).toMatchObject({ title: "Settings: Review", page: "tasks", isPage: false });
+    expect(review?.searchTerms).toContain("Tasks");
+    expect(entries.map((e) => e.target)).toEqual(
+      expect.arrayContaining(["board.time-zone", "project.checks", "server.moves"]),
+    );
+    const titles = entries.map((e) => e.title);
+    expect(titles.filter((title, i) => titles.indexOf(title) !== i)).toEqual([]);
+    // The page found by what its one section is about.
+    expect(entries.find((e) => e.target === "devices")?.searchTerms).toContain("sign out");
   });
 });

@@ -60,7 +60,7 @@ export function ProjectRuleRows({ project, withAdd = false }: { project: Project
   const navigate = useNavigate();
   const onEdit = (ruleId: string) =>
     void navigate({
-      to: "/settings/project/recurring/$ruleId",
+      to: "/settings/automations/recurring/$ruleId",
       params: { ruleId },
       // The editor's `?project=` is the rule's project.
       search: { project: project.id },

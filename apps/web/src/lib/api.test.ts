@@ -11,7 +11,7 @@ const list = (current: string) => ({ boards: [], current, canManage: true });
 
 const load = async () => {
   vi.resetModules();
-  vi.stubGlobal("location", { pathname: "/settings/server", origin: "http://127.0.0.1:4317" });
+  vi.stubGlobal("location", { pathname: "/settings/cortex", origin: "http://127.0.0.1:4317" });
   vi.stubGlobal("sessionStorage", { getItem: () => null, setItem: () => {} });
   vi.stubGlobal("fetch", fetched);
   return import("./api");

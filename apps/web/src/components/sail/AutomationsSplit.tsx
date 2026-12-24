@@ -307,8 +307,8 @@ export function AutomationsSplit({
   const selected = ordered.find((i) => i.automation.key === selectedKey) ?? null;
   const select = (automation: string | undefined) =>
     void navigate({
-      to: "/settings/$group",
-      params: { group: "sail" },
+      to: "/settings/$page",
+      params: { page: "automations" },
       search: automation ? { automation } : {},
       replace: true,
     });
@@ -494,7 +494,11 @@ function AutomationDetail({
   // Its notice says why it is off.
   const waiting = custom ? awaitsFirstYes(custom) : false;
   const editCustom = (id: string) =>
-    void navigate({ to: "/settings/sail/custom/$customId", params: { customId: id }, state: FROM_SETTINGS_LIST });
+    void navigate({
+      to: "/settings/automations/custom/$customId",
+      params: { customId: id },
+      state: FROM_SETTINGS_LIST,
+    });
   const field = (f: (typeof automation.fields)[number]) => (
     <AutomationField
       key={f.key}

@@ -546,10 +546,10 @@ export const useDialogs = create<DialogsState>()((set) => ({
   closeImagePreview: () => set({ imagePreview: null }),
 }));
 
-/** The settings page's scroll state, shared by its sidebar list and the page. Not persisted. */
+/** What the settings window's sidebar, header and page share. Not persisted. */
 interface SettingsNavState {
-  /** The section in view (scroll-spy), highlighted in the list. */
-  activeSection: string | null;
+  /** Whether the search is spread over the page, on a window too narrow to keep the sidebar beside it. */
+  searchOpen: boolean;
   /**
    * A section or row to bring into view once it renders. `nonce` repeats a scroll to the same target; `at` lets a
    * request nobody could fulfil expire rather than fire on some later page. `highlight` flashes the element once
@@ -558,17 +558,16 @@ interface SettingsNavState {
   scrollTarget: { id: string; nonce: number; at: number; highlight: boolean } | null;
   /** The board's search when Settings opened, so Back returns to the same view. */
   boardReturn: BoardSearch;
-  setActiveSection: (id: string | null) => void;
+  setSearchOpen: (open: boolean) => void;
   requestScroll: (id: string, highlight?: boolean) => void;
   setBoardReturn: (search: BoardSearch) => void;
 }
 
 export const useSettingsNav = create<SettingsNavState>()((set) => ({
-  activeSection: null,
+  searchOpen: false,
   scrollTarget: null,
   boardReturn: {},
-  // Scroll-spy calls this every scroll frame; an unchanged section skips notifying every subscriber.
-  setActiveSection: (activeSection) => set((s) => (s.activeSection === activeSection ? s : { activeSection })),
+  setSearchOpen: (searchOpen) => set({ searchOpen }),
   requestScroll: (id, highlight = false) =>
     set((s) => ({ scrollTarget: { id, nonce: (s.scrollTarget?.nonce ?? 0) + 1, at: Date.now(), highlight } })),
   setBoardReturn: (boardReturn) => set({ boardReturn }),

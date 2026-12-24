@@ -1,6 +1,5 @@
-// Settings → Sail: three tabs. Automations (what is happening, what needs you, and every automation in a split
-// card), Runs (the run history) and Limits & safety (the engine's settings and the variables). Runs and Limits have
-// paths of their own; the tab bar ties them together.
+// Settings › Automations: two tabs. Automations (what is happening, what needs you, and every automation in a split
+// card) and Runs (the run history), which has a path of its own; the tab bar ties them together.
 import {
   SAIL_ALL_RUNS,
   automationTitleOf,
@@ -42,7 +41,6 @@ import { useDismissSailRun, useRetrySailRun, useSetSailPaused } from "~/state/mu
 import { useSailOverview, useSailProjectScopes, useBoard } from "~/state/queries";
 import { useBoardAutomations } from "./AutomationRows";
 import { automationReach, isOffEverywhere } from "./automationList.logic";
-import { SailLimits } from "./SailSettingsSection";
 import { AskToFix } from "./AskAgentButtons";
 import { QuickSetup, type QuickSetupState } from "./QuickSetup";
 import { AutomationsSplit, customOf, type ListedAutomation } from "./AutomationsSplit";
@@ -50,23 +48,20 @@ import { HINT_ICONS, useApplyHint, type HintTarget } from "./HealthSections";
 import { pausedForRun } from "./health.logic";
 import { pauseDeliveryText } from "./fleet.logic";
 
-type Tab = "automations" | "runs" | "limits";
+type Tab = "automations" | "runs";
 
 const TABS: ReadonlyArray<{ value: Tab; label: string }> = [
   { value: "automations", label: "Automations" },
   { value: "runs", label: "Runs" },
-  { value: "limits", label: "Limits & safety" },
 ];
 
-/** The tab bar above each of the three tabs. */
-export function SailTabs({ current }: { current: Tab }) {
+/** The tab bar above both tabs. */
+function SailTabs({ current }: { current: Tab }) {
   const navigate = useNavigate();
   const go = (tab: Tab) => {
     if (tab === current) return;
-    if (tab === "automations") void navigate({ to: "/settings/$group", params: { group: "sail" } });
-    else if (tab === "runs") {
-      void navigate({ to: "/settings/sail/runs/$automation", params: { automation: SAIL_ALL_RUNS } });
-    } else void navigate({ to: "/settings/sail/limits" });
+    if (tab === "automations") void navigate({ to: "/settings/$page", params: { page: "automations" } });
+    else void navigate({ to: "/settings/automations/runs/$automation", params: { automation: SAIL_ALL_RUNS } });
   };
   return (
     <nav aria-label="Sail" className="flex gap-1 border-b border-border/60 px-1 sm:px-4">
@@ -90,33 +85,22 @@ export function SailTabs({ current }: { current: Tab }) {
   );
 }
 
-/** A tab with a path of its own (Runs, Limits & safety): the top bar, then the tab bar over its content. */
-export function SailTabPage({ tab, children }: { tab: Exclude<Tab, "automations">; children: ReactNode }) {
+/** The Runs tab, a route of its own: the top bar, then the tab bar over its content. */
+export function SailRunsTab({ children }: { children: ReactNode }) {
   return (
     <>
-      <SettingsTopBar group="sail" />
+      <SettingsTopBar page="automations" />
       <SettingsScroller>
         <div className="space-y-6">
-          <SailTabs current={tab} />
-          <SettingsSubsection id={`sail.${tab}`}>{children}</SettingsSubsection>
+          <SailTabs current="runs" />
+          <SettingsSubsection id="sail.runs">{children}</SettingsSubsection>
         </div>
       </SettingsScroller>
     </>
   );
 }
 
-/** Route component for `/settings/sail/limits`. */
-export function SailLimitsPage() {
-  return (
-    <SailTabPage tab="limits">
-      <EditingControls className="space-y-6">
-        <SailLimits />
-      </EditingControls>
-    </SailTabPage>
-  );
-}
-
-/** The Automations tab, the Sail group page's content: the status strip, Needs you, and the list. */
+/** The Automations tab, the page's content: the status strip, Needs you, and the list. */
 export function SailAutomationsTab() {
   const navigate = useNavigate();
   const overview = useSailOverview();
@@ -180,11 +164,11 @@ export function SailAutomationsTab() {
     const custom = customOf(customs, key);
     if (custom) {
       void navigate({
-        to: "/settings/sail/custom/$customId",
+        to: "/settings/automations/custom/$customId",
         params: { customId: custom.id },
         state: FROM_SETTINGS_LIST,
       });
-    } else void navigate({ to: "/settings/$group", params: { group: "sail" }, search: { automation: key } });
+    } else void navigate({ to: "/settings/$page", params: { page: "automations" }, search: { automation: key } });
   }
 }
 
@@ -359,7 +343,7 @@ function NeedsYou({
                       variant="outline"
                       onClick={() =>
                         void navigate({
-                          to: "/settings/sail/custom/$customId/review",
+                          to: "/settings/automations/custom/$customId/review",
                           params: { customId },
                           state: FROM_SETTINGS_LIST,
                         })

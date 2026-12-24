@@ -34,13 +34,10 @@ export function SettingsGroup({ className, ...props }: ComponentPropsWithoutRef<
   );
 }
 
-/**
- * One entry of the settings list: the anchor its link scrolls to and scroll-spy watches. `id` is the section's
- * stable id from `SETTINGS_GROUPS`. Holds one or more `SettingsSection`s.
- */
+/** One section of a page: the anchor links to it scroll to. `id` is its stable id from `SETTINGS_GROUPS`. */
 export function SettingsSubsection({ id, children }: { id: string; children: ReactNode }) {
   return (
-    <div id={id} data-settings-section={id} className="scroll-mt-4 space-y-6">
+    <div id={id} className="scroll-mt-4 space-y-6">
       {children}
     </div>
   );
@@ -400,7 +397,7 @@ export function FoldedSettingsSection({
   );
 }
 
-/** An inline link to another setting: a group, section or row id (see `useOpenSettings`). */
+/** An inline link to another setting: a page, section or row id (see `useOpenSettings`). */
 export function SettingsLink({ to, children }: { to: string; children: ReactNode }) {
   const openSettings = useOpenSettings();
   return (

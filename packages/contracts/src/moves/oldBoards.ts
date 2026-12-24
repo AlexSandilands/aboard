@@ -187,7 +187,7 @@ export function typedPathMatches(typed: string, dir: string): boolean {
 export const BOARDS_SETTINGS_PLACE = "Settings › Server › Boards";
 
 /** The settings row that brings in the old boards, as a path under a board's page: where the desktop's first run goes. */
-export const OLD_BOARDS_SETTINGS_PATH = "settings/server#server.boards.old-bring";
+export const OLD_BOARDS_SETTINGS_PATH = "settings/boards#server.boards.old-bring";
 
 /**
  * The `from` the desktop's first run puts on `OLD_BOARDS_SETTINGS_PATH` when the owner ticked Bring in my old boards:

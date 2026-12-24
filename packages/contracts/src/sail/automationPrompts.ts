@@ -14,7 +14,7 @@ const SKILL = `${BRAND.id}-automations`;
 const OUTPUT_TAIL_CHARS = 1500;
 const DEFINITION_MAX_CHARS = 6000;
 
-const boardLine = (boardUrl: string) => `Board: ${boardUrl.replace(/\/+$/, "")}/settings/sail`;
+const boardLine = (boardUrl: string) => `Board: ${boardUrl.replace(/\/+$/, "")}/settings/automations`;
 
 const HANDOVER_LINE =
   "It is not set up by that: I have to read it on the board and turn it on there. Give me the link to it and say so; never tell me it is active.";
