@@ -3,9 +3,9 @@ import { describe, expect, it } from "vitest";
 import {
   agoWords,
   backupNow,
+  bucketLeft,
   foundWords,
   goneBoards,
-  imagesLeft,
   keyProblem,
   NEW_REPOSITORY_URL,
   onlyPlace,
@@ -16,9 +16,15 @@ import {
 const NOW = new Date("2026-12-24T15:00:00");
 const REFUSED = "git pull: git@github.com: Permission denied (publickey).";
 
-const bucketOf = (over: { at?: string | null; error?: string; images?: Partial<BucketStatus["images"]> } = {}) => ({
+const bucketOf = (
+  over: { at?: string | null; error?: string; waiting?: number; images?: Partial<BucketStatus["images"]> } = {},
+) => ({
   name: "board-backups",
-  database: { lastCopiedAt: over.at === undefined ? "2026-12-24T14:56:00" : over.at, error: over.error ?? null },
+  database: {
+    lastCopiedAt: over.at === undefined ? "2026-12-24T14:56:00" : over.at,
+    error: over.error ?? null,
+    waiting: over.waiting ?? (over.at === null ? 3 : 0),
+  },
   images: { copied: 3, waiting: 0, missing: 0, lastCopiedAt: null, error: null, ...over.images },
 });
 const repository = { name: "kay/b", url: "", keysUrl: "", keyReadable: true, public: false };
@@ -132,6 +138,24 @@ describe("the status with a bucket", () => {
     expect(now({ bucket: bucketOf({ error: "403" }), status: failed(REFUSED) }).line).not.toContain("bucket");
   });
 
+  it("doesn't say the bucket has everything before it does", () => {
+    const alone = (bucket: BucketStatus) => now({ bucket, repository: null, status });
+    expect(alone(bucketOf({ waiting: 1 }))).toEqual({
+      tone: "muted",
+      title: "Not everything is backed up yet",
+      line: "The storage bucket isn't known to have 1 board yet. Your host keeps a copy as things change.",
+      notes: [],
+      action: null,
+    });
+    expect(alone(bucketOf({ at: null })).line).toContain("isn't known to have 3 boards yet");
+    expect(alone(bucketOf({ images: { waiting: 1, missing: 1 } })).title).toBe("Not everything is backed up yet");
+
+    const failing = (bucket: BucketStatus) => now({ bucket, status: failed(REFUSED) }).line;
+    expect(failing(bucketOf({ at: null }))).toMatch(/The bucket isn't known to have 3 boards yet\.$/);
+    expect(failing(bucketOf({ waiting: 1, images: { waiting: 2 } }))).toMatch(/have 1 board and 2 images yet\.$/);
+    expect(failing(bucketOf({ images: { missing: 1 } }))).not.toContain("up to date");
+  });
+
   it("warns of the bucket while GitHub works", () => {
     expect(now({ bucket: bucketOf({ images: { error: "403" } }) })).toMatchObject({
       tone: "warning",
@@ -140,11 +164,12 @@ describe("the status with a bucket", () => {
     });
   });
 
-  it("counts the images still to come", () => {
-    expect(imagesLeft(bucketOf())).toBeNull();
-    expect(imagesLeft(bucketOf({ images: { waiting: 1, missing: 2 } }))).toBe(
+  it("counts what is still to come", () => {
+    expect(bucketLeft(bucketOf())).toBeNull();
+    expect(bucketLeft(bucketOf({ images: { waiting: 1, missing: 2 } }))).toBe(
       "1 image still to copy, 2 images without a file on the server.",
     );
+    expect(bucketLeft(bucketOf({ waiting: 2 }))).toBe("2 boards not known to be copied.");
   });
 });
 

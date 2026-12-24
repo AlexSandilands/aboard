@@ -25,6 +25,7 @@ import {
 import { defaultRunGit } from "../integrations/backup/backup.ts";
 import { createTestHarness, TEST_SIGN_IN } from "../test/harness.ts";
 import { PROCESS_TEST_TIMEOUT } from "../test/timeouts.ts";
+import { UNPUSHED_FOLDER } from "./unpushed.ts";
 
 // Every board in one repository, in a folder of its own, in one commit (docs/features/backup.md).
 
@@ -359,6 +360,71 @@ describe("the backup of every board", { timeout: PROCESS_TEST_TIMEOUT }, () => {
     expect(two.warnings.join("\n")).toContain("unpushed-backups-");
   });
 
+  it("doesn't take another server's folder for the last backup of a board of that name", async () => {
+    const one = await backupServer();
+    one.github.createRepository(REPO);
+    await one.connect();
+    const two = await backupServer({ github: one.github });
+    const key = await two.post<DeployKey>("key", { repository: REPO });
+    one.github.addKey(REPO, key.publicKey);
+    await two.post("connect", { publicKey: key.publicKey });
+    const trips = await two.s.add("Trips");
+    await one.s.add("Trips");
+    one.github.addKey(REPO, key.publicKey, { readOnly: true });
+    expect((await two.run()).status.lastError).toContain("read only");
+    await one.run();
+    one.github.addKey(REPO, key.publicKey);
+
+    // Its own folder never got there, and it can't be written again: the one on GitHub is the other's.
+    const { backup } = contextOf(two.s, trips).services;
+    const dump = vi.spyOn(backup, "dump").mockImplementation(() => {
+      throw new Error("database disk image is malformed");
+    });
+    const view = await two.run();
+    expect(two.folders()).toContain("trips");
+    expect(view).toMatchObject({ status: { lastError: null }, unread: [{ name: "Trips", saved: false }] });
+    dump.mockRestore();
+    await two.run();
+    // Nor does it need the board to say which is its own.
+    const open = two.s.host.moving.contextOf.bind(two.s.host.moving);
+    vi.spyOn(two.s.host.moving, "contextOf").mockImplementation((id) => (id === trips.id ? null : open(id)));
+    expect((await two.run()).unread).toMatchObject([{ name: "Trips", saved: true }]);
+  });
+
+  it("saves a project once that moves between two boards while they are written", async () => {
+    const b = await backupServer();
+    b.github.createRepository(REPO);
+    const [main] = (await b.s.list()) as [ListedBoard];
+    const personal = await b.s.add("Personal");
+    const task = addTask(b.s, personal, "Travels");
+    await b.connect();
+
+    const taskFiles = () => b.files().filter((file) => file.includes("/tasks/"));
+    expect(taskFiles()).toHaveLength(1);
+    // Right after the first board was read, which is before the second: once each way.
+    for (const [from, to] of [
+      [personal, main],
+      [main, personal],
+    ] as const) {
+      const { backup } = contextOf(b.s, main).services;
+      const read = backup.dump.bind(backup);
+      const moving: Array<Promise<unknown>> = [];
+      const dump = vi.spyOn(backup, "dump").mockImplementation(() => {
+        const dumped = read();
+        if (moving.length === 0) {
+          const input = { projectId: task.projectId, into: null, to: { board: to.id } };
+          moving.push(b.s.host.projectMoves.move(from.id, input));
+        }
+        return dumped;
+      });
+      expect((await b.run()).status.lastError).toBeNull();
+      await Promise.all(moving);
+      dump.mockRestore();
+      expect(contextOf(b.s, to).services.tasks.summaries({})).toHaveLength(1);
+      expect(taskFiles().map((file) => file.split("/")[0])).toEqual([to.name.toLowerCase()]);
+    }
+  });
+
   it("goes on after a run that was killed amid a rebase, with folders half written", async () => {
     const b = await backupServer();
     b.github.createRepository(REPO);
@@ -549,6 +615,40 @@ describe("a board that was archived while the backup failed", { timeout: PROCESS
   });
 });
 
+/** Connects another repository. */
+async function goElsewhere(b: Awaited<ReturnType<typeof backupServer>>): Promise<void> {
+  b.github.createRepository("kay/new");
+  expect((await b.connect("kay/new")).status.lastError).toBeNull();
+}
+
+describe("the storage bucket's copies", () => {
+  it("are of every board only once each has one that is known of", async () => {
+    const b = await backupServer();
+    const [main] = (await b.s.list()) as [ListedBoard];
+    const work = await b.s.add("Work");
+    const images = { copied: 1, waiting: 0, missing: 0, lastCopiedAt: null, error: null };
+    const copied = (board: ListedBoard, lastCopiedAt: string | null) =>
+      vi.spyOn(contextOf(b.s, board).integrations, "bucketStatus").mockReturnValue({
+        name: "boards",
+        database: { lastCopiedAt, error: null, waiting: lastCopiedAt ? 0 : 1 },
+        images,
+      });
+    const at = "2026-12-14T10:00:00.000Z";
+    copied(main, at);
+    copied(work, null);
+    expect((await b.view()).bucket).toMatchObject({
+      database: { lastCopiedAt: at, waiting: 1 },
+      images: { copied: 2 },
+    });
+    copied(work, at);
+    expect((await b.view()).bucket).toMatchObject({ database: { lastCopiedAt: at, waiting: 0 } });
+    // One that can't be opened has nobody to say.
+    const readable = b.s.host.readable();
+    vi.spyOn(b.s.host, "readable").mockReturnValue(readable.filter(({ id }) => id !== work.id));
+    expect((await b.view()).bucket).toMatchObject({ database: { waiting: 1 } });
+  });
+});
+
 describe("connecting a repository", { timeout: PROCESS_TEST_TIMEOUT }, () => {
   it("tells a missing key, one without write access and a wrong repository apart", async () => {
     const b = await backupServer();
@@ -665,6 +765,53 @@ describe("connecting a repository", { timeout: PROCESS_TEST_TIMEOUT }, () => {
     b.github.createRepository(REPO);
     expect((await b.connect()).status.lastError).toBeNull();
     expect(b.files()).toContain("main/manifest.json");
+  });
+
+  it("keeps backups only the clone has, and says where, when it stops or goes somewhere else", async () => {
+    const kept = async (leave: (b: Awaited<ReturnType<typeof backupServer>>) => Promise<unknown>) => {
+      const b = await backupServer();
+      b.github.createRepository(REPO);
+      const [main] = (await b.s.list()) as [ListedBoard];
+      addTask(b.s, main, "Offline");
+      await b.connect();
+      await leave(b);
+      const home = join(b.s.config.homeDir, UNPUSHED_FOLDER);
+      const folders = existsSync(home) ? readdirSync(home).map((name) => join(home, name)) : [];
+      const notices = contextOf(b.s, main).services.notifications.list({ kind: "backup_notice" }).items;
+      return { b, main, folders, notices };
+    };
+    const offline = async (b: Awaited<ReturnType<typeof backupServer>>) => {
+      b.github.removeKeys();
+      addTask(b.s, (await b.s.list())[0]!, "Never pushed");
+      expect((await b.run()).status.lastError).not.toBeNull();
+    };
+    const disconnect = (b: Awaited<ReturnType<typeof backupServer>>) =>
+      b.s.request(`${BACKUPS_PATH}/repository`, { method: "DELETE" });
+
+    // All of it is on GitHub: there is nothing to keep.
+    expect(await kept(disconnect)).toMatchObject({ folders: [], notices: [] });
+
+    for (const next of [disconnect, goElsewhere]) {
+      const { b, folders, notices } = await kept(async (server) => {
+        await offline(server);
+        await next(server);
+      });
+      expect(folders).toHaveLength(1);
+      expect(git(folders[0]!, "log", "--format=%s").split("\n")).toHaveLength(2);
+      expect(notices).toMatchObject([{ title: "Some backups aren't on GitHub", readAt: null }]);
+      expect(notices[0]!.body).toContain(folders[0]);
+      expect(b.warnings.join("\n")).toContain(folders[0]);
+      expect(existsSync(join(b.s.config.homeDir, "git-backup"))).toBe(next === goElsewhere);
+    }
+
+    // Deleted there and made again: what was pushed is nowhere but here.
+    const again = await kept(async (b) => {
+      rmSync(b.github.folderOf(REPO), { recursive: true, force: true });
+      b.github.createRepository(REPO);
+      expect((await b.connect()).status.lastError).toBeNull();
+    });
+    expect(again.folders).toHaveLength(1);
+    expect(again.notices).toHaveLength(1);
   });
 
   it("says when the cookie secret changed, and goes on with a new key", async () => {

@@ -76,6 +76,16 @@ const needsKey = (error: string): boolean => ["key_missing", "read_only"].includ
 /** What went wrong with the bucket's copies; null when all is well. */
 export const bucketProblem = ({ database, images }: BucketStatus): string | null => database.error ?? images.error;
 
+/** What isn't known to be in the bucket yet, as `1 board and 2 images`; null when it has everything. */
+export function bucketLacks({ database, images }: BucketStatus): string | null {
+  const pictures = images.waiting + images.missing;
+  const left = [
+    database.waiting > 0 ? plural(database.waiting, "board") : null,
+    pictures > 0 ? plural(pictures, "image") : null,
+  ].filter((part) => part !== null);
+  return left.length > 0 ? left.join(" and ") : null;
+}
+
 /** Whether everything is backed up, and what to do when it isn't. GitHub speaks first: it is what can be restored from. */
 export function backupNow(
   { bucket, repository, status, unread, boards, waiting }: Backups,
@@ -91,6 +101,7 @@ export function backupNow(
       : `${name} isn't backed up, as it can't be read.`,
   );
   const bucketError = bucket && bucketProblem(bucket);
+  const lacks = bucket && bucketLacks(bucket);
   if (!repository) {
     if (!bucket) {
       return {
@@ -107,6 +118,15 @@ export function backupNow(
         tone: "warning",
         title: "The last backup failed",
         line: `The storage bucket has a problem. ${at ? `The last good copy is from ${dayWords(at, now, locale)}.` : "Nothing has been copied yet."}`,
+        notes: [],
+        action: null,
+      };
+    }
+    if (lacks) {
+      return {
+        tone: "muted",
+        title: at ? "Not everything is backed up yet" : "Not backed up yet",
+        line: `The storage bucket isn't known to have ${lacks} yet. Your host keeps a copy as things change.`,
         notes: [],
         action: null,
       };
@@ -130,7 +150,9 @@ export function backupNow(
       line: [
         error,
         good ? `The last good one is from ${dayWords(good, now, locale)}.` : "None has worked yet.",
-        ...(bucket && !bucketError ? ["The bucket is still up to date."] : []),
+        ...(bucket && !bucketError
+          ? [lacks ? `The bucket isn't known to have ${lacks} yet.` : "The bucket is still up to date."]
+          : []),
       ].join(" "),
       notes,
       action: !repository.keyReadable || needsKey(lastError ?? "") ? "replace" : "run",
@@ -154,9 +176,10 @@ const sinceWords = (iso: string, now: Date, locale?: string): string =>
     ? new Date(iso).toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" })
     : dayWords(iso, now, locale);
 
-/** What of the pasted images isn't in the bucket yet; null when all of them are. */
-export function imagesLeft({ images }: BucketStatus): string | null {
+/** What isn't in the bucket yet, and why; null when all of it is. */
+export function bucketLeft({ database, images }: BucketStatus): string | null {
   const left = [
+    database.waiting > 0 ? `${plural(database.waiting, "board")} not known to be copied` : null,
     images.waiting > 0 ? `${plural(images.waiting, "image")} still to copy` : null,
     images.missing > 0 ? `${plural(images.missing, "image")} without a file on the server` : null,
   ].filter((part) => part !== null);

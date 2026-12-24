@@ -26,6 +26,8 @@ const BackupState = z.object({
   folders: z.record(z.string(), z.string()).default({}),
   /** The folders of boards in commits of the clone that no push has got to GitHub yet, by id. */
   unpushed: z.record(z.string(), z.string()).default({}),
+  /** Each board's `instanceId`, by id: what a manifest says of its owner, kept for when the board itself can't. */
+  instances: z.record(z.string(), z.string()).default({}),
   /** The boards made from a folder of a repository, by `owner/name/folder`. */
   broughtBack: z.record(z.string(), z.string()).default({}),
   /** The board whose own backup became this one, as the server was updated (takeOver.ts). */

@@ -626,7 +626,8 @@ nothing works on the task there Cortex has the machine clean its worktrees.
 - **The database in the bucket.** Litestream runs beside the server and has nothing to ask, so `databaseCopy.ts` compares the
   files it leaves: the newest change on the volume with the newest in the bucket, once a minute. A change that isn't there
   after a minute counts as stuck. Litestream's own error is in the server's log. The list of boards is checked the same way,
-  and every board shows its trouble.
+  and every board shows its trouble. A board without a copy that was seen there counts as `waiting`: its first is on its
+  way, or the board can't be opened, so nobody looks.
 - **The images in the bucket:** how many are copied, waiting, or without a file on the server, and the last error.
 - **GitHub:** the last good run, since when it fails and why, and the boards that couldn't be read. They are kept in
   `server.sqlite`, so a restart doesn't forget them.

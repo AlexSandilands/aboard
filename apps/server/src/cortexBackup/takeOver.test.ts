@@ -14,7 +14,7 @@ import type { BoardsServer } from "../test/boards.ts";
 import type { createGithubSsh } from "../test/fakeGithubSsh.ts";
 import { LOCAL_SIGN_IN } from "../test/serverConfig.ts";
 import { PROCESS_TEST_TIMEOUT } from "../test/timeouts.ts";
-import { UNPUSHED_FOLDER } from "./takeOver.ts";
+import { UNPUSHED_FOLDER } from "./unpushed.ts";
 
 // The first start after each board had a backup of its own (docs/features/backup.md#from-a-backup-of-each-board).
 

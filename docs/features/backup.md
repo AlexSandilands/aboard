@@ -199,7 +199,9 @@ board. A run:
    a branch of the clone, `unpushed-backups-<sha>`, and the clone starts from GitHub's again: the run writes every board whole
    anyway. A backup that was pushed and has since been taken off GitHub isn't pushed again.
 3. **Moves a flat backup** into a folder, in a commit of its own ([The repository](#the-repository)).
-4. **Writes every board** into its folder, one after the other, with the server answering in between.
+4. **Writes every board** into its folder, one after the other, with the server answering in between. When a project
+   [moved to another board](project-moves.md) meanwhile, both boards are written again in one go, or the commit could have the
+   project twice, or not at all.
 5. **Commits once**, only if something changed (`Back up: 2 tasks changed, 1 added`), and pushes. It adds files that a
    `.gitignore` names too (`git add --force`), the repository's or the computer's own, or a rule such as `build/` or `*.png`
    would leave out a board's folder or its images while the run says all is well.
@@ -215,12 +217,20 @@ board. A run:
 - **What is kept** between runs is in `server.sqlite` (`cortexBackup/state.ts`), so it survives a restart and comes along when
   the server moves: the repository, the last good run, since when it fails and why, the boards that couldn't be read, each
   board's folder, and which boards were brought back from which folder. A board counts as backed up (`folders`) only once a
-  push got its folder to GitHub; until then its folder is one of the `unpushed`. The key is beside it in the server's
+  push got its folder to GitHub; until then its folder is one of the `unpushed`. For a board the last run didn't write, the
+  folder's manifest has to name it (`hasCommitted`), as another server's board may have taken the name first. Each board's
+  `instanceId` is kept for that (`instances`), as a board that can't be opened can't say its own. The key is beside it in the server's
   [secrets](cortex.md#secrets). The clone stays behind in a move and is made again.
 - **After a day without a good run**, every board that isn't archived gets one `backup_notice` in its inbox, with a pop-up
   ([notifications](notifications.md)). It is resolved by the next good run, or by disconnecting. A board that
   was archived or couldn't be opened meanwhile catches up as it opens (`opened`). A shorter failure shows on
   the page only, as a laptop is offline for an evening all the time.
+
+- **The clone goes** when the backup is disconnected, connected to another repository, or to one that was deleted and made
+  again. Backups in it that GitHub doesn't have (made offline, set aside, or lost with the repository) may be all there is of a
+  task deleted since, so such a clone is moved to `<data dir>/unpushed-backups/<repository>-<date>` instead (`letGoOfClone`).
+  A `backup_notice` on the default board and the log say where. Cortex doesn't touch it again: the CLI's `import` and
+  `restore-task` read it like any backup repository, and the user deletes it.
 
 `GIT_TERMINAL_PROMPT=0` makes a missing credential fail instead of hanging. When git has no identity, commits use the app's
 name.
@@ -273,7 +283,7 @@ owner, reading included, since it holds every task of every board:
 | `POST …/key` (`{repository}`) | Makes the next key, or returns the one still waiting for that repository                                                                      |
 | `POST …/check`             | Says whether that key can push: `ready`, `key_missing`, `read_only`, `not_found` or `error`, what the repository holds, and whether it is public |
 | `POST …/connect` (`publicKey`, `evenIf`) | Checks again, uses that key from now on and runs the first backup                                                                  |
-| `DELETE …/repository`      | Stops backing up, and forgets the keys and the clone. The repository keeps its backups                                                           |
+| `DELETE …/repository`      | Stops backing up, and forgets the keys and the clone, but for backups GitHub doesn't have. The repository keeps its own                          |
 
 - **The check** is a `git push --dry-run` to a branch that doesn't exist (`githubKeys.ts`). GitHub refuses a read-only key
   before it looks at what is pushed, so nothing is written. GitHub doesn't tell a missing key from a wrong address, and the
@@ -370,9 +380,8 @@ stop, with a line in the log; their repositories stay on GitHub, and can be conn
 keeps the folder it had. Stopped at any point, the next start goes on.
 
 The first board's clone goes on as the server's, and the others' are deleted, but only when GitHub has every commit in them.
-A clone with backups that were never pushed, or that git can't read, is moved to `<data dir>/unpushed-backups/<board id>`, with
-a line in the log that says where. Cortex doesn't touch it again: the CLI's `import` and `restore-task` read it like any backup
-repository, and the user deletes it.
+A clone with backups that were never pushed, or that git can't read, is moved to `<data dir>/unpushed-backups/<board id>`, as
+[the server's own](#the-backup-to-github) would be, with a line in the log that says where.
 
 A board that can't be read then, or whose backup can't be stopped, doesn't keep Cortex from starting: it stays as it is, and
 each start tries again. Its connection becomes the server's if none has been made the server's or been connected since.
@@ -387,7 +396,9 @@ Settings → Backups (`BackupsPage.tsx`) is the same on every board, and works o
   up now**, **Replace the key…** or **Connect GitHub…**). GitHub speaks before the bucket, since it is what can be restored
   from. All wording is in `backups.logic.ts` (`backupNow`), and why a run failed in `backupFailure` (contracts), which the
   notification uses too.
-- **Where it goes**: the storage bucket, which is set where Cortex is hosted and only shown here, and the repository.
+- **Where it goes**: the storage bucket, which is set where Cortex is hosted and only shown here, and the repository. The bucket
+  counts as up to date only once every board is known to have a copy there and no image is outstanding (`bucketLacks`); until
+  then the page says what it lacks.
 - **Restore and download**: Restore, and **Download everything**, a [board file](board-moves.md#board-files) of every board.
 
 ### Moving a project to another board
@@ -481,6 +492,7 @@ together: rows without their cursors would be read again and counted twice. See 
 | `apps/server/src/cortexBackup/restore.ts`              | The boards in the repository, reading a commit, restoring, bringing boards back                 |
 | `apps/server/src/cortexBackup/state.ts`                | What is kept of it in `server.sqlite`                                                           |
 | `apps/server/src/cortexBackup/takeOver.ts`             | Going over from a backup of each board                                                          |
+| `apps/server/src/cortexBackup/unpushed.ts`             | Letting a clone go, or keeping it when it has backups GitHub doesn't                            |
 | `apps/server/src/integrations/backup/backup.ts`        | Running git, and the clone: prepare, pull, commit, push, history, a commit's tree               |
 | `apps/server/src/integrations/backup/githubKeys.ts`, `deployKey.ts` | The two keys, checking one, and git signing in with it and nothing else            |
 | `apps/server/src/http/routes/backup.ts`                | The routes                                                                                      |

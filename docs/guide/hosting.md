@@ -516,6 +516,9 @@ GitHub cuts the server off. **Restore…** in the same place brings back tasks o
 
 **Replace the key…**, in GitHub's **⋯** menu, makes a new key. You need it if you change the cookie secret, which the key is encrypted with.
 
+**Disconnect…** stops the backup, and what is on GitHub stays. If the server still has backups that never got there, it keeps
+them in `unpushed-backups` in its data folder, and a notification says where.
+
 ### Bringing your boards back
 
 Start the server with the same variables and an **empty volume**. It finds no board there, takes all of them from the bucket

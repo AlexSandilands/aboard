@@ -16,7 +16,7 @@ import { useSessionInfo } from "~/state/queries";
 import { leftOutLine } from "../boards/boardFiles.logic";
 import { ListRow, ListRows } from "../shell/listRows";
 import { SettingsNote, SettingsRow, SettingsSection } from "../shell/settingsLayout";
-import { backupNow, bucketProblem, imagesLeft, onlyPlace, PUBLIC_REPOSITORY } from "./backups.logic";
+import { backupNow, bucketLeft, bucketProblem, onlyPlace, PUBLIC_REPOSITORY } from "./backups.logic";
 import { ConnectBackupDialog } from "./ConnectBackupDialog";
 import { FoundBoardsDialog } from "./FoundBoardsDialog";
 import { RestoreDialog } from "./RestoreDialog";
@@ -152,7 +152,7 @@ function WhereItGoes({
             bucketError ? (
               <span className="break-words text-warning-foreground">{bucketError}</span>
             ) : (
-              bucket && imagesLeft(bucket)
+              bucket && bucketLeft(bucket)
             )
           }
         />

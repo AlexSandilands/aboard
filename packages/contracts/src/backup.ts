@@ -240,7 +240,10 @@ const BucketCopy = z.object({
 export const BucketStatus = z.object({
   name: z.string(),
   /** Litestream's copy. `lastCopiedAt` is when the last change got there, which is long ago on a quiet board. */
-  database: BucketCopy,
+  database: BucketCopy.extend({
+    /** How many boards aren't known to have a copy: their first is on its way, or they can't be opened to look. */
+    waiting: z.number().int(),
+  }),
   images: BucketCopy.extend({
     copied: z.number().int(),
     /** Not in the bucket yet. */

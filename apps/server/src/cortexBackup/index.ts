@@ -28,6 +28,7 @@ import { SAIL_LAST_PLACES_KEY } from "../services/sailKeys.ts";
 import { GENERAL_PROJECT_KEY } from "../services/projects.ts";
 import { createRestoring, type Restoring } from "./restore.ts";
 import { CLONE_FOLDER, NO_BACKUP, patchBackupState, readBackupState, SAVED_BY_FILE } from "./state.ts";
+import { letGoOfClone } from "./unpushed.ts";
 
 // Cortex's one backup, of all its boards, to a GitHub repository of its owner's (docs/features/backup.md, ADR 0052): every
 // board into a folder of its own, in one commit, every hour. The clone it commits in is the server's own.
@@ -43,6 +44,8 @@ const STARTUP_DELAY_MS = 15_000;
 const TELL_AFTER_MS = 24 * 60 * 60_000;
 /** The dedupe keys of that notice. */
 const FAILING_NOTICE = "backup_notice:failing:";
+/** The dedupe keys of the one that says where backups were kept that GitHub doesn't have. */
+const KEPT_NOTICE = "backup_notice:kept:";
 
 export interface CortexBackup extends Restoring {
   view(): Backups;
@@ -57,7 +60,7 @@ export interface CortexBackup extends Restoring {
    * private as far as its owner was told.
    */
   connect(input: ConnectBackupInput): Promise<Backups>;
-  /** Stops backing up, and forgets the keys and the clone. What is on GitHub stays. */
+  /** Stops backing up, and forgets the keys and the clone, but for backups only that has. What is on GitHub stays. */
   disconnect(): Promise<void>;
   /** Brings a board's inbox up to date with the backup, as it opens: closed or archived, it heard of nothing. */
   opened(id: string): void;
@@ -161,46 +164,112 @@ export function createCortexBackup(
    * folders `written`, by board, and those of boards that failed `halfway`, which may hold half of one.
    */
   const writeBoards = async (): Promise<{ written: Record<string, string>; halfway: string[] }> => {
-    const halfway: string[] = [];
+    /** The folder of each board that failed, to put back; null while it had none yet. */
+    const failed = new Map<string, string | null>();
     const written: Record<string, string> = {};
     const { unread: before } = state();
     const unread: typeof before = {};
     const claimed = new Set<string>();
-    const starter = leftOut();
-    const all = boards().filter(({ id }) => id !== starter);
-    for (const { id } of all) {
-      // The server answers between two boards: a dump is read and written in one go.
-      await nextTurn();
+
+    /** Reads a board and writes it in one go. Once more, it goes into the folder it had. */
+    const save = (id: string): void => {
       const board = boards().find((b) => b.id === id);
-      if (!board) continue;
+      if (!board) return;
+      const earlier = written[id] ?? failed.get(id);
+      if (earlier) claimed.delete(earlier);
       let used: string | null = null;
       try {
         writeBoard(board, claimed, (folder) => (used = folder));
         written[id] = used!;
+        failed.delete(id);
+        delete unread[id];
       } catch (error) {
         const why = messageOf(error);
         log.warn(`[backup] couldn't back up ${board.name}: ${why}`);
         unread[id] = { since: before[id]?.since ?? now().toISOString(), error: why };
-        if (used) {
-          halfway.push(used);
-          await clone.discard(used);
-        }
+        if (earlier) claimed.add(earlier);
+        failed.set(id, used ?? earlier ?? null);
+        delete written[id];
       }
+    };
+    const putBack = async (id: string): Promise<void> => {
+      const folder = failed.get(id);
+      if (folder) await clone.discard(folder);
+    };
+
+    const { projectMoves } = store;
+    const seen = new Set(projectMoves.done().map((move) => move.id));
+    const starter = leftOut();
+    const ids = new Set(boards().flatMap(({ id }) => (id === starter ? [] : [id])));
+    for (const id of ids) {
+      // The server answers between two boards.
+      await nextTurn();
+      save(id);
+      await putBack(id);
+    }
+    // A project that moved meanwhile may be in the folders of both its boards, or of neither. They are written again with
+    // nothing in between, so that both are of one moment.
+    for (;;) {
+      const moves = projectMoves.done().filter((move) => !seen.has(move.id));
+      if (moves.length === 0) break;
+      const sides = new Set(moves.flatMap((move) => [move.fromBoard, move.toBoard]));
+      for (const { id } of moves) seen.add(id);
+      for (const id of sides) {
+        ids.add(id);
+        save(id);
+      }
+      for (const id of sides) await putBack(id);
     }
     patch({ unread });
-    const failed = Object.values(unread);
-    if (failed.length > 0 && failed.length === all.length) throw new Error(`No board can be read: ${failed[0]!.error}`);
-    return { written, halfway };
+    const errors = Object.values(unread);
+    if (errors.length > 0 && errors.length === ids.size) throw new Error(`No board can be read: ${errors[0]!.error}`);
+    return { written, halfway: [...failed.values()].filter((folder) => folder !== null) };
   };
+
+  /** What the board's manifest calls it, also while the board can't be opened. */
+  const instanceOf = (id: string): string | undefined => host.moving.contextOf(id)?.instanceId ?? state().instances[id];
 
   /**
    * Notes which boards are on GitHub now that a push worked. One that wasn't `written` this time is there when the commit
-   * pushed has its folder: an earlier one of its own may have been set aside, or taken off GitHub.
+   * pushed has a folder of its own: an earlier one may have been set aside, or taken off GitHub, and the folder of that name
+   * be another server's.
    */
   const pushed = async (written: Record<string, string>): Promise<void> => {
-    const there = new Set((await clone.committedFolders()).map((name) => name.toLowerCase()));
-    const earlier = Object.entries(foldersNow()).filter(([, folder]) => there.has(folder.toLowerCase()));
-    patch({ folders: { ...Object.fromEntries(earlier), ...written }, unpushed: {} });
+    const { folders: before, unpushed } = state();
+    const folders = { ...written };
+    for (const id of new Set([...Object.keys(before), ...Object.keys(unpushed)])) {
+      const instance = instanceOf(id);
+      if (id in folders || !instance) continue;
+      for (const folder of [unpushed[id], before[id]]) {
+        if (!folder || !(await clone.hasCommitted(folder, instance))) continue;
+        folders[id] = folder;
+        break;
+      }
+    }
+    patch({ folders, unpushed: {} });
+  };
+
+  /**
+   * Forgets the clone, as the backup goes somewhere else from now on, or nowhere. Backups in it that GitHub doesn't have are
+   * kept beside it, and the owner is told where. `gone` when the repository lost what it had.
+   */
+  const dropClone = (repository: string | null, { gone = false } = {}): void => {
+    const name = [repository?.replace("/", "-") ?? "backup", now().toISOString().slice(0, 10)].join("-");
+    const kept = letGoOfClone(clone.dir, { homeDir: config.homeDir, name, gone });
+    if (!kept) return;
+    log.warn(`[backup] some backups never got to GitHub, or aren't there any more: they are kept in ${kept}`);
+    const all = host.readable().filter((board) => !board.archived);
+    const board = all.find(({ id }) => id === host.defaultId()) ?? all[0];
+    try {
+      board?.ctx.services.notifications.notify({
+        kind: "backup_notice",
+        title: "Some backups aren't on GitHub",
+        body: `${repository ?? "The repository"} doesn't have all of them. They are kept in ${kept}, where Cortex runs. Delete that folder once you don't need it.`,
+        dedupeKey: `${KEPT_NOTICE}${kept}:${now().toISOString()}`,
+      });
+    } catch (cause) {
+      log.warn(`[backup] couldn't tell ${board!.name} about the backups that are kept: ${messageOf(cause)}`);
+    }
   };
 
   /** Tells a board's inbox once the backup has failed for a day, and takes that back when it works again. */
@@ -240,7 +309,15 @@ export function createCortexBackup(
       const { written, halfway } = await writeBoards();
       writeRepoIndex(clone.dir);
       await clone.commitAll(commitMessage, halfway);
-      patch({ unpushed: { ...state().unpushed, ...written } });
+      const { unpushed, instances } = state();
+      const owners = Object.keys(written).flatMap((id) => {
+        const instance = instanceOf(id);
+        return instance ? [[id, instance]] : [];
+      });
+      patch({
+        unpushed: { ...unpushed, ...written },
+        instances: { ...instances, ...Object.fromEntries(owners) },
+      });
       if (error === null) {
         await clone.push();
         await pushed(written);
@@ -378,11 +455,12 @@ export function createCortexBackup(
         );
       }
       await inFlight;
-      const again = state().repository === key.repository;
+      const before = state().repository;
+      const again = before === key.repository;
       const sameBackup = again && found.content === "backup";
       // The clone is of the repository before, or of one deleted and made again under the same name. The first backup
       // writes every board into a new clone.
-      if (!sameBackup) clone.remove();
+      if (!sameBackup) dropClone(before, { gone: again });
       keys.promote(key);
       if (!again) lastRunAt = null;
       patch({ repository: key.repository, ...(again ? (sameBackup ? {} : noFolders) : forgetRuns) });
@@ -391,12 +469,13 @@ export function createCortexBackup(
     },
 
     async disconnect() {
+      const { repository } = state();
       patch({ repository: null, ...forgetRuns });
       keys.forget();
       await inFlight;
       // Again: a run that was under way kept what it had done.
       patch(forgetRuns);
-      clone.remove();
+      dropClone(repository);
       lastRunAt = null;
       tell();
     },
@@ -430,11 +509,20 @@ function isAsNew({ manifest: _manifest, counters: _counters, settings, projects,
   );
 }
 
-/** How the copies in the bucket are doing, for every board at once: the newest change copied, and the first problem. */
+/**
+ * How the copies in the bucket are doing, for every board at once: the newest change copied, the first problem, and how many
+ * boards have no copy that is known of.
+ */
 function bucketOf(host: BoardHost): BucketStatus | null {
-  const each = host.readable().flatMap(({ ctx }) => ctx.integrations.bucketStatus() ?? []);
+  const readable = host.readable().flatMap(({ id, ctx }) => {
+    const status = ctx.integrations.bucketStatus();
+    return status ? [{ id, status }] : [];
+  });
+  const each = readable.map(({ status }) => status);
   const [first] = each;
   if (!first) return null;
+  // One that can't be opened isn't looked after by anybody: whether its copy is whole isn't known.
+  const confirmed = new Set(readable.flatMap(({ id, status }) => (status.database.lastCopiedAt ? [id] : [])));
   const newest = (times: Array<string | null>) => times.reduce((a, b) => (a && b ? (a > b ? a : b) : (a ?? b)), null);
   const sum = (count: (status: BucketStatus) => number) => each.reduce((n, status) => n + count(status), 0);
   return {
@@ -442,6 +530,7 @@ function bucketOf(host: BoardHost): BucketStatus | null {
     database: {
       lastCopiedAt: newest(each.map((b) => b.database.lastCopiedAt)),
       error: each.find((b) => b.database.error)?.database.error ?? null,
+      waiting: host.all().filter(({ id, moved }) => !moved && !confirmed.has(id)).length,
     },
     images: {
       copied: sum((b) => b.images.copied),

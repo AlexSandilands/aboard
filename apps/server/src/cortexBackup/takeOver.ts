@@ -1,12 +1,11 @@
-import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { existsSync, renameSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { githubRepositoryOf } from "@repo/contracts";
 import type { ServerStore } from "../boards/store.ts";
+import { INSTANCE_ID_KEY } from "../context.ts";
 import { openDatabase, transaction, type Db } from "../db/database.ts";
 import { createRepos } from "../db/repos/index.ts";
 import { KEY_IN_USE, NEXT_KEY } from "../integrations/backup/githubKeys.ts";
-import { childEnvironment, GIT_LOCATION_VARS } from "../integrations/childEnv.ts";
 import { logInfo, messageOf, type Logger } from "../integrations/util.ts";
 import {
   BOARD_SECRETS_SALT,
@@ -15,6 +14,7 @@ import {
   type SecretsService,
 } from "../services/access/secrets.ts";
 import { CLONE_FOLDER, patchBackupState, readBackupState, SAVED_BY_FILE, type BackupState } from "./state.ts";
+import { letGoOfClone } from "./unpushed.ts";
 
 // Before there was one backup for all of Cortex, each board had its own: a repository, a key and a clone. The first start
 // on this version makes the first board's the server's, or the first there is when that one has none, and stops the
@@ -24,8 +24,6 @@ import { CLONE_FOLDER, patchBackupState, readBackupState, SAVED_BY_FILE, type Ba
 const TAKEN_KEY = "boardBackupsTaken";
 /** What a board's backup kept in its own settings. */
 const OLD_SETTINGS = ["backupEnabled", "backupDir", "backupRemote", "backupIntervalMinutes"] as const;
-/** In the data dir: the clones of boards whose last backups never got to GitHub, by the board's id. */
-export const UNPUSHED_FOLDER = "unpushed-backups";
 
 interface BoardFiles {
   id: string;
@@ -45,6 +43,8 @@ interface OwnBackup {
   repository: string | null;
   /** The folder it was given there. */
   folder: string | null;
+  /** What that folder's manifest calls the board. */
+  instanceId: string | null;
 }
 
 /**
@@ -83,6 +83,9 @@ export function takeOverBackups(
           connected.flatMap(({ board, folder, repository }) =>
             folder && repository === chosen.repository ? [[board.id, folder]] : [],
           ),
+        ),
+        instances: Object.fromEntries(
+          own.flatMap(({ board, instanceId }) => (instanceId ? [[board.id, instanceId]] : [])),
         ),
         takenFrom: chosen.board.id,
       });
@@ -126,12 +129,9 @@ function settle(
     if (taken && !existsSync(clone)) {
       if (board.first && folder) writeFileSync(join(board.clone, SAVED_BY_FILE), folder);
       renameSync(board.clone, clone);
-    } else if (allPushed(board.clone)) rmSync(board.clone, { recursive: true, force: true, maxRetries: 3 });
-    else {
-      const kept = join(homeDir, UNPUSHED_FOLDER, board.id);
-      mkdirSync(dirname(kept), { recursive: true });
-      renameSync(board.clone, kept);
-      log.warn(`[backup] ${board.name} may have backups that never got to GitHub: they are kept in ${kept}`);
+    } else {
+      const kept = letGoOfClone(board.clone, { homeDir, name: board.id });
+      if (kept) log.warn(`[backup] ${board.name} may have backups that never got to GitHub: they are kept in ${kept}`);
     }
   }
   let keyStays = false;
@@ -148,23 +148,6 @@ function settle(
   return keyStays;
 }
 
-/**
- * Whether GitHub has every commit of a clone, as of its last fetch or push: a backup made offline, or kept on a branch as it
- * couldn't be pushed, is nowhere else. Where git can't say, it isn't known to have them.
- */
-function allPushed(clone: string): boolean {
-  const env = childEnvironment({ GIT_TERMINAL_PROMPT: "0" });
-  for (const key of GIT_LOCATION_VARS) delete env[key];
-  const { status, stdout } = spawnSync("git", ["rev-list", "--count", "--branches", "--not", "--remotes"], {
-    cwd: clone,
-    env,
-    encoding: "utf8",
-    timeout: 10_000,
-    windowsHide: true,
-  });
-  return status === 0 && stdout.trim() === "0";
-}
-
 function read(board: BoardFiles, { cookieSecret, now }: { cookieSecret: string | null; now: () => Date }): OwnBackup {
   const db = openDatabase(board.dbPath);
   try {
@@ -172,6 +155,7 @@ function read(board: BoardFiles, { cookieSecret, now }: { cookieSecret: string |
     const [enabled, , remote] = OLD_SETTINGS.map((key) => settings.get(key));
     const found = enabled === true ? githubRepositoryOf(typeof remote === "string" ? remote : "") : null;
     const name = settings.get("machineName");
+    const instanceId = settings.get(INSTANCE_ID_KEY);
     return {
       board,
       db,
@@ -182,6 +166,7 @@ function read(board: BoardFiles, { cookieSecret, now }: { cookieSecret: string |
       ),
       repository: found && secrets.get(KEY_IN_USE) !== null ? `${found.owner}/${found.repo}` : null,
       folder: typeof name === "string" ? name : null,
+      instanceId: typeof instanceId === "string" ? instanceId : null,
     };
   } catch (error) {
     db.close();

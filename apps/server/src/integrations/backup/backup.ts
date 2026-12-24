@@ -232,10 +232,6 @@ export function createBackupClone({ dir, runGit, log }: { dir: string; runGit: R
     await runGit(["clean", "-fdxq", "--", folder], dir);
   };
 
-  /** The top folders in the last commit, whatever half of a run is on disk. */
-  const committedFolders = async (): Promise<string[]> =>
-    (await git("ls-tree", "-d", "-z", "--name-only", "HEAD")).split("\0").filter(Boolean);
-
   /** Whose folder a commit has, by its manifest; null when that doesn't say, or there is none. */
   const ownerAt = async (commit: string, folder: string): Promise<string | null> => {
     const shown = await runGit(["show", `${commit}:${folder}/manifest.json`], dir);
@@ -244,6 +240,17 @@ export function createBackupClone({ dir, runGit, log }: { dir: string; runGit: R
     } catch {
       return null;
     }
+  };
+
+  /**
+   * Whether the last commit has a backup of the board `instanceId` in `folder`, whatever half of a run is on disk: another
+   * server's board may have the name.
+   */
+  const hasCommitted = async (folder: string, instanceId: string): Promise<boolean> => {
+    // On a case-insensitive disk the folder can be spelled another way in git than on disk.
+    const names = (await git("ls-tree", "-d", "-z", "--name-only", "HEAD")).split("\0");
+    const name = names.find((there) => there.toLowerCase() === folder.toLowerCase());
+    return name !== undefined && (await ownerAt("HEAD", name)) === instanceId;
   };
 
   /**
@@ -360,11 +367,9 @@ export function createBackupClone({ dir, runGit, log }: { dir: string; runGit: R
     commitAll,
     moveFlat,
     discard,
-    committedFolders,
+    hasCommitted,
     placeAt,
     history,
     withTree,
-    /** Forgets it: the backup goes somewhere else from now on, or nowhere. */
-    remove: () => rmSync(dir, { recursive: true, force: true, maxRetries: 3 }),
   };
 }

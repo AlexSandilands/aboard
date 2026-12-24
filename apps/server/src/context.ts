@@ -32,7 +32,8 @@ function readRemote(workspaceRoot: string): { remote: string; remoteUrl: string 
   return remote ? { remote, remoteUrl } : null;
 }
 
-const INSTANCE_ID_KEY = "instanceId";
+/** In a cloud board's settings: whose folder in the backup repository is its own. */
+export const INSTANCE_ID_KEY = "instanceId";
 
 /**
  * A cloud server's id, kept in its database: brought back from the bucket on an empty volume it is the same board, whose
