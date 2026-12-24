@@ -47,56 +47,40 @@ agents, is let in as you, with no token, and nothing from another computer is. C
 
 ## Backup and restore
 
-Each board is one SQLite file in Cortex's data folder. Back it up under **Settings → Backups**, on each
-board if you have [several](boards.md#backups):
+Each board is one SQLite file in Cortex's data folder, so back them up. **Settings → Backups** has one backup for all of
+Cortex, every board and new ones included. It says first when the last backup worked, or what is wrong and what to do.
 
-- **GitHub**: **Connect…** backs the board up to a private repository of yours every hour, signing in with a deploy
-  key the server makes, so it never uses your own git login or a token. The steps are in
+- **GitHub**: **Connect GitHub…** saves every board to a private repository of yours every hour, signing in with a key
+  Cortex makes, so it never uses your own git login or a token. The steps are in
   [Backing up to GitHub](hosting.md#backing-up-to-github). Use a private repository: task text, notes and links end up
-  in its history for good. Several boards, and several servers, can share one repository: each writes into a folder of
-  its own.
-- **Bucket**: a copy of the whole server in S3-compatible storage, within seconds of each change. It is set where the
-  server is started ([The bucket](hosting.md#the-bucket)).
+  in its history for good. Several servers can share one.
+- **Storage bucket**: a copy of the whole server in S3-compatible storage, within seconds of each change. It is set where
+  Cortex is [hosted](hosting.md#the-bucket).
 
-The row says when neither is set up. Backing up to a folder on this machine only, with your own git, isn't available on
-Cortex yet.
+If no backup to GitHub has worked for a day, you get a notification. If one board can't be read, the others are still backed
+up, and the page names it.
 
-**Restore…** in the same section brings things back from any backup commit, while the board keeps running. Pick a
-folder of the repository under **Machine** (this board's own by default) and a commit, then either:
+**Download everything** gives you every board in one file, to keep yourself.
 
-- **Tasks**: the tasks missing from the board or changed since that backup. Tick the ones you want back; a
-  changed task is replaced by the backup's version.
-- **Whole board**: replaces the board with the backup, after you type RESTORE. The board as it was is copied
-  beside the database first (`data.sqlite.before-restore-<time>`). This board's own setup (the backup's repository and key,
-  Sail's pause) stays. With [several boards](boards.md), so do the settings, automations and skills, archived boards
-  counted: they are every board's, and a backup of one brings them back only on a server with no other. The dialog says
-  which it will be. Restoring another folder asks whether this is the same board on a new server, in which case
-  this board takes that folder over and backs up into it, or a new board, which keeps backing up to its own folder.
+### Restore
 
-### Working across machines
+**Restore…** brings things back while Cortex keeps running. Pick a board and one of its backups, then either:
 
-To take tasks over from another board or server that backs up to the same repository, open **Settings → Backups
-→ Move tasks…** on the board they should go to, and pick the other one's folder (the list says how old its last
-backup is: anything done there since isn't in it). The task list
-starts on open work, newest first: done tasks, tasks archived there and ones that can't come over are hidden until
-you change the filters above it. Search by number (`#57`) or title, narrow it to a project or status, and use
-**Select all shown** to tick everything the filters show; tasks you ticked stay ticked when a filter hides them.
-An epic's tasks are listed under it: tick the epic to bring it with all of its tasks that can come over (done ones
-too), or tick tasks one by one. The list warns when a move would leave some of an epic's tasks behind (that
-machine takes them out of the epic), and when tasks come without their epic, so they'd land outside any epic.
-Tick the tasks and choose:
+- **Some tasks**: the tasks deleted or changed since that backup. Tick the ones you want back; a changed task is replaced
+  by the backup's version.
+- **The whole board**: the board goes back to how it was then. How it is now is copied beside its database first
+  (`data.sqlite.before-restore-<time>`). With [several boards](boards.md), archived ones counted, your settings,
+  automations and skills stay, since they are every board's. With only one, they go back too. The window says which.
 
-- **Move** (the default): the tasks come onto this board, and the other machine archives its copies at its next
-  backup run. Their cards there say where they went ("Moved to laptop #57"). If one changed there after the backup
-  you took it from, it's still archived and the inbox says so, so you can carry the change over by hand. A task an
-  agent session or Sail run was working on at that backup can't be moved, only copied, and neither can one
-  that machine already moved somewhere else: move it from there.
-- **Copy**: the tasks come onto this board and stay on the other one too; the two copies then go their own ways.
+**Boards that aren't here.** When the repository has boards that aren't on this Cortex, deleted ones or another computer's,
+you are asked whether to bring them back: right after connecting it, and in the Restore window later. Tick the ones you want.
+Each is added as a board of its own, as it was last saved, and is backed up into a new folder from then on. Sail pauses on every
+board, so nothing starts before you have looked. Backups the app made before Cortex work too.
 
-Each task gets a number on this board and goes into the matching project: the same repo (by its `origin`), else
-the same name, else the one you pick. Pull request and ticket links come along; T3 thread and agent session links
-stay behind, since those sessions run on the other machine. A task already on this board can't come in again,
-but moving one back to the machine it came from puts it back where it was, under its old number.
+If each of your boards had a backup of its own before, the first board's repository is used for all of them now. The other
+repositories stay on GitHub, and you can connect one again to bring boards back from it.
+
+### Exporting and importing by hand
 
 From the command line:
 
@@ -105,11 +89,11 @@ pnpm backup export                       # into <data dir>/backup (or --dir <fol
 pnpm backup import <folder|file>         # restore a whole board; stop the server first
 pnpm backup import <folder|file> --force # replace an existing board (the old file is kept beside it)
 pnpm backup restore-task <folder|file> 42   # put task #42 back, with its plan and history
-pnpm backup import <repo> --machine laptop  # a backup repo with several machines: pick one
+pnpm backup import <repo> --machine laptop  # a backup repo with several folders: pick one
 pnpm backup export --board Personal      # with several boards: any of these on another board than the first
 ```
 
-A folder can be a backup repo, one machine's folder in it, or an older backup with the board at its root.
+A folder can be a backup repo, one board's folder in it, or an older backup with the board at its root.
 
 A backup taken by an older version restores into a newer one. See
 [docs/features/backup.md](../features/backup.md).

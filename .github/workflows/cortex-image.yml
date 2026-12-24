@@ -16,7 +16,7 @@ on:
       - apps/server/src/db/**
       - apps/server/src/integrations/backup/backup.ts
       - apps/server/src/integrations/bucket/**
-      - apps/server/src/integrations/backup/cloudBackup.ts
+      - apps/server/src/cortexBackup/**
       - apps/server/src/integrations/backup/deployKey.ts
       - apps/server/src/run.ts
       - apps/server/src/services/attachments.ts

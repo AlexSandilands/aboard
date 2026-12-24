@@ -1403,9 +1403,6 @@ it has answered, the `lost_holds` row says so, and only a new [Any machine](#any
 (`holds.stillToTell`). Nothing else waits for it: the task goes on at once. Removing a machine takes back its tasks by
 force, each logging its own `released`, before the machine is forgotten; nothing is heard from it after that.
 
-A held task is in the `busyTaskIds` its board publishes with its backup, so another board won't
-[move it](backup.md#moving-tasks-between-machines).
-
 ### Disconnected machines
 
 A machine Cortex hears nothing from for five minutes (`DISCONNECT_AFTER_MS`) is **disconnected**
