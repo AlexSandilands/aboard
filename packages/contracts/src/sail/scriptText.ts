@@ -51,14 +51,17 @@ const COMMENTS: Record<string, RegExp> = {
 /** A regular expression, whose quotes start no string. After a value the slash divides. */
 const NODE_REGEX = /\/(?![*/])(?:\\[^\n]|\[(?:\\[^\n]|[^\]\\\n])*\]|[^/\\[\n])+\/[a-z]*/y;
 const NODE_VALUE_BEFORE = /(?:[\w$)\]"'`]|\+\+|--)$/;
-const NODE_WORD_BEFORE = /(?<![\w$.])(?:return|typeof|case|in|of|await|yield|void|delete|do|else|throw|new)$/;
+const NODE_WORD_BEFORE =
+  /(?<![\w$.])(?:return|typeof|case|in|of|await|yield|void|delete|do|else|throw|new|instanceof)$/;
+/** What a bracket follows that no value comes out of, so a slash after it starts a regular expression. */
+const NODE_CONDITION_BEFORE = /(?<![\w$.])(?:if|while|for|with|for\s+await)$/;
 
 const at = (pattern: RegExp, text: string, index: number): string | null => {
   pattern.lastIndex = index;
   return pattern.exec(text)?.[0] ?? null;
 };
 
-/** The parts of a script, or null for one this can't make out: a string that never ends, or a slash that may be two things. */
+/** The parts of a script, or null for one this can't make out: a string that never ends, say. */
 export function scriptParts(script: string, language: string): ScriptPart[] | null {
   const parts = Array.from<ScriptPart>({ length: script.length }).fill("code");
   const quotes = QUOTES[language];
@@ -71,6 +74,8 @@ export function scriptParts(script: string, language: string): ScriptPart[] | nu
     const open = close === "}" ? "{" : "(";
     let depth = 0;
     let i = from;
+    const conditions: boolean[] = [];
+    let afterCondition = false;
     while (i < script.length) {
       const char = script[i]!;
       const said = at(comment, script, i);
@@ -84,13 +89,12 @@ export function scriptParts(script: string, language: string): ScriptPart[] | nu
         const before = script.slice(Math.max(0, i - 200), i).trimEnd();
         const regex = at(NODE_REGEX, script, i);
         if (regex !== null) {
-          if (!NODE_VALUE_BEFORE.test(before) || NODE_WORD_BEFORE.test(before)) {
+          const isValue = NODE_VALUE_BEFORE.test(before) && !NODE_WORD_BEFORE.test(before);
+          if (!isValue || (before.endsWith(")") && afterCondition)) {
             mark(i, i + regex.length, "string");
             i += regex.length;
             continue;
           }
-          // `if (x) /"/.test(y)`, or two divisions.
-          if (before.endsWith(")") && /["'`]/.test(regex)) return -1;
         }
       }
       const quote = quotes.find(({ opens }) => at(opens, script, i) !== null);
@@ -104,6 +108,11 @@ export function scriptParts(script: string, language: string): ScriptPart[] | nu
       if ((language === "sh" && char === "\\") || (language === "powershell" && char === "`")) {
         i += 2;
         continue;
+      }
+      if (language === "node") {
+        if (char === "(") {
+          conditions.push(NODE_CONDITION_BEFORE.test(script.slice(Math.max(0, i - 50), i).trimEnd()));
+        } else if (char === ")") afterCondition = conditions.pop() ?? false;
       }
       if (close !== null) {
         if (char === open) depth += 1;

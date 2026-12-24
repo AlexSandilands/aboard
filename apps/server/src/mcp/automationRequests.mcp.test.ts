@@ -474,6 +474,9 @@ describe("automations agents write on a cloud board", () => {
   it.each([
     ["sh", "jq -r '.vars | .region'"],
     ["sh", "jq -r '{vars} | .[] | .key'"],
+    ["sh", "jq -r '. as $data | $data.vars | .region'"],
+    ["sh", "jq -r '. as $data | $data.vars.region'"],
+    ["node", "const { vars: { region } } = ctx;"],
     ["powershell", "$ctx | Select-Object -ExpandProperty vars"],
   ])("refuses a draft with a script or a check script that reads variables, in %s: %s", async (language, body) => {
     const check = { kind: "agent", prompt: "Do {{item.key}}", check: { language, body } };

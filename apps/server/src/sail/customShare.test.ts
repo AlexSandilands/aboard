@@ -348,6 +348,9 @@ describe("sharing a script", () => {
   it.each([
     ["sh", "jq -r '.vars | .region'"],
     ["sh", "jq -r '{vars} | .[] | .key'"],
+    ["sh", "jq -r '. as $data | $data.vars | .region'"],
+    ["sh", "jq -r '. as $data | $data.vars.region'"],
+    ["node", "const { vars: { region } } = ctx;"],
     ["powershell", "$ctx | Select-Object -ExpandProperty vars"],
   ])("refuses a script or a check script that reads variables, in %s: %s", async (language, body) => {
     const s = setup();

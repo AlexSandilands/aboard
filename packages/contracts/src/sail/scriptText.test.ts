@@ -14,6 +14,7 @@ describe("scriptParts", () => {
     ["python", `f"{{a}} {b['c']}" + d`, "sssssssssb[sss]ss + d"],
     ["node", "a / b / c; // d", "a / b / c; cccc"],
     ["node", `/["/]/.test(a) /* ' */`, "ssssss.test(a) ccccccc"],
+    ["node", `if (a(b)) /"/.test(c); (d) / e / f`, "if (a(b)) sss.test(c); (d) / e / f"],
     ["node", "`a ${b(`c${d}`)} e` + f", "sssssb(ssssdss)ssss + f"],
     ["powershell", `"a $(b "c") $d" # e`, "sssssb ssssssss ccc"],
     ["powershell", `@"\n"a"\n"@ + b`, "sssssssss + b"],
@@ -25,7 +26,6 @@ describe("scriptParts", () => {
   it.each([
     ["python", "print('a)"],
     ["python", `f"{a:#x}"`],
-    ["node", `if (a) /"/.test(b); c("d")`],
     ["node", "`${a"],
     ["ruby", "a"],
   ])("says so when it can't, in %s: %s", (language, script) => {

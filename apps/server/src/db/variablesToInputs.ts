@@ -3,7 +3,7 @@ import {
   type CustomAction,
   isContextRead,
   isInFileName,
-  readsByFilter,
+  readsOtherwise,
   readScript,
   withoutComments,
 } from "@repo/contracts";
@@ -116,7 +116,7 @@ function mayRead(script: string, about: Script): boolean {
   const looked = withoutFiles(script, about);
   return (
     LEFT.some((left) => left.test(looked)) ||
-    readsByFilter(readScript(script, about.language)) ||
+    readsOtherwise(readScript(script, about.language)) ||
     (about.known.size > 0 && mentionsThem(looked))
   );
 }

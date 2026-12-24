@@ -7,7 +7,7 @@ import { INHERIT, ModelChoice } from "../providers/modelProfiles.ts";
 import type { OperationNeed } from "../operations.ts";
 import { requestNeeds, type RequestShapeId } from "../requestShapes.ts";
 import { localStamp, nextDue, WeeklySchedule } from "./recurring.ts";
-import { isInFileName, readsByFilter, readScript, withoutComments } from "./scriptContext.ts";
+import { isInFileName, readsOtherwise, readScript, withoutComments } from "./scriptContext.ts";
 import { SkillBody, SkillName } from "../skillSync.ts";
 import { CustomToolRule, userMcpServers } from "../toolRules.ts";
 import { TaskStatus, type Project, type TaskLink, type TaskSummary } from "../schemas.ts";
@@ -971,12 +971,8 @@ export function checkCustomDefinition(def: Pick<CustomDefinition, "trigger" | "f
 
 /** How a script or command read an automation variable, back when there were any, as the app wrote it. */
 const READS_VARIABLES = new RegExp(`\\b${brandEnv("VAR_")}|\\bctx\\s*(?:\\?\\.)?\\[\\s*["'\`]vars["'\`]`, "i");
-/** The same off what stdin was read into under another name: `data['vars']`, `data.get('vars')`, `const { vars } = data`. */
-const READS_BY_INDEX = [
-  /[\w$)\]]\s*(?:\?\.)?\[\s*["'`]vars["'`]\s*\]/i,
-  /\.get\(\s*["']vars["']/i,
-  /\b(?:const|let|var)\s*\{[^{}]*\bvars\b[^{}]*\}\s*=/,
-];
+/** The same off what stdin was read into under another name: `data['vars']` and `data.get('vars')`. */
+const READS_BY_INDEX = [/[\w$)\]]\s*(?:\?\.)?\[\s*["'`]vars["'`]\s*\]/i, /\.get\(\s*["']vars["']/i];
 
 /**
  * Whether a script reads an automation variable, and would find nothing: "perhaps" when it may be a name of its own.
@@ -992,7 +988,7 @@ function readsVariables(text: string, language: CustomScriptLanguage): "yes" | "
   if (members.some((before) => /\bctx\s*\??$/i.test(before))) return "yes";
   // In a shell a dot is one's name, and only jq reads with one.
   const asMember = language !== "sh" && members.some((before) => /[\w$)\]]\s*\??$/.test(before));
-  return asMember || readsByFilter(script) || READS_BY_INDEX.some((read) => read.test(looked)) ? "perhaps" : null;
+  return asMember || readsOtherwise(script) || READS_BY_INDEX.some((read) => read.test(looked)) ? "perhaps" : null;
 }
 
 /** Why a script or command can't name a placeholder, and what to read instead. */

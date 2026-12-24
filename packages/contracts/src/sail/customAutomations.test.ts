@@ -544,6 +544,9 @@ describe("where an action runs", () => {
     expect(script("node", "run('ctx.vars.yml');")).toBeNull();
     expect(problem({ kind: "shell", command: "ansible-playbook -e @ctx.vars.yml" })).toBeNull();
     expect(script("sh", "jq .name x.json; cp prod.vars.yml .vars.yml; cat .vars | wc -l")).toBeNull();
+    expect(script("sh", 'jq . "$dir/app.vars" "$name.vars" "$name.vars.yml"; jq . \'prod.vars.yml\'')).toBeNull();
+    expect(script("sh", "jq '{vars: 1}'")).toBeNull();
+    expect(script("node", "const x = { vars: 1 }; cache[vars] = { id };")).toBeNull();
     expect(script("sh", "jq --argjson vars '{}' '{id, $vars, more: $vars}'")).toBeNull();
     expect(script("node", "run(ctx.inputs.key); // was ctx.vars.key")).toBeNull();
     // A script's own names aren't variables.
@@ -561,12 +564,27 @@ describe("where an action runs", () => {
     ["node", "const k = context.vars.key;"],
     ["node", "const k = context?.vars?.key;"],
     ["node", "const { task, vars } = context;"],
+    ["node", "const { vars: { region } } = ctx;"],
+    ["node", "const { task: { links: { pr } }, 'vars': v = {} } = ctx;"],
+    ["node", "let vars; ({ vars } = ctx);"],
+    ["node", "const go = ({ vars: { region } }) => region;"],
+    ["node", "function go({ task, vars }) { return vars; }"],
     ["powershell", "$k = $data.vars.key"],
     ["sh", "key=$(jq -r '.vars.key')"],
     ["sh", "jq -r '.vars | .region'"],
     ["sh", "jq -r '{vars} | .[] | .key'"],
     ["sh", "jq -r '{id, vars}'"],
     ["sh", "jq -r .vars"],
+    ["sh", "jq -r \\\n  --arg sep 'a|b' \\\n  .vars.region"],
+    ["sh", "jq -r '. as $data | $data.vars | .region'"],
+    ["sh", "jq -r '. as $data | $data.vars.region'"],
+    ["sh", "jq -r '. as $data | $data.vars.env'"],
+    ["sh", 'jq -r ". as \\$data | \\$data.vars.region"'],
+    ["sh", "jq -r '. as {$vars} | $vars.region'"],
+    ["sh", "jq -r '. as {vars: $v} | $v.region'"],
+    ["sh", "jq -nr 'input.vars.region'"],
+    ["sh", "FILTER='. as $d | $d.vars.region'\njq -r \"$FILTER\""],
+    ["python", "run(['jq', '-r', '. as $d | $d.vars.region'])"],
     ["sh", `jq -r '.["vars"].key'`],
     ["python", "run(['jq', '-r', '.vars | .region'])"],
     ["powershell", "$ctx | Select-Object -ExpandProperty vars"],

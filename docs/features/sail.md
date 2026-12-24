@@ -1903,7 +1903,7 @@ it too:
 - Each variable an action reads becomes an input of the same name (numbered when the action has one), and its reads are
   rewritten: `{{vars.x}}`, `ctx.vars.x`, `ctx["vars"]["x"]` and `<PREFIX>_VAR_X`, in prompts, commands, scripts, check
   scripts and proposed changes. In a script `ctx` is any name it plainly parses stdin's JSON into, and `ctx` itself only
-  then: one that is assigned again, or is a parameter's name somewhere, may be something else. Only code is rewritten,
+  then: one that is assigned again (also by taking something apart), or is a parameter's name somewhere, may be something else. Only code is rewritten,
   not what a string or a comment says (`isContextRead` in `packages/contracts/src/sail/scriptContext.ts`, over
   `scriptParts` in `scriptText.ts`).
 - The input holds the value for every project, else the one value its projects share. In every project where it was
@@ -1931,7 +1931,7 @@ it too:
 
 An automation, a file or a draft that reads a variable (`{{vars.x}}`, `ctx.vars`, `ctx["vars"]`, `<PREFIX>_VAR_X`) can't be
 saved, and is told to use an input (`checkCustomDefinition`). A script may have read stdin into any name, so `data["vars"]`,
-`context.vars`, `const { vars } = context`, a jq filter (`.vars | .x`, `{vars}`) and PowerShell's
+`context.vars`, `const { vars } = context`, a jq filter (`.vars | .x`, `{vars}`, `$data.vars`) and PowerShell's
 `Select-Object -ExpandProperty vars` are refused too; if `vars` is a name of the script's own
 there, it needs another one.
 
