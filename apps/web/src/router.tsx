@@ -81,8 +81,8 @@ export const boardRoute = createRoute({
 });
 
 /**
- * `?project=` on every settings route: the project the Projects page shows (none is All projects, which asks for
- * one), the run history's project filter, and on an old link from when every page had the picker, the project whose
+ * `?project=` on every settings route: the project the Projects page shows (the first without one),
+ * the run history's project filter, and on an old link from when every page had the picker, the project whose
  * row it meant.
  */
 const SettingsProjectSearch = z.object({ project: z.string().min(1).optional().catch(undefined) });

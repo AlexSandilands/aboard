@@ -1,4 +1,4 @@
-// Pure helpers for Settings → Sail's list and detail: which group each automation is listed under, the line
+// Pure helpers for Settings → Automations's list and detail: which group each automation is listed under, the line
 // under its name, whether it is dimmed as off, and whether its Advanced section holds anything changed.
 import {
   AGENT_DEFAULT_KEYS,
@@ -173,7 +173,7 @@ export function statusLine(reach: AutomationReach, preview = false): string {
 const same = (a: unknown, b: unknown): boolean => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 
 /**
- * What a field is when this scope doesn't set it: the board's agent default (Limits & safety) for runner, budget,
+ * What a field is when this scope doesn't set it: the agent default (Agent controls) for runner, budget,
  * timeout and T3 access, Inherit for the model, the automation's own default for the rest.
  */
 export function fieldDefault(

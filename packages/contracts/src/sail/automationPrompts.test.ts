@@ -71,7 +71,7 @@ describe("changeAutomationPrompt", () => {
       sentence: "Reviews PRs.",
     });
     expect(prompt).toContain("you can't change its settings");
-    expect(prompt).toContain("Settings → Sail → Review PRs");
+    expect(prompt).toContain("Settings → Automations → Review PRs");
     expect(prompt).not.toContain("```json");
   });
 });

@@ -127,10 +127,10 @@ the rest. Nothing names the owner by address, so `OWNER_EMAIL` isn't read.
   on the server's computer is the owner, as with the [localhost guard](../decisions/0003-localhost-guard.md), so the same
   command is the way back in when every passkey is lost. While there is none, the server says so at every start, and the
   passkey page names the command. The address comes from `server.json`, which the running server writes.
-- **More passkeys** are added signed in, from **Add a passkey** on [the Devices page](#the-devices-page), which goes
+- **More passkeys** are added signed in, from **Add a passkey** on [the Sign-in & devices page](#the-devices-page), which goes
   to the same page with no code. Each passkey is listed there with when it was added and last used; it is renamed and
   revoked there (`/api/passkeys`, owner only). The last one can't be revoked: nobody could sign in without a setup link.
-  Revoking a passkey signs no browser out; **Sign out others** on the Devices page does.
+  Revoking a passkey signs no browser out; **Sign out others** on the Sign-in & devices page does.
 
 A passkey has to be made at the address it is used at, which is why there is no "register from this computer" way: behind
 a proxy the browser never reaches the server from loopback, and a passkey made at `127.0.0.1` would be no use at the
@@ -248,7 +248,7 @@ lasts until it is revoked. A browser's 90 days are separate and stay.
 
 ##### The Devices page
 
-**Settings → Server → Devices**, right below Fleet. It starts with **Sign-in**, one row, which says how the owner signs in
+**Settings → Sign-in & devices**, right below Fleet. It starts with **Sign-in**, one row, which says how the owner signs in
 (`signIn` in `/api/session`), with the `SIGN_IN` variable that changes it behind its info; with `passkey`, then
 **Passkeys** ([above](#passkeys)). Then the groups:
 
@@ -307,7 +307,7 @@ WorkOS only says who is at the browser. Why, and what each app needs, is in
    device is made for it.
 4. **The confirm page** (`/oauth/confirm`) names the app with "name given by the app, not checked", where it sends the owner back, that it can
    change every board on the server (or, at a board's own address, that board by name), approve tasks, start and stop work, switch Sail on and merge, that it stays until revoked on
-   the Devices page, and that coding agents should get a credential from that page instead. It can't be framed; Allow and Cancel post
+   the Sign-in & devices page, and that coding agents should get a credential from that page instead. It can't be framed; Allow and Cancel post
    only from this page, with the cookie's nonce. Cancel answers `access_denied`. A cookie gives one answer, within its ten
    minutes as the answer is given (`useConnecting`, after the whole form has arrived), and only from the process that
    set it: the answers given are remembered in memory, so after the server starts again the app starts again.
@@ -329,7 +329,7 @@ and nothing logs a code or key.
   like sign-ins.
 - **A key opens `/mcp` only**, at the address it was issued for: one for `/mcp` reaches every board there, one for a board's
   `/b/<id>/mcp` that board alone. Anything else is a 403.
-- **Revoking** the device on the Devices page deletes the grant and its keys in the same write: the next call gets 401 and
+- **Revoking** the device on the Sign-in & devices page deletes the grant and its keys in the same write: the next call gets 401 and
   the next renewal `invalid_grant`.
 
 #### What the app is offered
@@ -480,7 +480,7 @@ A server with [several boards](boards.md) has each of them in the bucket, and th
 
 | In the bucket                                                | What                                                                    |
 | ------------------------------------------------------------ | ----------------------------------------------------------------------- |
-| `<ABOARD_BUCKET_PATH>-server/`                               | `server.sqlite`: the list of boards, the devices, the server's settings |
+| `<ABOARD_BUCKET_PATH>-server/`                               | `server.sqlite`: the list of boards, the devices, the settings, Sail's switches and automations, the skills |
 | `<ABOARD_BUCKET_PATH>/`, `<ABOARD_BUCKET_PATH>-images/`      | The first board and its images, as before there could be several        |
 | `<ABOARD_BUCKET_PATH>-boards/<id>/data.sqlite/`, `…/images/` | Every other board and its images                                        |
 
@@ -521,7 +521,7 @@ deleting it on GitHub cuts the server off. The clone is in the data dir, so ther
 back up to the same repository, each in [its own folder](backup.md#machine-folders); the cloud board's is `cortex` unless
 it is renamed.
 
-Settings → Board → Data → Backup sets it up (`CloudBackupDialog.tsx`), through `/api/backup/cloud`, which only the owner's
+Settings → Backups sets it up (`CloudBackupDialog.tsx`), through `/api/backup/cloud`, which only the owner's
 browser may change:
 
 | Route                              | What it does                                                                                                                                     |
@@ -571,7 +571,7 @@ The server runs `gh` itself, only for its sign-in checks and `gh auth token` ([h
 machine operation returns a token. The board then reaches any repository and host that `gh` can open, not only its
 projects', and merges, reviews and comments show as the user. Whether it may merge is what GitHub says of that account.
 
-Settings › Integrations › GitHub shows **Using gh as <account>** for each host, or that `gh` isn't installed or signed in,
+Settings › Source control & issues › GitHub shows **Using gh as <account>** for each host, or that `gh` isn't installed or signed in,
 with the command that fixes it; a used-up rate limit and a host out of reach show there too. Connecting an app is offered
 below as an option. `GET /api/github-app` (`GithubStatus`) answers both, the `app` and the `gh`, which is null on a server
 that never runs it. It is the owner's alone, and `gh` is checked again at each read, since the owner looks there right
@@ -581,7 +581,7 @@ after signing in at a terminal: Settings asks when it opens and when its window 
 
 The app is the server's own ([ADR 0034](../decisions/0034-cortex-reaches-github-through-its-own-app.md)).
 
-- **Connecting.** **Connect GitHub** (**Connect an app** where there is a `gh`) in Settings › Integrations › GitHub, the
+- **Connecting.** **Connect GitHub** (**Connect an app** where there is a `gh`) in Settings › Source control & issues › GitHub, the
   owner's alone, opens `/api/github-app/connect`, a page of the server's with one button and no script. The button posts a
   manifest to GitHub with a one-time state, and GitHub makes a private app on the owner's account. The desktop app opens
   that page in the user's browser ([Desktop](desktop.md#window-and-tray)), since its window can't post a form to another site.
@@ -725,7 +725,7 @@ per repository.
 ### Moving the server
 
 The whole server [moves](server-moves.md) to a machine that has joined it or to an empty Cortex installed elsewhere,
-from **Settings › Server › Move server**: every board, `server.sqlite` and every image as one copy, so devices and
+from **Settings › Cortex › Move server**: every board, `server.sqlite` and every image as one copy, so devices and
 machines come along and every machine is told the new address. The new host signs in otherwise than `local`; moving to
 passkeys, it makes a one-time link that adds the owner's first passkey at its address. The old copy stays archived for a
 week, with Move back on the new host. While it runs on the owner's computer and a machine could take it, the Fleet
@@ -918,7 +918,7 @@ from the signed-in browser's console works the same way, over `/mcp` alone, with
 
 Each machine has a trust level, kept on its device credential
 (`devices.trust`) and never on its name ([ADR 0046](../decisions/0046-machine-trust-is-a-property-of-its-credential.md)).
-The owner sets it on the machine's row in Settings › Server › Fleet (`PUT /api/fleet/:id/trust`, owner-only under
+The owner sets it on the machine's row in Settings › Cortex (`PUT /api/fleet/:id/trust`, owner-only under
 `OWNERS_WRITES`); each change is logged.
 
 | Level | Its agents' tasks |
@@ -978,7 +978,7 @@ requests belong to no task, so no machine holds them. The server decides every r
 
 Any of those choices can be **Any machine**. `services/machines/workPlaces.ts` says what was chosen; `fleet/cortex/workWait.ts`
 (`workMachine`, `taskWorkMachine`) says where a run goes now. Nothing picks a machine for the owner: without a choice nothing runs, no
-run is recorded and the Sail page says **Choose a machine**. A project with neither a repository address nor
+run is recorded and the Automations page says **Choose a machine**. A project with neither a repository address nor
 [a folder on a machine](#projects-by-machine-and-folder), such as General, has none to choose, as no machine can clone it; a
 folder project's work, a task's included, goes to the folder's machine whatever was chosen, Any machine too.
 
@@ -990,7 +990,7 @@ another machine is free. A command or a script takes no slot. The engine records
 next candidate is placed, so the runs of one pass spread over the machines. There is no go-ahead: the server sends the job in the same
 step as it picks. A task-triggered run of a task on Any machine with no machine yet picks one the same way.
 
-**Schedules go by the board's clock** (Settings → Board → Time zone), whichever machine runs them. A slot is keyed by its instant
+**Schedules go by the board's clock** (Settings → Cortex → Time zone), whichever machine runs them. A slot is keyed by its instant
 (`schedule:<project>:<ISO>`), and a slot at or before the slot of the last scheduled run of the automation in the project never runs
 (`lastSlotRunAt` in `sail/custom.ts`), so a change of time zone, or a schedule a machine ran by itself before this version, never
 repeats one. A check script runs on the machine its slot picks (`checkOn`), and each item it prints is a run that picks its own.
@@ -1009,7 +1009,7 @@ current revision, and no taskless run of that work is still queued or running th
 Until then that work waits, so a slot never runs twice. Removing a machine frees what it had. Nothing writes a row any more.
 
 **A run sent to a machine** (`fleet/cortex/remoteWork.ts`) is fixed to one machine as it is recorded (`sail_runs.sent_to_id`),
-which the run's row on the Sail page names. An agent goes there as a job the machine builds itself from the run's id (`runnerWork.ts`),
+which the run's row on the Automations page names. An agent goes there as a job the machine builds itself from the run's id (`runnerWork.ts`),
 behind the `projectWork` capability: a runner without it is asked to update. A shell command or script goes as a command with the
 run's id. The machine's limits, quiet hours and caps apply, by its clock, and both servers find a run that outlived a restart of
 either. They apply to the runs of a task on a machine too, which count toward it ([Fleet](fleet.md#tasks-on-a-machine-of-cortex)).
@@ -1019,7 +1019,7 @@ either. They apply to the runs of a task on a machine too, which count toward it
 from the server's own record: the run has to be Orchestrate's, going, and on the machine asking, and its project is the only one it
 reaches. Its GitHub tools use the machine's `gh` there. What it asks for on a task goes to the machine that holds it.
 
-**On the Sail page**, `PlacesSection.tsx` lists the projects an automation is on in, with the machine (on Any machine, the one a run
+**On the Automations page**, `PlacesSection.tsx` lists the projects an automation is on in, with the machine (on Any machine, the one a run
 would pick now), what it waits for and the next run in the board's time (`GET /api/sail/places`). Orchestrate's machine is picked there
 per project (`PUT /api/sail/orchestrate/:id/machine`), a schedule's for the whole automation (`PUT /api/sail/custom/:id/machine`); both
 take `any`. The script **Test** button runs on the machine a run would go to now, for the signed-in owner only.
@@ -1074,8 +1074,7 @@ no tool switches an automation off. An automation that starts an agent on a task
 
 ### Time zone
 
-A cloud host's clock is usually UTC, so a board here has a time zone of its own (`AppSettings.timeZone`, Settings →
-Board → Time zone). It covers everything the server does by a local time: automations' schedules, recurring tasks, muted pop-ups, its
+A cloud host's clock is usually UTC, so a board here has a time zone of its own (`AppSettings.timeZone`, Settings → Cortex → Time zone). It covers everything the server does by a local time: automations' schedules, recurring tasks, muted pop-ups, its
 own daily limits and where a day starts in Stats. Each machine goes by its own clock too, its quiet hours and daily caps included.
 
 - **The whole process switches** (`applyTimeZone` in `services/timeZone.ts` sets `process.env.TZ`): at the start, before
@@ -1192,7 +1191,7 @@ so its Folder row and placement read it as they read any project's folder there.
   (`POST /api/projects` with `onMachine`) is the owner's at a browser; an agent names its folder through its machine.
 - **A removed machine** leaves its projects, with nothing running for them: Sail says `MACHINE_REMOVED`, and the
   project's settings show **Machine removed**.
-- **Settings › Projects › General › Folder** shows the machine and the folder, and **Change** points the project at a
+- **Settings › Projects › Folder** shows the machine and the folder, and **Change** points the project at a
   folder on that machine or another: a machine first (`MachinePicker`), then the folder, typed or found with
   **Browse…**, which lists that machine's folders (`fs.browse`). A project with neither key, as a move can leave one,
   gets **Choose**. The palette's folder mode (Add project's **Local folder**, or typing a path) picks the machine the
@@ -1359,12 +1358,12 @@ notice says what happens (`remoteNotice` in `folderRemote.logic.ts`):
 | `apps/server/src/services/access/connectorAccess.ts`, `db/repos/connectorAccess.ts`                | Its codes, keys, renewals and registrations                                            |
 | `apps/server/src/integrations/signIn/clientMetadata.ts`                                            | Reading an app's client metadata document, and checking callbacks                      |
 | `apps/server/src/mcp/connectorTools.ts`, `mcp/tools/stop.ts`                                | What the app is offered, and `stop_task`                                               |
-| `apps/web/src/components/settings/devices/`, `apps/web/src/state/devices.ts`                | The Devices page (what it says is `devices.logic.ts`, tested)                          |
+| `apps/web/src/components/settings/devices/`, `apps/web/src/state/devices.ts`                | The Sign-in & devices page (what it says is `devices.logic.ts`, tested)                          |
 | `apps/server/src/integrations/signIn/`                                                      | `SignInProvider`: WorkOS, OpenID Connect, Tailscale, passkey, `local` and the stand-in |
 | `apps/server/src/http/routes/passkey.ts`, `http/passkeyScript.ts`                           | The passkey pages and their one script                                                 |
 | `apps/server/src/services/access/passkeys.ts`, `db/repos/passkeys.ts`                              | The owner's passkeys and the setup code                                                |
 | `apps/server/src/cli/signIn.ts`                                                              | `<id>-server sign-in setup`: the setup link                                            |
-| `apps/web/src/components/settings/devices/SignInPart.tsx`, `apps/web/src/state/passkeys.ts` | The sign-in line and the passkeys on the Devices page                                  |
+| `apps/web/src/components/settings/devices/SignInPart.tsx`, `apps/web/src/state/passkeys.ts` | The sign-in line and the passkeys on the Sign-in & devices page                                  |
 | `apps/server/src/localRunner.ts`                                                            | [This computer's runner](#this-computers-runner): starting it and joining it to Cortex |
 | `packages/contracts/src/timeZone.ts`, `apps/server/src/services/timeZone.ts`                | Time zone names, and switching the process to one                                      |
 | `apps/web/src/lib/boardClock.logic.ts`                                                      | Which zone times show in, and when it is named                                         |
@@ -1381,7 +1380,7 @@ notice says what happens (`remoteNotice` in `folderRemote.logic.ts`):
 | `apps/server/src/mcp/sentRunTools.ts`                                                       | The board tools of a run on a machine                                                  |
 | `apps/server/src/services/automationRequests.ts`, `mcp/tools/automations.ts`                | What agents write, and the owner's yes                                                 |
 | `apps/server/src/services/repoPrReviews.ts`                                                 | Other people's pull requests, reviewed here or by a machine                            |
-| `apps/web/src/components/sail/PlacesSection.tsx`, `AutomationRequestReview.tsx`             | The machines on the Sail page, and the review page of what an agent wrote              |
+| `apps/web/src/components/sail/PlacesSection.tsx`, `AutomationRequestReview.tsx`             | The machines on the Automations page, and the review page of what an agent wrote              |
 | `apps/server/src/errors.ts`                                                                 | `needsRunner`                                                                          |
 | `apps/server/src/services/projects.ts`                                                      | Finding a project by folder or repository                                              |
 | `apps/server/src/services/backup/restore.ts`                                                | `assertCloudDump`: which backups Cortex restores                                       |

@@ -6,16 +6,17 @@ and links to a setting work. Open it with the gear at the bottom of the sidebar,
 A project's gear in the sidebar, or right-clicking the project, opens Settings on **Projects** for that project (see
 [Settings for one project](#settings-for-one-project)).
 
-The left side of the window lists every page with its sections beneath. Click a page to open it and a section
-to scroll to it; the section you are reading is highlighted. The **×** at the top right, **Esc**, a click outside
+The left side of the window lists every page under five headings; Settings opens on **General**. Click a page to open
+it. The **×** at the top right, **Esc**, a click outside
 the window or **Ctrl/Cmd ,** again closes it and returns to the board as you left it. While an editor is open (a
 template, an automation, a recurring rule) a click outside and **Ctrl/Cmd ,** do nothing, so a half-filled form isn't
 lost by accident. On a narrow window the list
-is a strip of icons, one per page; its search button shows the full list.
+is a strip of icons, one per page; its search button shows the full list. On a phone the page's name at the top opens the
+list, with a search button beside it.
 
 ## Finding a setting
 
-The box above the list searches every setting. Press **/** or **Ctrl/Cmd F** to jump to it while the list is showing
+The box above the list searches every setting. A page whose name matches comes first. Press **/** or **Ctrl/Cmd F** to jump to it while the list is showing
 (on a narrow window, open the list first), then type: the results take the list's place, each with the page and section it is in beneath its name.
 It matches names first, then other names people know a setting by ("dark mode", "agy", "budget") and its
 description, and every word you type has to match. **↑ ↓** move through the results, **Enter** opens one, and
@@ -34,25 +35,38 @@ above instead.
 
 ## The pages
 
-| Page             | Sections                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| **Board**        | [Appearance](#appearance) (colors & themes, contrast, glass, sidebar banner, priority lane and its pinned height, scroll to a task, the task's side nav, the Sail countdown on lanes, panel animations, fonts), Notifications, [Time zone](hosting.md#its-time-zone), [Desktop app](#updating-the-desktop-app) (desktop app only), Data ([backup](configuration.md#backup-and-restore) to GitHub and a bucket, archived projects, recently deleted tasks and how long they are kept) |
-| **Keybindings**  | [Shortcuts](using-the-board.md#keyboard) by group (General, Navigation, Layout, Tasks), with a search box                                                                                                                                                                                                                                                                                                                                                                            |
-| **Tasks**        | New tasks ([templates](templates.md), [issue import](importing-issues.md)), [Planning](using-the-board.md#planning-several-tasks-at-once) (planning skill), [Review](local-review.md), [Suggestions](#suggested-changes)                                                                                                                                                                                                                                                             |
-| **Agents**       | [Providers](#providers) (which agents your machines use), [Models](#models) (the Light, Standard and Deep tiers and custom models picked by a task label), Custom hand-offs (your own saved prompts for the hand-off menu: [using the board](using-the-board.md#custom-hand-offs)), [Skills](#skills) (the skills every machine's agents get), Operations (the model each kind of run uses)                                                                                          |
-| **Sail**         | [Automations](sail.md#switching-automations-on) (status, Needs you, every automation and [your own](custom-automations.md) in one list), [Runs](sail.md#run-history), [Limits & safety](sail.md#limits) (caps, quiet hours, Preview everything, variables)                                                                                                                                                                                                                           |
-| **Integrations** | [GitHub](hosting.md#github), Ticket systems, Model prices                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| **Server**       | What every board on this server shares: [Fleet](fleet.md), [Devices](hosting.md#your-devices), [Boards](boards.md), [Move server](hosting.md#moving-your-server)                                                                                                                                                                                                                                                                                                                     |
-| **Projects**     | General (name, icon, repository, its folder on a machine, the machine it runs on), This project's overrides, Danger zone, for the project chosen at the top                                                                                                                                                                                                                                                                                                                          |
+| Heading      | Page                                          | What is on it                                                                                                                                                                                                                                                        |
+| ------------ | --------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **App**      | **General**                                   | [Notifications](notifications.md), and the [desktop app](#updating-the-desktop-app) when you use it                                                                                                                                                                  |
+|              | **Appearance**                                | [Colors & themes](#appearance), contrast, glass, sidebar banner, priority lane and its pinned height, scroll to a task, the task's side nav, the Sail countdown on lanes, panel animations, fonts                                                                    |
+|              | **Keybindings**                               | [Shortcuts](using-the-board.md#keyboard) by group (General, Navigation, Layout, Tasks), with a search box                                                                                                                                                            |
+| **Workflow** | **Projects**                                  | For the project chosen at the top: its name, icon, repository, its folder on a machine and the machine it runs on, its checks, its overrides and the danger zone. Then the archived projects                                                                         |
+|              | **Tasks**                                     | [Templates](templates.md), [Review](local-review.md), [Planning](using-the-board.md#planning-several-tasks-at-once) (planning skill), recently deleted tasks and how long they are kept                                                                              |
+|              | **Source control & issues**                   | [GitHub](hosting.md#github), ticket systems, [issue import](importing-issues.md)                                                                                                                                                                                     |
+| **Agents**   | [**Providers**](#providers)                   | Which agents your machines use                                                                                                                                                                                                                                       |
+|              | [**Models**](#models)                         | The Light, Standard and Deep tiers and custom models picked by a task label, Operations (the model each kind of run uses), model prices                                                                                                                              |
+|              | [**Skills**](#skills)                         | The skills every machine's agents get, and [suggested changes](#suggested-changes)                                                                                                                                                                                   |
+|              | **Custom hand-offs**                          | Your own saved prompts for the hand-off menu ([using the board](using-the-board.md#custom-hand-offs))                                                                                                                                                                |
+| **Sail**     | [**Automations**](sail.md)                    | Status, Needs you, and every automation and [your own](custom-automations.md) in one list; the **Runs** tab has the [run history](sail.md#run-history)                                                                                                               |
+|              | [**Agent controls**](sail.md#limits)          | Caps, quiet hours, Preview everything, variables                                                                                                                                                                                                                     |
+| **Server**   | [**Cortex**](fleet.md)                        | The machines connected to it, its [time zone](hosting.md#its-time-zone), and [moving the server](hosting.md#moving-your-server)                                                                                                                                      |
+|              | [**Sign-in & devices**](hosting.md#your-devices) | How you sign in, and every browser, app and agent that may use the server                                                                                                                                                                                         |
+|              | [**Boards**](boards.md)                       | Your boards, and board files                                                                                                                                                                                                                                         |
+|              | [**Backups**](configuration.md#backup-and-restore) | Backing up this board to GitHub and a bucket                                                                                                                                                                                                                    |
 
-- Some sections need a computer of yours, which Cortex isn't, and only say so for now: **Tasks → New tasks → Issue
+Settings are the same on [every board](boards.md#what-boards-share) of the server. **Projects**, **Backups**, templates,
+suggestions and recently deleted tasks are the open board's.
+
+- **Sign-in & devices** only shows on a server people sign in to. **Models** and **Skills** show once a provider is
+  switched on.
+- Some sections need a computer of yours, which Cortex isn't, and only say so for now: **Source control & issues → Issue
   import** (pasted GitHub issues still import, as written: [importing issues](importing-issues.md)) and **Tasks →
   Review** ([local review](local-review.md)). The settings those sections had aren't available on Cortex yet. A
   terminal session starts on the task's machine ([Terminal sessions](hosting.md#terminal-sessions)).
-- **Projects → General → Choose icon → Image** takes an image you upload. Cortex has no project folders, so it finds
+- **Projects → Choose icon → Image** takes an image you upload. Cortex has no project folders, so it finds
   none in the project for you.
 - GitHub and Ticket systems each have a dot by their name: green when working, amber when something needs fixing.
-- **Integrations → GitHub** says which login the board uses: the `gh` on your own computer, or a GitHub App
+- **Source control & issues → GitHub** says which login the board uses: the `gh` on your own computer, or a GitHub App
   ([GitHub](hosting.md#github)).
 - When your GitHub account's API limit runs out (often because agents' own `gh` calls used it), GitHub shows the host
   as still signed in, with **Rate limited**, which limit it is (REST or GraphQL) and the time it resets. Signing in
@@ -63,7 +77,7 @@ above instead.
   help: the board checks again within a minute, and the badge goes once the network is back.
 - A session runs in tmux on its machine, so its menus copy the command that attaches to it there rather than open a
   terminal here.
-- On the Sail page each automation is a row with its switch; clicking it shows what it does, its Off / Preview /
+- On the Automations page each automation is a row with its switch; clicking it shows what it does, its Off / Preview /
   On mode and its settings. Only a project's or epic's switch has Inherit.
 
 ## Settings for one project
@@ -73,24 +87,25 @@ change it. A project's gear or right-click in the sidebar opens it with that pro
 already chosen. With more than six projects the menu has a search
 box. For the project it shows:
 
-- **General**: its name, icon, repository, its folder on each machine, and **Runs on**, the machine its tasks run on.
+- **Project details**: its name, icon, repository, its folder on each machine, and **Runs on**, the machine its tasks run on.
 - **This project's overrides**: its own **Planning skill**. **Board's** goes back to the board's. One the project has changed is marked **Overridden for this project**, with a
   button that puts it back to the board's.
 - **Danger zone**: archive or delete it.
 
-Every other page shows the board's settings. A row some projects override says **Overridden in 1 project** (or **in
-N projects**, a menu of them); click it to open that project's overrides. A few things on the Sail page have
+Every other page shows the settings that all projects use. A row some projects override says **Overridden in 1 project** (or **in
+N projects**, a menu of them); click it to open that project's overrides. A few things on the Automations page have
 their own project menu instead:
 
-- **Limits & safety › Variables**: pick a project to edit its variables, with the board's shown beneath.
 - **Recurring tasks**: pick a project to see only its rules, with example rules to add.
 - **Runs**: the run history's own **Project** filter.
+
+So does **Agent controls › Variables**: pick a project to edit its variables, with those for every project shown beneath.
 
 Where each automation runs in each project is its **Where it runs** table, or the lane's Sail pill.
 
 ## Updating the desktop app
 
-**Board → Desktop app** shows the app's version and whether a newer one is out. It only appears in the desktop app.
+**General → Desktop app** shows the app's version and whether a newer one is out. It only appears in the desktop app.
 
 - **Windows and the AppImage update themselves.** The app checks GitHub releases shortly after it starts and then
   every hour, downloads a new version in the background, and tells you once it's ready: a notification, a **Restart
@@ -113,7 +128,7 @@ The first time the app starts on a new version, it shows the **release notes** f
 last saw: the new ones are marked with a dot and listed first, newest selected. Each version has its highlights,
 and **Details** opens the full list of changes. **View on GitHub** opens the release page.
 
-- Tick **Don't show after updates**, or turn off **Show release notes after updating** in Board → Desktop app, and
+- Tick **Don't show after updates**, or turn off **Show release notes after updating** in General → Desktop app, and
   it won't open by itself again.
 - **Release notes → View** in the same section opens them any time, for every version.
 - The notes are read from GitHub. Offline, the dialog says so, with **Try again**, and opens again on the next
@@ -127,9 +142,9 @@ models, and the effort beside the list. Its first tab holds **Inherit** (where t
 to), the three tiers and your custom models, each saying what it would run on. A provider that can't do what the job
 needs is greyed out; hover it to see why. The models come from the CLIs on your connected machines: a model only some
 of them offer says **Only on** and names them, and one no machine has reported yet can still be typed in the search.
-**Rescan models** at the top of **Agents › Models** asks every connected machine again (a CLI you just updated, say).
+**Rescan models** at the top of **Models** asks every connected machine again (a CLI you just updated, say).
 
-On **Agents › Models** the tiers and your custom models are listed on the left, each with its description or the
+On **Models** the tiers and your custom models are listed on the left, each with its description or the
 models it runs; pick one to edit it on the right.
 
 - **Tiers**: a description (named in copied prompts), then one row per provider you switched on with the
@@ -148,9 +163,9 @@ models it runs; pick one to edit it on the right.
 
 ## Providers
 
-**Agents → Providers** has a switch for each agent your machines may use for the board's tasks: Claude Code, Codex,
+**Providers** has a switch for each agent your machines may use for the board's tasks: Claude Code, Codex,
 Antigravity and T3 Code. Until one is on, Sail starts no task, and Models and Operations stay hidden. Each CLI is
-installed and signed in on the machine itself: the machine's card under **Settings → Server → Fleet** says
+installed and signed in on the machine itself: the machine's card under **Settings → Cortex** says
 which are ready there, and connects the machine's T3 Code ([T3 Code](t3-code.md)).
 
 Every provider you switch on runs every job it can, with nothing to accept. Where one keeps a safeguard only in part, a
@@ -182,7 +197,7 @@ you are (**Settings / Tasks / Template: Bug**), and **Esc** or **Cancel** goes b
 
 ## Skills
 
-**Agents → Skills** lists the skills the board installs on every machine, in the skills folder of each agent you
+**Skills** lists the skills the board installs on every machine, in the skills folder of each agent you
 switched on: **Built in** (the workflow, writing automations, planning and review, which change with each update),
 **Yours** and **From automations** (the skill an automation you imported or said yes to brought). **Add skill** takes
 a `SKILL.md` you paste or pick. Pick a skill to read or edit its text; **On each machine** switches it off on one, or
@@ -244,7 +259,7 @@ kept in this browser, not on the server: another browser (or the desktop app) ha
 Agents can suggest changes to the prompts and skills the board runs them with: the review and planning skills you
 chose (on the board or a project), the skills you chose in Sail's automations (Start planned's Implement skill, Review
 PRs' and Fix PRs' skill), your custom automations' prompts, and the skills those automations name. Each
-suggestion waits under **Settings → Tasks → Suggestions**, with a count beside the section in the list and a
+suggestion waits under **Settings → Skills → Suggestions**, with a count beside **Skills** in the list and a
 notification when a new one arrives. Nothing changes until you decide. The
 [Improve automations](sail.md#improve-automations) automation can make them every week.
 
@@ -254,7 +269,7 @@ text, and it will steer later agents.
 
 - **Accept** writes the change: to the automation's prompt, or to the board's copy of the skill, which every machine
   gets with its next skill sync. A built-in skill changes with the app, so accepting a change to one keeps it as your
-  own skill (**Settings → Agents → Skills**), named after the built-in with `-custom`, and switches the settings and
+  own skill (**Settings → Skills**), named after the built-in with `-custom`, and switches the settings and
   automations that used the built-in to it.
 - **Reject** drops it.
 - If the text changed after the agent read it (you edited the skill, say), the suggestion can't be applied: it says

@@ -19,8 +19,7 @@ review skill and round limit, a project's or a task's own reviewer, **Run review
 runs on no machine can't be reviewed; link its pull request first.
 
 The reviewer follows the built-in review skill. By default it runs on the same model as the agent that did the work.
-To have a specific model review everything (say, Opus), pick it for **Reviewer subagent** under **Settings → Agents →
-Operations**: a tier, a custom model, or any provider's model with its effort. **Board reviewer** beside it is the
+To have a specific model review everything (say, Opus), pick it for **Reviewer subagent** under **Settings → Models → Operations**: a tier, a custom model, or any provider's model with its effort. **Board reviewer** beside it is the
 board's own reviewer, which runs on the Standard tier unless you pick another; it needs a provider that can return a
 structured verdict, so the picker greys out the ones that can't. If no agent runs the review, the board nudges the
 task's T3 Code thread, then has the task's machine run the board reviewer, headless.

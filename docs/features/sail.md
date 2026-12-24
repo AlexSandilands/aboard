@@ -83,7 +83,27 @@ finds can't be tuned per epic.
 
 A project that [moves to another board](project-moves.md) takes its own and its epics' switches along, turned off there
 (built-in ones keep their last on-mode), with its Sail runs and their dedupe keys, so nothing reviewed is reviewed again.
-Its recurring rules arrive switched off, and custom automations it uses that the other board lacks arrive in Preview.
+Its recurring rules arrive switched off, and its own switches for custom automations in Preview. An automation that is on
+for every project goes on running for it.
+
+### Several boards
+
+Sail is one thing for every board of a server ([ADR 0050](../decisions/0050-the-boards-of-a-server-share-one-set-of-settings.md),
+[what the boards share](boards.md#what-the-boards-share)). "The board" in this document, as a scope (`scope_kind` `board`,
+the rows with no `scope_id`), an engine setting, a limit or a custom automation, means all of them.
+
+- **Switches.** The rows of the board scope, the engine settings, Pause Sail, the variables for every project and the custom
+  automations are in `server.sqlite`. A project's and an epic's own rows are in their board's database.
+- **On for every project** is on for the projects of every board, a new board's too. Each board's engine passes over
+  its own projects with its own runs and dedupe keys, so nothing runs twice.
+- **Pause Sail** pauses every board. Bringing boards in sets it, and so does turning a board back on after a server move.
+- **Switching on from another board** counts from now on each board, as it does on the one it was done on
+  (`switchedElsewhere`; lifting the pause is `startAfresh`). A board that was archived then starts afresh when it is restored.
+- **Per board** are the runs and their history, Needs you, auto-pauses, recurring rules, and an agent's request to switch
+  something on. The page to approve an automation names the server's other boards when it would run there; one an agent asks
+  for in another board's projects is approved on that board.
+- **The limits** are one set, which each machine without its own goes by, for all of its boards together
+  ([limits per machine](fleet.md#sail-on-the-machine)).
 
 ### Preview
 
@@ -129,7 +149,7 @@ previews every automation at once.
 ### Engine settings and pause
 
 Engine-wide settings are one `sailEngine` key in the `settings` table, and Pause Sail is
-`sailPaused`:
+`sailPaused`. Both are [every board's](#several-boards):
 
 | Setting                 | Default                        | Meaning                                                                                                  |
 | ----------------------- | ------------------------------ | -------------------------------------------------------------------------------------------------------- |
@@ -147,7 +167,7 @@ or quiet hours of its own under them; boards take turns when the machine is full
 
 **On connected machines.** The server starts no agent itself, so its agent runs are held to the limits of the machine
 they go to. A machine has its own max concurrent, daily caps and quiet hours (`SailLimits`), set on its **Limits** tab in
-Settings › Server › Fleet; until set it goes by the board's, in Settings → Sail → Limits & safety. The engine asks `machineAgentHold`
+Settings › Cortex; until set it goes by the board's, in Settings → Agent controls. The engine asks `machineAgentHold`
 (`sail/limits.ts`) for the machine a run counts on, by that machine's clock, and a run counts toward the machine it ran
 on (`sail_runs.ran_on_id`). A scheduled custom automation's check goes by the machine it runs on too, so a check
 script isn't run in the machine's quiet hours because the board's allow it; on Any machine it is picked as its items'
@@ -165,7 +185,7 @@ limits' texts say.
 #### Agent defaults
 
 `agentDefaults` (`SailAgentDefaults` in contracts) is the runner, budget, timeout and T3 access every agent
-automation runs with: Settings → Sail → Limits & safety → Defaults for agent runs. An automation's config only
+automation runs with: Settings → Agent controls → Defaults for agent runs. An automation's config only
 overrides it. The service lays it over the automation's own defaults (`agentDefaultsFor` in
 `sail/runnerOptions.ts`, used by `resolve`, the scope entries and the overview's `defaults`), key by key, for
 the keys the automation has a default for and whose value its schema accepts: Orchestrate's runner is only the one
@@ -173,7 +193,7 @@ the sessions it starts run on ([Task sessions](#task-sessions)), and it has no T
 and Review PRs, which takes only Auto or Headless, keeps its own runner when the board's is T3 Code. So a key comes
 from the most specific scope that sets it, else the board's agent default, else the automation's built-in default
 (`readRunnerOptions(config, board)` falls back the same way). The model isn't one of them: each kind of run has its
-model in Agents → Operations ([Models](#models)), and an automation's Model field defaults to Inherit. A run with no
+model in Settings → Models → Operations ([Models](#models)), and an automation's Model field defaults to Inherit. A run with no
 task (Improve automations, a scheduled custom automation) and a custom agent given extra tools are always headless, whatever
 the board's runner, so a board default of T3 Code can't make them fail.
 
@@ -311,8 +331,8 @@ leave them out.
 
 ### Run history
 
-The Run history page (`/settings/sail/runs/$automation`, `RunHistory`) lists every run of one automation, newest
-first, or of all of them with `all`: the Runs tab of Settings → Sail. An automation's detail and a custom
+The Run history page (`/settings/automations/runs/$automation`, `RunHistory`) lists every run of one automation, newest
+first, or of all of them with `all`: the Runs tab of Settings → Automations. An automation's detail and a custom
 automation's editor link to its own. It is for reading what scheduled agents did, since their runs have no task panel, and for clearing out old runs.
 
 - **Plain names.** Every run shows its automation's name, never its key: `automationTitleOf` (contracts,
@@ -371,7 +391,7 @@ automation's editor link to its own. It is for reading what scheduled agents did
 
 ### Health and hints
 
-How each automation is doing, on its detail in Settings → Sail and in Needs you.
+How each automation is doing, on its detail in Settings → Automations and in Needs you.
 
 - **This week.** `GET /api/sail/automations/:automation/week` (`AutomationWeek` in
   `packages/contracts/src/sail/sailHealth.ts`, `SailService.week`) covers today and the six local days before it:
@@ -578,12 +598,12 @@ effectively off, and dropped its settings rows.
   changes, so slots from before that aren't caught up. The same goes for Pause Sail: when it is lifted,
   `SailService` calls `onEnabled` for every project and the rules restart from now (`recurring.restart`). Only
   downtime of the board itself catches up.
-- Rules are managed in the Recurring tasks detail in Settings → Sail (`components/recurring/`); with a project
+- Rules are managed in the Recurring tasks detail in Settings → Automations (`components/recurring/`); with a project
   picked in its own menu (local state, not the URL) it lists that project's rules and offers example rules: adding one creates a template for the project (reusing one of the same name) and the rule. The
-  Recurring tasks row in Settings → Sail has no switch (`alwaysOn` hides it, and `scopeAutomations` leaves it out
+  Recurring tasks row in Settings → Automations has no switch (`alwaysOn` hides it, and `scopeAutomations` leaves it out
   of the lane and epic popovers); its detail lists every project's rules (`RecurringRulesByProject`), each with its
   switch, next run, last task and a **New rule** for that project (`ProjectRuleRows`). The rule editor keeps its
-  path (`/settings/project/recurring/$ruleId?project=`) and returns to that detail.
+  is a sub-page (`/settings/automations/recurring/$ruleId?project=`) and returns to that detail.
 
 #### Recurring rules API
 
@@ -1266,8 +1286,7 @@ via: "nudge" | "t3" | "headless" }`.
 **Merge ready PRs** (`merge_epic_prs`, #123, #127; `automations/mergeEpicPrs.ts`, `mergeIntoMain.ts`). Needs no
 agent and is off until switched on. It was Merge into epic branch, and keeps that key. Two targets: **Into epic
 branches**, always on with it, for epics with integration delivery ([epics](epics.md#delivery)); and **Into main**
-(`intoMain`, the one setting, essential, default off) for tasks flagged for auto-merge. Its detail in Settings →
-Sail explains integration branches and gives each target a sentence, its gate and an example
+(`intoMain`, the one setting, essential, default off) for tasks flagged for auto-merge. Its detail in Settings → Automations explains integration branches and gives each target a sentence, its gate and an example
 (`MergeTargets.tsx`; its counts are board-wide, from `mergeTargets.logic.ts`).
 
 - **Into main.** The candidates are open tasks in Review with `autoMerge` on, no integration branch, and `intoMain` on
@@ -1373,7 +1392,7 @@ improvements** switched on (off by default; on every automation that starts an a
 (`weekday`, `time`), per project, Cortex sends a task-less headless agent to each machine that ran one of those
 automations in the window, and that agent sees only that machine's runs and sessions. It audits their runs, failures
 and review rounds and writes at most `maxSuggestions` Suggestions, to those automations' prompts and the board's skills,
-through `suggest_change`; nothing changes until the owner accepts one in Settings › Suggestions. The design, tools and
+through `suggest_change`; nothing changes until the owner accepts one in Settings › Skills › Suggestions. The design, tools and
 cap are in [suggestions.md](suggestions.md#the-improve-automation). Its `improve` operation defaults to the Deep tier.
 
 **Orchestrate** (`orchestrate`, #138; `automations/orchestrate.ts`). Needs an agent and is off until switched on.
@@ -1530,7 +1549,7 @@ started: …`), an epic, a manual task, an archived one, one in Planned (Start p
 - **Action.** Re-checks `sessionRefusal` (without its own run) and skips with the reason if the task moved on, then
   `runner.start` with operation `taskRun` and only `{ runner }` from Orchestrate's config as options: budget, timeout
   and T3 access are the board's [agent defaults](#agent-defaults), and the model and, headless, the provider are what
-  Settings → Agents gives task runs ([Models](#models)). Nothing names a CLI: Auto is T3 Code when it is connected, else
+  Settings → Models gives task runs ([Models](#models)). Nothing names a CLI: Auto is T3 Code when it is connected, else
   headless on the first provider that can run it. The prompt is `taskHandoffPrompt` in work mode, then Orchestrate's
   note in `<orchestrate-note>` tags, marked as Orchestrate's and not the user's (the task, plan and notes win), then
   where it works and an unattended note (block a step and stop rather than ask; move to Review when done; never
@@ -1805,8 +1824,8 @@ projectId)` reads it from the newest real, succeeded, task-less run of the same 
   action is (or stays) a shell command, a script or an agent with a check script needs an `Origin` header, which browsers send and the guard checks is the
   board's; agents and scripts usually send none. It's a guard rail against an agent setting up a command by
   accident, not a boundary. Every change publishes `sail.changed`.
-- **UI**: listed under **Yours** in Settings → Sail → Automations (`AutomationsSplit`), with the editor
-  `CustomAutomationEditorForm` as a sub-page, `/settings/sail/custom/<id>`. The preview runs the same contracts helpers as the server
+- **UI**: listed under **Yours** in Settings → Automations (`AutomationsSplit`), with the editor
+  `CustomAutomationEditorForm` as a sub-page, `/settings/automations/custom/<id>`. The preview runs the same contracts helpers as the server
   on the newest board task the filters let through, in a project it runs in (`customAutomations.logic.ts`). Switches are the usual rows and
   lane popover entries, since those list the catalogue.
 
@@ -1881,8 +1900,7 @@ Named values an automation reads instead of branching on the project (#238): a J
 `AutomationVariable` is `{name, value}` (names follow the input rule, values are plain text up to 2,000 characters, at
 most 50 per list; `automationVariables.ts` in contracts).
 
-- **Where they live.** The board's are the `automationVariables` setting (`PATCH /api/settings`, edited under **Settings →
-  Sail → Limits & safety → Variables**); a project's overrides are `projects.variables_json` (migration 036,
+- **Where they live.** The board's are the `automationVariables` setting (`PATCH /api/settings`, edited under **Settings → Agent controls → Variables**); a project's overrides are `projects.variables_json` (migration 036,
   `PATCH /api/projects/:id` with `variables`, edited in the same section with the project picked in its menu). `effectiveVariables` lays
   the project's over the board's. Both writes publish `sail.changed`, since a row's "Needs" line depends on them.
 - **How they are read.** A prompt reads `{{vars.<name>}}`; a command, script or check reads `<PREFIX>_VAR_<NAME>`
@@ -2071,7 +2089,7 @@ with a frontmatter block, when missing), so a file can't bring a skill under ano
 carries the skill, which the machine installs before the agent starts. Export carries only the skill's
 `SKILL.md`, not other files beside it, and the UI says when a skill went into the file.
 
-The web import screen (`CustomAutomationImportForm`, `/settings/sail/custom/import`) reads the file in the browser
+The web import screen (`CustomAutomationImportForm`, `/settings/automations/custom/import`) reads the file in the browser
 and shows the prompt, command, scripts (each with its language, and a check script as such), allowed tools and skill
 text in full, as untrusted, before **Import**. A file with a script also shows `ScriptWarning` (the shared notice for
 the editor too: it runs as you and can do anything you can, such as approve PRs through `gh`; text it reads from GitHub
@@ -2719,7 +2737,7 @@ relaxed: it has the isolated read-only run but can't confine its file reads, so 
 an issue, a repository's files) could make it copy a local file into what it returns, such as a review the board posts.
 The grade's note says so, in plain words, wherever it matters:
 
-- **On the provider:** its row in Settings → Agents → Providers shows the note once it is on (`relaxedNotes`,
+- **On the provider:** its row in Settings → Providers shows the note once it is on (`relaxedNotes`,
   `providerNotes`).
   Nothing to accept or switch.
 - **In the picker:** the provider is offered like any other, with a dot, a tooltip and the note under its list
@@ -2998,7 +3016,7 @@ each with what it needs from the provider and a default that is a tier or inheri
    the task.
 4. The operation's default.
 5. When everything inherits, a task-scoped operation takes the task's own model (`resolveTaskModel`): a custom model
-   one of its labels picks (**Settings → Agents → Models → Custom models**, the first in the list when several claim a
+   one of its labels picks (**Settings → Models → Custom models**, the first in the list when several claim a
    label), else its suggested tier, else the light tier. Anything else takes the light tier.
 
 A choice naming a custom model that was since deleted is passed over with a note, and the next level decides.
@@ -3053,7 +3071,7 @@ returns structured output, takes the untrusted lockdown and serves run tools. Cl
 
 <a id="provider-settings"></a>**Provider settings.** `AppSettings.providers` (`ProviderSettings` in contracts) lists the added
 providers in the user's order, each with `enabled` and an optional `cliPath`; `mcpProvider` names the provider for
-[the user's own MCP servers](#your-own-mcp-servers). Settings → Agents → Providers (`CloudProvidersSection`) has what
+[the user's own MCP servers](#your-own-mcp-servers). Settings → Providers (`CloudProvidersSection`) has what
 is board-wide: a switch per offered provider, **Show in hand-off menus**, where T3 Code links open and **Your own MCP
 servers**. Under them, **On each machine** (`MachineProvidersSection`) has a card per machine with what its last report
 said: each switched-on provider's CLI (found, version, path), the board's MCP server in it and the command to add it, its
@@ -3064,12 +3082,12 @@ go as `{id, enabled}` only, so one machine's path never lands on another. A CLI 
 machine keeps the machine's own.
 
 **Which provider runs it** (`resolveOperationModel`, pure, so the web can show it too). Only offered providers the
-user added and switched on (Settings → Agents → Providers) that can do what the operation needs (`HEADLESS_CAPABILITIES`, and what the run
+user added and switched on (Settings → Providers) that can do what the operation needs (`HEADLESS_CAPABILITIES`, and what the run
 asks on top: `runNeeds` in `packages/contracts/src/operations.ts`, which the web's picker uses too) count:
 
 - A typed model runs on its own provider, with its effort when that CLI takes it. If that provider isn't on, or can't
   do what the operation needs, the operation refuses.
-- A tier or custom model runs on its preferred provider (`ModelTierSetting.provider`, the **Preferred** radio on Settings → Agents → Models;
+- A tier or custom model runs on its preferred provider (`ModelTierSetting.provider`, the **Preferred** radio on Settings → Models;
   it has no default) when that counts; otherwise on the first provider in the Providers order that counts and has a
   model for it, else on the first that counts, on the CLI's default model. A CLI model comes with its effort; when a
   tier has no CLI model for a provider, its T3 model stands in when T3 files it under that provider
@@ -3078,7 +3096,7 @@ asks on top: `runNeeds` in `packages/contracts/src/operations.ts`, which the web
   other: for a typed model, as a preferred provider and as a fallback, in the user's Providers order.
 - A provider the board doesn't offer (the Copilot CLI) never counts: a stored entry reads as off.
 - No provider counts: the operation refuses with the reason ("Ask needs a provider that can return structured output
-  and run with no tools; add one in Settings → Agents → Providers"). It never runs something else quietly. The refusal is the
+  and run with no tools; add one in Settings → Providers"). It never runs something else quietly. The refusal is the
   Ask error, the issue-import failure, the board review round's error and the Sail run's failure.
 
 Every fallback (another provider, no model for it, a deleted custom model) goes in the run's detail, with a
@@ -3126,7 +3144,7 @@ One file under `apps/server/src/sail/automations/`, added to `AUTOMATIONS` in it
   action that isn't an agent run (a custom automation's shell command or script): the engine doesn't wait for it before the next
   candidate. Agent actions always go on in the background.
 - `epicScope` (optional, default true): false when no candidate is ever a task in an epic, so an epic can't switch it.
-- `group`: the heading Settings → Sail lists it under (`ship`, `prs` or `upkeep`; unset is `yours`, as for a
+- `group`: the heading Settings → Automations lists it under (`ship`, `prs` or `upkeep`; unset is `yours`, as for a
   custom automation).
 - `schema`, `fields`, `defaults`: the config, parsed with zod over the defaults; `fields` describe the form the
   UI renders (boolean, number, text, time, select, skill; a skill field's `builtinLabel` renames its built-in entry,
@@ -3154,12 +3172,13 @@ How Sail looks on the board (the lane pill, the epic button, the header pause bu
 task panel's Sail section) is in [board-layout.md](board-layout.md#sail-on-the-board). The settings are in
 `components/sail/`:
 
-**Settings → Sail** is three tabs (`SailTabs` in `SailPage.tsx`), each a sidebar entry:
+**Settings → Automations** is two tabs (`SailTabs` in `SailPage.tsx`), **Automations** and **Runs**, and **Agent controls** is
+a page of its own:
 
-- **Automations** (`/settings/sail`, section `sail.automations`, `SailAutomationsTab`):
+- **Automations** (`/settings/automations`, section `sail.automations`, `SailAutomationsTab`):
   - **The status strip**: Running, Paused or Nothing is on; today's agent runs and spend (`overview.today`,
     `todaySummary`) and the limits in one line (`limitsSummary`, both in `packages/contracts/src/sail/sailSentence.ts`);
-    **Pause Sail** (`sail.automations.pause-sail`) and a link to Limits & safety.
+    **Pause Sail** (`sail.automations.pause-sail`) and a link to Agent controls (**Limits**).
   - **Needs you** (`sail.automations.needs-you`, hidden when empty), from `overview.needsYou` (`SailNeed`,
     built by the service's `overview()`): failed runs whose flag still stands on their task (one per task, the latest;
     **Retry** when `canRetryRun`, **Dismiss**), other people's PRs Review PRs found clean that only the user can
@@ -3212,7 +3231,7 @@ task panel's Sail section) is in [board-layout.md](board-layout.md#sail-on-the-b
     Its heading says how many differ from their default ("Agent, Fix skill · 2 changed", `advancedChangedCount`). A
     field without a tier is advanced. Every row has one short description line, the rest behind an info button
     (`InfoHover`), as docs/reference/style.md asks. A custom automation's trigger and action are edited in its editor (**Edit**,
-    `/settings/sail/custom/<id>`).
+    `/settings/automations/custom/<id>`).
   - **Quick setup as the empty state**: while nothing is on at any scope (`isOffEverywhere` for every row), the tab shows
     [Quick setup](#quick-setup) above Needs you.
   - At phone width the card shows one side at a time: the list, then the detail with an **All automations** link back.
@@ -3223,14 +3242,14 @@ Every automation's Advanced section uses one pattern (`ModelLine`, `AgentDefault
 `AutomationsSplit.tsx` and `AutomationRows.tsx`, with the helpers in `automationList.logic.ts`):
 
 - **Closed**: one short line on where the value comes from, a "Now: …" status and **Override** on the right. The model
-  comes from Agents → Operations; runner, budget, timeout and T3 access from Limits & safety's
+  comes from Models → Operations; runner, budget, timeout and T3 access from Agent controls'
   [agent defaults](#agent-defaults).
 - **A field's reset** (`SettingResetButton`, ↶) shows by its label only while the value differs from its default
   (`fieldChanged`; the default is `fieldDefault`: the board's agent default for those four keys, Inherit for the model,
   else the automation's own), and resets that field alone. Its tooltip names the default ("Reset to $5",
   `fieldValueText`). Setting the default back by hand saves no key, so the ↶ hides and it follows the default again.
   Resetting one keeps the group open.
-- **The group** ("Runner, budget, timeout and T3 access") says "N set here, the rest from Limits & safety" while
+- **The group** ("Runner, budget, timeout and T3 access") says "N set here, the rest from Agent controls" while
   overriding, and its control becomes **↶ Reset**, which clears all four and closes it: also the way out when nothing
   changed. Its field rows are tinted rather than indented, since an indent would push a row in the narrow detail pane
   under its container breakpoint and stack its control.
@@ -3252,7 +3271,7 @@ The **Merge ready PRs** detail (`MergeTargets.tsx`) follows the same rule: what 
   import page with `?recipe=<id>`, where the bundle is read like a shared file and saves in Preview. They are plain
   custom automations; nothing marks one as a recipe afterwards. A recurring-task rule is not a recipe: it needs a
   project and a template.
-- **Import a file** (the import page) and **Start from scratch** (the editor, `/settings/sail/custom/new`).
+- **Import a file** (the import page) and **Start from scratch** (the editor, `/settings/automations/custom/new`).
 
 Built-ins that are switched off stay in the main list, dimmed, so the gallery doesn't repeat them.
 
@@ -3289,12 +3308,12 @@ run's summary, error, exit code and the last lines of its output, and `retry_sai
 task. They all say what the agent writes isn't active until the user says yes to it on the board. A session in a CLI harness isn't offered: those
 launchers are task- and planning-specific.
 
-- **Runs** (`/settings/sail/runs/$automation`): the [run history](#run-history) of every automation (`all`) or
+- **Runs** (`/settings/automations/runs/$automation`): the [run history](#run-history) of every automation (`all`) or
   one.
-- **Limits & safety** (`/settings/sail/limits`, `SailLimits`): spending and timing (concurrency, the daily
-  caps, quiet hours), the defaults for agent runs ([agent defaults](#agent-defaults), with a link to Agents →
+- **Agent controls** (`/settings/agent-controls`, `SailLimits`): spending and timing (concurrency, the daily
+  caps, quiet hours), the defaults for agent runs ([agent defaults](#agent-defaults), with a link to Models →
   Operations for the models), **Advanced** (`sail.limits.advanced`: **Preview everything**, `engine.dryRun`, and
-  worktree retention), and the board's variables. A number that is out of range is put back with a toast; an empty cap means
+  worktree retention), and the variables for every project. A number that is out of range is put back with a toast; an empty cap means
   no cap.
 
 Links from before the feature was called Sail (`/settings/autopilot`, `#autopilot.…`) don't redirect
@@ -3429,14 +3448,14 @@ while the key is set at that scope) removes the key so it inherits.
 | `packages/contracts/src/sail/automationBundle.ts`, `automationExamples.ts`                                                                   | The shareable file (version 2 with a script), and the recipes                                                                                                                                            |
 | `packages/contracts/src/sail/automationExamples.test.ts`                                                                                     | Every recipe is a valid bundle                                                                                                                                                                           |
 | `packages/contracts/src/sail/automationDrafts.ts`, `apps/server/src/services/automationRequests.ts`                                          | Agents' drafts: the input, the check, the caps, and saving them switched off until the owner's yes                                                                                                       |
-| `apps/web/src/components/recurring/`                                                                                                    | The rule rows in Settings → Sail (with their project picker), editor and examples                                                                                                                        |
+| `apps/web/src/components/recurring/`                                                                                                    | The rule rows in Settings → Automations (with their project picker), editor and examples                                                                                                                        |
 | `apps/server/src/http/routes/sail.ts`                                                                                                   | The REST routes                                                                                                                                                                                          |
 | `packages/contracts/src/sail/sailRunHistory.ts`                                                                                              | The run history's filter, query and page, and the delete's input, result and kept reasons                                                                                                                |
 | `apps/server/src/db/migrations/034_autopilot_runs_automation_index.sql`                                                                 | The index the history page's filter and paging read                                                                                                                                                      |
 | `apps/web/src/components/sail/RunHistory.tsx`, `RunHistoryRow.tsx`, `runHistory.logic.ts`                                               | The run history page, a run's row, and the URL-to-filter logic                                                                                                                                           |
-| `apps/web/src/components/sail/SailPage.tsx`                                                                                             | Settings → Sail's tabs, the status strip and Needs you                                                                                                                                                   |
+| `apps/web/src/components/sail/SailPage.tsx`                                                                                             | Settings → Automations's tabs, the status strip and Needs you                                                                                                                                                   |
 | `apps/web/src/components/sail/AutomationsSplit.tsx`, `automationList.logic.ts`                                                          | The list and detail: groups, rows, dimming, the Advanced section, its override pattern and change count                                                                                                  |
-| `apps/web/src/components/sail/SailSettingsSection.tsx`                                                                                  | The Limits & safety tab, and a project's read-only Sail list                                                                                                                                             |
+| `apps/web/src/components/sail/SailSettingsSection.tsx`                                                                                  | The Agent controls page, and a project's read-only Sail list                                                                                                                                             |
 | `packages/contracts/src/sail/sailSentence.ts`                                                                                                | `automationSentence`, `limitsSummary`, `todaySummary`                                                                                                                                                    |
 | `apps/web/src/state/sailRunHistory.ts`                                                                                                  | The history's infinite query, the delete preview and the delete                                                                                                                                          |
 | `apps/web/src/components/sail/`                                                                                                         | The pill, epic button, their shared popover (`ScopePopover`), badge, panel section and settings (`sail.logic.ts` holds the tested logic, `activity.logic.ts` the words for what Sail is doing)           |

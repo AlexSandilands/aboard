@@ -1,4 +1,4 @@
-// Merge ready PRs' detail in Settings → Sail: its two targets, each with one line, one fact from the board and an
+// Merge ready PRs' detail in Settings → Automations: its two targets, each with one line, one fact from the board and an
 // example behind its info button, and what "ready" means. What an integration branch is sits behind the heading's
 // info button (https://claude.ai/artifact/A4spyfjoiAbSSCExN16Tzy, tab 3).
 import type { SailAutomation, SailScopeEntry } from "@repo/contracts";

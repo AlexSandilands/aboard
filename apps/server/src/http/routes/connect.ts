@@ -352,7 +352,7 @@ function confirmPage(c: Context, connecting: Connecting, reach: string): Respons
     `<li>It can read and change ${escapeHtml(reach)}: create and edit tasks, approve them, start work on your machines, stop it, switch Sail on for a task and merge pull requests.</li>`,
     `<li>It stays connected until you revoke it in Settings, Integrations, Devices.</li>`,
     `</ul>`,
-    `<p class="note">Connecting a coding agent? Give it a credential from the Devices page instead: only the assistant you talk to should be able to approve tasks.</p>`,
+    `<p class="note">Connecting a coding agent? Give it a credential from Settings → Sign-in &amp; devices instead: only the assistant you talk to should be able to approve tasks.</p>`,
   ].join("");
   const form = (decision: string, label: string, kind = "") =>
     `<form method="post" action="${CONNECT_CONFIRM_PATH}"><input type="hidden" name="nonce" value="${escapeHtml(connecting.nonce)}">` +

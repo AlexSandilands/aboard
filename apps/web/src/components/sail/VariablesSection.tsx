@@ -10,7 +10,7 @@ const NO_SECRETS =
   "Plain text, not for secrets: values show in dry runs, previews, run details and backups. Keep tokens in your shell's own environment or a credential store.";
 
 /**
- * Settings → Sail → Limits & safety: the variables every project's automations read, or with a project picked in
+ * Settings → Agent controls: the variables every project's automations read, or with a project picked in
  * the section's own picker, that project's overrides, with the board's shown as inherited.
  */
 export function VariablesSection() {

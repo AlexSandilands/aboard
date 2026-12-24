@@ -1,4 +1,4 @@
-// Settings → Agents → Models: the tiers and custom models down the left, like the providers above them, and the
+// Settings → Models: the tiers and custom models down the left, like the providers above them, and the
 // selected one's settings on the right: its description (and a custom model's name and labels), then one row per
 // provider with the model it runs there, and which CLI headless runs prefer. A provider is a row, so six fit as well
 // as two.

@@ -40,7 +40,7 @@ import { Callout, Hint } from "../fleet/parts";
 import { CommandSnippet, SettingsRow, SettingsSection } from "../shell/settingsLayout";
 import { fileProblem, leftOutLine, oldBoardsRow, openedByFirstRun, sizeLine } from "./boardFiles.logic";
 
-// Settings › Server › Boards on Cortex (docs/features/board-moves.md#migrating-into-cortex): the boards of the
+// Settings › Boards on Cortex (docs/features/board-moves.md#migrating-into-cortex): the boards of the
 // board server this computer ran before Cortex, brought in from its folder, and board files, exported from one Cortex or
 // that folder and imported into another.
 

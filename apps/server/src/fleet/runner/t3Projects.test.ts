@@ -211,7 +211,7 @@ describe("createRunnerT3Projects", () => {
     );
     expect(setT3Project).toHaveBeenCalledWith("local-app", "main");
     expect(service.missingSentence(local(null))).toBe(
-      "App isn't a project in T3 Code here yet; add it under Settings › Fleet, in this machine's Projects",
+      "App isn't a project in T3 Code here yet; add it under Settings › Cortex, in this machine's Projects",
     );
     expect(service.missingSentence(local("gone"))).toMatch(/was removed; add it again/);
   });

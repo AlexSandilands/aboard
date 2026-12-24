@@ -1177,7 +1177,7 @@ export function createSailService(
       kind: "sail_failed",
       taskId: null,
       title: `${title} paused in ${project.title}`,
-      body: `${reason}\nIt stays paused there until you resume it in Settings → Sail.`,
+      body: `${reason}\nIt stays paused there until you resume it in Settings → Automations.`,
       dedupeKey: `sail-paused:${run.automation}:${run.projectId}:${at}`,
     });
   };

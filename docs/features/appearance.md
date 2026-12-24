@@ -2,7 +2,7 @@
 
 Board tasks: #173 and #179 (custom themes) (epic #178). Verified against T3 Code at commit `812b7006f8` (October 2026).
 
-Settings → Board → Appearance holds the same look-and-feel options as T3 Code's Appearance page, and T3 Code's
+Settings → Appearance holds the same look-and-feel options as T3 Code's Appearance page, and T3 Code's
 themes, so the board and T3 Code can look the same side by side. You pick an appearance mode (System, Light, Dark)
 and a theme: the board's own Aboard (the default; Bridge in code), Firefly or Tide, or T3 Code, Grove, Ocean, Ember or
 Iris, for both appearances or just one. Below that are sliders

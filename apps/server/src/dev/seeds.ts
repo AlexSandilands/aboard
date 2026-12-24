@@ -1547,7 +1547,7 @@ const huge: Scenario = (s) => {
 };
 
 /**
- * The showcase board with Sail set up, for Settings → Sail: the agent automations in Preview (so the
+ * The showcase board with Sail set up, for Settings → Automations: the agent automations in Preview (so the
  * sandbox never starts an agent) with a few "would" runs this week, Auto-archive on, a failed run to retry, an agent's
  * proposed automation to say yes to, a custom automation whose tool slot is empty and one with a check script, an agent's proposed
  * change to that one, and recurring rules in three projects.

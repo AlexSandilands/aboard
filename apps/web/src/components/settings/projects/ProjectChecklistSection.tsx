@@ -377,7 +377,7 @@ function ChecklistBody({ project, view }: { project: Project; view: ProjectCheck
               : drafts > 0
                 ? `${drafts} proposed by the agent from the repository. Nothing runs until you accept it.`
                 : view.machines.length === 0
-                  ? "Set the project up on a machine (its Providers tab under Server › Fleet) for them to run there."
+                  ? "Set the project up on a machine (its Providers tab under Cortex) for them to run there."
                   : `Last run: ${checksRan}.`
         }
         control={

@@ -392,7 +392,7 @@ export function CustomAutomationImportForm({
             {needs.length > 0 ? (
               <Section
                 title="Variables it reads"
-                hint="Set their values under Limits & safety → Variables, board-wide or for one project."
+                hint="Set their values under Agent controls → Variables, for every project or for one."
               >
                 <VariableNeedsList needs={needs} />
               </Section>

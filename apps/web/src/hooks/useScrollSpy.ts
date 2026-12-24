@@ -12,7 +12,7 @@ interface ScrollSpyOptions {
 /**
  * Scroll-spy over a scroll area: reports the id (the value of `attribute`) of the element being read among those
  * inside `area` that carry `attribute`, whenever it may have changed, and null once the area unmounts. `scrolled` says
- * whether the area scrolled, rather than its content changing size. Settings, Stats and the task details use it to
+ * whether the area scrolled, rather than its content changing size. Stats and the task details use it to
  * highlight their nav.
  */
 export function useScrollSpy(

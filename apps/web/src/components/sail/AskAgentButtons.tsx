@@ -1,4 +1,4 @@
-// "Ask an agent" on Settings → Sail, in the places it fits: to change an automation (its detail header) and to fix a
+// "Ask an agent" on Settings → Automations, in the places it fits: to change an automation (its detail header) and to fix a
 // failed run (Needs you, the run history). Each builds its prompt when the menu is used (see automationPrompts.ts).
 import {
   changeAutomationPrompt,

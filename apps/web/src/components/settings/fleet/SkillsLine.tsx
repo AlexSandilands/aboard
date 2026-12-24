@@ -13,7 +13,7 @@ export function SkillsLine({ machine }: { machine: Machine }) {
       <StatusDot tone={line.tone} label={line.label} />
       {line.label}
       <span className="text-muted-foreground">
-        · <SettingsLink to={`agents.skills.machine-${machine.id}`}>Agents → Skills</SettingsLink>
+        · <SettingsLink to={`agents.skills.machine-${machine.id}`}>Skills</SettingsLink>
       </span>
     </p>
   );

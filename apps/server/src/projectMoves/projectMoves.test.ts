@@ -799,7 +799,7 @@ describe("a moved task a machine is still to be told it lost", () => {
       const { s, main, personal, A, project, other, laptop, sent } = await lostOnMain("away");
       const said = await preview(s, main, { projectId: project.id, board: personal });
       expect(JSON.stringify(said)).toContain("engine");
-      expect(JSON.stringify(said)).toContain("Settings → Fleet");
+      expect(JSON.stringify(said)).toContain("Settings → Cortex");
       const res = await move(s, main, { projectId: project.id, to: { board: personal } });
       expect(res.status).toBe(409);
       expect(A.services.holds.get(other.id)?.machineId).toBe(laptop.id);

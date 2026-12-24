@@ -1,4 +1,4 @@
-// Settings → Sail → Automations: every automation in one list down the left, grouped, each with its switch, and
+// Settings → Automations: every automation in one list down the left, grouped, each with its switch, and
 // the picked one's detail on the right (the Providers page's split card). Built-ins switched off stay in the list,
 // dimmed; custom automations are listed once, under Yours.
 import {
@@ -733,7 +733,7 @@ function AutomationDetail({
 
 /**
  * Improve automations' opt-in (docs/features/suggestions.md#the-improve-automation): each machine that ran this
- * automation reviews its own runs of it and suggests changes, which wait for the user in Settings › Suggestions.
+ * automation reviews its own runs of it and suggests changes, which wait for the user in Settings › Skills › Suggestions.
  */
 function ImproveSection({ automation, improve }: { automation: SailAutomation; improve: boolean }) {
   const setImprove = useSetImprove();
@@ -742,7 +742,7 @@ function ImproveSection({ automation, improve }: { automation: SailAutomation; i
       <SettingsRow
         id={`sail.automations.${automation.key}.improve`}
         title="Let machines suggest improvements"
-        description="Each week Improve automations, where it is on, has every machine that ran this automation review its own runs of it and suggest changes to its prompt and skills. Nothing changes until you accept one in Settings › Suggestions."
+        description="Each week Improve automations, where it is on, has every machine that ran this automation review its own runs of it and suggest changes to its prompt and skills. Nothing changes until you accept one in Settings › Skills › Suggestions."
         control={
           <Switch
             aria-label={`Let machines suggest improvements to ${automation.title}`}
@@ -761,12 +761,12 @@ type FieldLineProps<F> = {
   entry: SailScopeEntry;
   rejected: number;
   onConfig: ConfigUpdate;
-  /** Limits & safety's agent defaults, what the agent's fields are when not set here. */
+  /** The agent defaults of Agent controls, what the agent's fields are when not set here. */
   agentDefaults: Partial<SailAgentDefaults>;
 } & F;
 
 /**
- * The agent's model as one line: where it comes from (Agents → Operations, for runs of this kind), what that resolves
+ * The agent's model as one line: where it comes from (Models → Operations, for runs of this kind), what that resolves
  * to, and Override. Overriding, or once set here, it is the model picker with a ↶ the whole time, its way back out.
  */
 function ModelLine({
@@ -802,7 +802,7 @@ function ModelLine({
       title="Model"
       description={
         <>
-          From <SettingsLink to={operationTarget(op)}>Agents → Operations</SettingsLink> unless set here.
+          From <SettingsLink to={operationTarget(op)}>Models → Operations</SettingsLink> unless set here.
         </>
       }
       infoLabel="More about Model"
@@ -818,7 +818,7 @@ function ModelLine({
 }
 
 /**
- * Runner, budget, timeout and T3 access as one line: the board's defaults from Limits & safety, or how many are set
+ * Runner, budget, timeout and T3 access as one line: the defaults from Agent controls, or how many are set
  * here, with what they come to now. Override opens a row per field; a field's ↶ shows only while it differs from its
  * default and resets that field alone, and the line's ↶ Reset puts them all back and closes it.
  */
@@ -834,7 +834,7 @@ function AgentDefaultsLine({
   const changed = fields.filter((f) => fieldChanged(automation, f, entry.config, agentDefaults));
   const open = overriding || changed.length > 0;
   const summary = agentSummary(fields, entry.effectiveConfig);
-  const limits = <SettingsLink to="sail.limits.agent-defaults">Limits &amp; safety</SettingsLink>;
+  const limits = <SettingsLink to="sail.limits.agent-defaults">Agent controls</SettingsLink>;
   const resetAll = () => {
     onConfig((current) => fields.reduce((config, f) => withConfigValue(config, f.key, undefined), current));
     setOverriding(false);
@@ -859,7 +859,7 @@ function AgentDefaultsLine({
             <Button
               size="xs"
               variant="outline"
-              title={`Put all ${fields.length} back to Limits & safety`}
+              title={`Put all ${fields.length} back to Agent controls`}
               onClick={resetAll}
             >
               <Undo2Icon />

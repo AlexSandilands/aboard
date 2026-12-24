@@ -4,7 +4,7 @@ import { cn } from "~/lib/utils";
 import { InfoHover } from "../shell/settingsLayout";
 import type { BadgeTone } from "./fleet.logic";
 
-// The pieces an open machine on the Fleet page is made of, shared by its parts.
+// The pieces an open machine on the Cortex page is made of, shared by its parts.
 
 const CALLOUT_TONES = {
   success: "bg-success/8 dark:bg-success/16",

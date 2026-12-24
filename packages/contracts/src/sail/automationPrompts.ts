@@ -4,7 +4,7 @@ import { automationBundle } from "./automationBundle.ts";
 import { BRAND } from "../brand.ts";
 import { onBoardServer, RUN_MCP_NAME } from "../access/connectors.ts";
 
-// The "Ask an agent" hand-offs on Settings → Sail: a prompt to paste into the user's own agent, or to start a
+// The "Ask an agent" hand-offs on Settings → Automations: a prompt to paste into the user's own agent, or to start a
 // T3 Code thread with. There is no chat box: the agent already has the board's MCP tools, so each prompt points it at
 // the skill and the one tool that fits, and holds it to what it can do. An agent can't switch an automation on or
 // change Sail's settings; `draft_automation` only saves what the user then reads and turns on: an automation that is
@@ -99,7 +99,7 @@ export function changeAutomationPrompt({
     ...head,
     "It is a built-in automation: you can't change its settings, and draft_automation is only for custom ones.",
     "1. Ask me what I want it to do differently.",
-    `2. Tell me exactly which of its settings to change on the board (Settings → Sail → ${automation.title}), or, when no setting does it, write a custom automation for it with draft_automation(automation, note) ${onBoardServer(mcpName)}. ${READ_SKILL_LINE} ${HANDOVER_LINE}`,
+    `2. Tell me exactly which of its settings to change on the board (Settings → Automations → ${automation.title}), or, when no setting does it, write a custom automation for it with draft_automation(automation, note) ${onBoardServer(mcpName)}. ${READ_SKILL_LINE} ${HANDOVER_LINE}`,
   ].join("\n");
 }
 
@@ -158,7 +158,7 @@ export function fixRunPrompt({
     "1. Find out why it failed: read the error and output above, then the task with get_task if it was on one, and the automation's prompt or script.",
     custom
       ? `2. If its prompt or script is at fault, save the corrected version with draft_automation(automation, note, replaces: "${custom.id}") ${onBoardServer(mcpName)}. ${READ_SKILL_LINE} ${CHANGE_HANDOVER_LINE}`
-      : `2. It is a built-in, so there is no draft to write: if a setting of mine caused it, say which one to change and where (Settings → Sail → ${automation.title}); if the cause is in the repo or the project's setup, fix that.`,
+      : `2. It is a built-in, so there is no draft to write: if a setting of mine caused it, say which one to change and where (Settings → Automations → ${automation.title}); if the cause is in the repo or the project's setup, fix that.`,
     run.taskId
       ? `3. Once the cause is gone, you can let it try again with retry_sail_run(task, automation: "${automation.key}"). Don't push an empty commit to re-trigger it.`
       : "3. Tell me what to do next; a run without a task can't be retried from here.",

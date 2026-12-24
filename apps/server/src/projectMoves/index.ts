@@ -58,7 +58,7 @@ const ACTOR = "user";
 /** How long a move waits for machines to answer that they stopped work on tasks they lost, each time it asks. */
 const SETTLE_WITHIN_MS = 20_000;
 const UNTOLD_AWAY =
-  "Machines that lost some of its tasks haven't been told to stop them yet, and can't be reached now. Move it once they're connected, or remove a machine that is gone for good under Settings → Fleet, which forgets what it was still to be told.";
+  "Machines that lost some of its tasks haven't been told to stop them yet, and can't be reached now. Move it once they're connected, or remove a machine that is gone for good under Settings → Cortex, which forgets what it was still to be told.";
 const UNTOLD_SLOW =
   "Machines that lost some of its tasks are still being told to stop them, and haven't answered yet. Try again shortly.";
 const UNTOLD_AFTER =
@@ -208,7 +208,7 @@ export function createProjectMoves(
       refusals.push({
         kind: "held",
         message:
-          "Machines that can't be reached now hold some of its tasks. Move it once they're connected, or remove a machine that is gone for good under Settings → Fleet, which takes its tasks back.",
+          "Machines that can't be reached now hold some of its tasks. Move it once they're connected, or remove a machine that is gone for good under Settings → Cortex, which takes its tasks back.",
         items: away,
       });
     }
@@ -561,7 +561,7 @@ export function createProjectMoves(
         try {
           await to.integrations.machineProjects.set(machine.id, targetProject, path);
         } catch (error) {
-          carried = `${messageOf(error)} Choose its folder there again, under Settings › Fleet › ${machine.name} › Projects.`;
+          carried = `${messageOf(error)} Choose its folder there again, under Settings › Cortex › ${machine.name} › Projects.`;
         }
       }
       // Forgotten either way: the project is gone from the old board, and the folder must not stay that board's there.

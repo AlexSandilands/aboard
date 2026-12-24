@@ -343,7 +343,7 @@ describe("trust taken back", () => {
       payload: { reason: "revoked" },
     });
 
-    // Lowered from the Fleet page, as the owner does it.
+    // Lowered from the Cortex page, as the owner does it.
     const third = addMachine(services);
     trust(third.id, "full");
     const approved = make(third.id);

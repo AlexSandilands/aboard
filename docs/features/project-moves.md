@@ -17,16 +17,15 @@ Settings › Projects › the project › Danger zone › **Move to another boar
 someone who may manage boards (`BoardList.canManage`), and never for General. The command palette finds it through the
 settings index.
 
-1. **Board.** The server's other open boards, or **New board…** with a name and a colour. A new board starts with this
-   board's settings, as **New board** does, and Sail is off there.
+1. **Board.** The server's other open boards, or **New board…** with a name and a colour. The settings and
+   the automations are the same on [every board](boards.md#what-the-boards-share), so a new board has them too.
 2. **Preview.** The dialog asks `POST /api/project-moves/preview` again on every choice and shows:
    - what moves: tasks, epics, archived tasks, tasks in the trash, images, templates and recurring tasks;
    - what stands in the way, as warnings naming the tasks or machines;
    - the tasks that get a new number, with both numbers;
    - links to tasks of other projects that are dropped, and the Sail flags that go off with them;
    - tasks machines hold, which are taken back first;
-   - what the other board is given (label colours, templates, custom automations in Preview), what is switched off there,
-     and the models it doesn't have.
+   - what the other board is given (label colours, templates) and what is switched off there.
 3. **A project there that may be this one** (the same id or the same repository) is asked as a switch:
    **Put its tasks into "…"**. When the tasks can only go into it (the same id, or the same repository on
    Cortex, where a folder project's [noticed remote](cortex.md#projects-by-machine-and-folder) counts as its
@@ -39,10 +38,11 @@ has left the board.
 
 ### What moves, and what stays
 
-The table in the ADR lists it. In short: the project and everything of its tasks move with their ids. The board's own
-settings, machines, devices and General stay. Label colours, templates and custom automations the project uses are copied
-when the other board lacks them. Recurring tasks and the project's own Sail switches arrive off, and the automations
-arrive in Preview. A task's fence counts ([Fleet](fleet.md#the-dispatch-fence)) go along, so the other board counts on from
+The table in the ADR lists it, except that [ADR 0050](../decisions/0050-the-boards-of-a-server-share-one-set-of-settings.md)
+changed what is copied. In short: the project and everything of its tasks move with their ids. General stays. The settings,
+automations, skills, machines and devices are the server's, so they are there already. Label colours and templates the
+project uses are copied when the other board lacks them. Recurring tasks and the project's own Sail switches arrive off, and
+its own switches for custom automations in Preview; an automation that is on for every project goes on running for it. A task's fence counts ([Fleet](fleet.md#the-dispatch-fence)) go along, so the other board counts on from
 them. A board the task was on before keeps the higher of each count, and the board it left keeps its own as a floor, so
 a project moved there and back never counts lower. Its tasks' start grants ([Fleet](fleet.md#the-start-lease)) go along
 too and leave the board it left; one a board kept from before keeps the newer of the two, so a move back never ends a
@@ -133,7 +133,7 @@ order:
 - **Before the move takes its turn**, what is owed already is told, so a machine slow to answer holds up no other move
   on the server. Each wait is bounded (20 seconds); a give-up still going then goes on in the background.
 - **The preview and the move refuse** while such a machine can't be reached, naming the task (one in the trash too) and
-  the machine. Removing a machine that is gone for good under Settings → Fleet forgets what it was still to be told.
+  the machine. Removing a machine that is gone for good under Settings → Cortex forgets what it was still to be told.
 - **In its turn**, the move asks again for what is still owed, and refuses before it takes anything from a machine that
   holds a task now. Only then does it take the held tasks back, and it waits for those machines too; if one doesn't
   answer in time, the move is refused saying the tasks were taken back and it can be tried again once they have.

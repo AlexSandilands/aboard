@@ -515,7 +515,7 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
     if (wait?.reason === "not-set-up") {
       throw new AppError(
         "CONFLICT",
-        `${wait.detail}: choose its folder there under Settings › Fleet › ${machine.name} › Projects`,
+        `${wait.detail}: choose its folder there under Settings › Cortex › ${machine.name} › Projects`,
       );
     }
     // A project made by machine and folder has no repository, so the check above doesn't see it: what the machine said

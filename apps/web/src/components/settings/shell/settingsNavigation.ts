@@ -37,7 +37,7 @@ export function useOpenSettings() {
         page: FIRST_SETTINGS_PAGE,
         anchor: null,
       };
-      // Only the Projects page has a project. Opened from elsewhere it asks for one unless told which; a move within
+      // Only the Projects page has a project. Opened from elsewhere it shows the first unless told which; a move within
       // it keeps the one it shows. (The run history's `?project=` is its own filter, not this.)
       const current =
         isScopedPage(page) && pageOfPath(router.state.location.pathname) === page

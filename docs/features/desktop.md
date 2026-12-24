@@ -46,7 +46,7 @@ versions before Cortex was the only server, reads as no choice, so the first run
   `brandEnv("HOME")` or `~/.<id>`, `findOldBoard`), This computer's card has a **Bring in my old boards** box, ticked
   at first, and its line says which way it goes: ticked, the boards come in once the owner confirms in Settings;
   not, an empty board and the old folder left as it is. Either way this computer's Cortex starts with that folder as its
-  `BOARD_HOME` (`localCortexEnv`); ticked, it then opens at Settings › Server › Boards' Bring them in row, marked as the
+  `BOARD_HOME` (`localCortexEnv`); ticked, it then opens at Settings › Boards' Bring them in row, marked as the
   first run's (`OLD_BOARDS_FIRST_RUN_PATH` in contracts: `?from=first-run`), only once that choice has taken this
   computer: every choice clears it first, so a cancelled one doesn't carry over. The owner's click there brings them in
   ([Migrating into Cortex](board-moves.md#migrating-into-cortex)), and, marked, takes the place of the starter board
@@ -213,8 +213,7 @@ The window is frameless with Windows' native controls painted over the page (`ti
 ### Boards on a Cortex
 
 The app shows one board at a time, of the one [Cortex](cortex.md) it runs or was given: this computer's, or one
-elsewhere. The choice is in the tray, in a submenu named after the board on screen, and in Settings › Board › Desktop
-app › **Board on screen**. Both list Cortex's boards from its `GET /api/boards` (`readBoards` in `boardServers.ts`),
+elsewhere. The choice is in the tray, in a submenu named after the board on screen, and in Settings › General › Desktop app › **Board on screen**. Both list Cortex's boards from its `GET /api/boards` (`readBoards` in `boardServers.ts`),
 archived ones left out but for the one on screen. When it can't list them a line says why: Not connected (no address
 yet), Not signed in (in the tray, **Sign in to the server…**), or Can't be reached. **Look again** reads the list again,
 and the app reads it every two minutes by itself.
@@ -326,7 +325,7 @@ in the background, and installs only when you click **Restart to update**.
   Linux) and one update item that follows the state (`updateMenuItem`): Check for updates, Checking…, Downloading vX…
   n%, Restart to update to vX, vX available: release notes, or a disabled "Updates off in dev builds". An **OS
   notification** says once per version (`notifiedUpdate` in `prefs.json`) that an update is ready, or available on a
-  notice-only install; clicking it opens Settings → Board → **Desktop app** through `onNotificationClick` with
+  notice-only install; clicking it opens Settings → General → **Desktop app** through `onNotificationClick` with
   `settingsTarget`. That **Settings** section shows the version, the status and the matching button, and the same
   auto-check switch ([board layout](board-layout.md#the-settings-page)). While an update is ready, a **Restart to
   update** pill sits in the title bar just left of the native controls (`components/desktop/UpdatePill.tsx`, mounted
@@ -341,7 +340,7 @@ in the background, and installs only when you click **Restart to update**.
 
 ### Insiders
 
-**Get Insiders updates** in Settings → Desktop app (`insiders` in `prefs.json`, default off) makes the app take
+**Get Insiders updates** in Settings → General → Desktop app (`insiders` in `prefs.json`, default off) makes the app take
 [Insiders pre-releases](releases.md#insiders-pre-releases) (`v1.5.0-rc.1`) as well as releases. Off, nothing
 differs from the above.
 
@@ -382,7 +381,7 @@ tries again.
 ### Release notes
 
 After an update, the first launch on the new version opens a **release notes dialog** with every release since the
-version last seen. The same dialog opens any time from Settings → Desktop app → **Release notes** as the whole history.
+version last seen. The same dialog opens any time from Settings → General → Desktop app → **Release notes** as the whole history.
 
 - **When it opens** (`pendingWhatsNew` in `shell.logic.ts`, at start in `main.ts`). The shell keeps `lastSeenVersion`
   in `prefs.json`. On the first launch of a newer version, with `showReleaseNotes` on (default), the releases after

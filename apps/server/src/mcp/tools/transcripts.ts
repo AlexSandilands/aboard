@@ -17,7 +17,7 @@ export const registerTranscriptTools: ToolRegistrar = (server, { services, ctx, 
         "Code sessions, not T3 Code threads or other CLIs' sessions. Without session the newest linked " +
         "session is read, and the header names the others; pass session (its id, from get_task's links) to read " +
         "another. The session is read on the machine it ran on, whichever machine you are on, so that machine must be " +
-        "connected, and it can refuse with a Share session history switch, set on the board's Fleet page or by the " +
+        "connected, and it can refuse with a Share session history switch, set in Settings → Cortex or by the " +
         "machine's owner on the machine itself: when the result says it doesn't share its session history, carry on " +
         "without it and don't ask for it another way. A session whose link doesn't " +
         "record the machine it ran on (an older link) can't be read anywhere.",

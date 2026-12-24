@@ -272,11 +272,10 @@ sessions, [ADR 0010](../decisions/0010-board-starts-new-sessions.md).
 ### Providers and detection
 
 A provider (T3 Code, Claude Code, Codex, GitHub Copilot, Antigravity: `PROVIDERS` in `packages/contracts/src/providers/providers.ts`) is
-opt-in, and the `providers` setting keeps `{ id, enabled, cliPath }` for each one added. **Settings → Agents →
-Providers** is a switch per offered provider (`CloudProvidersSection`): the agents the machines use for the board's
+opt-in, and the `providers` setting keeps `{ id, enabled, cliPath }` for each one added. **Settings → Providers** is a switch per offered provider (`CloudProvidersSection`): the agents the machines use for the board's
 tasks. Each CLI, its path and its login are the machine's own: **On each machine**, under the switches, has a card per
 machine with each switched-on provider's CLI (found, version, a path set for that machine), the board's MCP entry in
-it, its models and **Rescan**, and its card under Settings → Server → Fleet says which are ready
+it, its models and **Rescan**, and its card under Settings → Cortex says which are ready
 ([Fleet](fleet.md#status-and-logins)). A
 provider that isn't added, or is switched off, shows nowhere else: not in the plan dialogs and T3 menus
 (`canStartProjectT3Thread`), the Models page's columns, or the model pickers' provider tabs. A provider the board
@@ -390,7 +389,7 @@ $CODEX_THREAD_ID, cwd}, label)`, or `"antigravity"` and `$ANTIGRAVITY_CONVERSATI
   have given it), and has no suggested-model line. An epic's
   is the orchestrating prompt (mode `orchestrate`, session label "Orchestrating #N") with no **Plan with me**, and
   the server refuses a mode that doesn't fit the task (`handoffModeError`);
-- a model, filled in from **Settings → Agents → Models** (the custom model's or the tier's `cli[harness]`) for a work prompt; **Default
+- a model, filled in from **Settings → Models** (the custom model's or the tier's `cli[harness]`) for a work prompt; **Default
   model**, and planning, use the CLI's default. It is the shared model picker locked to the CLI (`CliModelPicker` in
   `components/models/`, with `defaultLabel`); a name it doesn't list can be typed. It lists the models the CLI's scan
   found on the machines (`GET /api/agent-models`, [Choosing a CLI's model](#choosing-a-clis-model)); one only some
@@ -640,7 +639,7 @@ see [token-usage.md](token-usage.md).
 
 ## Choosing a CLI's model
 
-**Settings → Agents → Models** picks each tier's (and each custom model's) CLI model, from a list the CLI itself gives
+**Settings → Models** picks each tier's (and each custom model's) CLI model, from a list the CLI itself gives
 where it can be asked. Cortex has no CLI, so `GET /api/agent-models` there answers from what each connected machine's
 scan last found ([Plan limits](plan-limits.md#each-machines-report)): every model any machine lists, once, and on a
 model only some of them list, `machines` with their names, which the picker shows as **Only on …** (`modelDetail` in
@@ -717,7 +716,7 @@ drops an effort for a harness with no model. The effort goes everywhere the mode
 | `apps/server/src/integrations/agents/providers.ts`                                           | `GET /api/providers`: CLI, MCP, T3 and models checks, their cache, and the seed from detection (tested)                                   |
 | `apps/server/src/integrations/t3/t3AntigravityLinks.ts`                                | Stray files at T3 Code's Antigravity skill links, and their repair (tested)                                                               |
 | `apps/server/src/db/codeMigrations.ts`                                                | `040_providers_settings`: seeds the list and moves the CLI paths (tested in `database.test.ts`)                                           |
-| `apps/web/src/components/settings/agents/CloudProvidersSection.tsx`                   | Settings → Agents → Providers: a switch per offered provider (`providers.logic.ts` is tested)                                             |
+| `apps/web/src/components/settings/agents/CloudProvidersSection.tsx`                   | Settings → Providers: a switch per offered provider (`providers.logic.ts` is tested)                                             |
 | `apps/web/src/components/models/`                                                     | The shared model picker of the Models page, the new-session and planning dialogs and every other model control (`*.logic.ts` tested)      |
 | `apps/server/src/db/migrations/015_agent_session_links.sql`                           | Adds the `agent_session` link kind                                                                                                        |
 | `apps/server/src/http/routes/system.ts`                                               | `/api/links/:id/resume`, `/api/links/:id/resume-command`, `/api/terminal`, `/api/providers`, `/api/agent-models`                          |

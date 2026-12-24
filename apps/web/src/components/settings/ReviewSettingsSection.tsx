@@ -76,8 +76,8 @@ export function ReviewSettingsSection({ settings }: { settings: AppSettings }) {
         description="What the reviewer follows."
         info={
           <>
-            The board&apos;s skills (<SettingsLink to="agents.skills">Agents › Skills</SettingsLink>) and those your
-            machines have of their own are listed. A project can pick its own under Projects.
+            The board&apos;s skills (<SettingsLink to="agents.skills">Skills</SettingsLink>) and those your machines
+            have of their own are listed. A project can pick its own under Projects.
           </>
         }
         status={

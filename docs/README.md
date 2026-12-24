@@ -151,6 +151,7 @@ files under each app.
 - [0047 Machines say what happened in their checkouts, and Cortex keeps what it hands them](decisions/0047-machines-are-the-source-of-truth-for-their-activity.md)
 - [0048 A machine starts a task's work only under a short grant Cortex gave it over the connection open now](decisions/0048-the-start-lease.md)
 - [0049 A Cortex on this computer reaches GitHub with its `gh` until an app is connected, and keys a folder by its repository](decisions/0049-a-local-cortex-uses-this-computers-gh.md)
+- [0050 The boards of a server share one set of settings](decisions/0050-the-boards-of-a-server-share-one-set-of-settings.md)
 
 ### Reference
 

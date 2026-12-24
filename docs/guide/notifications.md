@@ -44,12 +44,12 @@ In the desktop app, a pop-up appears when you're not looking at the board; click
 forward and opens the task. The taskbar button shows the unread count (a red circle, `9+` past nine), and the
 tray icon gets a red dot while anything is unread.
 
-In a browser, open **Settings → Board → Notifications** and choose **Allow in this browser**. Pop-ups then come from
+In a browser, open **Settings → General → Notifications** and choose **Allow in this browser**. Pop-ups then come from
 one tab, and only while you're not looking at the board. The tab's icon shows the count too.
 
 ## Settings
 
-**Settings → Board → Notifications** has a switch for each type, including the three reminders: **A thread has waited on
+**Settings → General → Notifications** has a switch for each type, including the three reminders: **A thread has waited on
 me for 30 min**, **In Progress work is quiet for 24 h** and **A task's last blocker finished**. They used to be the
 Sail automations *Remind me about stuck tasks* and *Unblock dependents*; they need no agent and no Sail
 switch, work in every project, and aren't held back by Pause Sail. Everything is on except **Sail updates**

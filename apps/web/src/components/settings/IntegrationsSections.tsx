@@ -97,7 +97,7 @@ function GhRows({ gh }: { gh: GitHostStatus }) {
 }
 
 /**
- * Settings › Integrations › GitHub: this computer's `gh` (ADR 0049), and the server's own GitHub App (ADR 0034), which
+ * Settings › Source control & issues › GitHub: this computer's `gh` (ADR 0049), and the server's own GitHub App (ADR 0034), which
  * takes its place and is all that a server elsewhere has. Connecting and disconnecting the app are the owner's, and apply
  * to every board on the server.
  */

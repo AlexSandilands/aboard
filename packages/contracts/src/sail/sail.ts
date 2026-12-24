@@ -243,7 +243,7 @@ export const SailField = z.discriminatedUnion("kind", [
   z.object({ ...FieldBase, kind: z.literal("time") }),
   /**
    * Which model a run starts on (a ModelChoice): inherit (the board's setting for the operation, then the task's), a
-   * tier, a custom model from Settings → Agents → Models, or a model typed for one provider. The UI lists them live, greying
+   * tier, a custom model from Settings → Models, or a model typed for one provider. The UI lists them live, greying
    * out the providers that can't run `operation`.
    */
   z.object({
@@ -294,7 +294,7 @@ export function splitFieldsByTier<F extends Pick<SailField, "tier">>(
 }
 
 /**
- * Where an automation is listed in Settings → Sail: shipping work, pull requests, upkeep of the board, or the
+ * Where an automation is listed in Settings → Automations: shipping work, pull requests, upkeep of the board, or the
  * user's own (custom automations, and anything that doesn't say).
  */
 export const AutomationGroup = z.enum(["ship", "prs", "upkeep", "yours"]);
@@ -397,7 +397,7 @@ export const ranWhere = (runner: string | null | undefined): string =>
 
 /**
  * What every agent automation runs with unless it overrides it (docs/features/sail.md#agent-defaults). The model
- * isn't here: it comes from Settings → Agents → Operations, per kind of run.
+ * isn't here: it comes from Settings → Models → Operations, per kind of run.
  */
 export const SailAgentDefaults = z.object({
   runner: RunnerChoice,
@@ -605,7 +605,7 @@ export const SailHintAction = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("flag_tasks"), label: z.string(), taskIds: z.array(z.string()).min(1) }),
   /** Hands an agent the failures to look into: copies this prompt. */
   z.object({ kind: z.literal("ask_agent"), label: z.string(), prompt: z.string() }),
-  /** Opens Limits & safety. */
+  /** Opens Agent controls. */
   z.object({ kind: z.literal("open_limits"), label: z.string() }),
 ]);
 export type SailHintAction = z.infer<typeof SailHintAction>;

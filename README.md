@@ -85,8 +85,7 @@ yourself](docs/guide/arch-linux.md).
 The Windows installer and the AppImage update themselves: the app downloads a new version in the background and
 installs it when you click **Restart to update**. The other packages tell you when a new version is out
 ([updating](docs/guide/settings.md#updating-the-desktop-app)). After an update, the app shows what's new since the
-version you had. To try versions before they're released, turn on **Get Insiders updates** in Settings → Board → Desktop
-app, or on Arch install the `aboard-insiders` package.
+version you had. To try versions before they're released, turn on **Get Insiders updates** in Settings → General → Desktop app, or on Arch install the `aboard-insiders` package.
 
 The Windows installer isn't code-signed yet, so SmartScreen warns the first time you run it: **More info → Run
 anyway**.
@@ -131,7 +130,7 @@ claude mcp add --scope user --transport http cortex http://127.0.0.1:4318/mcp
 That is the runner on this computer, which passes every call on to your Cortex, here or in the cloud.
 
 The board installs its skills, which teach the workflow, into each agent you switch on, on every machine, and keeps
-them current (Settings → Agents → Skills). Other agents: copy the
+them current (Settings → Skills). Other agents: copy the
 [`AGENTS-snippet.md`](skills/aboard/AGENTS-snippet.md) into your `AGENTS.md`. Agents identify the project by their
 working directory, so there's nothing to set up per repo.
 

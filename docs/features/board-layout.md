@@ -47,7 +47,7 @@ stand-in `PRIORITY_PROJECT` and whose row id is `PRIORITY_ROW_ID`, "priority"). 
   are looking at. The card filters (search, needs attention, has PR, labels, the epic filter, in progress only, and the
   status, tier, Sail, blocked and priority filters) apply
   to its cards like any other. A lane with no cards isn't built.
-- **Off.** Settings → Board → Appearance → **Priority lane** (`showPriorityLane` in `board-view`, on by default).
+- **Off.** Settings → Appearance → **Priority lane** (`showPriorityLane` in `board-view`, on by default).
   Off, priority tasks sit in their own lanes as any task.
 - **Cards** name their project in a small chip. Order is by project (the board's order), then position.
   The cells count in the column headers like any lane's.
@@ -70,7 +70,7 @@ stand-in `PRIORITY_PROJECT` and whose row id is `PRIORITY_ROW_ID`, "priority"). 
   and its cards are `compact` (`BoardCell` → `SortableTaskCard` → `TaskCardContent`): one line with the number, the
   project's icon, the title, the Sail badge, the first PR chip, and the blocked and attention icons. It then folds
   up one pixel per pixel scrolled (`stuckHeight` in `stuck.logic.ts`) down to its settled height: `pinnedLaneHeight`
-  (Small 20vh, Medium 30vh by default, Large 45vh; Settings → Board → Appearance → **Pinned lane height**, disabled
+  (Small 20vh, Medium 30vh by default, Large 45vh; Settings → Appearance → **Pinned lane height**, disabled
   while the lane is off), or its one-line cards if they take less. So its bottom stays on the first project's header
   and nothing jumps as it sticks, folds, unfolds or unsticks. A spacer after the lane takes up the height it gave up,
   set together with the lane's own height with nothing measured in between: if the lanes under it moved even for one
@@ -301,8 +301,10 @@ names appear to their left.
   (`openedForVisit` in the task-panel store, not persisted), since saved collapse choices apply to every task. It
   lasts until another task opens (`endVisit` in `AppLayout`; docking and the window keep it). Collapsing such a section from its header, **Collapse all**,
   **Expand all** and **Reset** end it sooner.
-- **The marked entry.** Each column has its own [scroll-spy](#the-settings-page) (`useScrollSpyJump`), and the column
-  last scrolled or jumped in has the marked entry (`movePosition`, `currentNavId`). The spy's line is 40px down rather
+- **The marked entry.** Each column has its own scroll-spy (`useScrollSpyJump` in `apps/web/src/hooks/useScrollSpy.ts`,
+  shared with the Stats rail, see [stats.md](stats.md#the-rail)): on scroll and resize it reads the tops of the sections,
+  and `activeSectionId` (`scrollSpy.logic.ts`) picks the last whose top has passed a line near the top (the last one when
+  scrolled to the bottom). The column last scrolled or jumped in has the marked entry (`movePosition`, `currentNavId`). The spy's line is 40px down rather
   than the usual distance, because a collapsed section is only a header tall.
 - **Room.** The panel keeps its width, so the details are 32px narrower. They, not the panel, are the query container
   and what `TWO_COLUMNS_FROM` measures. The loading skeleton leaves the same room. **Show side nav** in **Customize
@@ -494,7 +496,7 @@ kept live by `sail.changed`) and none of them shown while the catalogue has no a
   [says what Sail is doing](#what-sail-is-doing). A run still going counts as active
   even under Pause Sail. Its icon, the epic button's and the settings sidebar's is `SailIcon`, a spaceship of our own that also stands for Sail in the card menu, the task's side nav and Stats (a robot means an agent); the bolt
   on custom hand-offs means "skip the dialog". Clicking it opens a popover (`ScopePopover`) with a header ("Sail" and a cog button,
-  tooltip "Sail settings", that closes it and opens Settings → Sail) and one row per automation, the compact
+  tooltip "Sail settings", that closes it and opens Settings → Automations) and one row per automation, the compact
   form of the **Where it runs** widget in Settings ([sail.md](sail.md#the-ui)). Every row is a `WhereRow`
   (a `ScopeRow` in a `ScopeCard`): the name (its description is the name's tooltip), a muted line saying where the
   automation runs overall ("On everywhere except storefront", the widget's sentence from `describeWhere`) and an on/off
@@ -636,19 +638,37 @@ and end in one summary toast ("Moved 2 tasks to Review, 1 skipped (no plan)"). T
 
 ### The settings page
 
-Settings is a floating window over the board, and still a route: `/settings/<group>` with group `board`, `keybindings`, `tasks`, `agents`, `sail`,
-`integrations` or `project` (`/settings` and unknown groups redirect to `board`). `agents` is one page
-(`agents/AgentsPage.tsx`), its sections with lists on split cards (`agents/SplitCard.tsx`: a list on the left and the
+Settings is a floating window over the board, and still a route: `/settings/<page>`, one page per subject, listed under
+five headings (`SETTINGS_GROUPS` in `shell/settingsNav.logic.ts`, the one place that says which page a setting is on):
+
+| Heading  | Pages (`/settings/<id>`)                                                                                          |
+| -------- | ----------------------------------------------------------------------------------------------------------------- |
+| App      | General (`general`), Appearance (`appearance`), Keybindings (`keybindings`)                                       |
+| Workflow | Projects (`projects`), Tasks (`tasks`), Source control & issues (`source-control`)                                |
+| Agents   | Providers (`providers`), Models (`models`), Skills (`skills`), Custom hand-offs (`handoffs`)                      |
+| Sail     | Automations (`automations`), Agent controls (`agent-controls`)                                                    |
+| Server   | Cortex (`cortex`), Sign-in & devices (`devices`), Boards (`boards`), Backups (`backups`)                          |
+
+`/settings` and an address that is no page open General. `pages/SettingsPage.tsx` renders a page's sections in one
+column; what each section holds is in its feature's doc. Almost every setting is
+[every board's](boards.md#what-the-boards-share), so a page reads the same on each of them; Projects and Tasks'
+templates, the deleted tasks and the backup are the board's own.
+
+**Pages that depend on the setup** (`PAGE_NEEDS`, `useSettingsSetup`): Models and Skills show once a provider is on, and
+Sign-in & devices only where people sign in, so not with [`local` sign-in](cortex.md#local-sign-in). The sidebar, search
+and the palette leave such a page out (`isPageShown`), also while the setup is still loading, and its address opens
+Providers or Cortex instead (`pageInstead`).
+
+Lists are on split cards (`agents/SplitCard.tsx`: a list on the left and the
 selected item's settings on the right, side by side from a 48rem container and stacked below it), so tiers, custom
 models and hand-offs are each a row in a list, however many there are:
 
 - **Providers** (`agents.providers`, `agents/CloudProvidersSection.tsx`): a switch per offered provider, with its
   blurb and, once on, what it can't be held to (`providerNotes`): the agents the machines use for the board's tasks.
-  The CLIs, their paths and logins are each machine's, on its card under Server › Fleet. The board's provider
+  The CLIs, their paths and logins are each machine's, on its card on the Cortex page. The board's provider
   editors (Add provider, a CLI path, the MCP entry and skill rows, Re-check) went with the board role and aren't on
   Cortex: a machine's CLIs are set on its card. An `agents.providers.<id>.<row>` target still sets
-  `?provider=<id>`, which nothing reads now. Until a provider is on the sidebar shows only Providers and Custom
-  hand-offs (`visibleSections`).
+  `?provider=<id>`, which nothing reads now.
 - **Models** (`agents.models`, `agents/ModelsSection.tsx`): the tiers, then the custom models, on the left
   (`agents.models.tiers.<tier>`, `agents.models.custom.<id>`), each with its description or the models it runs
   (`modelSummary`); **Add model** adds a custom model. On the right: the description (and a custom model's name and
@@ -673,83 +693,76 @@ models and hand-offs are each a row in a list, however many there are:
   notes, or why nothing can. With no CLI provider added and switched on (`activeProviderIds`) nothing can run, so the
   rows are dimmed and inert under one notice instead of each carrying the same reason.
 
-Board has one section that only exists in the desktop app: **Desktop app** (`board.desktop`,
+Model prices are the last section of Models, and Suggestions of Skills, whose entry in the sidebar counts the open ones.
+
+General has one section that only exists in the desktop app: **Desktop app** (`board.desktop`,
 `components/desktop/DesktopAppSection.tsx`), the app's version with its update status and **Check now** /
 **Restart to update** / **Release notes**, **Check for updates automatically** and **Get Insiders updates**
-(read-only on a pacman install). `visibleSections` leaves it out of the sidebar, and `SettingsSearch` out of the
-results, in a browser (`DESKTOP_ONLY_SECTIONS`). How updates work: [desktop](desktop.md#updates) and
-[Insiders](desktop.md#insiders).
+(read-only on a pacman install). `SettingsSearch` leaves it out of the results in a browser (`DESKTOP_ONLY_SECTIONS`). How
+updates work: [desktop](desktop.md#updates) and [Insiders](desktop.md#insiders).
 
-Models and Operations show only once a provider is on; Custom hand-offs always shows.
-
-`sail` is three tabs, each a sidebar section with a path of its own: **Automations** (`sail.automations`,
-`/settings/sail`: a status strip, Needs you, and every automation on the same split card, `?automation=`
-picking one), **Runs** (`sail.runs`, the run history at `/settings/sail/runs/<automation>`) and **Limits &
-safety** (`sail.limits`, `/settings/sail/limits`). A target on Runs or Limits navigates to that path
-(`sailTabOf`), and the two count as pages, not editors (`isEditorPath`), so Esc leaves Settings from them. The
+**Automations** is two tabs (`SailTabs`): **Automations** (`sail.automations`: a status strip, Needs you, and every
+automation on the same split card, `?automation=` picking one) and **Runs** (`sail.runs`, the run history, with a path of
+its own, `/settings/automations/runs/<automation>`). A target on Runs navigates to that path (`isRunsTarget`), which
+counts as the page, not an editor (`isEditorPath`), so Esc leaves Settings from it. The
 split card takes `detailOpen` there: under 48rem it shows the list or the detail, not both, and the detail has an
-**All automations** link back (`SplitBack`). What the tabs hold is in [sail.md](sail.md#the-ui).
-Targets and URLs from when it was called Autopilot (`autopilot.…`, `/settings/autopilot`) don't redirect
-([ADR 0024](../decisions/0024-sail-fleet-logbook.md)).
+**All automations** link back (`SplitBack`). What the tabs and **Agent controls** (`sail.limits`) hold is in
+[sail.md](sail.md#the-ui).
 
-`integrations` keeps GitHub, Ticket systems and Model prices. `server` holds what every board of the server shares:
-[Fleet](fleet.md), [Devices](cortex.md#the-devices-page), [Boards](boards.md#the-boards-page) (with board files) and
-Move server (`pages/SettingsGroupPage.tsx`). Devices, Boards and Move server are the server's, so they work on an
-archived board; Fleet doesn't, so no join code is made from one. A setting there that acts on every board says so in its
-label. Terminal was a note that a session starts on the task's machine;
-it is gone, and its target goes to Integrations (`MOVED_TARGETS`). The old `integrations.fleet…`,
-`integrations.devices…`, `integrations.boards…` and `integrations.server…` targets go to `server.…`
-(`MOVED_TO_SERVER`).
-Old targets and URLs are read as they are now (`redirectSettingsTarget`, applied by `parseSettingsTarget` and the
-route's `beforeLoad`): `integrations.<provider>…` and `providers.…` go to `agents.providers.…`, and `models.tiers…`,
-`models.custom…` and `models.operations…` to their place on Agents (`MOVED_TO_AGENTS`).
+**Cortex** holds the machines ([Fleet](fleet.md#the-fleet-page)), the time zone and Move server. Move server, Sign-in &
+devices and Boards are the server's, so they work on an archived board; the machines don't, so no join code is made from
+one. Every other page of an archived board is read-only (`EditingControls`).
 
-The reviewer and issue-import models live only under Operations. Tasks has no rows of its own for them: its Issue
-import section has the switch and the budget (`IssueImportSection`), and its Review section has the
+The reviewer and issue-import models live only under Operations: Source control & issues' Issue
+import section has the switch and the budget (`IssueImportSection`), and Tasks' Review section has the
 [local review](local-review.md#the-loop) settings, with a line per reviewer saying what it runs on and linking to its
-row there (`OperationModelLink`). Targets from before the page (`models.tiers.custom*`, `tasks.review.model`, `tasks.new-tasks.import-model`) redirect to where they
-are now (`MOVED_TARGETS`). The editors are sub-routes: `tasks/templates/<id>`, `sail/custom/<id>` and
-`project/recurring/<id>`, with `new` for one not saved yet. The rule editor's path stays under `project/` for old
-links, but its crumbs and the rail say Sail and leaving it returns to the Recurring tasks automation
-(`editorListSection("project")`). Its `?project=` is the rule's project.
+row there (`OperationModelLink`). The editors are sub-routes: `tasks/templates/<id>`, `automations/custom/<id>` and
+`automations/recurring/<id>`, with `new` for one not saved yet. Leaving a rule's editor returns to the Recurring tasks
+automation (`editorListSection`). Its `?project=` is the rule's project.
+
+**Old links still land.** Section and row ids say nothing about the page they are on: they are those from before the
+pages were split, and new code keeps them. A target is a page, a section or a row, and `parseSettingsTarget` finds the
+page that has it (`placeOf`), for `useOpenSettings` and for the route's `beforeLoad`. `MOVED` says where ids and addresses
+that are gone went: the eight groups Settings had (`/settings/board`, `/settings/sail`…), the providers' and the server's
+sections from when they were in Integrations, and older ones. A group's address with a setting as its hash
+(`/settings/integrations#server.fleet`) opens the page the setting is on now, and the old addresses of the editors and
+the run history go to theirs (`movedSettingsPath`). Targets and URLs from when Sail was called Autopilot (`autopilot.…`,
+`/settings/autopilot`) don't redirect ([ADR 0024](../decisions/0024-sail-fleet-logbook.md)).
 
 #### The project scope
 
-Only the **Projects** page (group id `project`, kept so `/settings/project…` links still work) has a project scope,
-after T3 Code's (`SettingsScope.tsx`, ported from its `SettingsScopeSentence.tsx`; only the project axis, the board
-has no environments): **Settings for [All projects ▾]** at its top (`SCOPED_GROUPS` in `settingsScope.logic.ts`;
-`SettingsScroller` renders it there, not on editors). The picker (`ProjectPicker`) is a menu up to six projects and a
+Only the **Projects** page has a project scope, after T3 Code's (`SettingsScope.tsx`, ported from its
+`SettingsScopeSentence.tsx`; only the project axis, the board has no environments): **Settings for [a project ▾]** at its
+top (`SCOPED_PAGES` in `settingsScope.logic.ts`; `SettingsScroller` renders it there, not on editors). The picker (`ProjectPicker`) is a menu up to six projects and a
 combobox with a search box past that. The scope is `?project=`, which `settingsRoute` validates for every settings
-route: `useOpenSettings` keeps the current one only for a move within the Projects page (`project: null` is All
-projects), opening from the board starts in All projects unless a project is passed (a project's gear or
-right-click in the sidebar). An unknown or archived id reads as All projects (`scopeProject`). The board behind the
+route: `useOpenSettings` keeps the current one only for a move within the Projects page. Without one, or with an unknown
+or archived id, the page shows the first project (`pageProject`), so it never opens empty; a project's gear or
+right-click in the sidebar opens it at that project. The board behind the
 window reads its own search from `boardReturn`, so the settings `?project=` never reaches it. The run history's
 **Project** filter is the runs route's own `?project=`: nothing carries it to or from other pages.
 
-The page shows the scope's project, or a prompt to pick one in All projects: General (name, icon, the machine and folder of a project
-keyed by them, repository, Run on and the project's folder on each machine),
-**This project's overrides** (`project.overrides`) and Danger zone. Archiving or deleting it sets the scope back to All
-projects. The overrides are the project fields that beat the board's, each row with an **Overridden for this
+The page shows the project itself (name, icon, the machine and folder of a project keyed by them, repository, Run on and
+the project's folder on each machine), its checks on each machine, **This project's overrides** (`project.overrides`) and
+Danger zone, then the archived projects. Archiving or deleting it clears the scope. The overrides are the project fields that beat the board's, each row with an **Overridden for this
 project** badge and a reset to the board's while one is set (`override` on `SettingsRow`):
 
 | Row                                             | Project field                                         | The board's row                |
 | ----------------------------------------------- | ----------------------------------------------------- | ------------------------------ |
 | Planning skill (`project.overrides.plan-skill`) | `planSkill`, the project's folder skills listed first | Tasks › Planning skill         |
 | Review skill (`project.overrides.review-skill`) | `reviewSkill`                                         | Tasks › Review skill           |
-| Reviewer model (`project.overrides.reviewer`)   | `reviewModel`, both reviewers' resolves-to lines      | Agents › Operations › Reviewer |
+| Reviewer model (`project.overrides.reviewer`)   | `reviewModel`, both reviewers' resolves-to lines      | Models › Operations › Reviewer |
 
-Every other page shows only the board's values. A board row some projects override has an **Overridden in N
+Every other page shows only the values for every project. A row some projects override has an **Overridden in N
 projects** line (`OverriddenInProjects`, fed by `useOverridingProjects(field)`, a board `select` so it re-renders only
 when that list changes): with one project a link to its row on the Projects page, with several a menu of them. On
 Sail, what a project sets for itself has its own picker inside the section, in local state rather than the URL
 (an old link's `?project=` only picks its first value):
-Limits & safety › Variables (`variables`, the board's shown as inherited) and the Recurring tasks detail (that
+Agent controls › Variables (`variables`, those for every project shown as inherited) and the Recurring tasks detail (that
 project's rules and the example rules). Where an automation runs per project is its Where it runs table.
 
-Old targets still land: the Project page's sections from before #151 (`project.plan-skill`, `project.review-skill`,
-`project.models` and their rows) redirect to `project.overrides…` (`MOVED_TARGETS`), and
-`project.recurring…` to Sail. A link from when Tasks, Agents and Sail had the scope, to one of the three
-board rows above with `?project=`, goes to that project's row on the Projects page (`redirectSettingsTarget(target,
+The Project page's sections from before #151 (`project.plan-skill`, `project.review-skill`, `project.models` and their
+rows) redirect to `project.overrides…`, and `project.recurring…` to the Recurring tasks automation (`MOVED`). A link from
+when Tasks, Agents and Sail had the scope, to one of the three rows above with `?project=`, goes to that project's row on the Projects page (`redirectSettingsTarget(target,
 project)`, applied by the route's `beforeLoad` and `useOpenSettings`), and the router keeps `?project=` on every
 redirect.
 
@@ -780,15 +793,17 @@ redirect.
   exactly what it showed, open panel included. When the app starts in a window (a reload, a link), `main.tsx` seeds
   `boardReturn` with the remembered project scope, and closing the window goes to the board with it.
 - **The rail.** The settings list is a rail inside the window (`SettingsRail` in `SettingsShell.tsx`): the search
-  box, then every group with its sections, always expanded; the page shown is scrolled into view. The app sidebar
-  stays the projects list. Below `md` the rail is a strip of the groups' icons with a search button; searching
-  spreads it over the page with the full list, until a pick, Esc in the empty box, or the box's close button.
+  box, then every page under its heading; the page shown is scrolled into view. The app sidebar
+  stays the projects list. Below `md` the rail is a strip of the pages' icons with a search button. Below `sm` it is gone:
+  the header has the page picker in the breadcrumb's place, a menu of the same pages under the same headings
+  (`PhonePagePicker`), and the search button. Searching then
+  spreads the rail over the page with the full list, until a pick, Esc in the empty box, or the box's close button.
 - **The header.** `SettingsTopBar` is the window's header: the breadcrumb, the page's actions and the close button.
   It is not a drag region.
-- **Ids.** `SETTINGS_GROUPS` (`settingsNav.logic.ts`) lists the groups and their sections. A section's id is
-  `<group>.<section>` (`tasks.review`); the groups and rows inside carry `<group>.<section>.<row>` ids
-  (`providers.claude-code.cli-path`). The ids are element ids and URL hashes, and are stable: settings search
-  targets them.
+- **Ids.** `SETTINGS_GROUPS` (`settingsNav.logic.ts`) lists the pages and their sections. The cards and rows inside a
+  section carry its id and their own (`agents.providers.claude-code.cli-path`); one that came from another page kept its id
+  and is listed in its section's `rows`. The ids are element ids and URL hashes, and are stable: settings search and
+  bookmarks target them.
 - **Rows.** The column is `max-w-4xl` (as T3's readable page width). A `SettingsRow` (`settingsLayout.tsx`) is a
   title, at most one short line of description (or none when the title says it), and the control on the right.
   Anything longer goes in `info`, an `InfoHover` button beside the title that opens a popover on hover, click or Enter
@@ -808,18 +823,19 @@ redirect.
   settles (`pinInView`, about 1.5 s, or until the user scrolls). A request counts as handled only then, so the page
   being left, which sees the request first, leaves it for the page being opened. A reload honours the hash.
 - **Search.** `SettingsSearch` sits between the brand row and the list. `settingsIndex()`
-  (`settingsIndex.logic.ts`) is the index it searches, and the settings Ask sends: every sub-section (from
-  `SETTINGS_GROUPS`), card and row with its title, description, keywords, group, sub-section and `foldedIn` (the
+  (`settingsIndex.logic.ts`) is the index it searches, and the settings Ask sends: every page and section (from
+  `SETTINGS_GROUPS`), card and row with its title, description, keywords, page, section and `foldedIn` (the
   folded section to open, for the built-in automations). Notification kinds and model tiers are generated from
   their contracts; the rest is written by hand, since the rows are JSX. `settingsIndex.logic.test.ts` scans the
   component sources for rendered ids and fails on a row without an entry, or an entry without a row. Only
   per-GitHub-host rows (`DYNAMIC_ROW_PREFIXES`) go unlisted. A new setting therefore needs an entry in `WRITTEN`
   there. `searchSettings` (`settingsSearch.logic.ts`) needs every word to match and ranks by the worst word's best
-  field: title (exact, prefix, word start, contains), keyword, group or sub-section name, description. `/` and
+  field: title (exact, prefix, word start, contains), keyword, page or section name, description; a page comes before a setting on a
+  tie. `/` and
   Ctrl/Cmd+F focus the box (`isSearchShortcut`). A pick calls `useOpenSettings` with `highlight`, which
   `requestScroll` carries to `SettingsScroller`; it scrolls, `FoldedSettingsSection` opens when the id is its own or
   under it, and `flashElement` (`lib/flashElement.ts`) adds `.settings-flash` for 1.6 s, once a smooth jump has landed (`afterScroll`). Picking a
-  sub-section only scrolls. A row that isn't rendered falls back to the nearest id that is,
+  section only scrolls. A row that isn't rendered falls back to the nearest id that is,
   dropping trailing segments (`nearestRendered`): after about a third of a second for a pick within a loaded page, after
   the two-second wait for a page that is still opening. A URL hash never falls back. The index's titles
   may be more specific than the rendered label ("Backup interval" for "Every"); the rendered label goes in its
@@ -837,11 +853,7 @@ redirect.
   failed run, a timeout or an answer of the wrong shape comes back as `{ ok: false, error }` with status 200. The row
   holds the whole exchange: thinking, then the answer with **Go there** (the same jump and highlight as a result), or
   the error with "Click to try again".
-- **Scroll-spy.** `SettingsScroller` runs `useScrollSpy` (`apps/web/src/hooks/useScrollSpy.ts`, shared with the
-  Stats rail, see [stats.md](stats.md#the-rail), and the task's [side nav](#the-side-nav)) over the `SettingsSubsection` anchors (`data-settings-section`): on
-  scroll and resize it reads their tops, and `activeSectionId` (`scrollSpy.logic.ts`) picks the last whose top has
-  passed a line near the top (the last one when scrolled to the bottom). The list highlights that section.
-- **Ways in.** The sidebar gear, Ctrl/Cmd+, (`settings.open`), the palette's "Settings: <group or section>"
+- **Ways in.** The sidebar gear, Ctrl/Cmd+, (`settings.open`), the palette's "Settings: <page or section>"
   entries (sections only once a query is typed), a project's gear or right-click (project page), and the Sail
   popover (its settings cog).
 - **Editors.** `EditorFrame`'s parts render the template, custom automation and rule editors as a dialog by
@@ -989,20 +1001,20 @@ Both live in zustand stores in `apps/web/src/state/ui.ts`, persisted in localSto
 | `apps/web/src/components/task/ManagedSections.tsx`, `SectionsMenu.tsx`, `TaskSection.tsx`                                                                            | Rendering, drag reorder, the customize popover                                                                                                                                                       |
 | `apps/web/src/components/task/TaskSectionNav.tsx`                                                                                                                    | The side nav                                                                                                                                                                                         |
 | `apps/web/src/state/boardView.logic.ts`                                                                                                                              | Board view defaults and the version 0 and 1 migrations (tested)                                                                                                                                      |
-| `apps/web/src/state/ui.ts`                                                                                                                                           | The persisted stores, and `useSettingsNav` (scroll-spy, scroll requests, `boardReturn`)                                                                                                              |
+| `apps/web/src/state/ui.ts`                                                                                                                                           | The persisted stores, and `useSettingsNav` (scroll requests, `boardReturn`)                                                                                                              |
 | `apps/web/src/components/layout/AppShell.tsx`, `AppFrame.tsx`                                                                                                        | The frame every page shares (one layout route), which keeps the board mounted behind a window; the app-wide shortcuts                                                                                |
 | `apps/web/src/components/layout/AppRouteModal.tsx`, `appModal.logic.ts`                                                                                              | The floating route window (Settings, Stats), `closeAppWindow`; which paths are windows and where the board reads its search                                                                          |
 | `packages/contracts/src/keybindings.ts`                                                                                                                              | The shortcut registry, `when` parser and evaluator, overrides schema, conflicts (tested)                                                                                                             |
 | `apps/web/src/components/layout/keyboard.logic.ts`, `useKeybindings.ts`                                                                                              | Matching key events, recording and formatting shortcuts (tested), the resolved bindings hook                                                                                                         |
 | `apps/web/src/components/settings/KeybindingsSection.tsx`, `keybindings.logic.ts`                                                                                    | Settings → Keybindings: the page, grouping, search and the override edits (tested)                                                                                                                   |
-| `apps/web/src/components/settings/shell/settingsNav.logic.ts`                                                                                                              | Settings groups and section ids, targets, the project shown (tested)                                                                                                                                 |
+| `apps/web/src/components/settings/shell/settingsNav.logic.ts`                                                                                                              | The settings pages under their headings, their sections, targets, where old ones moved, which pages a setup has (tested)                                                                                                                                 |
 | `apps/web/src/components/settings/shell/SettingsShell.tsx`                                                                                                                 | The `/settings` route: the window, its rail (the settings list), header and `SettingsScroller`                                                                                                       |
 | `apps/web/src/components/settings/shell/SettingsSearch.tsx`, `settingsIndex.logic.ts`, `settingsSearch.logic.ts`                                                           | Settings search: the box and results, the index of every setting, matching and ranking (tested)                                                                                                      |
 | `apps/web/src/components/settings/SettingsAskRow.tsx`, `apps/server/src/integrations/settingsAsk.ts`                                                                 | The settings Ask: its row in the results (disabled on Cortex, `ASK_STATUS` in `providers.logic.ts`), and the endpoint that asks the Ask operation's provider (server tested)                         |
 | `apps/web/src/components/settings/shell/settingsNavigation.ts`                                                                                                             | `useOpenSettings`, `useLeaveWindow`                                                                                                                                                                  |
-| `apps/web/src/components/settings/pages/`                                                                                                                            | The group pages, the project page and the editor sub-pages                                                                                                                                           |
+| `apps/web/src/components/settings/pages/`                                                                                                                            | The settings pages, the Projects page and the editor sub-pages                                                                                                                                           |
 | `apps/web/src/components/settings/integrations.logic.ts`                                                                                                             | GitHub's and model prices' status dots (tested)                                                                                                                                                      |
-| `apps/web/src/components/settings/agents/`                                                                                                                           | Settings → Agents: the page, the split card, Providers (a switch per provider, `CloudProvidersSection`), Models (tiers, custom models), Custom hand-offs and Operations; `agents.logic.ts` is tested |
+| `apps/web/src/components/settings/agents/` | What the Agents pages show: the split card, Providers (a switch per provider, `CloudProvidersSection`), Models (tiers, custom models), Custom hand-offs, Skills and Operations; `agents.logic.ts` is tested |
 | `apps/web/src/components/settings/providers.logic.ts`                                                                                                                | The providers list's edits and notes, and what the board's own MCP choice offers (tested)                                                                                                            |
-| `apps/web/src/components/settings/pages/ProjectSettingsPage.tsx`                                                                                                     | The project page: General, the project's checklist, its overrides (the reviewer model among them) and Danger zone                                                                                    |
+| `apps/web/src/components/settings/pages/ProjectSettingsPage.tsx`                                                                                                     | The Projects page: the project itself, its checklist, its overrides (the reviewer model among them), Danger zone and the archived projects                                                                                    |
 | `apps/web/src/components/models/`                                                                                                                                    | The shared model picker and its adapters (`ModelChoicePicker`, `CliModelPicker`, `T3ModelPicker`); options, search, disabled reasons, effort and the Operations list in `*.logic.ts` (tested)        |

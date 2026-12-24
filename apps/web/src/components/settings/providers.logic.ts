@@ -1,4 +1,4 @@
-// Pure helpers for Settings → Agents → Providers: what each provider's dot says, and what the list and the Add provider
+// Pure helpers for Settings → Providers: what each provider's dot says, and what the list and the Add provider
 // dialog show. Detection comes from `GET /api/providers` (useProviders).
 import type { AgentHarness } from "@repo/contracts";
 import {

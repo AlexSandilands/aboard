@@ -58,7 +58,7 @@ export const PROVIDER_LIMITS_CACHE_MS = 5 * 60_000;
 export const PROVIDER_LIMITS_REFRESH_MS = 60_000;
 
 /**
- * The providers whose limits are read: every agent CLI switched on in Settings → Agents → Providers, in that order.
+ * The providers whose limits are read: every agent CLI switched on in Settings → Providers, in that order.
  * The server reads these and the Stats page lists them, so the two agree on what a section with nothing enabled is.
  */
 export const limitProviders = (settings: {

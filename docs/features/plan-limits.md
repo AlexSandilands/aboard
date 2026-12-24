@@ -65,7 +65,7 @@ A machine reads only its own CLIs; Cortex reads none ([below](#each-machines-rep
 
 ## Each machine's report
 
-Cortex has no CLIs, so what Settings › Agents › Providers, the model pickers and Stats › Plan limits show is asked of
+Cortex has no CLIs, so what Settings › Providers, the model pickers and Stats › Plan limits show is asked of
 each connected machine: `POST /fleet/providers` (`FLEET_PROVIDERS_PATH`, behind the `providerReports` capability,
 `packages/contracts/src/fleet/machineProviders.ts`) with the parts wanted, answered by the machine's own readers, each part
 caught on its own:

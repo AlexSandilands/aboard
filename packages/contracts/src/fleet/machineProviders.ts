@@ -6,7 +6,7 @@ import { ProviderId, ProvidersStatus } from "../providers/providers.ts";
 
 // What Cortex asks each connected machine of its agent CLIs (docs/features/plan-limits.md, docs/features/fleet.md):
 // what is installed there and how it is set up, the models each lists and the plan limits each reports. Cortex has no
-// CLIs of its own, so Settings › Agents › Providers and Stats › Plan limits show these, one machine at a time. Cortex
+// CLIs of its own, so Settings › Providers and Stats › Plan limits show these, one machine at a time. Cortex
 // keeps the last answer of each, so a machine that is offline still shows what it last said, and when.
 
 /** `POST`: a `MachineProvidersRequest`, answered with a `MachineProviderReport`. */

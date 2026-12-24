@@ -108,7 +108,7 @@ export const CLONE_PROJECT_OPERATION = defineMachineOperation({
   timeoutMs: 30 * 60_000,
 });
 
-// --- The board's API (Settings › Fleet › a machine › Projects) ---
+// --- The board's API (Settings › Cortex › a machine › Projects) ---
 
 /** A URL a project can be cloned over, and whether pushes over its transport already work on the machine. */
 export const MachineCloneUrl = z.object({

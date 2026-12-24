@@ -63,7 +63,7 @@ export function useSettingsScope(): {
   return { project, projects, setScope };
 }
 
-/** "Settings for [All projects ▾]": the scope sentence at the top of the Projects page, which picks the project shown. */
+/** "Settings for [a project ▾]": the scope sentence at the top of the Projects page, which picks the project shown. */
 export function SettingsScopeSentence() {
   const { project, projects, setScope } = useSettingsScope();
   return (

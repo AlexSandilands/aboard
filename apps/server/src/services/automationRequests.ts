@@ -228,11 +228,11 @@ export function createAutomationRequestsService(
       : lost
         ? proposal
           ? "The projects it was asked for are gone"
-          : "Where it was on is gone: switch it on where you want it on the Sail page"
+          : "Where it was on is gone: switch it on where you want it in Settings → Automations"
         : blocked
           ? blocked
           : switches && lacking.length > 0 && (!everywhere || lacking.length === projects.length)
-            ? `It reads variables with no value (${unset}) in ${lacking.map((p) => p.title).join(", ")}: set them in Settings, Sail first`
+            ? `It reads variables with no value (${unset}) in ${lacking.map((p) => p.title).join(", ")}: set them in Settings → Agent controls first`
             : null;
     const where = projects.map((p) => {
       const machine = machineIn(custom, next, p);

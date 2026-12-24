@@ -1,6 +1,7 @@
 # 0045 Cortex brings old boards in by reading their folder, and boards go between servers as files
 
-Status: Accepted
+Status: Accepted. Amended by [0050](0050-the-boards-of-a-server-share-one-set-of-settings.md): boards share their settings,
+so one brought in sets them only when it is the first, and Sail pauses for every board.
 
 Supersedes the amendment "Migrating every board into Cortex (#399)" of
 [0037](0037-a-board-moves-by-copy-and-the-old-one-goes-off-first.md#amendment-migrating-every-board-into-cortex-399),

@@ -2,7 +2,7 @@
 
 The board runs its tasks on your computers: this one, a server, a second desktop. Together they are your **Fleet**. On
 each machine in it runs a small background program called the **runner**, which runs a task's agents there. You manage
-them in **Settings → Server → Fleet**.
+them in **Settings → Cortex**.
 
 This computer's runner is part of the board you run here, so it is in your Fleet from the start. Another machine needs
 Linux (x64 or arm64) or macOS (Apple silicon), with `curl` and `tar`. Nothing else has to be installed first: the runner
@@ -39,7 +39,7 @@ network.
   off from the board's side, remove it from the Fleet.
 - `aboard-server share-sessions off` keeps the transcripts of the machine's agent sessions on it, whatever the board's
   **Share session history** switch says; `on` shares them again.
-- A script can make a credential itself instead: **Make a credential by hand** on the Devices page, then pipe it into
+- A script can make a credential itself instead: **Make a credential by hand** on the Sign-in & devices page, then pipe it into
   `aboard-server connect <the board's address>`.
 
 **A machine that joins again**, with the runner still installed, keeps its name, its prefix and its tasks.
@@ -104,7 +104,7 @@ git repository, with its folder there or **Not set up**. **Set up…** offers tw
 
 Agents work in worktrees made from that folder, and a custom automation's command or script runs in the folder itself,
 so it is the same project you open there in T3 Code or a terminal. **Use another folder…** moves the project, once the
-machine holds none of its tasks. The same row is in Settings › Projects › General as **Folder on <machine>**. A project
+machine holds none of its tasks. The same row is in Settings › Projects as **Folder on <machine>**. A project
 with no repository needs no folder: it is a folder on one machine already.
 
 Until a project is set up on a machine, its tasks can't run there: the board says so and points you here. If the folder
@@ -178,7 +178,7 @@ A project can need more than the machine's own tools: a pnpm or Node version, a 
   (`["sh", "scripts/verify.sh"]`, not `["pnpm", "verify"]`): a pull request that edits a script the file names gets a
   new review rather than vouching for itself with its own version ([Review PRs](sail.md#review-prs)). The page shows its last run: on which machine and PR, whether it passed, and
   the end of its output when it failed.
-- The agent's run uses **Project checklists** in Settings › Agents › Models (the light tier unless you choose another)
+- The agent's run uses **Project checklists** in Settings › Models (the light tier unless you choose another)
   and its cost shows in Usage. Turn the checklist off with its switch to stop the checks and hide them from the cards.
 
 ### T3 Code on the machine
@@ -221,7 +221,7 @@ It doesn't change where anything runs.
 ## Choosing where a task runs
 
 Every task needs one of your machines. Pick it under **Run on** in the task, for all of an epic's tasks under **Its tasks
-run on** in the epic, or for a whole project under **Settings → Projects → General → Runs on**. The task's own choice
+run on** in the epic, or for a whole project under **Settings → Projects → Runs on**. The task's own choice
 wins, then its epic's, then its project's. **Any machine** lets the board pick one with room as the task starts, and
 **No machine** keeps the task on the board until you choose. [Choosing where a task runs](hosting.md#choosing-where-a-task-runs)
 says more about both, and about what the waiting marks mean.
@@ -258,9 +258,9 @@ its panel says where it is: **On devbox**.
   in your T3 app like any other, once T3 Code there is connected and has the project, and a CLI there has an MCP server
   pointing at the runner, on port 4318 ([which address to use](connect-agents.md)), so the agent can read its task.
   Until then the run goes headless, and its detail says why.
-- **Each machine has its own limits.** On the machine's card in **Settings → Server → Fleet**, the **Limits** tab sets
+- **Each machine has its own limits.** On the machine's card in **Settings → Cortex**, the **Limits** tab sets
   how many runs it may have at once, its daily caps and its quiet hours. Until you do, it goes by the board's, which
-  are in **Settings → Sail → Limits & safety**.
+  are in **Settings → Agent controls**.
 - **Reviews happen there too.** The board's reviewer runs on the machine, by your review settings; the findings show
   in the task's panel as usual.
 - **A custom automation's command or script** runs on the machine, in the project's folder there, as the user the runner

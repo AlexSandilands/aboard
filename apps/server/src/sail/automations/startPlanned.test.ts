@@ -340,7 +340,7 @@ describe("start planned tasks: agent settings", () => {
       t3Access: "default",
     });
 
-    // The board's defaults, from Limits & safety.
+    // The board's defaults, from Agent controls.
     s.sail.updateEngine({ agentDefaults: { runner: "headless", budgetUsd: 2 } });
     task("Two");
     await pass();

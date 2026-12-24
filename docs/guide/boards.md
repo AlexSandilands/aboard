@@ -4,16 +4,25 @@ One board holds all your projects, and for most people that is enough. Make anot
 for personal projects beside the one for work. This works with Cortex on your computer and on
 [a server you host](hosting.md).
 
-Each board has its own projects, tasks and task numbers, settings, [Sail](sail.md), notifications, machines and backup.
-Nothing on one shows on another.
+Each board has its own projects, tasks and task numbers, saved views, notifications and backup. No task on one shows on
+another.
+
+## What boards share
+
+Your boards have one set of settings: change one in Settings on any board and it changes on all of them, straight away.
+That goes for providers, models, skills, keybindings, notification switches, machines and [Sail](sail.md) too:
+
+- An automation that is on for every project runs on the projects of every board, a new board's included. To have it on
+  one board only, switch it on for that board's projects instead.
+- **Pause Sail** pauses every board.
 
 ## Make a board
 
-1. Open **Settings → Server → Boards** and click **New board…**.
+1. Open **Settings → Boards** and click **New board…**.
 2. Give it a name and a colour, and click **Make and open**.
 
-It starts with the settings of the board you are on. Sail is off and it has no backup to GitHub until you set those up
-there.
+It uses the settings your boards share, so automations that are on for every project run there too. It has no backup to
+GitHub until you set one up there.
 
 ## Switch between boards
 
@@ -38,7 +47,7 @@ Limits on how many agents run at once count every board a machine works for, sin
 ## Machines
 
 A machine in your [Fleet](fleet.md) works for every board, a new one too, and runs their tasks at the same time. You add
-it once, on any board. To keep a board's tasks off it, open the machine on the Fleet page and switch that board off in
+it once, on any board. To keep a board's tasks off it, open the machine on the Cortex page and switch that board off in
 its table: it takes nothing new from that board and finishes what it already has.
 
 The machine's limits (tasks at once, runs and spend a day, quiet hours) are for all its boards together. In the same
@@ -47,14 +56,14 @@ follows the machine. When the machine is full, the boards take turns.
 
 ## The Boards page
 
-**Settings → Server → Boards** lists every board with how many tasks it has; its info button says when it was made and
+**Settings → Boards** lists every board with how many tasks it has; its info button says when it was made and
 last used, and the folder it is stored in. Click a board's dot to change its colour, or the pencil to rename it.
 
 **Archive…** puts away a board you are done with. It stays in the list, grayed out, and you can still open and read it,
 but nothing runs on it and nothing can be changed. Its machines disconnect. **Restore** brings it back as it was. You
 can't archive your last board, or one that agents are at work for.
 
-**Delete…** is for an archived board, or one that can't be opened. It removes the tasks, history, images, settings and the
+**Delete…** is for an archived board, or one that can't be opened. It removes the tasks, history, images and the
 worktrees in the board's folder for good, so it asks you to type the board's name. While a worktree has changes that
 aren't committed, here or on a machine, it says which and deletes nothing. A backup on GitHub stays where it is, and the bucket of a server you host
 keeps its copy for seven more days.
@@ -76,8 +85,8 @@ the same server:
    - Tasks whose number is taken there get a new one, and show **was #12 on Main**.
    - Links to tasks of other projects (blocks, blocked by, closed by) are dropped. A task that loses a blocker that
      isn't done has its Sail flag turned off.
-   - Its recurring tasks and the project's own Sail switches are turned off there, and custom automations it uses arrive
-     in Preview.
+   - Its recurring tasks and the project's own Sail switches are turned off there, and its own switches for custom
+     automations go to Preview. An automation that is on for every project goes on with it.
 4. If something is in the way, it says what: a task that is running, a machine that holds one of its tasks and can't be
    reached, or tasks that are on that board already.
 5. If the other board has a project with the same folder or repository, it asks whether to put the tasks into it.
@@ -95,7 +104,7 @@ A single board doesn't move between servers. Instead:
 
 - To bring in the boards your computer had before Cortex, see
   [Bringing your old boards into Cortex](install.md#bringing-your-old-boards-into-cortex).
-- To copy a board to another Cortex, open **Settings → Server → Boards → Board files**, pick the board under
+- To copy a board to another Cortex, open **Settings → Boards → Board files**, pick the board under
   **Export** and click **Download**. On the other server, click **Import…** under **Import a board file** and choose the
   file. The board here keeps running: archive or delete it once you use the copy. Each project's folder is chosen again
   there.
@@ -108,4 +117,4 @@ share a repository, each in its own folder. The [bucket](hosting.md#the-bucket) 
 unless you add `--board Personal`.
 
 With a shared repository you can also move tasks from one board to another: on the board they should go to, open
-**Settings → Board → Data → [Move tasks…](configuration.md#working-across-machines)** and pick the other board's folder.
+**Settings → Backups → [Move tasks…](configuration.md#working-across-machines)** and pick the other board's folder.

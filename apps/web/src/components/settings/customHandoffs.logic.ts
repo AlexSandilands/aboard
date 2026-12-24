@@ -1,4 +1,4 @@
-// Pure helpers for Settings → Agents → Custom hand-offs: adding, editing, reordering and removing a hand-off, the
+// Pure helpers for Settings → Custom hand-offs: adding, editing, reordering and removing a hand-off, the
 // list one edit sends, and the lines the list and the editor show.
 import {
   CUSTOM_HANDOFF_NAME_MAX,

@@ -123,7 +123,7 @@ function createMcpServer(ctx: AppContext, request: Request): McpServer {
   // A caller that sends the actor header is pinned to it, whatever `actor` argument its agent passes (apart from
   // `submit_review`, which keeps its own): Sail's runs use it so what a run writes can be told from the rest.
   // The app the owner talks to is named by its credential, whatever it says in a call or a header: its name is what the
-  // owner saw on the confirm page and sees on the Devices page, so the Logbook says which app did what (ADR 0035).
+  // owner saw on the confirm page and sees on the Sign-in & devices page, so the Logbook says which app did what (ADR 0035).
   const appName = connector ? currentRequester()?.name : undefined;
   const pinnedActor =
     (appName ? appActor(appName) : undefined) || request.headers.get(ACTOR_HEADER)?.trim().slice(0, 64) || undefined;

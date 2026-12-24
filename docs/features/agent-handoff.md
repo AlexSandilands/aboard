@@ -143,7 +143,7 @@ plans a task suggests a **model tier** for implementing it, and hand-offs use it
   null. Agents set it with `set_plan`, `create_task` or `update_task` (`null` clears it), and never need to
   know any harness's model names. The user can change or clear it under Details in the task panel. A change
   is logged as `suggested_model_changed`.
-- **Settings → Agents → Models** says what each tier means for you, one row per tier: a free-text description (e.g.
+- **Settings → Models** says what each tier means for you, one row per tier: a free-text description (e.g.
   "Sonnet 5.5, medium effort") for any harness; when T3 Code is connected, a T3 model with its effort and fast
   mode; and a `--model` and `--effort` for each CLI found (Claude Code, Copilot CLI; `modelTiers[tier].cli` and
   `cliEffort`), picked from the models the CLI lists, see [agent-sessions.md](agent-sessions.md#choosing-a-clis-model). A provider that
@@ -181,7 +181,7 @@ The board needs a T3 session token with two scopes:
 t3 auth session issue --scope orchestration:read --scope orchestration:operate --token-only
 ```
 
-Paste it in Settings → Agents → Providers → T3 Code. `orchestration:read` powers live thread status and the launch dialog's
+Paste it in Settings → Providers → T3 Code. `orchestration:read` powers live thread status and the launch dialog's
 options. `orchestration:operate` allows starting threads. The token is stored in the board's local
 database and never sent to the browser.
 
@@ -196,11 +196,11 @@ header. It only shows on open work: not on Done or archived tasks.
 It offers "Copy prompt" and "Copy planning prompt", with the one that suits the task marked _Suggested_. An epic
 offers only "Copy prompt to start its tasks" (its orchestrating prompt), and its T3 dialog has no
 **Plan with me**. **New Claude Code session…**, **New Codex session…**, **New Copilot CLI session…** and **New Antigravity session…** follow T3's entry on any task but
-an epic, when the provider is added and on in Settings → Agents → Providers and `GET /api/providers` finds its CLI
+an epic, when the provider is added and on in Settings → Providers and `GET /api/providers` finds its CLI
 ([agent sessions](agent-sessions.md#starting-a-session)).
 **New T3 Code thread…** is added at the top when all of these hold (`canStartT3Thread`):
 
-- T3 Code is added and on in Settings → Agents → Providers;
+- T3 Code is added and on in Settings → Providers;
 - T3 Code is running (auto-detected from `~/.t3/userdata/server-runtime.json`);
 - a token is set;
 - the project has a T3 project id or a workspace folder T3 could know.
@@ -226,8 +226,7 @@ catch T3 mid-start. So anything that acts on T3 (launch options, a launch, the m
 thread) that finds it not detected looks again first (`ensureDetected` in `integrations/t3/t3.ts`), and a launch whose
 shell request gets no answer looks again once in case T3 moved. Only then does it fail, with "T3 Code is not running"
 or the shell's error, tagged `details.t3 = "unreachable"` (`isT3Unavailable`) so a caller can tell a T3 that isn't
-there yet from one that refused. Sail waits on those ([Runners](sail.md#runners)). Settings → Agents →
-Providers does the same: **Re-check** runs a full T3 check, and the open page follows the minute timer by patching
+there yet from one that refused. Sail waits on those ([Runners](sail.md#runners)). Settings → Providers does the same: **Re-check** runs a full T3 check, and the open page follows the minute timer by patching
 the cached detection on `integrations.changed` ([Providers and detection](agent-sessions.md#providers-and-detection)).
 
 #### The launch dialog
@@ -324,7 +323,7 @@ own web client uses:
 2. Connect to `ws://<t3-origin>/ws?orchestrationProtocol=2&wsTicket=<ticket>`.
 3. Send Effect-RPC JSON requests and wait for each reply:
    - `server.getConfig` (providers, models, settings) and `vcs.listRefs` (branches) fill the dialog, and
-     `server.getConfig` alone fills the model pickers in Settings → Agents → Models;
+     `server.getConfig` alone fills the model pickers in Settings → Models;
    - for each pasted image, `attachments.createUploadUrl` (`{type: "image", name, mimeType, sizeBytes}`) returns a
      pending attachment id and a signed `relativeUrl`; the server `POST`s the image's bytes to `<t3-origin><relativeUrl>`
      (no token: the URL carries its own, valid for 10 minutes). A refused upload stops the launch before anything starts;
@@ -347,7 +346,7 @@ handed over (`projectOptions`, by the project rather than a held task; a runner 
 Send hands the task over, then starts the thread there ([Fleet](fleet.md#choosing-the-machine)).
 Changing the strip's machine loads the options again.
 
-The model pickers (a tier's T3 Code model under Settings › Agents › Models, a task's T3 Code pick for an operation) take
+The model pickers (a tier's T3 Code model under Settings › Models, a task's T3 Code pick for an operation) take
 T3 Code as ready when a connected machine of the board has its T3 Code connected (`machineT3Ready` in contracts), and
 `GET /api/integrations/t3/models` reads the models from the first such machine (`POST /fleet/t3 {op: "catalog"}`, a
 runner says it can with `t3Catalog`), the next one when it can't answer. With none it answers `NEEDS_RUNNER`.
@@ -423,7 +422,7 @@ once it has a PR or a T3 thread.
 
 ### Custom hand-offs
 
-A custom hand-off is a prompt the user saved (Settings → Agents → Custom hand-offs) for something they ask of tasks
+A custom hand-off is a prompt the user saved (Settings → Custom hand-offs) for something they ask of tasks
 often, such as "run this task's worktree in a sandbox so I can test it". It starts a T3 Code thread or a Claude Code,
 Codex, Copilot CLI or Antigravity session on a task, through the launch dialog filled in or at once.
 
@@ -602,4 +601,4 @@ Epics add the writes an agent can trigger, `start_task_thread` and `message_task
 | `apps/web/src/components/handoff/CustomHandoffMenu.tsx`, `customHandoffLaunch.ts`, `customHandoffs.logic.ts` | The Custom hand-offs submenu, running one (its dialog, or the launch and its toast) and the toast's text (tested) |
 | `apps/web/src/components/handoff/` | Buttons, the dialog (for a task, a project or a set of tasks to plan) and its pickers (`BranchPicker.tsx`: the branch picker with the pinned group), `PlanTasksDialog`; pasted images (`LaunchImages.tsx`, `launchImages.logic.ts`); pure logic in `handoff.logic.ts` |
 | `apps/web/src/components/board/boardSelection.logic.ts` | Ctrl/⌘-click picking of cards, and which of them a planning session can take |
-| `apps/web/src/components/settings/agents/ModelsSection.tsx`, `modelTiers.logic.ts` | Settings → Agents → Models; which providers' rows show and the per-tier update (`modelTiers.logic.ts` is tested) |
+| `apps/web/src/components/settings/agents/ModelsSection.tsx`, `modelTiers.logic.ts` | Settings → Models; which providers' rows show and the per-tier update (`modelTiers.logic.ts` is tested) |

@@ -21,7 +21,7 @@ here, each start logs where it is and where to bring them in (`BoardBringing.not
 
 ### From the owner's side
 
-- **Cortex on the same computer.** Cortex's **Settings › Server › Boards › Boards from before Cortex** shows what
+- **Cortex on the same computer.** Cortex's **Settings › Boards › Boards from before Cortex** shows what
   the folder has (`GET /api/old-boards`): each board, what each of its projects becomes, held tasks, the machines and
   Sail's worktrees with work not committed. **Bring them in** builds them all (`POST /api/old-boards/bring`). The result
   links each board, with its counts, and says what became of its folders. **Remove the old folder…** deletes the folder
@@ -98,8 +98,8 @@ old boards** on the desktop app's first run ([desktop](desktop.md#where-the-serv
 - The commit keeps the starter's id (`oldBoardsStarter`) until it is settled, so a stop between the two, or an error
   while settling it, is finished at the next start (`undoBroken`), and two boards don't keep one name. Only the bring
   that set it clears it: an import meanwhile leaves it.
-- Everything else on the starter board goes with it (its settings, templates, automations), so the row says it makes
-  way before the owner clicks.
+- Everything else on the starter board goes with it, its templates included, and the settings, automations and skills of the
+  first board brought take the place of the server's (`takeShared`), so the row says it makes way before the owner clicks.
 - A bring started any other way, or one that fails, leaves the starter board as it was.
 - The page that asked was on the starter board, so on success it reloads Settings at no board's address, which opens
   the new first board, where the row shows what was brought.
@@ -130,7 +130,8 @@ old boards** on the desktop app's first run ([desktop](desktop.md#where-the-serv
 | Projects of one repository                                         | Combined on arrival: the project kept is the unarchived one with the most tasks, then the oldest; the other's tasks, Sail scopes and references follow it, and its own Sail switches go: the kept project's decide, or the board's it inherits. Tasks keep their numbers, as the board has one counter                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | Tasks a machine numbered (`#E7`)                                   | Get the board's next free numbers. `moved_from_json` keeps the old number with `sameBoard: true`, so `#E7` still finds the task in the API, MCP and links (`byNumberRefAny`), and the card says **was #E7**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | Folders                                                            | Each folder but the General project's goes to this computer's runner on Cortex. See [Folders](#folders)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| Sail                                                               | Paused on each board, so nothing starts before the owner has looked it over                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| Settings, custom automations and skills | One set for [every board](boards.md#what-the-boards-share). The first board in sets them when it takes the untouched starter board's place (of several, one that isn't archived). Any other only adds the custom automations and skills whose names are free, those automations off, on its own projects too (`addShared`). Its other settings stay in its database, unread |
+| Sail | Paused, for every board of the server, so nothing starts before the owner has looked it over (`shareSettings` in `boards/host.ts`) |
 
 The boards are built in turn, all or nothing (`bringBoards`): a board that fails takes those built before it off the
 list again. Until the whole bring is done its boards are held (`held` in `boards/host.ts`): on the store's list, so
@@ -170,7 +171,7 @@ in its place when the runner refuses it.
 
 ## Board files
 
-Board task: #410. **Settings › Server › Boards › Board files**, on Cortex, owner only:
+Board task: #410. **Settings › Boards › Board files**, on Cortex, owner only:
 
 - **Export** downloads every board, or one, as a `.boards` file (`GET /api/board-files/export?board=`), with all its
   history and images. A board that can't be read is left out of a file of every board: the response names them in

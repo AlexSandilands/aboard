@@ -108,7 +108,7 @@ export function createImportsService(
     if (epic.children.length === 0 && repos.tasks.get(taskId)?.parentId === null) {
       tasks.addNote(
         taskId,
-        `${sourceLabel} is an epic, but none of its child issues could be listed, so it was imported as a task. If it has some, check that its ticket system's import tools include a search tool in Settings → Integrations → Ticket systems, then paste it again.`,
+        `${sourceLabel} is an epic, but none of its child issues could be listed, so it was imported as a task. If it has some, check that its ticket system's import tools include a search tool in Settings → Source control & issues → Ticket systems, then paste it again.`,
         IMPORT_ACTOR,
       );
       return [];

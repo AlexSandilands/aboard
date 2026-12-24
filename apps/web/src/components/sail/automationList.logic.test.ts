@@ -158,7 +158,7 @@ describe("advanced fields against their defaults", () => {
     ],
     defaults: { days: 14, budgetUsd: 5, skill: { source: "builtin" } },
   };
-  // Limits & safety's agent defaults beat the automation's own.
+  // Agent controls' defaults beat the automation's own.
   const agentDefaults = { budgetUsd: 10 };
 
   it("counts what is set here and differs from its default, the board's agent default for the agent's keys", () => {

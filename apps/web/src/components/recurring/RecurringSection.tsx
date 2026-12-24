@@ -54,7 +54,7 @@ function IconAction({
 
 /**
  * A project's rules as rows, each with its switch, next run and last task, and the dialog that confirms a delete. It
- * is the body of each project's group in the Recurring tasks detail in Settings → Sail.
+ * is the body of each project's group in the Recurring tasks detail in Settings → Automations.
  */
 export function ProjectRuleRows({ project, withAdd = false }: { project: Project; withAdd?: boolean }) {
   const navigate = useNavigate();
@@ -170,7 +170,7 @@ export function ProjectRuleRows({ project, withAdd = false }: { project: Project
 }
 
 /**
- * The recurring rules, the Recurring tasks detail in Settings → Sail: every project's, a group each with its own
+ * The recurring rules, the Recurring tasks detail in Settings → Automations: every project's, a group each with its own
  * New rule, or with a project picked in the section's own picker only that project's, with example rules to start
  * from. The automation has no switch; each rule has its own.
  */

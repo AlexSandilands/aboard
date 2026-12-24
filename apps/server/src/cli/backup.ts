@@ -241,7 +241,7 @@ async function restoreTask(
     throw new AppError(
       "CONFLICT",
       `A server is running on ${dataDir}. Stop it, then restore the task, or restore it from the server's git backup ` +
-        "in Settings → Board → Data → Restore.",
+        "in Settings → Backups → Restore.",
     );
   }
   refuseArchived(target);

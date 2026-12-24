@@ -27,9 +27,13 @@ to its TanStack Query cache.
 | `notification.created` | the notification, `unread`, `popup` | Adds it to the inbox query, shows an OS pop-up where one belongs ([notifications](notifications.md)) |
 | `notifications.changed` | `unread`                    | Invalidates the inbox query                         |
 | `providers.changed`    | the whole `providers` list    | Patches the settings query's `providers`, refetches `/api/providers` and the model scans. Also sent when a check run behind a cached answer finds something new ([agent sessions](agent-sessions.md#providers-and-detection)) |
-| `time_zone.changed`    | the board's time zone     | Patches the settings query's `timeZone`, which every time shown goes by, and refetches Stats. Sent before the `sail.changed` of the same write ([Cortex](cortex.md#time-zone)) |
+| `settings.changed`     | nothing                       | Invalidates the settings query: something shown in Settings was changed, in another window or on [another board of the server](boards.md#what-the-boards-share) |
+| `time_zone.changed`    | the server's time zone     | Patches the settings query's `timeZone`, which every time shown goes by, and refetches Stats. Sent before the `sail.changed` of the same write ([Cortex](cortex.md#time-zone)) |
 | `fleet.changed`     | nothing                     | Invalidates Settings' machines query ([Fleet](fleet.md#the-fleet-page)) |
 | `board.reset`          | nothing                     | Invalidates every query: a restore replaced the whole board ([backup](backup.md#restoring-from-settings)) |
+
+Most settings, Sail and the skills are shared by every board of the server, so a change on one board sends
+`settings.changed`, `providers.changed`, `sail.changed` or `skills.changed` on each of the others too.
 
 `task.upserted` is always followed by `task.detail_changed`. Changes that only affect a task's detail send
 `task.detail_changed` alone.

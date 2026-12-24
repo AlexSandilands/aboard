@@ -1,4 +1,4 @@
-// Settings → Agents → Operations: the model each operation runs on, with the picker in the same field look as the
+// Settings → Models → Operations: the model each operation runs on, with the picker in the same field look as the
 // rest of the page. While no provider can run anything the rows are dimmed behind one notice instead of a warning on
 // each.
 import {
@@ -173,7 +173,7 @@ export function ProjectReviewerRow({ project }: { project: Project }) {
         // Neither can run: one line, not each reason naming its role and the same page.
         !reviewer.ok && !board.ok ? (
           <span>
-            Needs a provider: <SettingsLink to="agents.providers">Agents › Providers</SettingsLink>
+            Needs a provider: <SettingsLink to="agents.providers">Providers</SettingsLink>
           </span>
         ) : (
           <>

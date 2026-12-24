@@ -66,7 +66,7 @@ function setup(config: Harness = OWN_COMPUTER, opts: { runGh?: RunGh; rest?: Fet
   return { gh, github, by, runGh, githubFetch, h, project, task, link, app, connect, snapshot, refresh, host };
 }
 
-/** What Settings › GitHub reads, as the board's own page on this computer asks. */
+/** What Settings › Source control & issues › GitHub reads, as the board's own page on this computer asks. */
 const read = async ({ h }: { h: { app: Pick<ReturnType<typeof setup>["h"]["app"], "request"> } }) => {
   const res = await h.app.request(
     GITHUB_APP_PATH,

@@ -239,7 +239,7 @@ export type MachineT3Status = z.infer<typeof MachineT3Status>;
  * known (not reached since the board started, or a runner from before it reported its T3 Code): the launch then says.
  */
 export function machineT3Unavailable(machineName: string, t3: MachineT3Status | null | undefined): string | null {
-  const settings = `Settings › Fleet › ${machineName}`;
+  const settings = `Settings › Cortex › ${machineName}`;
   switch (t3?.state) {
     case "connected":
       return null;

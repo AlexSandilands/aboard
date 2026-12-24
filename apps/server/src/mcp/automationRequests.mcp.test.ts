@@ -287,7 +287,7 @@ describe("automations agents write on a cloud board", () => {
   it("switches one back on where it was last on, not where it was on before that", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     const key = () => customAutomationKey(custom().id);
-    /** The switches as the Sail page writes them, each a moment after the last. */
+    /** The switches as the Automations page writes them, each a moment after the last. */
     const write = (writes: ReturnType<typeof whereOffEverywhere>) => {
       for (const { target, mode } of writes) {
         vi.setSystemTime(Date.now() + 1000);

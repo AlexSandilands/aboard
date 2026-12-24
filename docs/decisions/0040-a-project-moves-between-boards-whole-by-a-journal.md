@@ -1,6 +1,8 @@
 # 0040 A project moves to another board of its server whole, by a journal, and leaves only pointers
 
-Status: Accepted. The digests it lists as the board's were removed in #E15.
+Status: Accepted. The digests it lists as the board's were removed in #E15. Amended by
+[0050](0050-the-boards-of-a-server-share-one-set-of-settings.md): boards share their settings, automations and skills, so
+a move copies no automations and no model falls back.
 
 Amends [0033](0033-a-server-holds-several-boards.md) (a board's rows are its own, and no query has a board in it).
 

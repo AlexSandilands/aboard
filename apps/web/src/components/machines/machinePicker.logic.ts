@@ -87,7 +87,7 @@ const lowerFirst = (text: string) => text.charAt(0).toLowerCase() + text.slice(1
 /** What the picker says in its place when no machine can be chosen; null when one can. */
 export function noMachineText(options: readonly MachineOption[]): string | null {
   if (options.some((option) => option.reason === null)) return null;
-  if (options.length === 0) return "No machine has joined this board yet. Add one in Settings › Server › Fleet.";
+  if (options.length === 0) return "No machine has joined this board yet. Add one in Settings › Cortex.";
   const why = options.map((option) => `${option.name} (${lowerFirst(option.reason ?? "")})`).join(", ");
   return `No machine can do this now: ${why}.`;
 }

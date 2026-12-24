@@ -1,4 +1,4 @@
-// Settings → Agents' one layout: a card with a list down the left and the selected item's settings on the right
+// The one layout of the pages about agents (Providers, Models, Skills, Custom hand-offs): a card with a list down the left and the selected item's settings on the right
 // (stacked on a narrow page). Providers and Models are both this card, so the page reads as one system however many
 // providers or models there are: each is a row in a list, never a column.
 import { ChevronLeftIcon } from "lucide-react";
