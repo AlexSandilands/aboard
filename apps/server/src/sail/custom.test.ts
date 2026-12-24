@@ -1760,6 +1760,28 @@ describe("custom automations: inputs and the repository URL", () => {
 });
 
 describe("custom automations: one an update switched off", () => {
+  it("can't be switched on in any scope before it is edited, when it couldn't run right", async () => {
+    const { db, s, project, define, script } = await setup();
+    const sync = define({ name: "Sync", trigger: { kind: "blocker_finished" }, action: script("print(1)") });
+    const key = customAutomationKey(sync.id);
+    s.sail.setScope("board", null, key, { mode: "off" });
+    const body = "print(ctx['vars'][name])";
+    db.prepare(
+      "UPDATE sail_custom SET off_because = 'Variables are gone.', off_until_edited = 1, action_json = json_set(action_json, '$.body', ?)",
+    ).run(body);
+    for (const mode of ["on", "preview"] as const) {
+      expect(() => s.sail.setScope("board", null, key, { mode })).toThrow("edit it, and save it, to switch it on");
+      expect(() => s.sail.setScope("project", project.id, key, { mode })).toThrow("edit it, and save it");
+    }
+    expect(s.customAutomations.get(sync.id)).toMatchObject({ offBecause: "Variables are gone.", offUntilEdited: true });
+
+    const { action } = s.customAutomations.get(sync.id);
+    expect(() => s.customAutomations.update(sync.id, { action })).toThrow("reads variables, which are gone");
+    s.customAutomations.update(sync.id, { action: script("print(ctx['inputs'])") });
+    s.sail.setScope("project", project.id, key, { mode: "on" });
+    expect(s.customAutomations.get(sync.id).offBecause).toBeUndefined();
+  });
+
   it("says why until it is edited, or switched on again", async () => {
     const { db, s, project, define, shell } = await setup();
     const ping = define({ name: "Ping", trigger: { kind: "blocker_finished" }, action: shell() });

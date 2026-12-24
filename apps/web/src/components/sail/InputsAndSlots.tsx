@@ -218,6 +218,19 @@ export function SlotsField({ slots, onChange }: { slots: FormSlot[]; onChange: (
   );
 }
 
+/** A sentence from the server, whose names and values come in backticks. */
+export const CodeText = ({ text }: { text: string }) =>
+  text.split("`").map((part, i) =>
+    i % 2 === 1 ? (
+      // oxlint-disable-next-line react/no-array-index-key -- the parts of one fixed text
+      <code key={i} className="font-mono wrap-anywhere whitespace-pre-wrap">
+        {part}
+      </code>
+    ) : (
+      part
+    ),
+  );
+
 /** Why an update switched the automation off, until the user edits it or switches it on again. */
 export function OffBecauseNotice({ reason }: { reason: string }) {
   return (
@@ -225,18 +238,8 @@ export function OffBecauseNotice({ reason }: { reason: string }) {
       <TriangleAlertIcon />
       <AlertTitle className="text-sm">Check this after the update</AlertTitle>
       <AlertDescription>
-        {/* The names it gives come in backticks. */}
         <span>
-          {reason.split("`").map((part, i) =>
-            i % 2 === 1 ? (
-              // oxlint-disable-next-line react/no-array-index-key -- the parts of one fixed text
-              <code key={i} className="font-mono wrap-anywhere whitespace-pre-wrap">
-                {part}
-              </code>
-            ) : (
-              part
-            ),
-          )}
+          <CodeText text={reason} />
         </span>
       </AlertDescription>
     </Alert>

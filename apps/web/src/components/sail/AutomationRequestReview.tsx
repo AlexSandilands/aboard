@@ -18,6 +18,7 @@ import { useApproveAutomation, useDismissAutomationRequest } from "~/state/custo
 import { useSettings } from "~/state/queries";
 import { requestPlaces } from "./automationRequest.logic";
 import { addedTools, automationChanges, changesScripts, definitionFields } from "./changeReview.logic";
+import { CodeText, OffBecauseNotice } from "./InputsAndSlots";
 import { ScriptWarning } from "./ScriptWarning";
 
 /**
@@ -82,6 +83,9 @@ export function AutomationRequestReview({
             </AlertDescription>
           </Alert>
         ) : null}
+
+        {/* Of the automation as it is: applying a change leaves it. A yes to switch it on is refused with it. */}
+        {change && custom.offBecause ? <OffBecauseNotice reason={custom.offBecause} /> : null}
 
         {change ? (
           changes.length === 0 ? (
@@ -161,7 +165,11 @@ export function AutomationRequestReview({
           <Alert variant="warning">
             <TriangleAlertIcon />
             <AlertTitle>{change ? "It can't be applied yet" : "It can't be switched on yet"}</AlertTitle>
-            <AlertDescription>{request.refusal}.</AlertDescription>
+            <AlertDescription>
+              <span>
+                <CodeText text={request.refusal} />.
+              </span>
+            </AlertDescription>
           </Alert>
         ) : null}
         {newCode ? (

@@ -255,7 +255,7 @@ export const AutomationProposal = z.object({
   note: z.string().default(""),
   /** The skill the file brought, kept in the board's skills on the owner's yes and named by the action then. */
   skill: z.object({ name: SkillName, body: SkillBody }).nullable().default(null),
-  /** Why no yes can be given to it as it is: an update couldn't convert it (db/variablesToInputs.ts). A new version can. */
+  /** Why it can't be applied as it is: an update found no one value for what it reads (db/variablesToInputs.ts). A new version can. */
   blocked: z.string().optional(),
   by: Requester,
   at: z.string(),
@@ -299,6 +299,8 @@ export const CustomAutomation = z.object({
    * variables, which are gone, and no one value could take their place (db/variablesToInputs.ts in the server).
    */
   offBecause: z.string().nullable().optional(),
+  /** It can't be switched on before the user has edited it: its script still reads variables, or an input has no value. */
+  offUntilEdited: z.boolean().optional(),
   createdAt: z.string(),
   updatedAt: z.string(),
 });
@@ -966,13 +968,15 @@ const READS_VARIABLES = new RegExp(
   `\\b${brandEnv("VAR_")}|\\bctx\\s*(?:\\??\\.vars\\b(?!\\s*\\()|\\[\\s*["']vars["'])`,
   "i",
 );
-/** The same off what stdin was read into under another name: `data['vars']`, and `const { vars } = data`. */
+/** The same off what stdin was read into under another name: `data['vars']`, `data.get('vars')`, `const { vars } = data`. */
 const READS_BY_INDEX = [
   /[\w$)\]]\s*(?:\?\.)?\[\s*["']vars["']\s*\]/i,
+  /\.get\(\s*["']vars["']/i,
   /\b(?:const|let|var)\s*\{[^{}]*\bvars\b[^{}]*\}\s*=/,
 ];
-/** `context.vars.key`. In a shell a dot is a file's name (`prod.vars.yml`), and only jq reads one: `.vars.key`. */
-const READS_AS_MEMBER = /[\w$)\]]\s*\??\.vars\b(?!\s*\()/i;
+/** `context.vars.key`, but not a file (`prod.vars.yml`). In a shell a dot is one's name, and only jq reads one: `.vars.key`. */
+const READS_AS_MEMBER =
+  /[\w$)\]]\s*\??\.vars\b(?!\s*\()(?!\.(?:ya?ml|json5?|env|ini|toml|cfg|conf|txt|sh|bash|ps1|py|js|ts|tf|tfvars|local|example|enc)\b)/i;
 const READS_IN_JQ = /(?<![\w/)\]}.])\.vars(?:\.[a-z_]|\[)/;
 
 /**
@@ -981,8 +985,8 @@ const READS_IN_JQ = /(?<![\w/)\]}.])\.vars(?:\.[a-z_]|\[)/;
  */
 function readsVariables(text: string, language: CustomScriptLanguage): "yes" | "perhaps" | null {
   if (READS_VARIABLES.test(text)) return "yes";
-  const others = [...READS_BY_INDEX, language === "sh" ? READS_IN_JQ : READS_AS_MEMBER];
-  return others.some((read) => read.test(text)) ? "perhaps" : null;
+  const asMember = language === "sh" ? /\bjq\b/.test(text) && READS_IN_JQ.test(text) : READS_AS_MEMBER.test(text);
+  return asMember || READS_BY_INDEX.some((read) => read.test(text)) ? "perhaps" : null;
 }
 
 /** Why a script or command can't name a placeholder, and what to read instead. */

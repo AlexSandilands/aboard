@@ -284,6 +284,7 @@ const MIGRATIONS: readonly string[] = [
   // automations; those here already have none (a server from between the two was never released).
   `
   ALTER TABLE sail_custom ADD COLUMN off_because TEXT;
+  ALTER TABLE sail_custom ADD COLUMN off_until_edited INTEGER NOT NULL DEFAULT 0;
   DELETE FROM settings WHERE key = 'automationVariables';
   `,
   // What a board's own migration (112) does to the settings it kept: budgets, the daily caps, quiet hours, Preview

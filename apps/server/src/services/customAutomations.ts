@@ -70,8 +70,11 @@ export interface CustomAutomationsService {
   ): CustomAutomation;
   /** Takes what waits away, or records the yes that took it; nothing else of the automation changes. */
   setProposal(id: string, patch: { proposal: null; approval?: AutomationApproval }): CustomAutomation;
-  /** A changed trigger or filters arm it again, so events before the change don't fire. */
-  update(id: string, input: UpdateCustomAutomationInput): CustomAutomation;
+  /**
+   * A changed trigger or filters arm it again, so events before the change don't fire. It is the user's own save, which
+   * settles what an update left them to look at (`offBecause`), unless it is `notTheirs`: a change they only said yes to.
+   */
+  update(id: string, input: UpdateCustomAutomationInput, opts?: { notTheirs?: boolean }): CustomAutomation;
   /** Its switches go with it; its runs stay as history. */
   delete(id: string): void;
   /**
@@ -396,6 +399,8 @@ export function createCustomAutomationsService(
           armedProjects: {},
           machineId: trigger.kind === "schedule" ? machineId : null,
           proposal: { ...rest, projectIds, definition: null },
+          // Still the user's to look at: a correction may have kept the very value that is wrong.
+          ...(target?.offBecause ? { offBecause: target.offBecause, offUntilEdited: target.offUntilEdited } : {}),
           createdAt: target?.createdAt ?? now,
           updatedAt: now,
         };
@@ -428,7 +433,7 @@ export function createCustomAutomationsService(
         return next;
       });
     },
-    update(id, input) {
+    update(id, input, { notTheirs = false } = {}) {
       const patch = UpdateCustomAutomationInput.parse(input);
       return core.write((fx) => {
         const current = get(id);
@@ -452,7 +457,7 @@ export function createCustomAutomationsService(
           ...current,
           ...def,
           ...(rearmed ? { armedAt: now, armedProjects: {} } : {}),
-          offBecause: null,
+          ...(notTheirs ? {} : { offBecause: null, offUntilEdited: false }),
           updatedAt: now,
         };
         repos.sailCustom.update(next);

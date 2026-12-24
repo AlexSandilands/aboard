@@ -502,6 +502,20 @@ describe("automations agents write on a cloud board", () => {
       expect(modes()).toEqual([["project", alpha, "on"]]);
     });
 
+    it("still doesn't once the user has said yes to a change, which is not their own save", async () => {
+      await agent.call("draft_automation", { automation: nightly, projects: ["Alpha"] });
+      await yes();
+      asOwner(() => h.services.sail.setScope("project", alpha, customAutomationKey(custom().id), { mode: "off" }));
+      left(nightly.name, { off_because: WAS });
+
+      const changed = { ...nightly, action: { ...nightly.action, body: "console.log('neater')" } };
+      await agent.call("draft_automation", { automation: changed, replaces: nightly.name });
+      expect((await yes()).isError).toBe(false);
+      expect(custom()).toMatchObject({ action: { body: "console.log('neater')" }, offBecause: WAS });
+      expect(await yes()).toMatchObject({ isError: true, text: expect.stringContaining("`API` in Alpha") });
+      expect(modes()).toEqual([["project", alpha, "off"]]);
+    });
+
     it("takes no first yes to a script that still reads them, from the user's page either", async () => {
       await agent.call("draft_automation", { automation: nightly, projects: ["Alpha"] });
       left(nightly.name, { action_json: unconverted, off_because: "Variables are gone, and its script reads them." });
@@ -520,7 +534,12 @@ describe("automations agents write on a cloud board", () => {
       expect(custom()).toMatchObject({ proposal: { definition: null } });
       expect(modes()).toEqual([]);
 
+      // A correction can have kept the value that is wrong, so it is the user's to look at too.
+      left(nightly.name, { off_because: WAS });
       await agent.call("draft_automation", { automation: nightly, replaces: nightly.name });
+      expect(custom().offBecause).toBe(WAS);
+      expect((await yes()).isError).toBe(true);
+      asOwner(() => h.services.customAutomations.update(id, { action: custom().action }));
       expect((await yes()).isError).toBe(false);
     });
 

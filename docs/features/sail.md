@@ -604,7 +604,7 @@ REST only, like the rest of Sail:
 | Route                              | Does                                                                                                 |
 | ---------------------------------- | ---------------------------------------------------------------------------------------------------- |
 | `GET /api/projects/:id/recurring`  | The project's rules, each with `nextDueAt`                                                           |
-| `POST /api/projects/:id/recurring` | Creates one (`name`, `title`, `details`, `labels`, `schedule`, `flagSail`, `enabled`); 409 on a name the project has |
+| `POST /api/projects/:id/recurring` | Creates one (`name`, `taskTitle`, `details`, `labels`, `schedule`, `flagSail`, `enabled`); 409 on a name the project has |
 | `PATCH /api/recurring/:id`         | Edits it                                                                                             |
 | `DELETE /api/recurring/:id`        | Deletes it; tasks it made stay                                                                       |
 
@@ -1913,9 +1913,14 @@ it too:
   they are gone from everywhere else. Its page shows it until the user edits the automation or switches it on.
   `get_automation` shows it too, and until then no yes switches the automation on
   ([Cortex](cortex.md#automations-agents-write)): it would go back on where it was, with a value that isn't that project's.
-- A proposed change has no switches of its own, so the same text goes at the top of its note, which the user reads
-  before saying yes. One whose script couldn't be converted gets `proposal.blocked` as well, and can't be applied: a new
-  version takes its place.
+  A change or a suggestion they only say yes to leaves it (`notTheirs` in `customAutomations.update`).
+- One that was switched off everywhere has `offUntilEdited` as well: no switch turns it on, in any scope, before the user
+  has edited it.
+- A proposed change has no switches of its own: applied, it would run wherever the automation is on. One that needs
+  another value there, or none could be found for, or whose script couldn't be converted, gets the same text in
+  `proposal.blocked` and can't be applied: a new version takes its place.
+- `vars` in a file's name (`prod.vars.yml`) is no read, and stays as it is. In a command or a shell script only jq's
+  `.vars.x` is one. Off a name other than `ctx`, one is rewritten only when the board has a variable called that.
 
 An automation, a file or a draft that reads a variable (`{{vars.x}}`, `ctx.vars`, `ctx["vars"]`, `<PREFIX>_VAR_X`) can't be
 saved, and is told to use an input (`checkCustomDefinition`). A script may have read stdin into any name, so `data["vars"]`,

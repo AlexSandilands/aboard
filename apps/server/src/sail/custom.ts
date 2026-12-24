@@ -250,7 +250,9 @@ export function customAutomation(custom: CustomAutomation, deps: CustomAutomatio
   };
 
   // A required tool slot nobody filled: the agent would start without what it needs.
-  const blocked = customBlockedReason(action, awaitsFirstYes(custom));
+  const blocked =
+    customBlockedReason(action, awaitsFirstYes(custom)) ??
+    (custom.offUntilEdited ? "An update took away variables it read: edit it, and save it, to switch it on" : null);
   const tools = customAllowedTools(action);
   // Its runs' entry in REQUEST_SHAPES, the one its form's provider check reads too (customAgentNeeds).
   const shape = action.kind === "agent" ? customAgentShape(trigger.kind, action) : undefined;

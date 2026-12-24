@@ -538,11 +538,14 @@ describe("where an action runs", () => {
     expect(script("node", "const vars = 1; vars.x; process.env." + brandEnv("VARIANT"))).toBeNull();
     expect(script("python", "print(vars(args), 'group_vars')")).toBeNull();
     expect(script("sh", "ansible-playbook -e @prod.vars.yml && . ./.vars")).toBeNull();
+    expect(script("sh", "cat .vars.yml")).toBeNull();
+    expect(script("python", "run(['ansible-playbook', '-e', '@prod.vars.yml'])")).toBeNull();
   });
 
   it.each([
     ["python", "data = json.load(sys.stdin)\nprint(data['vars']['key'])"],
     ["python", 'print(json.load(sys.stdin)["vars"].get("key"))'],
+    ["python", "print(data.get('vars', {}).get('jira_key'))"],
     ["node", "const k = context.vars.key;"],
     ["node", "const k = context?.vars?.key;"],
     ["node", "const { task, vars } = context;"],

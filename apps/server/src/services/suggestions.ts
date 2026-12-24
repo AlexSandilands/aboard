@@ -244,7 +244,7 @@ export function createSuggestionsService(
       }
       for (const custom of deps.customAutomations.list()) {
         if (custom.action.kind === "agent" && custom.action.skill && same(custom.action.skill, builtin.name)) {
-          deps.customAutomations.update(custom.id, { action: { ...custom.action, skill: name } });
+          deps.customAutomations.update(custom.id, { action: { ...custom.action, skill: name } }, { notTheirs: true });
         }
       }
       return name;
@@ -266,7 +266,11 @@ export function createSuggestionsService(
       case "automation": {
         const custom = deps.customAutomations.get(target.automationId);
         if (custom.action.kind !== "agent") throw notFound("Editable prompt", prompt.key);
-        deps.customAutomations.update(custom.id, { action: { ...custom.action, prompt: proposed.trim() } });
+        deps.customAutomations.update(
+          custom.id,
+          { action: { ...custom.action, prompt: proposed.trim() } },
+          { notTheirs: true },
+        );
         return `Updated the prompt of custom automation ${custom.name}.`;
       }
     }

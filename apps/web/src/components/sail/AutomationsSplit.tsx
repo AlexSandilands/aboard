@@ -586,7 +586,9 @@ function AutomationDetail({
       ) : null}
       {(automation.blocked && !waiting) || custom?.offBecause ? (
         <div className="space-y-2 px-3 sm:px-4">
-          {automation.blocked && !waiting ? <BlockedWarning reason={automation.blocked} /> : null}
+          {automation.blocked && !waiting && !custom?.offUntilEdited ? (
+            <BlockedWarning reason={automation.blocked} />
+          ) : null}
           {custom?.offBecause ? <OffBecauseNotice reason={custom.offBecause} /> : null}
         </div>
       ) : null}

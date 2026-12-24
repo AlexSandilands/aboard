@@ -4,7 +4,7 @@ import type { Db } from "./database.ts";
 // Automation variables are gone: named values a custom automation read, set for every project with a project's own over
 // them. Each one an automation reads becomes an input of it, holding the value. An input has one value, so where a project
 // had another one, or none, the automation is switched off, and `off_because` says why, and what the values were, until the
-// user has seen to it.
+// user has seen to it. One that can't run right anywhere stays off until they have edited it (`off_until_edited`).
 
 /** As CUSTOM_INPUTS_MAX and the other limits stored text is read back with: a row over one couldn't be read any more. */
 const INPUTS_MAX = 20;
@@ -21,9 +21,9 @@ interface Input {
   value: string;
 }
 type Action = { inputs?: Input[] } & (
-  | { kind: "agent"; prompt: string; check?: { body: string } | null }
+  | { kind: "agent"; prompt: string; check?: { language?: string; body: string } | null }
   | { kind: "shell"; command: string }
-  | { kind: "script"; body: string }
+  | { kind: "script"; language?: string; body: string }
 );
 type Values = Record<string, string>;
 
@@ -33,7 +33,7 @@ const NAME = "[a-z][a-z0-9_]{0,39}";
 const IN_PROMPT = new RegExp(`(\\{\\{\\s*)vars\\.(${NAME})(\\s*\\}\\})`, "g");
 /** `<PREFIX>_VAR_<NAME>`; PowerShell's `$env:` names take any case. */
 const IN_ENV = new RegExp(`\\b${VAR_ENV}(${NAME})(?![A-Za-z0-9_])`, "gi");
-/** `ctx.vars.name`, where a method call is not a name. */
+/** `ctx.vars.name`, and jq's `.vars.name`, where a method call is not a name. */
 const AS_MEMBER = new RegExp(`(\\.)vars(\\??\\.)(${NAME})\\b(?!\\s*\\()`, "g");
 /** `ctx.vars["name"]` and `ctx["vars"]["name"]`. */
 const AS_INDEX = new RegExp(`(\\.|\\[\\s*["'])vars((?:["']\\s*\\])?(?:\\?\\.)?\\[\\s*["'])(${NAME})(["']\\s*\\])`, "g");
@@ -77,21 +77,53 @@ const mentionsThem = (script: string): boolean =>
 /** Reads `name`, and says whether it can do without: a read that needs one never ran where it had no value. */
 type Rename = (name: string, needed: boolean) => string;
 
-function rewriteScript(body: string, rename: Rename): string {
+/** What a script is in and what the board has, to tell a read from a file's name or a word of the script's own. */
+interface Script {
+  language: string;
+  /** The names of the board's variables, every project's included. */
+  known: ReadonlySet<string>;
+}
+
+/** `prod.vars.yml`: what follows is a file's ending, whatever comes before. */
+const FILE_END = /^(?:ya?ml|json5?|env|ini|toml|cfg|conf|txt|sh|bash|ps1|py|js|ts|tf|tfvars|local|example|enc)$/i;
+const usesJq = (script: string): boolean => /\bjq\b/.test(script);
+
+/**
+ * Whether `vars` at `offset` is where a script reads variable `name`. It is off `ctx`, as the app had it. Off anything else
+ * it is only for a variable there is: `config.vars.x` and `prod.vars.yml` are left as they are.
+ */
+function isRead(script: string, offset: number, name: string, { language, known }: Script): boolean {
+  const before = script.slice(0, offset);
+  if (/\bctx\s*(?:\?\.?)?$/.test(before)) return true;
+  if (!known.has(name) || FILE_END.test(name)) return false;
+  // In a shell only jq reads with a dot, and nothing comes before it.
+  return language !== "sh" || (usesJq(script) && !/[\w)\]}/~-]$/.test(before));
+}
+
+/** The script with the names of files that have `.vars` in them taken out, for what is left to be looked through. */
+const withoutFiles = (script: string, { language, known }: Script): string =>
+  script.replace(/\.vars\b(?:\.([a-z_][\w-]*))?(?!\s*\()/gi, (all, name: string | undefined, offset: number) => {
+    const before = script.slice(0, offset);
+    if (/\bctx\s*\??$/.test(before) || (name !== undefined && known.has(name.toLowerCase()))) return all;
+    if (name !== undefined && FILE_END.test(name)) return " ";
+    return language === "sh" && (/[\w)\]}/~-]$/.test(before) || !usesJq(script)) ? " " : all;
+  });
+
+function rewriteScript(body: string, script: Script, rename: Rename): string {
   const starter = STARTER_TEXT.reduce((text, [was, is]) => text.replace(was, is), body);
   return starter
     .replace(IN_ENV, (_all, name: string) => brandEnv(`INPUT_${rename(name.toLowerCase(), true).toUpperCase()}`))
-    .replace(AS_GET, (_all, open: string, mid: string, name: string, end: string) =>
-      [open, "inputs", mid, rename(name, false), end].join(""),
+    .replace(AS_GET, (all, open: string, mid: string, name: string, end: string, at: number, text: string) =>
+      isRead(text, at, name, script) ? [open, "inputs", mid, rename(name, false), end].join("") : all,
     )
-    .replace(AS_INDEX, (_all, open: string, mid: string, name: string, end: string) =>
-      [open, "inputs", mid, rename(name, !mid.includes("?.")), end].join(""),
+    .replace(AS_INDEX, (all, open: string, mid: string, name: string, end: string, at: number, text: string) =>
+      isRead(text, at, name, script) ? [open, "inputs", mid, rename(name, !mid.includes("?.")), end].join("") : all,
     )
-    .replace(AS_INDEX_MEMBER, (_all, open: string, mid: string, name: string) =>
-      [open, "inputs", mid, rename(name, !mid.includes("?."))].join(""),
+    .replace(AS_INDEX_MEMBER, (all, open: string, mid: string, name: string, at: number, text: string) =>
+      isRead(text, at, name, script) ? [open, "inputs", mid, rename(name, !mid.includes("?."))].join("") : all,
     )
-    .replace(AS_MEMBER, (_all, open: string, mid: string, name: string) =>
-      [open, "inputs", mid, rename(name, !mid.includes("?."))].join(""),
+    .replace(AS_MEMBER, (all, open: string, mid: string, name: string, at: number, text: string) =>
+      isRead(text, at, name, script) ? [open, "inputs", mid, rename(name, !mid.includes("?."))].join("") : all,
     );
 }
 
@@ -108,7 +140,7 @@ const hasText = (action: Action): boolean => {
 /** The action with inputs for its variables, the variables it read, and what stands in the way of that. */
 function convert(
   action: Action,
-  anyVariables: boolean,
+  known: ReadonlySet<string>,
 ): {
   action: Action;
   reads: Map<string, boolean>;
@@ -130,27 +162,34 @@ function convert(
     names.set(name, next);
     return next;
   };
+  // A command runs in a shell.
+  const language =
+    (action.kind === "agent" ? action.check?.language : action.kind === "script" ? action.language : null) ?? "sh";
+  const about: Script = { language, known };
   let next: Action;
   let script = "";
   let tooLong: boolean;
   if (action.kind === "agent") {
     const prompt = rewritePrompt(action.prompt, rename);
-    const check = action.check ? { ...action.check, body: rewriteScript(action.check.body, rename) } : action.check;
+    const check = action.check
+      ? { ...action.check, body: rewriteScript(action.check.body, about, rename) }
+      : action.check;
     script = check?.body ?? "";
     tooLong = prompt.length > PROMPT_MAX || script.length > SCRIPT_MAX;
     next = { ...action, prompt, ...(check === undefined ? {} : { check }) };
   } else if (action.kind === "script") {
-    script = rewriteScript(action.body, rename);
+    script = rewriteScript(action.body, about, rename);
     tooLong = script.length > SCRIPT_MAX;
     next = { ...action, body: script };
   } else {
-    script = rewriteScript(action.command, rename);
+    script = rewriteScript(action.command, about, rename);
     tooLong = script.length > COMMAND_MAX;
     next = { ...action, command: script };
   }
   const which = action.kind === "agent" ? "check script" : action.kind === "script" ? "script" : "command";
+  const looked = withoutFiles(script, about);
   const unsafe =
-    LEFT.some((left) => left.test(script)) || (anyVariables && mentionsThem(script))
+    LEFT.some((left) => left.test(looked)) || (known.size > 0 && mentionsThem(looked))
       ? `its ${which} reads them in a way the update couldn't change`
       : tooLong
         ? "it would be too long with the names changed"
@@ -233,16 +272,16 @@ interface Settled {
 }
 
 /**
- * What the user has to know, or null: of an automation (then it is off there), or of what waits for a yes, a `change` to
- * one or a `new` one.
+ * What the user has to know, or null: of an automation, which is off there then, or of a `change` that waits for a yes,
+ * which can't have one then.
  */
-function whatIsWrong(unsafe: string | null, settled: Settled, proposed: "change" | "new" | null): string | null {
+function whatIsWrong(unsafe: string | null, settled: Settled, of: "automation" | "change"): string | null {
   const { several, none, other, were } = settled;
   const say = (text: string) => [text, ...were].join(" ");
+  const change = of === "change";
   if (unsafe !== null) {
-    return say(
-      `Variables are gone, and ${unsafe}. ${proposed ? "Ask for a version that reads inputs instead." : "Give it inputs instead, then switch it on."}`,
-    );
+    const then = change ? "Ask for a version that reads inputs instead." : "Give it inputs instead, then switch it on.";
+    return say(`Variables are gone, and ${unsafe}. ${then}`);
   }
   const missing = [...several, ...none];
   if (missing.length > 0) {
@@ -250,15 +289,16 @@ function whatIsWrong(unsafe: string | null, settled: Settled, proposed: "change"
       ...(several.length > 0 ? [`${quoted(several)} had a different value in each project`] : []),
       ...(none.length > 0 ? [`${quoted(none)} had no value`] : []),
     ].join(", and ");
-    const then =
-      proposed === "change" ? " once this is applied" : proposed ? " before you say yes" : ", then switch it on";
-    return say(`Variables are gone, and ${why}. Fill in ${its(missing)}${then}.`);
+    const then = change
+      ? `Ask for a version with a value for ${its(missing)}.`
+      : `Fill in ${its(missing)}, then switch it on.`;
+    return say(`Variables are gone, and ${why}. ${then}`);
   }
   if (other.length === 0) return null;
   const where = listed(other.map((project) => project.title));
   return say(
-    proposed
-      ? `Variables are gone, and one this reads had another value, or none, in ${where}. Switch it off there unless its input's value is right.`
+    change
+      ? `Variables are gone, and one this reads had another value, or none, in ${where}. An input has one value for every project: ask for a version with the right one.`
       : `It is off in ${where}, where a variable it read had another value, or none.`,
   );
 }
@@ -266,6 +306,7 @@ function whatIsWrong(unsafe: string | null, settled: Settled, proposed: "change"
 /** The migration: see the top of the file. It takes the variables away as well. */
 export function variablesToInputs(db: Db): void {
   db.exec("ALTER TABLE sail_custom ADD COLUMN off_because TEXT");
+  db.exec("ALTER TABLE sail_custom ADD COLUMN off_until_edited INTEGER NOT NULL DEFAULT 0");
   const setting = db.prepare("SELECT value_json FROM settings WHERE key = 'automationVariables'").get() as
     | { value_json: string }
     | undefined;
@@ -283,6 +324,7 @@ export function variablesToInputs(db: Db): void {
   }>;
   const now = new Date().toISOString();
   const everyName = [...new Set([board, ...projects.map((p) => p.values)].flatMap((values) => Object.keys(values)))];
+  const known = new Set(everyName);
   const allWere = everyName.map((name) => {
     const valueOf: ValueOf = (values) => {
       const value = valueIn(values, name);
@@ -360,7 +402,7 @@ export function variablesToInputs(db: Db): void {
       };
     };
 
-    const converted = convert(action, everyName.length > 0);
+    const converted = convert(action, known);
     const settled = settle(converted.reads, converted.names, converted.unsafe);
     const next = converted.unsafe
       ? action
@@ -386,34 +428,28 @@ export function variablesToInputs(db: Db): void {
     }
 
     // A change an agent proposed waits beside it, and is converted the same way as far as it can be. Its switches are the
-    // automation's, so what stands in the way goes in its note, which the user reads before saying yes.
+    // automation's, which may be on where its values would be wrong, so it can't be applied then: a new version takes its
+    // place. A new automation that waits for its first yes is the automation itself, which `off_because` holds back.
     const proposal = parsed(row.proposal_json) as {
       definition?: { action?: Action } | null;
-      note?: string;
       blocked?: string;
     } | null;
-    const warn = (warning: string | null) => {
-      if (proposal && warning) proposal.note = [warning, proposal.note?.trim()].filter(Boolean).join("\n\n");
-    };
     if (proposal?.definition?.action && hasText(proposal.definition.action)) {
-      const change = convert(proposal.definition.action, everyName.length > 0);
+      const change = convert(proposal.definition.action, known);
       const found = settle(change.reads, change.names, change.unsafe);
       if (!change.unsafe) {
         proposal.definition.action = { ...change.action, inputs: [...(change.action.inputs ?? []), ...found.inputs] };
-      } else {
-        // The note can be read past, and this would run without the values it reads. A new version takes its place.
-        proposal.blocked = `Variables are gone, and ${change.unsafe}. Ask for a version that reads inputs instead`;
       }
-      warn(whatIsWrong(change.unsafe, found, "change"));
-    } else if (proposal) {
-      // A new automation that waits for its first yes: the change is the automation itself, whose `off_because` holds the
-      // yes back until the user has edited it.
-      warn(whatIsWrong(converted.unsafe, settled, "new"));
+      const wrong = whatIsWrong(change.unsafe, found, "change");
+      if (wrong) proposal.blocked = wrong.replace(/\.$/, "");
     }
-    db.prepare("UPDATE sail_custom SET action_json = ?, proposal_json = ?, off_because = ? WHERE id = ?").run(
+    db.prepare(
+      "UPDATE sail_custom SET action_json = ?, proposal_json = ?, off_because = ?, off_until_edited = ? WHERE id = ?",
+    ).run(
       JSON.stringify(next),
       proposal ? JSON.stringify(proposal) : null,
-      whatIsWrong(converted.unsafe, settled, null),
+      whatIsWrong(converted.unsafe, settled, "automation"),
+      unusable ? 1 : 0,
       row.id,
     );
   }

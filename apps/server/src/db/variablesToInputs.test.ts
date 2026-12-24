@@ -310,11 +310,60 @@ describe("a variable with more than one value", () => {
   });
 });
 
+describe("text that only looks like a read", () => {
+  const files = "ansible-playbook -e @prod.vars.yml && . ./.vars && cat .vars.json /etc/app.vars";
+
+  it.each([
+    ["a command", shell(files)],
+    ["a shell script", script("sh", files)],
+    ["a shell script that uses jq", script("sh", "jq .name x.json\ncp prod.vars.yml $D/.vars.d")],
+    ["a Python script", script("python", "run(['ansible-playbook', '-e', '@prod.vars.yml'])")],
+    ["a Node script", script("node", 'readFileSync("prod.vars.json")')],
+    ["a PowerShell script", script("powershell", "Get-Content prod.vars.env")],
+  ])("is left exactly as it is, and so are the switches: %s", (_what, action) => {
+    for (const board of [{}, { key: "BRD" }] as Values[]) {
+      const b = boardWith(board);
+      b.custom(action);
+      b.on("", "on");
+      const { action: after, because, modes } = b.read();
+      expect({ after, because, modes }).toEqual({
+        after: { ...action, inputs: [] },
+        because: null,
+        modes: { board: "on" },
+      });
+    }
+  });
+
+  it("is left as it is where it may be a name of the script's own, and the automation is off to be looked at", () => {
+    const b = boardWith({ key: "BRD" });
+    const action = script("node", "const r = config.vars.region;");
+    b.custom(action);
+    b.on("", "on");
+    expect(b.read()).toMatchObject({ action, modes: { board: "off" }, because: expect.stringContaining("its script") });
+  });
+
+  it("doesn't hide a read beside it, by jq or off any name", () => {
+    const jq = boardWith({ key: "BRD" });
+    jq.custom(script("sh", "cat prod.vars.yml; k=$(jq -r '.vars.key')"));
+    expect(jq.read().action).toMatchObject({
+      body: "cat prod.vars.yml; k=$(jq -r '.inputs.key')",
+      inputs: [input("key", "Key", "BRD")],
+    });
+    const node = boardWith({ key: "BRD" });
+    node.custom(script("node", "load('prod.vars.yml', context.vars.key)"));
+    expect(node.read().action).toMatchObject({
+      body: "load('prod.vars.yml', context.inputs.key)",
+      inputs: [input("key", "Key", "BRD")],
+    });
+  });
+});
+
 describe("a read the update can't change", () => {
   it.each([
     ["the whole of them", "node", "const v = ctx.vars;"],
     ["a name made as it runs", "python", "print(ctx['vars'][name])"],
     ["taken apart", "node", "const { vars } = ctx;"],
+    ["a dictionary's get", "python", "print(data.get('vars', {}).get('key'))"],
     ["an environment name made as it runs", "python", `os.environ["${env("VAR_")}" + name]`],
     ["a template literal", "node", "const k = ctx[`vars`].key;"],
     ["a jq filter", "sh", "jq -r '{vars} | .[] | .key'"],
@@ -329,6 +378,7 @@ describe("a read the update can't change", () => {
     expect(modes).toEqual({ board: "off" });
     expect(because).toMatch(/its script reads them in a way the update couldn't change\. Give it inputs instead/);
     expect(because).toMatch(/`key` was `BRD`\.$/);
+    expect(b.db.prepare("SELECT off_until_edited FROM sail_custom").get()).toEqual({ off_until_edited: 1 });
   });
 
   it("names every variable, with each project's value", () => {
@@ -398,35 +448,46 @@ describe("a change that waits for a yes", () => {
     });
   });
 
-  it("says in its note what an input can't hold, and leaves the automation's switches", () => {
+  it("can't be applied when an input can't hold what it read, wherever the automation is on", () => {
     const b = boardWith({ key: "BRD" }, { Api: { key: "API" } });
     b.custom(agent("Say hi"), { definition: { name: "Sync", action: agent("Say {{vars.key}}") }, note: "Better" });
     b.on("", "on");
     const { proposal, because, modes } = b.read();
     expect(proposal.definition.action.inputs).toEqual([input("key", "Key", "BRD")]);
-    expect(proposal.note).toBe(
-      "Variables are gone, and one this reads had another value, or none, in Api. Switch it off there unless its input's value is right. `key` was `BRD` and `API` in Api.\n\nBetter",
+    expect(proposal.note).toBe("Better");
+    expect(proposal.blocked).toBe(
+      "Variables are gone, and one this reads had another value, or none, in Api. An input has one value for every project: ask for a version with the right one. `key` was `BRD` and `API` in Api",
     );
     expect(because).toBeNull();
     expect(modes).toEqual({ board: "on" });
   });
 
-  it("stays as written when its script can't be changed, and says so", () => {
+  it.each([
+    ["several values", { Api: { key: "ONE" }, Blog: { key: "TWO" } }, /`key` had a different value in each project/],
+    ["none", { Api: {}, Blog: {} }, /`key` had no value/],
+  ])("can't be applied with %s for what it reads", (_what, projects, why) => {
+    const b = boardWith({}, projects);
+    b.custom(agent("Say hi"), { definition: { name: "Sync", action: agent("Say {{vars.key}}") }, note: "" });
+    const { blocked } = b.read().proposal;
+    expect(blocked).toMatch(why);
+    expect(blocked).toContain("Ask for a version with a value for its input");
+  });
+
+  it("stays as written when its script can't be changed, and can't be applied", () => {
     const b = boardWith({ key: "BRD" });
     const action = script("node", "const v = ctx.vars;");
     b.custom(agent("Say hi"), { definition: { name: "Sync", action }, note: "" });
     const { proposal, because } = b.read();
     expect(proposal.definition.action).toEqual(action);
-    expect(proposal.note).toMatch(/its script reads them in a way .* Ask for a version that reads inputs instead\./);
-    expect(proposal.blocked).toMatch(/its script reads them in a way .* Ask for a version that reads inputs instead$/);
+    expect(proposal.blocked).toMatch(/its script reads them in a way .* Ask for a version that reads inputs instead\./);
     expect(because).toBeNull();
   });
 
-  it("says it of a new automation that waits for its first yes", () => {
+  it("is the automation itself when it waits for its first yes, which says why", () => {
     const b = boardWith({}, { Api: { key: "ONE" }, Blog: { key: "TWO" } });
     b.custom(agent("Say {{vars.key}}"), { definition: null, note: "" });
-    expect(b.read().proposal.note).toBe(
-      "Variables are gone, and `key` had a different value in each project. Fill in its input before you say yes. `key` was `ONE` in Api and `TWO` in Blog.",
-    );
+    const { proposal, because } = b.read();
+    expect(proposal).toEqual({ definition: null, note: "" });
+    expect(because).toContain("`key` was `ONE` in Api and `TWO` in Blog.");
   });
 });

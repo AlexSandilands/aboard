@@ -383,12 +383,12 @@ export function createAutomationRequestsService(
         const kept = request.skill ? deps.skills.keepFromAutomation(request.skill, id) : null;
         const usingKept = <D extends Pick<CustomDefinition, "action">>(def: D): D =>
           kept && def.action.kind === "agent" ? { ...def, action: { ...def.action, skill: kept.name } } : def;
-        if (!change && kept) customAutomations.update(id, usingKept(definitionOf(custom)));
+        if (!change && kept) customAutomations.update(id, usingKept(definitionOf(custom)), { notTheirs: true });
         if (change) {
           // The pin goes first when it goes: an automation set off by tasks has none.
           const pins = request.next.trigger.kind === "schedule";
           if (!pins && custom.machineId) customAutomations.setMachine(id, null);
-          customAutomations.update(id, usingKept(request.next));
+          customAutomations.update(id, usingKept(request.next), { notTheirs: true });
           // One removed since it was asked for leaves it to each project's machine, as `machineIn` showed.
           if (pins && asked !== undefined)
             customAutomations.setMachine(id, asked && repos.fleet.get(asked) ? asked : null);
