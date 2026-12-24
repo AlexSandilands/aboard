@@ -428,10 +428,12 @@ describe("get_automation on a server with several boards", TIMEOUT, () => {
     const read = (board: string) => tool(s, "get_automation", { automation: key }, `/b/${board}/mcp`);
     expect(await read(main.id)).toContain('- projects of the board "Personal"');
     expect(work.automationRequests.get(id)).toMatchObject({ live: true, boards: ["Personal"] });
+    expect(home.automationRequests.get(id)).toMatchObject({ live: true, projects: [{ title: "Home" }] });
 
     home.projects.update(homeProject.id, { archived: true });
     expect(await read(main.id)).not.toContain("Personal");
-    expect(work.automationRequests.get(id)).toMatchObject({ live: false, boards: [] });
+    for (const board of [work, home])
+      expect(board.automationRequests.get(id)).toMatchObject({ live: false, projects: [], boards: [] });
     for (const board of [main, personal])
       expect(await tool(s, "get_automation", {}, `/b/${board.id}/mcp`)).toMatch(/; off; a change to it waits/);
   });

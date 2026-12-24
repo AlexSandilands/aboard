@@ -1062,8 +1062,9 @@ script really runs in it.
   definition with its whole command, script or prompt, its settings, the projects and their machines, and the epics where it is on only in those. If anything changed since, it is a
   `CONFLICT`. Who said yes, how and when is kept in `sail_custom.approval_json` and shown on the automation.
 - **One that was on before** goes back on where it was last on, epics included: everywhere, with the projects that were
-  left out still left out, or only where it had been on by itself since (`sail_settings.last_on_at`). When none of that is left it can't be switched on this way,
-  rather than going on everywhere.
+  left out still left out, or only where it had been on by itself since (`sail_settings.last_on_at`). When none of that is left (the project is archived or
+  deleted, or on a board that is archived) it can't be switched on this way, rather than going on everywhere. Where it was last on in another
+  board's projects, the yes is given on that board.
 - **What couldn't work can't be switched on**: an empty tool slot, or a variable with no value in the projects it was asked for.
 - **A skill it brings** waits with the proposal, shown in full on the review page (`get_automation` names it), and the
   yes keeps it in the board's skills ([MCP](mcp.md#the-boards-skills)), where every machine gets it. Since every later

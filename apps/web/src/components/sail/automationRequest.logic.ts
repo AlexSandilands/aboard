@@ -24,10 +24,12 @@ export function requestPlaces(request: AutomationRequest): {
     tone: noRepository || machineName ? ("info" as const) : ("warning" as const),
   }));
   const off = kind === "change" && !live;
+  // Not even in another board's: what it was on in is gone, which the refusal says.
+  const nowhere = rows.length === 0 && boards.length === 0 && !everywhere;
   const heading = off
     ? "It is off, and stays off."
     : // On in projects of other boards alone, which the note names.
-      rows.length === 0 && boards.length > 0
+      nowhere || (rows.length === 0 && boards.length > 0)
       ? "In no project of this board."
       : everywhere
         ? "In every project, ones you add later too:"
@@ -36,7 +38,9 @@ export function requestPlaces(request: AutomationRequest): {
           : `In ${rows.length} projects:`;
   const notes = [
     boards.length > 0 ? `It runs in projects of ${boardsNamed(boards)}${rows.length > 0 ? " too" : ""}.` : null,
-    next.trigger.kind === "schedule" || off ? null : "A task that is set to a machine has it run there instead.",
+    next.trigger.kind === "schedule" || off || nowhere
+      ? null
+      : "A task that is set to a machine has it run there instead.",
     !off && rows.some((r) => r.tone === "warning") ? "Without a machine it waits until you choose one." : null,
     skips.length > 0 && !request.refusal ? `Skips ${skips.join(", ")}, for want of a variable's value.` : null,
   ].filter((n) => n !== null);

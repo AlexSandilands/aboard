@@ -54,7 +54,7 @@ export interface AutomationRequestsService {
   settle(): void;
   /**
    * What the automation has to do with this board's own projects and epics, apart from a switch for every board's: "on"
-   * in one, "asked" for in one or on there before (what a yes would go back to), or nothing.
+   * in one, "asked" for in one or last on there (what a yes would go back to, archived since or not), or nothing.
    */
   concerns(custom: CustomAutomation): "on" | "asked" | null;
 }
@@ -89,16 +89,8 @@ export function createAutomationRequestsService(
   const { repos } = core;
   const { customAutomations, sail } = deps;
 
-  const concerns: AutomationRequestsService["concerns"] = (custom) => {
-    const key = customAutomationKey(custom.id);
-    if (sail.ownOn().has(key)) return "on";
-    const own = repos.sailSettings.all().filter((s) => s.automation === key && s.scopeKind !== "board");
-    const asked = custom.proposal?.definition === null ? custom.proposal.projectIds : [];
-    // A row that is on and doesn't count, an archived project's, asks for nothing either.
-    return asked.some((id) => repos.projects.get(id)) || own.some((s) => s.lastOnMode && !isOnMode(s.mode))
-      ? "asked"
-      : null;
-  };
+  /** Whether the project is here and not archived: Sail runs nothing in one that is. */
+  const isOpen = (projectId: string): boolean => repos.projects.get(projectId)?.archivedAt === null;
 
   /** The epics the automation's switches count for, by id: one archived, or any for a schedule, has no say. */
   const epicsFor = ({ trigger }: Pick<CustomDefinition, "trigger">, ids: readonly (string | null)[]) =>
@@ -106,17 +98,18 @@ export function createAutomationRequestsService(
       ? []
       : ids.flatMap((id) => {
           const epic = id === null ? undefined : repos.tasks.get(id);
-          return epic?.kind === "epic" && epic.archivedAt === null ? [epic] : [];
+          return epic?.kind === "epic" && epic.archivedAt === null && isOpen(epic.projectId) ? [epic] : [];
         });
 
   /**
    * Of switches that have all been on, the ones it was last on by. A row remembers that for good, so one that went off
    * before or with the switch above it only says what came earlier: on in one project, then everywhere, then off was
-   * last on everywhere. One that went off after the switch above it was on by itself since.
+   * last on everywhere. One that went off after the switch above it was on by itself since, and so is one still on, in
+   * an archived project.
    */
   const lastOnBy = (rows: readonly SailSetting[]): SailSetting[] => {
-    // Not when the row last changed: an edit of its settings leaves the switch as it was.
-    const wentOff = (row: SailSetting): string => row.lastOnAt ?? row.updatedAt;
+    // Not when the row last changed: an edit of its settings leaves the switch as it was. Still on is after any time.
+    const wentOff = (row: SailSetting): string => (isOnMode(row.mode) ? "~" : (row.lastOnAt ?? row.updatedAt));
     const isAbove = (above: SailSetting, row: SailSetting): boolean =>
       above.scopeKind === "board"
         ? row.scopeKind !== "board"
@@ -133,26 +126,44 @@ export function createAutomationRequestsService(
   };
 
   /**
+   * The switches one that was on before goes back to, as far as this board can tell: every board's, or some of its own.
+   * None when it was only on where this board can't see: in a project deleted since, or in another board's.
+   */
+  const backTo = (custom: CustomAutomation): SailSetting[] => {
+    const rows = repos.sailSettings.all().filter((s) => s.automation === customAutomationKey(custom.id));
+    const everyBoards = rows.filter((s) => s.scopeKind === "board" && s.mode === "preview");
+    const previewed = rows.filter((s) => s.scopeKind !== "board" && s.mode === "preview");
+    // Really on before counts over only previewed before: a new one starts in Preview, so it has been that somewhere.
+    return (
+      [
+        everyBoards,
+        previewed,
+        lastOnBy(rows.filter((s) => s.lastOnMode === "on")),
+        lastOnBy(rows.filter((s) => s.lastOnMode === "preview")),
+      ].find((found) => found.length > 0) ?? []
+    );
+  };
+
+  const concerns: AutomationRequestsService["concerns"] = (custom) => {
+    if (sail.ownOn().has(customAutomationKey(custom.id))) return "on";
+    const asked = awaitsFirstYes(custom)
+      ? custom.proposal!.projectIds.some((id) => repos.projects.get(id))
+      : backTo(custom).some((s) => s.scopeKind !== "board");
+    return asked ? "asked" : null;
+  };
+
+  /**
    * Where a yes would switch it on: everywhere (null), or in these projects and epics. One that was on before goes back
    * where it was, and none left of either is nowhere, never everywhere instead.
    */
   const scopeOf = (custom: CustomAutomation): { projectIds: string[]; epicIds: string[] } | null => {
-    const known = (ids: readonly (string | null)[]) =>
-      ids.filter((id): id is string => !!id && !!repos.projects.get(id));
+    const known = (ids: readonly (string | null)[]) => ids.filter((id): id is string => !!id && isOpen(id));
     if (custom.proposal && custom.proposal.definition === null) {
       const { projectIds } = custom.proposal;
       return projectIds.length === 0 ? null : { projectIds: known(projectIds), epicIds: [] };
     }
-    const rows = repos.sailSettings.all().filter((s) => s.automation === customAutomationKey(custom.id));
-    if (rows.some((s) => s.scopeKind === "board" && s.mode === "preview")) return null;
-    const previewed = rows.filter((s) => s.scopeKind !== "board" && s.mode === "preview");
-    // Really on before counts over only previewed before: a new one starts in Preview, so it has been that somewhere.
-    const were = [
-      previewed,
-      lastOnBy(rows.filter((s) => s.lastOnMode === "on")),
-      lastOnBy(rows.filter((s) => s.lastOnMode === "preview")),
-    ].find((found) => found.length > 0);
-    if (!were || were.some((s) => s.scopeKind === "board")) return null;
+    const were = backTo(custom);
+    if (were.some((s) => s.scopeKind === "board")) return null;
     const ids = (kind: "project" | "epic") => were.filter((s) => s.scopeKind === kind).map((s) => s.scopeId);
     return { projectIds: known(ids("project")), epicIds: epicsFor(custom, ids("epic")).map((epic) => epic.id) };
   };
@@ -178,7 +189,10 @@ export function createAutomationRequestsService(
       .sort((a, b) => `${a.scopeKind}${a.scopeId}`.localeCompare(`${b.scopeKind}${b.scopeId}`));
     const proposal = custom.proposal ?? null;
     const change = proposal?.definition ?? null;
-    const on = rows.some((s) => s.mode === "on");
+    // By `ownOn`, as every other place that says whether it is on: an archived project's switch is on and runs nothing.
+    const everyBoards = rows.find((s) => s.scopeKind === "board")?.mode;
+    const own = sail.ownOn().get(key);
+    const on = everyBoards === "on" || own?.preview === false;
     const others = (deps.others?.() ?? []).map(({ name, requests }) => ({ name, has: requests.concerns(custom) }));
     if (!change && (on || others.some((o) => o.has === "on"))) return null;
     const current = definitionOf(custom);
@@ -187,9 +201,7 @@ export function createAutomationRequestsService(
     const all = repos.projects.list();
     const chosen = change ? null : scopeOf(custom);
     const lost = chosen !== null && chosen.projectIds.length === 0 && chosen.epicIds.length === 0;
-    const everywhere = change
-      ? rows.some((s) => s.scopeKind === "board" && (s.mode === "on" || s.mode === "preview"))
-      : chosen === null;
+    const everywhere = change ? everyBoards !== undefined && isOnMode(everyBoards) : chosen === null;
     const off = new Set(rows.filter((s) => s.scopeKind === "project" && s.mode === "off").map((s) => s.scopeId));
     const enabled = new Set(
       rows
@@ -214,12 +226,9 @@ export function createAutomationRequestsService(
 
     const board = deps.settings.get().automationVariables;
     const lacking = projects.filter((p) => missingVariables(next.action, effectiveVariables(board, p)).length > 0);
-    const live = change !== null && (rows.some((s) => isOnMode(s.mode)) || others.some((o) => o.has === "on"));
-    // A yes is given where its projects are shown. What is on everywhere, or was, is every board's alike.
-    const elsewhere =
-      change || concerns(custom) !== null || rows.some((s) => s.lastOnMode)
-        ? undefined
-        : others.find((o) => o.has === "asked");
+    const live = change !== null && (everywhere || own !== undefined || others.some((o) => o.has === "on"));
+    // A yes is given where its projects are shown. What was last on everywhere is every board's alike.
+    const elsewhere = change || concerns(custom) !== null ? undefined : others.find((o) => o.has === "asked");
     const switches = !change || live;
     const blocked = switches ? customBlockedReason(next.action) : null;
     const unset = [
@@ -229,8 +238,8 @@ export function createAutomationRequestsService(
       ? `It is for projects of the board "${elsewhere.name}": say yes to it there`
       : lost
         ? proposal
-          ? "The projects it was asked for are gone"
-          : "Where it was on is gone: switch it on where you want it in Settings → Automations"
+          ? "The projects it was asked for are archived or gone"
+          : "Where it was on is archived or gone: switch it on where you want it in Settings → Automations"
         : blocked
           ? blocked
           : switches && lacking.length > 0 && (!everywhere || lacking.length === projects.length)

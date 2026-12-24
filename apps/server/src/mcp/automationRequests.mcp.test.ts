@@ -376,7 +376,10 @@ describe("automations agents write on a cloud board", () => {
     await correct(["Beta"]);
     asOwner(() => h.services.projects.delete(beta));
     await correct();
-    expect(await request()).toMatchObject({ everywhere: false, refusal: "The projects it was asked for are gone" });
+    expect(await request()).toMatchObject({
+      everywhere: false,
+      refusal: "The projects it was asked for are archived or gone",
+    });
   });
 
   it("says when one is on in an epic only, and switches it back on there and nowhere else", async () => {
@@ -437,7 +440,7 @@ describe("automations agents write on a cloud board", () => {
     expect(await request()).toMatchObject({
       everywhere: false,
       projects: [],
-      refusal: expect.stringContaining("Where it was on is gone"),
+      refusal: expect.stringContaining("Where it was on is archived or gone"),
     });
   });
 

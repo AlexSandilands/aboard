@@ -80,6 +80,14 @@ describe("requestPlaces", () => {
     );
   });
 
+  it("says when it was on nowhere that is left", () => {
+    expect(requestPlaces(request({ projects: [], refusal: "Where it was on is archived or gone" }))).toEqual({
+      heading: "In no project of this board.",
+      rows: [],
+      note: null,
+    });
+  });
+
   it("says a change to one that is off leaves it off", () => {
     expect(requestPlaces(request({ kind: "change", projects: [] }))).toMatchObject({
       heading: "It is off, and stays off.",
