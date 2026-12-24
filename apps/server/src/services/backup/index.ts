@@ -22,6 +22,7 @@ import { syncEpicStatus } from "../tasks.ts";
 import { dumpBoard } from "./dump.ts";
 import { copyAttachmentFiles } from "./files.ts";
 import type { NotificationsService } from "../notifications.ts";
+import type { ProjectsService } from "../types.ts";
 import type { SharedService } from "../shared.ts";
 import {
   assertCloudDump,
@@ -92,6 +93,7 @@ export function createBackupService(
     /** In the cloud, where a project is named by its repository and has no folder. */
     byRepository?: boolean;
     approvals: Pick<ApprovalsService, "restored" | "recheckTrust">;
+    projects: Pick<ProjectsService, "followOnlyMachine">;
     /**
      * Where a task that moved away with its project is now, followed across the server's boards; unset, this board's
      * own pointer is taken to be right.
@@ -200,6 +202,8 @@ export function createBackupService(
       const server = core.server.db === db ? null : { db: core.server.db, alone: deps.onlyBoard?.() ?? false };
       const result = restoreBoardLive(db, dump, core.now(), server);
       deps.approvals.restored();
+      // After the approvals are for the machines the backup names: moving a project carries its own along.
+      deps.projects.followOnlyMachine();
       // It may have switches of an automation that was deleted since, or that never was on this server.
       deps.shared().catchUp();
       copyAttachmentFiles(

@@ -21,11 +21,12 @@ import type { Inserter } from "./InsertChips";
 // The editor behind ScriptEditor. It is a separate file so CodeMirror stays out of the main bundle: the board only
 // loads it when a script field is shown.
 
-const LANGUAGES: Record<CustomScriptLanguage, () => Extension | LanguageSupport> = {
+const LANGUAGES: Record<CustomScriptLanguage | "text", () => Extension | LanguageSupport> = {
   python: () => python(),
   node: () => javascript(),
   powershell: () => StreamLanguage.define(powerShell),
   sh: () => StreamLanguage.define(shell),
+  text: () => EditorView.lineWrapping,
 };
 
 // Colours come from the app's tokens, so the editor follows the theme and the Contrast setting.
@@ -88,7 +89,7 @@ const theme = EditorView.theme({
 });
 
 export interface ScriptEditorImplProps {
-  language: CustomScriptLanguage;
+  language: CustomScriptLanguage | "text";
   value: string;
   onChange: (value: string) => void;
   label: string;

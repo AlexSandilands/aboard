@@ -1,7 +1,15 @@
 import type { InboxNotification } from "@repo/contracts";
 import { boardStorageKey } from "~/lib/boardAddress";
 import { desktopBridge } from "~/lib/desktopBridge";
-import { deliveryTarget, isDeliveringTab, reduceTabs, type TabMessage, type TabState } from "./notifications.logic";
+import { useNotificationPrefs } from "~/state/notificationPrefs";
+import {
+  deliveryTarget,
+  isDeliveringTab,
+  type PopupPermission,
+  reduceTabs,
+  type TabMessage,
+  type TabState,
+} from "./notifications.logic";
 
 /** What a click on a popup opens: the task, and the notification is read. */
 export type OpenNotification = (n: Pick<InboxNotification, "id" | "taskId">) => void;
@@ -17,8 +25,10 @@ const TAB_ID = crypto.randomUUID();
 let tabs: TabState = { current: null };
 let holdsLock = true;
 
-const permission = (): NotificationPermission | "unsupported" =>
-  typeof Notification === "undefined" ? "unsupported" : Notification.permission;
+export function popupPermission(): PopupPermission {
+  if (!window.isSecureContext) return "insecure";
+  return typeof Notification === "undefined" ? "unsupported" : Notification.permission;
+}
 
 /**
  * Keeps this tab in step with the others about which one delivers browser notifications (see `reduceTabs`).
@@ -75,7 +85,8 @@ export function deliverNotification(notification: InboxNotification): void {
     desktop: bridge !== null,
     focused: document.hasFocus(),
     deliveringTab: isDeliveringTab(tabs, TAB_ID, holdsLock),
-    permission: permission(),
+    permission: popupPermission(),
+    popups: useNotificationPrefs.getState().popups,
   });
   if (target === "desktop") {
     const { id, title, body, taskId } = notification;

@@ -9,6 +9,7 @@ import { otherPrsPolled, resetOtherPrsPolls } from "../sail/automations/repoPrs.
 import type { Runner, RunnerRequest } from "../sail/types.ts";
 import type { PostReviewInput, RepoPr } from "../integrations/git/gitHost.ts";
 import { NO_GIT_HOSTS, type GitHostActions } from "../integrations/git/gitHosts.ts";
+import { leaveUnplaced } from "../test/unplaced.ts";
 
 // Other people's PRs in a cloud server's projects (docs/features/cortex.md#other-peoples-pull-requests, ADR 0044): the
 // server reads them and posts what Sail decided, and the review's agent runs on the machine picked for it.
@@ -181,7 +182,8 @@ const ESCALATE: RepoPrReviewVerdict = {
 
 describe("other people's PRs in a cloud server's project", () => {
   it("are read by the server and reviewed on the project's machine, by nobody while it has none", async () => {
-    const { board, runner, machine, hub, asked, runOn, pass, runs } = await setup();
+    const { board, runner, machine, project, hub, asked, runOn, pass, runs } = await setup();
+    leaveUnplaced(board.services, project.id);
     await pass(board);
     expect(asked).toEqual([]);
     expect(runs()).toEqual([]);

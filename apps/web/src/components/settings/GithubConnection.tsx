@@ -7,20 +7,11 @@ import { toBoard } from "~/lib/boardAddress";
 import { useOffline } from "~/state/connection";
 import { useDisconnectGithub, useGithubStatus } from "~/state/githubApp";
 import { useUpdateSettings } from "~/state/mutations";
+import { DetailSection } from "./agents/SplitCard";
 import { Callout } from "./fleet/parts";
-import {
-  disconnectEffect,
-  ghRows,
-  githubDot,
-  githubOutcome,
-  githubOutcomeNote,
-  githubRepositoryRow,
-  installedOnText,
-} from "./githubApp.logic";
-import type { GitHostRow, IntegrationDot } from "./integrations.logic";
-import { CommandSnippet, SettingsNote, SettingsRow, SettingsSection, StatusDot } from "./shell/settingsLayout";
-
-const Dot = ({ dot }: { dot: IntegrationDot }) => <StatusDot tone={dot.tone} label={dot.label} />;
+import { disconnectEffect, ghRows, githubOutcome, githubOutcomeNote, installedOnText } from "./githubApp.logic";
+import type { GitHostRow } from "./integrations.logic";
+import { CommandSnippet, SettingsNote, SettingsRow } from "./shell/settingsLayout";
 
 /** Polling is one setting for every host, whatever login it is read with. */
 function PollRow({ settings }: { settings: AppSettings }) {
@@ -28,11 +19,11 @@ function PollRow({ settings }: { settings: AppSettings }) {
   return (
     <SettingsRow
       id="integrations.github.poll-prs"
-      title="Poll PR status"
-      description="Refresh the state, checks and reviews of PR links every 2 minutes."
+      title="Keep pull requests up to date"
+      description="Checks their state, checks and reviews every 2 minutes."
       control={
         <Switch
-          aria-label="Poll PR status"
+          aria-label="Keep pull requests up to date"
           checked={settings.githubPolling}
           onCheckedChange={(checked) => updateSettings.mutate({ githubPolling: checked })}
         />
@@ -42,7 +33,7 @@ function PollRow({ settings }: { settings: AppSettings }) {
 }
 
 /** A link to GitHub, as a button: it opens there in a new tab. */
-const GithubLink = ({ href, label }: { href: string; label: string }) => (
+export const GithubLink = ({ href, label }: { href: string; label: string }) => (
   <Button size="sm" variant="outline" render={<a href={href} target="_blank" rel="noreferrer" aria-label={label} />}>
     {label}
   </Button>
@@ -101,7 +92,7 @@ function GhRows({ gh }: { gh: GitHostStatus }) {
  * takes its place and is all that a server elsewhere has. Connecting and disconnecting the app are the owner's, and apply
  * to every board on the server.
  */
-export function GithubSection({ settings }: { settings: AppSettings }) {
+export function GithubConnection({ settings }: { settings: AppSettings }) {
   const status = useGithubStatus();
   const disconnect = useDisconnectGithub();
   const [confirming, setConfirming] = useState(false);
@@ -122,7 +113,7 @@ export function GithubSection({ settings }: { settings: AppSettings }) {
     </Button>
   );
   return (
-    <SettingsSection id="integrations.github.status" title="GitHub" status={<Dot dot={githubDot(status.data)} />}>
+    <DetailSection title="Connection">
       {note ? (
         <div className="px-3 pt-3 sm:px-4">
           <Callout tone={note.tone === "error" ? "error" : "success"}>
@@ -227,26 +218,9 @@ export function GithubSection({ settings }: { settings: AppSettings }) {
               </div>
             ) : null}
           </SettingsRow>
-          {app.repositories.map((repo) => {
-            const row = githubRepositoryRow(repo);
-            return (
-              <SettingsRow
-                key={repo.repository}
-                id={`integrations.github.repo-${repo.repository}`}
-                title={repo.repository}
-                description={row.description}
-                control={
-                  <>
-                    {row.install ? <GithubLink href={app.app.installUrl} label="Install" /> : null}
-                    <Badge variant={row.badge.variant}>{row.badge.text}</Badge>
-                  </>
-                }
-              />
-            );
-          })}
         </>
       )}
       <PollRow settings={settings} />
-    </SettingsSection>
+    </DetailSection>
   );
 }

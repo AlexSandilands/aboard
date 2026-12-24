@@ -547,7 +547,9 @@ describe("where a task ran", () => {
     finish(pair);
     await pair.handBack();
     const dump = pair.board.services.backup.dump();
-    expect(JSON.stringify(dump)).not.toContain(pair.machine.id);
+    // Its approval still says which machine it was for.
+    const rows = dump.tasks.map(({ task, ...rest }) => ({ ...rest, task: { ...task, approval_json: null } }));
+    expect(JSON.stringify(rows)).not.toContain(pair.machine.id);
 
     const other = createTestHarness();
     other.services.backup.restoreBoard(dump, { attachmentsFrom: null });

@@ -37,8 +37,8 @@ describe("board view persistence", () => {
       collapsedColumns: { done: true },
       cellOverrides: {},
     });
+    expect(useBoardView.getState()).not.toHaveProperty("showPriorityLane");
     expect(useBoardView.getState()).toMatchObject({
-      showPriorityLane: false,
       pinPriorityLane: false,
       pinnedLaneHeight: "medium",
     });

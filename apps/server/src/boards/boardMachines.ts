@@ -243,6 +243,15 @@ export function createSharedMachines(deps: SharedMachinesDeps): SharedMachines {
     }
   };
 
+  /** Once a board has the machines the list has: with only one, its projects with no machine run there. */
+  const placeProjects = (board: MachineBoard): void => {
+    try {
+      board.ctx.services.projects.followOnlyMachine();
+    } catch (error) {
+      log.warn(`[fleet] board ${board.id} couldn't put its projects on its only machine: ${messageOf(error)}`);
+    }
+  };
+
   /** Puts a board's row on the list, or brings the list's in line with it; the list's record, or null when unchanged. */
   const put = (record: MachineRecord, knownAs: string): ServerMachineRecord | null => {
     const listed = repo.get(record.id);
@@ -276,6 +285,7 @@ export function createSharedMachines(deps: SharedMachinesDeps): SharedMachines {
       if (!shared.ready()) return;
       // Removals first: a row that is going may have the install another one now names (a replaced machine's).
       const ordered = [...machines].sort((a, b) => Number(a.record !== null) - Number(b.record !== null));
+      const before = repo.all().length;
       for (const { id, record } of ordered) {
         if (record) {
           // A machine new to the list was told this board's id, as it joined or paired with it.
@@ -287,6 +297,7 @@ export function createSharedMachines(deps: SharedMachinesDeps): SharedMachines {
           for (const board of deps.running()) if (board.id !== boardId) dropFrom(board, id);
         }
       }
+      if (repo.all().length !== before) deps.running().forEach(placeProjects);
     },
 
     follow(board) {
@@ -297,6 +308,7 @@ export function createSharedMachines(deps: SharedMachinesDeps): SharedMachines {
       // on the list has now (one replaced meanwhile), which a board has only one row for.
       for (const machine of board.ctx.services.fleet.list()) if (!ids.has(machine.id)) dropFrom(board, machine.id);
       for (const machine of listed) mirrorInto(board, machine);
+      placeProjects(board);
     },
 
     replace(boardId, oldId, freshId, actor, run) {

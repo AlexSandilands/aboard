@@ -1,4 +1,5 @@
 import {
+  notificationOn,
   taskLabel,
   SAIL_ACTOR,
   SAIL_UNBLOCK_DEPENDENTS,
@@ -15,9 +16,9 @@ import type { Services } from "../services/types.ts";
 const MINUTE_MS = 60_000;
 const HOUR_MS = 3_600_000;
 
-/** How long an In Progress task is quiet before the user hears of it (the label of the `task_quiet` setting). */
+/** How long an In Progress task is quiet before the user hears of it (as the Work has gone quiet switch says). */
 export const QUIET_AFTER_MS = 24 * HOUR_MS;
-/** How long a thread or session waits on the user before they hear of it (the label of the `thread_waited` setting). */
+/** How long a thread or session waits on the user before they hear of it. */
 export const WAITING_AFTER_MS = 30 * MINUTE_MS;
 /** How long after its last blocker finished a dependent still counts as just unblocked. */
 const UNBLOCKED_RECENT_MS = 24 * HOUR_MS;
@@ -49,7 +50,7 @@ export function sendReminders(
   now: Date,
   judgeable: (task: TaskSummary) => boolean = () => true,
 ): void {
-  const { kinds } = services.settings.get().notifications;
+  const { notifications } = services.settings.get();
   /**
    * Sends one reminder, and adds the note when it was new. A state the retired automation already reported has a run
    * under the same key, and its notification may never have been stored (it was `sail_notice`, off by default),
@@ -59,9 +60,9 @@ export function sendReminders(
     if (services.notifications.has(input.dedupeKey) || services.sail.hasRun(legacy, input.dedupeKey, false)) return;
     if (services.notifications.notify({ ...input, taskId })) services.tasks.addNote(taskId, note, SAIL_ACTOR);
   };
-  const quiet = kinds.task_quiet;
-  const waited = kinds.thread_waited;
-  const unblocked = kinds.task_unblocked;
+  const quiet = notificationOn(notifications, "task_quiet");
+  const waited = notificationOn(notifications, "thread_waited");
+  const unblocked = notificationOn(notifications, "task_unblocked");
   if (!quiet && !waited && !unblocked) return;
 
   for (const project of services.projects.list()) {

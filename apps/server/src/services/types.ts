@@ -242,6 +242,11 @@ export interface ProjectsService {
    */
   machineChoice(projectId: string, runOn: string | null): string | null;
   /**
+   * With one machine connected, makes it the choice of every project that has none, or whose machine has left. Called
+   * once a board's machines are as the server lists them; nothing changes with none or several.
+   */
+  followOnlyMachine(): void;
+  /**
    * Records the T3 Code project a project's threads start in (null forgets it). Not part of `update`: the board reads
    * it from T3 Code's own folder match, and a runner stores what it matched (fleet/runner/t3Projects.ts).
    */

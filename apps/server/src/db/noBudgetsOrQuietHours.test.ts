@@ -40,7 +40,7 @@ const settingsBefore = (dryRun: boolean): Record<string, unknown> => ({
 });
 const SETTINGS_AFTER = {
   sailEngine: { maxConcurrent: 4, agentDefaults: { runner: "headless", timeoutMinutes: 45 } },
-  notifications: { kinds: { stalled: false } },
+  notifications: { switches: {} },
   labelsUnused: ["kept"],
 };
 const settingsOf = (db: Db): Record<string, unknown> =>
@@ -188,7 +188,7 @@ describe("a server whose boards share their settings already", () => {
         created_at: AT,
       });
     }
-    before.exec(`PRAGMA user_version = ${SERVER_SCHEMA_VERSION - 1}`);
+    before.exec(`PRAGMA user_version = ${SERVER_SCHEMA_VERSION - 2}`);
     before.close();
 
     const db = openServerDatabase(path);

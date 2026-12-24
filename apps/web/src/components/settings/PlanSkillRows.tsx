@@ -2,44 +2,42 @@ import { BUILTIN_PLAN_SKILL_NAME, planSkillName, type AppSettings, type Project 
 import { skillOptions } from "~/components/review/review.logic";
 import { useUpdateProject, useUpdateSettings } from "~/state/mutations";
 import { useOverridingProjects, useSkills } from "~/state/queries";
-import { ReviewSkillSelect } from "./ReviewSettingsSection";
+import { ReviewSkillSelect } from "./ReviewSkillSelect";
 import { OverriddenInProjects } from "./shell/SettingsScope";
-import { SettingsRow, SettingsSection } from "./shell/settingsLayout";
+import { SettingsRow } from "./shell/settingsLayout";
 
 /** The skill bulk planning sessions ("Plan tasks…" in a lane header) follow, board-wide. */
-export function PlanSkillSection({ settings }: { settings: AppSettings }) {
+export function PlanSkillRow({ settings }: { settings: AppSettings }) {
   const updateSettings = useUpdateSettings();
   // The board's skill can't come from one project's folder, so only the user's are listed.
   const skills = useSkills(null).data ?? [];
   const overriding = useOverridingProjects("planSkill");
   return (
-    <SettingsSection id="tasks.planning.settings" title="Planning">
-      <SettingsRow
-        id="tasks.planning.skill"
-        title="Planning skill"
-        description="What a Plan tasks… session follows to plan the tasks you picked."
-        info="Skills installed for Claude Code, Copilot, Codex or Antigravity are listed. A project can pick one of its own under Projects."
-        status={
-          overriding.length > 0 ? (
-            <OverriddenInProjects projects={overriding} target="project.overrides.plan-skill" />
-          ) : null
-        }
-        control={
-          <ReviewSkillSelect
-            ariaLabel="Planning skill"
-            options={skillOptions(
-              skills.filter((s) => s.source === "global"),
-              settings.planSkill,
-              { builtinLabel: BUILTIN_PLAN_SKILL_NAME },
-            )}
-            value={settings.planSkill}
-            onChange={(skill) => {
-              if (skill) updateSettings.mutate({ planSkill: skill });
-            }}
-          />
-        }
-      />
-    </SettingsSection>
+    <SettingsRow
+      id="tasks.planning.skill"
+      title="Planning skill"
+      description="What a Plan tasks… session follows to plan the tasks you picked."
+      info="Skills installed for Claude Code, Copilot, Codex or Antigravity are listed. A project can pick one of its own under Projects."
+      status={
+        overriding.length > 0 ? (
+          <OverriddenInProjects projects={overriding} target="project.overrides.plan-skill" />
+        ) : null
+      }
+      control={
+        <ReviewSkillSelect
+          ariaLabel="Planning skill"
+          options={skillOptions(
+            skills.filter((s) => s.source === "global"),
+            settings.planSkill,
+            { builtinLabel: BUILTIN_PLAN_SKILL_NAME },
+          )}
+          value={settings.planSkill}
+          onChange={(skill) => {
+            if (skill) updateSettings.mutate({ planSkill: skill });
+          }}
+        />
+      }
+    />
   );
 }
 
@@ -62,7 +60,7 @@ export function ProjectPlanSkillRow({ project, settings }: { project: Project; s
         <ReviewSkillSelect
           ariaLabel={`Planning skill for ${project.title}`}
           options={skillOptions(skills, project.planSkill, {
-            inheritLabel: `Board's (${planSkillName(settings.planSkill)})`,
+            inheritLabel: `Default (${planSkillName(settings.planSkill)})`,
             builtinLabel: BUILTIN_PLAN_SKILL_NAME,
           })}
           value={project.planSkill}
