@@ -232,7 +232,8 @@ function ProjectList({
           <p className="m-0 px-3 py-3 text-sm text-muted-foreground sm:px-4">No project matches.</p>
         ) : null}
       </div>
-      <EditingControls>
+      {/* A box of its own, so the list draws its rule above it. */}
+      <EditingControls className="shrink-0">
         <SplitListAction
           icon={<PlusIcon className="size-4 shrink-0" />}
           label="Add project"

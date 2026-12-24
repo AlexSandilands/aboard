@@ -1,6 +1,7 @@
 import { TICKET_SYSTEM_PRESETS, type AppSettings, type GithubStatus, type TicketSystem } from "@repo/contracts";
 import { PlusIcon } from "lucide-react";
 import { useRef, useState } from "react";
+import { EditingControls } from "~/components/layout/OfflineBanner";
 import { Badge } from "~/components/ui/badge";
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "~/components/ui/menu";
 import { toastManager } from "~/components/ui/toast";
@@ -101,21 +102,23 @@ export function SourceControlCard({ settings }: { settings: AppSettings }) {
                 />
               ))}
             </SplitListGroup>
-            <Menu>
-              <MenuTrigger className="flex w-full cursor-pointer items-center gap-3 px-3 py-3 text-left text-sm text-muted-foreground transition-colors outline-none hover:bg-muted/25 hover:text-foreground focus-visible:bg-muted/25 disabled:cursor-default disabled:opacity-64 sm:px-4">
-                <PlusIcon className="size-4 shrink-0" />
-                Add issue tracker
-              </MenuTrigger>
-              <MenuPopup align="start">
-                {TICKET_SYSTEM_PRESETS.map((preset) => (
-                  <MenuItem key={preset.label} onClick={() => add(preset)}>
-                    {preset.label}
-                  </MenuItem>
-                ))}
-                <MenuSeparator />
-                <MenuItem onClick={() => add(null)}>Another one</MenuItem>
-              </MenuPopup>
-            </Menu>
+            <EditingControls className="shrink-0">
+              <Menu>
+                <MenuTrigger className="flex w-full cursor-pointer items-center gap-3 px-3 py-3 text-left text-sm text-muted-foreground transition-colors outline-none hover:bg-muted/25 hover:text-foreground focus-visible:bg-muted/25 disabled:cursor-default disabled:opacity-64 sm:px-4">
+                  <PlusIcon className="size-4 shrink-0" />
+                  Add issue tracker
+                </MenuTrigger>
+                <MenuPopup align="start">
+                  {TICKET_SYSTEM_PRESETS.map((preset) => (
+                    <MenuItem key={preset.label} onClick={() => add(preset)}>
+                      {preset.label}
+                    </MenuItem>
+                  ))}
+                  <MenuSeparator />
+                  <MenuItem onClick={() => add(null)}>Another one</MenuItem>
+                </MenuPopup>
+              </Menu>
+            </EditingControls>
           </SplitList>
         </div>
       }
@@ -154,38 +157,40 @@ function GithubDetail({
     <div id="integrations.github">
       <DetailBody>
         <SplitBack label="Source control & issues" onBack={onBack} />
-        <DetailHeader
-          icon={<SourceTile kind="github" large />}
-          title="GitHub"
-          subtitle="Reads your pull requests and issues, and merges when you say so."
-        />
-        <GithubConnection settings={settings} />
-        {app && app.repositories.length > 0 ? (
-          <DetailSection title="Repositories">
-            {app.repositories.map((repo) => {
-              const row = githubRepositoryRow(repo);
-              return (
-                <div
-                  key={repo.repository}
-                  id={`integrations.github.repo-${repo.repository}`}
-                  className="flex min-h-10 items-center justify-between gap-3 px-3 py-2 sm:px-4"
-                >
-                  <span className="min-w-0">
-                    <span className="block truncate text-sm text-foreground">{repo.repository}</span>
-                    {/* What is as it should be needs no words. */}
-                    {row.badge.variant === "success" ? null : (
-                      <span className="block text-xs text-muted-foreground">{row.description}</span>
-                    )}
-                  </span>
-                  <span className="flex shrink-0 items-center gap-2">
-                    {row.install ? <GithubLink href={app.app.installUrl} label="Install" /> : null}
-                    <Badge variant={row.badge.variant}>{row.badge.text}</Badge>
-                  </span>
-                </div>
-              );
-            })}
-          </DetailSection>
-        ) : null}
+        <EditingControls>
+          <DetailHeader
+            icon={<SourceTile kind="github" large />}
+            title="GitHub"
+            subtitle="Reads your pull requests and issues, and merges when you say so."
+          />
+          <GithubConnection settings={settings} />
+          {app && app.repositories.length > 0 ? (
+            <DetailSection title="Repositories">
+              {app.repositories.map((repo) => {
+                const row = githubRepositoryRow(repo);
+                return (
+                  <div
+                    key={repo.repository}
+                    id={`integrations.github.repo-${repo.repository}`}
+                    className="flex min-h-10 items-center justify-between gap-3 px-3 py-2 sm:px-4"
+                  >
+                    <span className="min-w-0">
+                      <span className="block truncate text-sm text-foreground">{repo.repository}</span>
+                      {/* What is as it should be needs no words. */}
+                      {row.badge.variant === "success" ? null : (
+                        <span className="block text-xs text-muted-foreground">{row.description}</span>
+                      )}
+                    </span>
+                    <span className="flex shrink-0 items-center gap-2">
+                      {row.install ? <GithubLink href={app.app.installUrl} label="Install" /> : null}
+                      <Badge variant={row.badge.variant}>{row.badge.text}</Badge>
+                    </span>
+                  </div>
+                );
+              })}
+            </DetailSection>
+          ) : null}
+        </EditingControls>
       </DetailBody>
     </div>
   );

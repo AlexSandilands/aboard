@@ -101,10 +101,13 @@ function pageContent(page: Exclude<SettingsPageId, "projects" | "cortex">): Reac
       );
     case "source-control":
       return (
-        <EditingControls className="space-y-8">
+        <div className="space-y-8">
+          {/* Its list and its way back work on a board that takes no edits, so it holds back its own controls. */}
           <WithSettings>{(settings) => <SourceControlCard settings={settings} />}</WithSettings>
-          <WithSettings>{(settings) => <IssueImportSection settings={settings} />}</WithSettings>
-        </EditingControls>
+          <EditingControls className="space-y-8">
+            <WithSettings>{(settings) => <IssueImportSection settings={settings} />}</WithSettings>
+          </EditingControls>
+        </div>
       );
     case "providers":
       return (
