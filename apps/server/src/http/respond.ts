@@ -10,6 +10,11 @@ type Handler = (c: Context) => Response | Promise<Response>;
 /** Whoever asks lost the permission the guard let them through on: its 403, from further in. */
 class Forbidden extends Error {}
 
+/** Asked once a body is here, as a sender can hold it back until after its permission was taken away. */
+function refuseLate(c: Context): void {
+  if (lostManage(c)) throw new Forbidden(CANT_MANAGE);
+}
+
 /** Maps any thrown error to the API error body and status. */
 export function errorResponse(c: Context, error: unknown): Response {
   if (error instanceof AppError) {
@@ -49,10 +54,17 @@ export async function parseBody<S extends z.ZodType>(c: Context, schema: S): Pro
   } catch {
     throw new AppError("VALIDATION", "Request body must be valid JSON");
   }
-  if (lostManage(c)) throw new Forbidden(CANT_MANAGE);
+  refuseLate(c);
   const parsed = schema.safeParse(raw);
   if (!parsed.success) throw new AppError("VALIDATION", "Invalid request body", parsed.error.issues);
   return parsed.data;
+}
+
+/** The body as it is, for an upload. */
+export async function bodyBytes(c: Context): Promise<Uint8Array<ArrayBuffer>> {
+  const bytes = new Uint8Array(await c.req.arrayBuffer());
+  refuseLate(c);
+  return bytes;
 }
 
 /** Parses query-string parameters with `schema`. */

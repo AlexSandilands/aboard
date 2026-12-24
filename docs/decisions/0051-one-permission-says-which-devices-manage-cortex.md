@@ -78,7 +78,8 @@ Whatever closes this must not close out the owner. There is nobody else to let t
   `/api/server-moves/allowed`, so it doesn't count as a page of this server. The guard lets that path through, as its one-time
   state belongs to a move started here.
 - A code for an app or a server move that was given out just before the permission was taken away still works until it
-  expires, two minutes at most. What came of it is in the lists, to disconnect or cancel.
+  expires, two minutes at most. A machine's join code lasts ten, unless a device that can manage Cortex deletes it. What came
+  of either is in the lists, to disconnect, cancel or remove.
 - Any device may fill in the time zone while the server has none (`POST /api/settings/time-zone`). Changing it takes the
   permission.
 - `sign-in devices` can't tell a cookie from another sign-in setup, so it may list a device as able to manage that the

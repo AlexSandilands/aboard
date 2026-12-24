@@ -138,7 +138,7 @@ function refusedToManage(c: Context, path: string, reading: boolean): Response |
   }
   // The browser comes back here from the new Cortex, another site, so with `local` it doesn't count as a page of ours. The
   // answer's one-time state ties it to a move started here.
-  if (path === SERVER_MOVE_ALLOWED_PATH && isLocalOwner(deviceOf(c))) return null;
+  if (reading && path === SERVER_MOVE_ALLOWED_PATH && isLocalOwner(deviceOf(c))) return null;
   // The routes that were always the owner's say so themselves, and count as no use of an agent's credential.
   return forbidden(
     c,
