@@ -1,4 +1,12 @@
-import { brandEnv, contextNames, type CustomAction, isOffContext } from "@repo/contracts";
+import {
+  brandEnv,
+  type CustomAction,
+  isContextRead,
+  isInFileName,
+  readsByFilter,
+  readScript,
+  withoutComments,
+} from "@repo/contracts";
 import type { Db } from "./database.ts";
 
 // Automation variables are gone: named values a custom automation read, set for every project with a project's own over
@@ -85,20 +93,19 @@ interface Script {
   known: ReadonlySet<string>;
 }
 
-/** `prod.vars.yml`: what follows is a file's ending, whatever comes before. */
-const FILE_END = /^(?:ya?ml|json5?|env|ini|toml|cfg|conf|txt|sh|bash|ps1|py|js|ts|tf|tfvars|local|example|enc)$/i;
-
 /**
- * The script with the names of files that have `.vars` in them taken out, for what is left to be looked through. One that
- * ends as a variable is called stays: `data.vars.env`.
+ * The script with its comments and the names of files that have `.vars` in them taken out, for what is left to be looked
+ * through. One that ends as a variable is called stays: `data.vars.env`.
  */
-function withoutFiles(script: string, { language, known }: Script): string {
-  const contexts = contextNames(script);
-  const usesJq = /\bjq\b/.test(script);
-  return script.replace(/\.vars\b(?:\.([a-z_][\w-]*))?(?!\s*\()/gi, (all, name: string | undefined, offset: number) => {
-    const before = script.slice(0, offset);
-    if (isOffContext(before, contexts) || (name !== undefined && known.has(name.toLowerCase()))) return all;
-    if (name !== undefined && FILE_END.test(name)) return " ";
+function withoutFiles(body: string, { language, known }: Script): string {
+  const script = readScript(body, language);
+  const text = withoutComments(script);
+  const usesJq = /\bjq\b/.test(text);
+  return text.replace(/\.vars\b(?:\.([a-z_][\w-]*))?(?!\s*\()/gi, (all, name: string | undefined, offset: number) => {
+    const before = text.slice(0, offset);
+    if (name !== undefined && known.has(name.toLowerCase())) return all;
+    if (isInFileName(script, offset)) return " ";
+    if (/\bctx\s*\??$/i.test(before)) return all;
     // In a shell only jq reads with a dot, and nothing comes before it.
     return language === "sh" && (/[\w)\]}/~-]$/.test(before) || !usesJq) ? " " : all;
   });
@@ -107,7 +114,11 @@ function withoutFiles(script: string, { language, known }: Script): string {
 /** Whether a script may read variables: more than there are, rather than fewer. */
 function mayRead(script: string, about: Script): boolean {
   const looked = withoutFiles(script, about);
-  return LEFT.some((left) => left.test(looked)) || (about.known.size > 0 && mentionsThem(looked));
+  return (
+    LEFT.some((left) => left.test(looked)) ||
+    readsByFilter(readScript(script, about.language)) ||
+    (about.known.size > 0 && mentionsThem(looked))
+  );
 }
 
 /** The command, script or check script of an action, "" for none. A command runs in a shell. */
@@ -126,27 +137,25 @@ export function stillReadsVariables(action: CustomAction, gone: readonly string[
 }
 
 /**
- * The script with its reads changed: by the environment, and off what is plainly its context (contextNames), whatever the
+ * The script with its reads changed: by the environment, and off what is plainly its context (isContextRead), whatever the
  * variable is called. `config.vars.x` may be the script's own, also where the board has an `x`, so it stays as it is.
  */
-function rewriteScript(body: string, rename: Rename): string {
-  const contexts = contextNames(body);
-  const isRead = (text: string, at: number) => isOffContext(text.slice(0, at), contexts);
+function rewriteScript(body: string, language: string, rename: Rename): string {
   const starter = STARTER_TEXT.reduce((text, [was, is]) => text.replace(was, is), body);
-  return starter
-    .replace(IN_ENV, (_all, name: string) => brandEnv(`INPUT_${rename(name.toLowerCase(), true).toUpperCase()}`))
-    .replace(AS_GET, (all, open: string, mid: string, name: string, end: string, at: number, text: string) =>
-      isRead(text, at) ? [open, "inputs", mid, rename(name, false), end].join("") : all,
-    )
-    .replace(AS_INDEX, (all, open: string, mid: string, name: string, end: string, at: number, text: string) =>
-      isRead(text, at) ? [open, "inputs", mid, rename(name, !mid.includes("?.")), end].join("") : all,
-    )
-    .replace(AS_INDEX_MEMBER, (all, open: string, mid: string, name: string, at: number, text: string) =>
-      isRead(text, at) ? [open, "inputs", mid, rename(name, !mid.includes("?."))].join("") : all,
-    )
-    .replace(AS_MEMBER, (all, open: string, mid: string, name: string, at: number, text: string) =>
-      isRead(text, at) ? [open, "inputs", mid, rename(name, !mid.includes("?."))].join("") : all,
-    );
+  let text = starter.replace(IN_ENV, (_all, name: string) =>
+    brandEnv(`INPUT_${rename(name.toLowerCase(), true).toUpperCase()}`),
+  );
+  for (const read of [AS_GET, AS_INDEX, AS_INDEX_MEMBER, AS_MEMBER]) {
+    const script = readScript(text, language);
+    text = text.replace(read, (all: string, open: string, mid: string, name: string, ...rest: unknown[]) => {
+      // AS_GET and AS_INDEX have an end of their own before the offset.
+      const [end, at] = typeof rest[0] === "string" ? [rest[0], rest[1]] : ["", rest[0]];
+      if (!isContextRead(script, at as number)) return all;
+      const needed = read !== AS_GET && !mid.includes("?.");
+      return [open, "inputs", mid, rename(name, needed), end].join("");
+    });
+  }
+  return text;
 }
 
 const rewritePrompt = (prompt: string, rename: Rename): string =>
@@ -190,14 +199,16 @@ function convert(
   let tooLong: boolean;
   if (action.kind === "agent") {
     const prompt = rewritePrompt(action.prompt, rename);
-    const check = action.check ? { ...action.check, body: rewriteScript(action.check.body, rename) } : action.check;
+    const check = action.check
+      ? { ...action.check, body: rewriteScript(action.check.body, action.check.language ?? "sh", rename) }
+      : action.check;
     tooLong = prompt.length > PROMPT_MAX || (check?.body.length ?? 0) > SCRIPT_MAX;
     next = { ...action, prompt, ...(check === undefined ? {} : { check }) };
   } else if (action.kind === "script") {
-    next = { ...action, body: rewriteScript(action.body, rename) };
+    next = { ...action, body: rewriteScript(action.body, action.language ?? "sh", rename) };
     tooLong = next.body.length > SCRIPT_MAX;
   } else {
-    next = { ...action, command: rewriteScript(action.command, rename) };
+    next = { ...action, command: rewriteScript(action.command, "sh", rename) };
     tooLong = next.command.length > COMMAND_MAX;
   }
   const which = action.kind === "agent" ? "check script" : action.kind === "script" ? "script" : "command";

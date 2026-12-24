@@ -539,6 +539,13 @@ describe("where an action runs", () => {
     expect(script("node", 'const data = JSON.parse(readFileSync(0, "utf8"));\nrun(data.vars.env);')).toMatch(
       /The script reads variables/,
     );
+    // Nor is it one in code, but it is in a string or a shell's words.
+    expect(script("node", "run(config.vars.env);")).toMatch(/The script reads variables/);
+    expect(script("node", "run('ctx.vars.yml');")).toBeNull();
+    expect(problem({ kind: "shell", command: "ansible-playbook -e @ctx.vars.yml" })).toBeNull();
+    expect(script("sh", "jq .name x.json; cp prod.vars.yml .vars.yml; cat .vars | wc -l")).toBeNull();
+    expect(script("sh", "jq --argjson vars '{}' '{id, $vars, more: $vars}'")).toBeNull();
+    expect(script("node", "run(ctx.inputs.key); // was ctx.vars.key")).toBeNull();
     // A script's own names aren't variables.
     expect(script("node", "const vars = 1; vars.x; process.env." + brandEnv("VARIANT"))).toBeNull();
     expect(script("python", "print(vars(args), 'group_vars')")).toBeNull();
@@ -556,6 +563,15 @@ describe("where an action runs", () => {
     ["node", "const { task, vars } = context;"],
     ["powershell", "$k = $data.vars.key"],
     ["sh", "key=$(jq -r '.vars.key')"],
+    ["sh", "jq -r '.vars | .region'"],
+    ["sh", "jq -r '{vars} | .[] | .key'"],
+    ["sh", "jq -r '{id, vars}'"],
+    ["sh", "jq -r .vars"],
+    ["sh", `jq -r '.["vars"].key'`],
+    ["python", "run(['jq', '-r', '.vars | .region'])"],
+    ["powershell", "$ctx | Select-Object -ExpandProperty vars"],
+    ["powershell", "($ctx | select vars).vars.key"],
+    ["powershell", "$ctx | ForEach-Object vars"],
   ])("refuses a read whatever the script calls what it was sent, in %s: %s", (language, body) => {
     const trigger = CustomTrigger.parse({ kind: "blocker_finished" });
     const action = CustomAction.parse({ kind: "script", language, body });

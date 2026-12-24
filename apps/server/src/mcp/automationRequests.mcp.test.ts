@@ -471,6 +471,22 @@ describe("automations agents write on a cloud board", () => {
     expect(custom("Tidy").action).toMatchObject({ skill: "tidy" });
   });
 
+  it.each([
+    ["sh", "jq -r '.vars | .region'"],
+    ["sh", "jq -r '{vars} | .[] | .key'"],
+    ["powershell", "$ctx | Select-Object -ExpandProperty vars"],
+  ])("refuses a draft with a script or a check script that reads variables, in %s: %s", async (language, body) => {
+    const check = { kind: "agent", prompt: "Do {{item.key}}", check: { language, body } };
+    for (const action of [{ kind: "script", language, body }, check]) {
+      const refused = await agent.call("draft_automation", { automation: { ...nightly, action } });
+      expect(refused).toMatchObject({
+        isError: true,
+        text: expect.stringContaining("reads variables, which are gone"),
+      });
+    }
+    expect(h.services.customAutomations.list()).toHaveLength(0);
+  });
+
   describe("after the update that took variables away", () => {
     const WAS =
       "It is off in Alpha, where a variable it read had another value, or none. `key` was `BRD` and `API` in Alpha.";

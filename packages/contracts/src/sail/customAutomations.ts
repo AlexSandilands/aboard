@@ -7,7 +7,7 @@ import { INHERIT, ModelChoice } from "../providers/modelProfiles.ts";
 import type { OperationNeed } from "../operations.ts";
 import { requestNeeds, type RequestShapeId } from "../requestShapes.ts";
 import { localStamp, nextDue, WeeklySchedule } from "./recurring.ts";
-import { contextNames, isOffContext } from "./scriptContext.ts";
+import { isInFileName, readsByFilter, readScript, withoutComments } from "./scriptContext.ts";
 import { SkillBody, SkillName } from "../skillSync.ts";
 import { CustomToolRule, userMcpServers } from "../toolRules.ts";
 import { TaskStatus, type Project, type TaskLink, type TaskSummary } from "../schemas.ts";
@@ -970,33 +970,29 @@ export function checkCustomDefinition(def: Pick<CustomDefinition, "trigger" | "f
 }
 
 /** How a script or command read an automation variable, back when there were any, as the app wrote it. */
-const READS_VARIABLES = new RegExp(
-  `\\b${brandEnv("VAR_")}|\\bctx\\s*(?:\\??\\.vars\\b(?!\\s*\\()|\\[\\s*["'\`]vars["'\`])`,
-  "i",
-);
+const READS_VARIABLES = new RegExp(`\\b${brandEnv("VAR_")}|\\bctx\\s*(?:\\?\\.)?\\[\\s*["'\`]vars["'\`]`, "i");
 /** The same off what stdin was read into under another name: `data['vars']`, `data.get('vars')`, `const { vars } = data`. */
 const READS_BY_INDEX = [
   /[\w$)\]]\s*(?:\?\.)?\[\s*["'`]vars["'`]\s*\]/i,
   /\.get\(\s*["']vars["']/i,
   /\b(?:const|let|var)\s*\{[^{}]*\bvars\b[^{}]*\}\s*=/,
 ];
-/** `context.vars.key`, but not a file (`prod.vars.yml`). In a shell a dot is one's name, and only jq reads one: `.vars.key`. */
-const READS_AS_MEMBER =
-  /[\w$)\]]\s*\??\.vars\b(?!\s*\()(?!\.(?:ya?ml|json5?|env|ini|toml|cfg|conf|txt|sh|bash|ps1|py|js|ts|tf|tfvars|local|example|enc)\b)/i;
-const READS_IN_JQ = /(?<![\w/)\]}.])\.vars(?:\.[a-z_]|\[)/;
 
 /**
  * Whether a script reads an automation variable, and would find nothing: "perhaps" when it may be a name of its own.
  * The update that converted stored ones (db/variablesToInputs.ts) leaves none of these behind that can be switched on.
  */
 function readsVariables(text: string, language: CustomScriptLanguage): "yes" | "perhaps" | null {
-  if (READS_VARIABLES.test(text)) return "yes";
-  // Off what it parsed stdin into, whatever comes after: `data.vars.env` is no file.
-  const names = contextNames(text);
-  if ([...text.matchAll(/\.vars\b(?!\s*\()/gi)].some((read) => isOffContext(text.slice(0, read.index), names)))
-    return "yes";
-  const asMember = language === "sh" ? /\bjq\b/.test(text) && READS_IN_JQ.test(text) : READS_AS_MEMBER.test(text);
-  return asMember || READS_BY_INDEX.some((read) => read.test(text)) ? "perhaps" : null;
+  const script = readScript(text, language);
+  const looked = withoutComments(script);
+  if (READS_VARIABLES.test(looked)) return "yes";
+  const members = [...looked.matchAll(/\.vars\b(?!\s*\()/gi)]
+    .filter(({ index }) => !isInFileName(script, index))
+    .map(({ index }) => looked.slice(0, index));
+  if (members.some((before) => /\bctx\s*\??$/i.test(before))) return "yes";
+  // In a shell a dot is one's name, and only jq reads with one.
+  const asMember = language !== "sh" && members.some((before) => /[\w$)\]]\s*\??$/.test(before));
+  return asMember || readsByFilter(script) || READS_BY_INDEX.some((read) => read.test(looked)) ? "perhaps" : null;
 }
 
 /** Why a script or command can't name a placeholder, and what to read instead. */

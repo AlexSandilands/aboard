@@ -1902,13 +1902,15 @@ it too:
 
 - Each variable an action reads becomes an input of the same name (numbered when the action has one), and its reads are
   rewritten: `{{vars.x}}`, `ctx.vars.x`, `ctx["vars"]["x"]` and `<PREFIX>_VAR_X`, in prompts, commands, scripts, check
-  scripts and proposed changes. The same goes for any other name a script plainly parses stdin's JSON into, and only that
-  (`contextNames` in `packages/contracts/src/sail/scriptContext.ts`).
+  scripts and proposed changes. In a script `ctx` is any name it plainly parses stdin's JSON into, and `ctx` itself only
+  then: one that is assigned again, or is a parameter's name somewhere, may be something else. Only code is rewritten,
+  not what a string or a comment says (`isContextRead` in `packages/contracts/src/sail/scriptContext.ts`, over
+  `scriptParts` in `scriptText.ts`).
 - The input holds the value for every project, else the one value its projects share. In every project where it was
   another value, or none, the automation is switched off, whether or not it ran there; with no one value at all, it is
   switched off everywhere.
 - A script whose reads can't all be seen (a name built at run time, `ctx.vars` passed on whole) or may be of something
-  else (`config.vars.x`, and jq's `.vars.x`, which may read a file) isn't rewritten, also where the board has an `x`: the
+  else (`config.vars.x`, any `ctx.vars.x` in a shell, and jq's `.vars.x`, which may read a file) isn't rewritten, also where the board has an `x`: the
   automation is switched off everywhere. On a board that has variables, any other mention of `vars` outside a comment
   counts as one.
 - `offBecause` on the automation says why it was switched off, and what the values were that its inputs don't hold, as
@@ -1923,12 +1925,14 @@ it too:
 - A proposed change has no switches of its own: applied, it would run wherever the automation is on. One that needs
   another value there, or none could be found for, or whose script couldn't be converted, gets the same text in
   `proposal.blocked` and can't be applied: a new version takes its place.
-- `vars` in a file's name (`prod.vars.yml`) is no read, and stays as it is. In a command or a shell script only jq's
+- `vars` in a file's name (`prod.vars.yml`, `ctx.vars.yml`) is no read, and stays as it is, unless the board has a
+  variable called like the ending: then the automation is switched off. In a command or a shell script only jq's
   `.vars.x` is one.
 
 An automation, a file or a draft that reads a variable (`{{vars.x}}`, `ctx.vars`, `ctx["vars"]`, `<PREFIX>_VAR_X`) can't be
 saved, and is told to use an input (`checkCustomDefinition`). A script may have read stdin into any name, so `data["vars"]`,
-`context.vars`, `const { vars } = context` and jq's `.vars.x` are refused too; if `vars` is a name of the script's own
+`context.vars`, `const { vars } = context`, a jq filter (`.vars | .x`, `{vars}`) and PowerShell's
+`Select-Object -ExpandProperty vars` are refused too; if `vars` is a name of the script's own
 there, it needs another one.
 
 #### Check scripts

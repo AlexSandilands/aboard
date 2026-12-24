@@ -85,6 +85,15 @@ function boardWith(board: Values, projects: Record<string, Values> = { Shop: {} 
 
 const agent = (prompt: string, more: object = {}) => ({ kind: "agent", prompt, ...more });
 const script = (language: string, body: string, more: object = {}) => ({ kind: "script", language, body, ...more });
+/** A script as the app starts one: the JSON it is sent goes into `ctx`. */
+const PARSES: Record<string, string> = {
+  python: "ctx = json.load(sys.stdin)\n",
+  node: 'const ctx = JSON.parse(require("node:fs").readFileSync(0, "utf8"));\n',
+  powershell: "$ctx = [Console]::In.ReadToEnd() | ConvertFrom-Json\n",
+  sh: "",
+};
+const withCtx = (language: string, body: string, more: object = {}) =>
+  script(language, `${PARSES[language]}${body}`, more);
 const shell = (command: string) => ({ kind: "shell", command });
 const input = (name: string, label: string, value: string) => ({ name, label, type: "text", default: "", value });
 
@@ -113,15 +122,19 @@ describe("a variable an automation reads", () => {
     ["node", `const k = ctx["vars"].jira_key;`, `const k = ctx["inputs"].jira_key;`],
     ["node", `const k = process.env.${env("VAR_JIRA_KEY")};`, `const k = process.env.${env("INPUT_JIRA_KEY")};`],
     ["powershell", "$k = $ctx.vars.jira_key", "$k = $ctx.inputs.jira_key"],
+    // Inside a string's expression it is code as well.
+    ["python", `print(f"{{x}} {ctx['vars']['jira_key']}")`, `print(f"{{x}} {ctx['inputs']['jira_key']}")`],
+    ["node", "run(/[\"'`]/, `a ${ctx.vars.jira_key}`);", "run(/[\"'`]/, `a ${ctx.inputs.jira_key}`);"],
+    ["powershell", '"Key $($ctx.vars.jira_key)"', '"Key $($ctx.inputs.jira_key)"'],
     ["powershell", `$k = $env:${env("VAR_jira_key")}`, `$k = $env:${env("INPUT_JIRA_KEY")}`],
     ["sh", `echo "$${env("VAR_JIRA_KEY")}"`, `echo "$${env("INPUT_JIRA_KEY")}"`],
     ["sh", `echo "\${${env("VAR_JIRA_KEY")}:-none}"`, `echo "\${${env("INPUT_JIRA_KEY")}:-none}"`],
   ])("is read as an input in %s: %s", (language, before, after) => {
     const b = boardWith({ jira_key: "SHOP" });
-    b.custom(script(language, before));
+    b.custom(withCtx(language, before));
     b.on("", "on");
     const { action, because } = b.read();
-    expect(action.body).toBe(after);
+    expect(action.body).toBe(`${PARSES[language]}${after}`);
     expect(action.inputs).toEqual([input("jira_key", "Jira key", "SHOP")]);
     expect(because).toBeNull();
   });
@@ -150,8 +163,8 @@ describe("a variable an automation reads", () => {
 
   it("is read as an input off ctx when it is called like a file's ending", () => {
     const b = boardWith({ env: "live" });
-    b.custom(script("node", 'run(ctx.vars.env, ctx["vars"]["env"]);'));
-    expect(b.read().action).toMatchObject({ body: 'run(ctx.inputs.env, ctx["inputs"]["env"]);' });
+    b.custom(withCtx("node", 'run(ctx.vars.env, ctx["vars"]["env"]);'));
+    expect(b.read().action).toMatchObject(withCtx("node", 'run(ctx.inputs.env, ctx["inputs"]["env"]);'));
   });
 
   it("is read as an input in a command and in a check script", () => {
@@ -164,12 +177,12 @@ describe("a variable an automation reads", () => {
     const check = boardWith({ team: "core", board_id: "7" });
     check.custom(
       agent("Look for {{vars.team}}", {
-        check: { language: "python", body: "print(ctx['vars']['board_id'])", timeoutSeconds: 60 },
+        check: { language: "python", body: `${PARSES.python}print(ctx['vars']['board_id'])`, timeoutSeconds: 60 },
       }),
     );
     expect(check.read().action).toMatchObject({
       prompt: "Look for {{inputs.team}}",
-      check: { body: "print(ctx['inputs']['board_id'])", timeoutSeconds: 60 },
+      check: { body: `${PARSES.python}print(ctx['inputs']['board_id'])`, timeoutSeconds: 60 },
       inputs: [input("team", "Team", "core"), input("board_id", "Board id", "7")],
     });
   });
@@ -299,7 +312,7 @@ describe("a variable with more than one value", () => {
 
   it("is off where a value it can do without is there, when it runs where it isn't", () => {
     const b = boardWith({}, { Api: {}, Blog: { extra: "x" } });
-    b.custom(script("python", `print(ctx["vars"].get("extra", "none"))`));
+    b.custom(withCtx("python", `print(ctx["vars"].get("extra", "none"))`));
     b.on("api", "on");
     const { action, because, modes } = b.read();
     expect(action.inputs).toEqual([]);
@@ -309,10 +322,10 @@ describe("a variable with more than one value", () => {
 
   it("goes on doing without one it only reads when it is there", () => {
     const b = boardWith({});
-    b.custom(script("python", `print(ctx["vars"].get("extra", "none"))`));
+    b.custom(withCtx("python", `print(ctx["vars"].get("extra", "none"))`));
     b.on("", "on");
     const { action, because, modes } = b.read();
-    expect(action).toMatchObject({ body: `print(ctx["inputs"].get("extra", "none"))`, inputs: [] });
+    expect(action).toMatchObject({ ...withCtx("python", `print(ctx["inputs"].get("extra", "none"))`), inputs: [] });
     expect(because).toBeNull();
     expect(modes).toEqual({ board: "on" });
   });
@@ -348,6 +361,17 @@ describe("text that only looks like a read", () => {
     ["a Python script", script("python", "run(['ansible-playbook', '-e', '@prod.vars.yml'])")],
     ["a Node script", script("node", 'readFileSync("prod.vars.json")')],
     ["a PowerShell script", script("powershell", "Get-Content prod.vars.env")],
+    ["a command, with ctx in the name", shell("ansible-playbook -e @ctx.vars.yml")],
+    ["a Python script, with ctx in the name", withCtx("python", "run(['-e', '@ctx.vars.yml'])")],
+    [
+      "a Node script, with its name for what it was sent in the file's",
+      script(
+        "node",
+        'const data = JSON.parse(readFileSync(0));\nread("data.vars.json"); read(`${data.id}/data.vars.yml`);',
+      ),
+    ],
+    ["a PowerShell script, with ctx in the name", withCtx("powershell", 'Get-Content ctx.vars.yml, "ctx.vars.json"')],
+    ["a comment", withCtx("node", "run(ctx.id); // was ctx.vars.key, see ctx.vars.json")],
   ])("is left exactly as it is, and so are the switches: %s", (_what, action) => {
     for (const board of [{}, { key: "BRD" }] as Values[]) {
       const b = boardWith(board);
@@ -367,6 +391,7 @@ describe("text that only looks like a read", () => {
     ["node", 'const ctx = JSON.parse(readFileSync(0, "utf8"));\nconst r = config.vars.region + ctx.inputs.x;'],
     ["node", 'const r = config["vars"]["region"];'],
     ["node", "const r = config.ctx.vars.region;"],
+    ["node", `${PARSES.node}const r = $ctx.vars.region;`],
     ["node", 'const c = JSON.parse(readFileSync("config.json", "utf8"));\nconst r = c.vars.region;'],
     ["node", "const c = JSON.parse(readFileSync(0)).config;\nconst r = c.vars.region;"],
     ["node", "let c = JSON.parse(readFileSync(0));\nc = load();\nconst r = c.vars.region;"],
@@ -374,6 +399,23 @@ describe("text that only looks like a read", () => {
     ["python", "r = config['vars'].get('region')"],
     ["powershell", "$r = $config.vars.region"],
     ["sh", "r=$(jq -r .vars.region config.json)"],
+    ["node", 'const ctx = JSON.parse(readFileSync("config.json"));\nrun(ctx.vars.region);'],
+    ["node", `${PARSES.node}function go(ctx) { run(ctx.vars.region); }`],
+    ["node", `${PARSES.node}all.map(({ id }, ctx) => run(ctx.vars.region));`],
+    ["node", `${PARSES.node}all.map((\n  id = f(),\n  ctx,\n) => run(ctx.vars.region));`],
+    ["node", `${PARSES.node}class A { go(ctx) { run(ctx.vars.region); } }`],
+    ["node", `${PARSES.node}{ const { ctx } = load(); run(ctx.vars.region); }`],
+    ["node", `// ${PARSES.node}run(ctx.vars.region);`],
+    ["python", `${PARSES.python}def go(a, ctx):\n  run(ctx['vars']['region'])`],
+    ["python", `${PARSES.python}ctx, more = load()\nrun(ctx['vars']['region'])`],
+    ["python", `${PARSES.python}with load() as ctx:\n  run(ctx['vars']['region'])`],
+    ["powershell", `${PARSES.powershell}$Ctx = Get-Config\nrun $ctx.vars.region`],
+    ["powershell", `${PARSES.powershell}function Go($ctx) { run $ctx.vars.region }`],
+    // A string's text, where what it is for can't be told.
+    ["node", `${PARSES.node}log("ctx.vars.region");`],
+    ["powershell", `${PARSES.powershell}"Is $ctx.vars.region"`],
+    // One this can't take apart: a string that doesn't end.
+    ["node", `${PARSES.node}run(ctx.vars.region, "`],
   ])("is left as it is where it may be the script's own, and the automation is off, in %s: %s", (language, body) => {
     // The same name as a variable of the board's tells nothing.
     const b = boardWith({ region: "EU" });
@@ -385,9 +427,9 @@ describe("text that only looks like a read", () => {
 
   it("doesn't hide a read beside it", () => {
     const node = boardWith({ key: "BRD" });
-    node.custom(script("node", "load('prod.vars.yml', ctx.vars.key)"));
+    node.custom(withCtx("node", "load('prod.vars.yml', ctx.vars.key)"));
     expect(node.read().action).toMatchObject({
-      body: "load('prod.vars.yml', ctx.inputs.key)",
+      ...withCtx("node", "load('prod.vars.yml', ctx.inputs.key)"),
       inputs: [input("key", "Key", "BRD")],
     });
   });
