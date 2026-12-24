@@ -2148,6 +2148,8 @@ commits and token usage, [stats.md](stats.md#commits)). It goes as a job of the 
   differs; and `skill.read` (15 seconds), one of the machine's own skills by name, for an export
   ([MCP](mcp.md#the-boards-skills)). A run of an automation that names a skill carries it in the run's request
   (`carriedSkills`), installed before the agent starts.
+- **Board access** is one, `board.access`, behind the capability `boardAccess`: the board's MCP server put in one of the
+  machine's agent CLIs, or taken out ([MCP](mcp.md#board-access)).
 - **Imports** are two, behind the capability `imports`: `import.ticket` (6 minutes), a ticket read through the
   machine's own MCP servers, and `import.summarise` (3 minutes), a GitHub issue's summary with no tools, both on the
   machine's own CLI with Cortex's prompt ([issue-import.md](issue-import.md#on-a-machine)). A ticket system can name

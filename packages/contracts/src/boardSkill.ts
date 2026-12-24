@@ -571,10 +571,9 @@ These keep an automation reusable, so it needn't be edited for each person.
   tool in the prompt or \`allowedTools\`**; write the purpose ("use the Jira tools to search for issues"), and fill the slot in
   \`slots\` with the tools the user named. The prompt is told which tools fill each slot. An empty slot keeps the automation from being
   switched on, and it can't be combined with untrusted check items.
-- An agent whose slots or \`allowedTools\` name an MCP server runs on the provider the user chose for their own MCP
-  servers (or the automation's own choice), whichever CLI that is. The board never
-  installs a server: the user sets it up in that one CLI. Never set \`mcpProvider\` in a draft or tell the user to add
-  the server to every CLI; which provider runs them is theirs to pick.
+- An agent whose slots or \`allowedTools\` name an MCP server runs on the provider that has that server, on a machine that
+  has it (or on the provider the user picked for the automation). The board never installs a server: the user sets it up
+  in one CLI. Never set \`mcpProvider\` in a draft or tell the user to add the server to every CLI.
 - \`allowedTools\` (\`["mcp__server__tool"]\`) is for tools you know exist for everyone. Prefer a slot.
 
 ## Scripts: the contract

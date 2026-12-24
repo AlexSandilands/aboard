@@ -193,9 +193,6 @@ Below the switches, **Menus and links** holds what is the same on every machine:
 - **Open thread links in** and **Let agents start threads**, for T3 Code: whether "Open in T3 Code" goes to the
   desktop app or the browser, and whether an agent orchestrating an epic may start its tasks in new T3 threads or CLI sessions on your machines, and
   message those threads.
-- **Your own MCP servers**: the provider that runs work needing an MCP server you set up yourself. Without it, such
-  work (a custom automation whose tools name your own server) runs on the only provider switched on, and with several
-  on it refuses and says so.
 
 **On each machine** then has a card per machine, this computer first, saying what that machine last reported and
 when: for each provider you switched on, whether its CLI was found and its version, whether the board's MCP server is

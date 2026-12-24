@@ -51,12 +51,10 @@ and sends the run there as a task-less job; the machine runs its own CLI and ans
   [No-tools runs](sail.md#no-tools-runs)), in an empty folder it makes for the run (Codex reads an `AGENTS.md`
   from where it runs, so not the shared temp folder). Its sandbox can still read local files, so its untrusted lockdown
   and its no-tools run are relaxed: it runs like any other provider, and its
-  [note](sail.md#lockdown-notes) is in the model picker (which also says where ticket imports run when that is
-  another provider) and in the server log: an import has no run note to carry it. If the model can't run (import turned off, no provider that can, no machine connected that can take it, CLI missing, a failure), the task gets the
+  [note](sail.md#lockdown-notes) is in the model picker (which also says a tracker's issues are read by the provider that has its MCP server) and in the server log: an import has no run note to carry it. If the model can't run (import turned off, no provider that can, no machine connected that can take it, CLI missing, a failure), the task gets the
   issue's own title, its body cut to 4000 characters and its GitHub labels, and the import still succeeds.
-- **Ticket.** Only the model can read it, through the user's own MCP server for its system, on the provider chosen for
-  the user's own MCP servers: the system's own **Provider**, else the board-wide choice, else the only provider switched
-  on ([Your own MCP servers](sail.md#your-own-mcp-servers)), on the system's import machine (`import.ticket`,
+- **Ticket.** Only the model can read it, through the user's own MCP server for its system, on the provider
+  the system picked, else the one that has the server ([Your own MCP servers](sail.md#your-own-mcp-servers)), on the system's import machine (`import.ticket`,
   [On a machine](#on-a-machine)). The board never installs a server anywhere: the user
   sets it up in that CLI. Before the run, the machine reads that CLI's own list of servers (`listUserMcpServers`:
   `claude mcp list`, `codex mcp list --json`, agy's `mcp_config.json`), and an import whose tools name a server it
@@ -113,9 +111,12 @@ capability):
 
 - A ticket whose system names a machine (**Read them on**) runs there only: the system's MCP servers are set up on it. While it
   can't take the job, the import waits. Once that machine is removed, the import fails saying to pick another.
-- Otherwise any connected machine that can; one whose CLI for the provider has every server the import tools name, as
-  it last reported its MCP servers (the `userMcp` part of [its report](plan-limits.md#each-machines-report)), goes
-  first, then one that hasn't said. One that said it lacks them is never tried: with only those, the import waits.
+- With no provider picked for the system, any that is on may read it, and the machine and the provider are picked
+  together: on the machine named, the provider there that has every server the import tools name.
+- Otherwise any connected machine that can. The first provider in the Providers order with a machine whose CLI has
+  every server the import tools name, as it last reported its MCP servers (the `userMcp` part of
+  [its report](plan-limits.md#each-machines-report)), goes first, then one that hasn't said. One that said it lacks them
+  is never tried: with only those, the import waits.
 - An import that was sent to a machine before the board restarted (`task_imports.machine_id`, 099) goes back to it
   whenever it can take it, so the job still running there is joined rather than a second agent started elsewhere. A
   ticket waits for it for ten minutes after the restart (`RESENT_WAIT_MS`), then any machine may take it: a timer looks
@@ -285,7 +286,7 @@ import tools ([upgrading](ticket-systems.md#upgrading-from-the-jira-settings)).
 The import is the `issueImport` operation ([Sail's Models](sail.md#models)): `operationModels.issueImport`
 is a `ModelChoice`, the light tier when unset. A GitHub issue needs a provider that can return structured output and
 lock a run down to read untrusted input: Claude Code, Antigravity, or Codex with its note. A ticket also
-needs the user's own MCP servers (`IMPORT_TICKET_NEEDS`, `userMcp`), so it runs only on the provider chosen for them,
+needs the user's own MCP servers (`IMPORT_TICKET_NEEDS`, `userMcp`), so it runs only on the provider picked for them or one that has them,
 and a model typed for Issue import on another provider refuses it. With no such provider, a GitHub issue imports
 as written (the log says why) and a ticket import fails with the reason. A tier runs its model for that provider at
 its effort; a tier with none leaves `--model` off, so the CLI's own default runs. It is set under Settings → Source control & issues → Importing issues, whose line says which model it resolves to. It was `issueImportModel` (default `haiku`) before 041_operation_models, which moved a saved one

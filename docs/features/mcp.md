@@ -536,6 +536,30 @@ either differs from its folder (`skills/aboard/`, `skills/aboard-automations/`).
 `packages/contracts/src/reviews/reviewPrompt.ts`, the review skill the server hands out, and
 `apps/server/src/skills.test.ts` enforces it. Change both together.
 
+### Board access
+
+An agent on a machine uses the board through an entry in its own CLI, `cortex` at the machine's runner. Cortex puts it
+there: **switching a provider on** connects it on each machine that has its CLI, and [its skills](#the-boards-skills) go
+with the same switch. **Switching it off** takes out what Cortex added, and nothing the user added.
+
+- **On the machine** (`integrations/agents/boardAccess.ts`): the job `board.access` (`BOARD_ACCESS_OPERATION`, scope
+  `machine`, behind the capability `boardAccess`) runs the CLI's own command, `mcpArgs` in contracts' `PROVIDERS`, as an
+  argument list and with the machine's CLI path. It reads what the CLI already has first:
+  - The board is there, by address: nothing is added.
+  - An entry of ours at an old address on this computer: it is removed and added again, as Claude Code refuses to add over a
+    name it has.
+  - `cortex` is something else of the user's, or another board: it stays, and ours goes in as `cortex-2`.
+
+  One change runs at a time, as the CLIs rewrite their whole file. What the command said when it fails is the reason shown.
+- **On Cortex** (`fleet/cortex/boardAccess.ts`): once per machine and provider. One that is offline, joins later or gets
+  the CLI later is connected when it is there; one that failed is tried again when it connects, at most every half hour. If the user removes
+  the entry by hand, only **Connect** (`POST /api/fleet/:id/providers/:provider/board`) puts it back. What was added is kept in
+  the server's settings (`boardAccess`, by the machine's instance id), so every board has one answer.
+- **At the update** that brought this, providers already on are left alone and show Connect (`boardAccessAuto` lists the
+  ones switched on since).
+- **T3 Code** has no entry of its own: a thread uses the access of the agent it runs.
+- An older machine says it needs an update.
+
 ### The board's skills
 
 Cortex holds the skills every machine's agents get, one set for [every board](boards.md#what-the-boards-share), and sends them to the machines; nobody copies a skill by hand

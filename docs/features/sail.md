@@ -1859,13 +1859,18 @@ the board's) read through a server the user set up by hand in one CLI ([ADR 0022
 **The user installs, the board chooses:** the board never installs, copies or writes a server into any CLI, since a
 user may want a server in one provider only so it doesn't add to the others' context. It only reads each CLI's own list.
 
-- **Which provider.** `mcpProviderOf` (contracts `operations.ts`): the override (a ticket system's `mcpProvider`, an
-  agent action's `mcpProvider`), then the board-wide `mcpProvider` setting ([provider settings](#provider-settings)), then the only provider
-  switched on. With none of those (several on, nothing chosen) such a run
-  refuses with the reason; it is never routed to "whichever provider has the server". The resolver runs a `userMcp`
-  request only there: a tier that prefers another runs there with a note, and a model typed for another refuses
-  ("…is set to run gpt-5.5 on Codex, but it uses your own MCP servers, which run on Claude Code (set in …)").
-  `067_mcp_provider` started the setting at Claude Code where it was on, since these ran there until then.
+- **Which provider.** `mcpProviderOf` (contracts `operations.ts`): the one picked where it is used (a ticket system's
+  `mcpProvider`, an agent action's `mcpProvider`), else **Automatic**, the first in the user's Providers order that is on,
+  can do what the run needs and has every server the tools name. One whose list isn't known goes after those that have
+  them; when every provider said it lacks one, the run refuses and names it ("…uses the MCP server "jira", and no provider
+  has it (looked in Claude Code and Codex). Set it up there first."). The resolver runs a `userMcp` request only there: a
+  tier that prefers another runs there with a note, and a model typed for another refuses. `UserMcp` carries the servers
+  and each CLI's list to it.
+- **Which machine.** Each machine's CLIs have servers of their own, so the two are picked together. A ticket import takes
+  the machine and provider that have them, from what each machine last reported (`userMcp`, [On a machine](issue-import.md#on-a-machine)). An
+  automation's run on Any machine goes to one that has them first (`mcpRankOf`, `fleet/cortex/userMcp.ts`), but any other
+  still counts, as a project's own files may name the server. There the runner picks the provider by listing each CLI from the run's
+  own worktree, in order, until one has them (`runOnDriver`, `sail/actions.ts`).
 - **Held to the named tools.** Tool names stay as stored, `mcp__<server>__<tool>`; `mcpRuleOf` reads the parts and each
   driver names them its own way. Claude Code takes them as allow rules (and a ticket's deny rules). Codex keeps the
   user's `config.toml` (where the server and its login are): each server whose rules all name one tool gets
@@ -1885,7 +1890,7 @@ user may want a server in one provider only so it doesn't add to the others' con
   provider doesn't list fails before running ("The MCP server "jira" isn't installed in Codex…"), and so does an
   automation's agent run (the runner checks once it has the provider, listing from the run's own worktree, where Claude
   Code also loads the project's `.mcp.json`); Antigravity's driver refuses the same way; the ticket system and
-  automation editors warn, from a list taken outside any project, so a project's own servers aren't in it. A list that can't be read refuses nothing, though Codex's driver refuses a
+  automation editors warn (`mcpProviderSelect`), from lists taken outside any project, so a project's own servers aren't in them. A list that can't be read refuses nothing, though Codex's driver refuses a
   read-only run it couldn't switch the other servers off for.
 - **Built-in tools.** A rule like `WebFetch` is Claude Code's. An edit run elsewhere has its CLI's own tools anyway, so
   it asks nothing; a ticket import elsewhere reads without it, and the log says so.
@@ -2300,8 +2305,8 @@ and keeps every server on an edit run; it runs such automations anyway, with the
 - **Which one.** The provider the run's operation resolves to ([Models](#models)): the chosen model's preferred
   provider when it can do what the run needs, else the first in the user's Providers order that can. A run that uses
   the user's own MCP servers (a custom automation whose tools name one, a ticket import) runs only on the provider
-  chosen for them ([Your own MCP servers](#your-own-mcp-servers)), and its detail says why when the model preferred
-  another; with none chosen and several on, it fails with the reason. Codex runs every request: edits (a scheduled one too, behind the [task-less push guard](#a-run-with-no-task)), the
+  that has them, or the one picked ([Your own MCP servers](#your-own-mcp-servers)), and its detail says why when the
+  model preferred another; with none that has them, it fails with the reason. Codex runs every request: edits (a scheduled one too, behind the [task-less push guard](#a-run-with-no-task)), the
   structured operations on the user's own input (the [board reviewer](local-review.md#the-board-reviewer)), the
   no-tools ones (the settings Ask, GitHub [issue import](issue-import.md)) and those that read text anyone
   can write (PR review, Orchestrate, Improve automations, a custom automation's untrusted check items, project
@@ -3078,8 +3083,7 @@ returns structured output, takes the untrusted lockdown and serves run tools. Cl
 [note](#lockdown-notes); so does Antigravity, over ACP.
 
 <a id="provider-settings"></a>**Provider settings.** `AppSettings.providers` (`ProviderSettings` in contracts) lists the added
-providers in the user's order, each with `enabled` and an optional `cliPath`; `mcpProvider` names the provider for
-[the user's own MCP servers](#your-own-mcp-servers). Settings → Providers (`CloudProvidersSection`) has what
+providers in the user's order, each with `enabled` and an optional `cliPath`. Settings → Providers (`CloudProvidersSection`) has what
 is board-wide: a switch per offered provider, **Show in hand-off menus**, where T3 Code links open and **Your own MCP
 servers**. Under them, **On each machine** (`MachineProvidersSection`) has a card per machine with what its last report
 said: each switched-on provider's CLI (found, version, path), the board's MCP server in it and the command to add it, its
@@ -3139,7 +3143,7 @@ proof is built from what the board really asks, not from `OPERATIONS` alone:
   that aren't exactly what every one of the operation's requests needs, and for a need no request asks.
 - **The not-yet list.** A developer's list, not something a user accepts. #285 emptied it (the requests with the
   user's own MCP servers were its last entries), and the test keeps it empty. Those requests are also run with every
-  offered provider on and each chosen in turn for the user's own MCP servers: each runs on the chosen one, and a model
+  offered provider on and each picked in turn for the user's own MCP servers: each runs on the picked one, and a model
   typed for another refuses.
 
 ### Writing an automation
