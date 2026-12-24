@@ -374,35 +374,34 @@ const WRITTEN: ReadonlyArray<Draft> = [
     ["failed", "retry", "dismiss", "proposals", "review", "attention"],
   ),
   // Agent controls
-  draft("sail.limits.concurrency", "Limits", "How many agent runs Sail has open at once.", ["caps", "concurrency"]),
-  draft(
-    "sail.limits.agent-defaults",
-    "Defaults for agent runs",
-    "Where Sail's agents run, how long they may take, and T3 Code access. Each automation can override them; models are set on the Models page.",
-    ["runner", "timeout", "headless", "t3 code", "defaults"],
-  ),
   draft(
     "sail.limits.max-concurrent",
-    "Agent runs at once",
-    "How many of Sail's agent runs can be open at once. Not a limit on your machine. Counts runs Sail has open. A T3 thread Sail started counts only against Start planned, while it is working; threads you start yourself never count.",
-    ["concurrency", "parallel", "limit", "simultaneous"],
+    "Agents at once",
+    "How many agents Sail may have going together, on each machine. Agents you start yourself don't count. A machine can have its own number, on the Cortex page.",
+    ["agent runs at once", "concurrency", "parallel", "limit", "simultaneous"],
   ),
   draft(
     "sail.limits.runner",
     "Where agents run",
-    "Auto: a T3 Code thread when T3 Code is connected, else a headless CLI in a worktree. Each automation can override it.",
-    ["runner", "headless", "t3 code", "auto", "cli"],
+    "Auto uses a T3 Code thread when T3 Code is connected, and a background run when it isn't. Each automation can set its own.",
+    ["runner", "headless", "background", "t3 code", "auto", "cli"],
+  ),
+  draft(
+    "sail.limits.advanced",
+    "Advanced agent controls",
+    "The time limit of a background run and what a T3 Code thread may do, for automations that don't set their own.",
+    ["defaults"],
   ),
   draft(
     "sail.limits.timeout",
-    "Timeout per headless run",
-    "A headless run still going after this long is stopped. Each automation can override it.",
-    ["time limit", "minutes", "stop", "headless"],
+    "Time limit",
+    "A background run is stopped after this many minutes. Each automation can set its own.",
+    ["timeout", "minutes", "stop", "headless", "background"],
   ),
   draft(
     "sail.limits.t3-access",
     "T3 Code access",
-    "The most access a T3 Code thread Sail starts gets, never more than T3 Code's own default.",
+    "The most a T3 Code thread that Sail starts may do. Never more than T3 Code's own default.",
     ["runtime mode", "permissions", "approval", "full access"],
   ),
   // Providers
@@ -833,8 +832,6 @@ function generated(): Draft[] {
 // Cards that name a thing the user would call a section: the entry says "card" so a row of the same name sorts first.
 const CARD_IDS: ReadonlySet<string> = new Set([
   ORCHESTRATE_ID,
-  "sail.limits.concurrency",
-  "sail.limits.agent-defaults",
   "agents.models.tiers.list",
   "agents.models.custom.list",
 ]);

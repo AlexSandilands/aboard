@@ -1,6 +1,6 @@
 import type { SailMachine } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
-import { pauseDeliveryText } from "./fleet.logic";
+import { ownNumberText, pauseDeliveryText } from "./fleet.logic";
 
 const machine = (over: Partial<SailMachine> = {}): SailMachine => ({
   id: "m1",
@@ -33,5 +33,14 @@ describe("pauseDeliveryText", () => {
 
   it("ignores machines that don't run Sail", () => {
     expect(pauseDeliveryText([machine({ runsSail: false, pauseDelivered: false })], true)).toBeNull();
+  });
+});
+
+describe("ownNumberText", () => {
+  it("names the one machine with a number of its own, and counts several", () => {
+    const own = machine({ limits: { maxConcurrent: 3 }, ownLimits: ["maxConcurrent"] });
+    expect(ownNumberText([machine()])).toBeNull();
+    expect(ownNumberText([machine(), own])).toBe("engine has its own number, 3");
+    expect(ownNumberText([own, { ...own, id: "m2" }])).toBe("2 machines have their own number");
   });
 });

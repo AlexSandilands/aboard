@@ -884,7 +884,7 @@ function AgentDefaultsLine({
   const changed = fields.filter((f) => fieldChanged(automation, f, entry.config, agentDefaults));
   const open = overriding || changed.length > 0;
   const summary = agentSummary(fields, entry.effectiveConfig);
-  const limits = <SettingsLink to="sail.limits.agent-defaults">Agent controls</SettingsLink>;
+  const limits = <SettingsLink to="sail.limits">Agent controls</SettingsLink>;
   const resetAll = () => {
     onConfig((current) => fields.reduce((config, f) => withConfigValue(config, f.key, undefined), current));
     setOverriding(false);

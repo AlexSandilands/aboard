@@ -34,10 +34,10 @@ describe("searchSettings", () => {
   });
 
   it("ranks a title that starts with the word above one that only contains it", () => {
-    const found = ids("timeout");
-    // The card with the defaults mentions no timeout in its title: it is found by keyword, after the titled one.
-    expect(found.indexOf("sail.limits.timeout")).toBeGreaterThanOrEqual(0);
-    expect(found.indexOf("sail.limits.timeout")).toBeLessThan(found.indexOf("sail.limits.agent-defaults"));
+    const found = ids("agents");
+    // "Agents at once" and "Where agents run".
+    expect(found.indexOf("sail.limits.max-concurrent")).toBeGreaterThanOrEqual(0);
+    expect(found.indexOf("sail.limits.max-concurrent")).toBeLessThan(found.indexOf("sail.limits.runner"));
   });
 
   it("finds a setting by an alternative name", () => {
@@ -148,7 +148,7 @@ describe("askEntries", () => {
     const sent = askEntries(entries);
     expect(sent).toHaveLength(entries.length);
     const atOnce = sent.find((entry) => entry.id === "sail.limits.max-concurrent");
-    expect(atOnce).toMatchObject({ title: "Agent runs at once", location: "Sail › Agent controls" });
+    expect(atOnce).toMatchObject({ title: "Agents at once", location: "Sail › Agent controls" });
     expect(atOnce?.keywords).toContain("parallel");
   });
 });

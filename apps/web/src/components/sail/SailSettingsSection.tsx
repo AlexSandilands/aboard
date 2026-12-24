@@ -1,23 +1,25 @@
 import {
-  RUNNER_CHOICES,
   offeredRunner,
+  RUNNER_CHOICES,
   T3_RUNTIME_MODES,
   type SailAgentDefaults,
   type SailEngineSettings,
-  type UpdateSailEngineInput,
+  type SailMachine,
 } from "@repo/contracts";
-import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "~/components/ui/select";
-import { toastManager } from "~/components/ui/toast";
+import { BlurInput } from "~/components/settings/shell/BlurInput";
 import {
+  FoldedSettingsSection,
   SETTINGS_TEXT_WIDTH,
   SettingsLink,
   SettingsNote,
   SettingsRow,
   SettingsSection,
-  UnitInput,
 } from "~/components/settings/shell/settingsLayout";
+import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "~/components/ui/select";
 import { useUpdateSailEngine } from "~/state/mutations";
 import { useSailOverview } from "~/state/queries";
+import { useSailMachines } from "~/state/sailFleet";
+import { ownNumberText } from "./fleet.logic";
 import { parseLimit } from "./sail.logic";
 
 // The row's description says what Auto means, so the select uses the short names.
@@ -28,151 +30,135 @@ const T3_ACCESS_OPTIONS: ReadonlyArray<{ value: SailAgentDefaults["t3Access"]; l
   ...T3_RUNTIME_MODES.map((m) => ({ value: m.value, label: m.label })),
 ];
 
-/** Settings → Agent controls: the engine's limits. */
+const FOLDED = ["sail.limits.timeout", "sail.limits.t3-access"];
+
+/** Settings → Agent controls: how many agents run at once, where, and what few people change folded away. */
 export function SailLimits() {
   const overview = useSailOverview();
-  if (!overview.data) {
+  const update = useUpdateSailEngine();
+  const engine = overview.data?.engine;
+  if (!engine) {
     return (
       <SettingsSection title="Agent controls">
         <SettingsNote>{overview.error ? overview.error.message : "Loading Sail..."}</SettingsNote>
       </SettingsSection>
     );
   }
-  return <EngineSections engine={overview.data.engine} />;
-}
-
-/** The engine's settings in two cards: how many agents run at once, and the defaults for their runs. */
-function EngineSections({ engine }: { engine: SailEngineSettings }) {
-  const update = useUpdateSailEngine();
-  const save = (input: UpdateSailEngineInput) => update.mutate(input);
   return (
     <>
-      <LimitsSection engine={engine} />
-      <SettingsSection id="sail.limits.agent-defaults" title="Defaults for agent runs">
+      <SettingsSection title="Agent controls">
+        <AgentsAtOnce engine={engine} />
         <SettingsRow
           id="sail.limits.runner"
           title="Where agents run"
-          description="Where its runs start."
-          info="Auto: a T3 Code thread when T3 Code is connected, else a headless CLI in a worktree. Some runs are always headless, whatever this says: Review PRs, runs with no task (Improve automations, scheduled automations) and custom automations that give their agent extra tools."
+          description="Auto uses a T3 Code thread when T3 Code is connected, and a background run when it isn't."
+          info="Some runs are always in the background: Review PRs, runs with no task, and your own automations that give their agent extra tools. An automation can set its own under Advanced."
           control={
             <OptionSelect
               label="Where agents run"
               options={RUNNER_OPTIONS}
               value={offeredRunner(engine.agentDefaults.runner)}
-              onSave={(runner) => save({ agentDefaults: { runner } })}
+              onSave={(runner) => update.mutate({ agentDefaults: { runner } })}
             />
           }
         />
+      </SettingsSection>
+      <FoldedSettingsSection
+        id="sail.limits.advanced"
+        title="Advanced"
+        summary="Time limit, T3 Code access"
+        holds={FOLDED}
+      >
         <SettingsRow
           id="sail.limits.timeout"
-          title="Timeout per headless run"
-          description="Stops a run after this long."
+          title="Time limit"
+          description="A background run is stopped after this many minutes."
           control={
-            <LimitInput
-              label="Timeout per headless run"
+            <CountInput
+              label="Time limit in minutes"
               value={engine.agentDefaults.timeoutMinutes}
-              min={1}
               max={1440}
-              unit="minutes"
-              onSave={(timeoutMinutes) => save({ agentDefaults: { timeoutMinutes } })}
+              onSave={(timeoutMinutes) => update.mutate({ agentDefaults: { timeoutMinutes } })}
             />
           }
         />
         <SettingsRow
           id="sail.limits.t3-access"
           title="T3 Code access"
-          description="Never more than T3 Code's own default."
-          info="The most access a T3 Code thread that Sail starts gets."
+          description="The most a T3 Code thread that Sail starts may do. Never more than T3 Code's own default."
           control={
             <OptionSelect
               label="T3 Code access"
               options={T3_ACCESS_OPTIONS}
               value={engine.agentDefaults.t3Access}
-              onSave={(t3Access) => save({ agentDefaults: { t3Access } })}
+              onSave={(t3Access) => update.mutate({ agentDefaults: { t3Access } })}
             />
           }
         />
-        <SettingsNote>Each automation can override these under its Advanced settings.</SettingsNote>
-      </SettingsSection>
+      </FoldedSettingsSection>
     </>
   );
 }
 
-/**
- * How many agents Sail runs at once for this board. A machine can have a number of its own, set on the Cortex page
- * (fleet.md#sail-on-the-machine). Each machine counts only its own runs.
- */
-function LimitsSection({ engine }: { engine: SailEngineSettings }) {
+const NO_MACHINES: SailMachine[] = [];
+
+/** One number for every machine. One that has its own (fleet.md#sail-on-the-machine) is named here and changed there. */
+function AgentsAtOnce({ engine }: { engine: SailEngineSettings }) {
   const update = useUpdateSailEngine();
+  const machines = useSailMachines().data ?? NO_MACHINES;
+  const several = machines.length > 1;
+  const own = ownNumberText(machines);
   return (
-    <SettingsSection
-      id="sail.limits.concurrency"
-      title="Limits"
-      headerAction={
-        <span className="text-xs text-muted-foreground">
-          A machine&apos;s own: <SettingsLink to="server.fleet">Cortex</SettingsLink>
-        </span>
+    <SettingsRow
+      id="sail.limits.max-concurrent"
+      title={several ? "Agents at once on each machine" : "Agents at once"}
+      description="How many Sail may have going together. Agents you start yourself don't count."
+      status={
+        own ? (
+          <span>
+            {own}. Change it under <SettingsLink to="server.fleet">Cortex</SettingsLink>.
+          </span>
+        ) : null
       }
-    >
-      <SettingsRow
-        id="sail.limits.max-concurrent"
-        title="Agent runs at once"
-        description="How many of Sail's agent runs can be open at once."
-        info="Counts runs Sail has open. A T3 thread Sail started counts only against Start planned, while it is working; threads you start yourself never count."
-        control={
-          <LimitInput
-            label="Agent runs at once"
-            value={engine.maxConcurrent}
-            min={1}
-            max={10}
-            onSave={(maxConcurrent) => update.mutate({ maxConcurrent })}
-          />
-        }
-      />
-    </SettingsSection>
+      control={
+        <CountInput
+          label="Agents at once"
+          value={engine.maxConcurrent}
+          max={10}
+          onSave={(maxConcurrent) => update.mutate({ maxConcurrent })}
+        />
+      }
+    />
   );
 }
 
-/**
- * A whole number saved on blur or Enter. An empty one or one out of range is put back, with a note. Remounts when the
- * saved value changes, to show what the server kept.
- */
-function LimitInput({
+/** A whole number from 1, saved when the field is left. Anything else is put back. */
+function CountInput({
   label,
   value,
-  min,
   max,
-  unit,
   onSave,
 }: {
   label: string;
   value: number;
-  min: number;
   max: number;
-  unit?: string;
   onSave: (next: number) => void;
 }) {
-  const shown = String(value);
   return (
-    <UnitInput
-      key={shown}
+    <BlurInput
+      key={value}
       aria-label={label}
-      unit={unit}
-      defaultValue={shown}
-      onBlur={(event) => {
-        const input = event.currentTarget;
-        const next = parseLimit(input.value, { min, max });
-        if (next === undefined) {
-          input.value = shown;
-          toastManager.add({
-            type: "warning",
-            title: `${label} not saved`,
-            description: `Enter a whole number from ${min} to ${max}.`,
-          });
-        } else if (next !== value) onSave(next);
-      }}
-      onKeyDown={(event) => {
-        if (event.key === "Enter") event.currentTarget.blur();
+      size="sm"
+      type="number"
+      min={1}
+      max={max}
+      inputMode="numeric"
+      className="@min-[32rem]/settings-row:w-24"
+      value={String(value)}
+      onSave={(text) => {
+        const next = parseLimit(text, { min: 1, max });
+        if (next === undefined || next === value) return false;
+        onSave(next);
       }}
     />
   );

@@ -328,7 +328,14 @@ export const SETTINGS_GROUPS: ReadonlyArray<SettingsGroupDef> = [
         id: "agent-controls",
         label: "Agent controls",
         sections: [
-          section("sail.limits", "Agent controls", ["limits", "limits & safety", "caps", "concurrency", "timeout"]),
+          section("sail.limits", "Agent controls", [
+            "limits",
+            "limits & safety",
+            "caps",
+            "concurrency",
+            "timeout",
+            "defaults",
+          ]),
         ],
       },
     ],
@@ -516,6 +523,9 @@ const MOVED: ReadonlyArray<[from: string, to: string]> = [
   ["agents.operations.sail", "sail.automations"],
   ["agents.operations.customTask", "sail.automations"],
   ["agents.operations.customDetached", "sail.automations"],
+  // The two cards of Agent controls, before one with an Advanced fold.
+  ["sail.limits.concurrency", "sail.limits"],
+  ["sail.limits.agent-defaults", "sail.limits"],
   // The providers' sections in Integrations.
   ["integrations.t3-code.*", "agents.providers.t3-code.*"],
   ["integrations.claude-code.*", "agents.providers.claude-code.*"],

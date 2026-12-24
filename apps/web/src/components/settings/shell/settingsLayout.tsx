@@ -343,11 +343,14 @@ export function FoldedSettingsSection({
   title,
   summary,
   control,
+  holds,
   children,
 }: {
   id: string;
   title: string;
   summary?: ReactNode;
+  /** Ids of rows in it that aren't under its own id, for a link to one to open it too. */
+  holds?: readonly string[];
   control?: ReactNode;
   children: ReactNode;
 }) {
@@ -355,7 +358,11 @@ export function FoldedSettingsSection({
   const target = useSettingsNav((s) => s.scrollTarget);
   // A link to the section (or a row in it) lands inside the fold, so open it before the scroll runs.
   const [openedFor, setOpenedFor] = useState<number | null>(null);
-  if (target && target.nonce !== openedFor && (target.id === id || target.id.startsWith(`${id}.`))) {
+  if (
+    target &&
+    target.nonce !== openedFor &&
+    (target.id === id || target.id.startsWith(`${id}.`) || holds?.includes(target.id))
+  ) {
     setOpenedFor(target.nonce);
     if (!open) setOpen(true);
   }
