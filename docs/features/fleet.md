@@ -1783,8 +1783,8 @@ may be out of date (`stale`). Propose again clears it. Nothing proposes checks a
 `GET /api/fleet/:id/projects` gives each project's rows on that machine as `checks` (null while the checklist is
 off or has no accepted check, or the folder isn't set up there).
 
-**Where it shows.** Settings › Projects › **Checks on each machine** (`ProjectChecklistSection.tsx`, for a project with
-a repository): Propose checks (Propose again once there is a list) and the on/off switch, the agent's run and which
+**Where it shows.** Settings › Projects › **Checks** (`ProjectChecklistSection.tsx`, for a project with
+a repository or a folder on a machine). Until there is a check it is one row, with Write my own and Suggest checks. After that: Propose checks (Propose again once there is a list) and the on/off switch, the agent's run and which
 machine's checkout it read when ("Proposed by an agent from engine's checkout 3 hours ago"), and the out-of-date
 callout, then the checks, drafts dashed with Accept / Edit / Discard, accepted ones with a badge per machine, then the
 verify step: the committed one, why the file isn't one, or the suggestion with Copy file, the path to commit it at and

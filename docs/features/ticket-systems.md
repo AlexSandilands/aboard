@@ -99,7 +99,7 @@ URL was set, the old import tools that are valid rules, and `autoLink` off. The 
 
 An install that never listed Jira tools used to have the board guess them (`get_jira_issue` and the like, on every
 connected server). That guessing is gone: such a system starts with no import tools, and its imports fail with "Add
-import tools to Jira in Settings" until the user lists them once ([issue import](issue-import.md#which-tools-are-allowed)).
+the tools it may use to Jira in Settings → Source control & issues" until the user lists them once ([issue import](issue-import.md#which-tools-are-allowed)).
 
 A backup taken before 036 still restores: the restore loads its `jiraBaseUrl` and `issueImportJiraTools`
 (`RETIRED_EXPORTED_SETTINGS`) with the rest, and the migration converts them as the dump is upgraded.

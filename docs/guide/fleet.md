@@ -170,7 +170,7 @@ What there is to do about a problem depends on what it needs:
 ### What each project needs there
 
 A project can need more than the machine's own tools: a pnpm or Node version, a Rust toolchain. Each project has a
-**checklist** of those, under Settings › Projects › **Checks on each machine**.
+**checklist** of those, under Settings › Projects › **Checks**.
 
 - **The first time you set a project up on a machine**, an agent on that machine reads its folder of the project once
   (`package.json`, lockfiles, version files, CI workflows, `AGENTS.md`) and proposes checks, such as "pnpm 11:

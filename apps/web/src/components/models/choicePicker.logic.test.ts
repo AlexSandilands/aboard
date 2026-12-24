@@ -331,7 +331,10 @@ describe("resolvesTo", () => {
       "Resolves to Claude Code · sonnet, from the Standard tier (the default).",
     );
     const typed = settings({ operationModels: { ask: { provider: "claude-code", model: "opus", effort: "max" } } });
-    expect(resolvesTo("ask", {}, typed).text).toBe("Resolves to Claude Code · opus (max), set under Operations.");
+    expect(resolvesTo("ask", {}, typed).text).toBe("Resolves to Claude Code · opus (max), set in Settings.");
+    // Its row is on the Tasks page, so the words can't name another.
+    const reviewer = settings({ operationModels: { reviewer: { provider: "claude-code", model: "opus" } } });
+    expect(resolvesTo("reviewer", {}, reviewer).text).toBe("Resolves to Claude Code · opus, set in Settings.");
   });
 
   it("passes on the resolver's note and its refusal", () => {
