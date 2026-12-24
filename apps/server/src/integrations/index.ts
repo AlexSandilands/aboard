@@ -44,9 +44,8 @@ import { boardMcpUrl, boardUrlOf, type Config } from "../config.ts";
 import { createAgentModels } from "./agents/agentModels.ts";
 import { createAgentSessionsIntegration, sessionKey } from "./agents/agentSessions.ts";
 import { createRepoGate } from "../sail/repoGate.ts";
-import { createBackupIntegration, defaultRunGit } from "./backup/backup.ts";
+import { defaultRunGit } from "./backup/backup.ts";
 import { createTaskStopper } from "./agents/stopTask.ts";
-import { createBackupKeys, createCloudBackup, type CloudBackup } from "./backup/cloudBackup.ts";
 import { createBucketIntegration } from "./bucket/index.ts";
 import { createBucketStore } from "./bucket/s3.ts";
 import { toAppError } from "./git/gitHost.ts";
@@ -161,7 +160,7 @@ export const createSharedGitLogins = (
   overrides: IntegrationOverrides = {},
 ): SharedGitLogins => ({ gh: ownGhStatus(config, overrides.runGh) });
 
-/** Builds the git hosts and T3 Code integrations, the review watchdog, backup and Sail. */
+/** Builds the git hosts and T3 Code integrations, the review watchdog and Sail. */
 export function createIntegrations(deps: IntegrationDeps, overrides: IntegrationOverrides = {}): Integrations {
   // Cortex reaches GitHub through its own app, shared by every board on it (ADR 0034), and while none is connected on the
   // user's own computer through the gh there (ADR 0049); a runner through gh.
@@ -318,26 +317,6 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     services: deps.services,
     executor: headless,
   });
-  const backupKeys = isCortex
-    ? createBackupKeys({
-        services: deps.services,
-        runGit: overrides.backupGit ?? defaultRunGit,
-        ...(overrides.backupSsh ? { ssh: overrides.backupSsh } : {}),
-      })
-    : null;
-  const backupGit = backupKeys?.git ?? overrides.backupGit ?? overrides.runGit;
-  let cloudBackup: CloudBackup | null = null;
-  const backup = createBackupIntegration({
-    services: deps.services,
-    attachmentsDir: deps.config.attachmentsDir,
-    instanceId: deps.config.instanceId,
-    ...(backupGit ? { runGit: backupGit } : {}),
-    // A server in the cloud has no folders of its user's to choose from.
-    ...(isCortex ? { cloneDir: deps.config.backupDefaultDir } : {}),
-    onRun: () => cloudBackup?.afterRun(),
-    ...(overrides.runGit ? { projectGit: overrides.runGit } : {}),
-    ...(overrides.log ? { log: overrides.log } : {}),
-  });
   /** Archiving or restoring a board makes all of this anew. */
   const isArchived = () => (deps.server?.readOnly() ?? null) !== null;
   const bucketConfig = isCortex ? deps.config.bucket : null;
@@ -353,23 +332,6 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
         ...(overrides.now ? { now: overrides.now } : {}),
       })
     : null;
-  if (backupKeys) {
-    cloudBackup = createCloudBackup({
-      services: deps.services,
-      keys: backupKeys,
-      backup,
-      bucket,
-      cloneDir: deps.config.backupDefaultDir,
-      instanceId: deps.config.instanceId,
-      defaultMachineName: () => deps.server?.defaultMachineName() ?? null,
-      otherRemote: () => deps.server?.otherBackupRemote() ?? null,
-      fetch: overrides.backupFetch ?? fetch,
-    });
-  }
-  const inCloud = (): CloudBackup => {
-    if (!cloudBackup) throw new AppError("VALIDATION", "Only a server in the cloud backs up with a deploy key");
-    return cloudBackup;
-  };
   const bringImage = async (id: string) => bucket?.bringImage(id);
   /**
    * A moved thread's options: the task's branches as its links name them, each on origin's refs so the new
@@ -1211,7 +1173,6 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
       loopMonitor.start();
       hosts.start();
       poller.start();
-      backup.start();
       // A runner runs no Sail of its own: Cortex decides every run and sends it as a job (ADR 0044).
       if (!isRunner) sail.start();
       modelPrices.start();
@@ -1255,7 +1216,6 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
       poller.stop();
       t3.stop();
       reviews.stop();
-      backup.stop();
       bucket?.stop();
       sessions.stop();
       sail.stop();
@@ -1448,20 +1408,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
       await sail.idle();
     },
     bringImage,
-    backupStatus: () => backup.status(),
-    runBackup: () => backup.run(),
-    backupMachines: () => backup.machines(),
-    backupHistory: (machine) => backup.history(machine),
-    backupDiff: (source) => backup.diff(source),
-    restoreBackupTasks: (input, actor) => backup.restoreTasks(input, actor),
-    restoreBackupBoard: (input) => backup.restoreBoard(input),
-    backupMachineTasks: (machine) => backup.machineTasks(machine),
-    importBackupTasks: (input, actor) => backup.importTasks(input, actor),
-    cloudBackups: () => inCloud().status(),
-    backupDeployKey: (repository) => inCloud().deployKey(repository),
-    checkBackupDeployKey: async () => inCloud().check(),
-    connectCloudBackup: async (machineName) => inCloud().connect(machineName),
-    disconnectCloudBackup: async () => inCloud().disconnect(),
+    bucketStatus: () => bucket?.status() ?? null,
   };
   if (!isCortex) return integrations;
   return inTheCloud(integrations, {

@@ -4,7 +4,7 @@ One board holds all your projects, and for most people that is enough. Make anot
 for personal projects beside the one for work. This works with Cortex on your computer and on
 [a server you host](hosting.md).
 
-Each board has its own projects, tasks and task numbers, saved views, notifications and backup. No task on one shows on
+Each board has its own projects, tasks and task numbers, saved views and notifications. No task on one shows on
 another.
 
 ## What boards share
@@ -21,8 +21,8 @@ That goes for providers, models, skills, keybindings, notification switches, mac
 1. Open **Settings → Boards** and click **New board…**.
 2. Give it a name and a colour, and click **Make and open**.
 
-It uses the settings your boards share, so automations that are on for every project run there too. It has no backup to
-GitHub until you set one up there.
+It uses the settings your boards share, so automations that are on for every project run there too. It is
+[backed up](#backups) with the others.
 
 ## Switch between boards
 
@@ -113,9 +113,9 @@ A single board doesn't move between servers. Instead:
 
 ## Backups
 
-Each board is [backed up to GitHub](configuration.md#backup-and-restore) by itself, so set it up on each one. They can
-share a repository, each in its own folder. The [bucket](hosting.md#the-bucket) has every board. The `pnpm backup` commands are about your first board
-unless you add `--board Personal`.
+[One backup](configuration.md#backup-and-restore) has every board, new and archived ones included, each in a folder of its
+own. You can restore one board, or a few of its tasks, without changing the others. A board you delete stays in the
+repository, and **Restore…** in **Settings → Backups** can bring it back. The [bucket](hosting.md#the-bucket) has every board
+too.
 
-With a shared repository you can also move tasks from one board to another: on the board they should go to, open
-**Settings → Backups → [Move tasks…](configuration.md#working-across-machines)** and pick the other board's folder.
+The `pnpm backup` commands are about your first board unless you add `--board Personal`.

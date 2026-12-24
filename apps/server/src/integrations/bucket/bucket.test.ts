@@ -277,7 +277,7 @@ describe("the copy of the database", () => {
     const local = join(dataDir, ".data.sqlite-litestream", "ltx", "0");
     // Litestream makes its folder a moment after the server starts.
     await bucket.pass();
-    expect(bucket.status().database).toEqual({ lastCopiedAt: null, error: null });
+    expect(bucket.status().database).toEqual({ lastCopiedAt: null, error: null, waiting: 1 });
     wait(MINUTE);
     await bucket.pass();
     expect(bucket.status().database).toMatchObject({ lastCopiedAt: null });
@@ -297,7 +297,7 @@ describe("the copy of the database", () => {
     fake.files.set(`cortex/0001/${change(99)}`, { bytes: new Uint8Array(), at: "2030-01-01T00:00:00.000Z" });
     wait(MINUTE);
     await bucket.pass();
-    expect(bucket.status().database).toEqual({ lastCopiedAt: "2026-12-14T10:00:10.000Z", error: null });
+    expect(bucket.status().database).toEqual({ lastCopiedAt: "2026-12-14T10:00:10.000Z", error: null, waiting: 0 });
 
     write(11, "2026-12-14T10:02:50Z");
     wait(MINUTE);

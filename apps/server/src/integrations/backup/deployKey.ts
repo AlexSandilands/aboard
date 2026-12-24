@@ -6,7 +6,7 @@ import { BRAND } from "@repo/contracts";
 import type { RunGit } from "./backup.ts";
 
 // An SSH key made here and put into one GitHub repository as a deploy key, and git signing in with it and with nothing
-// else (docs/features/cortex.md#backup-to-a-github-repository).
+// else (docs/features/backup.md#connecting-a-repository).
 
 export interface KeyPair {
   /** The contents of the private key's file. */

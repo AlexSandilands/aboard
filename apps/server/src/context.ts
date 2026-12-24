@@ -33,7 +33,8 @@ function readRemote(workspaceRoot: string): { remote: string; remoteUrl: string 
   return remote ? { remote, remoteUrl } : null;
 }
 
-const INSTANCE_ID_KEY = "instanceId";
+/** In a cloud board's settings: whose folder in the backup repository is its own. */
+export const INSTANCE_ID_KEY = "instanceId";
 
 /**
  * A cloud server's id, kept in its database: brought back from the bucket on an empty volume it is the same board, whose
@@ -138,8 +139,6 @@ function wire(
           config.dbPath === ":memory:"
             ? join(tmpdir(), "repos-test", instanceId)
             : join(dirname(config.dbPath), "repos"),
-        backupDefaultDir:
-          config.dbPath === ":memory:" ? join(tmpdir(), "backup-test") : join(dirname(config.dbPath), "backup"),
       }),
       bus,
       services: () => {

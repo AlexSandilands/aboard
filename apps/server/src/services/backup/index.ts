@@ -33,7 +33,6 @@ import {
   type LiveRestoreResult,
 } from "./restore.ts";
 import { insertRows } from "./rows.ts";
-import { createTransferService, type TransferService } from "./transfers.ts";
 
 export interface RestoreTaskResult {
   taskId: string;
@@ -58,7 +57,7 @@ const bundleKey = (bundle: TaskBundle) =>
     ...TASK_BUNDLE_TABLES.map((table) => bundle[table].map(sortedRow).join("\n")),
   ].join("\n\n");
 
-export interface BackupService extends TransferService {
+export interface BackupService {
   /** The whole board as a dump (see files.ts for writing it out). */
   dump(): BoardDump;
   /**
@@ -88,7 +87,6 @@ export function createBackupService(
   core: Core,
   attachmentsDir: string,
   deps: {
-    instanceId: string;
     notifications: () => NotificationsService;
     /** In the cloud, where a project is named by its repository and has no folder. */
     byRepository?: boolean;
@@ -146,12 +144,12 @@ export function createBackupService(
     fx.project(projectId);
   };
   return {
-    ...createTransferService(core, { attachmentsDir, ...deps }),
     dump: () => dumpBoard(db, core.server.db),
     diff(dump) {
       const backup = upgradeDump(dump);
       const board = dumpBoard(db, core.server.db);
       const onBoard = new Map(board.tasks.map((b) => [String(b.task.id), bundleKey(b)]));
+      const inTrash = new Set(board.tasks.filter((b) => b.task.deleted_at != null).map((b) => String(b.task.id)));
       const movedAway = new Map(
         [...pointersById(db).keys()].flatMap((id) => {
           const pointer = livePointer(id);
@@ -170,6 +168,7 @@ export function createBackupService(
         const current = onBoard.get(id);
         if (current === bundleKey(bundle)) return [];
         const projectId = String(bundle.task.project_id);
+        const deletedSince = inTrash.has(id) && bundle.task.deleted_at == null;
         return [
           {
             number: taskNumberValue({
@@ -182,7 +181,7 @@ export function createBackupService(
             kind: String(bundle.task.kind ?? "task"),
             projectName: projectNames.get(projectId) ?? null,
             projectOnBoard: boardProjects.has(projectId),
-            change: current === undefined ? "missing" : "changed",
+            change: current === undefined || deletedSince ? "missing" : "changed",
             movedAway: current === undefined ? (movedAway.get(id) ?? null) : null,
           },
         ];
