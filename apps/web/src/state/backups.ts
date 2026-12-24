@@ -1,0 +1,118 @@
+import {
+  BACKUPS_PATH,
+  type BackedUpBoard,
+  type BackupCommit,
+  type BackupDiff,
+  type Backups,
+  type BackupSource,
+  type BringBackResult,
+  type RestoreBoardResult,
+  type RestoreTasksInput,
+  type RestoreTasksResult,
+} from "@repo/contracts";
+import { queryOptions, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { api } from "~/lib/api";
+import { goToBoard, useBoards } from "./boards";
+import { queryKeys } from "./queryKeys";
+
+// Cortex's backup: how it is doing, and what can be brought back from it (docs/features/backup.md).
+
+const post = <T>(path: string, body: unknown = {}) => api<T>(`${BACKUPS_PATH}/${path}`, { method: "POST", body });
+
+/** How the backups are doing. Polled while shown, quickly while one is running. */
+export const useBackups = () =>
+  useQuery({
+    queryKey: queryKeys.backups,
+    queryFn: ({ signal }) => api<Backups>(BACKUPS_PATH, { signal }),
+    refetchInterval: ({ state }) => (state.data?.status.running ? 1000 : 15_000),
+  });
+
+/** Backs up now. */
+export function useRunBackup() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: () => post<Backups>("run"),
+    onSuccess: (backups) => {
+      client.setQueryData(queryKeys.backups, backups);
+      forgetRepository(client);
+    },
+  });
+}
+
+/** Another backup, or another repository: what was read of it is out of date. */
+export const forgetRepository = (client: QueryClient): void =>
+  client.removeQueries({ queryKey: queryKeys.backupRepository, type: "inactive" });
+
+export function useDisconnectBackup() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: () => api<void>(`${BACKUPS_PATH}/repository`, { method: "DELETE" }),
+    onSuccess: () => forgetRepository(client),
+    onSettled: () => client.invalidateQueries({ queryKey: queryKeys.backups }),
+  });
+}
+
+/** The boards in the repository. */
+export const backedUpBoardsQuery = queryOptions({
+  queryKey: [...queryKeys.backupRepository, "boards"],
+  queryFn: ({ signal }) => api<BackedUpBoard[]>(`${BACKUPS_PATH}/boards`, { signal }),
+  staleTime: 0,
+});
+
+const query = (source: BackupSource) => new URLSearchParams({ ...source }).toString();
+
+/** The backups of the board in a folder, newest first. */
+export const useBackupHistory = (folder: string) =>
+  useQuery({
+    queryKey: [...queryKeys.backupRepository, "history", folder],
+    queryFn: ({ signal }) => api<BackupCommit[]>(`${BACKUPS_PATH}/history?${query({ folder })}`, { signal }),
+    enabled: folder !== "",
+  });
+
+/** How a backup differs from its board now; only for one that is on Cortex. */
+export const useBackupDiff = (folder: string, commit: string, enabled: boolean) =>
+  useQuery({
+    queryKey: [...queryKeys.backupRepository, "diff", folder, commit],
+    queryFn: ({ signal }) => api<BackupDiff>(`${BACKUPS_PATH}/diff?${query({ folder, commit })}`, { signal }),
+    enabled: enabled && folder !== "" && commit !== "",
+    staleTime: 0,
+  });
+
+export function useRestoreTasks() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (input: RestoreTasksInput) => post<RestoreTasksResult>("restore-tasks", input),
+    onSettled: () => client.invalidateQueries({ queryKey: [...queryKeys.backupRepository, "diff"] }),
+  });
+}
+
+/**
+ * Boards that came, by way of the untouched starter board's place: this page may be that board's, and then goes on at the
+ * first of them.
+ */
+async function boardsCame(client: QueryClient, openOn: string | undefined, came: string): Promise<void> {
+  await client.invalidateQueries({ queryKey: queryKeys.boards });
+  const list = client.getQueryData<{ boards: Array<{ id: string; path: string }> }>(queryKeys.boards);
+  const first = list?.boards.find(({ id }) => id === came);
+  if (first && !list!.boards.some(({ id }) => id === openOn)) goToBoard(first, { samePage: true });
+}
+
+export function useRestoreBoard() {
+  const client = useQueryClient();
+  const current = useBoards().data?.current;
+  return useMutation({
+    mutationFn: (source: BackupSource) => post<RestoreBoardResult>("restore-board", source),
+    onSuccess: ({ added, board }) => (added ? boardsCame(client, current, board.id) : undefined),
+    onSettled: () => forgetRepository(client),
+  });
+}
+
+export function useBringBack() {
+  const client = useQueryClient();
+  const current = useBoards().data?.current;
+  return useMutation({
+    mutationFn: (folders: string[]) => post<BringBackResult>("bring-back", { folders }),
+    onSuccess: ({ boards }) => boardsCame(client, current, boards[0]!.id),
+    onSettled: () => forgetRepository(client),
+  });
+}

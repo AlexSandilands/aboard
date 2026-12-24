@@ -1,15 +1,6 @@
-import {
-  RESTORE_CONFIRM_WORD,
-  type BackupCommit,
-  type BackupTaskNumber,
-  type BackupDiff,
-  type BackupMachine,
-  type RestoreBoardInput,
-  type RestoreBoardResult,
-  type RestoreTasksResult,
-} from "@repo/contracts";
-import { useMutation, useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import type { BackupTaskNumber, RestoreTasksResult } from "@repo/contracts";
+import { useQuery } from "@tanstack/react-query";
+import { type ReactNode, useState } from "react";
 import { Alert, AlertDescription } from "~/components/ui/alert";
 import { Button } from "~/components/ui/button";
 import {
@@ -21,109 +12,252 @@ import {
   DialogPopup,
   DialogTitle,
 } from "~/components/ui/dialog";
-import { Input } from "~/components/ui/input";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "~/components/ui/select";
 import { Spinner } from "~/components/ui/spinner";
+import { toastManager } from "~/components/ui/toast";
 import { Toggle, ToggleGroup } from "~/components/ui/toggle-group";
-import { api } from "~/lib/api";
-import { formatRelativeTimeLabel } from "~/lib/timestampFormat";
+import { useNow } from "~/hooks/useNow";
+import {
+  backedUpBoardsQuery,
+  useBackupDiff,
+  useBackupHistory,
+  useRestoreBoard,
+  useRestoreTasks,
+} from "~/state/backups";
+import { useBringingSail } from "~/state/boardFiles";
 import { useBoards } from "~/state/boards";
-import { movedAwayBoards, movedAwayNote, movedAwayWarning, replacedLine } from "./restoreDialog.logic";
+import { SailWillPause } from "../boards/boardsComing";
+import { goneBoards } from "./backups.logic";
+import {
+  boardChoices,
+  firstChoice,
+  movedAwayBoards,
+  movedAwayWarning,
+  taskHeldBack,
+  timeChoices,
+  wholeBoardLine,
+} from "./restoreDialog.logic";
 
-type Tab = "tasks" | "board";
+/** Brings something back from the backup: of which board, from when, and what. */
+export function RestoreDialog({
+  onFound,
+  onClose,
+}: {
+  /** To bring back boards that aren't on Cortex, several at once. */
+  onFound: () => void;
+  onClose: () => void;
+}) {
+  const [chosen, setChosen] = useState("");
+  const [time, setTime] = useState("");
+  const [tab, setTab] = useState<"tasks" | "board">("tasks");
+  const [picked, setPicked] = useState<ReadonlySet<BackupTaskNumber>>(new Set());
+  const [refused, setRefused] = useState<RestoreTasksResult["results"]>([]);
+  const now = useNow(60_000);
+  const list = useBoards().data;
+  const boards = useQuery(backedUpBoardsQuery);
+  const folder = chosen || (boards.data ? firstChoice(boards.data, list?.current) : "");
+  const board = boards.data?.find((b) => b.folder === folder);
+  const history = useBackupHistory(folder);
+  const commit = time || history.data?.[0]?.commit || "";
+  const here = board !== undefined && board.boardId !== null;
+  const diff = useBackupDiff(folder, commit, here);
+  const restoreTasks = useRestoreTasks();
+  const restoreBoard = useRestoreBoard();
+  const busy = restoreTasks.isPending || restoreBoard.isPending;
+  const sail = useBringingSail(busy);
+  // One that isn't here has nothing to put single tasks back on.
+  const what = here ? tab : "board";
+  const readOnly = here && board.archived;
+  const gone = boards.data ? goneBoards(boards.data).length : 0;
+  const error = boards.error ?? history.error ?? (here ? diff.error : null) ?? restoreTasks.error ?? restoreBoard.error;
 
-const query = (params: Record<string, string>) => {
-  const search = new URLSearchParams(Object.entries(params).filter(([, v]) => v)).toString();
-  return search ? `?${search}` : "";
-};
-
-/** Restore from the git backup: tasks missing or changed since a commit, or the whole board as it was then. */
-export function RestoreDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const [tab, setTab] = useState<Tab>("tasks");
-  const [machine, setMachine] = useState("");
-  const [commit, setCommit] = useState("");
-  const machines = useQuery({
-    queryKey: ["backupMachines"],
-    queryFn: ({ signal }) => api<BackupMachine[]>("/api/backup/machines", { signal }),
-    enabled: open,
-  });
-  // This machine's folder until another is picked.
-  const folder = machine || machines.data?.find((m) => m.current)?.folder || machines.data?.[0]?.folder || "";
-  const history = useQuery({
-    queryKey: ["backupHistory", folder],
-    queryFn: ({ signal }) => api<BackupCommit[]>(`/api/backup/history${query({ machine: folder })}`, { signal }),
-    enabled: open && folder !== "",
-  });
-  const sha = commit || history.data?.[0]?.commit || "";
-  const diff = useQuery({
-    queryKey: ["backupDiff", folder, sha],
-    queryFn: ({ signal }) => api<BackupDiff>(`/api/backup/diff${query({ machine: folder, commit: sha })}`, { signal }),
-    enabled: open && sha !== "",
-  });
+  const startOver = () => {
+    setPicked(new Set());
+    setRefused([]);
+    restoreTasks.reset();
+    restoreBoard.reset();
+  };
+  const toggle = (number: BackupTaskNumber) =>
+    setPicked((was) => {
+      const next = new Set(was);
+      if (!next.delete(number)) next.add(number);
+      return next;
+    });
+  const go = () => {
+    const source = { folder, commit };
+    if (what === "board") {
+      return restoreBoard.mutate(source, {
+        onSuccess: ({ board: { name }, added, safetyCopy }) => {
+          toastManager.add({
+            type: "success",
+            title: added ? `${name} is back` : `${name} is back as it was`,
+            ...(safetyCopy ? { description: `How it was before is kept at ${safetyCopy}` } : {}),
+          });
+          onClose();
+        },
+      });
+    }
+    setRefused([]);
+    restoreTasks.mutate(
+      { ...source, numbers: [...picked] },
+      {
+        onSuccess: ({ results }) => {
+          const failed = results.filter(({ ok }) => !ok);
+          const done = results.length - failed.length;
+          if (done > 0) {
+            toastManager.add({ type: "success", title: done === 1 ? "1 task restored" : `${done} tasks restored` });
+          }
+          if (failed.length === 0) return onClose();
+          setPicked(new Set(failed.map(({ number }) => number)));
+          setRefused(failed);
+        },
+      },
+    );
+  };
 
   return (
-    <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
-      <DialogPopup className="max-w-2xl">
+    // It stays open while it restores: closed, it would lose the answer.
+    <Dialog open onOpenChange={(open) => !open && !busy && onClose()}>
+      <DialogPopup className="max-w-lg">
         <DialogHeader>
-          <DialogTitle>Restore from backup</DialogTitle>
-          <DialogDescription>Pick a machine's folder and a backup commit, then what to bring back.</DialogDescription>
+          <DialogTitle>Restore from a backup</DialogTitle>
+          <DialogDescription>Pick a board and a time, then what to bring back.</DialogDescription>
         </DialogHeader>
         <DialogPanel className="flex flex-col gap-4 text-sm">
+          {gone > 0 ? (
+            <p className="text-xs text-muted-foreground">
+              {gone === 1 ? "1 board in the backup isn't here now." : `${gone} boards in the backup aren't here now.`}{" "}
+              <button
+                type="button"
+                className="cursor-pointer rounded-sm text-foreground/80 underline underline-offset-2 outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+                disabled={busy}
+                onClick={onFound}
+              >
+                {gone === 1 ? "Bring it back…" : "Bring them back…"}
+              </button>
+            </p>
+          ) : null}
           <div className="grid gap-3 sm:grid-cols-2">
-            <Picker
-              label="Machine"
+            <Pick
+              label="Board"
+              items={boardChoices(boards.data ?? [])}
               value={folder}
-              items={(machines.data ?? []).map((m) => ({
-                value: m.folder,
-                label: m.current ? `${m.folder} (this machine)` : m.folder,
-              }))}
-              onChange={(next) => {
-                setMachine(next);
-                setCommit("");
+              disabled={busy}
+              onPick={(next) => {
+                setChosen(next);
+                setTime("");
+                startOver();
               }}
             />
-            <Picker
-              label="Backup"
-              value={sha}
-              items={(history.data ?? []).map((c) => ({
-                value: c.commit,
-                label: `${c.shortCommit} · ${formatRelativeTimeLabel(c.committedAt)} · ${c.subject}`,
-              }))}
-              onChange={setCommit}
+            <Pick
+              label="From"
+              items={timeChoices(history.data ?? [], now)}
+              value={commit}
+              disabled={busy}
+              onPick={(next) => {
+                setTime(next);
+                startOver();
+              }}
             />
           </div>
-          {machines.error || history.error || diff.error ? (
-            <p className="text-destructive-foreground">{(machines.error ?? history.error ?? diff.error)!.message}</p>
+          {here ? (
+            <ToggleGroup
+              aria-label="What to restore"
+              value={[tab]}
+              onValueChange={(next) => {
+                if (next[0] === "tasks" || next[0] === "board") setTab(next[0]);
+              }}
+            >
+              <Toggle value="tasks">Some tasks</Toggle>
+              <Toggle value="board">The whole board</Toggle>
+            </ToggleGroup>
           ) : null}
-          <ToggleGroup
-            aria-label="What to restore"
-            value={[tab]}
-            onValueChange={(next) => {
-              if (next[0] === "tasks" || next[0] === "board") setTab(next[0]);
-            }}
-          >
-            <Toggle value="tasks">Tasks</Toggle>
-            <Toggle value="board">Whole board</Toggle>
-          </ToggleGroup>
-          {tab === "tasks" ? (
-            <TasksTab
-              key={`${folder}:${sha}`}
-              diff={diff.data}
-              loading={diff.isFetching}
-              source={{ machine: folder, commit: sha }}
-            />
-          ) : (
-            <BoardTab
-              key={`${folder}:${sha}`}
-              diff={diff.data}
-              source={{ machine: folder, commit: sha }}
-              onDone={onClose}
-            />
+          {!board || !commit ? (
+            error ? null : boards.data && history.data ? (
+              <p className="text-muted-foreground">There is no backup to restore from yet.</p>
+            ) : (
+              <Spinner />
+            )
+          ) : readOnly ? (
+            <Note>{board.name} is archived, so it is read-only. Restore it on the Boards page first.</Note>
+          ) : what === "board" ? (
+            <>
+              <Note>{wholeBoardLine(board.name, { here, others: (list?.boards.length ?? 1) > 1 })}</Note>
+              {here && diff.data?.tasks.some((task) => task.movedAway) ? (
+                <Note>{movedAwayWarning(movedAwayBoards(diff.data.tasks))}</Note>
+              ) : null}
+              {!here && sail !== "paused" ? <SailWillPause /> : null}
+            </>
+          ) : diff.data ? (
+            diff.data.tasks.length === 0 ? (
+              <p className="text-muted-foreground">Every task in this backup is on the board as it was then.</p>
+            ) : (
+              <ul
+                aria-label="Tasks in this backup"
+                className="m-0 max-h-72 list-none divide-y divide-border/50 overflow-y-auto rounded-xl border p-0"
+              >
+                {diff.data.tasks.map((task) => {
+                  const heldBack = taskHeldBack(task);
+                  const why = refused.find(({ number }) => number === task.number)?.error;
+                  return (
+                    <li key={task.taskId}>
+                      <label
+                        className={`flex items-center gap-3 px-3 py-2.5 ${heldBack ? "opacity-70" : "cursor-pointer"}`}
+                      >
+                        <input
+                          type="checkbox"
+                          className="size-4 shrink-0 accent-primary"
+                          checked={picked.has(task.number)}
+                          disabled={heldBack !== null || busy}
+                          onChange={() => toggle(task.number)}
+                        />
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate" title={task.title}>
+                            {/* The backup's number already carries a machine's prefix ("E7"). */}
+                            <span className="text-muted-foreground tabular-nums">#{task.number}</span> {task.title}
+                          </span>
+                          {heldBack ? <span className="block text-xs text-muted-foreground">{heldBack}</span> : null}
+                          {why ? (
+                            <span className="block text-xs break-words text-destructive-foreground">{why}</span>
+                          ) : null}
+                        </span>
+                        <span className="shrink-0 text-xs text-muted-foreground">
+                          {task.change === "missing" ? "Deleted since" : "Changed since"}
+                        </span>
+                      </label>
+                    </li>
+                  );
+                })}
+              </ul>
+            )
+          ) : diff.error ? null : (
+            <Spinner />
           )}
+          {error ? (
+            <Alert variant="error">
+              <AlertDescription className="break-words">{error.message}</AlertDescription>
+            </Alert>
+          ) : null}
         </DialogPanel>
         <DialogFooter>
-          <Button variant="outline" onClick={onClose}>
-            Close
+          <Button size="sm" variant="outline" disabled={busy} onClick={onClose}>
+            Cancel
+          </Button>
+          <Button
+            size="sm"
+            variant={what === "board" && here ? "destructive" : "default"}
+            disabled={busy || readOnly || !board || !commit || (what === "tasks" && picked.size === 0)}
+            onClick={go}
+          >
+            {busy
+              ? "Restoring…"
+              : what === "board"
+                ? here
+                  ? "Restore the board"
+                  : "Bring back the board"
+                : picked.size > 1
+                  ? `Restore ${picked.size} tasks`
+                  : "Restore"}
           </Button>
         </DialogFooter>
       </DialogPopup>
@@ -131,21 +265,27 @@ export function RestoreDialog({ open, onClose }: { open: boolean; onClose: () =>
   );
 }
 
-function Picker({
+const Note = ({ children }: { children: ReactNode }) => (
+  <p className="rounded-xl border border-warning/30 bg-warning/8 px-3 py-2.5 text-sm break-words">{children}</p>
+);
+
+function Pick({
   label,
-  value,
   items,
-  onChange,
+  value,
+  disabled,
+  onPick,
 }: {
   label: string;
-  value: string;
   items: Array<{ value: string; label: string }>;
-  onChange: (value: string) => void;
+  value: string;
+  disabled: boolean;
+  onPick: (next: string) => void;
 }) {
   return (
-    <label className="flex flex-col gap-1 text-xs text-muted-foreground">
-      {label}
-      <Select items={items} value={value} onValueChange={(next) => next && onChange(next)}>
+    <div className="flex min-w-0 flex-col gap-1">
+      <span className="text-xs font-medium text-foreground/80">{label}</span>
+      <Select items={items} value={value} disabled={disabled} onValueChange={(next) => next && onPick(next)}>
         <SelectTrigger size="sm" aria-label={label}>
           <SelectValue />
         </SelectTrigger>
@@ -157,177 +297,6 @@ function Picker({
           ))}
         </SelectPopup>
       </Select>
-    </label>
-  );
-}
-
-interface Source {
-  machine: string;
-  commit: string;
-}
-
-function TasksTab({ diff, loading, source }: { diff: BackupDiff | undefined; loading: boolean; source: Source }) {
-  const [selected, setSelected] = useState<Set<BackupTaskNumber>>(new Set());
-  const restore = useMutation({
-    mutationFn: (numbers: BackupTaskNumber[]) =>
-      api<RestoreTasksResult>("/api/backup/restore-tasks", {
-        method: "POST",
-        // Changed tasks are replaced: picking one is asking for the backup's version.
-        body: { ...source, numbers, force: true },
-      }),
-  });
-  if (loading && !diff) return <Spinner />;
-  if (!diff) return null;
-  if (diff.tasks.length === 0)
-    return <p className="text-muted-foreground">Every task in this backup is on the board as it is.</p>;
-  const results = new Map((restore.data?.results ?? []).map((r) => [r.number, r]));
-  const toggle = (number: BackupTaskNumber, on: boolean) =>
-    setSelected((prev) => {
-      const next = new Set(prev);
-      if (on) next.add(number);
-      else next.delete(number);
-      return next;
-    });
-  return (
-    <div className="flex flex-col gap-2">
-      <p className="text-muted-foreground">
-        {diff.counts.missing} missing from the board, {diff.counts.changed} changed since. A changed task is replaced by
-        the backup's version.
-      </p>
-      <ul className="max-h-72 divide-y overflow-y-auto rounded-md border">
-        {diff.tasks.map((task) => {
-          const result = results.get(task.number);
-          return (
-            <li key={task.taskId} className="flex items-start gap-2.5 px-3 py-2 text-xs">
-              <input
-                type="checkbox"
-                aria-label={`Restore #${task.number}`}
-                className="mt-0.5 size-3.5 shrink-0 cursor-pointer accent-primary"
-                checked={selected.has(task.number)}
-                disabled={!task.projectOnBoard || Boolean(task.movedAway) || restore.isPending}
-                onChange={(event) => toggle(task.number, event.currentTarget.checked)}
-              />
-              <span className="flex min-w-0 flex-1 flex-col">
-                <span className="truncate">
-                  {/* The backup's number already carries a machine's prefix ("E7"). */}#{task.number} {task.title}
-                </span>
-                <span className="text-muted-foreground">
-                  {task.change === "missing" ? "Missing" : "Changed"} · {task.projectName ?? "Unknown project"}
-                  {task.projectOnBoard || task.movedAway ? "" : " (not on the board)"}
-                </span>
-                {task.movedAway ? <span className="text-muted-foreground">{movedAwayNote(task.movedAway)}</span> : null}
-                {result ? (
-                  <span className={result.ok ? "text-success-foreground" : "text-destructive-foreground"}>
-                    {result.ok ? `Restored as #${result.boardNumber}` : result.error}
-                  </span>
-                ) : null}
-              </span>
-            </li>
-          );
-        })}
-      </ul>
-      <div>
-        <Button
-          size="sm"
-          disabled={selected.size === 0 || restore.isPending}
-          onClick={() => restore.mutate([...selected])}
-        >
-          {restore.isPending ? <Spinner /> : null}
-          Restore selected ({selected.size})
-        </Button>
-      </div>
-      {restore.error ? <p className="text-destructive-foreground">{restore.error.message}</p> : null}
-    </div>
-  );
-}
-
-function BoardTab({ diff, source, onDone }: { diff: BackupDiff | undefined; source: Source; onDone: () => void }) {
-  const [typed, setTyped] = useState("");
-  const [otherMachine, setOtherMachine] = useState<RestoreBoardInput["otherMachine"]>(undefined);
-  const boards = useBoards();
-  const restore = useMutation({
-    mutationFn: () =>
-      api<RestoreBoardResult>("/api/backup/restore-board", {
-        method: "POST",
-        body: { ...source, confirm: RESTORE_CONFIRM_WORD, ...(otherMachine ? { otherMachine } : {}) },
-      }),
-  });
-  if (restore.data) {
-    return (
-      <div className="flex flex-col gap-2">
-        <p>The board was restored.</p>
-        {restore.data.safetyCopy ? (
-          <p className="text-muted-foreground">
-            The board as it was is kept at <span className="break-all font-mono">{restore.data.safetyCopy}</span>.
-          </p>
-        ) : null}
-        {restore.data.tookOver ? (
-          <p className="text-muted-foreground">This machine now backs up to {restore.data.tookOver}/.</p>
-        ) : null}
-        <div>
-          <Button size="sm" onClick={onDone}>
-            Done
-          </Button>
-        </div>
-      </div>
-    );
-  }
-  const needsChoice = diff?.otherMachine === true;
-  const elsewhere = diff ? movedAwayBoards(diff.tasks) : [];
-  return (
-    <div className="flex flex-col gap-3">
-      <p>
-        {replacedLine(
-          (boards.data?.boards.length ?? 1) > 1,
-          diff ? ` (${diff.counts.backup} tasks; the board has ${diff.counts.board})` : "",
-        )}
-      </p>
-      <p className="text-muted-foreground">
-        The board as it is now is first copied beside the database as{" "}
-        <span className="font-mono">.before-restore-…</span>, so the restore can be undone by hand.
-      </p>
-      {elsewhere.length > 0 ? (
-        <Alert variant="warning">
-          <AlertDescription>{movedAwayWarning(elsewhere)}</AlertDescription>
-        </Alert>
-      ) : null}
-      {needsChoice ? (
-        <div className="flex flex-col gap-2">
-          <p>{diff.folder}/ is another machine's backup. Is this the same board on new hardware?</p>
-          <ToggleGroup
-            aria-label="Another machine's backup"
-            value={otherMachine ? [otherMachine] : []}
-            onValueChange={(next) => {
-              if (next[0] === "take-over" || next[0] === "new-board") setOtherMachine(next[0]);
-            }}
-          >
-            <Toggle value="take-over">Yes: take over {diff.folder}/</Toggle>
-            <Toggle value="new-board">No: a new board, backed up to this machine's folder</Toggle>
-          </ToggleGroup>
-        </div>
-      ) : null}
-      <label className="flex flex-col gap-1 text-xs text-muted-foreground">
-        Type {RESTORE_CONFIRM_WORD} to confirm
-        <Input
-          size="sm"
-          className="sm:w-48"
-          aria-label={`Type ${RESTORE_CONFIRM_WORD} to confirm`}
-          value={typed}
-          onChange={(event) => setTyped(event.currentTarget.value)}
-        />
-      </label>
-      <div>
-        <Button
-          size="sm"
-          variant="destructive"
-          disabled={!diff || typed !== RESTORE_CONFIRM_WORD || (needsChoice && !otherMachine) || restore.isPending}
-          onClick={() => restore.mutate()}
-        >
-          {restore.isPending ? <Spinner /> : null}
-          Replace the board
-        </Button>
-      </div>
-      {restore.error ? <p className="text-destructive-foreground">{restore.error.message}</p> : null}
     </div>
   );
 }

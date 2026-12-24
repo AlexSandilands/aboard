@@ -86,7 +86,6 @@ export function createBackupService(
   core: Core,
   attachmentsDir: string,
   deps: {
-    instanceId: string;
     notifications: () => NotificationsService;
     /** In the cloud, where a project is named by its repository and has no folder. */
     byRepository?: boolean;

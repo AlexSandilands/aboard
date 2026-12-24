@@ -1,4 +1,41 @@
-import { taskLabel, type BackupDiffTask, type MovedAway } from "@repo/contracts";
+import { taskLabel, type BackedUpBoard, type BackupCommit, type BackupDiffTask, type MovedAway } from "@repo/contracts";
+import { momentLabel } from "./backups.logic";
+
+/** A board to restore, by its folder: the ones on Cortex first, and for the others where they are. */
+export const boardChoices = (boards: readonly BackedUpBoard[]): Array<{ value: string; label: string }> =>
+  [...boards]
+    .sort((a, b) => Number(a.boardId === null) - Number(b.boardId === null))
+    .map(({ folder, name, boardId, archived, broughtBackAs }) => {
+      const where = boardId ? (archived ? "archived" : null) : broughtBackAs ? "its earlier backups" : "not here now";
+      return { value: folder, label: where ? `${name} (${where})` : name };
+    });
+
+/** The board to start on: the page's own, else the first. */
+export const firstChoice = (boards: readonly BackedUpBoard[], current: string | undefined): string =>
+  (boards.find(({ boardId }) => boardId !== null && boardId === current)?.folder ?? boardChoices(boards)[0]?.value) ||
+  "";
+
+/** The backups to choose from by their time, to the second where two are of one minute. */
+export function timeChoices(
+  commits: readonly BackupCommit[],
+  now: Date,
+  locale?: string,
+): Array<{ value: string; label: string }> {
+  const labels = commits.map(({ committedAt }) => momentLabel(committedAt, now, locale));
+  return commits.map(({ commit, committedAt }, i) => {
+    const label = labels[i]!;
+    const shared = labels.indexOf(label) !== labels.lastIndexOf(label);
+    return { value: commit, label: shared ? momentLabel(committedAt, now, locale, true) : label };
+  });
+}
+
+/** Why a task can't be picked; null when it can. */
+export const taskHeldBack = ({ movedAway, projectOnBoard, projectName }: BackupDiffTask): string | null =>
+  movedAway
+    ? movedAwayNote(movedAway)
+    : projectOnBoard
+      ? null
+      : `Its project ${projectName ?? ""} isn't on the board.`.replace("  ", " ");
 
 /** "Moved with its project to Personal as #57." under a task the restore can't bring back here. */
 export function movedAwayNote(moved: MovedAway): string {
@@ -6,11 +43,13 @@ export function movedAwayNote(moved: MovedAway): string {
   return `Moved with its project to ${moved.board.name} as ${now}, so it is restored there, not here.`;
 }
 
-/** What a restore of the whole board replaces: not what it shares with the server's `others` (ADR 0050). */
-export const replacedLine = (others: boolean, counts: string): string =>
-  others
-    ? `Replaces every project, task, plan and label on this board with the backup's${counts}. Settings, automations and skills stay as they are, since your other boards use them too.`
-    : `Replaces every project, task, plan, label, automation and setting on this board with the backup's${counts}. This machine's own setup (the backup folder, the T3 token, Sail's pause) stays.`;
+/** What restoring a whole board does. What the boards share only goes back with the only one (ADR 0050). */
+export function wholeBoardLine(name: string, { here, others }: { here: boolean; others: boolean }): string {
+  if (!here) return `${name} is added as a board of its own, as it was then. The boards you have don't change.`;
+  return others
+    ? `${name} goes back to how it was then. Anything newer on it is replaced. A copy of how it is now is kept first, and your other boards don't change.`
+    : `${name} goes back to how it was then, and Cortex's settings and automations with it. Anything newer is replaced. A copy of how it is now is kept first.`;
+}
 
 /** The boards the backup's tasks have moved to since, with how many went to each, most first. */
 export function movedAwayBoards(tasks: readonly BackupDiffTask[]): Array<{ name: string; tasks: number }> {
@@ -30,5 +69,5 @@ export function movedAwayWarning(boards: ReadonlyArray<{ name: string; tasks: nu
   const total = boards.reduce((n, b) => n + b.tasks, 0);
   const where = boards.map((b) => `${b.name} (${b.tasks})`).join(", ");
   const these = total === 1 ? "1 task in this backup has" : `${total} tasks in this backup have`;
-  return `${these} moved with their project to another board since: ${where}. Replacing the board brings back a second copy of them here, beside the one on that board.`;
+  return `${these} moved with their project to another board since: ${where}. Restoring the board brings back a second copy of them here, beside the one on that board.`;
 }

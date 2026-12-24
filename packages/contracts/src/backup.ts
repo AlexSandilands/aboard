@@ -379,7 +379,7 @@ export const BackedUpBoard = z.object({
   savedBy: z.string().nullable(),
   /** The board on Cortex it is a backup of; null when that was deleted, is on another server or can't be opened. */
   boardId: z.string().nullable(),
-  /** Whether that board is archived, so read-only until it is turned on. */
+  /** Whether it is archived, so read-only: the board here, or, for one that isn't, as it was saved and comes back. */
   archived: z.boolean(),
   /** The board on Cortex that was made from it, while that is here. */
   broughtBackAs: z.string().nullable(),

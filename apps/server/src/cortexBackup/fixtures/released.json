@@ -1,0 +1,307 @@
+{
+  "flat": {
+    "projects": ["Alpha", "Alpha again", "Notes"],
+    "tasks": [
+      {
+        "number": 1,
+        "title": "Old: feature",
+        "status": "planned",
+        "description": "Line one\n\n![bug](attachment:67825909-b098-4686-8b24-81a5b9e7c9da)",
+        "labels": ["backend", "ui"],
+        "steps": ["Add the table: done", "Read it: todo", "Open the PR: todo"],
+        "links": ["https://github.com/acme/alpha/pull/7"],
+        "images": ["bug.png"]
+      },
+      {
+        "number": 2,
+        "title": "Old: duplicate",
+        "status": "done",
+        "description": null,
+        "labels": [],
+        "steps": ["Add the table: todo", "Read it: todo", "Open the PR: todo"],
+        "links": [],
+        "images": []
+      },
+      {
+        "number": 3,
+        "title": "Old: idea",
+        "status": "backlog",
+        "description": null,
+        "labels": [],
+        "steps": [],
+        "links": [],
+        "images": []
+      },
+      {
+        "number": 4,
+        "title": "Old: checkout",
+        "status": "backlog",
+        "description": null,
+        "labels": [],
+        "steps": [],
+        "links": [],
+        "images": []
+      },
+      {
+        "number": 5,
+        "title": "Old: note to self",
+        "status": "backlog",
+        "description": null,
+        "labels": [],
+        "steps": [],
+        "links": [],
+        "images": []
+      }
+    ]
+  },
+  "one-folder": {
+    "projects": ["Alpha", "Alpha again", "Notes"],
+    "tasks": [
+      {
+        "number": 1,
+        "title": "Old: feature",
+        "status": "planned",
+        "description": "Line one\n\n![bug](attachment:67825909-b098-4686-8b24-81a5b9e7c9da)",
+        "labels": ["backend", "ui"],
+        "steps": ["Add the table: done", "Read it: todo", "Open the PR: todo"],
+        "links": ["https://github.com/acme/alpha/pull/7"],
+        "images": ["bug.png"]
+      },
+      {
+        "number": 2,
+        "title": "Old: duplicate",
+        "status": "done",
+        "description": null,
+        "labels": [],
+        "steps": ["Add the table: todo", "Read it: todo", "Open the PR: todo"],
+        "links": [],
+        "images": []
+      },
+      {
+        "number": 3,
+        "title": "Old: idea, renamed",
+        "status": "backlog",
+        "description": null,
+        "labels": [],
+        "steps": [],
+        "links": [],
+        "images": []
+      },
+      {
+        "number": 4,
+        "title": "Old: checkout",
+        "status": "backlog",
+        "description": null,
+        "labels": [],
+        "steps": [],
+        "links": [],
+        "images": []
+      },
+      {
+        "number": 5,
+        "title": "Old: note to self",
+        "status": "backlog",
+        "description": null,
+        "labels": [],
+        "steps": [],
+        "links": [],
+        "images": []
+      },
+      {
+        "number": 6,
+        "title": "Old: from the folder",
+        "status": "backlog",
+        "description": null,
+        "labels": [],
+        "steps": [],
+        "links": [],
+        "images": []
+      }
+    ]
+  },
+  "folders": {
+    "projects": ["Alpha", "Alpha again", "Notes"],
+    "tasks": [
+      {
+        "number": 1,
+        "title": "Old: feature",
+        "status": "planned",
+        "description": "Line one\n\n![bug](attachment:67825909-b098-4686-8b24-81a5b9e7c9da)",
+        "labels": ["backend", "ui"],
+        "steps": ["Add the table: done", "Read it: todo", "Open the PR: todo"],
+        "links": ["https://github.com/acme/alpha/pull/7"],
+        "images": ["bug.png"]
+      },
+      {
+        "number": 2,
+        "title": "Old: duplicate",
+        "status": "done",
+        "description": null,
+        "labels": [],
+        "steps": ["Add the table: todo", "Read it: todo", "Open the PR: todo"],
+        "links": [],
+        "images": []
+      },
+      {
+        "number": 3,
+        "title": "Old: idea, renamed",
+        "status": "backlog",
+        "description": null,
+        "labels": [],
+        "steps": [],
+        "links": [],
+        "images": []
+      },
+      {
+        "number": 4,
+        "title": "Old: checkout",
+        "status": "backlog",
+        "description": null,
+        "labels": [],
+        "steps": [],
+        "links": [],
+        "images": []
+      },
+      {
+        "number": 5,
+        "title": "Old: note to self",
+        "status": "backlog",
+        "description": null,
+        "labels": [],
+        "steps": [],
+        "links": [],
+        "images": []
+      },
+      {
+        "number": 6,
+        "title": "Old: from the folder",
+        "status": "backlog",
+        "description": null,
+        "labels": [],
+        "steps": [],
+        "links": [],
+        "images": []
+      }
+    ]
+  },
+  "folders-desktop": {
+    "projects": ["Alpha", "Alpha again", "Notes"],
+    "tasks": [
+      {
+        "number": 1,
+        "title": "Desk: feature",
+        "status": "planned",
+        "description": "Line one\n\n![bug](attachment:b9686bba-747a-44a0-bc05-f5079f1a8f82)",
+        "labels": ["backend", "ui"],
+        "steps": ["Add the table: done", "Read it: todo", "Open the PR: todo"],
+        "links": ["https://github.com/acme/alpha/pull/7"],
+        "images": ["bug.png"]
+      },
+      {
+        "number": 2,
+        "title": "Desk: duplicate",
+        "status": "done",
+        "description": null,
+        "labels": [],
+        "steps": ["Add the table: todo", "Read it: todo", "Open the PR: todo"],
+        "links": [],
+        "images": []
+      },
+      {
+        "number": 3,
+        "title": "Desk: idea",
+        "status": "backlog",
+        "description": null,
+        "labels": [],
+        "steps": [],
+        "links": [],
+        "images": []
+      },
+      {
+        "number": 4,
+        "title": "Desk: checkout",
+        "status": "backlog",
+        "description": null,
+        "labels": [],
+        "steps": [],
+        "links": [],
+        "images": []
+      },
+      {
+        "number": 5,
+        "title": "Desk: note to self",
+        "status": "backlog",
+        "description": null,
+        "labels": [],
+        "steps": [],
+        "links": [],
+        "images": []
+      }
+    ]
+  },
+  "last": {
+    "projects": ["Alpha", "Alpha again", "Notes"],
+    "tasks": [
+      {
+        "number": 1,
+        "title": "Old: feature",
+        "status": "done",
+        "description": "Line one\n\n![bug](attachment:67825909-b098-4686-8b24-81a5b9e7c9da)",
+        "labels": ["backend", "ui"],
+        "steps": ["Add the table: done", "Read it: todo", "Open the PR: todo"],
+        "links": ["https://github.com/acme/alpha/pull/7"],
+        "images": ["bug.png"]
+      },
+      {
+        "number": 2,
+        "title": "Old: duplicate",
+        "status": "done",
+        "description": null,
+        "labels": [],
+        "steps": ["Add the table: todo", "Read it: todo", "Open the PR: todo"],
+        "links": [],
+        "images": []
+      },
+      {
+        "number": 3,
+        "title": "Old: idea, renamed",
+        "status": "backlog",
+        "description": null,
+        "labels": [],
+        "steps": [],
+        "links": [],
+        "images": []
+      },
+      {
+        "number": 4,
+        "title": "Old: checkout",
+        "status": "backlog",
+        "description": null,
+        "labels": [],
+        "steps": [],
+        "links": [],
+        "images": []
+      },
+      {
+        "number": 5,
+        "title": "Old: note to self",
+        "status": "backlog",
+        "description": null,
+        "labels": [],
+        "steps": [],
+        "links": [],
+        "images": []
+      },
+      {
+        "number": 6,
+        "title": "Old: from the folder",
+        "status": "backlog",
+        "description": null,
+        "labels": [],
+        "steps": [],
+        "links": [],
+        "images": []
+      }
+    ]
+  }
+}

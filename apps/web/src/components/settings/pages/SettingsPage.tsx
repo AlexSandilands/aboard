@@ -17,7 +17,7 @@ import { OperationsSection } from "../agents/OperationsSection";
 import { SkillsSection } from "../agents/SkillsSection";
 import { AppearanceSection } from "../theme/AppearanceSection";
 import { RecentlyDeletedSection } from "../backup/RecentlyDeletedSection";
-import { CloudBackupSection } from "../backup/CloudBackupSection";
+import { BackupsPage } from "../backup/BackupsPage";
 import { GithubSection } from "../IntegrationsSections";
 import { IssueImportSection } from "../IssueImportSection";
 import { KeybindingsSection } from "../KeybindingsSection";
@@ -176,8 +176,9 @@ function pageContent(page: Exclude<SettingsPageId, "projects" | "cortex">): Reac
       );
     case "backups":
       return (
-        <EditingControls className="space-y-8">
-          <WithSettings>{(settings) => <CloudBackupSection settings={settings} />}</WithSettings>
+        // Every board's, so an archived one's page has it too.
+        <EditingControls ofServer className="space-y-8">
+          <BackupsPage />
         </EditingControls>
       );
   }

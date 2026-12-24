@@ -15,9 +15,6 @@ import {
   type SailScopeEntry,
   type SailStatus,
   type OrchestrateState,
-  type BackupStatus,
-  CLOUD_BACKUPS_PATH,
-  type CloudBackups,
   type BoardEvent,
   type BoardSnapshot,
   type FsBrowseResult,
@@ -441,24 +438,6 @@ export function useMergeWarning(linkId: string) {
     staleTime: 0,
     gcTime: 0,
     retry: false,
-  });
-}
-
-/** The last git backup run. Polled while shown, quickly while a run is in progress. */
-export function useBackupStatus() {
-  return useQuery({
-    queryKey: queryKeys.backupStatus,
-    queryFn: ({ signal }) => api<BackupStatus>("/api/backup/status", { signal }),
-    refetchInterval: (query) => (query.state.data?.running ? 1000 : 15_000),
-  });
-}
-
-/** How the server's bucket and GitHub backup are doing. Polled while shown. */
-export function useCloudBackups() {
-  return useQuery({
-    queryKey: queryKeys.cloudBackups,
-    queryFn: ({ signal }) => api<CloudBackups>(CLOUD_BACKUPS_PATH, { signal }),
-    refetchInterval: 15_000,
   });
 }
 

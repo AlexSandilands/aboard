@@ -202,21 +202,21 @@ export function createRestoring(
       const colors = store.boards.all().map((board) => board.color);
       return Promise.all(
         clone.folders().map(async ({ folder, instanceId, machineName }): Promise<BackedUpBoard> => {
-          const { name, color, tasks } = shownOf(folder, manifestIn(join(clone.dir, folder)), colors);
-          colors.push(color);
+          const saved = shownOf(folder, manifestIn(join(clone.dir, folder)), colors);
+          colors.push(saved.color);
           const board = instanceId ? boards.get(instanceId) : undefined;
           const made = broughtBack[broughtKey(repository, folder)];
           const [last] = await clone.history(folder, 1);
           return {
             folder,
             // The name it has now, for one that is here: that is how the owner knows it.
-            name: board?.name ?? name,
-            color: (board && store.boards.get(board.id)?.color) ?? color,
-            tasks,
+            name: board?.name ?? saved.name,
+            color: (board && store.boards.get(board.id)?.color) ?? saved.color,
+            tasks: saved.tasks,
             savedAt: last?.committedAt ?? null,
             savedBy: machineName,
             boardId: board?.id ?? null,
-            archived: board?.archived ?? false,
+            archived: board?.archived ?? saved.archived,
             broughtBackAs: made && store.boards.get(made) ? made : null,
           };
         }),

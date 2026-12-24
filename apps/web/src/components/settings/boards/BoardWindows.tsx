@@ -13,8 +13,8 @@ import {
 } from "~/components/ui/dialog";
 import { Input } from "~/components/ui/input";
 import { clearSettledError } from "~/lib/request.logic";
+import { useBackups } from "~/state/backups";
 import { useArchiveBoard, useDeleteBoard, useRestoreBoard } from "~/state/boards";
-import { useCloudBackups } from "~/state/queries";
 
 /**
  * Asks before a board is changed. The request is the window's, so it stays open while that runs: closed, it would lose
@@ -126,7 +126,7 @@ export function TurnBackOnWindow({
 /** Its name is typed first, as this can't be undone. */
 export function DeleteBoardWindow({ board, onClose }: { board: ListedBoard; onClose: () => void }) {
   const remove = useDeleteBoard();
-  const bucket = useCloudBackups().data?.bucket != null;
+  const bucket = useBackups().data?.bucket != null;
   const [typed, setTyped] = useState("");
   const fieldId = useId();
   const matches = typedBoardName(typed, board.name);

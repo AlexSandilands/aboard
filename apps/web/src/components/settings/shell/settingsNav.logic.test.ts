@@ -61,6 +61,8 @@ describe("parseSettingsTarget", () => {
     expect(page("sail.limits.timeout")).toBe("agent-controls");
     expect(page("server.devices.add")).toBe("devices");
     // Sections that were split: the backups, the archived projects and the deleted tasks; the two halves of New tasks.
+    expect(page("board.data.backup-restore")).toBe("backups");
+    // Rows the page had until there was one backup for every board.
     expect(page("board.data.backup-interval")).toBe("backups");
     expect(page("board.data.machine-name")).toBe("backups");
     expect(page("board.data.archived-projects")).toBe("projects");
