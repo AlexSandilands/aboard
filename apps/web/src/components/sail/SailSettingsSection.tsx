@@ -48,15 +48,7 @@ function EngineSections({ engine }: { engine: SailEngineSettings }) {
   return (
     <>
       <LimitsSection engine={engine} />
-      <SettingsSection
-        id="sail.limits.agent-defaults"
-        title="Defaults for agent runs"
-        headerAction={
-          <span className="text-xs text-muted-foreground">
-            Models: <SettingsLink to="agents.operations">Models → Operations</SettingsLink>
-          </span>
-        }
-      >
+      <SettingsSection id="sail.limits.agent-defaults" title="Defaults for agent runs">
         <SettingsRow
           id="sail.limits.runner"
           title="Where agents run"

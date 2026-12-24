@@ -165,7 +165,7 @@ describe("askStatus", () => {
     const status = askStatus(
       {
         ...settings([on("claude-code")]),
-        operationModels: { ask: { provider: "claude-code", model: "haiku" } },
+        modelTiers: { ...EMPTY_MODEL_TIERS, light: { description: null, t3: null, cli: { "claude-code": "haiku" } } },
       },
       machine("engine", true),
     );

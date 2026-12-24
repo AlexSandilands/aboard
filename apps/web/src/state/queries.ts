@@ -1,6 +1,7 @@
 import {
   BRAND,
   MOVED_TASKS_PATH,
+  isBoardOperation,
   type MovedAwayNow,
   SESSION_PATH,
   type SessionInfo,
@@ -378,7 +379,8 @@ export function useOperationSettings(op: OperationId | null): OperationSettings 
       providers: settings.providers,
       modelTiers: settings.modelTiers,
       modelProfiles: settings.modelProfiles,
-      operationModels: op && settings.operationModels[op] ? { [op]: settings.operationModels[op] } : {},
+      operationModels:
+        op && isBoardOperation(op) && settings.operationModels[op] ? { [op]: settings.operationModels[op] } : {},
     }),
     [op],
   );

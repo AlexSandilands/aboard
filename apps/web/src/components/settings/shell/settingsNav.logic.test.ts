@@ -151,13 +151,22 @@ describe("parseSettingsTarget", () => {
     expect(redirectSettingsTarget("tasks.review.rounds")).toBe("tasks.review.rounds");
   });
 
-  it("opens a model on the page of what it is for, not the list of operations", () => {
+  it("opens a model on the page of what it is for", () => {
     const page = (target: string) => parseSettingsTarget(target)?.page;
     expect(page("agents.operations.reviewer")).toBe("tasks");
     expect(page("agents.operations.boardReviewer")).toBe("tasks");
     expect(page("agents.operations.issueImport")).toBe("source-control");
-    expect(page("agents.operations.prReview")).toBe("models");
-    expect(page("agents.operations")).toBe("models");
+    expect(page("agents.operations.prReview")).toBe("automations");
+    expect(automationOfTarget("agents.operations.prReview")).toBe("review_prs");
+    expect(automationOfTarget(redirectSettingsTarget("models.operations.taskRun"))).toBe("start_planned");
+  });
+
+  it("sends the list of operations and the models that have no setting any more somewhere sensible", () => {
+    for (const old of ["agents.operations", "models.operations", "models.operations.ask", "agents.operations.launch"])
+      expect(parseSettingsTarget(old)).toEqual({ page: "models", anchor: "agents.models" });
+    expect(redirectSettingsTarget("agents.operations.review")).toBe("tasks.review");
+    expect(redirectSettingsTarget("agents.operations.sail")).toBe("sail.automations");
+    expect(redirectSettingsTarget("models.operations.customDetached")).toBe("sail.automations");
   });
 
   it("sends the sections Tasks and Source control had to what took their place", () => {

@@ -1664,15 +1664,14 @@ describe("Sail runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
     expect(launches[0]).toMatchObject({ work: true, modelChoice: { tier: "deep" } });
   });
 
-  it("passes the task run's own model to a T3 launch, so the board's model for new sessions doesn't replace it", async () => {
+  it("passes the task run's own model to a T3 launch, so the task's own doesn't replace it", async () => {
     const { h, task, launches, start } = setup({ t3: T3_UP });
-    h.services.settings.update({ operationModels: { launch: { tier: "light" } } });
+    h.services.settings.update({ operationModels: { taskRun: { tier: "standard" } } });
     h.services.tasks.update(task.id, { suggestedModel: { tier: "deep" } }, "test");
     await start({ options: { runner: "t3" } });
-    expect(launches[0]).toMatchObject({ modelChoice: { tier: "deep" } });
-    // With nothing chosen and no tier, or a model typed for a CLI, T3's default runs whatever the board's launch model.
+    expect(launches[0]).toMatchObject({ modelChoice: { tier: "standard" } });
+    // With nothing chosen and no tier, or a model typed for a CLI, T3's default runs.
     const bare = setup({ t3: T3_UP });
-    bare.h.services.settings.update({ operationModels: { launch: { tier: "light" } } });
     await bare.start({ options: { runner: "t3" } });
     expect(bare.launches[0]).toMatchObject({ defaultModel: true });
     expect(bare.launches[0]).not.toHaveProperty("modelChoice");

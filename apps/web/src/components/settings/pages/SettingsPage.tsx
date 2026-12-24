@@ -1,4 +1,4 @@
-import { activeProviderIds, type AppSettings } from "@repo/contracts";
+import type { AppSettings } from "@repo/contracts";
 import { Navigate, useParams } from "@tanstack/react-router";
 import { memo, type ReactNode } from "react";
 import { SailAutomationsTab } from "~/components/sail/SailPage";
@@ -14,7 +14,6 @@ import { AskPage } from "../cortex/AskPage";
 import { CortexPage } from "../cortex/CortexPage";
 import { CustomHandoffsSection, selectHandoffsSettings } from "../agents/CustomHandoffsSection";
 import { ModelsSection, selectModelsSettings } from "../agents/ModelsSection";
-import { OperationsSection } from "../agents/OperationsSection";
 import { SkillsSection } from "../agents/SkillsSection";
 import { AppearanceSection } from "../theme/AppearanceSection";
 import { RecentlyDeletedSection } from "../backup/RecentlyDeletedSection";
@@ -153,14 +152,7 @@ function pageContent(page: ContentPage): ReactNode {
     case "models":
       return (
         <EditingControls className="space-y-8">
-          <WithSettings>
-            {(settings) => (
-              <>
-                <Models />
-                <OperationsSection blocked={activeProviderIds(settings).length === 0} />
-              </>
-            )}
-          </WithSettings>
+          <WithSettings>{() => <Models />}</WithSettings>
         </EditingControls>
       );
     case "skills":

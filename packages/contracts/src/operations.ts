@@ -294,6 +294,25 @@ export const OperationId = z.enum([
 ]);
 export type OperationId = z.infer<typeof OperationId>;
 
+/**
+ * The operations with a model of their own in Settings, each on the page of what it is for. The rest have none: a new
+ * session (`launch`) and a custom automation on a task run on the task's model, `ask`, project checklists and an
+ * automation with no task on their default, unless the hand-off or automation itself picks one.
+ */
+export const BoardOperationId = OperationId.extract([
+  "reviewer",
+  "boardReviewer",
+  "prReview",
+  "prFix",
+  "taskRun",
+  "orchestrate",
+  "improve",
+  "issueImport",
+]);
+export type BoardOperationId = z.infer<typeof BoardOperationId>;
+
+export const isBoardOperation = (op: OperationId): op is BoardOperationId => BoardOperationId.safeParse(op).success;
+
 export interface OperationInfo {
   label: string;
   /** What the provider must be able to do. A run may ask for more (a custom automation's tools). */
@@ -495,16 +514,19 @@ export const sameTaskOperationModels = (a: TaskOperationModels, b: TaskOperation
 /** What a ticket import asks beyond the issue import's needs: the user's own MCP servers, held to its tools. */
 export const IMPORT_TICKET_NEEDS: readonly OperationNeed[] = ["userMcp"];
 
-/** The board's model per operation; one left out takes its default. */
-export const OperationModels = z.partialRecord(OperationId, ModelChoiceSchema);
+/** The model picked in Settings per operation; one left out takes its default. */
+export const OperationModels = z.partialRecord(BoardOperationId, ModelChoiceSchema);
 export type OperationModels = z.infer<typeof OperationModels>;
 
-/** Stored operation models, each read on its own: one that doesn't parse (a hand edit) takes its default. */
+/**
+ * Stored operation models, each read on its own: one that doesn't parse (a hand edit), or of an operation that has no
+ * setting any more, is passed over.
+ */
 export function readOperationModels(stored: unknown): OperationModels {
   if (!stored || typeof stored !== "object") return {};
   const out: OperationModels = {};
   for (const [key, value] of Object.entries(stored as Record<string, unknown>)) {
-    const id = OperationId.safeParse(key);
+    const id = BoardOperationId.safeParse(key);
     const choice = ModelChoiceSchema.safeParse(value);
     if (id.success && choice.success) out[id.data] = choice.data;
   }
@@ -596,7 +618,7 @@ export function resolveOperationChoice(
     ...(info.reviewerOverrides ? [["task", ctx.taskOverride] as Level, ["project", ctx.projectOverride] as Level] : []),
     ...(info.taskOverride ? [["task", ctx.taskOverride] as Level] : []),
     ...(ctx.automation ?? []).map((choice): Level => ["automation", choice]),
-    ["board", settings.operationModels[op]],
+    ["board", isBoardOperation(op) ? settings.operationModels[op] : null],
     ["default", info.default],
   ];
   const notes: string[] = [];

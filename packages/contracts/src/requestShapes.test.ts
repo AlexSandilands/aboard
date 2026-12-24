@@ -88,8 +88,8 @@ describe("each offered provider, chosen for the user's own MCP servers, runs eve
         for (const other of HEADLESS_HARNESSES.filter((h) => h !== harness)) {
           const typed = resolveOperationModel(
             REQUEST_SHAPES[id].operation,
-            { needs: requestNeeds(id), mcpProvider },
-            { ...all, operationModels: { [REQUEST_SHAPES[id].operation]: { provider: other, model: "m" } } },
+            { needs: requestNeeds(id), mcpProvider, automation: [{ provider: other, model: "m" }] },
+            all,
           );
           expect(typed, `${id} typed on ${other}`).toMatchObject({
             ok: false,

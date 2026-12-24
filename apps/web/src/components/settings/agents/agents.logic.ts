@@ -1,6 +1,18 @@
 // Pure helpers for Settings → Models and the other pages about agents: the Models list (tiers, then custom models), which of its items a settings
 // target names, the line under each, and what the T3 Code row shows while its models can't be picked.
-import { AgentHarness, MODEL_TIERS, ModelTier, type ModelProfile, type ModelTierSetting } from "@repo/contracts";
+import {
+  AgentHarness,
+  isBoardOperation,
+  MODEL_TIERS,
+  ModelTier,
+  OPERATIONS,
+  type AppSettings,
+  type ModelChoice,
+  type ModelProfile,
+  type ModelTierSetting,
+  type OperationId,
+} from "@repo/contracts";
+import { operationTarget } from "~/components/models/operations.logic";
 import { FAVORITES_TAB, type PickerModel, type PickerRow } from "~/components/models/modelPicker.logic";
 import type { TierProvider } from "../modelTiers.logic";
 
@@ -43,6 +55,50 @@ export function modelSummary(setting: ModelTierSetting, providers: readonly Tier
     .map((provider) => (provider === "t3" ? setting.t3?.label : setting.cli?.[provider]?.trim()))
     .filter((model): model is string => !!model);
   return models.length ? models.join(" · ") : "Provider defaults";
+}
+
+/** What "Used by" calls each kind of run, in its order; one left out never runs on a tier by itself. */
+const USED_BY_NAMES: Partial<Record<OperationId, string>> = {
+  boardReviewer: "Backup reviewer",
+  prReview: "PR reviews",
+  orchestrate: "Orchestrate",
+  improve: "Improve automations",
+  customDetached: "Your scheduled automations",
+  issueImport: "Issue import",
+  ask: "Ask",
+  projectChecklist: "Project checklists",
+  reviewer: "Reviewer",
+  taskRun: "Task runs",
+  prFix: "PR fixes",
+};
+
+/** Something that runs on a tier, and where in Settings that is picked; null for what has no setting. */
+export interface TierUse {
+  key: string;
+  name: string;
+  to: string | null;
+}
+
+/** What runs on a tier besides the tasks suggested for it: kinds of run, then the user's hand-offs. */
+export function usedByTier(
+  tier: ModelTier,
+  settings: Pick<AppSettings, "operationModels" | "customHandoffs">,
+): TierUse[] {
+  const isThis = (choice: ModelChoice) => typeof choice === "object" && "tier" in choice && choice.tier === tier;
+  const runs = (Object.keys(USED_BY_NAMES) as OperationId[]).flatMap((op): TierUse[] => {
+    const picked = isBoardOperation(op) ? settings.operationModels[op] : undefined;
+    if (!isThis(picked ?? OPERATIONS[op].default)) return [];
+    const to = isBoardOperation(op) ? operationTarget(op) : op === "customDetached" ? "sail.automations" : null;
+    return [{ key: op, name: USED_BY_NAMES[op]!, to }];
+  });
+  const handoffs = settings.customHandoffs
+    .filter((handoff) => isThis(handoff.model))
+    .map((handoff): TierUse => ({
+      key: handoff.id,
+      name: `“${handoff.name}” hand-off`,
+      to: `agents.handoffs.${handoff.id}`,
+    }));
+  return [...runs, ...handoffs];
 }
 
 /**

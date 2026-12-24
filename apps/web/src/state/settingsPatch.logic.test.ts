@@ -42,9 +42,9 @@ describe("applySettingsPatch", () => {
 
   it("merges operation models, and null puts one back to its default", () => {
     const next = applySettingsPatch(baseSettings(), {
-      operationModels: { improve: null, ask: { tier: "standard" } },
+      operationModels: { improve: null, issueImport: { tier: "standard" } },
     });
-    expect(next.operationModels).toEqual({ orchestrate: { tier: "deep" }, ask: { tier: "standard" } });
+    expect(next.operationModels).toEqual({ orchestrate: { tier: "deep" }, issueImport: { tier: "standard" } });
   });
 
   it("merges hand-off menus, tiers and notification switches per key", () => {

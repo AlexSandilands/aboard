@@ -1,4 +1,4 @@
-import { EMPTY_MODEL_TIERS, type ModelTierSetting } from "@repo/contracts";
+import { EMPTY_MODEL_TIERS, type ModelChoice, type ModelTierSetting } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
 import {
   isT3DefaultKey,
@@ -6,8 +6,10 @@ import {
   modelSummary,
   selectedModelItem,
   t3PlaceholderLabel,
+  usedByTier,
   withT3DefaultRows,
 } from "./agents.logic";
+import { newHandoff } from "../customHandoffs.logic";
 
 describe("modelItemOfTarget", () => {
   it("names a tier or a custom model from its settings target", () => {
@@ -21,6 +23,44 @@ describe("modelItemOfTarget", () => {
     expect(modelItemOfTarget("agents.models")).toBeNull();
     expect(modelItemOfTarget("agents.providers.codex.mcp")).toBeNull();
     expect(modelItemOfTarget(null)).toBeNull();
+  });
+});
+
+describe("usedByTier", () => {
+  const handoff = (id: string, model: ModelChoice) => ({ ...newHandoff(id), name: `Do ${id}`, model });
+  const names = (uses: ReturnType<typeof usedByTier>) => uses.map((use) => use.name);
+
+  it("lists what runs on a tier by default, linked to where each is picked", () => {
+    const none = { operationModels: {}, customHandoffs: [] };
+    expect(usedByTier("light", none)).toEqual([
+      { key: "customDetached", name: "Your scheduled automations", to: "sail.automations" },
+      { key: "issueImport", name: "Issue import", to: "agents.operations.issueImport" },
+      { key: "ask", name: "Ask", to: null },
+      { key: "projectChecklist", name: "Project checklists", to: null },
+    ]);
+    expect(names(usedByTier("standard", none))).toEqual(["Backup reviewer", "PR reviews", "Orchestrate"]);
+    expect(names(usedByTier("deep", none))).toEqual(["Improve automations"]);
+  });
+
+  it("goes by what is picked, hand-offs included", () => {
+    const settings = {
+      operationModels: {
+        improve: { tier: "light" },
+        taskRun: { tier: "deep" },
+        orchestrate: { profile: "fast" },
+      } as const,
+      customHandoffs: [handoff("deep-one", { tier: "deep" }), handoff("own", "inherit")],
+    };
+    expect(names(usedByTier("light", settings))).toContain("Improve automations");
+    expect(names(usedByTier("standard", settings))).not.toContain("Orchestrate");
+    expect(usedByTier("deep", settings)).toEqual([
+      { key: "taskRun", name: "Task runs", to: "agents.operations.taskRun" },
+      { key: "deep-one", name: "“Do deep-one” hand-off", to: "agents.handoffs.deep-one" },
+    ]);
+  });
+
+  it("is empty for a tier nothing runs on", () => {
+    expect(usedByTier("deep", { operationModels: { improve: { tier: "light" } }, customHandoffs: [] })).toEqual([]);
   });
 });
 

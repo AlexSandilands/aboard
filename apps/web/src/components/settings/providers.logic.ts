@@ -1,6 +1,5 @@
 // Pure helpers for the providers' settings that more than the Providers page uses.
-import type { AgentHarness ,
-  ProviderId} from "@repo/contracts";
+import type { AgentHarness, ProviderId } from "@repo/contracts";
 import {
   OFFERED_HARNESSES,
   PROVIDERS,

@@ -4,7 +4,12 @@ import {
   NOTIFICATION_KIND_SWITCH,
   NotificationKind,
   PROVIDERS,
+  SAIL_FIX_PRS,
+  SAIL_IMPROVE,
+  SAIL_ORCHESTRATE,
   SAIL_RECURRING,
+  SAIL_REVIEW_PRS,
+  SAIL_START_PLANNED,
   ProviderId,
   type SessionInfo,
 } from "@repo/contracts";
@@ -62,6 +67,15 @@ const section = (
   keywords: ReadonlyArray<string> = [],
   rows: ReadonlyArray<string> = [],
 ): SettingsSectionDef => ({ id, label, keywords, rows });
+
+/** The built-in automation whose page has each of these models. */
+const AUTOMATION_OF_MODEL: Readonly<Record<string, string>> = {
+  "agents.operations.taskRun": SAIL_START_PLANNED,
+  "agents.operations.prReview": SAIL_REVIEW_PRS,
+  "agents.operations.prFix": SAIL_FIX_PRS,
+  "agents.operations.orchestrate": SAIL_ORCHESTRATE,
+  "agents.operations.improve": SAIL_IMPROVE,
+};
 
 /**
  * The sidebar: the pages under their headings, and the sections on each. This is the one place that says which page a
@@ -240,18 +254,6 @@ export const SETTINGS_GROUPS: ReadonlyArray<SettingsGroupDef> = [
             "label",
             "model per label",
           ]),
-          section("agents.operations", "Operations", [
-            "operation",
-            "reviewer model",
-            "board reviewer",
-            "pr review",
-            "fix prs",
-            "orchestrate",
-            "issue import",
-            "ask",
-            "headless",
-            "automation model",
-          ]),
         ],
       },
       {
@@ -301,18 +303,24 @@ export const SETTINGS_GROUPS: ReadonlyArray<SettingsGroupDef> = [
         label: "Automations",
         // Two tabs of one page: the list of automations, and their run history.
         sections: [
-          section("sail.automations", "Automations", [
-            "custom automations",
-            "recurring tasks",
-            "schedule",
-            "needs you",
-            "pause",
-            "orchestrate",
-            "triggers",
-            "commands",
-            "drafts",
-            "import",
-          ]),
+          section(
+            "sail.automations",
+            "Automations",
+            [
+              "custom automations",
+              "recurring tasks",
+              "schedule",
+              "needs you",
+              "pause",
+              "orchestrate",
+              "triggers",
+              "commands",
+              "drafts",
+              "import",
+              "automation model",
+            ],
+            Object.keys(AUTOMATION_OF_MODEL),
+          ),
           section("sail.runs", "Runs", ["run history", "history", "failed runs", "handover", "delete runs"]),
         ],
       },
@@ -502,6 +510,12 @@ const MOVED: ReadonlyArray<[from: string, to: string]> = [
   ["models.operations.*", "agents.operations.*"],
   ["tasks.review.model", "agents.operations.reviewer"],
   ["tasks.new-tasks.import-model", "agents.operations.issueImport"],
+  // The list of every kind of run's model, before each was on the page of what it is for.
+  ["agents.operations", "agents.models"],
+  ["agents.operations.review", "tasks.review"],
+  ["agents.operations.sail", "sail.automations"],
+  ["agents.operations.customTask", "sail.automations"],
+  ["agents.operations.customDetached", "sail.automations"],
   // The providers' sections in Integrations.
   ["integrations.t3-code.*", "agents.providers.t3-code.*"],
   ["integrations.claude-code.*", "agents.providers.claude-code.*"],
@@ -548,7 +562,9 @@ function moved(target: string): string {
     const beats = !best || id.length > best.length || (id.length === best.length && keepsRest === (target !== id));
     if (beats) best = { length: id.length, to: keepsRest ? to.slice(0, -2) + target.slice(id.length) : to };
   }
-  return best?.to ?? target;
+  if (!best) return target;
+  // An old target can point at one that has moved since.
+  return isSettingsPage(best.to) ? best.to : moved(best.to);
 }
 
 /** A provider's rows that are still where they were; the board-wide ones for T3 Code too. */
@@ -587,8 +603,10 @@ export const isRunsTarget = (target: string | null | undefined): boolean => !!ta
 /** Rows of the Automations page that aren't automations. */
 const AUTOMATIONS_PAGE_ROWS: ReadonlySet<string> = new Set(["pause-sail", "needs-you"]);
 
-/** The automation a target selects (`sail.automations.review_prs` → review_prs), or null. */
+/** The automation a target selects (`sail.automations.review_prs`, or its model's row → review_prs), or null. */
 export function automationOfTarget(target: string | null | undefined): string | null {
+  const byModel = target ? AUTOMATION_OF_MODEL[target] : undefined;
+  if (byModel) return byModel;
   const prefix = "sail.automations.";
   if (!target?.startsWith(prefix)) return null;
   const key = target.slice(prefix.length);

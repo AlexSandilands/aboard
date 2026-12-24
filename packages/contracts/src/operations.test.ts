@@ -14,6 +14,7 @@ import {
   OperationId,
   OPERATIONS,
   type OperationContext,
+  type OperationModels,
   type OperationSettings,
   type UserMcp,
   readOperationModels,
@@ -130,15 +131,16 @@ describe("the operation registry", () => {
     expect(OPERATIONS.prReview.needs).toEqual(["outputSchema", "untrusted", "runTools"]);
   });
 
-  it("reads stored operation models one by one, dropping what doesn't parse", () => {
+  it("reads stored operation models one by one, dropping what doesn't parse or has no setting any more", () => {
     expect(
       readOperationModels({
         ask: { tier: "deep" },
+        improve: { tier: "deep" },
         nope: { tier: "deep" },
         prFix: { model: "haiku" },
-        launch: "inherit",
+        taskRun: "inherit",
       }),
-    ).toEqual({ ask: { tier: "deep" }, launch: "inherit" });
+    ).toEqual({ improve: { tier: "deep" }, taskRun: "inherit" });
     expect(readOperationModels(null)).toEqual({});
   });
 
@@ -155,15 +157,15 @@ describe("resolveOperationChoice: precedence", () => {
     name: string;
     op: OperationId;
     ctx: OperationContext;
-    board?: Partial<Record<OperationId, ModelChoice>>;
+    board?: OperationModels;
     want: { source: string; id?: string; explicit?: string };
   }> = [
     { name: "the default when nothing is set", op: "ask", ctx: {}, want: { source: "default", id: "light" } },
     {
       name: "the board over the default",
-      op: "ask",
+      op: "issueImport",
       ctx: {},
-      board: { ask: { tier: "deep" } },
+      board: { issueImport: { tier: "deep" } },
       want: { source: "board", id: "deep" },
     },
     {
@@ -241,9 +243,9 @@ describe("resolveOperationChoice: precedence", () => {
     },
     {
       name: "a board setting of inherit defers to the operation's default",
-      op: "customDetached",
+      op: "issueImport",
       ctx: { task: task("deep") },
-      board: { customDetached: "inherit" },
+      board: { issueImport: "inherit" },
       want: { source: "default", id: "light" },
     },
     {
@@ -257,9 +259,22 @@ describe("resolveOperationChoice: precedence", () => {
       name: "an operation without a task never takes a task's model",
       op: "customDetached",
       ctx: { task: task("deep", ["codex"]), automation: ["inherit"] },
-      board: { customDetached: { tier: "standard" } },
-      want: { source: "board", id: "standard" },
+      want: { source: "default", id: "light" },
     },
+    ...(["launch", "customTask"] as const).map((op) => ({
+      name: `a stored model for ${op}, which has no setting any more, is passed over`,
+      op,
+      ctx: { task: task("standard") },
+      board: { [op]: { tier: "deep" } } as OperationModels,
+      want: { source: "tier", id: "standard" },
+    })),
+    ...(["ask", "projectChecklist", "customDetached"] as const).map((op) => ({
+      name: `a stored model for ${op}, which has no setting any more, is passed over`,
+      op,
+      ctx: {},
+      board: { [op]: { tier: "deep" } } as OperationModels,
+      want: { source: "default", id: "light" },
+    })),
   ];
   it.each(cases)("$name", ({ op, ctx, board, want }) => {
     const choice = resolveOperationChoice(op, ctx, settings({ operationModels: board ?? {} }));
@@ -494,10 +509,12 @@ describe("resolveOperationModel: picking a provider", () => {
     expect(
       resolveOperationModel(
         "customDetached",
-        { needs: ["userMcp"], mcpProvider: { provider: "claude-code", where: "set on this automation" } },
-        settings({
-          operationModels: { customDetached: { provider: "codex", model: "gpt-5.5" } },
-        }),
+        {
+          automation: [{ provider: "codex", model: "gpt-5.5" }],
+          needs: ["userMcp"],
+          mcpProvider: { provider: "claude-code", where: "set on this automation" },
+        },
+        settings(),
       ),
     ).toEqual({
       ok: false,

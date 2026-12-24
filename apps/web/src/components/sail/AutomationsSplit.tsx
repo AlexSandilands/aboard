@@ -13,13 +13,14 @@ import {
   awaitsFirstYes,
   createAutomationPrompt,
   customAutomationId,
+  isBoardOperation,
   isOnMode,
   boardState,
-  OPERATIONS,
   splitFieldsByTier,
   whereEverywhere,
   whereOffEverywhere,
   whereOwnOn,
+  type BoardOperationId,
   type SailAgentDefaults,
   type SailAutomation,
   type SailMode,
@@ -80,7 +81,7 @@ import {
 import { Switch } from "~/components/ui/switch";
 import { cn } from "~/lib/utils";
 import { inheritDetail } from "~/components/models/choicePicker.logic";
-import { operationTarget } from "~/components/models/operations.logic";
+import { OpModelRow } from "~/components/settings/OpModelRow";
 import { useSeveralBoards } from "~/state/boards";
 import { useDeleteCustomAutomation } from "~/state/customAutomations";
 import { useReadOnly } from "~/state/connection";
@@ -502,6 +503,13 @@ function AutomationDetail({
   const hints = hintsFor(overview?.hints ?? [], automation.key);
   const pauses = pausesFor(overview?.autoPaused ?? [], automation.key);
   const agent = splitAgentFields(advanced);
+  // A built-in's model is among its settings, not folded away; one of the user's own sets it under Advanced.
+  const modelOp = !custom && agent.model?.kind === "model" ? agent.model.operation : undefined;
+  const modelHere =
+    agent.model?.kind === "model" && modelOp && isBoardOperation(modelOp)
+      ? { automation, field: agent.model, op: modelOp, entry, rejected, onConfig, agentDefaults }
+      : null;
+  const folded = modelHere ? advanced.filter((f) => f !== modelHere.field) : advanced;
   const on = isOnMode(entry.mode);
   const preview = entry.mode === "preview";
   const switchless = automation.alwaysOn;
@@ -692,8 +700,11 @@ function AutomationDetail({
       <EditingControls needsManage className="space-y-5">
         {automation.key === SAIL_MERGE_EPIC_PRS ? (
           <MergeTargets automation={automation} entry={entry} rejected={rejected} onConfig={onConfig} />
-        ) : essential.length > 0 ? (
-          <DetailSection title="Settings">{essential.map(field)}</DetailSection>
+        ) : essential.length > 0 || modelHere ? (
+          <DetailSection title="Settings">
+            {modelHere ? <OwnModelRow {...modelHere} /> : null}
+            {essential.map(field)}
+          </DetailSection>
         ) : null}
         {automation.improve === null ? null : <ImproveSection automation={automation} improve={automation.improve} />}
       </EditingControls>
@@ -711,12 +722,12 @@ function AutomationDetail({
           />
         </DetailSection>
       ) : null}
-      {advanced.length > 0 ? (
+      {folded.length > 0 ? (
         <AdvancedSection
-          changed={advancedChangedCount(automation, entry.config, agentDefaults)}
-          fields={advancedFieldNames(advanced)}
+          changed={advancedChangedCount({ ...automation, fields: folded }, entry.config, agentDefaults)}
+          fields={advancedFieldNames(folded)}
         >
-          {agent.model?.kind === "model" ? (
+          {custom && agent.model?.kind === "model" ? (
             <ModelLine
               automation={automation}
               field={agent.model}
@@ -795,8 +806,31 @@ type FieldLineProps<F> = {
 } & F;
 
 /**
- * The agent's model as one line: where it comes from (Models → Operations, for runs of this kind), what that resolves
- * to, and Override. Overriding, or once set here, it is the model picker with a ↶ the whole time, its way back out.
+ * The model a built-in automation's runs start on. A pick saved on the automation itself, from when its model was under
+ * Advanced, beats this one, so it shows in its place until it is reset.
+ */
+function OwnModelRow({
+  op,
+  ...line
+}: FieldLineProps<{ field: Extract<SailField, { kind: "model" }>; op: BoardOperationId }>) {
+  const { automation, field, entry, agentDefaults, rejected, onConfig } = line;
+  if (!fieldChanged(automation, field, entry.config, agentDefaults)) return <OpModelRow op={op} title="Model" />;
+  return (
+    <AutomationField
+      automation={automation}
+      field={field}
+      entry={entry}
+      projectId={null}
+      rejected={rejected}
+      onConfig={onConfig}
+      defaults={{ value: fieldDefault(automation, field, agentDefaults) }}
+    />
+  );
+}
+
+/**
+ * The agent's model of one of the user's automations as one line: what it is unless set here, what that resolves to, and
+ * Override. Overriding, or once set here, it is the model picker with a ↶ the whole time, its way back out.
  */
 function ModelLine({
   automation,
@@ -830,12 +864,8 @@ function ModelLine({
       id={`sail.automations.${automation.key}.model`}
       title="Model"
       description={
-        <>
-          From <SettingsLink to={operationTarget(op)}>Models → Operations</SettingsLink> unless set here.
-        </>
+        op === "customDetached" ? "The Light tier, unless set here." : "The task's own model, unless set here."
       }
-      infoLabel="More about Model"
-      info={`${OPERATIONS[op].label}: the board's model for this kind of run, else the task's own (a custom model one of its labels picks, else its suggested tier).`}
       status={`Now: ${inheritDetail(op, { needs: field.needs }, settings)}`}
       control={
         <Button size="xs" variant="outline" onClick={() => setOverriding(true)}>

@@ -16,7 +16,7 @@ import {
   type T3ModelSelection,
 } from "@repo/contracts";
 import { ArrowDownIcon, ArrowUpIcon, ChevronDownIcon, PlusIcon, RefreshCwIcon, XIcon } from "lucide-react";
-import { useRef, useState } from "react";
+import { Fragment, useRef, useState } from "react";
 import { selectionLabel } from "~/components/handoff/handoff.logic";
 import { ComposerControl } from "~/components/handoff/T3LaunchPickers";
 import { CliModelPicker } from "~/components/models/ModelChoicePicker";
@@ -46,7 +46,13 @@ import {
   type TierChange,
   type TierProvider,
 } from "../modelTiers.logic";
-import { SETTINGS_PICKER_WIDTH, SettingsRow, SettingsSectionHeader, SettingsSubsection } from "../shell/settingsLayout";
+import {
+  SETTINGS_PICKER_WIDTH,
+  SettingsLink,
+  SettingsRow,
+  SettingsSectionHeader,
+  SettingsSubsection,
+} from "../shell/settingsLayout";
 import {
   modelItemOfTarget,
   modelSummary,
@@ -55,6 +61,8 @@ import {
   selectedModelItem,
   t3PlaceholderLabel,
   type ModelItem,
+  type TierUse,
+  usedByTier,
 } from "./agents.logic";
 import {
   CONTROL_PICKER,
@@ -85,14 +93,19 @@ const DESCRIPTION_INFO =
   "Prompts copied from a task name the tier by this, so an agent reading one knows what to start on, e.g. “Sonnet, medium”. Empty: T3 Code's model for the tier, when one is set.";
 
 /** What the Models section reads, so a change elsewhere doesn't re-render it. */
-export type ModelsSettings = Pick<AppSettings, "providers" | "modelTiers" | "modelProfiles">;
+export type ModelsSettings = Pick<
+  AppSettings,
+  "providers" | "modelTiers" | "modelProfiles" | "operationModels" | "customHandoffs"
+>;
 
 /** Picks ModelsSettings for useSettingsSelect. */
-export const selectModelsSettings = ({ providers, modelTiers, modelProfiles }: AppSettings): ModelsSettings => ({
+export const selectModelsSettings = ({
   providers,
   modelTiers,
   modelProfiles,
-});
+  operationModels,
+  customHandoffs,
+}: AppSettings): ModelsSettings => ({ providers, modelTiers, modelProfiles, operationModels, customHandoffs });
 
 export function ModelsSection({ settings }: { settings: ModelsSettings }) {
   const shown = visibleTierProviders(tierProviderState(settings.providers));
@@ -260,7 +273,35 @@ function TierDetail({
         />
       </DetailSection>
       <ModelRows name={`${label} tier`} setting={setting} providers={providers} onChange={save} />
+      <UsedBy label={label} uses={usedByTier(tier, settings)} />
     </DetailBody>
+  );
+}
+
+/** What runs on a tier, each linked to where that is picked. */
+function UsedBy({ label, uses }: { label: string; uses: readonly TierUse[] }) {
+  return (
+    <DetailSection title="Used by">
+      <SettingsRow
+        title={`Tasks suggested as ${label}`}
+        description={
+          uses.length === 0 ? (
+            "Nothing else runs on it."
+          ) : (
+            <>
+              And{" "}
+              {uses.map(({ key, name, to }, i) => (
+                <Fragment key={key}>
+                  {i > 0 ? ", " : ""}
+                  {to ? <SettingsLink to={to}>{name}</SettingsLink> : name}
+                </Fragment>
+              ))}
+              .
+            </>
+          )
+        }
+      />
+    </DetailSection>
   );
 }
 
@@ -409,7 +450,10 @@ function ModelRows({
             }
             status={
               provider === "t3" && !providers.t3Ready ? (
-                <span>Connect T3 Code on a machine in Settings → Cortex to pick its models.</span>
+                <span>
+                  Connect T3 Code in <SettingsLink to="agents.providers.t3-code">Providers</SettingsLink> to pick its
+                  models.
+                </span>
               ) : null
             }
             control={

@@ -650,8 +650,8 @@ export const reviewPrs = defineAutomation({
       label: "Model",
       kind: "model",
       operation: "prReview",
-      help: "From Models → Operations unless set here.",
-      info: "Inherit: the board's model for PR review, by default the Standard tier. It runs on a provider that can lock a run down to read untrusted input; Codex runs it too, with a note that it can read local files.",
+      help: "What its reviews run on.",
+      info: "Default: the Standard tier. It runs on a provider that can lock a run down to read untrusted input; Codex runs it too, with a note that it can read local files.",
     },
     {
       key: "timeoutMinutes",

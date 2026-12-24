@@ -14,7 +14,7 @@ import { ApprovingVersion, CameFrom, TaskGate } from "./access/approvals.ts";
 import { BackupSettings, MachineName } from "./backup.ts";
 import { ModelChoice } from "./providers/modelProfiles.ts";
 import { TaskUsage } from "./usage.ts";
-import { OperationId, OperationModels, TaskOperationModels, TaskOperationModelsInput } from "./operations.ts";
+import { BoardOperationId, OperationModels, TaskOperationModels, TaskOperationModelsInput } from "./operations.ts";
 import { ModelProfiles } from "./providers/modelProfiles.ts";
 import { ModelTiers, SuggestedModel, SuggestedModelInput } from "./providers/modelTiers.ts";
 import { InboxNotification, NotificationSettings, UpdateNotificationSettingsInput } from "./notifications.ts";
@@ -1331,7 +1331,7 @@ export const UpdateSettingsInput = z.object({
   customHandoffs: CustomHandoffs.optional(),
   issueImportEnabled: z.boolean().optional(),
   /** Merges into the operations' models: one left out keeps its model, and null puts one back to its default. */
-  operationModels: z.partialRecord(OperationId, ModelChoice.nullable()).optional(),
+  operationModels: z.partialRecord(BoardOperationId, ModelChoice.nullable()).optional(),
   /** Replaces the tiers given; tiers left out keep their setting. */
   modelTiers: ModelTiers.partial().optional(),
   /** Replaces the whole list of custom models. */

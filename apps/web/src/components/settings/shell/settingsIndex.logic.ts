@@ -7,6 +7,7 @@ import {
   SAIL_FIX_PRS,
   SAIL_REVIEW_PRS,
   SAIL_START_PLANNED,
+  BoardOperationId,
   BRAND,
   DEFAULT_KEYBINDINGS,
   KeybindingCommand,
@@ -17,7 +18,7 @@ import {
   PROVIDERS,
   type NotificationSwitch,
 } from "@repo/contracts";
-import { OPERATION_DESCRIPTIONS, OPERATION_GROUPS, operationTarget } from "~/components/models/operations.logic";
+import { OPERATION_DESCRIPTIONS, operationTarget } from "~/components/models/operations.logic";
 import { keybindingSectionId } from "../keybindings.logic";
 import { SETTINGS_GROUPS, sectionOf, type SettingsPageId, type SettingsSectionDef } from "./settingsNav.logic";
 
@@ -801,29 +802,18 @@ function generated(): Draft[] {
         "preferred",
       ]),
     ),
-    ...OPERATION_GROUPS.map((group) =>
-      draft(
-        `agents.operations.${group.id}`,
-        `${group.title} models`,
-        `The model each of these runs on: ${group.operations.map((op) => OPERATIONS[op].label).join(", ")}.`,
-        ["operation", "model", "inherit", "tier"],
-      ),
-    ),
-    ...OPERATION_GROUPS.flatMap((group) =>
-      group.operations.map((op) =>
-        draft(operationTarget(op), `${OPERATIONS[op].label} model`, OPERATION_DESCRIPTIONS[op], [
-          "model",
-          "operation",
-          "inherit",
-          "tier",
-          "custom model",
-          "provider",
-          "effort",
-          "resolves to",
-          group.title.toLowerCase(),
-          ...(op === "reviewer" ? ["board reviewer"] : []),
-        ]),
-      ),
+    ...BoardOperationId.options.map((op) =>
+      draft(operationTarget(op), `${OPERATIONS[op].label} model`, OPERATION_DESCRIPTIONS[op], [
+        "model",
+        "operation",
+        "inherit",
+        "tier",
+        "custom model",
+        "provider",
+        "effort",
+        "resolves to",
+        ...(op === "reviewer" ? ["board reviewer"] : []),
+      ]),
     ),
     ...AUTOMATION_ENTRIES.map(({ key, title, description }) =>
       draft(`sail.automations.${key}`, title, description, ["automation", "sail", "switch", "inherit", "on", "off"]),
@@ -845,7 +835,6 @@ const CARD_IDS: ReadonlySet<string> = new Set([
   "agents.models.tiers.list",
   "agents.models.custom.list",
   "agents.skills.library",
-  ...OPERATION_GROUPS.map((group) => `agents.operations.${group.id}`),
 ]);
 
 /** Every page, section, card and row of Settings, in sidebar order. */

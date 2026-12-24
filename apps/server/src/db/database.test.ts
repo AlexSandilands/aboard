@@ -889,7 +889,7 @@ describe("migrations", () => {
         ('n1', 'sail_notice', 'Digest of what changed', '', 'digest:d1', '${at}'),
         ('n2', 'sail_notice', 'Other', '', 'other:1', '${at}');
       INSERT OR REPLACE INTO settings (key, value_json)
-        VALUES ('operationModels', '{"digest":{"tier":"deep"},"ask":{"tier":"light"}}');
+        VALUES ('operationModels', '{"digest":{"tier":"deep"},"improve":{"tier":"light"}}');
     `);
     old.close();
 
@@ -902,7 +902,7 @@ describe("migrations", () => {
     expect(column("SELECT id AS v FROM notifications")).toEqual(["n2"]);
     expect(column("SELECT purpose AS v FROM session_usage")).toEqual(["review"]);
     expect(column("SELECT value_json AS v FROM settings WHERE key = 'operationModels'")).toEqual([
-      '{"ask":{"tier":"light"}}',
+      '{"improve":{"tier":"light"}}',
     ]);
     db.close();
   });

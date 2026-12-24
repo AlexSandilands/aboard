@@ -393,7 +393,7 @@ export const ranWhere = (runner: string | null | undefined): string =>
 
 /**
  * What every agent automation runs with unless it overrides it (docs/features/sail.md#agent-defaults). The model
- * isn't here: it comes from Settings → Models → Operations, per kind of run.
+ * isn't here: each kind of run has its own, on its automation's page.
  */
 export const SailAgentDefaults = z.object({
   runner: RunnerChoice,

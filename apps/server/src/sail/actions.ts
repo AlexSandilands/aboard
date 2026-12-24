@@ -511,7 +511,7 @@ export function createSailRunner(deps: {
         .join("\n");
     return {
       // The model this run's operation resolved to, whatever picked it: the launch would otherwise resolve it again
-      // as a new session (the "launch" operation), and the board's model for those would win. A typed CLI model or
+      // as a new session (the "launch" operation), on the task's own model. A typed CLI model or
       // the light fallback has no T3 model, so T3's default runs, as the run's detail says.
       launch:
         model.profile && !fallback

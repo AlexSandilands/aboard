@@ -273,8 +273,7 @@ export const improveAutomations = defineAutomation({
         f.key === "modelChoice"
           ? {
               ...f,
-              help: "From Models → Operations unless set here.",
-              info: "Inherit: the board's model for Improve automations, by default the Deep tier.",
+              info: "Default: the Deep tier.",
             }
           : f,
       ),
