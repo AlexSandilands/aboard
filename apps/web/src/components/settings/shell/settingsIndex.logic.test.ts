@@ -1,4 +1,5 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { posix } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import {
@@ -16,7 +17,8 @@ import {
   settingsPaletteEntries,
 } from "./settingsNav.logic";
 
-const SRC = fileURLToPath(new URL("../../..", import.meta.url));
+// With forward slashes on Windows too, which Node reads there, so that paths can be joined and matched as written here.
+const SRC = fileURLToPath(new URL("../../..", import.meta.url)).replaceAll("\\", "/");
 const SERVER_AUTOMATIONS = fileURLToPath(new URL("../../../../../server/src/sail/automations", import.meta.url));
 
 function sourceFiles(dir: string, suffix: string, out: string[] = []): string[] {
@@ -168,7 +170,7 @@ function rendered(source: string, file: string) {
   const imports = new Map<string, string>();
   for (const [, names, from] of source.matchAll(/import (?:type )?\{([^}]+)\} from "([^"]+)"/g)) {
     if (!/^(~|\.)/.test(from!)) continue;
-    const path = from!.startsWith("~/") ? `${SRC}/${from!.slice(2)}` : new URL(from!, `file://${file}`).pathname;
+    const path = from!.startsWith("~/") ? posix.join(SRC, from!.slice(2)) : posix.join(posix.dirname(file), from!);
     for (const name of names!.split(",")) imports.set(name.trim(), path.replace(/(\.tsx)?$/, ".tsx"));
   }
   return { imports, tags: new Set([...source.matchAll(/<([A-Z]\w+)/g)].map((match) => match[1]!)) };
@@ -176,7 +178,7 @@ function rendered(source: string, file: string) {
 
 /** The setting ids each page renders, following its components from the page's `case` in SettingsPage.tsx down. */
 function idsByPage(): Map<string, string[]> {
-  const pagesFile = `${SRC}/components/settings/pages/SettingsPage.tsx`;
+  const pagesFile = posix.join(SRC, "components/settings/pages/SettingsPage.tsx");
   const source = readFileSync(pagesFile, "utf8");
   const { imports } = rendered(source, pagesFile);
   const idsIn = (text: string) =>
