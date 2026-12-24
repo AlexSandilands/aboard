@@ -1862,6 +1862,66 @@ describe("the settings of boards brought in", { timeout: PROCESS_TEST_TIMEOUT },
     // Its open pages show them.
     expect(heard).toEqual(expect.arrayContaining(["settings.changed", "sail.changed", "skills.changed"]));
   });
+
+  /** Writes a board file with `write`, imports it on a Cortex `prepare` readied, and says what its first board has then. */
+  async function imported(write: (path: string) => Promise<unknown>, prepare: (ctx: MovingContext) => void = () => {}) {
+    const work = mkdtempSync(join(tmpdir(), `${BRAND.id}-file-`));
+    try {
+      const path = join(work, "some.boards");
+      await write(path);
+      const cloud = await cortexOn(join(work, "none"));
+      const starter = cloud.host.defaultId();
+      prepare(cloud.host.moving.contextOf(starter)!);
+      expect((await importFile(await ownerBrowser(cloud), path)).status).toBe(200);
+      expect(cloud.host.defaultId()).toBe(starter);
+      return seen(cloud.host.moving.contextOf(starter)!);
+    } finally {
+      rmSync(work, { recursive: true, force: true });
+    }
+  }
+
+  it("come with a board file into a Cortex nobody has set up, and only add to one somebody has, with no task yet", async () => {
+    const old = await oldFolder();
+    withSettings(old.dir);
+    const write = (path: string) => exportOldFolder(old.dir, path, { runners: [] });
+    expect(await imported(write)).toMatchObject({
+      days: 3,
+      switches: ["board custom:Nightly-3 on"],
+      paused: true,
+    });
+    const mine = await imported(write, ({ services }) => {
+      services.settings.update({ trashRetentionDays: 90 });
+      services.skills.add({ body: "---\nname: my-own\ndescription: Mine\n---\nMine." });
+    });
+    expect(mine).toMatchObject({
+      days: 90,
+      automations: ["Nightly-3", "Weekly-9"],
+      skills: ["first-skill of 3", expect.stringMatching(/^my-own /), "shared-name of 3", "side-skill of 9"],
+      switches: [],
+      paused: true,
+    });
+    // One thing set is enough.
+    const skillOnly = await imported(write, ({ services }) => {
+      services.skills.add({ body: "---\nname: my-own\ndescription: Mine\n---\nMine." });
+    });
+    expect(skillOnly).toMatchObject({ days: 30, switches: [] });
+  });
+
+  it("pause Sail with an archived board alone too, whose automations may be on for every project", async () => {
+    const old = await oldFolder();
+    withSettings(old.dir);
+    const first = await cortexOn(old.dir);
+    await bring(first);
+    const side = first.host.list().find((b) => b.name === "Side")!;
+    await first.host.archive(side.id);
+    const owner = await ownerBrowser(first);
+    const write = async (path: string) => {
+      const file = await owner.request(`${BOARD_FILES_PATH}/export?board=${side.id}`);
+      expect(file.status).toBe(200);
+      writeFileSync(path, Buffer.from(await file.arrayBuffer()));
+    };
+    expect(await imported(write)).toMatchObject({ switches: ["board custom:Nightly-3 on"], paused: true });
+  });
 });
 
 async function importFile(browser: Awaited<ReturnType<typeof ownerBrowser>>, path: string): Promise<Response> {

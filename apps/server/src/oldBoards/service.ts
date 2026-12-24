@@ -308,7 +308,10 @@ export function createBoardBringing(
           done(kept);
           store.settings.delete(BRINGING_KEY);
           if (kept.starter) store.settings.set(STARTER_KEY, (starter = kept.starter));
-          return host.moving.shareSettings(kept.boards.map((b) => b.id));
+          return host.moving.shareSettings(
+            kept.boards.map((b) => b.id),
+            { starter: kept.starter },
+          );
         });
         tell();
         for (const board of kept.boards) await host.moving.release(board.id);

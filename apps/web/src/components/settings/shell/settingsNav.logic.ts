@@ -1,6 +1,6 @@
 // Pure helpers for the settings page: its pages under their headings, the sections each shows, where old targets
 // moved, and the provider or automation a target picks.
-import { PROVIDERS, SAIL_RECURRING, ProviderId } from "@repo/contracts";
+import { PROVIDERS, SAIL_RECURRING, ProviderId, type SessionInfo } from "@repo/contracts";
 import { keybindingGroups } from "../keybindings.logic";
 
 /** Every settings page: its address is `/settings/<id>`. */
@@ -604,30 +604,43 @@ export const DESKTOP_ONLY_SECTIONS: ReadonlySet<string> = new Set(["board.deskto
 
 /** What decides which pages there are. Undefined while it isn't known yet. */
 export interface SettingsSetup {
-  /** Whether people sign in to this server, rather than being let in for sitting at its computer. */
+  /** Whether anyone needs a credential here: where people sign in, and where other computers reach a local server. */
   signsIn: boolean | undefined;
   /** Whether a provider is on. */
   hasProvider: boolean | undefined;
+  /** Whether agents suggested changes, decided ones included: answering the last must not take its page away. */
+  hasSuggestions: boolean | undefined;
 }
 
-/** The pages that need something of the setup, and the page to open in their place where it doesn't have it. */
-const PAGE_NEEDS: Partial<Record<SettingsPageId, { needs: keyof SettingsSetup; instead: SettingsPageId }>> = {
-  devices: { needs: "signsIn", instead: "cortex" },
-  // Both have nothing to set until a provider is on.
-  models: { needs: "hasProvider", instead: "providers" },
-  skills: { needs: "hasProvider", instead: "providers" },
+/** `signsIn`, from what the server says of itself. */
+export const needsCredentials = ({ signIn, network }: Pick<SessionInfo, "signIn" | "network">): boolean =>
+  signIn !== "local" || network;
+
+interface PageNeeds {
+  /** One of these is enough. */
+  needs: ReadonlyArray<keyof SettingsSetup>;
+  /** The page to open in its place where the setup has none of them. */
+  instead: SettingsPageId;
+}
+
+/** The pages that need something of the setup. */
+const PAGE_NEEDS: Partial<Record<SettingsPageId, PageNeeds>> = {
+  devices: { needs: ["signsIn"], instead: "cortex" },
+  // Both have nothing to set until a provider is on, but suggestions are answered on Skills alone.
+  models: { needs: ["hasProvider"], instead: "providers" },
+  skills: { needs: ["hasProvider", "hasSuggestions"], instead: "providers" },
 };
 
 /** Whether the sidebar, search and the palette list a page. Not while its setup isn't known, so none flashes by. */
 export function isPageShown(page: SettingsPageId, setup: SettingsSetup): boolean {
   const rule = PAGE_NEEDS[page];
-  return !rule || setup[rule.needs] === true;
+  return !rule || rule.needs.some((need) => setup[need] === true);
 }
 
 /** The page to open instead of one this setup doesn't have; null when it has it, or that isn't known yet. */
 export function pageInstead(page: SettingsPageId, setup: SettingsSetup): SettingsPageId | null {
   const rule = PAGE_NEEDS[page];
-  return rule && setup[rule.needs] === false ? rule.instead : null;
+  return rule?.needs.every((need) => setup[need] === false) ? rule.instead : null;
 }
 
 /** `/settings/tasks/templates/new` → ["tasks", "templates", "new"]. */

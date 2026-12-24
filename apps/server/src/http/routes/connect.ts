@@ -350,7 +350,7 @@ function confirmPage(c: Context, connecting: Connecting, reach: string): Respons
     `<li><strong>${name}</strong><span class="tag">name given by the app, not checked</span></li>`,
     `<li>Sends you back to <strong>${host}</strong><br><span class="note where">${escapeHtml(connecting.redirectUri)}</span></li>`,
     `<li>It can read and change ${escapeHtml(reach)}: create and edit tasks, approve them, start work on your machines, stop it, switch Sail on for a task and merge pull requests.</li>`,
-    `<li>It stays connected until you revoke it in Settings, Integrations, Devices.</li>`,
+    `<li>It stays connected until you revoke it in Settings → Sign-in &amp; devices.</li>`,
     `</ul>`,
     `<p class="note">Connecting a coding agent? Give it a credential from Settings → Sign-in &amp; devices instead: only the assistant you talk to should be able to approve tasks.</p>`,
   ].join("");

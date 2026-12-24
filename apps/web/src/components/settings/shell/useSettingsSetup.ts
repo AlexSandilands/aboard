@@ -1,8 +1,9 @@
 import type { AppSettings } from "@repo/contracts";
 import { useMemo } from "react";
 import { useSessionInfo, useSettingsSelect } from "~/state/queries";
+import { useSuggestions } from "~/state/suggestions";
 import { shownProviders } from "../providers.logic";
-import type { SettingsSetup } from "./settingsNav.logic";
+import { needsCredentials, type SettingsSetup } from "./settingsNav.logic";
 
 const selectHasProvider = (settings: AppSettings) => shownProviders(settings.providers).length > 0;
 
@@ -11,6 +12,8 @@ export function useSettingsSetup(): SettingsSetup {
   const hasProvider = useSettingsSelect(selectHasProvider);
   const { data, isError } = useSessionInfo();
   // A failed read isn't "no sign-in": the page itself then says what went wrong.
-  const signsIn = data ? data.signIn !== "local" : isError ? true : undefined;
-  return useMemo(() => ({ signsIn, hasProvider }), [signsIn, hasProvider]);
+  const signsIn = data ? needsCredentials(data) : isError ? true : undefined;
+  const suggestions = useSuggestions().data?.items;
+  const hasSuggestions = suggestions && suggestions.length > 0;
+  return useMemo(() => ({ signsIn, hasProvider, hasSuggestions }), [signsIn, hasProvider, hasSuggestions]);
 }

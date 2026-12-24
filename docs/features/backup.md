@@ -133,7 +133,8 @@ A restore is of one board, and must not change the others. So the settings, Sail
 automations and the skills are replaced by the backup's only when the server has no other board, archived ones counted
 (`server.alone`); with one they stay as they are, and the Restore dialog says which it will be (`replacedLine`). When they
 are replaced, the copy of the board from before (`.before-restore-<time>`) gets the ones it replaced (`keepShared`), so it has
-all of what the restore took. The T3 token and Pause Sail aren't in a backup and always stay. `pnpm backup import`
+all of what the restore took. When `pnpm backup import` replaced a database that can't be read, they go into a board
+database of their own beside it (`.before-restore-<time>-settings`), and the backup's are still put in. The T3 token and Pause Sail aren't in a backup and always stay. `pnpm backup import`
 follows the same rule through `server.sqlite` in the data dir (`openShared`), which a data dir that never ran a version
 with shared settings doesn't have yet: there the board's own rows are the settings until the server starts.
 

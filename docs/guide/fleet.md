@@ -40,7 +40,8 @@ network.
 - `aboard-server share-sessions off` keeps the transcripts of the machine's agent sessions on it, whatever the board's
   **Share session history** switch says; `on` shares them again.
 - A script can make a credential itself instead: **Make a credential by hand** on the Sign-in & devices page, then pipe it into
-  `aboard-server connect <the board's address>`.
+  `aboard-server connect <the board's address>`. A board on your own computer has that page once other computers can
+  [reach it](#when-the-board-is-on-your-own-computer).
 
 **A machine that joins again**, with the runner still installed, keeps its name, its prefix and its tasks.
 

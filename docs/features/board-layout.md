@@ -655,7 +655,9 @@ column; what each section holds is in its feature's doc. Almost every setting is
 templates, the deleted tasks and the backup are the board's own.
 
 **Pages that depend on the setup** (`PAGE_NEEDS`, `useSettingsSetup`): Models and Skills show once a provider is on, and
-Sign-in & devices only where people sign in, so not with [`local` sign-in](cortex.md#local-sign-in). The sidebar, search
+Skills also while there are suggestions, open or decided, as they are answered there alone. Sign-in & devices shows where
+anyone needs a credential: not with [`local` sign-in](cortex.md#local-sign-in), unless other computers reach the server
+(`network` in `/api/session`). The sidebar, search
 and the palette leave such a page out (`isPageShown`), also while the setup is still loading, and its address opens
 Providers or Cortex instead (`pageInstead`).
 

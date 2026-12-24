@@ -767,7 +767,7 @@ A machine runs three kinds of work, and each needs different things there. The c
 (`ReadinessPart.tsx`) checks them up front, so the first launch isn't where a missing piece shows: one verdict
 (`readinessVerdict`, from the providers switched on and the projects there) with **Check now**, then only what needs
 the user, each with the command that fixes it, and every check behind **Show all checks**. Each provider on the
-Agents page is one verdict too, with what the machine found (path, version, MCP, models) behind **Details**.
+Providers page is one verdict too, with what the machine found (path, version, MCP, models) behind **Details**.
 
 | Kind            | Unlocked by                                                                         |
 | --------------- | ----------------------------------------------------------------------------------- |

@@ -459,7 +459,13 @@ describe("a Cortex with local sign-in", () => {
       (await ask("/api/settings", { method: "PATCH", headers: { origin: "http://127.0.0.1:4317" } })).status,
     ).not.toBe(403);
     const session = await ask(SESSION_PATH);
-    expect(await session.json()).toMatchObject({ device: { kind: "browser" }, owner: true, local: true });
+    expect(await session.json()).toMatchObject({
+      device: { kind: "browser" },
+      owner: true,
+      local: true,
+      signIn: "local",
+      network: false,
+    });
     // What only the owner's browser may do, from a page of this server.
     expect((await ask(DEVICES_PATH, { headers: { "sec-fetch-site": "same-origin" } })).status).toBe(200);
     const mcp = await ask("/mcp", {
@@ -645,6 +651,8 @@ describe("a Cortex with local sign-in", () => {
     const page = await ask("/", { peer, headers: { ...elsewhere, accept: "text/html" } });
     expect(page.status).toBe(403);
     expect(await page.text()).toContain("SIGN_IN=passkey, tailscale, oidc or workos");
+    // So the web app has the page to make and revoke those on.
+    expect(await (await ask(SESSION_PATH)).json()).toMatchObject({ signIn: "local", network: true });
     expect((await ask("/api/board", { peer, headers: elsewhere })).status).toBe(403);
     expect((await ask("/mcp", { peer, method: "POST", headers: elsewhere })).status).toBe(403);
     // A machine joins with a code from anywhere it reaches the server, by any name.

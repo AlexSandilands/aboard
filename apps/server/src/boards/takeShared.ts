@@ -38,6 +38,15 @@ export function takeShared(store: Server, board: Db): void {
   });
 }
 
+/** Whether anyone has set anything the boards share: a new server has an empty list of providers and no more. */
+export function sharedIsSet(store: Pick<Server, "db">): boolean {
+  const { settings, sail_settings, sail_custom, skills } = sharedRowsOf(store.db);
+  return (
+    sail_settings.length + sail_custom.length + skills.length > 0 ||
+    settings.some((row) => SHARED_SETTINGS.includes(String(row.key)) && row.value_json !== "[]")
+  );
+}
+
 /**
  * Adds what a board brought to a server that has its settings already: the custom automations and the skills whose names
  * aren't taken, with the automations switched off, on that board's projects and epics too.

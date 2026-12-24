@@ -8,6 +8,7 @@ import {
   isRunsTarget,
   isSettingsPage,
   movedSettingsPath,
+  needsCredentials,
   pageInstead,
   pageOfPath,
   parseSettingsTarget,
@@ -215,7 +216,7 @@ describe("what a target selects", () => {
 });
 
 describe("pages by setup", () => {
-  const all = { signsIn: true, hasProvider: true };
+  const all = { signsIn: true, hasProvider: true, hasSuggestions: false };
   const shown = (setup: Parameters<typeof isPageShown>[1]) => SETTINGS_PAGE_IDS.filter((id) => isPageShown(id, setup));
 
   it("shows all sixteen where people sign in and a provider is on", () => {
@@ -229,6 +230,14 @@ describe("pages by setup", () => {
     expect(pageInstead("devices", setup)).toBe("cortex");
   });
 
+  it("has Sign-in & devices with local sign-in too once other computers reach the server, as they need a credential", () => {
+    expect(needsCredentials({ signIn: "local", network: false })).toBe(false);
+    expect(needsCredentials({ signIn: "local", network: true })).toBe(true);
+    expect(needsCredentials({ signIn: "passkey", network: false })).toBe(true);
+    // An older server doesn't say.
+    expect(needsCredentials({ signIn: null, network: false })).toBe(true);
+  });
+
   it("hides Models and Skills until a provider is on, and opens Providers for them", () => {
     const setup = { ...all, hasProvider: false };
     expect(shown(setup)).toEqual(SETTINGS_PAGE_IDS.filter((id) => id !== "models" && id !== "skills"));
@@ -238,14 +247,24 @@ describe("pages by setup", () => {
     expect(isPageShown("handoffs", setup)).toBe(true);
   });
 
+  it("keeps Skills with no provider while there are suggestions, which are answered there alone", () => {
+    const setup = { ...all, hasProvider: false, hasSuggestions: true };
+    expect(shown(setup)).toEqual(SETTINGS_PAGE_IDS.filter((id) => id !== "models"));
+    expect(pageInstead("skills", setup)).toBeNull();
+    // Not known yet: neither listed nor left.
+    const reading = { ...setup, hasSuggestions: undefined };
+    expect(isPageShown("skills", reading)).toBe(false);
+    expect(pageInstead("skills", reading)).toBeNull();
+  });
+
   it("lists no such page, and sends nobody away from one, while the setup is unknown", () => {
-    const setup = { signsIn: undefined, hasProvider: undefined };
+    const setup = { signsIn: undefined, hasProvider: undefined, hasSuggestions: undefined };
     expect(shown(setup)).toHaveLength(13);
     for (const id of ["devices", "models", "skills"] as const) expect(pageInstead(id, setup)).toBeNull();
   });
 
   it("never opens a page that can be missing itself", () => {
-    const none = { signsIn: false, hasProvider: false };
+    const none = { signsIn: false, hasProvider: false, hasSuggestions: false };
     const opened = SETTINGS_PAGE_IDS.map((id) => pageInstead(id, none)).filter((id) => id !== null);
     expect(opened).toEqual(["providers", "providers", "cortex"]);
     expect(opened.every((id) => isPageShown(id, none))).toBe(true);

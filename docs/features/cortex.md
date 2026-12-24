@@ -248,7 +248,9 @@ lasts until it is revoked. A browser's 90 days are separate and stay.
 
 ##### The Devices page
 
-**Settings → Sign-in & devices**, right below Fleet. It starts with **Sign-in**, one row, which says how the owner signs in
+**Settings → Sign-in & devices** is there wherever anyone needs a credential: where people sign in, and on a Cortex with
+[`local` sign-in](#local-sign-in) that other computers reach (`BIND=private`), as the agents there need one. `/api/session` says which (`signIn`,
+`network`). On one that only its own computer reaches there is nothing to list, and the page's address opens Cortex. It starts with **Sign-in**, one row, which says how the owner signs in
 (`signIn` in `/api/session`), with the `SIGN_IN` variable that changes it behind its info; with `passkey`, then
 **Passkeys** ([above](#passkeys)). Then the groups:
 
@@ -799,7 +801,7 @@ Every page comes from a Cortex, so the web app has no role to tell apart:
   **Waiting for <machine>**. The picker offers machines that are offline too, with each one's note and a dot: green
   ready, amber to set up or waiting, grey away. How many tasks a machine runs at once is set on the machine only
   ([Fleet](fleet.md#choosing-a-machine-on-cortex)).
-- **Providers** (Settings, Agents) is a switch for each provider: which ones the machines use for the board's tasks. The
+- **Providers** (Settings → Providers) is a switch for each provider: which ones the machines use for the board's tasks. The
   board sends them the list with its other settings, and each machine keeps its own CLI paths and logins. With none on,
   no task starts and each says so ([Fleet](fleet.md#waiting-for-a-machine)).
 - **Settings** replaces what sets up the user's computer (the terminal) with a note, shows a
@@ -1126,7 +1128,7 @@ other way round. A local review round still waiting for its reviewer is left beh
 (`assertCloudDump`): they would come back in lanes no agent could name. Cortex restores its own backups.
 
 `pnpm backup restore-task` refuses while a Cortex runs on the data dir: stop Cortex first, or restore the task from
-Settings (Board → Data → Restore). No route takes a dump file: it would let a non-owner credential name a path on the
+Settings → Backups → Restore. No route takes a dump file: it would let a non-owner credential name a path on the
 host.
 
 The web app shows it in the project's settings, where it can be changed.

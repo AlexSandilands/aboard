@@ -156,6 +156,8 @@ export const SessionInfo = z.object({
   local: z.boolean().default(false),
   /** How the owner signs in to this server. Null from a server older than the choice. */
   signIn: SignInKind.nullable().default(null),
+  /** Whether other computers reach this server. With `local` sign-in too, each needs a credential of its own. */
+  network: z.boolean().default(false),
 });
 export type SessionInfo = z.infer<typeof SessionInfo>;
 

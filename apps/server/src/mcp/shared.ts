@@ -611,8 +611,8 @@ export function boardUrl(ctx: AppContext): string {
 
 /** The user's opt-in to start_task_thread and message_task_thread (agentT3Threads), which a Sail run doesn't need. */
 export const NOT_LET =
-  "The user hasn't let agents start or message T3 Code threads and sessions (Settings, Agents, Providers: Let agents " +
-  "start threads)";
+  "The user hasn't let agents start or message T3 Code threads and sessions (Settings → Providers: Let agents start " +
+  "threads)";
 
 /** Whether this caller may start or message a task's agent (start_task_thread, message_task_thread). */
 export const agentsMayStart = (tc: Pick<ToolContext, "services" | "fromRun">): boolean =>

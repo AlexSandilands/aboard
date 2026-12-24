@@ -55,9 +55,11 @@ test reads the source for any other key that is missing.
 - **The first board's settings win.** The first start on this version takes the first board's settings, switches,
   automations and skills for all of them, once. There is no screen for boards that differ. The other boards' own stay in
   their databases, and nothing reads them. A first board that can't be read is passed over for the next.
-- **A board brought in** sets the shared settings when it is the first one in, which is a board of the released app taking
-  the untouched starter board's place. Otherwise it only adds the automations and skills whose names are free, the
-  automations switched off on its own projects too. Bringing boards in pauses Sail for every board.
+- **A board brought in** sets the shared settings when it is the first one in: when it takes the untouched starter
+  board's place, as a board of the released app does at the app's first run, or when nobody has set anything here yet.
+  Otherwise it only adds the automations and skills whose names are free, the automations switched off on its own
+  projects too, so what the owner set is never replaced behind their back. Bringing boards in, an archived one alone
+  too, pauses Sail for every board.
 
 ### Copies
 

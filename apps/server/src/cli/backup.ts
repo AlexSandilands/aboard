@@ -216,7 +216,16 @@ async function importBoard(
       console.log("The settings, automations and skills stay as they are: the server's other boards share them");
       return;
     }
-    if (result.previousDb) keepShared(result.previousDb, server);
+    if (result.previousDb) {
+      try {
+        keepShared(result.previousDb, server);
+      } catch {
+        // A damaged database is a reason to restore: the settings go into a board of their own beside it instead.
+        const apart = `${result.previousDb}-settings`;
+        keepShared(apart, server);
+        console.log(`It can't be read, so the settings, automations and skills from before were kept as ${apart}`);
+      }
+    }
     replaceSharedRows(server, sharedRowsIn(upgradeDump(dump)), SHARED_EXPORTED);
   } finally {
     server.close();

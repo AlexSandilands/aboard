@@ -92,8 +92,8 @@ Cortex**. It shows each board and what each project becomes:
 Tasks a machine numbered, such as `#E7`, get numbers of the board; `#E7` still finds them. Click **Bring them in**.
 Sail is paused on every board: turn it on in Automations once you have looked the boards over.
 
-The first board you bring into a new Cortex brings its settings, for all your boards. When this Cortex is in use already,
-its settings stay, and boards add only the automations, switched off, and the skills whose names aren't taken.
+The first board you bring into a new Cortex brings its settings, for all your boards. When you have used this Cortex, or
+set anything in it, its settings stay, and boards add only the automations, switched off, and the skills whose names aren't taken.
 
 **Cortex in the cloud or on another computer.** Write the old boards to a file, then import it there:
 

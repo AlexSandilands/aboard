@@ -57,8 +57,9 @@ above instead.
 Settings are the same on [every board](boards.md#what-boards-share) of the server. **Projects**, **Backups**, templates,
 suggestions and recently deleted tasks are the open board's.
 
-- **Sign-in & devices** only shows on a server people sign in to. **Models** and **Skills** show once a provider is
-  switched on.
+- **Sign-in & devices** only shows on a server people sign in to, or on your own computer once
+  [other computers can reach it](fleet.md#when-the-board-is-on-your-own-computer). **Models** and **Skills** show once a
+  provider is switched on; **Skills** also shows when an agent has suggested a change.
 - Some sections need a computer of yours, which Cortex isn't, and only say so for now: **Source control & issues → Issue
   import** (pasted GitHub issues still import, as written: [importing issues](importing-issues.md)) and **Tasks →
   Review** ([local review](local-review.md)). The settings those sections had aren't available on Cortex yet. A

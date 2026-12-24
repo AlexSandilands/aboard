@@ -43,7 +43,7 @@ import { noSharedChange, type SharedChange } from "../services/sharedRepos.ts";
 import { createFailureLimit, type FailureLimit } from "../services/access/failureLimit.ts";
 import { applyTimeZone, storedTimeZone } from "../services/timeZone.ts";
 import { createBucketCopies } from "./bucketCopies.ts";
-import { addShared, cutOver, takeShared } from "./takeShared.ts";
+import { addShared, cutOver, sharedIsSet, takeShared } from "./takeShared.ts";
 import { boardConfig, boardFolder, removeBoardFiles, wasRestored } from "./folders.ts";
 import { boardLabel } from "./label.ts";
 import { createSharedMachines, type MachineBoard } from "./boardMachines.ts";
@@ -157,11 +157,12 @@ export interface MovingBoards {
   replaceStarter(id: string, brought: { by: string[] }): Promise<"deleted" | "kept">;
   /**
    * What boards a bring made have of what every board shares (ADR 0050), inside the write that commits the bring: the
-   * settings of the first of them become everyone's when nothing was done on this server yet, and otherwise they add
-   * their automations, switched off, and their skills. Sail pauses, so nothing starts on them before the owner has
-   * looked. Returns what tells the boards here, for once that is committed.
+   * settings of the first of them become everyone's when they take the starter board's place (`starter`, its id), or
+   * when it is still untouched and nobody has set anything here. Otherwise they add their automations, switched off, and
+   * their skills. Sail pauses, so nothing starts on them before the owner has looked. Returns what tells the boards
+   * here, for once that is committed.
    */
-  shareSettings(ids: readonly string[]): () => void;
+  shareSettings(ids: readonly string[], made: { starter: string | null }): () => void;
   /** The bring that listed it is done: the board answers and starts. */
   release(id: string): Promise<void>;
   /** Takes a board a bring holds off the list again, and its files: only that bring's, or the next start's undo. */
@@ -667,11 +668,12 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
         changed();
         return listed(record);
       }),
-    shareSettings(ids) {
+    shareSettings(ids, { starter }) {
       const brought = ids
         .flatMap((id) => store.boards.get(id) ?? [])
         .toSorted((a, b) => Number(a.archivedAt !== null) - Number(b.archivedAt !== null));
-      let first = untouchedStarter() !== null;
+      const untouchedId = untouchedStarter()?.id ?? null;
+      let first = untouchedId !== null && (untouchedId === starter || !sharedIsSet(store));
       for (const record of brought) {
         const db = openDatabase(boardConfig(config, record).dbPath);
         try {
@@ -682,9 +684,7 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
           db.close();
         }
       }
-      if (brought.some((b) => b.archivedAt === null)) {
-        store.settings.set(SAIL_PAUSED_KEY, true);
-      }
+      store.settings.set(SAIL_PAUSED_KEY, true);
       return () =>
         tellOthers(null, {
           ...noSharedChange(),

@@ -369,6 +369,36 @@ it(
   },
 );
 
+it(
+  "brings the settings back over a database that can't be read, and keeps those from before in one of their own",
+  { timeout: 120_000 },
+  async () => {
+    const config = { homeDir: home, dbPath: join(home, "data.sqlite"), signIn: LOCAL_SIGN_IN };
+    const setDays = (s: Awaited<ReturnType<typeof boardsServer>>, days: number) =>
+      s.json("/api/settings", { method: "PATCH", json: { trashRetentionDays: days } });
+    const dump = join(home, "dump.json");
+    const first = await boardsServer(config);
+    await setDays(first, 3);
+    expect((await backup("export", "--file", dump)).code).toBe(0);
+    await setDays(first, 90);
+    await first.stop();
+    for (const end of ["-wal", "-shm"]) rmSync(`${config.dbPath}${end}`, { force: true });
+    writeFileSync(config.dbPath, "not a database, but long enough to be read as the header of one: ".repeat(20));
+
+    // Named as Cortex's own: a folder with a database nobody can read isn't known for one otherwise.
+    const done = await backupWith({ [brandEnv("CORTEX_HOME")]: home }, "import", dump, "--force");
+    expect(done).toMatchObject({ code: 0, out: expect.stringContaining("Restored 0 task(s)") });
+    const apart = /settings, automations and skills from before were kept as (.*)$/m.exec(done.out)![1]!;
+    const copy = openDatabase(apart);
+    expect(copy.prepare("SELECT value_json FROM settings WHERE key = 'trashRetentionDays'").get()).toEqual({
+      value_json: "90",
+    });
+    copy.close();
+    const again = await boardsServer(config);
+    expect((await again.json<AppSettings>("/api/settings")).trashRetentionDays).toBe(3);
+  },
+);
+
 it("runs as the program only when node was started on it, and an argument that is no file is not it", () => {
   const self = fileURLToPath(new URL("./backup.ts", import.meta.url));
   expect(isEntry(self, import.meta.url)).toBe(false);
