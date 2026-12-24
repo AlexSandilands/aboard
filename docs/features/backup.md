@@ -220,13 +220,17 @@ board. A run:
   push got its folder to GitHub; until then its folder is one of the `unpushed`. For a board the last run didn't write, the
   folder's manifest has to name it (`hasCommitted`), as another server's board may have taken the name first. Each board's
   `instanceId` is kept for that (`instances`), as a board that can't be opened can't say its own. The key is beside it in the server's
-  [secrets](cortex.md#secrets). The clone stays behind in a move and is made again.
+  [secrets](cortex.md#secrets). The clone stays behind in a move and is made again. Each clone has an id, in it (`.git/clone-id`)
+  and in what is kept (`cloneId`).
 - **After a day without a good run**, every board that isn't archived gets one `backup_notice` in its inbox, with a pop-up
   ([notifications](notifications.md)). It is resolved by the next good run, or by disconnecting. A board that
   was archived or couldn't be opened meanwhile catches up as it opens (`opened`). A shorter failure shows on
   the page only, as a laptop is offline for an evening all the time.
 
-- **The clone goes** when the backup is disconnected, connected to another repository, or to one that was deleted and made
+- **A clone that isn't this backup's own** (`isOwn`) is neither read nor pushed: its id or its repository is another. A server that
+  [moved back](server-moves.md) finds the one it left, which can be of the repository before, or have the history of one that was
+  deleted and made again since. The next run, or Restore, starts from GitHub's again.
+- **The clone goes** when it isn't the backup's own, or the backup is disconnected, connected to another repository, or to one that was deleted and made
   again. Backups in it that GitHub doesn't have (made offline, set aside, or lost with the repository) may be all there is of a
   task deleted since, so such a clone is moved to `<data dir>/unpushed-backups/<repository>-<date>` instead (`letGoOfClone`).
   A `backup_notice` on the default board and the log say where. Cortex doesn't touch it again: the CLI's `import` and
@@ -407,7 +411,8 @@ whether it is public (`askFirst` in `cortexBackup/index.ts`), before it touches 
 - **GitHub doesn't say**, such as offline: held too, with a warning of its own, as `connect` does. Each run asks again.
 
 **Back up anyway** sends what the owner was shown (`evenIf`) with `POST …/run`, and the server compares that with what GitHub
-says then (`agreedTo`): a yes to "it didn't say" doesn't cover a repository that turns out to be public. The mark and the answer
+says then (`agreedTo`): a yes to "it didn't say" doesn't cover a repository that turns out to be public, and is over then. One
+known to be public stays held when GitHub doesn't say at a later run, until it says that it is private or the owner goes on. The mark and the answer
 are kept over a restart. The mark goes with the first backup that gets there, and when a repository is connected, which asks by
 itself. A held backup counts as failing, so a day of it sends the `backup_notice`, in its own words.
 

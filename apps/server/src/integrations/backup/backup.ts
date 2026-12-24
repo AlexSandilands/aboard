@@ -2,7 +2,7 @@ import { execFile } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { BackupManifest, BRAND, type BackupCommit, type BackupHistory } from "@repo/contracts";
+import { BackupManifest, BRAND, githubRepositoryOf, type BackupCommit, type BackupHistory } from "@repo/contracts";
 import { AppError } from "../../errors.ts";
 import { DUMP_ENTRIES } from "../../services/backup/files.ts";
 import { isBackupRepo, isFlatDump, machineFolders, writeRepoIndex } from "../../services/backup/repo.ts";
@@ -102,6 +102,12 @@ export function createBackupClone({ dir, runGit, log }: { dir: string; runGit: R
     if (existsSync(left("rebase-merge")) || existsSync(left("rebase-apply"))) await git("rebase", "--abort");
     await git("reset", "--hard", "--quiet");
     await git("clean", "-fdxq");
+  };
+
+  /** The repository on GitHub it is a clone of, as `owner/name`; null when that can't be told. */
+  const repository = async (): Promise<string | null> => {
+    const found = githubRepositoryOf((await runGit(["remote", "get-url", "origin"], dir)).stdout);
+    return found && `${found.owner}/${found.repo}`;
   };
 
   /** Clones `remote`, or points the clone there is at it. Refuses a repository that holds something else. */
@@ -358,6 +364,7 @@ export function createBackupClone({ dir, runGit, log }: { dir: string; runGit: R
   return {
     dir,
     exists,
+    repository,
     folders: () => machineFolders(dir),
     /** Every name at the top of the clone, which a new folder can't take. */
     names: () => (existsSync(dir) ? readdirSync(dir) : []),

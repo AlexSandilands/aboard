@@ -428,12 +428,21 @@ describe("a repository taken over that isn't known to be private", { timeout: PR
     const { b, github, sent } = await taken((g) => g.keepSilent(true));
     expect((await b.run()).repository?.held).toBe("unknown");
     // They go on, but nothing gets there, and by the next run GitHub says that it is public.
-    github.removeKeys();
+    const keysBack = github.removeKeys();
     expect(await goOn(b, "unknown")).toMatchObject({ repository: { held: null } });
     github.keepSilent(false);
     github.makePublic(REPO);
     expect((await b.run()).repository?.held).toBe("public");
+    // Known to be public, it stays that when GitHub doesn't say again, though git works: also after a restart.
+    keysBack();
+    github.keepSilent(true);
+    expect((await b.run()).repository?.held).toBe("public");
+    const again = backupsOf(await b.s.restart(), github);
+    expect((await again.run()).repository?.held).toBe("public");
+    expect((await goOn(again, "unknown")).repository?.held).toBe("public");
     expect(sent()).toBe(false);
+    expect(await goOn(again, "public")).toMatchObject({ repository: { held: null }, status: { lastError: null } });
+    expect(sent()).toBe(true);
 
     const other = await taken((g) => g.keepSilent(true));
     expect(await other.b.run()).toMatchObject({ repository: { held: "unknown" } });

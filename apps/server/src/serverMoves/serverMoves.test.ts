@@ -12,6 +12,7 @@ import {
   PASSKEY_NEW_OPTIONS_PATH,
   PASSKEY_NEW_PATH,
   SERVER_MOVES_PATH,
+  type BackedUpBoard,
   type Backups,
   SESSION_PATH,
   type CurrentServerMove,
@@ -1402,6 +1403,56 @@ describe("moving back", () => {
         .every((b) => b.state === "archived"),
     ).toBe(true);
   }, 45_000);
+
+  it("leaves the backup it had before the move alone when that goes to another repository since", async () => {
+    const root = mkdtempSync(join(tmpdir(), `${BRAND.id}-move-backup-`));
+    onTestFinished(() => rmSync(root, { recursive: true, force: true }));
+    const github = createGithubSsh(root);
+    const onGithub = { backupSsh: github.ssh, backupFetch: github.fetch };
+    const git = (repository: string, ...args: string[]) =>
+      execFileSync("git", args, { cwd: github.folderOf(repository), encoding: "utf8", env: testEnv() })
+        .trim()
+        .split("\n");
+    const connect = async (at: Browser, repository: string) => {
+      github.createRepository(repository);
+      const { publicKey } = await at.json<DeployKey>("/api/backup/key", { method: "POST", json: { repository } });
+      github.addKey(repository, publicKey);
+      const backups = await at.json<Backups>("/api/backup/connect", { method: "POST", json: { publicKey } });
+      expect(backups.status.lastError).toBeNull();
+    };
+    const [old, fresh] = await Promise.all([cortex(onGithub), cortex(onGithub)]);
+    const { second } = await seed(old.now());
+    const [atOld, atNew] = await Promise.all([ownerBrowser(old.now()), ownerBrowser(fresh.now())]);
+    await connect(atOld, "kay/first");
+    const started = await startMove(atOld, atNew, fresh.now().server.url);
+    await until(atOld, "verifying");
+    await fresh.restarted();
+    await atOld.json(`${LOCAL_SERVER_MOVES_PATH}/${started.id}/finish`, { method: "POST" });
+
+    const there = await ownerBrowser(fresh.now());
+    const side = `/api/boards/${second.id}`;
+    expect((await there.request(`${side}/archive`, { method: "POST", json: {} })).ok).toBe(true);
+    expect((await there.request(side, { method: "DELETE", json: { name: "Side" } })).ok).toBe(true);
+    await connect(there, "kay/second");
+    expect(git("kay/second", "ls-tree", "-d", "--name-only", "main")).toEqual(["main"]);
+    const back = await there.json<StartedServerMove>(LOCAL_SERVER_MOVES_PATH, {
+      method: "POST",
+      json: { target: { kind: "back" } },
+    });
+    await until(there, "verifying");
+    await old.restarted();
+    await there.json(`${LOCAL_SERVER_MOVES_PATH}/${back.move.id}/finish`, { method: "POST" });
+
+    // The clone it left is of the first repository, with the board that was deleted since.
+    const home = await ownerBrowser(old.now());
+    const listed = await home.json<BackedUpBoard[]>("/api/backup/boards");
+    expect(listed.map((board) => board.folder)).toEqual(["main"]);
+    const { status } = await home.json<Backups>("/api/backup/run", { method: "POST", json: {} });
+    expect(status.lastError).toBeNull();
+    expect(git("kay/second", "ls-tree", "-d", "--name-only", "main")).toEqual(["main"]);
+    const first = git("kay/first", "rev-list", "main");
+    expect(git("kay/second", "rev-list", "main").filter((commit) => first.includes(commit))).toEqual([]);
+  }, 60_000);
 
   it("moving back to a machine's own Cortex keeps its runner here until Finish, so verify and Roll back reach it", async () => {
     const quiet = withoutProcesses({

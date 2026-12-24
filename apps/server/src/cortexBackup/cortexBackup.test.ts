@@ -891,4 +891,43 @@ describe("the server on another computer", { timeout: PROCESS_TEST_TIMEOUT }, ()
     expect(b.folders()).toEqual(["main", "personal"]);
     expect(b.log()).toHaveLength(1);
   });
+
+  it("starts from GitHub's again when the clone it finds is one it left behind, and keeps what only that has", async () => {
+    const b = await backupServer();
+    b.github.createRepository(REPO);
+    const [main] = (await b.s.list()) as [ListedBoard];
+    addTask(b.s, main, "Since taken off GitHub");
+    await b.connect();
+    b.github.removeKeys();
+    addTask(b.s, main, "Made offline");
+    await b.run();
+    await b.s.stop();
+    const clone = join(b.s.config.homeDir, "git-backup");
+    const left = join(tempDir(), "left");
+    const before = git(clone, "rev-list", "HEAD").split("\n");
+    expect(before).toHaveLength(2);
+
+    // It moves away, where the repository is deleted and made again under the same name, and then back.
+    renameSync(clone, left);
+    rmSync(b.github.folderOf(REPO), { recursive: true });
+    b.github.createRepository(REPO);
+    const away = await backupServer({ github: b.github, config: b.s.config });
+    expect((await away.connect()).status.lastError).toBeNull();
+    await away.s.stop();
+    rmSync(clone, { recursive: true });
+    renameSync(left, clone);
+
+    const back = await backupServer({ github: b.github, config: b.s.config });
+    addTask(back.s, main, "Back again");
+    expect((await back.run()).status.lastError).toBeNull();
+    const pushed = git(b.github.folderOf(REPO), "rev-list", "main").split("\n");
+    expect(pushed.filter((commit) => before.includes(commit))).toEqual([]);
+    expect(back.log()).toEqual(["Back up: 1 added", "Back up: 2 added"]);
+    const [kept] = readdirSync(join(b.s.config.homeDir, UNPUSHED_FOLDER));
+    expect(git(join(b.s.config.homeDir, UNPUSHED_FOLDER, kept!), "rev-parse", "HEAD")).toBe(before[0]);
+    // From then on that clone is its own.
+    const next = backupsOf(await back.s.restart(), b.github);
+    await next.run();
+    expect(readdirSync(join(b.s.config.homeDir, UNPUSHED_FOLDER))).toHaveLength(1);
+  });
 });

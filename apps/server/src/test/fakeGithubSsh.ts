@@ -68,9 +68,15 @@ export function createGithubSsh(root: string) {
       state.keys[publicKey.split(" ")[1]!] = { repository, readOnly: opts.readOnly ?? false };
       save();
     },
+    /** Returns what puts them back. */
     removeKeys() {
+      const { keys } = state;
       state.keys = {};
       save();
+      return () => {
+        state.keys = keys;
+        save();
+      };
     },
     folderOf,
   };

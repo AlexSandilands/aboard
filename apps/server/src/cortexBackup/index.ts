@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { hostname } from "node:os";
 import { join } from "node:path";
@@ -29,7 +30,7 @@ import { writeRepoIndex } from "../services/backup/repo.ts";
 import { SAIL_LAST_PLACES_KEY } from "../services/sailKeys.ts";
 import { GENERAL_PROJECT_KEY } from "../services/projects.ts";
 import { createRestoring, type Restoring } from "./restore.ts";
-import { CLONE_FOLDER, NO_BACKUP, patchBackupState, readBackupState, SAVED_BY_FILE } from "./state.ts";
+import { CLONE_FOLDER, CLONE_ID_FILE, NO_BACKUP, patchBackupState, readBackupState, SAVED_BY_FILE } from "./state.ts";
 import { letGoOfClone } from "./unpushed.ts";
 
 // Cortex's one backup, of all its boards, to a GitHub repository of its owner's (docs/features/backup.md, ADR 0052): every
@@ -277,6 +278,28 @@ export function createCortexBackup(
     }
   };
 
+  /**
+   * Whether the clone is this backup's own. Nothing may be read from one that isn't, nor pushed: it can have another
+   * repository's boards and history, or what was since deleted with a repository of the same name.
+   */
+  const isOwn = async (repository: string): Promise<boolean> => {
+    if (!clone.exists()) return false;
+    const file = join(clone.dir, CLONE_ID_FILE);
+    const id = existsSync(file) ? readFileSync(file, "utf8") : null;
+    return id === state().cloneId && (await clone.repository())?.toLowerCase() === repository.toLowerCase();
+  };
+
+  /** Gets the clone ready for a run, a new one when the one there isn't this backup's. */
+  const prepareClone = async (repository: string): Promise<void> => {
+    if (clone.exists() && !(await isOwn(repository))) dropClone(await clone.repository());
+    await clone.prepare(remoteOf(repository));
+    const file = join(clone.dir, CLONE_ID_FILE);
+    if (existsSync(file)) return;
+    const cloneId = randomUUID();
+    patch({ cloneId });
+    writeFileSync(file, cloneId);
+  };
+
   /** Tells a board's inbox once the backup has failed for a day, and takes that back when it works again. */
   const tellBoard = ({ archived, ctx, name }: ReadableBoard): void => {
     if (archived) return;
@@ -310,12 +333,15 @@ export function createCortexBackup(
    */
   const askFirst = async (repository: string): Promise<OpenRepository | null> => {
     if (!state().toConfirm) return null;
-    const isOpen = await askPublic(repository);
+    const said = await askPublic(repository);
     // As it is now: they may have answered while GitHub was asked.
     const { toConfirm } = state();
     if (!toConfirm) return null;
+    // Once known to be public it stays that until GitHub says that it is private, whatever is agreed to meanwhile.
+    const isOpen = said ?? (toConfirm.asks === "public" ? true : null);
     const asks = agreedTo(toConfirm.evenIf, isOpen) ? null : openTo(isOpen);
-    patch({ toConfirm: isOpen === false ? null : { ...toConfirm, asks } });
+    // An answer that didn't cover this one is over.
+    patch({ toConfirm: isOpen === false ? null : { asks, evenIf: asks ? null : toConfirm.evenIf } });
     return asks;
   };
 
@@ -323,7 +349,7 @@ export function createCortexBackup(
   const saveAll = async (repository: string): Promise<string | null> => {
     let error: string | null = null;
     try {
-      await clone.prepare(remoteOf(repository));
+      await prepareClone(repository);
       // Offline, the run still commits here; the next one pushes it.
       error = await clone.pull();
       await clone.moveFlat(() => backupFolderName({ id: "old-board", name: "Old board" }, clone.names()));
@@ -436,8 +462,8 @@ export function createCortexBackup(
       async ready() {
         const { repository } = state();
         if (!repository) throw new AppError("CONFLICT", "Connect a repository on GitHub first");
-        if (!clone.exists()) await backUp();
-        if (!clone.exists()) throw new AppError("CONFLICT", backupFailure(state().failing?.error ?? ""));
+        if (!(await isOwn(repository))) await backUp();
+        if (!(await isOwn(repository))) throw new AppError("CONFLICT", backupFailure(state().failing?.error ?? ""));
         return repository;
       },
     }),

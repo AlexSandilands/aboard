@@ -9,6 +9,8 @@ import type { ServerStore } from "../boards/store.ts";
 export const CLONE_FOLDER = "git-backup";
 /** In the clone, where git doesn't see it: what this computer is called in the backups it saves. */
 export const SAVED_BY_FILE = ".git/saved-by";
+/** Beside it: which clone it is (`cloneId`). */
+export const CLONE_ID_FILE = ".git/clone-id";
 
 const BACKUP_KEY = "backup";
 
@@ -29,13 +31,18 @@ const BackupState = z.object({
   unpushed: z.record(z.string(), z.string()).default({}),
   /** Each board's `instanceId`, by id: what a manifest says of its owner, kept for when the board itself can't. */
   instances: z.record(z.string(), z.string()).default({}),
+  /**
+   * The clone last backed up from. A server that moved away and back finds the clone it left behind, which is of an earlier
+   * time, or of another repository. Null until a run has named one.
+   */
+  cloneId: z.string().nullable().default(null),
   /** The boards made from a folder of a repository, by `owner/name/folder`. */
   broughtBack: z.record(z.string(), z.string()).default({}),
   /** The board whose own backup became this one, as the server was updated (takeOver.ts). */
   takenFrom: z.string().nullable().default(null),
   /**
    * Set while its owner never agreed to that repository for every board: nothing goes there unless it is private, or they go
-   * on (`evenIf`) with what they are asked (`asks`, null until GitHub was). Gone once it is private or a backup got there.
+   * on (`evenIf`) with what they are asked (`asks`, null until GitHub was, and once they answered). Gone once it is private or a backup got there.
    */
   toConfirm: z.object({ asks: OpenRepository.nullable(), evenIf: OpenRepository.nullable() }).nullable().default(null),
 });
