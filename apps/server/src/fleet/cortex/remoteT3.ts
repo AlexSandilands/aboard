@@ -105,7 +105,7 @@ export function withMachineThreads(
  * when none can, the first one's error is the answer.
  */
 export async function machineT3Catalog(
-  machines: readonly Pick<Machine, "id" | "name" | "connection" | "worksHere" | "t3">[],
+  machines: readonly Pick<Machine, "id" | "name" | "connection" | "takesWork" | "t3">[],
   read: (machine: { id: string; name: string }) => Promise<T3ModelCatalog>,
 ): Promise<T3ModelCatalog> {
   const ready = machines.filter(machineT3Ready);

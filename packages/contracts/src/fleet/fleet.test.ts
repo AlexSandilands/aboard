@@ -129,6 +129,12 @@ describe("machine status", () => {
     expect(MachineStatus.parse({ ...base, readiness: "yes" }).readiness).toBeNull();
   });
 
+  it("reads what kind of computer it is, and none from an older runner or one it doesn't know", () => {
+    expect(MachineStatus.parse({ ...base, kind: "laptop" }).kind).toBe("laptop");
+    expect(MachineStatus.parse(base).kind).toBeNull();
+    expect(MachineStatus.parse({ ...base, kind: "mainframe" }).kind).toBeNull();
+  });
+
   it("drops only the T3 part when its state is one this version doesn't know", () => {
     const status = MachineStatus.parse({ ...base, t3: { state: "sleeping", detail: null } });
     expect(status.t3).toBeNull();
@@ -203,7 +209,7 @@ describe("machineT3Unavailable", () => {
 describe("machineT3Ready", () => {
   const machine = (over: Partial<Parameters<typeof machineT3Ready>[0]> = {}) => ({
     connection: "connected" as const,
-    worksHere: true,
+    takesWork: true,
     t3: { state: "connected" as const, detail: null },
     ...over,
   });
@@ -214,7 +220,7 @@ describe("machineT3Ready", () => {
 
   it("isn't one that is away, works for another board, or whose T3 Code can't start threads or hasn't said", () => {
     expect(machineT3Ready(machine({ connection: "unreachable" }))).toBe(false);
-    expect(machineT3Ready(machine({ worksHere: false }))).toBe(false);
+    expect(machineT3Ready(machine({ takesWork: false }))).toBe(false);
     expect(machineT3Ready(machine({ t3: { state: "read-only", detail: null } }))).toBe(false);
     expect(machineT3Ready(machine({ t3: { state: "not-connected", detail: null } }))).toBe(false);
     expect(machineT3Ready(machine({ t3: null }))).toBe(false);

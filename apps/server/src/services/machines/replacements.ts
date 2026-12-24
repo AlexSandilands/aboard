@@ -139,6 +139,7 @@ export function createReplacementsService(
           platform: fresh.platform,
           logins: fresh.logins,
           timeZone: fresh.timeZone,
+          kind: fresh.kind,
           replacedAt: core.now().toISOString(),
           lastSeenAt: fresh.lastSeenAt,
           disconnectedAt: fresh.disconnectedAt,

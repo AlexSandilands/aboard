@@ -37,7 +37,7 @@ import type { ProjectChecks } from "./projectChecks.ts";
 import type { RemoteWork } from "./remoteWork.ts";
 
 // The board's side of each project's folder on a machine (docs/features/fleet.md#projects-on-a-machine,
-// ADR 0019): the Projects part of a machine's card and the Set up dialog. The machine checks and records the folder;
+// ADR 0019): a machine's folders in each project's settings and the Set up dialog. The machine checks and records the folder;
 // the board shows what it last reported, and follows a clone it asked for.
 
 export interface MachineProjects {

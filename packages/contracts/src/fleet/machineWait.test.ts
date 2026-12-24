@@ -21,9 +21,9 @@ describe("why a machine can't take a task now", () => {
     expect(reasonOf({})).toBeNull();
   });
 
-  it("says first that it doesn't work for this board, whatever else holds it up", () => {
-    expect(reasonOf({ worksHere: false, connection: "unreachable" })).toBe("not-for-board");
-    expect(reasonOf({ worksHere: true })).toBeNull();
+  it("says first that it doesn't take new work, whatever else holds it up", () => {
+    expect(reasonOf({ takesWork: false, connection: "unreachable" })).toBe("not-taking-work");
+    expect(reasonOf({ takesWork: true })).toBeNull();
   });
 
   it("names what is missing, its connection first", () => {

@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { SailEngineSettings } from "../sail/sail.ts";
-import { SailLimits } from "../sail/sailLimits.ts";
+import { SAIL_LIMIT_KEYS, SailLimits } from "../sail/sailLimits.ts";
 import { MachineConnection } from "./fleet.ts";
 
 // Sail on a connected machine (docs/features/fleet.md#sail-on-the-machine): Cortex decides every run (ADR 0044) and
@@ -11,14 +11,14 @@ import { MachineConnection } from "./fleet.ts";
 export const FLEET_SAIL_PATH = "/fleet/sail";
 
 /**
- * `PUT /api/sail/fleet/:id/limits`: a machine's limits, partially. `reset` drops them, and the machine goes
- * back to the board's own.
+ * `PUT /api/sail/fleet/:id/limits`: a machine's limits, partially. Only what is sent becomes its own.
+ * `maxConcurrent: null` puts that number alone back on the board's, and `reset` every limit.
  */
 export const UpdateSailLimitsInput = SailLimits.extend({
   quietHours: SailLimits.shape.quietHours.partial(),
 })
   .partial()
-  .extend({ reset: z.literal(true).optional() });
+  .extend({ maxConcurrent: SailLimits.shape.maxConcurrent.nullish(), reset: z.literal(true).optional() });
 export type UpdateSailLimitsInput = z.infer<typeof UpdateSailLimitsInput>;
 
 /**
@@ -54,8 +54,8 @@ export const SailMachine = z.object({
    */
   runsSail: z.boolean().nullable(),
   limits: SailLimits,
-  /** False while it goes by the board's own limits. */
-  ownLimits: z.boolean(),
+  /** The ones set for it; the rest are the board's. */
+  ownLimits: z.array(z.enum(SAIL_LIMIT_KEYS)),
   /** It has taken everything the board last changed of what it sends there: limits, Pause Sail, the approval gate. */
   synced: z.boolean(),
   /** Whether Pause Sail, as it stands on the board, has reached it; null until it has answered since the board started. */

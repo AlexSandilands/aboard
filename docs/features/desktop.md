@@ -277,8 +277,8 @@ action pair, which stays readable in dark, where white on the accent doesn't.
 
 ### Use this computer
 
-On a Cortex page, the Fleet in Settings has a **Use this computer** row (`ThisComputerRow.tsx`), shown only in a
-desktop app new enough to have its two bridge methods. It makes this computer a runner of that Cortex in one click:
+[The Cortex page](fleet.md#the-cortex-page) has a line above its map and list, **Run agents on this computer too?** with
+**Use this computer** (`fleet/thisComputer.tsx`), only in a desktop app new enough to have its two bridge methods. It makes this computer a runner of that Cortex in one click:
 
 1. The page makes a join code on Cortex ([Fleet](fleet.md#joining-with-a-code)) and hands it to the app
    (`useThisComputer`). The app accepts it only from the Cortex page on screen.
@@ -287,9 +287,10 @@ desktop app new enough to have its two bridge methods. It makes this computer a 
 3. On yes, it joins this computer's runner (`ownRunner.ts`) to the app's saved Cortex address (never one the page
    gives) with the code.
 
-The row says where this computer stands (`thisComputerView`): not one of the board's machines yet; joining, until the
-Fleet lists it; running tasks for this board, as its name (or not connected, and why); running tasks for another board,
-which it names, as a machine serves one board; or this computer's server isn't running. A code the user declined or
+The line says where this computer stands (`thisComputerView`): not one of Cortex's machines yet; joining, until Cortex
+lists it; running agents for another Cortex, which it names, with the command that ends that, as a machine serves one; or
+its runner isn't running, with **Look again**. It goes once this computer is one of the machines, which carries the badge
+**This computer**. A code the user declined or
 that failed is cancelled at once. The join survives a restart: it is the runner's `connection.json` and the runner
 setting left on.
 
@@ -496,7 +497,7 @@ home; `--desktop` waits a few seconds and reports the log if the shell exits at 
 | `apps/desktop/src/shellPage.logic.ts`                                         | The app's own pages and their actions                                                                                                                                          |
 | `apps/desktop/src/thisComputer.ts`                                            | Use this computer: this computer's runner, the native dialog, the join                                                                                                         |
 | `apps/web/src/components/desktop/DesktopBoardRows.tsx`, `useDesktopBoards.ts` | Settings' Board on screen and Cortex rows                                                                                                                                      |
-| `apps/web/src/components/settings/fleet/ThisComputerRow.tsx`                  | The Fleet's Use this computer row                                                                                                                                              |
+| `apps/web/src/components/settings/fleet/thisComputer.tsx`                  | The Use this computer line                                                                                                                                              |
 | `apps/desktop/src/updater.ts`                                                 | `Updater`: checks, downloads, installs; the update state                                                                                                                       |
 | `apps/desktop/src/releases.ts`                                                | `ReleaseFeed`: the published releases from the GitHub API, once per run                                                                                                        |
 | `apps/web/src/components/desktop/ReleaseNotesDialog.tsx`                      | The release notes dialog; `ReleaseNotesHost` opens it after an update                                                                                                          |

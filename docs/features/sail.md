@@ -161,13 +161,12 @@ Engine-wide settings are one `sailEngine` key in the `settings` table, and Pause
 | `worktreeRetentionDays` | 7                              | Days a finished headless run's worktree is kept when Cortex hasn't had it cleaned sooner (its PR merged) |
 | `agentDefaults`         | auto, $5, 60 min, T3's default | What agent automations run with unless they override it ([below](#agent-defaults))                       |
 
-**On a server with several boards** a machine's limits are for all its boards together, and a board may set lower numbers
-or quiet hours of its own under them; boards take turns when the machine is full
+**On a server with several boards** a machine's limits are for all its boards together, and the boards take turns when the machine is full
 ([fleet](fleet.md#a-machine-for-several-boards)).
 
 **On connected machines.** The server starts no agent itself, so its agent runs are held to the limits of the machine
-they go to. A machine has its own max concurrent, daily caps and quiet hours (`SailLimits`), set on its **Limits** tab in
-Settings › Cortex; until set it goes by the board's, in Settings → Agent controls. The engine asks `machineAgentHold`
+they go to. A machine has its own max concurrent, daily caps and quiet hours (`SailLimits`); without its own it goes by
+Settings → Agent controls. Only **Agents at once** can be set for one machine now, in its settings on the Cortex page. The engine asks `machineAgentHold`
 (`sail/limits.ts`) for the machine a run counts on, by that machine's clock, and a run counts toward the machine it ran
 on (`sail_runs.ran_on_id`). A scheduled custom automation's check goes by the machine it runs on too, so a check
 script isn't run in the machine's quiet hours because the board's allow it; on Any machine it is picked as its items'
@@ -516,7 +515,7 @@ switches nothing on either: what it saves stays off until the owner says yes ([d
 | `PATCH /api/sail/engine`                                                                                  | Updates engine settings; `quietHours` may be partial                                                                                                                                                                                            |
 | `POST /api/sail/pause`, `/resume`                                                                         | Pause Sail, and back                                                                                                                                                                                                                            |
 | `GET /api/sail/fleet`                                                                                     | Each connected machine that runs Sail: its limits, whether it has the latest settings and Pause Sail, its runs today                                                                                                                            |
-| `PUT /api/sail/fleet/:id/limits`                                                                          | A machine's own limits, partially; `{"reset": true}` goes back to the board's                                                                                                                                                                   |
+| `PUT /api/sail/fleet/:id/limits`                                                                          | A machine's own limits, partially; `{"maxConcurrent": null}` puts that number back on the board's, `{"reset": true}` all of them                                                                                                                                                                   |
 | `PUT /api/sail/custom/:id/machine`                                                                        | Pins a scheduled custom automation to a machine (`{"machineId": null}`: each project's machine, and `"any"`: Any machine)                                                                                                                       |
 | `GET /api/sail/modes`                                                                                     | Every switch that is set (not Inherit) at any scope, as `{ scopeKind, scopeId, automation, mode }`: the one read the Where it runs widget needs for its exceptions, instead of a scope per project and epic                                     |
 | `GET /api/sail/board`, `/projects/:id`, `/projects/:id/epics/:epicId`                                     | Each automation at that scope: its own mode and config, and what it resolves to (an epic's through its project and the board)                                                                                                                   |

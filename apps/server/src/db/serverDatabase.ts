@@ -280,6 +280,21 @@ const MIGRATIONS: readonly string[] = [
     updated_at TEXT NOT NULL
   ) STRICT;
   `,
+  // Takes new work is one switch for the machine, and its limits are the machine's alone: no board has its own any more
+  // (ADR 0038). Off only where every board had it off: with one board there was no switch, so what it had set before
+  // didn't count.
+  `
+  ALTER TABLE machines ADD COLUMN takes_work INTEGER NOT NULL DEFAULT 1;
+  UPDATE machines SET takes_work = 0
+  WHERE (SELECT COUNT(*) FROM boards WHERE archived_at IS NULL) > 1
+    AND NOT EXISTS (
+      SELECT 1 FROM boards b WHERE b.archived_at IS NULL AND NOT EXISTS (
+        SELECT 1 FROM machine_boards mb
+        WHERE mb.machine_id = machines.id AND mb.board_id = b.id AND mb.off_at IS NOT NULL
+      )
+    );
+  DROP TABLE machine_boards;
+  `,
 ];
 
 /** The schema this version writes: a copy from a newer one can't be read (a server move, ADR 0043). */

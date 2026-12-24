@@ -352,7 +352,7 @@ export function machineStatusText(ref: string, status: MachineCodeState, now: nu
   if (state.noCheckout) {
     return (
       `${ref} runs on ${name} (online), which has no folder for this project, so nothing of the task's code was read ` +
-      "there: what it has, if anything, is unknown. Its folder is chosen on that machine (Settings › Cortex)."
+      "there: what it has, if anything, is unknown. Its folder there is chosen under Settings › Projects."
     );
   }
   const lines = [

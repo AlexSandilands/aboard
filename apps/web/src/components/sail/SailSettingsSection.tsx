@@ -169,7 +169,7 @@ function EngineSections({ engine }: { engine: SailEngineSettings }) {
 }
 
 /**
- * Spending & timing: Sail's limits on this board. A machine's own are on its Fleet row, the one place they are edited
+ * Spending & timing: Sail's limits on this board. How many a machine runs at once can be its own, set on the Cortex page
  * (fleet.md#sail-on-the-machine). Each machine counts only its own runs, on its own clock.
  */
 function LimitsSection({ engine }: { engine: SailEngineSettings }) {

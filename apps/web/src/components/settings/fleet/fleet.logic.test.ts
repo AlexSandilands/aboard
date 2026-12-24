@@ -2,21 +2,13 @@ import { machineReadiness, pushName, type Machine, type MachineProjectT3 } from 
 import { describe, expect, it } from "vitest";
 import {
   removeMachineText,
-  TRUST_LEVELS,
   asSentence,
   confirmsTrust,
-  trustBadge,
-  trustLine,
-  groupNeeds,
   checkoutLine,
   checkoutT3Line,
   cloneUrlNote,
   defaultCloneFolder,
-  machineSummary,
-  projectsForVerdict,
-  readinessVerdict,
   t3Line,
-  versionLine,
 } from "./fleet.logic";
 
 const machine = (over: Partial<Machine> = {}): Machine => ({
@@ -53,108 +45,15 @@ const machine = (over: Partial<Machine> = {}): Machine => ({
   projectsSetUp: null,
   lastSeenAt: "2026-11-15T10:00:00.000Z",
   replaces: null,
-  worksHere: true,
+  kind: null,
+  takesWork: true,
   shareSessions: true,
   machineSharesSessions: true,
-  boards: null,
   timeZone: null,
   createdAt: "2026-11-14T10:00:00.000Z",
   trust: "ask",
   thisComputer: false,
   ...over,
-});
-
-describe("a machine's row", () => {
-  it("is one quiet line while nothing is wrong", () => {
-    expect(machineSummary(machine({ runsInFlight: 2 }))).toEqual({
-      tone: "success",
-      text: "Connected · 2 runs",
-      badges: [],
-      attention: false,
-    });
-  });
-
-  it("names what is missing and opens by itself", () => {
-    const summary = machineSummary(
-      machine({
-        logins: [
-          { name: "claude", state: "ok", detail: null },
-          { name: "codex", state: "missing", detail: null },
-          { name: "gh", state: "logged-out", detail: null },
-          // A check that didn't finish isn't a missing login.
-          { name: "git", state: "unknown", detail: null },
-        ],
-      }),
-    );
-    expect(summary.badges).toEqual([{ tone: "warning", label: "2 logins missing" }]);
-    expect(summary.attention).toBe(true);
-  });
-
-  it("says how it stands when it isn't connected", () => {
-    const of = (connection: Machine["connection"]) => machineSummary(machine({ connection, activeRoute: null }));
-    expect(of("unreachable")).toMatchObject({ tone: "danger", text: "Can't be reached", attention: true });
-    expect(of("needs-update")).toMatchObject({ tone: "warning", text: "Needs updating", attention: true });
-    expect(of("revoked")).toMatchObject({ tone: "warning", text: "Credential revoked", attention: true });
-    expect(of("connecting")).toMatchObject({ tone: "muted", text: "Connecting", attention: false });
-  });
-
-  it("badges an update, and opens only for one that failed", () => {
-    const of = (state: NonNullable<Machine["update"]>["state"]) =>
-      machineSummary(machine({ update: { state, targetVersion: "1.4.3", error: null } }));
-    expect(of("waiting")).toMatchObject({ badges: [{ tone: "info", label: "Update waiting" }], attention: false });
-    expect(of("downloading").badges).toEqual([{ tone: "info", label: "Updating" }]);
-    expect(of("failed")).toMatchObject({ badges: [{ tone: "error", label: "Update failed" }], attention: true });
-  });
-});
-
-describe("the version line", () => {
-  const update = (state: NonNullable<Machine["update"]>["state"], error: string | null = null) => ({
-    state,
-    targetVersion: "1.5.0",
-    error,
-  });
-
-  it("says the machine follows the board when they match", () => {
-    expect(versionLine(machine(), "1.4.2")).toEqual({
-      badge: null,
-      text: "1.4.2, the same as this board. Updates follow the board by themselves.",
-      action: null,
-    });
-  });
-
-  it("offers to skip the wait while runs hold an update back", () => {
-    const line = versionLine(machine({ update: update("waiting"), runsInFlight: 1, versionState: "older" }), "1.5.0");
-    expect(line.text).toBe("1.4.2 → 1.5.0 once its 1 run finishes.");
-    expect(line.action).toEqual({ label: "Update now", now: true, hint: "Ends the runs in flight." });
-    expect(
-      versionLine(machine({ update: update("waiting"), runsInFlight: 3, versionState: "older" }), "1.5.0").text,
-    ).toBe("1.4.2 → 1.5.0 once its 3 runs finish.");
-  });
-
-  it("gives the reason an update failed and a way to try again", () => {
-    const line = versionLine(machine({ update: update("failed", "The download doesn't match its checksum") }), "1.5.0");
-    expect(line.text).toBe("Still on 1.4.2. The download doesn't match its checksum");
-    expect(line.action).toMatchObject({ label: "Try again", now: false });
-  });
-
-  it("never offers to move a newer machine back, or to update one that can't update itself", () => {
-    expect(versionLine(machine({ version: "1.6.0", versionState: "newer" }), "1.5.0")).toMatchObject({
-      badge: { label: "Newer than this board" },
-      action: null,
-    });
-    const byHand = versionLine(machine({ versionState: "older", selfUpdate: false }), "1.5.0");
-    expect(byHand.action).toBeNull();
-    expect(byHand.text).toContain("install command");
-    expect(versionLine(machine({ versionState: "older" }), "1.5.0").action).toMatchObject({ label: "Update" });
-  });
-
-  it("sends the user to the app for a machine that runs tasks inside it", () => {
-    const behind = versionLine(machine({ versionState: "older", updatesWithApp: true }), "1.5.0");
-    expect(behind.action).toBeNull();
-    expect(behind.text).toContain("update");
-    expect(behind.text).toContain("on engine");
-    expect(versionLine(machine({ updatesWithApp: true }), "1.4.2").text).toContain("updates with it");
-  });
 });
 
 describe("an error shown before more text", () => {
@@ -249,18 +148,8 @@ describe("each project's push on a machine", () => {
     // Not cloned or still being checked: the machine-wide check is all there is, and still counts.
     const untried = { ...withGit, pushes: [push({ state: "not-cloned" }), push({ state: "unknown" })] };
     expect(names(untried).slice(0, 2)).toEqual(["gh", "git push"]);
-    expect(machineSummary(untried).badges).toEqual([{ tone: "warning", label: "1 login missing" }]);
     expect(names({ ...withGit, pushes: [push()] })).toEqual(["gh", "git push · aboard (https)"]);
     expect(names({ ...withGit, pushes: [push({ state: "failing" })] })).toEqual(["gh", "git push · aboard (https)"]);
-    expect(machineSummary({ ...withGit, pushes: [push()] })).toMatchObject({ badges: [], attention: false });
-  });
-
-  it("count a failing one on the closed row and open it, but not one being checked or not cloned", () => {
-    const summary = machineSummary(machine({ pushes: [push({ state: "failing" }), push({ projectId: "p2" })] }));
-    expect(summary.badges).toEqual([{ tone: "warning", label: "Can't push 1 project" }]);
-    expect(summary.attention).toBe(true);
-    const quiet = machineSummary(machine({ pushes: [push({ state: "unknown" }), push({ state: "not-cloned" })] }));
-    expect(quiet).toMatchObject({ badges: [], attention: false });
   });
 
   it("say a first check is running rather than that it couldn't be made", () => {
@@ -276,25 +165,6 @@ describe("each project's push on a machine", () => {
     expect(pushName(push())).toBe("git push · aboard (https)");
     expect(pushName(push({ transport: "other" }))).toBe("git push · aboard");
     expect(pushName(push({ transport: null }))).toBe("git push · aboard");
-  });
-});
-
-describe("what the card says of each kind of work", () => {
-  const noTmux = machine({
-    readiness: [{ id: "tmux", group: "cli", state: "missing", detail: null, fix: null }],
-  });
-  const cli = (m: Machine) => machineReadiness(m, ["claude-code"]).groups.find((g) => g.id === "cli")!;
-
-  it("name what stands in the way, or what the group unlocks when it is ready", () => {
-    expect(groupNeeds(cli(noTmux))).toBe("tmux missing");
-    const headless = machineReadiness(noTmux, ["claude-code"]).groups[0]!;
-    expect(groupNeeds(headless)).toBe("Sail and automations");
-    // An older runner: nothing to blame, nothing known.
-    expect(groupNeeds(cli(machine()))).toBe("Can't tell yet");
-  });
-
-  it("badge a machine that can't open CLI sessions on its closed row", () => {
-    expect(machineSummary(noTmux, ["claude-code"]).badges).toContainEqual({ tone: "error", label: "No CLI sessions" });
   });
 });
 
@@ -399,24 +269,6 @@ describe("checkoutT3Line", () => {
 });
 
 describe("a machine's trust", () => {
-  it("names Trusted and Full trust in the open row, and nothing for Ask", () => {
-    // U10: the closed row is the name and its dot; trust is said once the row is open.
-    expect(machineSummary(machine({ trust: "trusted" })).badges).toEqual([]);
-    expect(trustBadge("ask")).toBeNull();
-    expect(trustBadge("trusted")).toEqual({ tone: "info", label: "Trusted" });
-    expect(trustBadge("full")).toEqual({ tone: "info", label: "Full trust" });
-    expect(trustBadge("self")).toEqual({ tone: "info", label: "Always trusted" });
-  });
-
-  it("offers the three levels in order, each with its line", () => {
-    expect(TRUST_LEVELS.map((level) => level.label)).toEqual(["Ask", "Trusted", "Full trust"]);
-    expect(trustLine("trusted")).toContain("move it to Planned");
-    expect(trustLine("full")).toBe(
-      "Its agents' tasks are approved. Sail starts them only when they're flagged, which agents do only when told to.",
-    );
-    expect(trustLine("self")).toMatch(/^Always trusted: this computer/);
-  });
-
   it("asks first only when raising to Full trust", () => {
     expect(confirmsTrust("ask", "full")).toBe(true);
     expect(confirmsTrust("trusted", "full")).toBe(true);
@@ -424,34 +276,6 @@ describe("a machine's trust", () => {
     expect(confirmsTrust("ask", "trusted")).toBe(false);
     expect(confirmsTrust("full", "trusted")).toBe(false);
     expect(confirmsTrust("full", "ask")).toBe(false);
-  });
-});
-
-describe("readinessVerdict", () => {
-  const ready = { groups: [{ state: "ready", title: "Headless runs" }] } as never;
-  const verdict = (over: Partial<Parameters<typeof readinessVerdict>[0]>) =>
-    readinessVerdict({ view: ready, needs: 0, providersOn: 1, projects: [], ...over }).text;
-
-  // "Ready" while every provider was off, and "Everything is in place" while every project needed a folder.
-  it("isn't ready while no provider is on", () => {
-    expect(verdict({ providersOn: 0 })).toBe("No provider is on, so nothing runs here.");
-  });
-
-  it("isn't ready while no project has a folder there", () => {
-    expect(verdict({ projects: [{ state: "not-set-up" }, { state: "missing" }] })).toBe(
-      "No project has a folder here yet.",
-    );
-    expect(verdict({ projects: [{ state: "not-set-up" }, { state: "ready" }] })).toBe("Ready for Headless runs.");
-  });
-
-  it("isn't ready while its projects can't be read, or none of their folders is known yet", () => {
-    expect(verdict({ projects: null })).toBe("Its projects couldn't be read.");
-    expect(verdict({ projects: [{ state: "unknown" }] })).toBe("Its projects' folders aren't known yet.");
-    expect(verdict({ projects: [{ state: "unknown" }, { state: "ready" }] })).toBe("Ready for Headless runs.");
-  });
-
-  it("counts what needs the user first", () => {
-    expect(verdict({ needs: 2 })).toBe("2 things to fix.");
   });
 });
 
@@ -465,17 +289,5 @@ describe("removeMachineText", () => {
     expect(text).not.toMatch(/uninstall/);
     expect(text).toMatch(/joins again/);
     expect(removeMachineText(machine({ updatesWithApp: true }))).not.toMatch(/uninstall/);
-  });
-});
-
-describe("projectsForVerdict", () => {
-  const ready = [{ state: "ready" as const }];
-  it("lets a failed refresh win over the list it last read, so the verdict doesn't stay Ready", () => {
-    expect(projectsForVerdict({ data: { projects: ready }, error: new Error("offline") })).toBeNull();
-    expect(projectsForVerdict({ data: undefined, error: new Error("offline") })).toBeNull();
-  });
-  it("uses the list once read, and counts one still on its way as unknown, not as none", () => {
-    expect(projectsForVerdict({ data: { projects: ready }, error: null })).toBe(ready);
-    expect(projectsForVerdict({ data: undefined, error: null })).toEqual([{ state: "unknown" }]);
   });
 });

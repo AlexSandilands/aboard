@@ -85,7 +85,7 @@ describe("T3 Code's models for the board's pickers", () => {
     id: string,
     t3: "connected" | "not-connected",
     connection: "connected" | "unreachable" = "connected",
-  ) => ({ id, name: id, connection, worksHere: true, t3: { state: t3, detail: null } }) as const;
+  ) => ({ id, name: id, connection, takesWork: true, t3: { state: t3, detail: null } }) as const;
   const catalog = (from: string) => ({ providers: [], favorites: [{ instanceId: "claudeAgent", model: from }] });
 
   it("are read from the first machine whose T3 Code is connected, the next when it can't answer", async () => {

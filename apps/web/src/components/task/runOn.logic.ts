@@ -430,7 +430,7 @@ const withoutSetUp = (detail: string): string =>
   detail === "Set up…" ? WAIT_DETAIL["not-set-up"] : detail.replace(/ · Set up…$/, "");
 
 const WAIT_DETAIL: Record<MachineWait["reason"], string> = {
-  "not-for-board": "Doesn't work for this board",
+  "not-taking-work": "Takes no new work",
   offline: "Offline",
   update: "Needs an update",
   "not-set-up": "Not set up",

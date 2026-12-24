@@ -224,7 +224,7 @@ export function createApprovalsService(
   const waitsForGo = (task: TaskRecord): AppError =>
     new AppError(
       "NEEDS_APPROVAL",
-      `${taskLabel(task)} came from ${task.approval?.by?.name ?? "a Trusted machine"}, which is Trusted: nothing starts ` +
+      `${taskLabel(task)} came from ${task.approval?.by?.name ?? "a machine"}, whose tasks go to Backlog: nothing starts ` +
         "on it until the user moves it to Planned or starts it, on the board. Don't start it another way.",
     );
 

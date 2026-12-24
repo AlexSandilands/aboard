@@ -1135,6 +1135,7 @@ describe("restoreBoardLive", { timeout: DISK_TEST_TIMEOUT }, () => {
         disconnectedAt: null,
         note: null,
         timeZone: null,
+        kind: null,
         replacedAt: null,
         createdAt: "2026-01-01T00:00:00.000Z",
       });
@@ -1190,6 +1191,7 @@ describe("restoreBoardLive", { timeout: DISK_TEST_TIMEOUT }, () => {
         disconnectedAt: null,
         note: null,
         timeZone: null,
+        kind: null,
         replacedAt: null,
         createdAt: "2026-01-01T00:00:00.000Z",
       });
@@ -1232,6 +1234,7 @@ describe("restoreBoardLive", { timeout: DISK_TEST_TIMEOUT }, () => {
         disconnectedAt: null,
         note: null,
         timeZone: null,
+        kind: null,
         replacedAt: null,
         createdAt: "2026-01-01T00:00:00.000Z",
       });

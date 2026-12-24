@@ -4,7 +4,7 @@ import { useCallback } from "react";
 import { useOpenSettings } from "~/components/settings/shell/settingsNavigation";
 import { toastManager } from "~/components/ui/toast";
 import { ApiError, api } from "~/lib/api";
-import { useMachineFocus } from "~/state/fleet";
+import { machineT3Anchor } from "~/state/fleet";
 import { queryKeys } from "~/state/queries";
 import { useDialogs } from "~/state/ui";
 import { t3OfferAction, type T3OfferAction } from "./t3Offer.logic";
@@ -54,8 +54,7 @@ export function useT3OfferToast() {
         if (action?.kind === "start") {
           openT3Launch(taskId);
         } else if (action) {
-          useMachineFocus.getState().focus(action.machineId);
-          openSettings("server.fleet.list");
+          openSettings(machineT3Anchor(action.machineId));
         }
       };
       const toastId: string = toastManager.add({

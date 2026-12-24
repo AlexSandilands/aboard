@@ -156,7 +156,7 @@ const machineThreadsSeen = (task: Pick<TaskSummary, "links">, at: Date): Pick<Ta
 export function machineAgentHold(s: Services, machineId: string, at: Date): AgentHold | null {
   const usage = usageAt(s, at, machineId);
   const active = usage.active + machineWorkingAgents(s, machineId, at);
-  const own = holdOf(s.sail.machineLimits(machineId).here, { ...usage, active }, at, zoneOf(s, machineId));
+  const own = holdOf(s.sail.machineLimits(machineId).limits, { ...usage, active }, at, zoneOf(s, machineId));
   if (own) return own;
   // A machine that works for several boards: what the others have taken of it counts too.
   const share = s.sail.machineShareOn(machineId, at);

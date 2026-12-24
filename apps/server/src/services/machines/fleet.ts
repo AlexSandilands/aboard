@@ -8,6 +8,7 @@ import {
   MachineCliPaths,
   MachineProviderReport,
   ProviderReportPart,
+  type MachineKind,
   type MachineLogin,
   type MachineRoute,
   type ProviderId,
@@ -15,7 +16,7 @@ import {
 } from "@repo/contracts";
 import { z } from "zod";
 import type { MachineRecord } from "../../db/repos/fleet.ts";
-import { sharedFieldsOf, type ServerMachineRecord } from "../../db/repos/serverMachines.ts";
+import { sharedFieldsOf, type MachineSwitch, type ServerMachineRecord } from "../../db/repos/serverMachines.ts";
 import { AppError, notFound } from "../../errors.ts";
 import type { Core } from "../core.ts";
 import { assembleSummaries } from "../summaries.ts";
@@ -30,6 +31,7 @@ export interface MachineObservation {
   platform?: string | null;
   logins?: MachineLogin[] | null;
   timeZone?: string | null;
+  kind?: MachineKind | null;
 }
 
 export interface FleetService {
@@ -84,26 +86,37 @@ export interface FleetService {
   setCliPath(id: string, provider: ProviderId, path: string | null): MachineCliPaths;
   /** Share session history: whether the transcripts of the sessions that ran on the machine may be read from here. */
   sharesSessions(id: string): boolean;
+  /** Takes new work: whether Cortex sends the machine anything new, for any board. */
+  takesWork(id: string): boolean;
 }
 
-/** Where Share session history is kept: the server's list of machines, as it is the machine's for every board. */
-export interface SessionSharing {
-  of(machineId: string): boolean;
+const SWITCH_LABELS: Record<MachineSwitch, string> = {
+  shareSessions: "Share session history",
+  takesWork: "Takes new work",
+};
+
+/** Why one of a machine's switches can't change: the server's list doesn't have the machine (`settable`). */
+export const notListed = (key: MachineSwitch): string =>
+  `This machine isn't on the server's list of machines, so ${SWITCH_LABELS[key]} can't be changed for it`;
+
+/** Where a machine's switches are kept: the server's list of machines, as they are the machine's for every board. */
+export interface MachineSwitches {
+  isOn(machineId: string, key: MachineSwitch): boolean;
   /** Throws CONFLICT when the machine can't be switched (`settable`). */
-  set(machineId: string, on: boolean): void;
+  set(machineId: string, key: MachineSwitch, on: boolean): void;
   /** Whether `set` will take the machine once its row is written, so an update can refuse before it writes anything. */
   settable(machineId: string): boolean;
 }
 
-/** A board with no server around it (a test of one board) keeps it in memory. */
-function sharingInMemory(): SessionSharing {
+/** A board with no server around it (a test of one board) keeps them in memory. */
+function switchesInMemory(): MachineSwitches {
   const off = new Set<string>();
   return {
-    of: (machineId) => !off.has(machineId),
+    isOn: (machineId, key) => !off.has(`${key}:${machineId}`),
     settable: () => true,
-    set(machineId, on) {
-      if (on) off.delete(machineId);
-      else off.add(machineId);
+    set(machineId, key, on) {
+      if (on) off.delete(`${key}:${machineId}`);
+      else off.add(`${key}:${machineId}`);
     },
   };
 }
@@ -152,7 +165,7 @@ const parseStored = (json: string): unknown => {
 
 export function createFleetService(
   core: Pick<Core, "repos" | "now" | "write" | "bus">,
-  sharing: SessionSharing = sharingInMemory(),
+  switches: MachineSwitches = switchesInMemory(),
 ): FleetService {
   const repo = core.repos.fleet;
 
@@ -219,6 +232,7 @@ export function createFleetService(
           disconnectedAt: null,
           note: null,
           timeZone: null,
+          kind: null,
           replacedAt: null,
           createdAt: core.now().toISOString(),
         };
@@ -231,12 +245,8 @@ export function createFleetService(
 
     update(id, input) {
       // Refused before the write, so a rename sent with it isn't saved under an error.
-      if (input.shareSessions !== undefined && !sharing.settable(id)) {
-        throw new AppError(
-          "CONFLICT",
-          "This machine isn't on the server's list of machines, so Share session history can't be changed for it",
-        );
-      }
+      const switched = (["shareSessions", "takesWork"] as const).filter((key) => input[key] !== undefined);
+      if (switched[0] && !switches.settable(id)) throw new AppError("CONFLICT", notListed(switched[0]));
       const updated = core.write(() => {
         const machine = get(id);
         if (input.prefix !== undefined && input.prefix !== machine.prefix) {
@@ -259,11 +269,12 @@ export function createFleetService(
         return next;
       });
       // After the row's write, which puts a machine new to the server's list on it.
-      if (input.shareSessions !== undefined) sharing.set(id, input.shareSessions);
+      for (const key of switched) switches.set(id, key, input[key]!);
       return updated;
     },
 
-    sharesSessions: (id) => sharing.of(id),
+    sharesSessions: (id) => switches.isOn(id, "shareSessions"),
+    takesWork: (id) => switches.isOn(id, "takesWork"),
 
     remove(id) {
       core.write((fx) => {
@@ -288,6 +299,7 @@ export function createFleetService(
           platform: seen.platform ?? machine.platform,
           logins: seen.logins ?? machine.logins,
           timeZone: seen.timeZone ?? machine.timeZone,
+          kind: seen.kind ?? machine.kind,
           lastSeenAt: core.now().toISOString(),
         };
         repo.update(next);
@@ -399,6 +411,7 @@ export function createFleetService(
           lastSeenAt: null,
           disconnectedAt: null,
           timeZone: null,
+          kind: null,
         };
         repo.insert(machine);
         added = true;
