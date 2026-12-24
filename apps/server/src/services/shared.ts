@@ -1,9 +1,8 @@
-import { effectiveVariables, type BoardEvent } from "@repo/contracts";
+import { effectiveVariables } from "@repo/contracts";
 import type { AutomationRequestsService } from "./automationRequests.ts";
-import type { Core } from "./core.ts";
+import type { Core, Effects } from "./core.ts";
 import type { CustomAutomationsService } from "./customAutomations.ts";
-import { loadSailStatus, type SailService } from "./sail.ts";
-import { storedProviderList } from "./settings.ts";
+import type { SailService } from "./sail.ts";
 import { switchesFollowed, type SharedChange } from "./sharedRepos.ts";
 import type { SkillsService } from "./skills.ts";
 
@@ -45,32 +44,22 @@ export function createSharedService(
     deps.skills.forgetGone();
   };
 
+  /** What the board's open pages show of `change`. */
+  const show = (fx: Omit<Effects, "log">, change: SharedChange) => {
+    if (change.settings) fx.settings();
+    if (change.providers) fx.providers();
+    if (change.sail) fx.sail();
+    if (change.skills) fx.skills();
+    if (change.prompts) fx.suggestions();
+    // Whether a review is stuck depends on the limit, so reviewed cards change with it.
+    if (change.reviewLimit) for (const taskId of repos.reviews.taskIds()) fx.task(taskId);
+  };
+
   return {
     follow(change) {
-      if (deps.readOnly()) {
-        const events: BoardEvent[] = [
-          ...(change.settings ? [{ type: "settings.changed" as const }] : []),
-          ...(change.skills ? [{ type: "skills.changed" as const }] : []),
-          ...(change.sail ? [{ type: "sail.changed" as const, sail: loadSailStatus(repos) }] : []),
-          ...(change.providers
-            ? [
-                {
-                  type: "providers.changed" as const,
-                  providers: storedProviderList(repos.settings.get("providers")),
-                },
-              ]
-            : []),
-        ];
-        for (const event of events) core.bus.publish(event);
-        return;
-      }
+      if (deps.readOnly()) return core.announce((fx) => show(fx, change));
       core.write((fx) => {
-        if (change.settings) fx.settings();
-        if (change.providers) fx.providers();
-        if (change.sail) fx.sail();
-        if (change.skills) fx.skills();
-        // Whether a review is stuck depends on the limit, so reviewed cards change with it.
-        if (change.reviewLimit) for (const taskId of repos.reviews.taskIds()) fx.task(taskId);
+        show(fx, change);
         if (change.automations || change.skills) sweep();
         if (change.lifted) deps.sail.startAfresh();
         else deps.sail.switchedElsewhere(change.switched);

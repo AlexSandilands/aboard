@@ -101,6 +101,27 @@ interface Pending {
   shared: { open: OpenTransaction; change: SharedChange } | null;
 }
 
+const nothingPending = (): Pending => ({
+  tasks: new Set(),
+  replanned: new Set(),
+  workedOn: new Set(),
+  details: new Set(),
+  projects: new Set(),
+  deletedProjects: new Set(),
+  deletedTasks: new Set(),
+  labelColors: false,
+  sail: false,
+  finishing: new Set(),
+  notified: [],
+  notificationsChanged: false,
+  suggestions: false,
+  skills: false,
+  providers: false,
+  settings: false,
+  timeZone: null,
+  shared: null,
+});
+
 /**
  * What a board shares with the others on its server (ADRs 0033, 0050): the devices, and one set of settings, with Sail's
  * switches for every project, the custom automations and the skills (`SharedRepos`). A server with no list of boards (a
@@ -150,6 +171,11 @@ export interface Core {
    * they can't commit as one: the server's commits right after the board's, and both roll back when `fn` throws.
    */
   write<T>(fn: (fx: Effects) => T): T;
+  /**
+   * Publishes the events of `fn`'s effects and writes nothing: what an archived board, which nothing may write to, tells
+   * its open pages of a change made on another board.
+   */
+  announce(fn: (fx: Omit<Effects, "log">) => void): void;
   /**
    * An id for something a service makes (a step, a link). Random, except inside `withIds`, where the ids another
    * machine gave the same things are handed out again, in order, so both name them the same.
@@ -354,26 +380,7 @@ export function createCore(deps: {
     if (pending) return fn(effectsFor(pending));
     const refused = deps.readOnly?.() ?? null;
     if (refused) throw new AppError("CONFLICT", refused);
-    const p: Pending = {
-      tasks: new Set(),
-      replanned: new Set(),
-      workedOn: new Set(),
-      details: new Set(),
-      projects: new Set(),
-      deletedProjects: new Set(),
-      deletedTasks: new Set(),
-      labelColors: false,
-      sail: false,
-      finishing: new Set(),
-      notified: [],
-      notificationsChanged: false,
-      suggestions: false,
-      skills: false,
-      providers: false,
-      settings: false,
-      timeZone: null,
-      shared: null,
-    };
+    const p = nothingPending();
     pending = p;
     let result: ReturnType<typeof fn>;
     try {
@@ -405,6 +412,7 @@ export function createCore(deps: {
     } finally {
       pending = null;
     }
+    if (p.shared?.change.prompts) p.suggestions = true;
     flush(p);
     for (const hook of afterCommitHooks) hook();
     if (p.shared) deps.sharedChanged?.(p.shared.change);
@@ -435,6 +443,11 @@ export function createCore(deps: {
       return new Date(lastStamp).toISOString();
     },
     write,
+    announce(fn) {
+      const p = nothingPending();
+      fn(effectsFor(p));
+      flush(p);
+    },
     newId() {
       const id = supplied?.shift() ?? randomUUID();
       recording?.push(id);

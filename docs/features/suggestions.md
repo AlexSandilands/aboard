@@ -74,7 +74,8 @@ longer in use or that the board no longer has, or a text that changed since the 
 
 Statuses: `open`, `accepted`, `rejected`, `stale`, `superseded`. A decided suggestion records who decided, when,
 and an `outcome` line (what was written, or why it went stale). Every change publishes `suggestions.changed` with the
-open count, and the web app refetches the list.
+open count, and the web app refetches the list. So does a change to a skill, a custom automation or which of them is
+used, on any board of the server, since an open suggestion may be out of date with it.
 
 ### The Settings section
 

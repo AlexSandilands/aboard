@@ -31,6 +31,11 @@ export interface SharedChange {
   reviewLimit: boolean;
   /** A custom automation was written: one may be gone, or have lost what it waited for. */
   automations: boolean;
+  /**
+   * The text or the use of a prompt or a skill may have changed, which decides whether an agent's suggestion for it is
+   * still up to date (services/suggestions.ts).
+   */
+  prompts: boolean;
   /** The automations whose switch for every project was written, each with its row before; null for none. */
   switched: Map<string, SailSetting | null>;
   /** Pause Sail was lifted. */
@@ -46,6 +51,7 @@ export const noSharedChange = (): SharedChange => ({
   skills: false,
   reviewLimit: false,
   automations: false,
+  prompts: false,
   switched: new Map(),
   lifted: false,
   variablesWere: null,
@@ -92,6 +98,7 @@ export function withShared(own: Repos, server: SharedRepos, changing: () => Shar
     if (SAILS_SETTINGS.has(key)) change.sail = true;
     if (key === "providers") change.providers = true;
     if (key === "reviewMaxRounds") change.reviewLimit = true;
+    if (key === "reviewSkill" || key === "planSkill") change.prompts = true;
     if (key === SAIL_PAUSED_KEY && value !== true && server.settings.get(key) === true) {
       change.lifted = true;
       switched();
@@ -124,6 +131,8 @@ export function withShared(own: Repos, server: SharedRepos, changing: () => Shar
   const noteSwitch = (automation: string): SailSetting | null => {
     const change = changing();
     change.sail = true;
+    // Its settings may name a skill.
+    change.prompts = true;
     const before = server.sailSettings.forScope("board", null).find((s) => s.automation === automation) ?? null;
     if (!change.switched.has(automation)) change.switched.set(automation, before);
     return before;
@@ -151,6 +160,7 @@ export function withShared(own: Repos, server: SharedRepos, changing: () => Shar
     const change = changing();
     change.sail = true;
     change.automations = true;
+    change.prompts = true;
     return server.sailCustom;
   };
   const sailCustom: SailCustomRepo = {
@@ -170,7 +180,9 @@ export function withShared(own: Repos, server: SharedRepos, changing: () => Shar
   };
 
   const skillsRepo = (): SkillsRepo => {
-    changing().skills = true;
+    const change = changing();
+    change.skills = true;
+    change.prompts = true;
     return server.skills;
   };
   const skills: SkillsRepo = {

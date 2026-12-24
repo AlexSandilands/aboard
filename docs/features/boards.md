@@ -46,7 +46,8 @@ board's: saved views, templates, label colours, a project's and an epic's Sail s
 - **The other boards follow.** What was written is noted (`SharedChange`), and after the commit the host has every other
   open board follow it (`tellOthers` in `boards/host.ts`, `services.shared.follow`): the board publishes
   [`settings.changed`](live-sync.md) and the other events its pages listen for, starts what was switched on from now, and
-  drops what it kept of an automation or a skill that is gone. An archived board only publishes.
+  drops what it kept of an automation or a skill that is gone. An archived board only publishes the same events
+  (`core.announce`), and writes nothing.
 - **A board that didn't run then** catches up when it starts (`catchUp`): the server counts each time something was switched
   on (`sailSwitches`), a board notes the count it followed (`sailFollowed`), and one that is behind starts its schedules
   afresh. Until it has caught up it notes nothing: the boards start one after another, and one tells the next of its own.

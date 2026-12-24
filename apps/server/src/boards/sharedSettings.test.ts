@@ -100,6 +100,45 @@ describe("the settings of a server's boards", TIMEOUT, () => {
     const heard = heardOn(contextOf(s, side));
     servicesOf(s, main).settings.update({ reviewMaxRounds: 7 });
     expect(heard).toContain("task.upserted");
+
+    // An archived one too, whose pages are open to read.
+    await s.host.archive(side);
+    const cards: number[] = [];
+    contextOf(s, side).bus.subscribe((event) => {
+      if (event.type === "task.upserted" && event.task.id === task.id) cards.push(event.task.review!.maxRounds);
+    });
+    servicesOf(s, main).settings.update({ reviewMaxRounds: 3 });
+    expect(cards).toEqual([3]);
+  });
+
+  it("show every board that a suggestion is out of date once its prompt, or its use, changes on another", async () => {
+    const { s, main, side } = await twoBoards();
+    const agent = (prompt: string) => ({ name: "Notes", ...SCRIPT, action: { kind: "agent", prompt } }) as never;
+    const { id } = servicesOf(s, main).customAutomations.create(agent("Write the notes."));
+    const { suggestions } = servicesOf(s, side);
+    const { key, hash } = suggestions.read(`automation:${id}`);
+    suggestions.suggest({ target: key, baseHash: hash, proposed: "Write short notes.", rationale: "Shorter" }, "codex");
+    const now = () => servicesOf(s, side).suggestions.list().items[0]!.current;
+    const said = (change: () => unknown) => {
+      const heard = [heardOn(contextOf(s, side)), heardOn(contextOf(s, main))];
+      change();
+      return heard.map((events) => events.filter((type) => type === "suggestions.changed").length);
+    };
+    expect(now()).toBe("same");
+    const { customAutomations, settings } = servicesOf(s, main);
+    expect(said(() => customAutomations.update(id, agent("Write the notes, with dates.")))).toEqual([1, 1]);
+    expect(now()).toBe("changed");
+    expect(said(() => settings.update({ trashRetentionDays: 9 }))).toEqual([0, 0]);
+
+    // An archived one's pages are open to read, so they hear of it as well.
+    await s.host.archive(side);
+    expect(said(() => customAutomations.delete(id))).toEqual([1, 1]);
+    expect(now()).toBe("missing");
+    const own = { source: "global" as const, name: "side", path: "~/.claude/skills/side/SKILL.md" };
+    expect(said(() => servicesOf(s, main).skills.add({ body: "---\nname: side\n---\n\nReview it.\n" }))).toEqual([
+      1, 1,
+    ]);
+    expect(said(() => settings.update({ reviewSkill: own }))).toEqual([1, 1]);
   });
 });
 
@@ -261,7 +300,7 @@ describe("Sail on a server with several boards", TIMEOUT, () => {
     const heard = heardOn(contextOf(s, side));
     servicesOf(s, main).skills.add({ body: "---\nname: notes\ndescription: Take notes\n---\nTake notes." });
     expect(servicesOf(s, side).skills.get("notes").source).toBe("user");
-    expect(heard).toEqual(["skills.changed"]);
+    expect(heard).toEqual(["suggestions.changed", "skills.changed"]);
     servicesOf(s, side).skills.remove("notes");
     expect(servicesOf(s, main).skills.find("notes")).toBeNull();
   });
