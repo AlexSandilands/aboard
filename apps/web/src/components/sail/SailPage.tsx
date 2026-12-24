@@ -114,6 +114,7 @@ export function SailAutomationsTab() {
       item.automation.key,
       item.entry,
       projects.map((p, i) => ({ title: p.title, entries: scopes[i]?.data })),
+      overview.data?.elsewhere,
     ),
     lastRun: overview.data?.lastRuns.find((r) => r.automation === item.automation.key),
     previewRuns: overview.data?.previewRuns.find((r) => r.automation === item.automation.key)?.count ?? 0,

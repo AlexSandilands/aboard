@@ -3,6 +3,7 @@
 import {
   AGENT_DEFAULT_KEYS,
   AUTOMATION_GROUPS,
+  boardsNamed,
   fieldTier,
   INHERIT,
   runnerShort,
@@ -10,6 +11,7 @@ import {
   type AutomationGroup,
   type SailAgentDefaults,
   type SailAutomation,
+  type SailElsewhere,
   type SailField,
   type SailConfig,
   type SailOverview,
@@ -34,7 +36,10 @@ export function groupAutomations<T extends { automation: Pick<SailAutomation, "g
   })).filter((g) => g.items.length > 0);
 }
 
-/** Where an automation is on: the board, or the projects whose own setting (or the board's) switches it on. */
+/**
+ * Where an automation is on: the board, the projects whose own setting (or the board's) switches it on, and the other
+ * boards of the server where projects have it on by their own.
+ */
 export interface AutomationReach {
   board: boolean;
   /** Titles of the projects it is on in (in Preview too), in board order. */
@@ -43,6 +48,8 @@ export interface AutomationReach {
   previewProjects: string[];
   /** How many projects the board has. */
   total: number;
+  /** The other boards with projects or epics that switch it on themselves, which nothing here changes. */
+  elsewhere: Array<Pick<SailElsewhere, "board" | "preview">>;
 }
 
 /** The projects an automation is on in, given each project's entries; undefined entries (still loading) count as off. */
@@ -50,6 +57,7 @@ export function automationReach(
   key: string,
   board: Pick<SailScopeEntry, "enabled"> | undefined,
   projects: ReadonlyArray<{ title: string; entries: ReadonlyArray<SailScopeEntry> | undefined }>,
+  elsewhere: readonly SailElsewhere[] = [],
 ): AutomationReach {
   const entryIn = (p: (typeof projects)[number]) => p.entries?.find((e) => e.automation === key);
   return {
@@ -57,6 +65,7 @@ export function automationReach(
     projects: projects.filter((p) => entryIn(p)?.enabled).map((p) => p.title),
     previewProjects: projects.filter((p) => entryIn(p)?.enabled && entryIn(p)?.preview).map((p) => p.title),
     total: projects.length,
+    elsewhere: elsewhere.filter((e) => e.automation === key),
   };
 }
 
@@ -71,8 +80,9 @@ export function projectsStatus(reach: Pick<AutomationReach, "projects" | "previe
   return parts.length > 0 ? parts.join(" · ") : "On in no project";
 }
 
-/** Off everywhere: the row is dimmed, as a switched-off provider is. */
-export const isOffEverywhere = (reach: AutomationReach): boolean => !reach.board && reach.projects.length === 0;
+/** Off everywhere, on the server's other boards too: the row is dimmed, as a switched-off provider is. */
+export const isOffEverywhere = (reach: AutomationReach): boolean =>
+  !reach.board && reach.projects.length === 0 && reach.elsewhere.length === 0;
 
 /** "every project", "storefront, docs +2", or "nowhere". */
 export function whereText(reach: AutomationReach): string {
@@ -96,7 +106,8 @@ export function lastRunText(run: LastRun | undefined, nowMs: number = Date.now()
 
 /**
  * What a list row's switch shows: the board's own setting, or mixed when the board isn't on but some projects set
- * their own On (a project beats the board, so it really runs there).
+ * their own On (a project beats the board, so it really runs there). Another board's projects don't make it mixed: a
+ * click on it couldn't switch those off, so only the line under the name says so.
  */
 export type SwitchState = "on" | "off" | "mixed";
 
@@ -108,17 +119,34 @@ export function switchState(reach: Pick<AutomationReach, "board" | "projects">):
 const projectsCount = (titles: readonly string[]): string =>
   titles.length === 1 ? titles[0]! : `${titles.length} projects`;
 
+const boardsCount = (names: readonly string[]): string =>
+  names.length <= 2 ? names.join(" and ") : `${names.length} other boards`;
+
 /**
  * Where it runs while the board is off and projects set their own: "On in 5 projects", "On in storefront" (one is
- * named), "Preview in docs" for a project only in Preview, or both ("On in 2 projects · Preview in docs").
+ * named), "Preview in docs" for a project only in Preview, or both ("On in 2 projects · Preview in docs"); then the
+ * same of the other boards ("On in projects of Personal").
  */
-export function onInProjectsText(reach: Pick<AutomationReach, "projects" | "previewProjects">): string {
+export function onInProjectsText(reach: Pick<AutomationReach, "projects" | "previewProjects" | "elsewhere">): string {
   const preview = new Set(reach.previewProjects);
   const live = reach.projects.filter((title) => !preview.has(title));
   return [
     ...(live.length > 0 ? [`On in ${projectsCount(live)}`] : []),
     ...(preview.size > 0 ? [`Preview in ${projectsCount(reach.previewProjects)}`] : []),
+    ...[false, true].flatMap((previewed) => {
+      const boards = reach.elsewhere.filter((e) => e.preview === previewed).map((e) => e.board);
+      return boards.length > 0 ? [`${previewed ? "Preview" : "On"} in projects of ${boardsCount(boards)}`] : [];
+    }),
   ].join(" · ");
+}
+
+/** What switching it off here leaves on, for the question before it; null when nothing is. */
+export function staysOnText(elsewhere: AutomationReach["elsewhere"], subject = "It"): string | null {
+  if (elsewhere.length === 0) return null;
+  const how = elsewhere.every((e) => e.preview) ? "in Preview" : "on";
+  const boards = boardsNamed(elsewhere.map((e) => e.board));
+  const there = elsewhere.length === 1 ? "on that board" : "on those boards";
+  return `${subject} stays ${how} in projects of ${boards}, which set their own: switch it off ${there}.`;
 }
 
 export type SublineTone = "warning" | "danger";
@@ -153,7 +181,7 @@ export function rowSubline(
   if (off) return { word: null, sep: "", text: "Off" };
   const ago = (r: LastRun) => formatElapsedDurationLabel(r.at, nowMs ?? Date.now());
   if (paused) return { word: { text: "Paused", tone: "warning" }, sep: " ", text: paused.replace(/^Paused /, "") };
-  const where = switchless ? null : switchState(reach) === "mixed" ? onInProjectsText(reach) : whereText(reach);
+  const where = switchless ? null : reach.board ? whereText(reach) : onInProjectsText(reach);
   if (preview && !switchless) {
     return { word: { text: "Preview", tone: "warning" }, sep: " · ", text: `${where} · ${lastRunText(run, nowMs)}` };
   }
@@ -166,7 +194,7 @@ export function rowSubline(
 /** The status line under the detail's title; `preview` when the board's mode is Preview. Agrees with the list switch. */
 export function statusLine(reach: AutomationReach, preview = false): string {
   if (isOffEverywhere(reach)) return "Off";
-  if (switchState(reach) === "mixed") return `${onInProjectsText(reach)} · Off for the board`;
+  if (!reach.board) return `${onInProjectsText(reach)} · Off for the board`;
   return `${preview ? "Preview" : "On"} · ${whereText(reach)}`;
 }
 

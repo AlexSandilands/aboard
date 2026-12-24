@@ -55,7 +55,8 @@ board's: saved views, templates, label colours, a project's and an epic's Sail s
 **The first start with shared settings** takes the first board's for all of them, once (`cutOver` in
 `boards/takeShared.ts`, noted as `settingsShared`). The rows the boards have of their own stay in their databases, and
 nothing reads them. A board [brought in](board-moves.md#what-it-keeps) replaces the shared settings when it takes the
-untouched starter board's place, and otherwise only adds automations and skills.
+untouched starter board's place, or when that board is still untouched and nobody has set anything here (`sharedIsSet`),
+and otherwise only adds automations and skills.
 
 ### The boards of a running server
 

@@ -63,7 +63,9 @@ it's on and how its last run went, led by anything the switch can't show: **Prev
 **Last run failed**. One that is off everywhere is greyed out but stays in the list, so you can switch it on. A
 project's own setting beats the board's, so when the board is off but some projects switched it on themselves, the
 switch sits half way and the row says "On in 5 projects"; switching it off then asks whether to turn it off
-everywhere (clearing those projects' own On) or only for the board. Click a row to see it on the right:
+everywhere (clearing those projects' own On) or only for the board. When a project of another
+[board](boards.md) switched it on itself, the row says "On in projects of Personal": switching it off here leaves that
+one on, so switch it off on that board. Click a row to see it on the right:
 
 - one sentence saying what it does with your settings ("Every weekday at 09:00, write a plain list of what changed
   on the board"), and **All runs**;

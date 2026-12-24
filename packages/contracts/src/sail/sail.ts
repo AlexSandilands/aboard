@@ -690,6 +690,16 @@ export const SailAutomationPart = z.object({
 });
 export type SailAutomationPart = z.infer<typeof SailAutomationPart>;
 
+/** Another board of the server where projects or epics have an automation on with a switch of their own. */
+export const SailElsewhere = z.object({
+  automation: z.string(),
+  /** The board's name. */
+  board: z.string(),
+  /** It is only in Preview there. */
+  preview: z.boolean(),
+});
+export type SailElsewhere = z.infer<typeof SailElsewhere>;
+
 export const SailOverview = z.object({
   paused: z.boolean(),
   engine: SailEngineSettings,
@@ -707,6 +717,11 @@ export const SailOverview = z.object({
   autoPaused: z.array(SailAutoPause),
   /** Tuning hints not dismissed, for Needs you and each automation's detail. */
   hints: z.array(SailHint),
+  /**
+   * Where the server's other boards that run have an automation on by a project's or an epic's own switch, which the one
+   * for every project doesn't change and this board doesn't show.
+   */
+  elsewhere: z.array(SailElsewhere).default([]),
   /** Each automation's latest real run that has finished, for its row in the list; none for one that never ran. */
   lastRuns: z.array(z.object({ automation: z.string(), status: SailRunStatus, at: z.string() })),
   /** Each automation's dry runs ("would …") over the last 7 days, for its Preview hint; none for one with none. */

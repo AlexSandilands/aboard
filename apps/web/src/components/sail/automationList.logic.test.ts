@@ -14,6 +14,7 @@ import {
   selectedAutomation,
   splitAgentFields,
   statusLine,
+  staysOnText,
   switchState,
   onInProjectsText,
   projectsStatus,
@@ -128,7 +129,7 @@ describe("where an automation is on", () => {
     expect(switchState(off3())).toBe("off");
     expect(rowSubline(mixed, undefined, { nowMs: now }).text).toBe("On in 5 projects · no runs yet");
     expect(statusLine(mixed)).toBe("On in 5 projects · Off for the board");
-    expect(onInProjectsText({ projects: ["storefront"], previewProjects: [] })).toBe("On in storefront");
+    expect(onInProjectsText({ projects: ["storefront"], previewProjects: [], elsewhere: [] })).toBe("On in storefront");
   });
 
   it("names projects only in Preview as Preview, not On, while the board is off", () => {
@@ -141,6 +142,42 @@ describe("where an automation is on", () => {
     expect(rowSubline(onlyPreview, undefined).text).toBe("Preview in docs · no runs yet");
     const both = automationReach("a", entry("a", false), [...projects([true, true]), preview("docs")]);
     expect(onInProjectsText(both)).toBe("On in 2 projects · Preview in docs");
+  });
+});
+
+describe("an automation that another board's projects have on themselves", () => {
+  const there = (board: string, preview = false, automation = "a") => ({ automation, board, preview });
+  const reach = (board: boolean, here: boolean, ...elsewhere: ReturnType<typeof there>[]) =>
+    automationReach("a", entry("a", board), [{ title: "storefront", entries: [entry("a", here)] }], elsewhere);
+
+  it("isn't off everywhere, and says where it is on, though the switch here is off", () => {
+    const off = reach(false, false, there("Personal"), there("Work", false, "b"));
+    expect(isOffEverywhere(off)).toBe(false);
+    // A click on a mixed switch turns off, which wouldn't reach the other board.
+    expect(switchState(off)).toBe("off");
+    expect(rowSubline(off, undefined).text).toBe("On in projects of Personal · no runs yet");
+    expect(statusLine(off)).toBe("On in projects of Personal · Off for the board");
+    expect(isOffEverywhere(reach(false, false, there("Work", false, "b")))).toBe(true);
+  });
+
+  it("is named after this board's projects, with those only in Preview apart", () => {
+    expect(onInProjectsText(reach(false, true, there("Personal"), there("Work", true)))).toBe(
+      "On in storefront · On in projects of Personal · Preview in projects of Work",
+    );
+    expect(onInProjectsText(reach(false, false, there("A"), there("B")))).toBe("On in projects of A and B");
+    expect(onInProjectsText(reach(false, false, there("A"), there("B"), there("C")))).toBe(
+      "On in projects of 3 other boards",
+    );
+  });
+
+  it("is said to stay on there before it is switched off here", () => {
+    expect(staysOnText([])).toBeNull();
+    expect(staysOnText([there("Personal")])).toBe(
+      'It stays on in projects of the board "Personal", which set their own: switch it off on that board.',
+    );
+    expect(staysOnText([there("Personal", true), there("Work", true)], "Review PRs")).toBe(
+      'Review PRs stays in Preview in projects of the boards "Personal", "Work", which set their own: switch it off on those boards.',
+    );
   });
 });
 

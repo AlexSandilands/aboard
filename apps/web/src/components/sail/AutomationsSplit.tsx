@@ -102,6 +102,7 @@ import {
   selectedAutomation,
   splitAgentFields,
   statusLine,
+  staysOnText,
   switchState,
   type AutomationReach,
   type RowSubline,
@@ -163,7 +164,8 @@ export interface ListedAutomation extends AutomationItem {
  * choice is the board's own row (Off saves Inherit, as before).
  *
  * Switching off (`switchOff`) asks first when projects or epics set their own On, since switching off only the board
- * leaves them running: Off everywhere clears them, Board only keeps them. `dialog` is that question, to render.
+ * leaves them running: Off everywhere clears them, Board only keeps them. It asks too when another board's projects
+ * do, which nothing here clears, so that nobody takes it for stopped. `dialog` is that question, to render.
  */
 function useBoardMode(item: ListedAutomation): {
   set: (mode: SailMode) => void;
@@ -199,7 +201,7 @@ function useBoardMode(item: ListedAutomation): {
     // Until the scopes load it can't tell whether projects set their own On, so it doesn't guess (the controls wait too).
     switchOff: () => {
       if (!input) return;
-      if (ownOn > 0) setAsking(true);
+      if (ownOn > 0 || item.reach.elsewhere.length > 0) setAsking(true);
       else set("off");
     },
     dialog: (
@@ -209,6 +211,7 @@ function useBoardMode(item: ListedAutomation): {
         title={item.automation.title}
         projects={own?.projects.map((p) => p.title) ?? []}
         epics={own?.epics.length ?? 0}
+        elsewhere={item.reach.elsewhere}
         boardOn={boardOn}
         onEverywhere={offEverywhere}
         onBoardOnly={() => set("off")}
@@ -220,7 +223,8 @@ function useBoardMode(item: ListedAutomation): {
 /**
  * Asked when switching off an automation that projects or epics set On themselves: Off everywhere clears their own
  * On; Board only switches off the board's and leaves them running. A board that is already off has nothing to switch
- * off on its own, so only Off everywhere is offered.
+ * off on its own, so only Off everywhere is offered. What other boards' projects set On themselves stays on, which it
+ * says; with nothing here to clear, that is all it says.
  */
 function SwitchOffDialog({
   open,
@@ -228,6 +232,7 @@ function SwitchOffDialog({
   title,
   projects,
   epics,
+  elsewhere,
   boardOn,
   onEverywhere,
   onBoardOnly,
@@ -237,6 +242,7 @@ function SwitchOffDialog({
   title: string;
   projects: string[];
   epics: number;
+  elsewhere: AutomationReach["elsewhere"];
   boardOn: boolean;
   onEverywhere: () => void;
   onBoardOnly: () => void;
@@ -245,6 +251,8 @@ function SwitchOffDialog({
     ...(projects.length > 0 ? [projects.length <= 3 ? projects.join(", ") : `${projects.length} projects`] : []),
     ...(epics > 0 ? [epics === 1 ? "1 epic" : `${epics} epics`] : []),
   ].join(" and ");
+  const staysOn = staysOnText(elsewhere);
+  const everywhere = staysOn ? "Off everywhere else" : "Off everywhere";
   const done = (fn: () => void) => () => {
     fn();
     onOpenChange(false);
@@ -255,21 +263,26 @@ function SwitchOffDialog({
         <DialogHeader>
           <DialogTitle>Switch off {title}?</DialogTitle>
           <DialogDescription>
-            {where} {projects.length + epics === 1 ? "sets its" : "set their"} own On, which beats the board.{" "}
-            {boardOn
-              ? "Off everywhere clears that too; Board only switches off the board's and leaves them running."
-              : "Off everywhere clears that, so it runs nowhere."}
+            {staysOn}{" "}
+            {where ? (
+              <>
+                {where} {projects.length + epics === 1 ? "sets its" : "set their"} own On, which beats the board.{" "}
+                {boardOn
+                  ? `${everywhere} clears that too; Board only switches off the board's and leaves them running.`
+                  : `${everywhere} clears that${staysOn ? "." : ", so it runs nowhere."}`}
+              </>
+            ) : null}
           </DialogDescription>
         </DialogHeader>
         <DialogFooter>
           <DialogClose render={<Button variant="ghost" />}>Cancel</DialogClose>
-          {boardOn ? (
+          {boardOn && where ? (
             <Button variant="outline" onClick={done(onBoardOnly)}>
               Board only
             </Button>
           ) : null}
-          <Button variant="destructive" onClick={done(onEverywhere)}>
-            Off everywhere
+          <Button variant="destructive" onClick={done(where ? onEverywhere : onBoardOnly)}>
+            {where ? everywhere : "Switch off"}
           </Button>
         </DialogFooter>
       </DialogPopup>
@@ -490,6 +503,8 @@ function AutomationDetail({
   const switchless = automation.alwaysOn;
   const off = !switchless && isOffEverywhere(reach);
   const mixed = !switchless && switchState(reach) === "mixed";
+  // Off for the board, and on in projects by their own switch, this board's or another's.
+  const inSome = !switchless && !off && !reach.board;
   const checkScript = hasCheckScript(custom);
   // Its notice says why it is off.
   const waiting = custom ? awaitsFirstYes(custom) : false;
@@ -521,8 +536,8 @@ function AutomationDetail({
           <span className="flex items-center gap-1.5">
             {switchless ? null : (
               <StatusDot
-                tone={off ? "muted" : preview && !mixed ? "warning" : "success"}
-                label={off ? "Off" : mixed ? "On in some projects" : preview ? "Preview" : "On"}
+                tone={off ? "muted" : preview && !inSome ? "warning" : "success"}
+                label={off ? "Off" : inSome ? "On in some projects" : preview ? "Preview" : "On"}
               />
             )}
             <span className="truncate">{switchless ? "Each rule has its own switch" : statusLine(reach, preview)}</span>
@@ -608,18 +623,23 @@ function AutomationDetail({
               </>
             }
             description={
-              !on && mixed ? (
+              !on && inSome ? (
                 <>
                   <span className="font-medium text-foreground">Off for the board.</span> {onInProjectsText(reach)},{" "}
-                  {reach.projects.length === 1 ? "which sets its own" : "which set their own"}.{" "}
-                  <button
-                    type="button"
-                    className="cursor-pointer text-foreground underline underline-offset-2 hover:text-primary disabled:cursor-not-allowed disabled:opacity-64"
-                    disabled={pending || !board.ready || readOnly}
-                    onClick={board.offEverywhere}
-                  >
-                    Turn off everywhere
-                  </button>
+                  {reach.projects.length === 1 && reach.elsewhere.length === 0
+                    ? "which sets its own"
+                    : "which set their own"}
+                  .{" "}
+                  {mixed ? (
+                    <button
+                      type="button"
+                      className="cursor-pointer text-foreground underline underline-offset-2 hover:text-primary disabled:cursor-not-allowed disabled:opacity-64"
+                      disabled={pending || !board.ready || readOnly}
+                      onClick={board.offEverywhere}
+                    >
+                      {reach.elsewhere.length > 0 ? "Turn off on this board" : "Turn off everywhere"}
+                    </button>
+                  ) : null}
                 </>
               ) : (
                 modeDescription(boardSwitchValue(entry.mode) as "off" | "preview" | "on", automation, checkScript)

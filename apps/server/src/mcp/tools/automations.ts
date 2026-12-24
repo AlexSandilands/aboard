@@ -89,8 +89,8 @@ const whereText = (request: AutomationRequest): string[] => {
   );
   return [
     request.everywhere ? "Runs in every project, ones added later too:" : "Runs in:",
-    ...(lines.length > 0 ? lines : ["- no project"]),
-    ...(request.boards.length > 0 ? [`- and in projects of ${boardsNamed(request.boards)}`] : []),
+    ...(lines.length > 0 ? lines : [request.boards.length > 0 ? "- no project of this board" : "- no project"]),
+    ...(request.boards.length > 0 ? [`- projects of ${boardsNamed(request.boards)}`] : []),
     ...(scheduled ? [] : ["A task that is set to a machine, or is on one, has it run there instead."]),
   ];
 };
@@ -147,8 +147,14 @@ const listLine = (services: Services, custom: CustomAutomation): string => {
       : modes.some((m) => m.mode === "preview")
         ? "in Preview: it records what it would do"
         : "off";
+  // By those projects' own switches, which this board doesn't list and can't change.
+  const elsewhere = services.sail.elsewhere().filter((e) => e.automation === customAutomationKey(custom.id));
+  const there =
+    elsewhere.length > 0
+      ? `; ${elsewhere.every((e) => e.preview) ? "in Preview" : "on"} in projects of ${boardsNamed(elsewhere.map((e) => e.board))}`
+      : "";
   const change = custom.proposal?.definition ? "; a change to it waits for the user's yes" : "";
-  return `- ${custom.name} (${customAutomationKey(custom.id)}): ${describeCustomTrigger(custom.trigger)}; ${state}${change}`;
+  return `- ${custom.name} (${customAutomationKey(custom.id)}): ${describeCustomTrigger(custom.trigger)}; ${state}${there}${change}`;
 };
 
 export const registerAutomationTools: ToolRegistrar = (server, { services, ctx }) => {

@@ -466,6 +466,9 @@ export function createServices(deps: ServiceDeps): Services {
     agents: !inCloud,
     ...(shared ? { agentsElsewhere: shared.agentsElsewhere } : {}),
     ...(shared?.otherBoardsOn ? { otherBoardsOn: shared.otherBoardsOn } : {}),
+    ...(shared?.others
+      ? { others: () => shared.others!().map(({ name, services }) => ({ name, sail: services.sail })) }
+      : {}),
     ...(deps.othersOnMachine ? { othersOnMachine: deps.othersOnMachine } : {}),
     ...(sharedMachines
       ? {

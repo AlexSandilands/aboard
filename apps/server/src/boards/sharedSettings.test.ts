@@ -139,6 +139,41 @@ describe("Sail on a server with several boards", TIMEOUT, () => {
     expect(servicesOf(s, main).sail.modes()).toHaveLength(1);
   });
 
+  it("says where another board's projects and epics have an automation on themselves", async () => {
+    const { s, main, side } = await twoBoards();
+    const { sail, projects, tasks } = servicesOf(s, side);
+    const [one, two] = [project(s, side, "One"), project(s, side, "Two")];
+    const elsewhere = () => servicesOf(s, main).sail.overview().elsewhere;
+    expect(elsewhere()).toEqual([]);
+    const heard = heardOn(contextOf(s, main));
+    sail.setScope("project", one.id, "start_planned", { mode: "preview" });
+    expect(elsewhere()).toEqual([{ automation: "start_planned", board: "Side", preview: true }]);
+    expect(heard).toEqual(["sail.changed"]);
+    sail.setScope("project", two.id, "start_planned", { mode: "on" });
+    expect(elsewhere()).toEqual([{ automation: "start_planned", board: "Side", preview: false }]);
+    // Its settings, and a switch that was off going back to Inherit, change nothing the other boards show.
+    heard.length = 0;
+    sail.setScope("project", two.id, "start_planned", { config: {} });
+    sail.setScope("project", one.id, "review_prs", { mode: "off" });
+    sail.setScope("project", one.id, "review_prs", { mode: "inherit" });
+    expect(heard).toEqual([]);
+    // Switched off for every board it still runs there, and is never said of the board that has it.
+    servicesOf(s, main).sail.setScope("board", null, "start_planned", { mode: "on" });
+    servicesOf(s, main).sail.setScope("board", null, "start_planned", { mode: "inherit" });
+    expect(elsewhere()).toMatchObject([{ board: "Side", preview: false }]);
+    expect(sail.overview().elsewhere).toEqual([]);
+
+    sail.setScope("project", one.id, "start_planned", { mode: "inherit" });
+    projects.update(two.id, { archived: true });
+    expect(elsewhere()).toEqual([]);
+    const epic = tasks.create({ projectId: one.id, title: "Epic", kind: "epic" } as never);
+    sail.setScope("epic", epic.id, "start_planned", { mode: "on" }, one.id);
+    expect(elsewhere()).toEqual([{ automation: "start_planned", board: "Side", preview: false }]);
+    // Nothing runs on an archived board.
+    await s.host.archive(side);
+    expect(elsewhere()).toEqual([]);
+  });
+
   it("pauses on every board, and starts them all afresh when that is lifted", async () => {
     const { s, main, side } = await twoBoards();
     const at = project(s, side, "Tool");

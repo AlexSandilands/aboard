@@ -45,7 +45,7 @@ describe("requestPlaces", () => {
     });
     expect(requestPlaces(request({ kind: "change", live: true, projects: [], boards: ["Side"] }))).toMatchObject({
       heading: "In no project of this board.",
-      note: 'It runs in projects of the board "Side" too.',
+      note: 'It runs in projects of the board "Side".',
     });
   });
 

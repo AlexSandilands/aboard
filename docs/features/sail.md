@@ -3199,8 +3199,11 @@ a page of its own:
     whose board is on while projects or epics set their own On (`whereOwnOn`), asks first (`SwitchOffDialog`): **Off
     everywhere** (`whereOffEverywhere`: the board and every own On or Preview back to Inherit; rows set Off stay) or,
     when the board is on, **Board only**, which leaves those projects running; a plain one saves the board's `inherit`.
-    An
-    automation off on the board and in every project is dimmed, as a switched-off provider is; its switch stays.
+    The other boards' projects and epics that have it on by their own switch (`overview.elsewhere`, from each running
+    board's `ownOn`; a board hears of a change there as `sail.changed`) are named too: "On in projects of Personal".
+    Nothing here switches those off, so the switch stays off rather than mixed, and both questions say that it stays on
+    there (`staysOnText`), asked even when that is all there is to say. An automation off on the board, in every project
+    and on every other board is dimmed, as a switched-off provider is; its switch stays.
     **+ Add automation** opens [the Add gallery](#the-add-gallery), and **Ask an agent** beside it is
     [the hand-off](#ask-an-agent). `?automation=<key>` picks a row; with none, the first is shown.
   - **The detail**: a header with the status line (`statusLine`, "Preview · …" in Preview, "On in 5 projects · Off for
@@ -3210,13 +3213,15 @@ a page of its own:
     effective config (`automationSentence`; a custom automation's from its trigger and action) with **All runs**, and
     the **Mode · for the board** row, the board's Off · Preview · On, saying what the mode does (`modeDescription`;
     with a check script, that it still runs for real; when mixed, "**Off for the board.** On in 5 projects, which
-    set their own." (a project only in Preview is named as Preview) with a **Turn off everywhere** link); **Where it runs** (`WhereItRuns`), the shared `ProjectTable`: a Stacked header row, **All projects**, over one row
+    set their own." (a project only in Preview is named as Preview) with a **Turn off everywhere** link, **Turn off on
+    this board** when another board's projects have it on too); **Where it runs** (`WhereItRuns`), the shared `ProjectTable`: a Stacked header row, **All projects**, over one row
     per project. All projects is the board's scope and each project row an override, written only where it differs
     from the board (a dot marks one; when the table is collapsed, "N differ" counts them). The rows are the project's
     effective state. The header shows what they add up to, so on, off or the middle position (`columnState`, the
     list's tint): a click on on or middle switches the column off (`whereOffEverywhere`, which also clears epics set
     On), a click on off turns it on for every project (`whereOnEverywhere`, in the mode `restoreMode` gives), and when
-    that would drop switches a person set it asks first (`headerLoss`, `HeaderClearDialog`). "New projects: on." under
+    that would drop switches a person set, or leave the automation on in another board's projects (`staysOn`), it asks
+    first (`headerLoss`, `HeaderClearDialog`). "New projects: on." under
     the table says what the stored board value gives, which a mixed header can't. Epics are not in the table: they
     stay in the board's epic popover, and an epic's own setting still beats its project's. Past `PROJECT_CHIPS_MAX`,
     8 projects, a search box shows above the rows; about ten rows fit before they scroll, with the header outside the

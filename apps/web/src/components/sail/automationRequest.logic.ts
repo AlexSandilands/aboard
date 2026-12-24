@@ -35,7 +35,7 @@ export function requestPlaces(request: AutomationRequest): {
           ? "In one project:"
           : `In ${rows.length} projects:`;
   const notes = [
-    boards.length > 0 ? `It runs in projects of ${boardsNamed(boards)} too.` : null,
+    boards.length > 0 ? `It runs in projects of ${boardsNamed(boards)}${rows.length > 0 ? " too" : ""}.` : null,
     next.trigger.kind === "schedule" || off ? null : "A task that is set to a machine has it run there instead.",
     !off && rows.some((r) => r.tone === "warning") ? "Without a machine it waits until you choose one." : null,
     skips.length > 0 && !request.refusal ? `Skips ${skips.join(", ")}, for want of a variable's value.` : null,

@@ -60,6 +60,7 @@ import {
   type SailLimitsOverride,
   boardLimitsOn,
   limitsOf,
+  type SailElsewhere,
   type SailModeRow,
   type SailScopeEntry,
   type SailScopeKind,
@@ -252,6 +253,10 @@ export interface SailService {
    * project and epic. Rows of an archived epic or project are listed too; the UI shows only scopes it has.
    */
   modes(): SailModeRow[];
+  /** The automations that a project or an epic of this board has on by its own switch, and whether only in Preview. */
+  ownOn(): ReadonlyMap<string, { preview: boolean }>;
+  /** The same on the server's other boards that run (ADR 0050). */
+  elsewhere(): SailElsewhere[];
   /** Sets one automation's mode and/or config at a scope. Inherit with no config removes the row. */
   setScope(
     kind: SailScopeKind,
@@ -532,6 +537,8 @@ export function createSailService(
     othersOnMachine?: (at: Date) => OthersOnMachine;
     /** On a server with several boards: what the other boards have taken of a machine they share. */
     otherBoardsOn?: (machineId: string, at: Date) => OthersOnMachine;
+    /** On a server with several boards: the others that run, by name. */
+    others?: () => Array<{ name: string; sail: Pick<SailService, "ownOn"> }>;
     notifications: NotificationsService;
     /**
      * An automation just started applying to these projects: its switch went on for them, or Pause Sail was lifted.
@@ -713,6 +720,28 @@ export function createSailService(
       .filter((epic) => epic && countsAsScope(epic.id, epic.projectId))
       .map((epic) => epic!.id);
   };
+
+  const ownOn = (): Map<string, { preview: boolean }> => {
+    const on = new Map<string, { preview: boolean }>();
+    const all = deps.automations();
+    for (const s of repos.sailSettings.all()) {
+      if (s.scopeKind === "board" || !isOnMode(s.mode)) continue;
+      const automation = all.find((a) => a.key === s.automation);
+      if (!automation || automation.partOf) continue;
+      const epic = s.scopeKind === "epic" ? repos.tasks.get(s.scopeId!) : null;
+      if (s.scopeKind === "epic" && !(epic && epicScoped(automation) && countsAsScope(epic.id, epic.projectId)))
+        continue;
+      const project = repos.projects.get(epic ? epic.projectId : s.scopeId!);
+      if (!project || project.archivedAt !== null) continue;
+      on.set(s.automation, { preview: s.mode === "preview" && on.get(s.automation)?.preview !== false });
+    }
+    return on;
+  };
+
+  const elsewhere = (): SailElsewhere[] =>
+    (deps.others?.() ?? []).flatMap(({ name, sail }) =>
+      [...sail.ownOn()].map(([automation, { preview }]) => ({ automation, board: name, preview })),
+    );
 
   /** Whether the automation is on (in Preview too) and live for each of these epics' tasks, as the engine resolves it. */
   const epicStates = (
@@ -1257,6 +1286,7 @@ export function createSailService(
         },
         needsYou: needsYou(automations),
         autoPaused: autoPaused(),
+        elsewhere: elsewhere(),
         hints: hints({ agentRuns: started, spendUsd }),
         lastRuns: repos.sailRuns.latestFinished(),
         previewRuns: repos.sailRuns.dryRunCountsSince(new Date(core.now().getTime() - PREVIEW_WINDOW_MS).toISOString()),
@@ -1332,6 +1362,8 @@ export function createSailService(
         .filter((s) => s.mode !== "inherit")
         .map((s) => ({ scopeKind: s.scopeKind, scopeId: s.scopeId, automation: s.automation, mode: s.mode }));
     },
+    ownOn,
+    elsewhere,
     setScope(kind, id, key, input, projectId) {
       const scopeId = checkScope(kind, id, projectId);
       const automation = automationOf(key);

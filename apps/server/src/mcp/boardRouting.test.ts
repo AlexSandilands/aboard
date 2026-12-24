@@ -390,3 +390,22 @@ describe("a server with several boards", TIMEOUT, () => {
     ).toMatch(/Board: Personal$/);
   });
 });
+
+describe("get_automation on a server with several boards", TIMEOUT, () => {
+  it("says where another board's projects have one on that is off here", async () => {
+    const { s, main, personal, work, home, homeProject } = await twoBoards();
+    const { id } = work.customAutomations.create({
+      name: "Notes",
+      trigger: { kind: "status_change", to: "done" },
+      filters: { labels: [], excludeLabels: [] },
+      action: { kind: "shell", command: "true" },
+    } as never);
+    const key = `custom:${id}`;
+    work.sail.setScope("board", null, key, { mode: "inherit" });
+    home.sail.setScope("project", homeProject.id, key, { mode: "on" });
+    expect(await tool(s, "get_automation", {}, `/b/${main.id}/mcp`)).toContain(
+      '; off; on in projects of the board "Personal"',
+    );
+    expect(await tool(s, "get_automation", {}, `/b/${personal.id}/mcp`)).toMatch(/; on$/m);
+  });
+});
