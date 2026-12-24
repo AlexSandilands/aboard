@@ -845,13 +845,11 @@ describe("other people's PRs: what is left alone", () => {
     expect(t.requests).toHaveLength(0);
   });
 
-  it("reviews nothing with nobody listed, and raises nothing about it", async () => {
+  it("reviews nothing with nobody listed", async () => {
     const t = setup();
     t.turnOn({ otherAuthors: "" });
     await t.pass();
     expect(t.requests).toHaveLength(0);
-    const row = t.s.sail.overview().automations.find((a) => a.key === SAIL_REVIEW_PRS)!;
-    expect(row.needs).toBeNull();
     expect(t.runs()).toHaveLength(0);
   });
 

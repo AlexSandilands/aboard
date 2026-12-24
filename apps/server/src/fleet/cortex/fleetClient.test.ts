@@ -136,10 +136,10 @@ describe("the board's requests to a machine", () => {
 
   it("are blocked on a protocol mismatch, but for the update, and the descriptor stays readable", async () => {
     const engine = randomUUID();
-    const { client: fleet, sent } = client({ instanceId: engine, protocolVersion: MACHINE_PROTOCOL_VERSION + 1 });
+    const { client: fleet, sent } = client({ instanceId: engine, protocolVersion: MACHINE_PROTOCOL_VERSION - 1 });
     const target = { instanceId: engine, url: URL_OF_ENGINE };
     expect(await reasonOf(fleet.request(target, "/fleet/session"))).toBe("protocol-mismatch");
-    expect((await fleet.describe(URL_OF_ENGINE)).protocolVersion).toBe(MACHINE_PROTOCOL_VERSION + 1);
+    expect((await fleet.describe(URL_OF_ENGINE)).protocolVersion).toBe(MACHINE_PROTOCOL_VERSION - 1);
     expect((await fleet.request(target, "/machine/update", { method: "POST" }, { anyProtocol: true })).status).toBe(
       200,
     );

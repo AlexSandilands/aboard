@@ -654,17 +654,6 @@ export const reviewPrs = defineAutomation({
       info: "Inherit: the board's model for PR review, by default the Standard tier. It runs on a provider that can lock a run down to read untrusted input; Codex runs it too, with a note that it can read local files.",
     },
     {
-      key: "budgetUsd",
-      label: "Budget",
-      kind: "number",
-      min: 0.5,
-      max: 100,
-      step: 0.5,
-      unit: "USD",
-      help: "Claude Code only.",
-      info: "Codex and Antigravity runs have no spending cap and report no cost: only the timeout stops them.",
-    },
-    {
       key: "timeoutMinutes",
       label: "Timeout",
       kind: "number",

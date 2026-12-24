@@ -28,7 +28,6 @@ import {
   CustomAutomationEditorPage,
   CustomAutomationImportPage,
   RuleEditorPage,
-  TemplateEditorPage,
 } from "./components/settings/pages/EditorPages.tsx";
 import { SettingsPage } from "./components/settings/pages/SettingsPage.tsx";
 import { SettingsShell } from "./components/settings/shell/SettingsShell.tsx";
@@ -178,12 +177,6 @@ const statsRoute = createRoute({
 });
 
 // Editors are sub-pages; "new" stands for one not saved yet.
-export const templateEditorRoute = createRoute({
-  getParentRoute: () => settingsRoute,
-  path: "tasks/templates/$templateId",
-  component: TemplateEditorPage,
-});
-
 // A static path wins over `$customId`, so "import" never reads as an automation's id.
 export const customAutomationImportRoute = createRoute({
   getParentRoute: () => settingsRoute,
@@ -255,7 +248,6 @@ export const router = createRouter({
       settingsRoute.addChildren([
         settingsIndexRoute,
         settingsPageRoute,
-        templateEditorRoute,
         customAutomationImportRoute,
         customAutomationEditorRoute,
         automationRequestRoute,

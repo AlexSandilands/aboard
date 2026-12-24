@@ -212,7 +212,7 @@ export function statusLine(reach: AutomationReach, preview = false): string {
 const same = (a: unknown, b: unknown): boolean => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 
 /**
- * What a field is when this scope doesn't set it: the agent default (Agent controls) for runner, budget,
+ * What a field is when this scope doesn't set it: the agent default (Agent controls) for runner,
  * timeout and T3 access, Inherit for the model, the automation's own default for the rest.
  */
 export function fieldDefault(
@@ -251,13 +251,11 @@ export function advancedChangedCount(
   ).length;
 }
 
-/** A value as a reset's tooltip names it: "Reset to $5", "60 min", "Auto", "T3 Code's default", "Inherit". */
+/** A value as a reset's tooltip names it: "60 min", "Auto", "T3 Code's default", "Inherit". */
 export function fieldValueText(field: SailField, value: unknown): string {
   switch (field.key) {
     case "runner":
       return runnerShort(value);
-    case "budgetUsd":
-      return typeof value === "number" ? money(value) : "no cap";
     case "timeoutMinutes":
       return typeof value === "number" ? `${value} min` : String(value);
     case "t3Access":
@@ -295,7 +293,7 @@ const AGENT_KEYS: ReadonlySet<string> = new Set(AGENT_DEFAULT_KEYS);
 
 /**
  * An automation's advanced fields split into its agent's (the model, and what the board's agent defaults cover:
- * runner, budget, timeout, T3 access) and the rest. The agent's show as summary lines with Override, not one row each.
+ * runner, timeout, T3 access) and the rest. The agent's show as summary lines with Override, not one row each.
  */
 export function splitAgentFields<F extends Pick<SailField, "key" | "kind">>(
   fields: readonly F[],
@@ -309,29 +307,24 @@ export function splitAgentFields<F extends Pick<SailField, "key" | "kind">>(
 
 const RUNNER_NAMES: Record<string, string> = {
   runner: "runner",
-  budgetUsd: "budget",
   timeoutMinutes: "timeout",
   t3Access: "T3 access",
 };
 
-/** "Runner, budget and timeout": what an automation's agent-defaults line covers, from the fields it has. */
+/** "Runner and timeout": what an automation's agent-defaults line covers, from the fields it has. */
 export function agentFieldsTitle(fields: ReadonlyArray<Pick<SailField, "key">>): string {
   const names = fields.map((f) => RUNNER_NAMES[f.key] ?? f.key);
   const text = names.length <= 1 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
-const money = (n: number): string => (Number.isInteger(n) ? `$${n}` : `$${n.toFixed(2)}`);
-
-/** "Auto · $5 · 60 min", from the effective values of the keys the automation has; T3 access only when not T3's default. */
+/** "Auto · 60 min", from the effective values of the keys the automation has; T3 access only when not T3's default. */
 export function agentSummary(fields: ReadonlyArray<Pick<SailField, "key">>, config: SailConfig): string {
   const parts = fields.flatMap((f): string[] => {
     const value = config[f.key];
     switch (f.key) {
       case "runner":
         return typeof value === "string" ? [runnerShort(value)] : [];
-      case "budgetUsd":
-        return typeof value === "number" ? [money(value)] : [];
       case "timeoutMinutes":
         return typeof value === "number" ? [`${value} min`] : [];
       case "t3Access": {

@@ -343,16 +343,15 @@ describe("runs", () => {
     expect(runs("noop")).toHaveLength(1);
   });
 
-  it("in dry-run records what it would do and nothing else, then runs for real once dry-run is off", async () => {
+  it("in Preview records what it would do and nothing else, then runs for real once it is on", async () => {
     const { s, engine, task, runs } = setup();
-    s.sail.updateEngine({ dryRun: true });
-    s.sail.setScope("project", task.projectId, "noop", { mode: "on" });
+    s.sail.setScope("project", task.projectId, "noop", { mode: "preview" });
     await settle(engine);
     await settle(engine);
     expect(runs("noop")).toMatchObject([{ status: "skipped", dryRun: true, summary: `Would touch #${task.number}` }]);
     expect(s.tasks.summary(task.id).labels).toEqual([]);
 
-    s.sail.updateEngine({ dryRun: false });
+    s.sail.setScope("project", task.projectId, "noop", { mode: "on" });
     await settle(engine);
     expect(
       runs("noop")
@@ -416,17 +415,17 @@ describe("preview", () => {
 
   it("hands a check that only previews a dry run, and one with a live scope a real one", async () => {
     const { s, engine, project, other } = setup();
-    const seen: { engine: boolean; projects: [string, boolean][] }[] = [];
+    const seen: { dryRun: boolean; projects: [string, boolean][] }[] = [];
     const spy = s.sail.automations().find((a) => a.key === "project_wide")!;
     const check = spy.check.bind(spy);
     spy.check = (ctx) => {
-      seen.push({ engine: ctx.engine.dryRun, projects: ctx.projects.map((p) => [p.project.id, p.dryRun]) });
+      seen.push({ dryRun: ctx.dryRun, projects: ctx.projects.map((p) => [p.project.id, p.dryRun]) });
       return check(ctx);
     };
     s.sail.setScope("board", null, "project_wide", { mode: "preview" });
     await settle(engine);
     expect(seen.at(-1)).toEqual({
-      engine: true,
+      dryRun: true,
       projects: [
         [project.id, true],
         [other.id, true],
@@ -435,7 +434,7 @@ describe("preview", () => {
     s.sail.setScope("project", other.id, "project_wide", { mode: "on" });
     await settle(engine);
     expect(seen.at(-1)).toEqual({
-      engine: false,
+      dryRun: false,
       projects: [
         [project.id, true],
         [other.id, false],
@@ -468,56 +467,6 @@ describe("limits", () => {
         .map((r) => r.status)
         .sort(),
     ).toEqual(["running", "succeeded"]);
-    started[1]!.resolve({});
-    await engine.idle();
-  });
-
-  it("holds agent runs, but not other automations, in quiet hours", async () => {
-    let clock = new Date();
-    clock.setHours(23, 0, 0, 0);
-    const { s, engine, task, runs, started } = setup({ now: () => clock });
-    s.sail.setScope("board", null, AGENT, { mode: "on" });
-    s.sail.setScope("board", null, "noop", { mode: "on" });
-    s.sail.updateEngine({ quietHours: { enabled: true, start: "22:00", end: "07:00" } });
-    await settle(engine);
-    expect(runs(AGENT)).toEqual([]);
-    expect(runs("noop")).toHaveLength(1);
-
-    clock = new Date(clock);
-    clock.setHours(12);
-    await engine.pass();
-    expect(runs(AGENT)).toMatchObject([{ taskId: task.id, status: "running" }]);
-    started[0]!.resolve({});
-    await engine.idle();
-
-    // Quiet hours switched off: the window no longer applies.
-    clock.setHours(23);
-    s.tasks.create({ projectId: task.projectId, title: "Two", plan });
-    s.sail.updateEngine({ quietHours: { enabled: false } });
-    await engine.pass();
-    expect(runs(AGENT)).toHaveLength(2);
-    started[1]!.resolve({});
-    await engine.idle();
-  });
-
-  it("stops starting agent runs at the daily run cap and the daily spend cap", async () => {
-    const { s, engine, task, runs, started } = setup();
-    s.tasks.create({ projectId: task.projectId, title: "Two", plan });
-    s.sail.updateEngine({ maxConcurrent: 5, dailyRunCap: 1 });
-    s.sail.setScope("board", null, AGENT, { mode: "on" });
-    await engine.pass();
-    started[0]!.resolve({ costUsd: 3 });
-    await engine.idle();
-    await engine.pass();
-    expect(runs(AGENT)).toHaveLength(1);
-
-    s.sail.updateEngine({ dailyRunCap: null, dailySpendCapUsd: 3 });
-    await engine.pass();
-    expect(runs(AGENT)).toHaveLength(1);
-
-    s.sail.updateEngine({ dailySpendCapUsd: 10 });
-    await engine.pass();
-    expect(runs(AGENT)).toHaveLength(2);
     started[1]!.resolve({});
     await engine.idle();
   });

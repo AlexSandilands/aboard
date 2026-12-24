@@ -49,20 +49,20 @@ const ticket: IssueSource = {
 
 describe("import arguments", () => {
   it("runs a GitHub issue with no tools and no MCP servers", () => {
-    const args = importArgs({ model: "haiku", budgetUsd: 0.5, kind: "summary", settingsPath: "/tmp/ignored.json" });
+    const args = importArgs({ model: "haiku", kind: "summary", settingsPath: "/tmp/ignored.json" });
     expect(args[args.indexOf("--model") + 1]).toBe("haiku");
     expect(args).not.toContain("--effort");
     const effortful = importArgs({
       model: "haiku",
       effort: "low",
-      budgetUsd: 0.5,
       kind: "summary",
       settingsPath: null,
     });
     expect(effortful[effortful.indexOf("--effort") + 1]).toBe("low");
     expect(args[args.indexOf("--tools") + 1]).toBe("");
     expect(args[args.indexOf("--permission-mode") + 1]).toBe("dontAsk");
-    expect(args[args.indexOf("--max-budget-usd") + 1]).toBe("0.5");
+    // Only the time limit ends a run.
+    expect(args).not.toContain("--max-budget-usd");
     expect(args).toContain("--strict-mcp-config");
     expect(args).not.toContain("--settings");
     // Not the project's settings, whose allow rules and hooks belong to the repo.
@@ -74,7 +74,7 @@ describe("import arguments", () => {
   });
 
   it("runs a GitHub milestone locked down like an issue", () => {
-    const args = importArgs({ model: "haiku", budgetUsd: 0.5, kind: "summary", settingsPath: "/tmp/ignored.json" });
+    const args = importArgs({ model: "haiku", kind: "summary", settingsPath: "/tmp/ignored.json" });
     expect(args[args.indexOf("--tools") + 1]).toBe("");
     expect(args).toContain("--strict-mcp-config");
     expect(args).not.toContain("--settings");
@@ -84,7 +84,6 @@ describe("import arguments", () => {
   it("lets a ticket run use the user's MCP servers, with its permissions in a settings file", () => {
     const args = importArgs({
       model: "haiku",
-      budgetUsd: 0.5,
       kind: "ticket",
       settingsPath: "/tmp/import/settings.json",
     });
@@ -298,7 +297,6 @@ describe("finding MCP servers", () => {
       kind: "summary" as const,
       provider: "codex" as const,
       model: "gpt-mini",
-      budgetUsd: 0.1,
       importTools: [],
       denyTools: [],
     };
@@ -344,7 +342,6 @@ describe("finding MCP servers", () => {
       kind: "ticket",
       provider: "codex",
       model: null,
-      budgetUsd: 0.1,
       prompt: importPrompt(jiraTicket, []),
       importTools: ["mcp__jira__getJiraIssue", "WebFetch"],
       denyTools: ["mcp__jira__create*"],
@@ -372,7 +369,6 @@ describe("finding MCP servers", () => {
         kind: "summary",
         provider: "claude-code",
         model: "haiku",
-        budgetUsd: 0.1,
         prompt: importPrompt(github, []),
         importTools: [],
         denyTools: [],

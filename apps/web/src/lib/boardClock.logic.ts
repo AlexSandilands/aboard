@@ -24,12 +24,6 @@ export const withZone = (text: string, clock: BoardClock): string => (clock.name
 /** Whose time a time of day is in, to start a hint with: "Europe/London time" when it isn't the browser's. */
 export const clockName = (clock: BoardClock): string => (clock.named ? `${clock.named} time` : "Local time");
 
-/** The same, in a sentence. A board without a zone of its own goes by its computer's clock. */
-export function clockPhrase(clock: BoardClock): string {
-  if (clock.named) return clock.named;
-  return clock.timeZone ? "this board's time zone" : "the server's local time";
-}
-
 /** A formatter for each zone it is asked for, made once. */
 export function zonedFormat(
   locale: string | undefined,

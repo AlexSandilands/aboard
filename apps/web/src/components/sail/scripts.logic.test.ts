@@ -1,4 +1,4 @@
-import { CustomAction, customEnvName, CustomScriptLanguage, variablesNamedBy } from "@repo/contracts";
+import { customEnvName, CustomScriptLanguage } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
 import {
   isStarter,
@@ -45,14 +45,8 @@ describe("the starters", () => {
     }
   });
 
-  it("read the project, variables and inputs without needing any variable", () => {
-    for (const { value } of SCRIPT_LANGUAGES) {
-      for (const role of ["action", "check"] as const) {
-        const body = scriptStarter(value, role);
-        expect(variablesNamedBy(CustomAction.parse({ kind: "script", language: value, body }))).toEqual([]);
-      }
-    }
-    expect(scriptStarter("python", "action")).toContain("ctx['vars']");
+  it("read the project and the inputs", () => {
+    expect(scriptStarter("python", "action")).toContain("ctx['inputs']");
     expect(scriptStarter("node", "action")).toContain("Hello world, this is running in");
   });
 

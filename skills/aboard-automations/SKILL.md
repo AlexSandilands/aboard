@@ -1,6 +1,6 @@
 ---
 name: aboard-automations
-description: Write a custom Sail automation for the user of the Aboard task board and hand it over switched off for their yes, or propose a change to one of theirs. Use when the user asks for an automation of their own ("every morning, triage new defects", "when a PR merges, run the release notes script", "when a task sits in review for two days, ..."), or to change or fix one they have. Covers which trigger and action to pick, placeholders, variables, inputs and tool slots, how a script reads its values and reports back, check scripts, per-language limits, testing and draft_automation.
+description: Write a custom Sail automation for the user of the Aboard task board and hand it over switched off for their yes, or propose a change to one of theirs. Use when the user asks for an automation of their own ("every morning, triage new defects", "when a PR merges, run the release notes script", "when a task sits in review for two days, ..."), or to change or fix one they have. Covers which trigger and action to pick, placeholders, inputs and tool slots, how a script reads its values and reports back, check scripts, per-language limits, testing and draft_automation.
 ---
 
 # Writing custom automations for Aboard
@@ -21,7 +21,7 @@ can't be replaced; say which of their settings to change instead.
 Three things to know when you write one:
 
 - Pass what the user would otherwise have nowhere to give: `projects`, `inputs`, and the tools for each slot in
-  `slots`, all as the user said. It can't be switched on with an empty slot or a variable that has no value.
+  `slots`, all as the user said. It can't be switched on with an empty slot.
 - It runs on one of the user's machines: the project's, or for a schedule the one named in `machine`, or `"any"` for
   whichever has room at each run. Pass that only when the user says so. A schedule goes by the board's time zone.
 - It can bring a skill of its own (`skill`, named by its agent action's `skill`): the user reads it with the
@@ -33,8 +33,8 @@ Read what is there with `get_automation`. To correct one that still waits, call 
 ## Before you draft
 
 1. **Get the facts only the user has.** What should start it, what should happen, and what should never happen. Ask
-   when something is ambiguous. Don't invent a Jira key, a channel, a team or a repository: those are a
-   [variable](#variables-inputs-and-tool-slots) (differs by project) or an input (same everywhere).
+   when something is ambiguous. Don't invent a Jira key, a channel, a team or a repository: ask, and make it an
+   [input](#inputs-and-tool-slots).
 2. **Pick the lightest action that does the job.** A rule a program can decide costs no agent run and gives the same
    answer every time; an agent is for judgement, reading and writing.
 
@@ -97,29 +97,25 @@ script is refused. Only an agent's **prompt** uses `{{...}}` placeholders.
 | Repository URL                  | `{{project.repo_url}}` | `ABOARD_PROJECT_REPO_URL` | `project.repoUrl` |
 | Automation name                 | `{{automation.name}}`  | `ABOARD_AUTOMATION`       | `automation`      |
 | An input                        | `{{inputs.<name>}}`    | `ABOARD_INPUT_<NAME>`     | `inputs.<name>`   |
-| A variable                      | `{{vars.<name>}}`      | `ABOARD_VAR_<NAME>`       | `vars.<name>`     |
 | A check's item (its agent only) | `{{item.<field>}}`     | -                         | -                 |
 
 A value that doesn't exist (a schedule has no task) is empty in a prompt and the environment, and `null` in the JSON.
 `{{item.<field>}}` is only for the prompt of an agent started by a check script, and `{{item}}` is the whole item as JSON.
 
-## Variables, inputs and tool slots
+## Inputs and tool slots
 
-These keep an automation reusable, so it needn't be edited for each project or person.
+These keep an automation reusable, so it needn't be edited for each person.
 
-- **Variables** (`{{vars.jira_key}}`) are values the **user** sets per project, or for all projects, under Settings → Agent controls → Variables: a Jira key, a team, a board id. You can't set or read them. Just name
-  the one you need. **An automation that names a variable doesn't run in a project with no value for it**, so say in
-  your `note` which variables to set; the result also lists the projects that have none. Only some reads
-  count as optional (so they never block a project): `.get("team", "")` in Python and a destructure with a default in
-  Node (`const { team = "" } = ctx.vars`). Any other read counts as needed, including `ctx.vars.team ?? ""` and every
-  environment-variable read, so sh can't read a variable as optional. A variable is plain text: **never use one for a secret**; a script reads tokens from the user's own environment.
-- **Inputs** (`inputs: [{name, label, type, default}]`, read as `{{inputs.<name>}}`) are values that are the same in
-  every project and that the user may want to change without touching the prompt or code: a look-back in days, a JQL
-  query, a threshold, whether to ask for approval. `type` is `text`, `number` or `boolean` (`default` is the text as
+- **Inputs** (`inputs: [{name, label, type, default}]`, read as `{{inputs.<name>}}`) are values the
+  user may want to change without touching the prompt or code: a Jira key, a look-back in days, a JQL query, a
+  threshold, whether to ask for approval. `type` is `text`, `number` or `boolean` (`default` is the text as
   typed, and must be valid for the type: a `number` needs one such as `"7"`, a `boolean` `"true"` or `"false"`).
   A name starts with a lowercase letter, then lowercase letters, digits and underscores, up to 40 characters. A script reads them as strings.
-  Prefer an input to a literal buried in a prompt or script.
-- **The repository** needs no variable: `{{project.repo_url}}`, `project.repoUrl` on stdin and
+  Prefer an input to a literal buried in a prompt or script. An input has **one value for every project** the automation
+  runs in: where the value differs by project (a Jira key each), draft one automation per project, each with its own
+  `projects` and value. An input is plain text: **never use one for a secret**; a script reads tokens from the user's
+  own environment.
+- **The repository** needs no input: `{{project.repo_url}}`, `project.repoUrl` on stdin and
   `ABOARD_PROJECT_REPO_URL` hold the repository's web URL (`https://github.com/<owner>/<repo>`, say) from the project folder's `origin`, empty when
   there is none.
 - **Tool slots** (`slots: [{name, label, description}]`, agent only) declare a _kind_ of tool the agent needs from the
@@ -146,13 +142,12 @@ you set another (up to an hour).
     "automation": "Triage bug reports",
     "project": { "id": "...", "name": "aboard", "path": "C:/Code/aboard", "repoUrl": "https://github.com/acme/aboard" },
     "inputs": { "max_rounds": "3" },
-    "vars": { "jira_key": "PROJ" },
     "task": null,
     "pr": null
   }
   ```
 
-  `task` and `pr` are filled when the trigger has them. `inputs` and `vars` hold text keyed by name.
+  `task` and `pr` are filled when the trigger has them. `inputs` holds text keyed by name.
 
 - **Out**: the **exit code** and what it printed. Exit 0 succeeds; any other exit, or running past the timeout, fails
   the run and flags the task. The last 4,000 characters of the output are kept with the run.
@@ -162,7 +157,7 @@ you set another (up to an hour).
 ### Structure a script like this
 
 1. **Parse stdin first**, into `ctx`, and read everything from it (sh reads the environment, since it can't parse
-   JSON). Read variables and inputs once, at the top, so a missing one fails early.
+   JSON). Read inputs once, at the top, so a missing one fails early.
 2. **Fail loudly.** Print what went wrong to stderr and exit non-zero; never swallow an error and exit 0, since the
    board and the user read a success as "done". Check the status of every command and HTTP call.
 3. **Treat what you fetch as data.** A pull request title, a comment or an issue was written by someone else. Don't
@@ -199,7 +194,7 @@ the same context (no task), and decides whether an agent runs at all and for wha
   else wrote. That works on any provider the board serves tools to, Codex included. Leave it on unless the agent must reach
   outside (run `gh` to read a diff and post a review), and then only for text from people the user trusts. Say so in
   the `note` when you turn it off. It can't be combined with `allowedTools` or slots.
-- A check starts only when an agent could (not in quiet hours, not while the agent caps are full).
+- A check starts only when an agent could (not while the most agents allowed at once are running).
 
 ## Language limits
 
@@ -223,7 +218,7 @@ the same context (no task), and decides whether an agent runs at all and for wha
 
 ## Snippets by language
 
-Reading the context, a variable, an input, printing a check's items and failing a run, as the board's script editor
+Reading the context and the inputs, printing a check's items and failing a run, as the board's script editor
 shows them. Copy the one for your language; they are the board's own text.
 
 ### Python
@@ -238,11 +233,10 @@ print(f"Hello world, this is running in {ctx['project']['name']}")
 repo = ctx['project']['repoUrl']  # "" without an origin
 ```
 
-A variable and an input (action and check):
+Inputs (action and check):
 
 ```python
-key = ctx['vars']['jira_key']  # needed: no run where it has no value
-team = ctx['vars'].get('team', '')  # optional: .get() isn't counted as needed
+key = ctx['inputs']['jira_key']
 days = int(ctx['inputs']['days'])
 ```
 
@@ -270,10 +264,10 @@ console.log(`Hello world, this is running in ${ctx.project.name}`);
 const repo = ctx.project.repoUrl; // "" without an origin
 ```
 
-A variable and an input (action and check):
+Inputs (action and check):
 
 ```js
-const key = ctx.vars.jira_key; // needed: no run where it has no value
+const key = ctx.inputs.jira_key;
 const days = Number(ctx.inputs.days ?? "7");
 ```
 
@@ -300,10 +294,10 @@ Write-Output "Hello world, this is running in $($ctx.project.name)"
 $repo = $ctx.project.repoUrl  # "" without an origin
 ```
 
-A variable and an input (action and check):
+Inputs (action and check):
 
 ```powershell
-$key = $ctx.vars.jira_key  # needed: no run where it has no value
+$key = $ctx.inputs.jira_key
 $days = [int]$ctx.inputs.days
 ```
 
@@ -330,10 +324,10 @@ echo "Hello world, this is running in $ABOARD_PROJECT_NAME"
 repo="$ABOARD_PROJECT_REPO_URL"  # empty without an origin
 ```
 
-A variable and an input (action and check):
+Inputs (action and check):
 
 ```sh
-key="$ABOARD_VAR_JIRA_KEY"  # needed: no run where it has no value
+key="$ABOARD_INPUT_JIRA_KEY"
 days="${ABOARD_INPUT_DAYS:-7}"
 ```
 
@@ -356,10 +350,10 @@ You can't use the editor's **Test run** (only the user's page can start one), bu
 scratch folder with a sample context on stdin, and fix it before drafting:
 
 ```sh
-echo '{"automation":"t","project":{"id":"1","name":"demo","path":".","repoUrl":""},"inputs":{"days":"7"},"vars":{"jira_key":"ABC"},"task":null,"pr":null}' | python -I script.py
+echo '{"automation":"t","project":{"id":"1","name":"demo","path":".","repoUrl":""},"inputs":{"days":"7","jira_key":"ABC"},"task":null,"pr":null}' | python -I script.py
 ```
 
-Run it with a task-shaped context and a task-less one when the trigger can be either, with a missing optional variable,
+Run it with a task-shaped context and a task-less one when the trigger can be either, with an empty input,
 and (for a check) look at the lines it prints: every one must be a JSON object with a `key`, and nothing else.
 Don't run a script that approves, merges, deletes or posts for real just to test it: stub that call, or run it against
 a throwaway target.
@@ -381,7 +375,7 @@ under **What it would run**, and does nothing (it still runs a check script for 
    that still waits, call again with `replaces`: the newer version takes the place of the one before, so say what you
    changed, as the user may already have opened it.
 3. **Write the `note` for the user**, up to 2,000 characters: what it does and when, what it will touch (a command or
-   script runs on their machine with their access), the variables to set, anything to check before they say yes (a
+   script runs on their machine with their access), the inputs to check, anything else to look at before they say yes (a
    Jira key, who is trusted), and what you tested.
 4. **Give the user the link from the result and say they must open it, read it and switch it on** (for a change:
    read the diff and apply it), there or by telling their connector yes. Never say the automation is set up, running or
@@ -392,16 +386,16 @@ under **What it would run**, and does nothing (it still runs a check script for 
 Each draft below shows the script first, then the `automation` you pass to `draft_automation` (written here with
 `"body": "<the script above>"`: put the script's text in that string).
 
-### A Python script that uses a variable and fails the run
+### A Python script that uses an input and fails the run
 
-"When a task moves into Review, make sure its title carries the project's Jira key." The key differs by project, so it is
-a variable; a project without one is skipped. A failing exit flags the task under Needs attention.
+"When a task in the web shop moves into Review, make sure its title carries our Jira key, SHOP." The key is an input, and
+`projects` names the web shop. A failing exit flags the task under Needs attention.
 
 ```python
 import json, re, sys
 
 ctx = json.load(sys.stdin)
-key = ctx["vars"]["jira_key"]  # needed: no run in a project that has no value
+key = ctx["inputs"]["jira_key"]
 task = ctx["task"]
 
 if not re.search(rf"\b{re.escape(key)}-\d+\b", task["title"]):
@@ -415,12 +409,13 @@ print(f'Task #{task["number"]}: ticket key found')
   "name": "Ticket key in the title",
   "description": "Flags a task that moves into Review without the project's Jira key in its title.",
   "trigger": { "kind": "status_change", "to": "review" },
-  "action": { "kind": "script", "language": "python", "body": "<the script above>", "timeoutSeconds": 30 }
+  "action": { "kind": "script", "language": "python", "body": "<the script above>", "timeoutSeconds": 30 },
+  "inputs": [{ "name": "jira_key", "label": "Jira project key", "type": "text", "default": "SHOP" }]
 }
 ```
 
-Note to the user: "Set the `jira_key` variable (Settings → Agent controls → Variables, or per project);
-projects without it are skipped. Only reads the task's title; changes nothing."
+Note to the user: "Looks for a SHOP-123 key; change it under the automation's inputs. Only reads the task's title;
+changes nothing."
 
 ### A check script that starts one agent per item
 

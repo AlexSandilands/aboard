@@ -3,7 +3,6 @@ import {
   type MovedAwayNow,
   SESSION_PATH,
   type SessionInfo,
-  type ModelPricesStatus,
   type AgentHarness,
   type AgentModels,
   type AppSettings,
@@ -39,7 +38,6 @@ import {
   type TaskDetail,
   type TaskSummary,
   type TrashedTask,
-  type TaskTemplate,
 } from "@repo/contracts";
 import { useQueries, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo } from "react";
@@ -142,7 +140,7 @@ export function useSailRuns(scope: SailRunsScope | null) {
 
 /**
  * Orchestrate in one project, for its section of the lane popover. Refetched on sail.changed and on task changes
- * (they decide whether it is idle) while open, and once a minute for what moves with the clock (quiet hours, caps).
+ * (they decide whether it is idle) while open, and once a minute for what moves with the clock.
  */
 export function useOrchestrateState(projectId: string, enabled = true) {
   return useQuery({
@@ -319,24 +317,6 @@ export function usePrefetchTaskDetail() {
   );
 }
 
-/** The task's detail from the cache, or fetched when it isn't there: for menus that act on a card, which has none. */
-export function fetchTaskDetail(queryClient: QueryClient, taskId: string) {
-  return queryClient.fetchQuery({
-    ...taskDetailQuery(taskId),
-    staleTime: 30_000,
-  });
-}
-
-/** Every task template, board-wide and per project. Changed only from the UI, so mutations refetch it. */
-export function useTemplates() {
-  return useQuery({
-    queryKey: queryKeys.templates,
-    queryFn: ({ signal }) => api<TaskTemplate[]>("/api/templates", { signal }),
-    // No SSE event covers templates, so refetch whenever a picker or Settings mounts.
-    staleTime: 0,
-  });
-}
-
 const settingsQuery = (queryClient: QueryClient) => ({
   queryKey: queryKeys.settings,
   queryFn: async ({ signal }: { signal: AbortSignal }) =>
@@ -396,16 +376,6 @@ export function useIntegrationsStatus(enabled = true) {
   return useQuery({
     queryKey: queryKeys.integrations,
     queryFn: ({ signal }) => api<IntegrationsStatus>("/api/integrations/status", { signal }),
-    enabled,
-    staleTime: 30_000,
-  });
-}
-
-/** Where usage estimates' prices come from: LiteLLM's fetched list or the built-in table. */
-export function useModelPrices(enabled = true) {
-  return useQuery({
-    queryKey: queryKeys.modelPrices,
-    queryFn: ({ signal }) => api<ModelPricesStatus>("/api/model-prices", { signal }),
     enabled,
     staleTime: 30_000,
   });
@@ -772,7 +742,7 @@ export function useBoardEvents() {
         } else {
           void queryClient.invalidateQueries({ queryKey: queryKeys.notifications });
         }
-        deliverNotification(event.notification, event.popup);
+        deliverNotification(event.notification);
       }
       // Added, removed or switched elsewhere (another window, a board brought in): the list follows.
       if (event.type === "providers.changed") {

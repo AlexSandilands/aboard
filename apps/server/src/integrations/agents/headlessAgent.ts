@@ -111,7 +111,11 @@ const UNTRUSTED_TOOLS = [
 
 export interface AgentArgsInput {
   access: AgentAccess;
-  budgetUsd: number;
+  /**
+   * `--max-budget-usd`, for the runs with a small fixed limit (Ask, a checklist's draft). Absent is no limit: the
+   * timeout stops the run.
+   */
+  budgetUsd?: number;
   /** The board assigns it, so the session can be linked before the run ends. */
   sessionId: string;
   /** As `--model` takes it; null keeps the CLI's default. */
@@ -295,8 +299,7 @@ export function agentArgs(input: AgentArgsInput): string[] {
           mcpConfigs.length > 0
           ? ["--mcp-config", ...mcpConfigs]
           : []),
-    "--max-budget-usd",
-    String(input.budgetUsd),
+    ...(input.budgetUsd === undefined ? [] : ["--max-budget-usd", String(input.budgetUsd)]),
     "--session-id",
     input.sessionId,
     // Nothing to resume: a no-tools run has no worktree or card, so its transcript would only pile up.

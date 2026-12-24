@@ -7,7 +7,7 @@ import { elapsed, logInfo, messageOf } from "../integrations/util.ts";
 import type { Logger } from "../integrations/util.ts";
 import { asRequester } from "../services/requester.ts";
 import type { Services } from "../services/types.ts";
-import { agentHold, machineAgentHold } from "./limits.ts";
+import { agentsFull, machineAgentsFull } from "./limits.ts";
 import type { Placement } from "./placement.ts";
 import { sendReminders } from "./reminders.ts";
 import {
@@ -55,7 +55,7 @@ export interface SailEngine {
 /**
  * Runs the Sail automations (docs/features/sail.md): after board events and every minute, each automation
  * that is on somewhere checks the board, and each candidate that has no run for its dedupe key yet is recorded and
- * acted on, within pause, quiet hours, the concurrency cap and the daily caps.
+ * acted on, within pause and the limit on agents at once.
  */
 export function createSailEngine(deps: {
   services: () => Services;
@@ -323,15 +323,15 @@ export function createSailEngine(deps: {
               {
                 project,
                 config: resolved.config,
-                dryRun: engine.dryRun || !((resolved.enabled && !resolved.preview) || withEpicLive.has(project.id)),
+                dryRun: !((resolved.enabled && !resolved.preview) || withEpicLive.has(project.id)),
               },
             ]
           : [],
       );
     const boardConfig = board.enabled ? board.config : null;
     if (projects.length === 0 && !boardConfig) return;
-    // A check that is only previewing anywhere it looks hears so, as it would under Preview everything.
-    const allDry = projects.every((p) => p.dryRun) && (!boardConfig || engine.dryRun || board.preview);
+    // A check that is only previewing anywhere it looks hears so.
+    const allDry = projects.every((p) => p.dryRun) && (!boardConfig || board.preview);
 
     // Settings are read once per project and epic, not per candidate: a Done column can hold many.
     const resolutions = new Map<string, ReturnType<typeof s.sail.resolve>>();
@@ -347,7 +347,8 @@ export function createSailEngine(deps: {
 
     const candidates = await automation.check({
       services: s,
-      engine: allDry && !engine.dryRun ? { ...engine, dryRun: true } : engine,
+      engine,
+      dryRun: allDry,
       now: at,
       projects,
       board: boardConfig,
@@ -412,8 +413,8 @@ export function createSailEngine(deps: {
       if (automation.judgesHeldTasks && projectId && !s.tasks.summaries({ projectId }).every((t) => judgeable(t))) {
         continue;
       }
-      // Preview everything, or Preview where this candidate's task (or project, or the board) resolves.
-      if (engine.dryRun || resolved.preview) {
+      // In Preview where this candidate's task (or project, or the board) resolves.
+      if (resolved.preview) {
         if (!s.sail.hasRun(automation.key, candidate.dedupeKey, true)) {
           self(() => s.sail.record({ automation: automation.key, candidate, dryRun: true }));
         }
@@ -423,12 +424,12 @@ export function createSailEngine(deps: {
       // Its host's API limit ran out: unrecorded, so the first pass after the reset starts it.
       if (candidate.gitHost && held.has(candidate.gitHost.toLowerCase())) continue;
       // Held candidates aren't recorded: a later pass picks them up once there is room.
-      // Sent to a machine, or going there with its task, it is that machine's: its limits and its clock hold it.
+      // Sent to a machine, or going there with its task, it is that machine's: its limit holds it.
       const sentTo = deps.placement?.sendsTo?.(candidate, automation) ?? null;
       const ranOn = sentTo ? null : (deps.placement?.countsOn?.(candidate, automation) ?? null);
       const agent = (automation.needsAgent && !candidate.startsNoAgent) || ranOn !== null;
       const on = sentTo?.id ?? ranOn;
-      if (agent && (on ? machineAgentHold(s, on, at) : agentHold(s, engine, at))) continue;
+      if (agent && (on ? machineAgentsFull(s, on, at) : agentsFull(s, engine, at))) continue;
       if (automation.background && !automation.needsAgent && background >= SAIL_BACKGROUND_MAX) continue;
       const run = self(() =>
         s.sail.record({
@@ -443,7 +444,7 @@ export function createSailEngine(deps: {
       if (!run) continue;
       const stillOn = () => {
         const current = deps.services();
-        if (current.sail.status().paused || current.sail.engine().dryRun) return false;
+        if (current.sail.status().paused) return false;
         if (projectId && current.sail.isAutoPaused(automation.key, projectId)) return false;
         const resolvedNow = current.sail.resolve(automation, projectId, epicId);
         return resolvedNow.enabled && !resolvedNow.preview;
@@ -462,10 +463,9 @@ export function createSailEngine(deps: {
     // which only makes held tasks wait a round for their machine's log).
     if (lastPassAt !== null && at.getTime() - lastPassAt > 2 * tickMs) deps.freshness?.woke(at);
     lastPassAt = at.getTime();
-    // Reminders only tell the user something, so Pause Sail doesn't hold them back (notifications.ts has quiet hours).
-    // Dry run does: it promises to change nothing, and a reminder sends a notification and writes a note.
+    // Reminders only tell the user something, so Pause Sail doesn't hold them back.
     try {
-      if (deps.reminders !== false && !s.sail.engine().dryRun) self(() => sendReminders(s, at, judgeable));
+      if (deps.reminders !== false) self(() => sendReminders(s, at, judgeable));
     } catch (error) {
       log.warn(`[sail] reminders failed: ${messageOf(error)}`);
     }

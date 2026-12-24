@@ -33,7 +33,6 @@ export interface MovePlan {
   /** Tasks whose id the other board has already. */
   tasksThere: string[];
   labelColors: Row[];
-  templates: Row[];
 }
 
 const get = (db: Db, sql: string, ...params: SQLInputValue[]) => db.prepare(sql).get(...params) as Row | undefined;
@@ -174,7 +173,6 @@ export function planMove(
       named,
     ),
     labelColors: missing("label_colors", "label", rows.labelColors),
-    templates: missing("task_templates", "id", rows.boardTemplates),
   };
 }
 

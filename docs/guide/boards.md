@@ -50,7 +50,7 @@ A machine in your [Fleet](fleet.md) works for every board, a new one too, and ru
 it once, on any board. To choose which machine a project's tasks run on, set the project's
 [Runs on](fleet.md#choosing-where-a-task-runs).
 
-A machine's limits are for all its boards together. When it is full, the boards take turns.
+A machine's limit, how many agents run at once, is for all its boards together. When it is full, the boards take turns.
 
 ## The Boards page
 

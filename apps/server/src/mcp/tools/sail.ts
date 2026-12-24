@@ -30,14 +30,14 @@ export const automationField = z
       "the user's own MCP servers (agent only; never name a server in the prompt; they run on the provider " +
       "the user chose for their own MCP servers, so never set mcpProvider). A prompt reads " +
       "{{task.title}}, {{task.number}}, {{task.id}}, {{task.status}}, {{pr.url}}, {{project.name}}, " +
-      "{{project.path}}, {{project.repo_url}}, {{automation.name}}, {{inputs.<name>}} and {{vars.<name>}} " +
-      "(the user's variables, such as a Jira key); a command or script reads them as environment variables " +
+      "{{project.path}}, {{project.repo_url}}, {{automation.name}} and {{inputs.<name>}}; " +
+      "a command or script reads them as environment variables " +
       "or JSON on stdin, never as {{...}}.",
   );
 
 /**
  * retry_sail_run, which lifts no limit but one (the engine decides whether there is still work, under the user's
- * switches, pause and caps; retrying Review PRs' "rounds used up" notice allows the PR one more review round, which its
+ * switches, pause and limits; retrying Review PRs' "rounds used up" notice allows the PR one more review round, which its
  * description says to do only when the user asks, and retrying Fix PRs' "gave up" notice gives that budget a fresh
  * start, at most FRESH_BUDGETS_PER_PR times). It doesn't switch Sail on or change what it may do; draft_automation is in
  * tools/automations.ts.

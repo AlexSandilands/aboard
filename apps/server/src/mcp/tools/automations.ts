@@ -122,9 +122,6 @@ const requestText = (ctx: ToolContext["ctx"], request: AutomationRequest): strin
       : []),
     `When: ${describeCustomTrigger(request.next.trigger)}. ${runsText(request.next)}`,
     ...whereText(request),
-    ...(request.skips.length > 0 && !request.refusal
-      ? [`Skips, for want of a variable's value: ${request.skips.join(", ")}.`]
-      : []),
     ...(request.refusal ? [`It can't be said yes to yet: ${request.refusal}.`] : []),
     isConnector()
       ? request.skill
@@ -276,6 +273,7 @@ export const registerAutomationTools: ToolRegistrar = (server, { services, ctx }
         const custom = customOf(services, args.automation);
         const request = services.automationRequests.get(custom.id);
         const lines = [listLine(services, custom), ""];
+        if (custom.offBecause) lines.push(`After an update, the user has to check it: ${custom.offBecause}`, "");
         if (request) lines.push(...requestText(ctx, request), "");
         if (request?.kind === "change") {
           lines.push("The version asked for:", ...definitionText(request.next), "");

@@ -1,5 +1,5 @@
 // Settings search: case-insensitive matching over the settings index, title first. Every word typed has to match
-// something in the entry; the entry ranks by its worst-matching word, so "quiet hours" finds the setting of that
+// something in the entry; the entry ranks by its worst-matching word, so "review skill" finds the setting of that
 // name above one that merely mentions them.
 import type { SettingsAskEntry } from "@repo/contracts";
 import { isPageEntry, settingsLocation, type SettingsIndexEntry } from "./settingsIndex.logic";
@@ -53,7 +53,7 @@ export function searchSettings(
       if (wordMatch === null) return;
       rank = Math.max(rank, wordMatch);
     }
-    // The words together may be the title, or start it: "quiet hours" is the setting of that name, not one that
+    // The words together may be the title, or start it: "review skill" is the setting of that name, not one that
     // happens to have both words somewhere in its title.
     if (words.length > 1) rank = Math.min(rank, titleRank(normalize(entry.title), words.join(" ")) ?? rank);
     matches.push({ entry, rank, order });

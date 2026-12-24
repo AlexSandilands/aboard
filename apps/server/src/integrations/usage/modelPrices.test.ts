@@ -1,16 +1,15 @@
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { MODEL_PRICES_AS_OF, type ModelPricesStatus } from "@repo/contracts";
+import { MODEL_PRICES_AS_OF } from "@repo/contracts";
 import { afterEach, describe, expect, it } from "vitest";
-import { createTestHarness } from "../../test/harness.ts";
-import { signInBrowser } from "../../test/signIn.ts";
 import {
   createModelPriceService,
   LITELLM_PRICES_API_URL,
   LITELLM_PRICES_URL,
   PRICES_FLOOR_MS,
   PRICES_TTL_MS,
+  type ModelPriceService,
 } from "./modelPrices.ts";
 import type { FetchFn } from "../t3/t3.ts";
 
@@ -29,13 +28,12 @@ afterEach(() => {
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
-function setup(opts: { respond?: (url: string) => Response | Promise<Response>; enabled?: boolean } = {}) {
+function setup(opts: { respond?: (url: string) => Response | Promise<Response> } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "model-prices-"));
   dirs.push(dir);
   const cachePath = join(dir, "model-prices.json");
   const calls: Array<{ url: string; accept: string | null }> = [];
   let clock = T0;
-  let enabled = opts.enabled ?? true;
   const fetch: FetchFn = async (url, init) => {
     calls.push({ url, accept: new Headers(init?.headers).get("accept") });
     return opts.respond ? opts.respond(url) : Response.json(DOC);
@@ -44,7 +42,6 @@ function setup(opts: { respond?: (url: string) => Response | Promise<Response>; 
     createModelPriceService({
       cachePath,
       fetch,
-      enabled: () => enabled,
       now: () => new Date(clock),
       log: { warn: () => {} },
     });
@@ -53,9 +50,14 @@ function setup(opts: { respond?: (url: string) => Response | Promise<Response>; 
     calls,
     make,
     advance: (ms: number) => (clock += ms),
-    setEnabled: (on: boolean) => (enabled = on),
   };
 }
+
+/** Where prices come from once the service has refreshed. */
+const statusAfter = async (service: ModelPriceService): Promise<string> => {
+  await service.refresh();
+  return service.current().source.status;
+};
 
 describe("model price service", () => {
   it("uses the built-in table until a list is fetched, then LiteLLM's, and keeps it on disk", async () => {
@@ -65,8 +67,8 @@ describe("model price service", () => {
       table: null,
       source: { source: "built_in", asOf: MODEL_PRICES_AS_OF, status: "unavailable" },
     });
-    const status = await service.refresh();
-    expect(status).toMatchObject({ source: "litellm", status: "fresh", models: 1, asOf: new Date(T0).toISOString() });
+    await service.refresh();
+    expect(service.current().source).toEqual({ source: "litellm", status: "fresh", asOf: new Date(T0).toISOString() });
     expect(t.calls).toEqual([{ url: LITELLM_PRICES_URL, accept: "application/json" }]);
     expect(service.current().table?.entries[0]?.price.input).toBe(3);
     const saved = JSON.parse(readFileSync(t.cachePath, "utf8")) as { fetchedAt: string; document: unknown };
@@ -77,7 +79,7 @@ describe("model price service", () => {
     const t = setup({
       respond: (url) => (url === LITELLM_PRICES_URL ? new Response("", { status: 503 }) : Response.json(DOC)),
     });
-    expect((await t.make().refresh()).status).toBe("fresh");
+    expect(await statusAfter(t.make())).toBe("fresh");
     expect(t.calls.map((c) => c.url)).toEqual([LITELLM_PRICES_URL, LITELLM_PRICES_API_URL]);
     expect(t.calls[1]!.accept).toBe("application/vnd.github.raw+json");
   });
@@ -87,10 +89,10 @@ describe("model price service", () => {
     await t.make().refresh();
     t.advance(60 * 60_000);
     const restarted = t.make();
-    expect((await restarted.refresh()).status).toBe("cached");
+    expect(await statusAfter(restarted)).toBe("cached");
     expect(t.calls).toHaveLength(1);
     t.advance(PRICES_TTL_MS);
-    expect((await restarted.refresh()).status).toBe("fresh");
+    expect(await statusAfter(restarted)).toBe("fresh");
     expect(t.calls).toHaveLength(2);
   });
 
@@ -101,40 +103,35 @@ describe("model price service", () => {
     await service.refresh();
     ok = false;
     t.advance(PRICES_TTL_MS);
-    const status = await service.refresh();
-    expect(status).toMatchObject({
+    await service.refresh();
+    expect(service.current().source).toEqual({
       source: "litellm",
       status: "cached",
-      lastFailedAt: new Date(T0 + PRICES_TTL_MS).toISOString(),
+      asOf: new Date(T0).toISOString(),
     });
 
     const empty = setup({ respond: () => Promise.reject(new Error("offline")) });
-    expect(await empty.make().refresh()).toMatchObject({ source: "built_in", status: "unavailable" });
+    expect(await statusAfter(empty.make())).toBe("unavailable");
   });
 
-  it("forces a refresh at most once a minute, and waits a minute after a failure", async () => {
-    let ok = true;
+  it("waits a minute after a failed fetch before it tries again", async () => {
+    let ok = false;
     const t = setup({ respond: () => (ok ? Response.json(DOC) : new Response("", { status: 500 })) });
     const service = t.make();
     await service.refresh();
-    await service.refresh({ force: true });
-    expect(t.calls).toHaveLength(1);
-    t.advance(PRICES_FLOOR_MS);
-    ok = false;
-    await service.refresh({ force: true });
-    expect(t.calls).toHaveLength(3); // both URLs failed
+    expect(t.calls).toHaveLength(2); // both URLs failed
     t.advance(PRICES_FLOOR_MS / 2);
-    await service.refresh({ force: true });
-    expect(t.calls).toHaveLength(3);
+    await service.refresh();
+    expect(t.calls).toHaveLength(2);
     t.advance(PRICES_FLOOR_MS / 2);
     ok = true;
-    expect((await service.refresh({ force: true })).status).toBe("fresh");
+    expect(await statusAfter(service)).toBe("fresh");
   });
 
   it("shares a fetch already in flight", async () => {
     const t = setup();
     const service = t.make();
-    await Promise.all([service.refresh(), service.refresh(), service.refresh({ force: true })]);
+    await Promise.all([service.refresh(), service.refresh(), service.refresh()]);
     expect(t.calls).toHaveLength(1);
   });
 
@@ -142,8 +139,8 @@ describe("model price service", () => {
     const t = setup();
     writeFileSync(t.cachePath, "{not json");
     const service = t.make();
-    expect(service.status().status).toBe("unavailable");
-    expect((await service.refresh()).status).toBe("fresh");
+    expect(service.current().source.status).toBe("unavailable");
+    expect(await statusAfter(service)).toBe("fresh");
   });
 
   it("keeps the last list when a response has no usable prices", async () => {
@@ -153,39 +150,8 @@ describe("model price service", () => {
     await service.refresh();
     doc = { "azure/gpt-6": { litellm_provider: "azure", input_cost_per_token: 1, output_cost_per_token: 1 } };
     t.advance(PRICES_TTL_MS);
-    expect((await service.refresh()).status).toBe("cached");
+    expect(await statusAfter(service)).toBe("cached");
     const saved = JSON.parse(readFileSync(t.cachePath, "utf8")) as { document: unknown };
     expect(saved.document).toEqual(DOC);
-  });
-
-  it("fetches nothing and uses no fetched price when switched off", async () => {
-    const t = setup();
-    const service = t.make();
-    await service.refresh();
-    t.setEnabled(false);
-    t.advance(PRICES_TTL_MS);
-    expect(await service.refresh({ force: true })).toMatchObject({ source: "built_in", status: "off" });
-    expect(service.current().table).toBeNull();
-    expect(t.calls).toHaveLength(1);
-  });
-});
-
-describe("model price routes", () => {
-  it("report the status, refresh without the network in tests, and price task usage from the built-in table", async () => {
-    const h = createTestHarness();
-    const { request } = h;
-    const status = await (await request("/api/model-prices")).json();
-    expect(status).toMatchObject({ source: "built_in", status: "unavailable", models: null });
-    const refreshed = (await (
-      await request("/api/model-prices/refresh", { method: "POST" })
-    ).json()) as ModelPricesStatus;
-    expect(refreshed).toMatchObject({ status: "unavailable" });
-    expect(refreshed.lastFailedAt).not.toBeNull();
-    // Settings are the owner's to change (publicGuard.ts).
-    const owner = await signInBrowser(h);
-    expect((await owner.request("/api/settings", { method: "PATCH", json: { modelPriceFetch: false } })).status).toBe(
-      200,
-    );
-    expect(await (await request("/api/model-prices")).json()).toMatchObject({ status: "off" });
   });
 });

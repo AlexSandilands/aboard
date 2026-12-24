@@ -186,7 +186,7 @@ describe("the boards of a server", TIMEOUT, () => {
       method: "PATCH",
       json: { autoReview: true, t3Token: "secret", backupEnabled: true, machineName: "desk" },
     });
-    await s.json("/api/sail/engine", { method: "PATCH", json: { maxConcurrent: 4, dryRun: true } });
+    await s.json("/api/sail/engine", { method: "PATCH", json: { maxConcurrent: 4 } });
     const services = () => s.host.contexts().map((ctx) => ctx.services);
     services()[0]!.sail.setScope("board", null, "start_planned", { mode: "on" });
     const { id } = await s.add("Personal");
@@ -200,7 +200,7 @@ describe("the boards of a server", TIMEOUT, () => {
       backupEnabled: false,
     });
     const { sail } = services()[1]!;
-    expect(sail.engine()).toMatchObject({ maxConcurrent: 4, dryRun: true });
+    expect(sail.engine()).toMatchObject({ maxConcurrent: 4 });
     expect(sail.modes()).toMatchObject([{ scopeKind: "board", automation: "start_planned", mode: "on" }]);
   });
 

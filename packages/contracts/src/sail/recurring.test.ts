@@ -2,9 +2,11 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   CreateRecurringRuleInput,
   RecurringSchedule,
+  isoDate,
   latestDue,
   localStamp,
   nextDue,
+  renderRuleText,
   type RecurringSchedule as Schedule,
 } from "./recurring.ts";
 
@@ -162,11 +164,26 @@ describe("validation", () => {
     for (const schedule of bad) expect(RecurringSchedule.safeParse(schedule).success).toBe(false);
   });
 
-  it("requires a name, a template and a schedule to create a rule", () => {
-    expect(CreateRecurringRuleInput.safeParse({ name: "  ", templateId: "t", schedule: mondays }).success).toBe(false);
-    expect(CreateRecurringRuleInput.safeParse({ name: "Audit", schedule: mondays }).success).toBe(false);
-    expect(CreateRecurringRuleInput.safeParse({ name: "Audit", templateId: "t", schedule: mondays }).success).toBe(
-      true,
-    );
+  it("requires a name, a task title and a schedule to create a rule", () => {
+    const valid = { name: "Audit", taskTitle: "Audit {{date}}", schedule: mondays };
+    expect(CreateRecurringRuleInput.safeParse(valid).success).toBe(true);
+    expect(CreateRecurringRuleInput.safeParse({ ...valid, name: "  " }).success).toBe(false);
+    expect(CreateRecurringRuleInput.safeParse({ ...valid, taskTitle: "  " }).success).toBe(false);
+    expect(CreateRecurringRuleInput.safeParse({ ...valid, schedule: undefined }).success).toBe(false);
+  });
+});
+
+describe("renderRuleText", () => {
+  const context = { date: new Date(2026, 9, 6, 23, 59), project: "Alpha" };
+
+  it("fills {{date}} with the local date and {{project}} with the project title", () => {
+    expect(renderRuleText("Review {{date}} for {{project}}", context)).toBe("Review 2026-10-06 for Alpha");
+    expect(isoDate(new Date(2026, 0, 2))).toBe("2026-01-02");
+  });
+  it("accepts spaces and any case inside the braces, and fills every occurrence", () => {
+    expect(renderRuleText("{{ DATE }} {{Project}} {{date}}", context)).toBe("2026-10-06 Alpha 2026-10-06");
+  });
+  it("leaves other placeholders alone", () => {
+    expect(renderRuleText("{{who}} {{date", context)).toBe("{{who}} {{date");
   });
 });

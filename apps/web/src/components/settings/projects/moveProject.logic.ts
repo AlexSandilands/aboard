@@ -61,7 +61,6 @@ export function movesLine({ counts }: Pick<ProjectMovePreview, "counts">): strin
   return listed([
     work,
     counts.images ? count(counts.images, "image") : null,
-    counts.templates ? count(counts.templates, "template") : null,
     counts.recurring ? count(counts.recurring, "recurring task") : null,
   ]);
 }
@@ -117,10 +116,7 @@ export function previewNotes(preview: ProjectMovePreview): PreviewNote[] {
     },
     {
       title: `${Board} is given what it doesn't have.`,
-      items: [
-        ...(preview.copied.labels.length ? [`Label colours: ${preview.copied.labels.join(", ")}`] : []),
-        ...(preview.copied.templates.length ? [`Templates: ${preview.copied.templates.join(", ")}`] : []),
-      ],
+      items: preview.copied.labels.length ? [`Label colours: ${preview.copied.labels.join(", ")}`] : [],
     },
     {
       title: `Switched off there until you turn ${preview.switchedOff.recurring + preview.switchedOff.switches === 1 ? "it" : "them"} on.`,

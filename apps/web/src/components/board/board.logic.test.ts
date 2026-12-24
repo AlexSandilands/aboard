@@ -31,7 +31,6 @@ function project(id: string): Project {
     reviewSkill: null,
     reviewModel: null,
     planSkill: null,
-    variables: [],
     position: id,
     collapsed: false,
     archivedAt: null,

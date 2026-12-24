@@ -717,16 +717,26 @@ describe("fix PRs: limits", () => {
     expect(requests).toHaveLength(3);
   });
 
-  it("gives up even while the caps hold agent runs back, since it starts no agent", async () => {
-    const { requests, setPr, pass, turnOn, runs, engineSettings, s } = setup();
+  it("gives up even while every agent slot is taken, since it starts no agent", async () => {
+    const { requests, setPr, pass, turnOn, runs, engineSettings, s, project } = setup();
     turnOn();
     setPr({ checks: "failing" });
     await pass();
     setPr({ checks: "failing", reviewComments: [comment(1)] });
     await pass();
     expect(requests).toHaveLength(2);
-    // Both of today's runs are used: a third attempt would be held.
-    engineSettings({ dailyRunCap: 2 });
+    // Another agent has the one slot: a third attempt is held.
+    const busy = s.sail.record({
+      automation: SAIL_REVIEW_PRS,
+      candidate: {
+        dedupeKey: "busy",
+        summary: "review",
+        taskId: s.tasks.create({ title: "Other", projectId: project.id }).id,
+      },
+      dryRun: false,
+    })!;
+    s.sail.start(busy.id);
+    engineSettings({ maxConcurrent: 1 });
     setPr({ checks: "failing", headOid: SHA_B });
     await pass();
     expect(requests).toHaveLength(2);
@@ -736,7 +746,7 @@ describe("fix PRs: limits", () => {
     await pass();
     expect(requests).toHaveLength(2);
     expect(runs()[0]!.summary).toContain("Sail gave up on PR #7");
-    // The give-up didn't use a slot of the daily cap, or hold a concurrency slot.
+    // The give-up started no agent, and holds no slot.
     expect(s.sail.usage([SAIL_FIX_PRS], new Date(0).toISOString())).toMatchObject({ started: 2, active: 0 });
   });
 

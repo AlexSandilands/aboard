@@ -133,11 +133,9 @@ export interface NotifyInput {
   dedupeKey: string;
 }
 
-/** A switch per kind, and whether quiet hours (Sail's window) keep popups quiet. */
+/** A switch per kind. */
 export const NotificationSettings = z.object({
   kinds: z.record(NotificationKind, z.boolean()),
-  /** During quiet hours a notification goes to the inbox only: no OS popup. */
-  muteInQuietHours: z.boolean(),
 });
 export type NotificationSettings = z.infer<typeof NotificationSettings>;
 
@@ -163,12 +161,10 @@ export const DEFAULT_NOTIFICATION_KINDS: Record<NotificationKind, boolean> = {
 
 export const DEFAULT_NOTIFICATION_SETTINGS: NotificationSettings = {
   kinds: DEFAULT_NOTIFICATION_KINDS,
-  muteInQuietHours: true,
 };
 
 export const UpdateNotificationSettingsInput = z.object({
   kinds: z.partialRecord(NotificationKind, z.boolean()).optional(),
-  muteInQuietHours: z.boolean().optional(),
 });
 export type UpdateNotificationSettingsInput = z.infer<typeof UpdateNotificationSettingsInput>;
 

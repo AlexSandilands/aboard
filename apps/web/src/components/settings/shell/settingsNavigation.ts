@@ -18,7 +18,7 @@ export const FROM_SETTINGS_LIST = { settingsEditorFromList: true } as const;
 
 /**
  * Opens Settings at a target: a page (`"tasks"`), a section (`"project.overrides"`) or a row
- * (`"sail.limits.quiet-hours"`), on whichever page shows it. `project` picks the project (`?project=`; null is All
+ * (`"sail.limits.timeout"`), on whichever page shows it. `project` picks the project (`?project=`; null is All
  * projects): the one the Projects page shows, the one a board row it overrides opens on there, or the run history's
  * filter. Without it the Projects page keeps the one it showed, like T3's `retainSettingsScope`; a Providers target
  * (`"agents.providers.codex.cli-path"`) picks the provider. The anchor goes in the URL hash

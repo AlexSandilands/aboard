@@ -70,7 +70,7 @@ describe("notify", () => {
     expect(s.notifications.notify({ ...input, title: "Again" })).toBeNull();
     expect(inbox()).toHaveLength(1);
     expect(created()).toHaveLength(1);
-    expect(created()[0]).toMatchObject({ unread: 1, popup: true });
+    expect(created()[0]).toMatchObject({ unread: 1 });
   });
 
   it("drops a kind that is switched off, keeping the others", () => {
@@ -81,18 +81,6 @@ describe("notify", () => {
     s.links.setSnapshot(prLink.id, pr({ checks: "failing", headOid: "bbb", reviewDecision: "changes_requested" }));
     expect(inbox().map((n) => n.kind)).toEqual(["pr_changes_requested"]);
     expect(s.settings.get().notifications.kinds).toMatchObject({ pr_checks_failing: false, thread_waiting: true });
-  });
-
-  it("sends no popup during quiet hours, but still records it", () => {
-    const { s, created, inbox } = setup(() => new Date("2026-10-01T23:30:00"));
-    s.sail.updateEngine({ quietHours: { enabled: true, start: "22:00", end: "07:00" } });
-    s.notifications.notify({ kind: "sail_notice", title: "Notice", body: "", dedupeKey: "d1" });
-    expect(inbox()).toHaveLength(1);
-    expect(created()[0]).toMatchObject({ popup: false });
-
-    s.settings.update({ notifications: { muteInQuietHours: false } });
-    s.notifications.notify({ kind: "sail_notice", title: "Notice 2", body: "", dedupeKey: "d2" });
-    expect(created()[1]).toMatchObject({ popup: true });
   });
 
   it("reads one or all, and counts unread across the whole inbox", () => {
@@ -622,7 +610,6 @@ describe("defaults", () => {
     // Saving one switch stores only that one, so the other kinds keep following the defaults.
     s.settings.update({ notifications: { kinds: { suggestion: false } } });
     expect(createRepos(h.db).settings.all().get("notifications")).toEqual({
-      muteInQuietHours: true,
       kinds: { sail_notice: true, suggestion: false },
     });
     expect(s.settings.get().notifications.kinds).toMatchObject({
@@ -630,22 +617,14 @@ describe("defaults", () => {
       sail_notice: true,
       thread_waiting: true,
     });
-
-    s.settings.update({ notifications: { muteInQuietHours: false } });
-    expect(s.settings.get().notifications).toMatchObject({
-      muteInQuietHours: false,
-      kinds: { suggestion: false, sail_notice: true },
-    });
   });
 
   it("keeps a full record saved before the defaults changed", () => {
     const h = createTestHarness();
     createRepos(h.db).settings.set("notifications", {
-      muteInQuietHours: false,
       kinds: Object.fromEntries(Object.keys(h.services.settings.get().notifications.kinds).map((k) => [k, true])),
     });
     expect(h.services.settings.get().notifications).toMatchObject({
-      muteInQuietHours: false,
       kinds: { sail_notice: true, thread_waiting: true },
     });
   });

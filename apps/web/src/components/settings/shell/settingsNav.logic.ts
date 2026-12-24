@@ -68,7 +68,7 @@ export const SETTINGS_GROUPS: ReadonlyArray<SettingsGroupDef> = [
         id: "general",
         label: "General",
         sections: [
-          section("board.notifications", "Notifications", ["pop-ups", "alerts", "quiet hours"]),
+          section("board.notifications", "Notifications", ["pop-ups", "alerts"]),
           section("board.desktop", "Desktop app", [
             "cortex",
             "board on screen",
@@ -135,8 +135,7 @@ export const SETTINGS_GROUPS: ReadonlyArray<SettingsGroupDef> = [
         id: "tasks",
         label: "Tasks",
         sections: [
-          section("tasks.new-tasks.templates", "Templates", ["new tasks", "task templates"]),
-          section("tasks.review", "Review", ["local review", "rounds", "board reviewer", "skill", "budget"]),
+          section("tasks.review", "Review", ["local review", "rounds", "board reviewer", "skill"]),
           section("tasks.planning", "Planning", ["plan tasks", "planning skill", "bulk planning"]),
           section(
             "board.data.recently-deleted",
@@ -162,7 +161,7 @@ export const SETTINGS_GROUPS: ReadonlyArray<SettingsGroupDef> = [
             "tasks.new-tasks.issue-import",
             "Issue import",
             ["new tasks", "tickets", "github issues"],
-            ["tasks.new-tasks.import-enabled", "tasks.new-tasks.import-budget"],
+            ["tasks.new-tasks.import-enabled"],
           ),
         ],
       },
@@ -231,7 +230,6 @@ export const SETTINGS_GROUPS: ReadonlyArray<SettingsGroupDef> = [
             "headless",
             "automation model",
           ]),
-          section("integrations.model-prices", "Model prices", ["litellm", "cost", "pricing", "usage", "tokens"]),
         ],
       },
       {
@@ -300,17 +298,7 @@ export const SETTINGS_GROUPS: ReadonlyArray<SettingsGroupDef> = [
         id: "agent-controls",
         label: "Agent controls",
         sections: [
-          section("sail.limits", "Agent controls", [
-            "limits",
-            "limits & safety",
-            "quiet hours",
-            "dry run",
-            "preview everything",
-            "caps",
-            "concurrency",
-            "variables",
-            "worktrees",
-          ]),
+          section("sail.limits", "Agent controls", ["limits", "limits & safety", "caps", "concurrency", "timeout"]),
         ],
       },
     ],
@@ -473,7 +461,7 @@ const MOVED: ReadonlyArray<[from: string, to: string]> = [
   ["project", "projects"],
   // Sections whose parts went to different pages.
   ["board.data", "board.data.backup"],
-  ["tasks.new-tasks", "tasks.new-tasks.templates"],
+  ["tasks.new-tasks", "tasks"],
   // Providers and Models as pages of their own, before Agents gathered them.
   ["providers.*", "agents.providers.*"],
   ["models.*", "agents.models.*"],
@@ -680,7 +668,7 @@ export function pageInstead(page: SettingsPageId, setup: SettingsSetup): Setting
   return rule?.needs.every((need) => setup[need] === false) ? rule.instead : null;
 }
 
-/** `/settings/tasks/templates/new` → ["tasks", "templates", "new"]. */
+/** `/settings/automations/custom/new` → ["automations", "custom", "new"]. */
 const settingsPathParts = (pathname: string) => pathname.split("/").filter(Boolean).slice(1);
 
 /** The page a settings path is on, or null. */
@@ -692,7 +680,6 @@ export function pageOfPath(pathname: string): SettingsPageId | null {
 /** Where what an editor sub-page edits is listed, which leaving the editor returns to; null off one. */
 export function editorListSection(pathname: string): string | null {
   const [page, kind] = settingsPathParts(pathname);
-  if (page === "tasks" && kind === "templates") return "tasks.new-tasks.templates";
   // A recurring rule is listed in the Recurring tasks automation.
   if (page === "automations" && kind === "recurring") return RECURRING_LIST;
   if (page === "automations" && kind === "custom") return "automations";

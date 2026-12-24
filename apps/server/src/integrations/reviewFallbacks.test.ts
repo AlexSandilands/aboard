@@ -152,7 +152,7 @@ describe("review fallbacks", () => {
     await fallbacks.idle();
     expect(jobs).toHaveLength(1);
     // The machine picks the folder (the thread's worktree there) and its own CLI: fleet/runner/reviewOperation.ts.
-    expect(jobs[0]).toMatchObject({ machineId: machine.id, budgetUsd: 2, model: null });
+    expect(jobs[0]).toMatchObject({ machineId: machine.id, model: null });
     expect(jobs[0]!.prompt).toContain("#1 Export [Review]");
     expect(round()).toMatchObject({
       status: "submitted",

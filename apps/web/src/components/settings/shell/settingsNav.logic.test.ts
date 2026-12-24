@@ -57,17 +57,15 @@ describe("parseSettingsTarget", () => {
     expect(page("board.appearance.theme")).toBe("appearance");
     expect(page("board.notifications")).toBe("general");
     expect(page("board.time-zone")).toBe("cortex");
-    expect(page("integrations.model-prices")).toBe("models");
     expect(page("tasks.suggestions")).toBe("skills");
-    expect(page("sail.limits.quiet-hours")).toBe("agent-controls");
+    expect(page("sail.limits.timeout")).toBe("agent-controls");
     expect(page("server.devices.add")).toBe("devices");
     // Sections that were split: the backups, the archived projects and the deleted tasks; the two halves of New tasks.
     expect(page("board.data.backup-interval")).toBe("backups");
     expect(page("board.data.machine-name")).toBe("backups");
     expect(page("board.data.archived-projects")).toBe("projects");
     expect(page("board.data.trash-retention")).toBe("tasks");
-    expect(page("tasks.new-tasks.templates")).toBe("tasks");
-    expect(page("tasks.new-tasks.import-budget")).toBe("source-control");
+    expect(page("tasks.new-tasks.import-enabled")).toBe("source-control");
   });
 
   it("opens the old groups on the page that took their first section", () => {
@@ -79,7 +77,7 @@ describe("parseSettingsTarget", () => {
     expect(page("server")).toEqual({ page: "cortex", anchor: null });
     expect(page("project")).toEqual({ page: "projects", anchor: null });
     expect(page("board.data")).toEqual({ page: "backups", anchor: "board.data.backup" });
-    expect(page("tasks.new-tasks")).toEqual({ page: "tasks", anchor: "tasks.new-tasks.templates" });
+    expect(page("tasks.new-tasks")).toEqual({ page: "tasks", anchor: null });
   });
 
   it("reads a target on the old Providers and Models pages as the one it is now", () => {
@@ -176,7 +174,6 @@ describe("parseSettingsTarget", () => {
     // Without a project they are the board's rows, and other rows stay where they are.
     expect(redirectSettingsTarget("tasks.planning.skill")).toBe("tasks.planning.skill");
     expect(redirectSettingsTarget("tasks.review.rounds", "p1")).toBe("tasks.review.rounds");
-    expect(redirectSettingsTarget("sail.limits.variables.list", "p1")).toBe("sail.limits.variables.list");
   });
 
   it("rejects a target nothing knows", () => {
@@ -192,7 +189,7 @@ describe("parseSettingsTarget", () => {
 describe("sectionOf", () => {
   it("maps a section or a row inside it to the section", () => {
     expect(sectionOf("sail.automations")?.label).toBe("Automations");
-    expect(sectionOf("sail.limits.quiet-hours")?.id).toBe("sail.limits");
+    expect(sectionOf("sail.limits.timeout")?.id).toBe("sail.limits");
     expect(sectionOf("agents.providers.claude-code.cli-path")?.id).toBe("agents.providers");
   });
 
@@ -223,7 +220,7 @@ describe("what a target selects", () => {
     expect(automationOfTarget("sail.automations.custom:abc")).toBe("custom:abc");
     expect(automationOfTarget("sail.automations.pause-sail")).toBeNull();
     expect(automationOfTarget("sail.automations")).toBeNull();
-    expect(automationOfTarget("sail.limits.preview-everything")).toBeNull();
+    expect(automationOfTarget("sail.limits.runner")).toBeNull();
   });
 
   it("knows a target on the Runs tab", () => {
@@ -335,11 +332,9 @@ describe("settings paths", () => {
   });
 
   it("returns each editor to where what it edits is listed", () => {
-    expect(editorListSection("/settings/tasks/templates/new")).toBe("tasks.new-tasks.templates");
     // The page itself: its list's own anchor is past the tabs.
     expect(editorListSection("/settings/automations/custom/new")).toBe("automations");
     expect(editorListSection("/settings/automations/recurring/r1")).toBe("sail.automations.recurring");
-    expect(sectionOf("tasks.new-tasks.templates")?.id).toBe("tasks.new-tasks.templates");
     expect(sectionOf("sail.automations.recurring")?.id).toBe("sail.automations");
   });
 
@@ -347,12 +342,12 @@ describe("settings paths", () => {
     expect(isEditorPath("/settings/automations")).toBe(false);
     expect(isEditorPath("/settings/automations/runs/all")).toBe(false);
     expect(isEditorPath("/settings/automations/custom/new")).toBe(true);
-    expect(isEditorPath("/settings/tasks/templates/new")).toBe(true);
+    expect(isEditorPath("/settings/automations/recurring/new")).toBe(true);
   });
 
   it("names the heading, the page and the editor in the top bar", () => {
     expect(settingsCrumbs("agent-controls", null)).toEqual(["Sail", "Agent controls"]);
-    expect(settingsCrumbs("tasks", "New template")).toEqual(["Workflow", "Tasks", "New template"]);
+    expect(settingsCrumbs("automations", "New automation")).toEqual(["Sail", "Automations", "New automation"]);
   });
 });
 

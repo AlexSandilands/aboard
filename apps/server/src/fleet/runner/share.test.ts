@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { createTestHarness } from "../../test/harness.ts";
 import { createSeenAgents, freeSlotsOnMachine, runnerAgentsAtWork } from "./share.ts";
 
-// The free slots a runner sends with its heartbeat (ADR 0039), each board's store by its own limits and clock.
+// The free slots a runner sends with its heartbeat (ADR 0039), each board's store by its own limit.
 
 describe("a machine's free slots", () => {
   const noon = new Date(2026, 11, 15, 12, 0);
@@ -29,19 +29,17 @@ describe("a machine's free slots", () => {
     expect(freeSlotsOnMachine([], noon)).toBeNull();
   });
 
-  it("are none for a board in its quiet hours, by the machine's clock, or while its Sail is paused, whatever another has", () => {
+  it("are none for a board while its Sail is paused, whatever another has", () => {
     const services = createTestHarness({ role: "runner" }).services;
     const other = createTestHarness({ role: "runner" }).services;
     other.sail.updateEngine({ maxConcurrent: 3 });
-    services.sail.updateEngine({ maxConcurrent: 3, quietHours: { enabled: true, start: "11:00", end: "13:00" } });
+    services.sail.updateEngine({ maxConcurrent: 3 });
     const stores = [
       { boardId: null, services: other, seen: createSeenAgents() },
       { boardId: "k3f9x2ab", services, seen: createSeenAgents() },
     ];
-    expect(freeSlotsOnMachine(stores, noon)?.byBoard).toEqual({ [FIRST_STORE]: 3, k3f9x2ab: 0 });
-    expect(freeSlotsOnMachine(stores, new Date(2026, 11, 15, 14, 0))?.byBoard?.k3f9x2ab).toBe(3);
     services.sail.setPaused(true);
-    expect(freeSlotsOnMachine(stores, new Date(2026, 11, 15, 14, 0))?.byBoard?.k3f9x2ab).toBe(0);
+    expect(freeSlotsOnMachine(stores, noon)?.byBoard).toEqual({ [FIRST_STORE]: 3, k3f9x2ab: 0 });
   });
 
   it("leave room for a thread a run started here that is still working, though the store has none of Cortex's tasks", () => {
@@ -72,10 +70,10 @@ describe("a machine's free slots", () => {
     expect(freeSlotsOnMachine(stores, later)?.freeSlots).toBe(3);
   });
 
-  it("count a custom automation's agent at work here and started today, though the runner has no custom automations", () => {
+  it("count a custom automation's agent at work here, though the runner has no custom automations", () => {
     const at = new Date();
     const services = createTestHarness({ role: "runner" }).services;
-    services.sail.updateEngine({ maxConcurrent: 1, dailyRunCap: 5 });
+    services.sail.updateEngine({ maxConcurrent: 1 });
     const stores = [{ boardId: null, services, seen: createSeenAgents() }];
     const sent = services.sail.record({
       automation: "custom:abc123",
@@ -86,10 +84,8 @@ describe("a machine's free slots", () => {
     services.sail.adopt({ ...sent, taskId: null }, services.projects.general().id);
     expect(freeSlotsOnMachine(stores, at)).toEqual({ freeSlots: 0, byBoard: { [FIRST_STORE]: 0 } });
     expect(runnerAgentsAtWork(services, createSeenAgents(), at)).toBe(1);
-    // Ended: its slot is free again, and it still counts toward the day's cap.
+    // Ended: its slot is free again.
     services.sail.settle(sent.id, "succeeded", {});
     expect(freeSlotsOnMachine(stores, at)?.freeSlots).toBe(1);
-    services.sail.updateEngine({ dailyRunCap: 1 });
-    expect(freeSlotsOnMachine(stores, at)?.freeSlots).toBe(0);
   });
 });

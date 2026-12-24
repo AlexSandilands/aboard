@@ -232,31 +232,6 @@ describe("Orchestrate from a cloud server", () => {
     expect(runs()).toHaveLength(1);
   });
 
-  it("goes by the machine's quiet hours and caps, not the server's", async () => {
-    const { board, machine, project, inZone, runOn, stalled, pass, looks } = await setup();
-    runOn(machine.id);
-    stalled("Stuck");
-    // 12:05 UTC is 21:05 in Tokyo.
-    inZone("Asia/Tokyo");
-    const { limits } = board.services.sail.machineLimits(machine.id);
-    const quietHours = { enabled: true, start: "21:00", end: "23:00" };
-    asOwner(() => board.services.sail.setMachineLimits(machine.id, { ...limits, quietHours }));
-    await pass();
-    expect(looks()).toEqual([]);
-    expect(orchestrateState(board.services, project.id, new Date()).hold).toBe("quiet_hours");
-    expect(() => requestOrchestrateRun(board.services, project.id, new Date())).toThrow(
-      `It's quiet hours on ${machine.name}: no agent runs start until 23:00`,
-    );
-    // The server's own limits hold nothing here.
-    asOwner(() => board.services.sail.setMachineLimits(machine.id, { ...limits, dailyRunCap: 1 }));
-    asOwner(() => board.services.sail.updateEngine({ quietHours: { enabled: true, start: "00:00", end: "23:59" } }));
-    await pass();
-    expect(looks()).toHaveLength(1);
-    expect(() => requestOrchestrateRun(board.services, project.id, new Date())).toThrow(
-      `Today's Sail run cap on ${machine.name} is reached`,
-    );
-  });
-
   it("looks again after the board's clock moves either way", async () => {
     const { board, machine, runOn, stalled, pass, looks, later } = await setup();
     const inZone = (timeZone: string) => board.services.settings.update({ timeZone });

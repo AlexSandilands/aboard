@@ -67,7 +67,7 @@ A task says which board it is on: `get_task` has a **Board** line ([Results](#re
 
 | File               | Tools                                                                                                   |
 | ------------------ | ------------------------------------------------------------------------------------------------------- |
-| `tools/read.ts`    | `board_overview`, `board_logbook`, `list_projects`, `list_templates`, `list_tasks`, `get_task`, `epic_overview`, `get_handoff_prompt` (all read-only) |
+| `tools/read.ts`    | `board_overview`, `board_logbook`, `list_projects`, `list_tasks`, `get_task`, `epic_overview`, `get_handoff_prompt` (all read-only) |
 | `tools/tasks.ts`   | `add_to_backlog`, `create_task`, `create_epic`, `move_task`, `close_task`, `update_task`, `add_note`, `request_attention` |
 | `tools/machines.ts` | `list_machines`: the connected machines, whether each is online and ready, what it has running and which tasks it holds, and the user's note on it (read-only; see [Machines](#machines)) |
 | `tools/plans.ts`   | `set_plan`, `update_plan`, `add_steps`, `update_step`                                                   |
@@ -168,10 +168,6 @@ epic's orchestrator can start its tasks; for a Done task it defaults to mode `fo
 plans several of a project's tasks with the user ([agent-handoff.md](agent-handoff.md#plan-tasks-several-tasks-at-once)).
 `create_epic` and `update_task` (epics only) take `delivery: "main" |
 "integration"`; switching to integration makes the epic's branch on origin first (on GitHub, with Cortex's [GitHub login](cortex.md#github)). See [epics.md](epics.md#delivery).
-
-`add_to_backlog` and `create_task` take `template` (a name or id; `list_templates` shows them) and then need no
-title, or, for `create_task`, no plan, when the template supplies one. Agents can't create or edit templates. See
-[templates.md](templates.md).
 
 `add_to_backlog` and `create_task` take `blockedBy`, and `update_task` takes `addBlockedBy` / `removeBlockedBy`.
 `get_task` prints **Blocked by** and **Blocks**, and task lines add `blocked by #N`. See [relations.md](relations.md).
@@ -521,7 +517,7 @@ rename a tool, change its arguments or change the workflow, update both, plus `i
 `pnpm skill:embed`.
 
 The board ships a second skill, `skills/aboard-automations/SKILL.md`, which teaches an agent how to write a custom
-automation well before it calls `draft_automation`: triggers and actions, placeholders, variables, inputs and tool
+automation well before it calls `draft_automation`: triggers and actions, placeholders, inputs and tool
 slots, the script contract, structure and per-language limits, check scripts, testing, and handing the draft over.
 Two parts of it are copied from the editor's own text, and a test keeps them from drifting: the table of values an
 action is given and the per-language snippets come from `AUTOMATION_SDK_SCOPE` and `AUTOMATION_SDK_SNIPPETS`

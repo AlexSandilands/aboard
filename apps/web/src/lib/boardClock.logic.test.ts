@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { boardToday, BROWSER_CLOCK, clockName, clockOf, clockPhrase, withZone } from "./boardClock.logic";
+import { boardToday, BROWSER_CLOCK, clockName, clockOf, withZone } from "./boardClock.logic";
 
 describe("clockOf", () => {
   it("names the zone only when the browser is in another one", () => {
@@ -34,11 +34,6 @@ describe("wording", () => {
 
   it("says whose clock it is", () => {
     expect([BROWSER_CLOCK, same, away].map(clockName)).toEqual(["Local time", "Local time", "Europe/London time"]);
-    expect([BROWSER_CLOCK, same, away].map(clockPhrase)).toEqual([
-      "the server's local time",
-      "this board's time zone",
-      "Europe/London",
-    ]);
   });
 });
 

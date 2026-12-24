@@ -196,13 +196,11 @@ describe("automation bundles that carry a script", () => {
     expect(parseAutomationBundle(file)).toMatchObject({ ok: false, error: expect.stringMatching(/Only an agent/) });
   });
 
-  it("writes the newest version for a command with inputs or an action that reads a variable, and the oldest otherwise", () => {
+  it("writes the newest version for a command with inputs, and the oldest otherwise", () => {
     const shell = (extra: Record<string, unknown> = {}) =>
       automationBundle({ ...definition(), action: CustomAction.parse({ kind: "shell", command: "make", ...extra }) });
     expect(shell().version).toBe(PLAIN_BUNDLE_VERSION);
     expect(shell({ inputs: [{ name: "days", label: "Days" }] }).version).toBe(AUTOMATION_BUNDLE_VERSION);
-    const agent = CustomAction.parse({ kind: "agent", prompt: "Triage {{vars.jira_key}}" });
-    expect(automationBundle({ ...definition(), action: agent }).version).toBe(AUTOMATION_BUNDLE_VERSION);
   });
 
   it("carries a script's inputs as declarations and fills them on import", () => {

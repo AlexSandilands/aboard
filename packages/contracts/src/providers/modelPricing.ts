@@ -3,22 +3,16 @@ import type { TokenUsage } from "../usage.ts";
 
 // List prices per million tokens, for an API-equivalent estimate of what a session would cost at pay-as-you-go rates.
 // Keyed by model only, never by harness: Copilot or T3 Code running a known model is priced the same way. The server
-// fetches LiteLLM's price list (parseLiteLlmPrices); the table below is the offline fallback, and the user adds or
-// corrects a model with the modelPriceOverrides setting. See docs/features/token-usage.md.
+// fetches LiteLLM's price list (parseLiteLlmPrices); the table below is the offline fallback. See docs/features/token-usage.md.
 
-/** USD per million tokens. A cache rate left out of an override falls back to the input rate. */
-export const ModelPrice = z.object({
-  input: z.number().nonnegative(),
-  output: z.number().nonnegative(),
-  cacheRead: z.number().nonnegative().optional(),
-  cacheWrite5m: z.number().nonnegative().optional(),
-  cacheWrite1h: z.number().nonnegative().optional(),
-});
-export type ModelPrice = z.infer<typeof ModelPrice>;
-
-/** The user's prices by model name, which win over the table and match the same way. */
-export const ModelPriceOverrides = z.record(z.string().trim().min(1), ModelPrice);
-export type ModelPriceOverrides = z.infer<typeof ModelPriceOverrides>;
+/** USD per million tokens. */
+export interface ModelPrice {
+  input: number;
+  output: number;
+  cacheRead: number;
+  cacheWrite5m: number;
+  cacheWrite1h: number;
+}
 
 /** Where the prices in an estimate came from: LiteLLM's fetched list, or the built-in table below. */
 export const PriceSourceKind = z.enum(["litellm", "built_in"]);
@@ -26,10 +20,9 @@ export type PriceSourceKind = z.infer<typeof PriceSourceKind>;
 
 /**
  * The fetched list's state. fresh: fetched by this server run. cached: read from the copy on disk, or the last fetch
- * failed and that copy is still used. unavailable: no list was ever fetched, so the built-in table is used. off: the
- * user switched fetching off (modelPriceFetch).
+ * failed and that copy is still used. unavailable: no list was ever fetched, so the built-in table is used.
  */
-export const PriceFetchStatus = z.enum(["fresh", "cached", "unavailable", "off"]);
+export const PriceFetchStatus = z.enum(["fresh", "cached", "unavailable"]);
 export type PriceFetchStatus = z.infer<typeof PriceFetchStatus>;
 
 export const PriceSource = z.object({
@@ -40,20 +33,11 @@ export const PriceSource = z.object({
 });
 export type PriceSource = z.infer<typeof PriceSource>;
 
-/** GET /api/model-prices: the source estimates use now, and how the last fetch went. */
-export const ModelPricesStatus = PriceSource.extend({
-  /** How many model names the fetched list prices; null when there is none. */
-  models: z.number().int().nonnegative().nullable(),
-  /** When the last fetch failed (ISO), if it did after the last success. */
-  lastFailedAt: z.string().nullable(),
-});
-export type ModelPricesStatus = z.infer<typeof ModelPricesStatus>;
-
 /** When the table below was last checked against the providers' pricing pages. */
 export const MODEL_PRICES_AS_OF = "2026-12-07";
 
 /** Anthropic's cache multipliers: writes are 1.25× input for 5 minutes and 2× for an hour, reads 0.1× unless noted. */
-const claude = (input: number, output: number, cacheRead = input * 0.1): Required<ModelPrice> => ({
+const claude = (input: number, output: number, cacheRead = input * 0.1): ModelPrice => ({
   input,
   output,
   cacheRead,
@@ -65,7 +49,7 @@ const claude = (input: number, output: number, cacheRead = input * 0.1): Require
  * OpenAI's GPT-6 and GPT-5.6 families charge cache writes: 1.25× input for 30 minutes and 2.5× for 12 hours. Codex
  * reports them as one count, which goes to cacheWrite5m, so the shorter write's rate prices it.
  */
-const openai = (input: number, output: number, cacheRead: number): Required<ModelPrice> => ({
+const openai = (input: number, output: number, cacheRead: number): ModelPrice => ({
   input,
   output,
   cacheRead,
@@ -74,7 +58,7 @@ const openai = (input: number, output: number, cacheRead: number): Required<Mode
 });
 
 /** Older OpenAI models and Google bill cache writes as plain input; cached input has its own rate. */
-const cachedInput = (input: number, output: number, cacheRead: number): Required<ModelPrice> => ({
+const cachedInput = (input: number, output: number, cacheRead: number): ModelPrice => ({
   input,
   output,
   cacheRead,
@@ -90,7 +74,7 @@ const cachedInput = (input: number, output: number, cacheRead: number): Required
  * don't say a request's prompt size apart from its cache reads. Each entry is the standard tier's list price on the
  * providers' pricing pages as of MODEL_PRICES_AS_OF; a promotional price is used while it runs.
  */
-export const MODEL_PRICES: Readonly<Record<string, Required<ModelPrice>>> = {
+export const MODEL_PRICES: Readonly<Record<string, ModelPrice>> = {
   // Anthropic (platform.claude.com/docs/en/about-claude/pricing). Fable and Mythos 5.1+ read cache at 0.025× input,
   // Opus and Sonnet 5.5 at 0.05×, the rest at 0.1×.
   "claude-fable-5-2": claude(8, 40, 0.2),
@@ -191,18 +175,18 @@ function isVariantOf(key: string, name: string): boolean {
 
 /** Prices by normalised model name, normalised once when the table is built rather than on every lookup. */
 export interface PriceTable {
-  readonly entries: ReadonlyArray<{ readonly key: string; readonly price: Required<ModelPrice> }>;
+  readonly entries: ReadonlyArray<{ readonly key: string; readonly price: ModelPrice }>;
 }
 
-function toPriceTable(prices: Readonly<Record<string, Required<ModelPrice>>>): PriceTable {
+function toPriceTable(prices: Readonly<Record<string, ModelPrice>>): PriceTable {
   return { entries: Object.entries(prices).map(([name, price]) => ({ key: normalizeModelName(name), price })) };
 }
 
 const BUILT_IN = toPriceTable(MODEL_PRICES);
 
 /** The entry with the longest name `key` is a variant of. */
-function longestMatch(table: PriceTable, key: string): { length: number; price: Required<ModelPrice> } | null {
-  let best: { length: number; price: Required<ModelPrice> } | null = null;
+function longestMatch(table: PriceTable, key: string): { length: number; price: ModelPrice } | null {
+  let best: { length: number; price: ModelPrice } | null = null;
   for (const entry of table.entries) {
     if (isVariantOf(key, entry.key) && (best === null || entry.key.length > best.length)) {
       best = { length: entry.key.length, price: entry.price };
@@ -220,7 +204,7 @@ const perToken = (value: unknown): number | null =>
     ? Number((value * 1_000_000).toPrecision(12))
     : null;
 
-const samePrice = (a: Required<ModelPrice>, b: Required<ModelPrice>) =>
+const samePrice = (a: ModelPrice, b: ModelPrice) =>
   a.input === b.input &&
   a.output === b.output &&
   a.cacheRead === b.cacheRead &&
@@ -236,7 +220,7 @@ const samePrice = (a: Required<ModelPrice>, b: Required<ModelPrice>) =>
  */
 export function parseLiteLlmPrices(document: unknown): PriceTable {
   if (typeof document !== "object" || document === null || Array.isArray(document)) return { entries: [] };
-  const byKey = new Map<string, Required<ModelPrice> | null>();
+  const byKey = new Map<string, ModelPrice | null>();
   for (const [name, raw] of Object.entries(document as Record<string, unknown>)) {
     if (typeof raw !== "object" || raw === null) continue;
     const entry = raw as Record<string, unknown>;
@@ -247,7 +231,7 @@ export function parseLiteLlmPrices(document: unknown): PriceTable {
     const key = normalizeModelName(name);
     if (!key) continue;
     const cacheWrite5m = perToken(entry.cache_creation_input_token_cost) ?? input;
-    const price: Required<ModelPrice> = {
+    const price: ModelPrice = {
       input,
       output,
       cacheRead: perToken(entry.cache_read_input_token_cost) ?? input,
@@ -269,36 +253,14 @@ export function parseLiteLlmPrices(document: unknown): PriceTable {
 }
 
 /**
- * The prices for a model; null when nothing knows it. The user's override wins outright. Otherwise the fetched list and
- * the built-in table are both searched and the longer match wins, the fetched one on a tie, so a `-pro` model the
- * fetched list lacks keeps its own built-in price instead of taking its base model's.
+ * The prices for a model; null when nothing knows it. The fetched list and the built-in table are both searched and the
+ * longer match wins, the fetched one on a tie, so a `-pro` model the fetched list lacks keeps its own built-in price
+ * instead of taking its base model's.
  */
-export function resolveModelPrice(
-  model: string | null,
-  overrides: ModelPriceOverrides = {},
-  fetched: PriceTable | null = null,
-): Required<ModelPrice> | null {
+export function resolveModelPrice(model: string | null, fetched: PriceTable | null = null): ModelPrice | null {
   if (!model) return null;
   const key = normalizeModelName(model);
   if (!key || UNPRICEABLE.has(key)) return null;
-  let override: ModelPrice | null = null;
-  let overrideLength = -1;
-  for (const [name, price] of Object.entries(overrides)) {
-    const candidate = normalizeModelName(name);
-    if (isVariantOf(key, candidate) && candidate.length > overrideLength) {
-      override = price;
-      overrideLength = candidate.length;
-    }
-  }
-  if (override) {
-    return {
-      input: override.input,
-      output: override.output,
-      cacheRead: override.cacheRead ?? override.input,
-      cacheWrite5m: override.cacheWrite5m ?? override.input,
-      cacheWrite1h: override.cacheWrite1h ?? override.cacheWrite5m ?? override.input,
-    };
-  }
   const fromFetched = fetched ? longestMatch(fetched, key) : null;
   const fromBuiltIn = longestMatch(BUILT_IN, key);
   if (fromFetched && (!fromBuiltIn || fromFetched.length >= fromBuiltIn.length)) return fromFetched.price;
@@ -309,10 +271,9 @@ export function resolveModelPrice(
 export function estimateCostUsd(
   model: string | null,
   tokens: TokenUsage,
-  overrides: ModelPriceOverrides = {},
   fetched: PriceTable | null = null,
 ): number | null {
-  const price = resolveModelPrice(model, overrides, fetched);
+  const price = resolveModelPrice(model, fetched);
   if (!price) return null;
   return (
     (tokens.input * price.input +

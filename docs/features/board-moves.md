@@ -104,7 +104,7 @@ old boards** on the desktop app's first run ([desktop](desktop.md#where-the-serv
 - The commit keeps the starter's id (`oldBoardsStarter`) until it is settled, so a stop between the two, or an error
   while settling it, is finished at the next start (`undoBroken`), and two boards don't keep one name. Only the bring
   that set it clears it: an import meanwhile leaves it.
-- Everything else on the starter board goes with it, its templates included, and the settings, automations and skills of the
+- Everything else on the starter board goes with it, and the settings, automations and skills of the
   first board brought take the place of the server's (`takeShared`), so the window says it makes way before the owner clicks.
 - A bring started any other way, or one that fails, leaves the starter board as it was.
 - The page that asked was on the starter board, so on success it reloads Settings at no board's address, which opens

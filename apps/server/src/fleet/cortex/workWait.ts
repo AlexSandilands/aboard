@@ -18,7 +18,7 @@ import {
   type WorkWait,
 } from "@repo/contracts";
 import { machineRoomOf } from "../../sail/capacity.ts";
-import { machineAgentHold, type AgentHold } from "../../sail/limits.ts";
+import { machineAgentsFull } from "../../sail/limits.ts";
 import { taskRunsOn } from "../../services/machines/runOn.ts";
 import type { Services } from "../../services/types.ts";
 import type { FleetIntegration } from "./index.ts";
@@ -53,20 +53,12 @@ export function machineWorkWait(
   return null;
 }
 
-/** Why a machine's limits hold an agent there now, as a reason it is passed over. */
-export const HELD: Record<AgentHold, (name: string) => string> = {
-  "quiet hours": (name) => `it's quiet hours on ${name}`,
-  concurrency: (name) => `${name} has no free slot`,
-  "daily run cap": (name) => `${name} reached its daily run cap`,
-  "daily spend cap": (name) => `${name} reached its daily spend cap`,
-};
-
 /**
  * Each machine as a candidate for one run of work in the project on Any machine, as pickCandidates sees one for a task:
  * what it can't do now (`machineWorkWait`), and its free slots by its room across every board and what it said itself.
  * A command or script takes no agent slot, so only its readiness and load tell machines apart. Cortex holds a run to
- * the machine's limits itself (the engine's `machineAgentHold`), so a machine its quiet hours or daily caps hold now is
- * passed over for one that can start it.
+ * the machine's limit itself (the engine's `machineAgentsFull`), so a full machine is passed over for one that can start
+ * it.
  */
 export function workPickCandidates(
   services: Services,
@@ -79,11 +71,13 @@ export function workPickCandidates(
     const load = fleet.reading(id);
     const said = load && load.ageMs <= READING_STALE_AFTER_MS ? load.reading.freeSlots : undefined;
     const { room } = machineRoomOf(services, id, now);
-    const hold = needsAgent ? machineAgentHold(services, id, now) : null;
+    const full = needsAgent && machineAgentsFull(services, id, now);
     return {
       id,
       name,
-      wait: machineWorkWait(services, fleet, id, projectId, needsAgent) ?? (hold ? { detail: HELD[hold](name) } : null),
+      wait:
+        machineWorkWait(services, fleet, id, projectId, needsAgent) ??
+        (full ? { detail: `${name} has no free slot` } : null),
       freeSlots: needsAgent ? Math.max(0, Math.min(room, said ?? Number.POSITIVE_INFINITY)) : 1,
       load,
       alwaysOn: services.fleet.alwaysOn(id, now),

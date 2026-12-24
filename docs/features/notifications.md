@@ -36,8 +36,7 @@ write that made the change, so the change and its notification commit together.
 
 **Reminders** are the three kinds above that nothing changes to produce: `sendReminders` (`sail/reminders.ts`) looks
 for them on the Sail engine's pass (every minute and after board events), before the Pause Sail check, so they
-are never held back by it, and quiet hours only mute their pop-ups like any notification. Dry run does stop them, as it stops everything that
-would change the board: they send and note nothing, and report what is still true once it is off. Each runs only while its switch
+are never held back by it. Each runs only while its switch
 is on, in every project (it has no Sail scope), and adds a note under the actor `sail` ("Stale: no activity
 for 26h", "Thread waiting for input for 45m", "Unblocked: #12 finished") when the notification was new. Those notes
 aren't activity, or the note would end the quiet period it reports. A reminder is skipped when a notification with its
@@ -58,7 +57,7 @@ unarchived epic with it On) became the setting, and an install with no projects 
 
 **On a connected machine.** A task that runs on a machine notifies on the board like any other: an agent's
 `request_attention` there is a call to the board, the task's Sail runs are the board's, and the board polls its PRs
-([Fleet](fleet.md#tasks-on-a-machine-of-cortex)). So each reaches the inbox by the board's switches and quiet hours.
+([Fleet](fleet.md#tasks-on-a-machine-of-cortex)). So each reaches the inbox by the board's switches.
 
 The thread and PR producers sit in `links.setSnapshot`, the call both pollers make, and compare the new
 snapshot with the stored one. **A link seen for the first time never notifies**: whatever state it was linked
@@ -108,10 +107,7 @@ REST (`http/routes/notifications.ts`):
 
 ### Events and delivery
 
-`notification.created` carries the notification, the new `unread` count and `popup`. `popup` is false during
-quiet hours when **Mute during quiet hours** is on (the window is Sail's, `engine.quietHours`, on the
-board's [time zone](cortex.md#time-zone)): the
-notification is in the inbox but nothing pops up. `notifications.changed` carries `unread` after notifications
+`notification.created` carries the notification, and the new `unread` count. `notifications.changed` carries `unread` after notifications
 are read, or removed with their task. See [live sync](live-sync.md).
 
 Opening a task's panel, by any route, marks that task's unread notifications read (`AppLayout`, via
@@ -147,10 +143,10 @@ where a pop-up belongs:
 ### Settings
 
 `AppSettings.notifications` (stored under the `notifications` settings key, exported in backups): a switch
-per kind and `muteInQuietHours`. Every switch defaults on except `sail_notice` and `task_unblocked` (`DEFAULT_NOTIFICATION_KINDS`).
+per kind. Every switch defaults on except `sail_notice` and `task_unblocked` (`DEFAULT_NOTIFICATION_KINDS`).
 Only switches the user set are stored, so a kind they never touched follows the default, including a changed one.
-Settings saved before this change hold the whole record, so those keep what they had. **Settings → General → Notifications** shows them, the browser
-permission state, and what the quiet-hours window is.
+Settings saved before this change hold the whole record, so those keep what they had. **Settings → General → Notifications** shows them and the browser's
+permission state.
 
 ### The bell's filter
 
@@ -181,7 +177,7 @@ attention** list and the `attentionOnly` filters show it, and the same write sen
   doesn't sit in it. Turning it back on doesn't bring back what was skipped.
 - **The first sight of a link says nothing.** Otherwise linking a PR that already fails, or restarting after
   a poll gap, would announce old news.
-- **The server decides, the window delivers.** Dedupe, switches and quiet hours are server rules, so every
+- **The server decides, the window delivers.** Dedupe and switches are server rules, so every
   window agrees and the shell stays free of board logic. The cost: delivery needs a window to exist, which
   holds because the desktop app only hides it to the tray.
 - **No pop-up while the window has focus.** The bell already shows it; a toast on top is noise.
@@ -195,7 +191,6 @@ attention** list and the `attentionOnly` filters show it, and the same write sen
 | Option                                                 | Why not chosen                                                                                   |
 | ------------------------------------------------------ | ------------------------------------------------------------------------------------------------ |
 | The shell listens to SSE itself and notifies           | Duplicates the board's event handling in the main process, against `apps/desktop/AGENTS.md`      |
-| Quiet hours keep the notification out of the inbox too | The inbox is the catch-up after quiet hours; losing it defeats that                              |
 | A Web Lock alone picks the delivering tab              | The lock holder is arbitrary, and could pop up while another tab of the same browser is in front |
 
 ## Code map
@@ -207,7 +202,7 @@ attention** list and the `attentionOnly` filters show it, and the same write sen
 | `packages/contracts/src/notifications.ts`                         | Kinds, `InboxNotification`, settings, `badgeText`                            |
 | `apps/server/src/db/migrations/014_notifications.sql`             | The table                                                                    |
 | `apps/server/src/db/repos/notifications.ts`                       | SQL                                                                          |
-| `apps/server/src/services/notifications.ts`                       | `notify`, list, read, pruning, quiet hours                                   |
+| `apps/server/src/services/notifications.ts`                       | `notify`, list, read, pruning                                                |
 | `apps/server/src/services/links.ts`, `reviews.ts`, `sail.ts` | The producers, and for links the auto-read                                   |
 | `apps/server/src/services/core.ts`                                | `fx.notified` and the two events                                             |
 | `apps/server/src/http/routes/notifications.ts`                    | REST                                                                         |

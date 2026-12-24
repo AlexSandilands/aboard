@@ -364,33 +364,6 @@ describe("work without a task on Any machine", () => {
     expect(runs(next.key)).toHaveLength(2);
   });
 
-  it("passes over a machine its own limits hold now, for one that can start the agent", async () => {
-    const { board, machine, did, runOn, automation, project, passes, at, later, runs, spare, second } = await two();
-    runOn(ANY_MACHINE);
-    // Noon by the machines' clock (this process's), in the first machine's quiet hours: it would win by name otherwise.
-    at(new Date(2026, 0, 6, 12, 0).toISOString());
-    const quiet = (id: string) =>
-      asOwner(() =>
-        board.services.sail.setMachineLimits(id, {
-          ...board.services.sail.machineLimits(id).limits,
-          quietHours: { enabled: true, start: "11:00", end: "15:00" },
-        }),
-      );
-    quiet(machine.id);
-    const { key } = automation("Look around", HOURLY, AGENT);
-    const place = () => sailPlace(board.services, board.integrations.fleet, { automation: key, projectId: project.id });
-    expect(place()).toMatchObject({ any: true, machineId: spare.machine.id, wait: null });
-    later(60);
-    await passes(board, board);
-    expect(did.agents).toEqual([]);
-    expect(second.agents).toHaveLength(1);
-    expect(runs(key)).toMatchObject([{ sentTo: { id: spare.machine.id } }]);
-
-    // With both held, it waits and says why.
-    quiet(spare.machine.id);
-    expect(place().wait).toMatchObject({ reason: "none-free", detail: expect.stringContaining("it's quiet hours on") });
-  });
-
   it("waits, saying why, while no machine can take it, and runs once one can", async () => {
     const { board, did, project, runOn, automation, passes, later, link, runs, machine } = await setup();
     runOn(ANY_MACHINE);
@@ -467,16 +440,15 @@ describe("an automation set off by a task no machine holds", () => {
   });
 
   it("starts its agent there, counts it by the machine's limits and links the session to the task", async () => {
-    const { board, machine, did, runOn, automation, passes, task, finish, later, runs } = await setup();
+    const { board, machine, did, hold, runOn, automation, passes, task, finish, later, runs } = await setup();
     runOn(machine.id);
-    asOwner(() =>
-      board.services.sail.setMachineLimits(machine.id, {
-        ...board.services.sail.machineLimits(machine.id).limits,
-        dailyRunCap: 1,
-      }),
-    );
+    // One at a time there, while the server's own limit has room for two.
+    asOwner(() => {
+      board.services.sail.updateEngine({ maxConcurrent: 2 });
+      board.services.sail.setMachineLimits(machine.id, { maxConcurrent: 1 });
+    });
     const { key } = automation("Write it up", ON_DONE, AGENT);
-    const [one, two] = [task("One"), task("Two")];
+    const [one, two, three] = [task("One"), task("Two"), task("Three")];
     later(1);
     finish(one.id);
     await passes(board);
@@ -493,10 +465,21 @@ describe("an automation set off by a task no machine holds", () => {
     expect(board.services.tasks.summary(one.id).links).toMatchObject([
       { kind: "agent_session", ref: { harness: "claude-code", cwd: "/work/tree" } },
     ]);
-    // The machine's cap is reached, whatever the server's own limits say.
+    // An agent still at work takes the machine's one slot, whatever the server's own limit says.
+    let end!: () => void;
+    hold.agent = new Promise((resolve) => (end = resolve));
     finish(two.id);
-    await passes(board);
-    expect(did.agents).toHaveLength(1);
+    const pass = board.integrations.sailSettled();
+    await expect.poll(() => did.agents.length).toBe(2);
+    finish(three.id);
+    board.integrations.sailPass();
+    await expect.poll(() => runs(key).length).toBe(2);
+    expect(did.agents).toHaveLength(2);
+    hold.agent = null;
+    end();
+    await pass;
+    await passes(board, board);
+    expect(did.agents).toHaveLength(3);
   });
 
   it("carries the skill its agent names, as the board holds it for that machine, installed before the agent starts", async () => {

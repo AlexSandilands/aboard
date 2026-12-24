@@ -31,8 +31,6 @@ can't be archived while any of its tasks is open. See [epics.md](epics.md).
   ([issue import](issue-import.md)).
 - `add_to_backlog`, `create_task` and `POST /api/tasks` can set the task's Sail flag at creation; it
   defaults to unset ([sail.md](sail.md#the-per-task-flag)).
-- A `template` (id or name) on `POST /api/tasks`, or on either MCP create tool: the template fills in what the
-  input leaves out, and the task lands in Backlog unless `status: "planned"` is asked for ([templates](templates.md)).
 - New tasks go to the end of their lane. Links passed at creation are added in the same write, and ticket
   keys in the title are linked automatically for systems with **Link keys in titles** on. Those links are marked `auto`.
   Editing the title links only the keys it adds, so a link someone removed isn't brought back by an edit that leaves

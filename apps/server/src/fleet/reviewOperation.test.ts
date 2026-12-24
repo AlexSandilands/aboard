@@ -59,7 +59,7 @@ describe("a board review of a task on a machine", () => {
     const review = reviewOnMachine(board.integrations.remoteWork)(
       machine.id,
       s.tasks.summary(task.id),
-      { provider: "claude-code", budgetUsd: 1, model: null, effort: null, prompt: "Review" },
+      { provider: "claude-code", model: null, effort: null, prompt: "Review" },
       { id: "round1", images: [] },
     );
     review.catch(() => {});
@@ -104,7 +104,7 @@ describe("a board review of a task on a machine", () => {
     const review = reviewOnMachine(board.integrations.remoteWork)(
       machine.id,
       s.tasks.summary(task.id),
-      { provider: "claude-code", budgetUsd: 1, model: null, effort: null, prompt: "Review" },
+      { provider: "claude-code", model: null, effort: null, prompt: "Review" },
       { id: "round1", images: [] },
     );
     await expect(review).rejects.toThrow(/was stopped/);
@@ -152,7 +152,7 @@ describe("a board review of a task on a machine", () => {
     const review = reviewOnMachine(board.integrations.remoteWork)(
       machine.id,
       s.tasks.summary(task.id),
-      { provider: "claude-code", budgetUsd: 1, model: null, effort: null, prompt: "Review" },
+      { provider: "claude-code", model: null, effort: null, prompt: "Review" },
       { id: "round1", images: [] },
     );
     const outcome = review.then(
@@ -207,7 +207,7 @@ describe("a board review of a task on a machine", () => {
     const outcome = reviewOnMachine(board.integrations.remoteWork)(
       machine.id,
       s.tasks.summary(task.id),
-      { provider: "claude-code", budgetUsd: 1, model: null, effort: null, prompt: "Review" },
+      { provider: "claude-code", model: null, effort: null, prompt: "Review" },
       { id: "round1", images: [] },
     ).then(
       () => "reviewed",
@@ -256,7 +256,7 @@ describe("a board review of a task on a machine", () => {
     const outcome = reviewOnMachine(board.integrations.remoteWork)(
       machine.id,
       s.tasks.summary(task.id),
-      { provider: "claude-code", budgetUsd: 1, model: null, effort: null, prompt: "Review" },
+      { provider: "claude-code", model: null, effort: null, prompt: "Review" },
       { id: "round1", images: [] },
     ).then(
       () => "reviewed",

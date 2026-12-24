@@ -7,7 +7,7 @@ import { messageOf } from "../../integrations/util.ts";
 
 /**
  * The board's settings a machine works by, since its own were never set by anyone: whether a move to Review opens a
- * round, how many rounds, the board's reviewer and its budget, and which model each operation runs on. Everything
+ * round, how many rounds, the board's reviewer, and which model each operation runs on. Everything
  * about the machine itself (its name, its terminal) stays its own; where its CLIs are is set for it alone (`cliPaths`),
  * and a CLI the board never set a path for keeps the one it has.
  */
@@ -15,7 +15,6 @@ export const MACHINE_SETTING_KEYS = [
   "autoReview",
   "reviewMaxRounds",
   "headlessReviewEnabled",
-  "headlessReviewBudgetUsd",
   "reviewSkill",
   "operationModels",
   "modelTiers",

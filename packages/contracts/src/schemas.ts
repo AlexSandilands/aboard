@@ -12,10 +12,8 @@ import {
   TerminalSetting,
 } from "./providers/agentSessions.ts";
 import { ApprovingVersion, CameFrom, TaskGate } from "./access/approvals.ts";
-import { AutomationVariables } from "./sail/automationVariables.ts";
 import { BackupSettings, MachineName } from "./backup.ts";
 import { ModelChoice } from "./providers/modelProfiles.ts";
-import { ModelPriceOverrides } from "./providers/modelPricing.ts";
 import { TaskUsage } from "./usage.ts";
 import { OperationId, OperationModels, TaskOperationModels, TaskOperationModelsInput } from "./operations.ts";
 import { ModelProfiles } from "./providers/modelProfiles.ts";
@@ -193,8 +191,6 @@ export const Project = z.object({
   reviewModel: ModelChoice.nullable(),
   /** Overrides the global planning skill for this project's bulk-planning sessions; null inherits it. */
   planSkill: PlanSkillRef.nullable(),
-  /** Overrides of the board's automation variables in this project (effectiveVariables). */
-  variables: AutomationVariables,
   /** Where its tasks run unless a task says otherwise: a connected machine's id; null or `here` for this machine. */
   runOn: z.string().nullable().optional(),
   /**
@@ -893,14 +889,13 @@ export const BoardEvent = z.discriminatedUnion("type", [
   /** A run started or finished, or Sail settings or pause changed. Sent whole: it is small and board-wide. */
   z.object({ type: z.literal("sail.changed"), sail: SailStatus }),
   /**
-   * Something worth the user's attention happened. `unread` counts every unread notification; `popup` is false when
-   * quiet hours keep it to the inbox. The window shows the OS notification and badge from this.
+   * Something worth the user's attention happened. `unread` counts every unread notification. The window shows the OS
+   * notification and badge from this.
    */
   z.object({
     type: z.literal("notification.created"),
     notification: InboxNotification,
     unread: z.number(),
-    popup: z.boolean(),
   }),
   /** Notifications were read or removed (their task was deleted); the inbox refetches. */
   z.object({ type: z.literal("notifications.changed"), unread: z.number() }),
@@ -1000,8 +995,6 @@ export const UpdateProjectInput = z.object({
   /** null (or inherit) inherits the board's reviewer models. */
   reviewModel: ModelChoice.nullable().optional(),
   planSkill: PlanSkillRef.nullable().optional(),
-  /** Replaces the project's automation variable overrides. */
-  variables: AutomationVariables.optional(),
   /**
    * Where the project's tasks run unless a task or its epic says otherwise: a connected machine's id, or `any` (Any
    * machine, a cloud board's); null for this machine.
@@ -1054,22 +1047,14 @@ export const CreateTaskInput = z
      * open issues). Can't be combined with a plan.
      */
     sourceUrl: z.string().trim().min(1).optional(),
-    /**
-     * A template (id or name) to start from. Its title pattern, description, labels and plan fill in whatever the
-     * other fields leave out; fields given here win. See templates.ts.
-     */
-    template: z.string().trim().min(1).optional(),
-    /**
-     * Where the task lands. Defaults to "planned" when a plan is given and to "backlog" otherwise, so a template's
-     * plan is copied into a Backlog task unless "planned" is asked for.
-     */
+    /** Where the task lands. Defaults to "planned" when a plan is given and to "backlog" otherwise. */
     status: z.enum(["backlog", "planned"]).optional(),
     /** What it was made from, when others wrote that: kept with its origin, and it then always needs approval. */
     cameFrom: CameFrom.optional(),
     actor: z.string().optional(),
   })
-  .refine((input) => input.title !== undefined || input.sourceUrl !== undefined || input.template !== undefined, {
-    message: "Provide a title, a sourceUrl or a template",
+  .refine((input) => input.title !== undefined || input.sourceUrl !== undefined, {
+    message: "Provide a title or a sourceUrl",
     path: ["title"],
   })
   .refine((input) => input.sourceUrl === undefined || input.plan === undefined, {
@@ -1295,7 +1280,6 @@ export const AppSettings = z
     handoffMenus: z.record(HandoffTarget, z.boolean()),
     /** The user's saved prompts for the hand-off menus, in the order the menus list them. */
     customHandoffs: CustomHandoffs,
-    headlessReviewBudgetUsd: z.number().positive().max(100),
     /** Fill in tasks created from a ticket or a GitHub issue URL in the background. */
     issueImportEnabled: z.boolean(),
     /**
@@ -1303,7 +1287,6 @@ export const AppSettings = z
      * Replaced reviewModel and issueImportModel in 041_operation_models.
      */
     operationModels: OperationModels,
-    issueImportBudgetUsd: z.number().positive().max(100),
     /** What each suggested model tier means: a description for prompts and an optional T3 Code model. */
     modelTiers: ModelTiers,
     /** Named models beyond the tiers, in the user's order; a task label can pick one (modelProfiles.ts). */
@@ -1312,7 +1295,7 @@ export const AppSettings = z
     terminal: TerminalSetting,
     /** Windows Terminal only: a tab in its last window, or a new window. */
     terminalOpenIn: TerminalOpenIn,
-    /** Which notifications are recorded, and whether quiet hours silence their popups. */
+    /** Which notifications are recorded. */
     notifications: NotificationSettings,
     /** Named sets of board filters, in the order the user keeps them. */
     savedViews: SavedViews,
@@ -1320,14 +1303,8 @@ export const AppSettings = z
     keybindings: KeybindingOverrides,
     /** The agents' social network (docs/features/social.md). Off by default; its tools only exist while it is on. */
     socialNetwork: z.boolean(),
-    /** Custom automations' variables for every project; a project's own override them (effectiveVariables). */
-    automationVariables: AutomationVariables,
     /** Days a deleted task stays in the trash, restorable, before the purge removes it for good. */
     trashRetentionDays: TrashRetentionDays,
-    /** The user's per-model prices, which win over the built-in table for usage estimates (modelPricing.ts). */
-    modelPriceOverrides: ModelPriceOverrides,
-    /** Fetch model prices from LiteLLM once a day; off uses the overrides and the built-in table only. */
-    modelPriceFetch: z.boolean(),
     /**
      * The zone Cortex's clock runs in. Null until a browser fills it in, when the server goes by its host's clock.
      */
@@ -1356,11 +1333,9 @@ export const UpdateSettingsInput = z.object({
   handoffMenus: z.partialRecord(HandoffTarget, z.boolean()).optional(),
   /** Replaces the whole list of custom hand-offs. */
   customHandoffs: CustomHandoffs.optional(),
-  headlessReviewBudgetUsd: z.number().positive().max(100).optional(),
   issueImportEnabled: z.boolean().optional(),
   /** Merges into the operations' models: one left out keeps its model, and null puts one back to its default. */
   operationModels: z.partialRecord(OperationId, ModelChoice.nullable()).optional(),
-  issueImportBudgetUsd: z.number().positive().max(100).optional(),
   /** Replaces the tiers given; tiers left out keep their setting. */
   modelTiers: ModelTiers.partial().optional(),
   /** Replaces the whole list of custom models. */
@@ -1374,12 +1349,7 @@ export const UpdateSettingsInput = z.object({
   /** Replaces the overrides: a command left out goes back to its default. */
   keybindings: KeybindingOverrides.optional(),
   socialNetwork: z.boolean().optional(),
-  /** Replaces the board's automation variables. */
-  automationVariables: AutomationVariables.optional(),
   trashRetentionDays: TrashRetentionDays.optional(),
-  /** Replaces the whole set of price overrides. */
-  modelPriceOverrides: ModelPriceOverrides.optional(),
-  modelPriceFetch: z.boolean().optional(),
   /** A cloud server's only. */
   timeZone: TimeZone.optional(),
   backupEnabled: z.boolean().optional(),

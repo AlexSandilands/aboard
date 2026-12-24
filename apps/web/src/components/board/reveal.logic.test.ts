@@ -19,7 +19,6 @@ const project = (id: string, collapsed = false): Project => ({
   icon: null,
   t3ProjectId: null,
   planSkill: null,
-  variables: [],
   reviewSkill: null,
   reviewModel: null,
   position: id,

@@ -46,8 +46,7 @@ files under each app.
 - [Using the board](guide/using-the-board.md): plans, closing, links, labels, layout, shortcuts
 - [Several boards](guide/boards.md): making, switching, archiving and deleting boards, moving a project to another, and how agents find the right one
 - [Settings](guide/settings.md): the settings page, its groups and how to get to them
-- [Templates](guide/templates.md): Bug, Spike, Feature and your own starting points for tasks
-- [Recurring tasks](guide/recurring-tasks.md): tasks made from a template on a schedule
+- [Recurring tasks](guide/recurring-tasks.md): tasks made on a schedule
 - [Custom automations](guide/custom-automations.md): your own triggers and actions, an agent or a command
 - [Importing issues](guide/importing-issues.md): a task from a ticket or GitHub issue URL
 - [Connecting agents](guide/connect-agents.md): MCP setup and the shipped skills
@@ -66,7 +65,6 @@ files under each app.
 - [Task lifecycle](features/task-lifecycle.md): statuses, the plan gate, closing, archiving, deleting, numbering
 - [Plans](features/plans.md): phases and steps, the current step, Markdown plans
 - [Epics](features/epics.md): grouping a feature's tasks, derived status, bands on the board
-- [Templates](features/templates.md): starting points for tasks: title pattern, labels, plan, per project or board-wide
 - [Task relations](features/relations.md): blocks / blocked by, the card lock, dependency lines
 - [MCP](features/mcp.md): the agent API, its tools and how they're written
 - [Live sync](features/live-sync.md): server-sent events and the web app's cache

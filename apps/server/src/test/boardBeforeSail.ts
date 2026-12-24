@@ -42,7 +42,12 @@ export function seedBoardBeforeSail(db: Db, workspaceRoot: string | null = null)
   task("epic", 1, { kind: "epic", title: "Checkout" });
   task("flagged", 2, { autopilot: 1, parent_id: "epic" });
   task("off", 3, { autopilot: 0, created_by: "autopilot" });
-  task("plain", 4, { attention_message: "Look", attention_actor: "autopilot", attention_requested_at: AT });
+  task("plain", 4, {
+    template_id: "tpl",
+    attention_message: "Look",
+    attention_actor: "autopilot",
+    attention_requested_at: AT,
+  });
   db.prepare("UPDATE counters SET value = 4 WHERE name = 'task_number'").run();
 
   for (const [type, actor, payload] of [

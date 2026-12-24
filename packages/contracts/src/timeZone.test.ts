@@ -1,14 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  TimeZone,
-  clockIn,
-  fromClockIn,
-  minuteOfDayIn,
-  resolveTimeZone,
-  sameTimeZone,
-  startOfDayIn,
-  minutesSlotsIn,
-} from "./timeZone.ts";
+import { TimeZone, clockIn, fromClockIn, resolveTimeZone, sameTimeZone, minutesSlotsIn } from "./timeZone.ts";
 
 describe("sameTimeZone", () => {
   it("takes two names of one zone as the same", () => {
@@ -39,18 +30,6 @@ describe("a machine's clock", () => {
     const clock = clockIn("America/New_York", at);
     expect([clock.getDate(), clock.getHours(), clock.getMinutes()]).toEqual([30, 23, 30]);
     expect(fromClockIn("America/New_York", clock)).toEqual(at);
-    expect(minuteOfDayIn("Asia/Kolkata", at)).toBe(9 * 60);
-  });
-
-  it("finds the start of the zone's day, also on the days its clock moves", () => {
-    expect(startOfDayIn("America/New_York", at).toISOString()).toBe("2026-06-30T04:00:00.000Z");
-    expect(startOfDayIn("Asia/Kolkata", at).toISOString()).toBe("2026-06-30T18:30:00.000Z");
-    expect(startOfDayIn("Europe/London", new Date("2026-03-29T12:00:00Z")).toISOString()).toBe(
-      "2026-03-29T00:00:00.000Z",
-    );
-    expect(startOfDayIn("Europe/London", new Date("2026-10-25T12:00:00Z")).toISOString()).toBe(
-      "2026-10-24T23:00:00.000Z",
-    );
   });
 });
 

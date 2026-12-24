@@ -57,7 +57,7 @@ const nightly = {
 const triage = {
   name: "Morning triage",
   trigger: { kind: "schedule", schedule: { kind: "weekly", days: [1], time: "08:00" } },
-  action: { kind: "agent", prompt: "Triage {{vars.jira_key}} for {{inputs.days}} days." },
+  action: { kind: "agent", prompt: "Triage {{project.name}} for {{inputs.days}} days." },
   inputs: [{ name: "days", label: "Days to look back", type: "number", default: "1" }],
   slots: [{ name: "jira", label: "Jira tools", description: "search issues" }],
 };
@@ -246,7 +246,7 @@ describe("automations agents write on a cloud board", () => {
     expect(custom().proposal).toBeUndefined();
   });
 
-  it("can't be switched on with an empty tool slot or without a variable it reads", async () => {
+  it("can't be switched on with an empty tool slot", async () => {
     await agent.call("draft_automation", { automation: triage, projects: ["Alpha"] });
     const yes = async () =>
       connector.call("approve_automation", { automation: triage.name, version: (await request(triage.name))!.version });
@@ -258,8 +258,6 @@ describe("automations agents write on a cloud board", () => {
       slots: { jira: ["mcp__jira__search"] },
       inputs: { days: "3" },
     });
-    expect((await yes()).text).toContain("variables with no value (jira_key) in Alpha");
-    asOwner(() => h.services.projects.update(alpha, { variables: [{ name: "jira_key", value: "ALP" }] }));
     expect((await yes()).isError).toBe(false);
     expect(custom(triage.name).action).toMatchObject({
       inputs: [{ name: "days", value: "3" }],
@@ -471,6 +469,117 @@ describe("automations agents write on a cloud board", () => {
     expect(said.status).toBe(200);
     expect(h.services.skills.get("tidy")).toMatchObject({ source: "automation", automationId: custom("Tidy").id });
     expect(custom("Tidy").action).toMatchObject({ skill: "tidy" });
+  });
+
+  it.each([
+    ["sh", "jq -r '.vars | .region'"],
+    ["sh", "jq -r '{vars} | .[] | .key'"],
+    ["sh", "jq -r '. as $data | $data.vars | .region'"],
+    ["sh", "jq -r '. as $data | $data.vars.region'"],
+    ["node", "const { vars: { region } } = ctx;"],
+    ["powershell", "$ctx | Select-Object -ExpandProperty vars"],
+  ])("refuses a draft with a script or a check script that reads variables, in %s: %s", async (language, body) => {
+    const check = { kind: "agent", prompt: "Do {{item.key}}", check: { language, body } };
+    for (const action of [{ kind: "script", language, body }, check]) {
+      const refused = await agent.call("draft_automation", { automation: { ...nightly, action } });
+      expect(refused).toMatchObject({
+        isError: true,
+        text: expect.stringContaining("reads variables, which are gone"),
+      });
+    }
+    expect(h.services.customAutomations.list()).toHaveLength(0);
+  });
+
+  describe("after the update that took variables away", () => {
+    const WAS =
+      "It is off in Alpha, where a variable it read had another value, or none. `key` was `BRD` and `API` in Alpha.";
+    /** As db/variablesToInputs.ts leaves one. */
+    const left = (name: string, row: { off_because?: string; action_json?: string; proposal_json?: string }) => {
+      for (const [column, value] of Object.entries(row)) {
+        h.db.prepare(`UPDATE sail_custom SET ${column} = ? WHERE name = ?`).run(value, name);
+      }
+    };
+    const yes = async () =>
+      connector.call("approve_automation", { automation: nightly.name, version: (await request())!.version });
+    const unconverted = JSON.stringify({ kind: "script", language: "node", body: "const v = ctx.vars;" });
+
+    it("doesn't switch one back on where its value was another, until the user has saved it", async () => {
+      await agent.call("draft_automation", { automation: nightly, projects: ["Alpha"] });
+      await yes();
+      asOwner(() => h.services.sail.setScope("project", alpha, customAutomationKey(custom().id), { mode: "off" }));
+      left(nightly.name, { off_because: WAS });
+
+      const shown = await connector.call("get_automation", { automation: nightly.name });
+      expect(shown.text).toContain(`After an update, the user has to check it: ${WAS}`);
+      expect(shown.text).toContain("It can't be said yes to yet: An update changed what it runs with.");
+      expect(await yes()).toMatchObject({ isError: true, text: expect.stringContaining("`API` in Alpha") });
+      expect(modes()).toEqual([["project", alpha, "off"]]);
+      expect(custom().offBecause).toBe(WAS);
+
+      asOwner(() => h.services.customAutomations.update(custom().id, { action: custom().action }));
+      expect((await yes()).isError).toBe(false);
+      expect(modes()).toEqual([["project", alpha, "on"]]);
+    });
+
+    it("still doesn't once the user has said yes to a change, which is not their own save", async () => {
+      await agent.call("draft_automation", { automation: nightly, projects: ["Alpha"] });
+      await yes();
+      asOwner(() => h.services.sail.setScope("project", alpha, customAutomationKey(custom().id), { mode: "off" }));
+      left(nightly.name, { off_because: WAS });
+
+      const changed = { ...nightly, action: { ...nightly.action, body: "console.log('neater')" } };
+      await agent.call("draft_automation", { automation: changed, replaces: nightly.name });
+      expect((await yes()).isError).toBe(false);
+      expect(custom()).toMatchObject({ action: { body: "console.log('neater')" }, offBecause: WAS });
+      expect(await yes()).toMatchObject({ isError: true, text: expect.stringContaining("`API` in Alpha") });
+      expect(modes()).toEqual([["project", alpha, "off"]]);
+    });
+
+    it("takes no first yes to a script that still reads them, from the user's page either", async () => {
+      await agent.call("draft_automation", { automation: nightly, projects: ["Alpha"] });
+      left(nightly.name, { action_json: unconverted, off_because: "Variables are gone, and its script reads them." });
+      const { id } = custom();
+      const onPage = async () =>
+        owner.request(`/api/sail/custom/${id}/approve`, {
+          method: "POST",
+          json: { version: (await request())!.version },
+        });
+      expect((await yes()).isError).toBe(true);
+      expect((await onPage()).status).toBe(400);
+      // Nor with nothing left to say why: the script itself is looked at.
+      left(nightly.name, { off_because: "" });
+      expect((await request())!.refusal).toContain("The script reads variables, which are gone");
+      expect((await onPage()).status).toBe(400);
+      expect(custom()).toMatchObject({ proposal: { definition: null } });
+      expect(modes()).toEqual([]);
+
+      // A correction can have kept the value that is wrong, so it is the user's to look at too.
+      left(nightly.name, { off_because: WAS });
+      await agent.call("draft_automation", { automation: nightly, replaces: nightly.name });
+      expect(custom().offBecause).toBe(WAS);
+      expect((await yes()).isError).toBe(true);
+      asOwner(() => h.services.customAutomations.update(id, { action: custom().action }));
+      expect((await yes()).isError).toBe(false);
+    });
+
+    it("doesn't apply a change it couldn't convert, until a new version takes its place", async () => {
+      asOwner(() =>
+        h.services.customAutomations.create({
+          name: nightly.name,
+          trigger: { kind: "schedule", schedule: { kind: "hourly", everyHours: 1 } },
+          action: { kind: "script", language: "node", body: "old()" },
+        }),
+      );
+      await agent.call("draft_automation", { automation: nightly, replaces: nightly.name });
+      const blocked = "Variables are gone, and its script reads them in a way the update couldn't change";
+      left(nightly.name, { proposal_json: JSON.stringify({ ...custom().proposal, blocked }) });
+      expect(await yes()).toMatchObject({ isError: true, text: expect.stringContaining(blocked) });
+      expect(custom().action).toMatchObject({ body: "old()" });
+
+      await agent.call("draft_automation", { automation: nightly, replaces: nightly.name });
+      expect((await yes()).isError).toBe(false);
+      expect(custom().action).toMatchObject({ body: nightly.action.body });
+    });
   });
 
   it("refuses an unknown project, and a machine for one that runs on tasks", async () => {

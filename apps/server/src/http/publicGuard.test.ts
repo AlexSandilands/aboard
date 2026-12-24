@@ -238,7 +238,6 @@ describe("a cloud server's guard", () => {
       "POST /api/integrations/t3/import",
       "POST /api/integrations/t3/import-projects",
       "POST /api/integrations/t3/test",
-      "POST /api/model-prices/refresh",
       "POST /api/projects",
       "POST /api/projects/:id/recurring",
       "POST /api/tasks",

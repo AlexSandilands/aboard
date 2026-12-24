@@ -18,7 +18,7 @@ export const FIRST_STORE = "";
 /**
  * What a machine says of its computer with its heartbeat. `cpuBusy` is the share of the processor in use since its last
  * heartbeat, over every core (0 to 1). `byBoard` is how many more tasks each board's store there can start now, by the
- * machine's own clock (its quiet hours, daily caps, pause and agents at work count): keyed by the board's id, and
+ * machine's own count (its limit, pause and agents at work): keyed by the board's id, and
  * `FIRST_STORE` for the store at its own address. A board reads its own; `freeSlots`, the most of them, is for a board
  * from before `byBoard`. Both absent from a machine that can't say.
  */
