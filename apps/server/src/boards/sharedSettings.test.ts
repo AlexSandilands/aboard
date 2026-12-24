@@ -553,6 +553,35 @@ describe("what an agent asks for on an automation, on a server with several boar
       });
     });
 
+    it.each([
+      ["switched off", "off"],
+      ["left on", "on"],
+    ] as const)("not to the whole project after an epic of it alone, %s, is gone", async (_, last) => {
+      const { s, main, side, at, id, set, request } = await onInTool();
+      const { sail, tasks } = servicesOf(s, side);
+      const epic = tasks.create({ projectId: at.id, title: "Checkout", kind: "epic" });
+      const setEpic = (mode: "on" | "off") => sail.setScope("epic", epic.id, customAutomationKey(id), { mode }, at.id);
+      set(side, at.id, "off");
+      await later();
+      setEpic("on");
+      setEpic("off");
+      expect(request(side)).toMatchObject({ projects: [{ title: "Tool", epics: ["Checkout"] }], refusal: null });
+      setEpic(last);
+      const nowhere = { everywhere: false, projects: [], refusal: GONE };
+      tasks.delete([epic.id], {}, "user");
+      expect(request(side)).toMatchObject(nowhere);
+      expect(request(main)).toMatchObject({ everywhere: false, projects: [], refusal: THERE });
+      tasks.purge([epic.id], "user");
+      // Nor by a later write, which finds the project's older switch alone.
+      tasks.create({ projectId: at.id, title: "Another" });
+      for (const board of [main, side]) expect(request(board)).toMatchObject(nowhere);
+      set(side, at.id, "on");
+      set(side, at.id, "off");
+      const [offered] = request(side)!.projects;
+      expect(offered).toMatchObject({ title: "Tool" });
+      expect(offered).not.toHaveProperty("epics");
+    });
+
     it("to that project after it went from On to Preview, though every project had it before", async () => {
       const { main, side, at, set, request } = await onInTool();
       set(side, at.id, "inherit");

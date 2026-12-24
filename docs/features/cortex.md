@@ -1065,7 +1065,8 @@ script really runs in it.
   left out still left out, or only where it had been on by itself since (`sail_settings.last_on_at`). When none of that is left (the project is archived or
   deleted, or on a board that is archived) it can't be switched on this way: neither everywhere nor where it was only in
   Preview instead, even if it was so before that. `sailLastPlaces`, a shared setting, keeps the projects and epics it was
-  last on in, of every board, after their switches are gone (`notePlaces`, in every write); on everywhere clears it.
+  last on in, of every board, after their switches are gone (`notePlaces`, in every write); on everywhere clears it, and
+  an epic on by itself after its project takes the project's place. `services/switchHistory.ts` reads it from the switches.
   A switch left on in a project or epic that was archived counts up to then. Where it was last on, or is in Preview, in other boards' projects, the yes is given on each of
   those boards for its own.
 - **What couldn't work can't be switched on**: an empty tool slot, or a variable with no value in the projects it was asked for.

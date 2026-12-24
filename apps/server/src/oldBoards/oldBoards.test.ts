@@ -1905,6 +1905,18 @@ describe("the settings of boards brought in", { timeout: PROCESS_TEST_TIMEOUT },
       services.skills.add({ body: "---\nname: my-own\ndescription: Mine\n---\nMine." });
     });
     expect(skillOnly).toMatchObject({ days: 30, switches: [] });
+    // An automation made and deleted again leaves nothing set.
+    const undone = await imported(write, ({ services: { customAutomations, projects } }) => {
+      const { id } = customAutomations.create({
+        name: "Mine",
+        trigger: { kind: "status_change", to: "done" },
+        filters: { labels: [], excludeLabels: [] },
+        action: { kind: "shell", command: "true" },
+        projectIds: [projects.findGeneral()!.id],
+      } as never);
+      customAutomations.delete(id);
+    });
+    expect(undone).toMatchObject({ days: 3, switches: ["board custom:Nightly-3 on"] });
   });
 
   it("pause Sail with an archived board alone too, whose automations may be on for every project", async () => {
@@ -1955,6 +1967,68 @@ describe("the settings of boards brought in", { timeout: PROCESS_TEST_TIMEOUT },
         "epic custom:Nightly-3 off, project custom:Nightly-3 off",
       );
       expect(brought.join()).not.toMatch(/ (on|preview)\b/);
+    } finally {
+      rmSync(work, { recursive: true, force: true });
+    }
+  });
+
+  it("leave where an automation they add was last on as it was there, though older switches came along", async () => {
+    const work = mkdtempSync(join(tmpdir(), `${BRAND.id}-file-`));
+    try {
+      const make = async (name: string) => {
+        const cloud = await cortexOn(join(work, name));
+        return { cloud, ...cloud.host.moving.contextOf(cloud.host.defaultId())! };
+      };
+      const add = ({ services }: MovingContext, name: string, projectIds: string[] = []) =>
+        services.customAutomations.create({
+          name,
+          trigger: { kind: "status_change", to: "done" },
+          filters: { labels: [], excludeLabels: [] },
+          action: { kind: "shell", command: "true" },
+          projectIds,
+        } as never).id;
+      const onAndOff = async ({ services }: MovingContext, id: string, projectId: string | null) => {
+        for (const mode of ["on", "off"] as const)
+          services.sail.setScope(projectId ? "project" : "board", projectId, `custom:${id}`, { mode });
+        await new Promise((resolve) => setTimeout(resolve, 5));
+      };
+      const project = ({ services }: MovingContext, title: string) =>
+        services.projects.create({ title, workspaceRoot: null } as never).id;
+      const refusal = expect.stringMatching(/^Where it was on is archived or gone/);
+
+      const from = await make("from");
+      const [site, tool] = [project(from, "Site"), project(from, "Tool")];
+      const [gone, everywhere, kept] = [
+        add(from, "Gone", [site]),
+        add(from, "Everywhere", [site]),
+        add(from, "Kept", [site]),
+      ];
+      for (const id of [gone, everywhere, kept])
+        from.services.sail.setScope("project", site, `custom:${id}`, { mode: "off" });
+      await onAndOff(from, gone, tool);
+      from.services.projects.delete(tool);
+      await onAndOff(from, everywhere, null);
+      await onAndOff(from, kept, site);
+      expect(from.services.automationRequests.get(gone)).toMatchObject({ projects: [], refusal });
+      const file = await (await ownerBrowser(from.cloud)).request(`${BOARD_FILES_PATH}/export`);
+      const path = join(work, "all.boards");
+      writeFileSync(path, Buffer.from(await file.arrayBuffer()));
+
+      const to = await make("to");
+      const [other, old] = [project(to, "Other"), project(to, "Old")];
+      const mine = add(to, "Mine", [other]);
+      to.services.sail.setScope("project", other, `custom:${mine}`, { mode: "off" });
+      await onAndOff(to, mine, old);
+      to.services.projects.delete(old);
+      expect((await importFile(await ownerBrowser(to.cloud), path)).status).toBe(200);
+      const brought = to.cloud.host.moving.contextOf(
+        to.cloud.host.list().find((b) => b.id !== to.cloud.host.defaultId())!.id,
+      )!;
+      const asked = (id: string) => brought.services.automationRequests.get(id);
+      for (const id of [gone, everywhere, mine])
+        expect(asked(id)).toMatchObject({ everywhere: false, projects: [], refusal });
+      expect(to.services.automationRequests.get(mine)).toMatchObject({ projects: [], refusal });
+      expect(asked(kept)).toMatchObject({ everywhere: false, projects: [{ title: "Site" }], refusal: null });
     } finally {
       rmSync(work, { recursive: true, force: true });
     }
