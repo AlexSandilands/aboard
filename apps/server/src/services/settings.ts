@@ -83,17 +83,13 @@ const DEFAULTS: StoredSettings = {
   keybindings: {},
   socialNetwork: false,
   trashRetentionDays: DEFAULT_TRASH_RETENTION_DAYS,
-  backupEnabled: false,
-  backupDir: null,
-  backupRemote: null,
-  backupIntervalMinutes: 60,
   machineName: null,
   timeZone: null,
 };
 
 /**
  * Settings written to a backup, as an allow-list so a new key (a secret, a machine-specific path) stays out until
- * someone decides otherwise. Left out: the T3 token, and the terminal, backup (with the machine's name) and skill sync (services/skillSync.ts)
+ * someone decides otherwise. Left out: the T3 token, and the terminal, the machine's name and skill sync (services/skillSync.ts)
  * settings, which describe this machine; a cloud server's time zone, which its next browser fills in; and the social network's switch, which goes with its posts (never backed up). A forced restore keeps them
  * from the database it replaces. Sail's engine settings are stored beside
  * these (services/sail.ts) and exported too; its pause is not, so a restore can't lift Pause Sail.
@@ -466,12 +462,6 @@ export function createSettingsService(
             else if (choice !== undefined) next[op as keyof typeof next] = choice;
           }
           repos.settings.set("operationModels", next);
-        }
-        if (input.backupEnabled !== undefined) repos.settings.set("backupEnabled", input.backupEnabled);
-        if (input.backupDir !== undefined) repos.settings.set("backupDir", blankToNull(input.backupDir));
-        if (input.backupRemote !== undefined) repos.settings.set("backupRemote", blankToNull(input.backupRemote));
-        if (input.backupIntervalMinutes !== undefined) {
-          repos.settings.set("backupIntervalMinutes", input.backupIntervalMinutes);
         }
         if (input.machineName !== undefined) repos.settings.set("machineName", input.machineName);
         if (input.terminal !== undefined) repos.settings.set("terminal", input.terminal);

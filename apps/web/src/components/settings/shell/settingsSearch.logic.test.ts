@@ -26,9 +26,9 @@ describe("searchSettings", () => {
     // The Backups page starts with it, as some rows do, and comes first of those.
     const found = ids("backup");
     expect(found[0]).toBe("board.data.backup");
-    expect(found.indexOf("board.data.backup-interval")).toBeGreaterThan(0);
-    // "Last backup" has it as a later word; "Machine name" only has "backup" as a keyword, so it comes after.
-    expect(found.indexOf("board.data.backup-last")).toBeLessThan(found.indexOf("board.data.machine-name"));
+    // "GitHub backup" has it as a later word; "Restore" only has "backup" as a keyword, so it comes after.
+    expect(found.indexOf("board.data.backup-github")).toBeGreaterThan(0);
+    expect(found.indexOf("board.data.backup-github")).toBeLessThan(found.indexOf("board.data.backup-restore"));
     // "git" is in no title of the project's rows, but is a keyword of its repository.
     expect(ids("git")).toContain("project.general.repository");
   });

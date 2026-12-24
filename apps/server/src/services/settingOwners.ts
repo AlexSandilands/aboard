@@ -38,11 +38,6 @@ const USERS: Readonly<
   trashRetentionDays: "shared",
   // They filter by the board's projects.
   savedViews: "board",
-  // Each board is backed up by itself, into a folder of its own named after it.
-  backupEnabled: "board",
-  backupDir: "board",
-  backupRemote: "board",
-  backupIntervalMinutes: "board",
   machineName: "board",
   timeZone: "server",
 };

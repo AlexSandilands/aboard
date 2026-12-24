@@ -25,6 +25,8 @@ export interface BoardToBring {
   imagesFrom: string;
   folders: ReadonlyArray<{ projectId: string; folder: string }>;
   held: readonly string[];
+  /** Where it was, when the boards of one bring were on different kinds of server; else `BringDeps.from`. */
+  from?: BoardFileSource;
 }
 
 /** A folder that waits for a runner of its computer to be one of Cortex's machines. */
@@ -187,6 +189,7 @@ export async function bringBoards(
   const starter = deps.replaceStarter && boards.some((b) => !b.archived) ? host.moving.untouchedStarter() : null;
   try {
     for (const board of boards) {
+      const from = board.from ?? deps.from;
       const at = deps.now().toISOString();
       const upgraded = upgradeMigration(board.dump, board.extras);
       const fates = projectFates(upgraded.dump, generalOf(upgraded.dump));
@@ -205,7 +208,7 @@ export async function bringBoards(
           folderMachine: machineId,
           by: deps.by,
           at,
-          keepApprovals: approvalsFor(deps),
+          keepApprovals: approvalsFor({ by: deps.by, from }),
         },
       );
       const staged = host.moving.stage();
@@ -252,7 +255,7 @@ export async function bringBoards(
         },
         projects: fates,
         held: [...board.held],
-        folders: elsewhere(upgraded.dump, deps.from),
+        folders: elsewhere(upgraded.dump, from),
       });
     }
     // Still each on the list, as nothing else can take one off; a test of that, and of what is kept, before it is final.

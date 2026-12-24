@@ -48,14 +48,17 @@ const ROOT_FILES = {
   session_usage_cursor: "usage-cursors.json",
   session_usage_thread: "usage-threads.json",
 } as const;
-/** What the backup run says about the machine beside its dump (MachineInfo); not part of the board's dump. */
+/**
+ * What a backup said about its machine beside the dump, while tasks could be moved between machines: the address of each
+ * project's checkout (`remotes`), by project id, among others. Not written any more.
+ */
 export const MACHINE_INFO_FILE = "machine.json";
 const TASKS_DIR = "tasks";
 const EVENTS_DIR = "events";
 /** Pasted images, as `attachments/<task id>/<id>.<ext>`: the same layout as the data dir's `attachments/`. */
-const ATTACHMENTS_DIR = "attachments";
+export const ATTACHMENTS_DIR = "attachments";
 
-/** The names a dump puts at the top of its folder, so moving a flat dump into a machine folder takes all of it. */
+/** The names a dump puts at the top of its folder, so moving a flat dump into a board's folder takes all of it. */
 export const DUMP_ENTRIES: readonly string[] = [
   ...Object.values(ROOT_FILES),
   LEGACY_SAIL_BACKUP_FILE,
@@ -228,14 +231,6 @@ const readJson = (path: string): unknown => {
 
 /** Whether `dir` holds a folder dump (has a manifest). */
 export const isDumpDir = (dir: string): boolean => existsSync(join(dir, ROOT_FILES.manifest));
-
-/** Just a folder's transfers.json rows (another machine's moves), without reading its whole dump; [] when absent. */
-export function readTransferRows(dir: string): BackupRow[] {
-  const path = join(dir, ROOT_FILES.task_transfers);
-  if (!existsSync(path)) return [];
-  const rows = readJson(path);
-  return Array.isArray(rows) ? (rows as BackupRow[]) : [];
-}
 
 /** Reads a folder dump back into one BoardDump. */
 export function readDumpDir(dir: string): BoardDump {

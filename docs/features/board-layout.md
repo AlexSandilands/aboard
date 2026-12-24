@@ -643,8 +643,8 @@ five headings (`SETTINGS_GROUPS` in `shell/settingsNav.logic.ts`, the one place 
 
 `/settings` and an address that is no page open General. `pages/SettingsPage.tsx` renders a page's sections in one
 column; what each section holds is in its feature's doc. Almost every setting is
-[every board's](boards.md#what-the-boards-share), so a page reads the same on each of them; Projects, Tasks'
-deleted tasks and the backup are the board's own.
+[every board's](boards.md#what-the-boards-share), so a page reads the same on each of them; Projects and Tasks'
+deleted tasks are the board's own.
 
 **Pages that depend on the setup** (`PAGE_NEEDS`, `useSettingsSetup`): Models and Skills show once a provider is on, and
 Skills also while there are suggestions, open or decided, as they are answered there alone. Sign-in & devices shows where
@@ -677,8 +677,8 @@ within the window (`SettingsScroller`'s `fit`):
   models on Cortex, which can't ask the CLIs ([agent sessions](agent-sessions.md#choosing-a-clis-model)), so a model is
   typed. **Used by** (`usedByTier`) links what runs on the tier to where that is picked. Which item a target names and what the list says is `agents/agents.logic.ts`.
 - **Custom hand-offs** (`agents.handoffs`, `agents/CustomHandoffsSection.tsx`): the same split card: the user's saved prompts in
-  menu order on the left (`agents.handoffs.<id>`), each with the tile of what it starts, which it is dragged by to reorder, and
-  whether it opens the dialog; the selected one's settings on
+  menu order on the left (`agents.handoffs.<id>`), each with the tile of what it starts, whether it
+  opens the dialog and a grip to drag it by; the selected one's settings on
   the right (name, what it starts, the prompt's gist with **Edit** for a code editor with placeholder chips, where it runs, whether
   it skips the dialog, its model and the projects it shows on; **Delete** asks first, with `ConfirmDialog`). With none there is an empty state with **Add
   hand-off**. Every edit saves as it is made: text on blur, the rest at once, each built on the list still saving
@@ -836,7 +836,7 @@ redirect.
   section only scrolls. A row that isn't rendered falls back to the nearest id that is,
   dropping trailing segments (`nearestRendered`): after about a third of a second for a pick within a loaded page, after
   the two-second wait for a page that is still opening. A URL hash never falls back. The index's titles
-  may be more specific than the rendered label ("Backup interval" for "Every"); the rendered label goes in its
+  may be more specific than the rendered label ("Storage bucket for backups" for "Storage bucket"); the rendered label goes in its
   keywords.
 - **Ask.** The first option of the results is "Ask: <question>" (`SettingsAskRow.tsx`), which puts the typed
   question to a coding agent. On Cortex it is always disabled, "Ask needs a coding agent, and this server runs none."

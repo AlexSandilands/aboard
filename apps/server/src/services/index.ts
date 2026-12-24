@@ -1,5 +1,4 @@
 import { join } from "node:path";
-import { randomUUID } from "node:crypto";
 import {
   BRAND,
   CHOOSE_A_MACHINE,
@@ -506,7 +505,6 @@ export function createServices(deps: ServiceDeps): Services {
     boardAccess: createBoardAccessService(core),
     mergeClaims,
     backup: createBackupService(core, deps.attachmentsDir, {
-      instanceId: deps.instanceId ?? randomUUID(),
       notifications: () => notifications,
       byRepository: inCloud,
       approvals,

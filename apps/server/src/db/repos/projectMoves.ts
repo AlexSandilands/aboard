@@ -52,6 +52,10 @@ export function createProjectMovesRepo(sql: Sql) {
         .all<Row>("SELECT * FROM project_moves WHERE state = 'started' ORDER BY created_at, rowid")
         .map(recordOf);
     },
+    /** Moves that went through, the latest last. */
+    done(): ProjectMoveRecord[] {
+      return sql.all<Row>("SELECT * FROM project_moves WHERE state = 'done' ORDER BY created_at, rowid").map(recordOf);
+    },
     add(move: Omit<ProjectMoveRecord, "state" | "error" | "updatedAt">): void {
       sql.run(
         `INSERT INTO project_moves (id, project_id, project_title, from_board, to_board, into_project_id, state, created_at, updated_at)

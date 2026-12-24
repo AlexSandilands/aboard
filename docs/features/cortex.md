@@ -394,9 +394,9 @@ An approval is for a task, and a start is made of more than the task: the stored
 settings, the project's repository and checks, a machine's folders. So only a signed-in browser changes those, and a program's
 credential gets a 403 for a write to `/api/settings`, `/api/sail`, `/api/suggestions`, `/api/skill-sync`, `/api/skill-library`,
 `/api/fleet`, `/api/projects/:id` and what is under it (recurring tasks apart: what they make waits for approval), and
-`/api/backup/restore-board`, which brings a backup's settings along (`OWNERS_WRITES` in `publicGuard.ts`). Reading them is
-open. Of these, the server's own settings and Sail's automations also take a device that
-[can manage Cortex](#who-can-manage-cortex). A test lists every other route that writes, so a new one has to be put on one side or the other.
+`/api/backup`, which says where every board is copied to and what is put back (`OWNERS_WRITES` in `publicGuard.ts`). Reading
+them is open, the [backup](backup.md) apart. Of these, the backup, the server's own settings and Sail's automations also take
+a device that [can manage Cortex](#who-can-manage-cortex). A test lists every other route that writes, so a new one has to be put on one side or the other.
 
 #### Who can manage Cortex
 
@@ -498,7 +498,7 @@ docker buildx build -f apps/cortex/Dockerfile -t cortex .
 
 The second line runs it the way a host does, with throwaway volumes and an S3 server beside it: starting without a bucket,
 taking over root's volume, copying to the bucket, coming back on an empty volume with a pasted image, going back to an
-earlier time, several boards and a bucket from before there were several, and backing up over SSH to a git server that stands in for GitHub.
+earlier time, several boards and a bucket from before there were several, and backing up two boards over SSH to a git server that stands in for GitHub.
 `.github/workflows/cortex-image.yml` does both on a PR that touches the image.
 
 The container starts `src/entrypoint.ts`, which
@@ -571,35 +571,13 @@ daily backups and the bucket came along: Railway's docs don't say that they do. 
 
 ### Backup to a GitHub repository
 
-The [scheduled git backup](backup.md#scheduled-git-backup) runs in the cloud as on a computer, with its own way to sign in:
-a deploy key. The owner makes a private repository, and the server makes a key pair and shows the public half, which the
-owner adds to the repository once with **Allow write access** ticked. The key opens that repository and nothing else, and
-deleting it on GitHub cuts the server off. The clone is in the data dir, so there is no folder to choose. Other boards can
-back up to the same repository, each in [its own folder](backup.md#machine-folders); the cloud board's is `cortex` unless
-it is renamed.
+[Cortex's backup](backup.md#the-backup-to-github) of every board to a GitHub repository is the same in the cloud as on a
+computer: it signs in with a [deploy key](backup.md#connecting-a-repository) it makes, so it needs nothing of its host but
+`git` and `ssh`.
 
-Settings → Backups sets it up (`CloudBackupDialog.tsx`), through `/api/backup/cloud`, which only the owner's
-browser may change:
-
-| Route                              | What it does                                                                                                                                     |
-| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `POST …/key` (`{repository}`)      | Makes the next key, or returns the one still waiting for that repository                                                                         |
-| `POST …/check`                     | Says whether that key can push: `ready`, `key_missing`, `read_only`, `not_found` or `error`, what the repository holds, and whether it is public |
-| `POST …/connect` (`{machineName}`) | Checks again, uses that key from now on and runs the first backup                                                                                |
-| `DELETE …`                         | Stops backing up, and forgets the keys and the clone. The repository keeps its backups                                                           |
-
-- **The check** is a `git push --dry-run` to a branch that doesn't exist. GitHub refuses a read-only key before it looks at
-  what is pushed, so nothing is written. GitHub doesn't tell a missing key from a wrong address, and the dialog says so.
-- **Two keys** have room in the store, the one in use and the next one. The next takes over once it is known to work, so
-  replacing a key never leaves the board without a backup.
-- **git runs apart from the host** (`deployKey.ts`): no git config or logins but the key, SSH only, and GitHub's host keys
-  pinned in the code, so another server can't pose as GitHub. The private key is on disk only while a command runs, in the
-  temp folder.
-- **A public repository** works, with a warning. The server asks GitHub as a stranger would when it checks the key and after
-  each backup, so one made public later is noticed too.
-
-On Cortex the board's id is in the database (the `instanceId` setting) and not in a file beside it. A board that comes back
-from the bucket on an empty volume is then still the same board, and goes on in its own folder with its own key.
+A board's id is in its database (the `instanceId` setting) and not in a file beside it, and the backup's repository and key
+are in `server.sqlite`. A server that comes back from the bucket on an empty volume then goes on in the same folders with the
+same key.
 
 ### Secrets
 
@@ -697,15 +675,17 @@ nothing works on the task there Cortex has the machine clean its worktrees.
 
 ### How the backups are doing
 
-`GET /api/backup/cloud` answers for both backups, and Settings warns when there is neither.
+`GET /api/backup` answers for both backups, for all boards at once, and Settings → Backups warns when there is neither
+([the page](backup.md#the-page)).
 
 - **The database in the bucket.** Litestream runs beside the server and has nothing to ask, so `databaseCopy.ts` compares the
   files it leaves: the newest change on the volume with the newest in the bucket, once a minute. A change that isn't there
   after a minute counts as stuck. Litestream's own error is in the server's log. The list of boards is checked the same way,
-  and every board shows its trouble.
+  and every board shows its trouble. A board without a copy that was seen there counts as `waiting`: its first is on its
+  way, or the board can't be opened, so nobody looks.
 - **The images in the bucket:** how many are copied, waiting, or without a file on the server, and the last error.
-- **GitHub:** the last run, the last good one and the last error, from `GET /api/backup/status`. They are held in memory, so a
-  restart forgets them until the next run.
+- **GitHub:** the last good run, since when it fails and why, and the boards that couldn't be read. They are kept in
+  `server.sqlite`, so a restart doesn't forget them.
 
 ### Machines
 
@@ -1181,12 +1161,12 @@ instead. How a call finds its project:
 A project with no repository is [a folder on a machine](#projects-by-machine-and-folder). One with no key at all, such
 as General, works too.
 
-Backups match projects between boards by the same address, so a machine's tasks can be imported into Cortex and the
-other way round. A local review round still waiting for its reviewer is left behind, as it would hold the PR back for good. A whole board's backup is refused if its projects have folders or share a repository
-(`assertCloudDump`): they would come back in lanes no agent could name. Cortex restores its own backups.
+`pnpm backup import` refuses a board whose projects have folders or share a repository
+(`assertCloudDump`): they would come back in lanes no agent could name. Restoring in Settings
+[converts one](backup.md#a-board-from-before-cortex).
 
 `pnpm backup restore-task` refuses while a Cortex runs on the data dir: stop Cortex first, or restore the task from
-Settings → Backups → Restore. No route takes a dump file: it would let a non-owner credential name a path on the
+**Settings → Backups → Restore…**. No route takes a dump file: it would let a non-owner credential name a path on the
 host.
 
 The web app shows it in the project's settings, where it can be changed.
@@ -1405,13 +1385,13 @@ notice says what happens (`remoteNotice` in `folderRemote.logic.ts`):
 | `apps/server/src/boards/onDisk.ts`                                                          | Where a server's databases are, for the image and the server                           |
 | `apps/server/src/boards/bucketCopies.ts`                                                    | How far the list's copy is, and deleting the copies of deleted boards                  |
 | `apps/server/src/integrations/bucket/`                                                      | The S3 client, the images' copies and how far the database's is                        |
-| `apps/server/src/integrations/backup/cloudBackup.ts`, `deployKey.ts`                               | The backup's keys, its git, and setting it up                                          |
+| `apps/server/src/cortexBackup/`, `integrations/backup/`                                            | The backup to GitHub ([its code](backup.md#code-map))                                   |
 | `apps/server/src/services/access/secrets.ts`                                                       | The encrypted store                                                                    |
 | `apps/server/src/integrations/git/githubLogins.ts`                                          | Which login GitHub is reached with: the app or this computer's `gh`                    |
 | `apps/server/src/integrations/git/githubApp.ts`, `http/routes/githubApp.ts`                     | The GitHub App: the manifest flow, tokens, status                                      |
 | `apps/server/src/services/mergeClaims.ts`, `integrations/git/mergeBusy.ts`                      | One merge per task, and what else is at work on it                                     |
 | `apps/web/src/components/settings/GithubConnection.tsx`, `githubApp.logic.ts`           | GitHub in Settings (`GithubConnection`)                                                   |
-| `apps/web/src/components/settings/backup/CloudBackupSection.tsx`, `CloudBackupDialog.tsx`          | Both backups in Settings; the wording is in `cloudBackup.logic.ts`                     |
+| `apps/web/src/components/settings/backup/BackupsPage.tsx`                                          | Both backups in Settings; the wording is in `backups.logic.ts`                         |
 | `apps/server/src/http/proxy.ts`                                                             | Which forwarding headers are believed                                                  |
 | `apps/server/src/http/routes/auth.ts`, `http/authCookies.ts`                                | Signing in and out, its pages and the two cookies                                      |
 | `apps/server/src/http/routes/devices.ts`                                                    | `/api/session` and `/api/devices`                                                      |

@@ -157,7 +157,7 @@ which serve always sets there; only on that socket is serve's login header belie
   browser with that permission, asked at each request (`http/managePaths.ts`,
   [who can manage Cortex](features/cortex.md#who-can-manage-cortex), [ADR 0051](decisions/0051-one-permission-says-which-devices-manage-cortex.md)).
 - **What only the owner's browser writes:** `OWNERS_WRITES` in `publicGuard.ts` covers settings, Sail, suggestions,
-  skills, the Fleet routes, restoring a whole board, the cloud backup, the PR row's Merge
+  skills, the Fleet routes, everything under `/api/backup`, the PR row's Merge
   (`POST /api/links/:id/merge`, which needs no auto-merge flag because it is the owner's own click), and every path under
   `/api/projects/:id` but `recurring`: a project's repository and
   folder decide what its tasks run. Under `local` an agent on this computer is refused these too; only a page of the
@@ -261,7 +261,7 @@ There are two kinds of database: each board's `data.sqlite`, below, and the serv
 | `machine_commits`, `activity_watermarks` | The commits each machine said were made in its checkout of a project, and where the last read of each machine's activity stopped ([stats](features/stats.md#commits)). Not part of a backup |
 | `project_folders` | Cortex's map of each project's folder on each machine, as the machines last reported it and as set up from the board ([Fleet](features/fleet.md#projects-on-a-machine)). Not part of a backup |
 | `change_log`, `copied_projects`, `runner_state`, `revoked_fences` | A runner's side: the ordered log of the notifications it raised and settings sync, which Cortex reads (runs its own Sail did come only from before it ran none, until they drain) ([the change log](features/fleet.md#the-change-log)); which of the board's projects each of its projects is, and the folder chosen for it; its log's epoch and the board's settings it works by; and for each task the fence count below which nothing it is sent starts. Not part of a backup |
-| `secrets` | Cortex only: credentials one board holds, such as its backup's deploy key, encrypted with a key from the cookie secret ([Cortex](features/cortex.md#secrets)). Not part of a backup |
+| `secrets` | Cortex only: credentials one board holds, encrypted with a key from the cookie secret ([Cortex](features/cortex.md#secrets)). Not part of a backup |
 | `image_copies` | Cortex only: which pasted images are in the bucket, and when one was deleted ([Pasted images](features/attachments.md#in-a-cloud-servers-bucket)). Not part of a backup |
 | `label_colors`    | Label colour overrides (a hue); labels without a row take a hue hashed from their name                                        |
 | `task_reviews`    | Local review rounds: round, cycle, status, reviewer, summary                                                                  |
@@ -279,7 +279,7 @@ There are two kinds of database: each board's `data.sqlite`, below, and the serv
 | `suggestions`     | Agents' suggested changes to prompts and skills: target, base text and hash, proposed text, rationale, evidence, status ([suggestions](features/suggestions.md)) |
 | `notifications`   | The attention inbox: kind, task, title, body, dedupe key, read state. Pruned after 30 days, not backed up ([notifications](features/notifications.md)) |
 | `social_posts`    | The agents' social network: handle, kind, body, reply, private task and session refs. Pruned after 90 days, not backed up ([social](features/social.md)) |
-| `settings`        | Key/value JSON: the settings that are the board's own, such as saved views and the backup's setup (`services/settingOwners.ts`) |
+| `settings`        | Key/value JSON: the settings that are the board's own, such as saved views (`services/settingOwners.ts`) |
 
 `sail_custom`, `skills` and the settings every board shares are the server's
 ([ADR 0050](decisions/0050-the-boards-of-a-server-share-one-set-of-settings.md)). A board's database still has the tables,

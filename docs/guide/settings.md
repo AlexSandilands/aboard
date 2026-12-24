@@ -52,9 +52,9 @@ above instead.
 | **Server**   | [**Cortex**](fleet.md)                        | Cortex and its machines on a map or in a list, each machine's settings, its [time zone](hosting.md#its-time-zone), and [moving the server](hosting.md#moving-your-server)                                                                                                                                      |
 |              | [**Sign-in & devices**](hosting.md#your-devices) | How you sign in, where you're signed in, and the apps you connected                                                                                                                                                                                         |
 |              | [**Boards**](boards.md)                       | Your boards, and board files                                                                                                                                                                                                                                         |
-|              | [**Backups**](configuration.md#backup-and-restore) | Backing up this board to GitHub and a bucket                                                                                                                                                                                                                    |
+|              | [**Backups**](configuration.md#backup-and-restore) | Backing up every board to GitHub, how the bucket is doing, restoring                                                                                                                                                                                                                    |
 
-Settings are the same on [every board](boards.md#what-boards-share) of the server. **Projects**, **Backups**,
+Settings are the same on [every board](boards.md#what-boards-share) of the server. **Projects**,
 suggestions and recently deleted tasks are the open board's.
 
 - On a device that [can't manage Cortex](hosting.md#who-can-manage-cortex) yet, **Server** is one page with a button that asks

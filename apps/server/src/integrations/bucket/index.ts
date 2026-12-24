@@ -203,7 +203,11 @@ export function createBucketIntegration(deps: {
       const missing = attachments.withoutFiles().length;
       return {
         name: deps.bucket.name,
-        database: { lastCopiedAt: database.lastCopiedAt, error: database.problem ?? deps.listProblem?.() ?? null },
+        database: {
+          lastCopiedAt: database.lastCopiedAt,
+          error: database.problem ?? deps.listProblem?.() ?? null,
+          waiting: database.lastCopiedAt === null ? 1 : 0,
+        },
         images: {
           copied,
           waiting: copies()

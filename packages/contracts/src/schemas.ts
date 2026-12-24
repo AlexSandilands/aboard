@@ -11,7 +11,7 @@ import {
   TerminalSetting,
 } from "./providers/agentSessions.ts";
 import { ApprovingVersion, CameFrom, TaskGate } from "./access/approvals.ts";
-import { BackupSettings, MachineName } from "./backup.ts";
+import { MachineName } from "./backup.ts";
 import { ModelChoice } from "./providers/modelProfiles.ts";
 import { TaskUsage } from "./usage.ts";
 import { BoardOperationId, OperationModels, TaskOperationModels, TaskOperationModelsInput } from "./operations.ts";
@@ -1243,72 +1243,74 @@ export const CustomHandoffs = z
   .refine((list) => new Set(list.map((h) => h.id)).size === list.length, "Two hand-offs have the same id");
 export type CustomHandoffs = z.infer<typeof CustomHandoffs>;
 
-export const AppSettings = z
-  .object({
-    /** The issue trackers links and imports know, in the order keys are matched against them. */
-    ticketSystems: z.array(TicketSystem),
-    githubPolling: z.boolean(),
-    /** Which T3 link the primary "Open in T3 Code" action uses. */
-    t3LinkTarget: z.enum(["desktop", "browser"]),
-    /** Whether a T3 orchestration:read token is stored (the token itself is never returned). */
-    t3TokenSet: z.boolean(),
-    /**
-     * Let agents start T3 threads or CLI sessions (start_task_thread) and message threads (message_task_thread) over MCP. Off by
-     * default: unlike the launch dialog, nobody sees the model or access before the agent starts.
-     */
-    agentT3Threads: z.boolean(),
-    /** Moving a task to Review opens a local review round, unless the task overrides it. */
-    autoReview: z.boolean(),
-    /** The skill reviewers follow, unless the task's project overrides it. */
-    reviewSkill: ReviewSkillRef,
-    /** The skill bulk-planning sessions follow, unless the project overrides it. */
-    planSkill: PlanSkillRef,
-    reviewMaxRounds: z.number().int().min(1).max(10),
-    /** Let the board run a headless reviewer when no agent picks a round up. */
-    headlessReviewEnabled: z.boolean(),
-    /**
-     * The providers the user added (Settings → Providers), each with its switch and CLI path. One that isn't here is
-     * offered nowhere but the Add provider dialog.
-     */
-    providers: ProviderSettings,
-    /**
-     * Whether the hand-off menus offer each target when it can start here; false hides it. Existing sessions still
-     * reopen, and agents can still start threads (agentT3Threads).
-     */
-    handoffMenus: z.record(HandoffTarget, z.boolean()),
-    /** The user's saved prompts for the hand-off menus, in the order the menus list them. */
-    customHandoffs: CustomHandoffs,
-    /** Fill in tasks created from a ticket or a GitHub issue URL in the background. */
-    issueImportEnabled: z.boolean(),
-    /**
-     * The model each operation runs on (operations.ts); one left out takes its default, a tier or the task's own.
-     * Replaced reviewModel and issueImportModel in 041_operation_models.
-     */
-    operationModels: OperationModels,
-    /** What each suggested model tier means: a description for prompts and an optional T3 Code model. */
-    modelTiers: ModelTiers,
-    /** Named models beyond the tiers, in the user's order; a task label can pick one (modelProfiles.ts). */
-    modelProfiles: ModelProfiles,
-    /** Where "Open in terminal" resumes agent sessions. */
-    terminal: TerminalSetting,
-    /** Windows Terminal only: a tab in its last window, or a new window. */
-    terminalOpenIn: TerminalOpenIn,
-    /** Which notifications are recorded. */
-    notifications: NotificationSettings,
-    /** Named sets of board filters, in the order the user keeps them. */
-    savedViews: SavedViews,
-    /** The shortcuts the user changed; every other command keeps its default. */
-    keybindings: KeybindingOverrides,
-    /** The agents' social network (docs/features/social.md). Off by default; its tools only exist while it is on. */
-    socialNetwork: z.boolean(),
-    /** Days a deleted task stays in the trash, restorable, before the purge removes it for good. */
-    trashRetentionDays: TrashRetentionDays,
-    /**
-     * The zone Cortex's clock runs in. Null until a browser fills it in, when the server goes by its host's clock.
-     */
-    timeZone: TimeZone.nullable(),
-  })
-  .extend(BackupSettings.shape);
+export const AppSettings = z.object({
+  /** The issue trackers links and imports know, in the order keys are matched against them. */
+  ticketSystems: z.array(TicketSystem),
+  githubPolling: z.boolean(),
+  /** Which T3 link the primary "Open in T3 Code" action uses. */
+  t3LinkTarget: z.enum(["desktop", "browser"]),
+  /** Whether a T3 orchestration:read token is stored (the token itself is never returned). */
+  t3TokenSet: z.boolean(),
+  /**
+   * Let agents start T3 threads or CLI sessions (start_task_thread) and message threads (message_task_thread) over MCP. Off by
+   * default: unlike the launch dialog, nobody sees the model or access before the agent starts.
+   */
+  agentT3Threads: z.boolean(),
+  /** Moving a task to Review opens a local review round, unless the task overrides it. */
+  autoReview: z.boolean(),
+  /** The skill reviewers follow, unless the task's project overrides it. */
+  reviewSkill: ReviewSkillRef,
+  /** The skill bulk-planning sessions follow, unless the project overrides it. */
+  planSkill: PlanSkillRef,
+  reviewMaxRounds: z.number().int().min(1).max(10),
+  /** Let the board run a headless reviewer when no agent picks a round up. */
+  headlessReviewEnabled: z.boolean(),
+  /**
+   * The providers the user added (Settings → Providers), each with its switch and CLI path. One that isn't here is
+   * offered nowhere but the Add provider dialog.
+   */
+  providers: ProviderSettings,
+  /**
+   * Whether the hand-off menus offer each target when it can start here; false hides it. Existing sessions still
+   * reopen, and agents can still start threads (agentT3Threads).
+   */
+  handoffMenus: z.record(HandoffTarget, z.boolean()),
+  /** The user's saved prompts for the hand-off menus, in the order the menus list them. */
+  customHandoffs: CustomHandoffs,
+  /** Fill in tasks created from a ticket or a GitHub issue URL in the background. */
+  issueImportEnabled: z.boolean(),
+  /**
+   * The model each operation runs on (operations.ts); one left out takes its default, a tier or the task's own.
+   * Replaced reviewModel and issueImportModel in 041_operation_models.
+   */
+  operationModels: OperationModels,
+  /** What each suggested model tier means: a description for prompts and an optional T3 Code model. */
+  modelTiers: ModelTiers,
+  /** Named models beyond the tiers, in the user's order; a task label can pick one (modelProfiles.ts). */
+  modelProfiles: ModelProfiles,
+  /** Where "Open in terminal" resumes agent sessions. */
+  terminal: TerminalSetting,
+  /** Windows Terminal only: a tab in its last window, or a new window. */
+  terminalOpenIn: TerminalOpenIn,
+  /** Which notifications are recorded. */
+  notifications: NotificationSettings,
+  /** Named sets of board filters, in the order the user keeps them. */
+  savedViews: SavedViews,
+  /** The shortcuts the user changed; every other command keeps its default. */
+  keybindings: KeybindingOverrides,
+  /** The agents' social network (docs/features/social.md). Off by default; its tools only exist while it is on. */
+  socialNetwork: z.boolean(),
+  /** Days a deleted task stays in the trash, restorable, before the purge removes it for good. */
+  trashRetentionDays: TrashRetentionDays,
+  /**
+   * The zone Cortex's clock runs in. Null until a browser fills it in, when the server goes by its host's clock.
+   */
+  timeZone: TimeZone.nullable(),
+  /** What this computer is called: the name set in Settings, else one made from the host name. */
+  machineName: z.string(),
+  /** Whether machineName is the host name's default (nothing set). */
+  machineNameIsDefault: z.boolean(),
+});
 
 export type AppSettings = z.infer<typeof AppSettings>;
 
@@ -1348,10 +1350,6 @@ export const UpdateSettingsInput = z.object({
   trashRetentionDays: TrashRetentionDays.optional(),
   /** A cloud server's only. */
   timeZone: TimeZone.optional(),
-  backupEnabled: z.boolean().optional(),
-  backupDir: z.string().trim().nullable().optional(),
-  backupRemote: z.string().trim().nullable().optional(),
-  backupIntervalMinutes: BackupSettings.shape.backupIntervalMinutes.optional(),
   /** null goes back to the host name. */
   machineName: MachineName.nullable().optional(),
   /** null clears the token. */

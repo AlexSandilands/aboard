@@ -10,7 +10,7 @@ import { errorResponse, handle, idParam, noContent, parseBody } from "../respond
 
 /** What an archived board still answers when something is changed: the server's own, which isn't the board's to refuse. */
 const SERVERS_OWN =
-  /^\/(?:api\/(?:boards|devices|session|runner|moves|migration|server-moves|old-boards|board-files)|auth)(?:\/|$)/;
+  /^\/(?:api\/(?:boards|devices|session|runner|moves|migration|server-moves|old-boards|board-files|backup)|auth)(?:\/|$)/;
 
 /** Keeps when a board was last used, and refuses changes to an archived one before a route starts on them. */
 export function registerBoardRules(app: Hono, server: BoardScope): void {

@@ -90,7 +90,6 @@ const OWNER_WRITES_ANYWHERE = [
   "PUT /api/skill-library/:name/switch",
 ];
 const MANAGERS_WRITE = [
-  "DELETE /api/backup/cloud",
   "DELETE /api/devices/:id",
   "DELETE /api/devices/:id/ask",
   "DELETE /api/fleet/:id",
@@ -106,13 +105,6 @@ const MANAGERS_WRITE = [
   "PATCH /api/recurring/:id",
   "PATCH /api/sail/custom/:id",
   "PATCH /api/sail/engine",
-  "POST /api/backup/cloud/check",
-  "POST /api/backup/cloud/connect",
-  "POST /api/backup/cloud/key",
-  "POST /api/backup/import-tasks",
-  "POST /api/backup/restore-board",
-  "POST /api/backup/restore-tasks",
-  "POST /api/backup/run",
   "POST /api/devices",
   "POST /api/devices/sign-out-others",
   "POST /api/fleet/:id/fixes",

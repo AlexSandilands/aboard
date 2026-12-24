@@ -424,17 +424,12 @@ export const SETTINGS_GROUPS: ReadonlyArray<SettingsGroupDef> = [
           section(
             "board.data.backup",
             "Backups",
-            ["backup", "git", "machine name", "restore"],
+            ["backup", "git", "github", "restore", "download"],
             [
-              "board.data.backup-none",
               "board.data.backup-bucket",
               "board.data.backup-github",
-              "board.data.backup-interval",
-              "board.data.backup-last",
               "board.data.backup-restore",
-              "board.data.backup-move-tasks",
               "board.data.download-all",
-              "board.data.machine-name",
             ],
           ),
         ],

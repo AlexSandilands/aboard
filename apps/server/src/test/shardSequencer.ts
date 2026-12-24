@@ -5,26 +5,26 @@ import { BaseSequencer, type TestSpecification } from "vitest/node";
  * Seconds each slow file took on a Windows CI runner, rounded: the mean of two runs' logs (each file's line), with
  * the files under 4s left out. Measured in the shards this sequencer made, since a file runs slower beside other heavy
  * ones than alone. A file not listed counts as FAST_FILE. Stale numbers only make the shards less even,
- * so refresh them when one shard runs well past the others.
+ * so refresh them when one shard runs well past the others. Those of cortexBackup/ are estimates.
  */
 const SECONDS: Record<string, number> = {
-  "src/integrations/backup/backup.test.ts": 124,
   "src/serverMoves/serverMoves.test.ts": 119,
   "src/fleet/runner/outward.test.ts": 112,
+  "src/cortexBackup/cortexBackup.test.ts": 100,
   "src/sail/actions.test.ts": 99,
   "src/oldBoards/oldBoards.test.ts": 93,
+  "src/cortexBackup/restore.test.ts": 70,
   "src/boards/boardMachines.test.ts": 65,
   "src/projectMoves/projectMoves.test.ts": 55,
-  "src/integrations/backup/cloudBackup.test.ts": 54,
   "src/sail/pushGuard.config.test.ts": 49,
   "src/sail/worktrees.test.ts": 49,
   "src/sail/pushGuard.test.ts": 47,
   "src/fleet/runner/baseMergeOperation.test.ts": 42,
   "src/fleet/runner/passThrough.test.ts": 39,
+  "src/cortexBackup/takeOver.test.ts": 30,
   "src/fleet/runner/handoverBranches.test.ts": 26,
   "src/boards/boards.test.ts": 23,
   "src/fleet/cortex/reassign.test.ts": 23,
-  "src/boards/backups.test.ts": 22,
   "src/sail/pushCheck.test.ts": 21,
   "src/db/database.test.ts": 20,
   "src/dev/seeds.test.ts": 20,

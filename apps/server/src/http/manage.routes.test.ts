@@ -1,6 +1,7 @@
 import {
   APP_SIGN_IN_PATH,
   AUTHORIZE_PATH,
+  BOARDS_PATH,
   CONNECT_CONFIRM_PATH,
   DEVICES_PATH,
   MANAGE_ASK_PATH,
@@ -53,7 +54,7 @@ describe("a device that can't manage Cortex", () => {
     for (const path of [`${DEVICES_PATH}/`, "/api//devices", "/api/%64evices", "/API/devices", "/api/x/../devices"]) {
       expect([path, (await other.request(path)).status]).not.toEqual([path, 200]);
     }
-    for (const path of ["/api/board", "/api/settings", "/api/sail", "/api/fleet", "/api/backup"]) {
+    for (const path of ["/api/board", "/api/settings", "/api/sail", "/api/fleet"]) {
       expect([path, (await other.request(path)).status]).not.toEqual([path, 403]);
     }
   });
@@ -61,14 +62,7 @@ describe("a device that can't manage Cortex", () => {
   it("changes the app's settings but not Cortex's, not even beside one it may", async () => {
     const { h, manager, other } = await two();
     expect(await patch(other, { customHandoffs: [] })).toBe(200);
-    const closed = [
-      { timeZone: "Europe/Paris" },
-      { machineName: "x" },
-      { backupEnabled: true },
-      { backupDir: "/x" },
-      { backupRemote: "git@example.com:x.git" },
-      { backupIntervalMinutes: 60 },
-    ];
+    const closed = [{ timeZone: "Europe/Paris" }, { machineName: "x" }];
     for (const input of closed) {
       expect([input, await patch(other, input)]).toEqual([input, 403]);
       expect([input, await patch(other, { customHandoffs: [], ...input })]).toEqual([input, 403]);
@@ -199,7 +193,7 @@ describe("a device that can't manage Cortex", () => {
         expect([kind, path, (await h.request(path, { method, headers })).status]).toEqual([kind, path, 403]);
       }
     }
-    const refused = await h.request("/api/backup/run", { method: "POST" });
+    const refused = await h.request(BOARDS_PATH, { method: "POST" });
     expect(await refused.text()).toContain("Only the owner can do this");
   });
 });

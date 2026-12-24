@@ -533,14 +533,27 @@ function replaceLive(
   }
 }
 
+/** What a dump has that no board on Cortex does: a project known by its folder, and a repository several projects are of. */
+function notOfCortex(dump: BoardDump) {
+  const repositories = dump.projects.flatMap((p) => (p.repository ? [String(p.repository)] : []));
+  return {
+    shared: repositories.find((address, i) => repositories.indexOf(address) !== i),
+    withFolder: dump.projects.find((p) => p.workspace_root),
+  };
+}
+
+/** Whether a board on Cortex could have written the dump, so it can be put in place of one. */
+export function fitsCortex(dump: BoardDump): boolean {
+  const { withFolder, shared } = notOfCortex(dump);
+  return !withFolder && !shared;
+}
+
 /**
  * Refuses a dump a cloud server can't hold (docs/features/cortex.md#projects-by-repository): projects with folders, which
  * it would then not find by repository, or two projects of one repository. Its own dumps have neither.
  */
 export function assertCloudDump(dump: BoardDump): void {
-  const repositories = dump.projects.flatMap((p) => (p.repository ? [String(p.repository)] : []));
-  const shared = repositories.find((address, i) => repositories.indexOf(address) !== i);
-  const withFolder = dump.projects.find((p) => p.workspace_root);
+  const { withFolder, shared } = notOfCortex(dump);
   if (!withFolder && !shared) return;
   const why = withFolder
     ? `its project ${String(withFolder.title)} has a folder there`

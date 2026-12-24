@@ -13,7 +13,6 @@ import {
 import type { Hono } from "hono";
 import { z } from "zod";
 import type { AppContext } from "../../app.ts";
-import { AppError } from "../../errors.ts";
 import { manualFix } from "../../sail/automations/fixPrs.ts";
 import { canManage } from "../caller.ts";
 import { forbidden } from "../guard.ts";
@@ -144,9 +143,6 @@ export function registerSystemRoutes(app: Hono, { services, integrations, config
       const input = await parseBody(c, UpdateSettingsInput);
       // The others are open to the owner on every device, so the guard can't tell by the path (managePaths.ts).
       if (config.role === "cortex" && changesManaged(input) && !canManage(c)) return forbidden(c, CANT_MANAGE);
-      if (config.role === "cortex" && (input.backupDir !== undefined || input.backupRemote !== undefined)) {
-        throw new AppError("VALIDATION", "A board in the cloud backs up to the repository its deploy key is for");
-      }
       return c.json(services.settings.update(input));
     }),
   );
