@@ -111,6 +111,33 @@ describe("a tracker's patterns", () => {
     expect(found("p/ABC-9/i/ABC-8")).toBeNull();
   });
 
+  it("doesn't take a tracker whose address only starts the same", () => {
+    const blank = addTicketSystem([], null)[0]!;
+    // In this order, so the first would take the second's.
+    for (const [first, second] of [
+      ["t?id={key}&project=shop", "t?id={key}&project=shop.eu"],
+      ["t?id={key}&project=shop", "t?id={key}&project=shop/eu"],
+      ["t?id={key}&project=shop", "t?id={key}&project=shop%20eu"],
+      ["t/{key}/log", "t/{key}/log.old"],
+      ["t/{key}", "t/{key}.old"],
+      ["#/t/{key}/log", "#/t/{key}/log.old"],
+      ["#/t?id={key}&project=shop", "#/t?id={key}&project=shop.eu"],
+    ] as const) {
+      const systems = [first, second].map((rest, i) => ({
+        ...withAddress(blank, `https://track.example.com/${rest}`),
+        id: `t${i}`,
+      }));
+      const found = (rest: string) =>
+        matchTicketUrl(`https://track.example.com/${rest.replace("{key}", "ABC-9")}`, systems);
+      expect(found(first)).toEqual({ system: "t0", key: "ABC-9" });
+      expect(found(second)).toEqual({ system: "t1", key: "ABC-9" });
+      const more = first.includes("?") ? "&tab=2" : "/fix-the-cart";
+      expect(found(first + more)).toEqual({ system: "t0", key: "ABC-9" });
+    }
+    const shop = withAddress(blank, "https://track.example.com/t?id={key}&project=shop");
+    expect(keyIn(shop, "https://track.example.com/t?id=ABC-9&project=shop#notes")).toBe("ABC-9");
+  });
+
   it("takes an address with or without its last slash", () => {
     const own = withAddress(addTicketSystem([], null)[0]!, "https://track.example.com/i/{key}/");
     for (const end of ["", "/", "/fix-the-cart", "?tab=2"])

@@ -50,17 +50,26 @@ const presetOf = ({ keyPattern, urlPattern }: Patterns): Preset | undefined =>
     ({ system }) => urlPattern === system.urlPattern || urlPattern === presetPattern(system, keysOf(keyPattern) ?? []),
   )?.system;
 
+/**
+ * Where an address may end or go on, by the part of it that comes last, so `project=shop` isn't found in
+ * `project=shop.eu`. A path or a route after `#` may go on with the issue's title.
+ */
+function endOf(linkTemplate: string): { slash: boolean; pattern: string } {
+  const route = linkTemplate.slice(linkTemplate.indexOf("#") + 1);
+  if (route.includes("?")) return { slash: false, pattern: "(?=[&#]|$)" };
+  return { slash: true, pattern: linkTemplate.includes("#") ? "(?=[/?&]|$)" : "(?=[/?#]|$)" };
+}
+
 function addressPattern(keys: readonly string[], linkTemplate: string): string | undefined {
   const [before, ...rest] = linkTemplate.split("{key}");
   if (!before || rest.length === 0) return undefined;
-  // What follows the key tells trackers on one site apart. A last slash doesn't: people paste addresses without it.
-  const after = rest.join("{key}").replace(/\/+$/, "");
-  // More may follow the address (the issue's title, a query), but not in the middle of its last word.
-  const end = /(?:^|[A-Za-z0-9_}-])$/.test(after) ? "(?![A-Za-z0-9_-])" : "";
+  // What follows the key tells trackers on one site apart. A path's last slash doesn't: people paste it without.
+  const end = endOf(linkTemplate);
+  const after = end.slash ? rest.join("{key}").replace(/\/+$/, "") : rest.join("{key}");
   return `^${escaped(before)}(${keyIn(keys)})${after
     .split("{key}")
     .map(escaped)
-    .join(String.raw`(?:\1)`)}${end}`;
+    .join(String.raw`(?:\1)`)}${end.pattern}`;
 }
 
 /** The URL pattern for these keys and this address; undefined when neither the address nor a preset gives one. */

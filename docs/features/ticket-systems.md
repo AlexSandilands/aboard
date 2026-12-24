@@ -60,7 +60,8 @@ means any project's, leaving out the standards the presets leave out. The patter
 - **A preset's example address** (`your-site`) names nobody's site, so until it is changed the URL pattern stays the preset's,
   which takes any site, with the keys put in. So does a tracker with no address whose URL pattern is a preset's.
 - **What follows `{key}` in the address counts**, so `…?id={key}&project=shop` and `…&project=pay` are two trackers. Only a
-  last slash is left out, and more may follow the address (an issue's title, a query).
+  path's last slash is left out. More may follow the address, but only as a new part of it (`/title`, `?…`, `&…`, `#…`), so
+  `project=shop` doesn't take `project=shop.eu`.
 - An existing tracker changes only when one of its fields is edited, and links on tasks never do.
 
 ### Classifying a link
