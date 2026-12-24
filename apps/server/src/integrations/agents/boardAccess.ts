@@ -37,7 +37,7 @@ const MAX_ERROR = 400;
 
 export interface BoardAccess {
   connect(provider: AgentHarness, ours: BoardMcpEntry | null): Promise<BoardConnectResult>;
-  /** Takes out `entry`, unless it is gone or has another address now. */
+  /** Takes out `entry`, unless it is gone or its address was changed since. */
   disconnect(provider: AgentHarness, entry: BoardMcpEntry): Promise<BoardDisconnectResult>;
 }
 
@@ -81,8 +81,12 @@ const loopbackOrigin = (value: string): string | null => {
   }
 };
 
+/**
+ * Whether an entry is still the one Cortex recorded, to the letter: with another host, a token in its query or anything
+ * else changed, it is the user's now, though it leads to the same board (sameMcpUrl).
+ */
 const isEntry = (entry: McpEntry, other: BoardMcpEntry | null): boolean =>
-  other !== null && entry.name === other.name && entry.url !== null && sameMcpUrl(entry.url, other.url);
+  other !== null && entry.name === other.name && entry.url === other.url;
 
 export function createBoardAccess(deps: BoardAccessDeps): BoardAccess {
   const hostEnv = () => homeEnvironment(deps.userHome, deps.env?.() ?? process.env);
@@ -183,7 +187,8 @@ export function createBoardAccess(deps: BoardAccessDeps): BoardAccess {
       const { label } = AGENT_HARNESSES[provider];
       throw new AppError("CONFLICT", `${label} said it added the board, but its config doesn't list it`);
     }
-    return { entry: { name, url }, added: true };
+    // As the CLI wrote it, which is what is compared when it is to be taken out.
+    return { entry: { name, url: added.url! }, added: true };
   };
 
   const disconnect = async (provider: AgentHarness, entry: BoardMcpEntry): Promise<BoardDisconnectResult> => {

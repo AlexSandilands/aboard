@@ -117,7 +117,8 @@ export const CLOUD_STANDS = {
   agentModels: PARTLY,
   providerLimits: PARTLY,
   demoProviderLimits: HERE,
-  userMcpServers: PARTLY,
+  // Each machine's own are in its report (machineProviders.ts): lists of several machines never stand for one.
+  userMcpServers: { rejects: "Listing your own MCP servers" },
   sessionLaunchOptions: PARTLY,
   startCustomHandoff: PARTLY,
   startSession: PARTLY,
@@ -272,13 +273,12 @@ export function inTheCloud(all: Integrations, look: CloudLookups): Integrations 
       if (mode === "resume" && ref.machine && ref.tmux) return { command: tmuxAttachCommand(ref.tmux), cwd: ref.cwd };
       return { command: copyCommand("sh", resumeArgv(ref, mode), ref.cwd), cwd: ref.cwd };
     },
-    // The machines' CLIs, models, limits and MCP servers, as they last said: the server has no CLIs of its own. These
+    // The machines' CLIs, models and limits, as they last said: the server has no CLIs of its own. These
     // GETs are open to any credential, so their `?refresh=1` is ignored here: reading every machine past its caches is
     // the owner's Rescan (POST /api/fleet/providers/rescan).
     providers: () => all.machineProviders.providers(false),
     agentModels: () => all.machineProviders.agentModels(false),
     providerLimits: () => all.machineProviders.providerLimits(false),
-    userMcpServers: (provider) => all.machineProviders.userMcpServers(provider),
     askSettings: (input) => all.machineProviders.askSettings(input),
     // The model pickers' T3 Code models, from a machine whose T3 Code is connected: the server has none of its own.
     t3ModelCatalog: () => machineT3Catalog(all.fleet.list().machines, (machine) => all.remoteWork.t3Catalog(machine)),

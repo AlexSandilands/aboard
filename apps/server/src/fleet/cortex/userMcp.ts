@@ -2,6 +2,7 @@ import {
   BRAND,
   customAllowedTools,
   customAutomationId,
+  mcpListOver,
   mcpServersIn,
   ModelChoice,
   resolveOperationChoice,
@@ -12,6 +13,7 @@ import {
   type UserMcp,
 } from "@repo/contracts";
 import type { Services } from "../../services/types.ts";
+import type { FleetIntegration } from "./index.ts";
 
 // The user's own MCP servers on each machine, as its CLIs last listed them (a machine's `userMcp` report): which machine
 // and provider have the ones a ticket system or an automation names (ADR 0022).
@@ -34,17 +36,28 @@ function namedBy(
   return servers.length > 0 ? { servers, picked: action.mcpProvider, model: action.model } : null;
 }
 
+/** The providers that can run one using the user's own MCP servers and work on the machine, as far as it has said. */
+export const readyMcpProviders = (
+  services: Services,
+  fleet: Partial<Pick<FleetIntegration, "waitFor">>,
+  machineId: string,
+): AgentHarness[] =>
+  userMcpProviders(services.settings.get(), ["userMcp"]).filter(
+    (provider) => !fleet.waitFor?.(machineId, null, [provider]),
+  );
+
 /**
  * How well each machine suits an automation whose tools name the user's own MCP servers, lowest first: by the first
- * provider that has them there, in the Providers page's order, then by the first that hasn't said. A machine whose
- * providers all said they lack them has no rank. Null for an automation that names none. A preference only: a
- * run also finds servers its project's own files name, which no machine lists. A model typed for one provider runs only
- * there, as the resolver has it (`resolveOperationModel`).
+ * provider that has them there, in the Providers page's order, then by the first that hasn't said. Only a provider that
+ * `works` there counts, as one signed out would fail the run; a machine left with none has no rank. Null for an
+ * automation that names none. A preference only: a run also finds servers its project's own files name, which no machine
+ * lists. A model typed for one provider runs only there, as the resolver has it (`resolveOperationModel`).
  */
 export function mcpRankOf(
   services: Services,
   automation: string,
   projectId: string,
+  works: (machineId: string, provider: AgentHarness) => boolean,
 ): ((machineId: string) => number | null) | null {
   const named = namedBy(services, automation);
   if (!named) return null;
@@ -58,8 +71,11 @@ export function mcpRankOf(
   const able = userMcpProviders(settings, ["userMcp"]);
   const providers = named.picked ? [named.picked] : typed ? able.filter((p) => p === typed) : able;
   return (machineId) => {
-    // The one the machine would run it on, too (mcpProviderOf): its load only tells machines of one rank apart.
-    const has = providers.map((provider) => mcpServersIn(userMcpOn(services, machineId, provider), named.servers));
+    // The one the machine would run it on, too (mcpProviderOf, with `readyMcpProviders`): its load only tells machines
+    // of one rank apart.
+    const has = providers.map((provider) =>
+      works(machineId, provider) ? mcpServersIn(userMcpOn(services, machineId, provider), named.servers) : "lacks",
+    );
     const first = has.indexOf("all");
     if (first !== -1) return first;
     const unsure = has.indexOf("unknown");
@@ -77,11 +93,10 @@ export function automationMcp(
   if (named.picked) return { mcpProvider: { provider: named.picked, where: "set on this automation" } };
   const lists: Partial<Record<AgentHarness, readonly string[] | null>> = {};
   for (const provider of userMcpProviders(services.settings.get(), ["userMcp"])) {
-    const said = services.fleet.list().map((m) => userMcpOn(services, m.id, provider));
-    // One machine that has them all is enough; one that hasn't said leaves it open.
-    lists[provider] =
-      said.find((list) => mcpServersIn(list, named.servers) === "all") ??
-      (said.length === 0 || said.includes(null) ? null : said[0]);
+    lists[provider] = mcpListOver(
+      services.fleet.list().map((m) => userMcpOn(services, m.id, provider)),
+      named.servers,
+    );
   }
   return { userMcp: { servers: named.servers, lists } };
 }

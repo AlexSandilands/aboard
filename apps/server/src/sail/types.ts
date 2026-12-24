@@ -289,6 +289,11 @@ export interface RunnerRequest {
    * read when the run's tools name one.
    */
   mcpProvider?: AgentHarness | undefined;
+  /**
+   * On a machine: the providers the board knows to work there (signed in), which are looked in first for those servers.
+   * Absent on a request from a board too old to say.
+   */
+  mcpReady?: readonly AgentHarness[] | undefined;
   /** The automation's config; the runner reads its RunnerOptions fields (runner choice, timeout, access). */
   options: AutomationConfig;
   /**

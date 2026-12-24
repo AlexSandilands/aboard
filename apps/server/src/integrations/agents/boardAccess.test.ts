@@ -184,6 +184,17 @@ describe.each(PROVIDERS_WITH_CLI)("board access in %s", (provider) => {
     expect(moved.calls).toEqual([]);
   });
 
+  it("leaves an entry the user edited, though it still leads to the board", async () => {
+    for (const url of [`${URL_NOW}?key=mine`, URL_NOW.replace("127.0.0.1", "localhost")]) {
+      const mine = cortex(url);
+      const t = setup(provider, [linear, mine]);
+      expect(await t.access.disconnect(provider, added)).toEqual({ removed: false });
+      expect(await t.access.connect(provider, added)).toEqual({ entry: mine, added: false });
+      expect(t.read()).toEqual([linear, mine]);
+      expect(t.calls).toEqual([]);
+    }
+  });
+
   it("says what the command said when it fails", async () => {
     const t = setup(provider, [], { run: async () => ({ code: 1, stdout: "", stderr: "disk full\n" }) });
     await expect(t.access.connect(provider, null)).rejects.toThrow(/mcp add .*cortex.*` failed: disk full$/);

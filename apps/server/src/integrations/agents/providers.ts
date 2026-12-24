@@ -401,9 +401,9 @@ export function createProviders(deps: {
       try {
         const listed = parseClaudeMcpList(await probes.claudeMcp(exe, ["mcp", "list"], MCP_LIST_TIMEOUT_MS));
         const found = boardEntry(listed, boardUrl);
+        const stored = claudeConfigMatch(probes.readFile, configPath("claude-code"), boardUrl);
         if (!found) {
           // Added with `claude mcp add` in a project folder (local scope), it is only listed from there.
-          const stored = claudeConfigMatch(probes.readFile, configPath("claude-code"), boardUrl);
           return stored
             ? {
                 registered: true,
@@ -414,14 +414,28 @@ export function createProviders(deps: {
               }
             : NOT_REGISTERED(`No Claude Code MCP server points at the board (${listed.length} registered)`);
         }
+        // One in the user config is there in every folder, whichever other entry for the board is listed beside it.
+        if (stored?.scope === "user") {
+          const listing = listed.find((e) => e.name === stored.entry.name && e.url === stored.entry.url) ?? found;
+          return {
+            registered: true,
+            connected: listing.connected,
+            scope: "user",
+            name: stored.entry.name,
+            detail: listing.status,
+          };
+        }
         const scope = await probes
           .claudeMcp(exe, ["mcp", "get", found.name], MCP_GET_TIMEOUT_MS)
           .then(parseClaudeMcpScope)
           .catch(() => null);
+        // Where the CLI doesn't say: listed from the home folder, it may be that folder's own.
+        const homeEntries = entriesInFile(probes.readFile, join(deps.userHome, ".mcp.json"));
+        const project = homeEntries.some((e) => e.name === found.name) ? "project" : null;
         return {
           registered: true,
           connected: found.connected,
-          scope,
+          scope: scope ?? project ?? stored?.scope ?? null,
           name: found.name,
           detail: found.status,
         };

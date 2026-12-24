@@ -41,8 +41,11 @@ import { Switch } from "~/components/ui/switch";
 import { Textarea } from "~/components/ui/textarea";
 import { Toggle, ToggleGroup } from "~/components/ui/toggle-group";
 import { cn } from "~/lib/utils";
-import { useSettings, useSettingsSelect, useUserMcp } from "~/state/queries";
+import { useUserMcp } from "~/state/fleet";
+import { useSettings, useSettingsSelect } from "~/state/queries";
+import { useSailPlaces } from "~/state/sailFleet";
 import { McpProviderSelect } from "~/components/settings/McpProviderSelect";
+import { automationMachines, type PlacedUserMcp } from "~/components/settings/agents/machineProviders.logic";
 import { mcpProviderSelect } from "~/components/settings/providers.logic";
 import {
   BUILDER_STEPS,
@@ -559,7 +562,8 @@ export function DetailsStep(props: StepProps) {
   );
 }
 
-function AgentDetails({ form, patch, setForm, projects }: StepProps) {
+function AgentDetails({ form, patch, setForm, projects, automation }: StepProps) {
+  const userMcp = useFormUserMcp(form, automation);
   const isSchedule = form.triggerKind === "schedule";
   const checking = isSchedule && form.checkOn;
   const promptBox = useRef<HTMLTextAreaElement>(null);
@@ -622,7 +626,7 @@ function AgentDetails({ form, patch, setForm, projects }: StepProps) {
                 isSchedule={isSchedule}
                 needs={formAgentNeeds(form)}
                 mcpProvider={form.mcpProvider}
-                tools={formToolRules(form)}
+                userMcp={userMcp}
                 onChange={(model) => patch({ model })}
               />
             </Field>
@@ -729,7 +733,7 @@ function AgentDetails({ form, patch, setForm, projects }: StepProps) {
         </Block>
         {formUserMcpServers(form).length > 0 ? (
           <Block>
-            <McpProviderField form={form} onChange={(mcpProvider) => patch({ mcpProvider })} />
+            <McpProviderField form={form} userMcp={userMcp} onChange={(mcpProvider) => patch({ mcpProvider })} />
           </Block>
         ) : null}
         <Block>
@@ -762,12 +766,31 @@ function AgentDetails({ form, patch, setForm, projects }: StepProps) {
 }
 
 /**
+ * What the providers have of the user's own MCP servers the form's tools name, on the machines it can run on: a saved
+ * scheduled automation's own, else any (one a task starts runs where the task is).
+ */
+function useFormUserMcp(form: CustomForm, automation: StepProps["automation"]): PlacedUserMcp {
+  const scheduled = automation && form.triggerKind === "schedule" ? automation.key : null;
+  const rules = formToolRules(form);
+  const places = useSailPlaces(scheduled !== null && formUserMcpServers(form).length > 0).data ?? [];
+  return useUserMcp(rules, scheduled ? automationMachines(places, scheduled) : null);
+}
+
+/**
  * Which provider's MCP servers the agent's tools name (ADR 0022): the one that has them unless this automation picks
  * one, with a warning when a server it names isn't there.
  */
-function McpProviderField({ form, onChange }: { form: CustomForm; onChange: (provider: AgentHarness | null) => void }) {
+function McpProviderField({
+  form,
+  userMcp,
+  onChange,
+}: {
+  form: CustomForm;
+  userMcp: PlacedUserMcp;
+  onChange: (provider: AgentHarness | null) => void;
+}) {
   const providers = useSettingsSelect((s) => s.providers) ?? [];
-  const { items, warning } = mcpProviderSelect({ providers }, form.mcpProvider, useUserMcp(formToolRules(form)));
+  const { items, warning } = mcpProviderSelect({ providers }, form.mcpProvider, userMcp);
   return (
     <>
       <Field
@@ -1180,21 +1203,20 @@ function ActionModelPicker({
   isSchedule,
   needs,
   mcpProvider,
-  tools,
+  userMcp,
   onChange,
 }: {
   value: ModelChoice;
   isSchedule: boolean;
   /** The provider the action picked for its own MCP servers. */
   mcpProvider: AgentHarness | null;
-  /** The rules its tools and slots hold, which may name the user's own MCP servers. */
-  tools: readonly string[];
+  /** The user's own MCP servers its tools and slots name, and who has them. */
+  userMcp: PlacedUserMcp;
   /** What its runs ask beyond the operation (a schema, tools, untrusted items), so providers that can't grey out. */
   needs: readonly OperationNeed[];
   onChange: (model: ModelChoice) => void;
 }) {
   const settings = useSettings().data;
-  const userMcp = useUserMcp(tools);
   if (!settings) return null;
   const op = isSchedule ? "customDetached" : "customTask";
   return (

@@ -103,8 +103,8 @@ export function createBoardAccesses(deps: {
     const report = reported(machine.id);
     const status = report?.providers.find((p) => p.id === provider);
     const row = store().get(machine.instanceId, provider);
-    // For one project only, it is no access anywhere else.
-    const listed = status?.mcp?.registered === true && status.mcp.scope !== "local";
+    // For one project only (added there, or in its `.mcp.json`), it is no access anywhere else.
+    const listed = status?.mcp?.registered === true && status.mcp.scope !== "local" && status.mcp.scope !== "project";
     // Done since the machine last said what it has.
     const newer = row !== null && (!report || row.at >= report.readAt);
     const state: ProviderBoardAccess["state"] =
@@ -122,6 +122,8 @@ export function createBoardAccesses(deps: {
     return {
       provider,
       state,
+      // One that was there already isn't in the row, so it is as the machine last said.
+      name: state !== "connected" ? null : ((newer ? row.added?.name : null) ?? status?.mcp?.name ?? null),
       error: off ? boardSwitchedOff(provider, off) : state === "failed" ? (row?.error ?? null) : null,
       command: report && !off ? mcpCommand(provider, free ?? CLOUD_MCP_NAME, report.mcpUrl) : null,
       nameUnchecked: free === undefined,

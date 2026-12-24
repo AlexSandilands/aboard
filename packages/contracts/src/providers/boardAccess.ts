@@ -67,6 +67,8 @@ export type BoardAccessState = z.infer<typeof BoardAccessState>;
 export const ProviderBoardAccess = z.object({
   provider: ProviderId,
   state: BoardAccessState,
+  /** What the board's entry is called there; null when it isn't connected, or the machine hasn't said. */
+  name: z.string().nullable(),
   /** What the provider's command said when it failed, or why the board that is there doesn't count (boardSwitchedOff). */
   error: z.string().nullable(),
   /**

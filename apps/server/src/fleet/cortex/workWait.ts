@@ -12,6 +12,7 @@ import {
   type CustomTrigger,
   type MachinePick,
   type PickCandidate,
+  type ProviderId,
   type RunMachine,
   type SailPlace,
   type SailWork,
@@ -44,8 +45,10 @@ export function machineWorkWait(
   machineId: string,
   projectId: string,
   needsAgent: boolean,
+  /** The providers it can run on; those the board has in use when absent. */
+  providers?: readonly ProviderId[],
 ): WorkWait | null {
-  const wait = fleet.waitFor(machineId, services.projects.get(projectId));
+  const wait = fleet.waitFor(machineId, services.projects.get(projectId), providers);
   if (wait && (needsAgent || !FOR_AGENTS.has(wait.reason))) return wait;
   // Until it has answered, what it can do isn't known: its connection is said to be the reason above.
   if (fleet.can(machineId, "projectWork") === false) {
@@ -100,7 +103,9 @@ export function pickForWork(
   automation?: string,
 ): MachinePick {
   const candidates = workPickCandidates(services, fleet, projectId, needsAgent, now);
-  const rank = needsAgent && automation ? mcpRankOf(services, automation, projectId) : null;
+  const works = (machineId: string, provider: ProviderId) =>
+    machineWorkWait(services, fleet, machineId, projectId, true, [provider]) === null;
+  const rank = needsAgent && automation ? mcpRankOf(services, automation, projectId, works) : null;
   if (rank) {
     const ranked = candidates.flatMap((candidate) => {
       const at = rank(candidate.id);

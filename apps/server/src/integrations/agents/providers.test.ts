@@ -318,6 +318,35 @@ describe("providers: Claude Code local scope", () => {
     expect(mcp?.detail).toContain("--scope user");
     expect(JSON.stringify(mcp)).not.toContain("secret");
   });
+
+  const entry = (name: string) => ({ mcpServers: { [name]: { type: "http", url: "http://localhost:4317/mcp" } } });
+  const scoped = async (files: { user?: string; project?: string }, get: string) => {
+    const names = [files.project, files.user].filter((name) => name !== undefined);
+    const { svc } = service({
+      claudeMcp: (_exe, args) =>
+        Promise.resolve(
+          args[1] === "get" ? get : names.map((n) => `${n}: http://localhost:4317/mcp (HTTP) - ✓ Connected`).join("\n"),
+        ),
+      readFile: (path) => {
+        if (path.endsWith(".claude.json")) return JSON.stringify(files.user ? entry(files.user) : {});
+        return path.endsWith(".mcp.json") && files.project ? JSON.stringify(entry(files.project)) : null;
+      },
+    });
+    return claudeOf(await svc.status()).mcp;
+  };
+
+  it("says when it is only in the home folder's .mcp.json, also where the CLI doesn't state the scope", async () => {
+    const project = { registered: true, scope: "project", name: "shared" };
+    expect(
+      await scoped({ project: "shared" }, "shared:\n  Scope: Project config (shared via .mcp.json)\n"),
+    ).toMatchObject(project);
+    expect(await scoped({ project: "shared" }, "nothing here")).toMatchObject(project);
+  });
+
+  it("takes the user's own entry over a project's listed beside it", async () => {
+    const mcp = await scoped({ project: "shared", user: "mine" }, "  Scope: Project config\n");
+    expect(mcp).toMatchObject({ registered: true, connected: true, scope: "user", name: "mine" });
+  });
 });
 
 describe("providers: Copilot CLI", () => {
@@ -826,20 +855,6 @@ describe("GET /api/providers", () => {
     const calls = version.mock.calls.length;
     await h.request("/api/providers?refresh=1");
     expect(version.mock.calls.length).toBe(calls + 4);
-  });
-});
-
-describe("GET /api/providers/:id/mcp-servers", () => {
-  it("answers with the servers that provider's CLI lists, null when it can't say, and refuses an unknown one", async () => {
-    const h = createTestHarness({
-      role: "runner",
-      integrations: {
-        listUserMcpServers: (provider) => Promise.resolve(provider === "codex" ? ["jira", "github"] : null),
-      },
-    });
-    expect(await (await h.request("/api/providers/codex/mcp-servers")).json()).toEqual({ servers: ["jira", "github"] });
-    expect(await (await h.request("/api/providers/antigravity/mcp-servers")).json()).toEqual({ servers: null });
-    expect((await h.request("/api/providers/nope/mcp-servers")).status).toBe(400);
   });
 });
 

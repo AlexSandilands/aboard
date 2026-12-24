@@ -1,15 +1,15 @@
 import { randomUUID } from "node:crypto";
-import { customAutomationKey, type AgentHarness, type ModelChoice } from "@repo/contracts";
+import { customAutomationKey, mcpServersIn, type AgentHarness, type ModelChoice } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
 import { createTestHarness } from "../../test/harness.ts";
-import { automationMcp } from "./userMcp.ts";
+import { automationMcp, readyMcpProviders } from "./userMcp.ts";
 import { pickForWork, type WorkFleet } from "./workWait.ts";
 
 // Which machine and provider run a custom automation whose tools name the user's own MCP servers (ADR 0022).
 
 const READY: WorkFleet = { waitFor: () => null, can: () => true, reading: () => null };
 
-function setup(mcpProvider?: AgentHarness, model?: ModelChoice) {
+function setup(mcpProvider?: AgentHarness, model?: ModelChoice, allowedTools = ["mcp__linear__list_issues"]) {
   const { services: s } = createTestHarness();
   s.settings.update({
     providers: [
@@ -24,7 +24,7 @@ function setup(mcpProvider?: AgentHarness, model?: ModelChoice) {
     action: {
       kind: "agent",
       prompt: "Triage the new defects",
-      allowedTools: ["mcp__linear__list_issues"],
+      allowedTools,
       ...(mcpProvider ? { mcpProvider } : {}),
       ...(model ? { model } : {}),
     },
@@ -113,6 +113,36 @@ describe("an automation whose tools name one of the user's MCP servers", () => {
       waitFor: (id) => (id === has ? { reason: "offline", detail: "alpha is offline" } : null),
     };
     expect(pick(away)).toBe(other);
+  });
+
+  it("counts only a provider that works on the machine: one signed out there would fail the run", () => {
+    const { s, machine, pick } = setup();
+    // The first provider has the server on both, but is signed out on alpha, which is ready through Codex alone.
+    const mixed = machine("alpha", { "claude-code": ["linear"], codex: [] });
+    const good = machine("beta", { "claude-code": ["linear"], codex: [] });
+    const signedOut =
+      (at: string, out: AgentHarness): WorkFleet["waitFor"] =>
+      (id, _project, providers = ["claude-code", "codex"]) =>
+        id === at && providers.every((p) => p === out) ? { reason: "signed-out", detail: "Signed out" } : null;
+    const fleet: WorkFleet = { ...READY, waitFor: signedOut(mixed, "claude-code") };
+    expect(pick(fleet)).toBe(good);
+    expect(readyMcpProviders(s, fleet, mixed)).toEqual(["codex"]);
+    expect(readyMcpProviders(s, fleet, good)).toEqual(["claude-code", "codex"]);
+    // With the server in Codex there too, alpha can run it.
+    const both = setup();
+    const second = both.machine("alpha", { "claude-code": ["linear"], codex: ["linear"] });
+    both.machine("beta", { "claude-code": [], codex: [] });
+    const there: WorkFleet = { ...READY, waitFor: signedOut(second, "claude-code") };
+    expect(both.pick(there)).toBe(second);
+  });
+
+  it("never adds up what several machines have, as a run goes to one", () => {
+    const { s, automation, machine } = setup(undefined, undefined, ["mcp__linear__list_issues", "mcp__github__get_pr"]);
+    machine("alpha", { "claude-code": ["linear"], codex: ["github", "linear"] });
+    machine("beta", { "claude-code": ["github"], codex: [] });
+    const { userMcp } = automationMcp(s, automation);
+    expect(mcpServersIn(userMcp!.lists["claude-code"], userMcp!.servers)).toBe("lacks");
+    expect(mcpServersIn(userMcp!.lists.codex, userMcp!.servers)).toBe("all");
   });
 
   it("says which provider has it on any machine, for the checks of what each machine needs", () => {

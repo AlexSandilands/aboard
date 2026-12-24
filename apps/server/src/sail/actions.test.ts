@@ -1461,6 +1461,26 @@ describe("Sail runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
       expect(own.jobs[0]!.args.join(" ")).toContain("mcp__linear__get_issue");
     });
 
+    it("takes a provider the board knows to work on the machine over an earlier one that has the server too", async () => {
+      const listed: AgentHarness[] = [];
+      const { jobs, start } = setup({
+        agent: async () => result({ result: "ok", session_id: SESSION }),
+        userMcpServers: async (provider) => {
+          listed.push(provider);
+          return ["linear"];
+        },
+      });
+      // Claude Code comes first, and has it, but is signed out there. The fake answers as Claude Code would, so the run
+      // fails to parse; what ran is the point.
+      await start({
+        options: { runner: "headless" },
+        tools: ["mcp__linear__get_issue"],
+        mcpReady: ["codex"],
+      }).catch(() => {});
+      expect(jobs[0]!.command).toBe("codex");
+      expect(listed).toEqual(["codex"]);
+    });
+
     it("refuses an automation whose tools name a server the picked provider doesn't list, before it starts", async () => {
       const listed: AgentHarness[] = [];
       const lists: Partial<Record<AgentHarness, string[] | null>> = { codex: ["github"], "claude-code": null };

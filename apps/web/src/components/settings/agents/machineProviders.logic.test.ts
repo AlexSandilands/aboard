@@ -1,6 +1,6 @@
-import type { MachineProviders, ProviderStatus } from "@repo/contracts";
+import { type MachineProviders, mcpServersIn, type ProviderStatus, type SailPlace } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
-import { mergeMachineEntries, orderMachines } from "./machineProviders.logic";
+import { automationMachines, mergeMachineEntries, orderMachines, userMcpOver } from "./machineProviders.logic";
 
 const AT = "2026-12-17T08:00:00.000Z";
 
@@ -48,5 +48,45 @@ describe("mergeMachineEntries", () => {
     expect(merged[0]!.report.limits).toEqual(limits);
     expect(merged[0]!.report.providers).toEqual(cached[0]!.report.providers);
     expect(merged[1]).toBe(cached[1]);
+  });
+});
+
+describe("the user's own MCP servers over machines", () => {
+  const on = [
+    { id: "claude-code" as const, enabled: true },
+    { id: "codex" as const, enabled: true },
+    { id: "antigravity" as const, enabled: false },
+  ];
+  const lists = (id: string, value: Record<string, string[] | null>) =>
+    machine(id, { report: { userMcp: { ok: true, value, readAt: AT } } });
+  const both = ["jira", "github"];
+
+  it("takes no provider for having servers that are on different machines", () => {
+    const reports = [lists("a", { codex: ["jira"], "claude-code": both }), lists("b", { codex: ["github"] })];
+    const over = userMcpOver(on, reports, both, null);
+    expect(mcpServersIn(over.lists.codex, both)).toBe("lacks");
+    expect(mcpServersIn(over.lists["claude-code"], both)).toBe("all");
+    expect(Object.keys(over.lists)).toEqual(["claude-code", "codex"]);
+    expect(over.pinned).toEqual([]);
+  });
+
+  it("reads only the machines the work is bound to, each on its own", () => {
+    const reports = [lists("a", { codex: both }), lists("b", { codex: [] }), machine("c")];
+    const bound = userMcpOver(on, reports, both, ["b"]);
+    expect(bound.lists.codex).toEqual([]);
+    expect(bound.pinned).toEqual([{ machine: "b", lists: { "claude-code": null, codex: [] } }]);
+    // One that hasn't said, or has left, is unknown rather than lacking.
+    expect(userMcpOver(on, reports, both, ["c"]).lists.codex).toBeNull();
+    expect(userMcpOver(on, reports, both, ["gone"])).toMatchObject({ lists: { codex: null }, pinned: [] });
+  });
+
+  it("binds a schedule to the machines of the projects it is on in, and to none on Any machine", () => {
+    const place = (over: Partial<SailPlace>) =>
+      ({ automation: "custom:x", on: true, any: false, machineId: null, ...over }) as SailPlace;
+    const a = place({ machineId: "a" });
+    const others = [place({ machineId: "b", on: false }), place({ machineId: "c", automation: "custom:y" })];
+    expect(automationMachines([a, place({ machineId: "a" }), ...others], "custom:x")).toEqual(["a"]);
+    expect(automationMachines([a, place({ machineId: "b", any: true })], "custom:x")).toBeNull();
+    expect(automationMachines([place({}), ...others], "custom:x")).toBeNull();
   });
 });

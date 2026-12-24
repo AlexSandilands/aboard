@@ -63,6 +63,7 @@ const access = (state: ProviderBoardAccess["state"]): MachineBoardAccess => ({
   providers: (["claude-code", "codex", "antigravity"] as const).map((provider) => ({
     provider,
     state,
+    name: state === "connected" ? "cortex" : null,
     error: null,
     command: "x mcp add",
     nameUnchecked: false,

@@ -48,7 +48,13 @@ function fakeMachine(installed: string[]) {
           });
     writeFileSync(pathOf(provider), text);
   };
-  const state = { fail: null as string | null, ran: [] as string[], exes: [] as string[] };
+  /** `project`: a server the home folder's own `.mcp.json` names, which `claude mcp list` also lists from there. */
+  const state = {
+    fail: null as string | null,
+    project: null as McpEntry | null,
+    ran: [] as string[],
+    exes: [] as string[],
+  };
   const cliOf = (exe: string) => exe.replace(/\\/g, "/").split("/").at(-1)!;
   const integrations: IntegrationOverrides = {
     terminalHost: () => ({ env, platform: "linux" }) as never,
@@ -57,10 +63,12 @@ function fakeMachine(installed: string[]) {
       version: async () => "1.0.0",
       claudeMcp: async (_exe, args) =>
         args[1] === "list"
-          ? entries("claude-code")
+          ? [...(state.project ? [state.project] : []), ...entries("claude-code")]
               .map((e) => `${e.name}: ${e.url} (HTTP) - ✓ Connected`)
               .join("\n")
-          : "  Scope: User config",
+          : args[2] === state.project?.name
+            ? "  Scope: Project config (shared via .mcp.json)"
+            : "  Scope: User config",
       mtime: () => 1,
     },
     boardAccessRun: async (exe, args) => {
@@ -121,6 +129,19 @@ describe("board access", () => {
       expect(names(t.engine.entries(provider))).toEqual(["linear"]);
     },
   );
+
+  it("offers Connect where only a project's own file names the board, and takes the user's entry beside it", async () => {
+    const t = await pair();
+    // Switched on before Cortex connected by itself, so only the button does.
+    const url = t.stateOf("codex").command!.split(" ").at(-1)!;
+    t.engine.state.project = { name: "shared", url };
+    await t.read();
+    expect(t.stateOf("claude-code")).toMatchObject({ state: "not-connected", name: null });
+    expect(t.stateOf("claude-code").command).toContain("mcp add");
+    t.engine.write("claude-code", [{ name: "mine", url }]);
+    await t.read();
+    expect(t.stateOf("claude-code")).toMatchObject({ state: "connected", name: "mine" });
+  });
 
   it("leaves an entry the user made when the provider is switched off", async () => {
     const t = await pair();

@@ -1,4 +1,5 @@
 import {
+  BRAND,
   machineT3Ready,
   type ConnectMachineT3Response,
   type Machine,
@@ -23,8 +24,14 @@ import {
   type SetMachineTrustInput,
   type SetProjectChecklistInput,
   type UpdateMachineInput,
+  userMcpServers,
 } from "@repo/contracts";
-import { mergeMachineEntries } from "~/components/settings/agents/machineProviders.logic";
+import { providerBoardNames, setPastedMcpName } from "~/lib/serverRole";
+import {
+  mergeMachineEntries,
+  type PlacedUserMcp,
+  userMcpOver,
+} from "~/components/settings/agents/machineProviders.logic";
 import {
   keepPreviousData,
   type QueryClient,
@@ -33,9 +40,10 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
+import { useEffect } from "react";
 import { toastManager } from "~/components/ui/toast";
 import { api } from "~/lib/api";
-import { queryKeys } from "./queries";
+import { queryKeys, useSettingsSelect } from "./queries";
 
 /*
  * The machines this board is connected to (Settings › Cortex). Every change publishes
@@ -402,6 +410,17 @@ export function useMachineProviders(parts: readonly ProviderReportPart[], enable
 }
 
 /**
+ * The user's own MCP servers tool rules name, and what each provider switched on has of them on a machine the work can go
+ * to (userMcpOver). `machines`: the ones chosen for it; null for any. Asks nothing for rules that name none.
+ */
+export function useUserMcp(rules: readonly string[], machines: readonly string[] | null): PlacedUserMcp {
+  const providers = useSettingsSelect((s) => s.providers) ?? [];
+  const servers = userMcpServers(rules, BRAND.id);
+  const reports = useMachineProviders(["userMcp"], servers.length > 0).data?.machines ?? [];
+  return userMcpOver(providers, reports, servers, machines);
+}
+
+/**
  * Reads every connected machine again past its caches, or only `machineId`. Resolves once they answered or the wait
  * for them ran out (the answer says which); the stored reports publish `machineProviders.changed`.
  */
@@ -435,6 +454,14 @@ export function useBoardAccess() {
     queryKey: boardAccessKey,
     queryFn: ({ signal }) => api<MachineBoardAccess[]>("/api/fleet/board-access", { signal }),
   });
+}
+
+/** Keeps what copied prompts call the board (pastedMcpName) as the machines' own CLIs have it. */
+export function usePastedMcpName() {
+  const access = useBoardAccess().data;
+  useEffect(() => {
+    if (access) setPastedMcpName(providerBoardNames(access));
+  }, [access]);
 }
 
 /** Connects one provider on one machine to the board. What failed there is in the answer, which its row shows. */

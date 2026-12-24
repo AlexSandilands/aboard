@@ -31,6 +31,7 @@ import {
   type CarriedThread,
   type BoardRef,
   withBoardNote,
+  withBoardServerName,
 } from "@repo/contracts";
 import { z } from "zod";
 import type { EventBus } from "../../bus.ts";
@@ -619,6 +620,11 @@ export function createT3Integration(deps: {
   services: () => T3Services;
   /** The board, where a thread here reaches several (withBoardNote). */
   boardRef?: () => BoardRef | null;
+  /**
+   * What the agent of a thread on a T3 provider instance calls the board's MCP server in a folder, for the prompt the
+   * thread starts with; null leaves the prompt as it came.
+   */
+  boardName?: (instanceId: string, cwd: string) => Promise<string | null>;
   fetch?: FetchFn;
   openSocket?: OpenSocket;
   log?: Logger;
@@ -1027,6 +1033,9 @@ export function createT3Integration(deps: {
     const images = input.attachmentIds?.length
       ? deps.services().attachments.forLaunch(input.attachmentIds, taskId)
       : [];
+    const boardName =
+      (await deps.boardName?.(selection.instanceId, ctx.t3Project.workspaceRoot).catch(() => null)) ?? null;
+    const prompt = boardName ? withBoardServerName(input.prompt, boardName) : input.prompt;
     const result = await withRpc(ctx.origin, ctx.bearer, async (rpc) => {
       // One after another: they are a few small files, and the first failure stops the launch before it is sent.
       const attachments = [];
@@ -1048,7 +1057,7 @@ export function createT3Integration(deps: {
         // have no visible way out. "Plan with me" is carried by the prompt instead.
         interactionMode: "default",
         workspaceStrategy: toWorkspaceStrategy(input.workspace),
-        initialMessage: { text: withBoardNote(input.prompt, boardRef()), attachments },
+        initialMessage: { text: withBoardNote(prompt, boardRef()), attachments },
       });
       // The command was sent, so T3 may have accepted it; tag the failure so a retry keeps the commandId.
       const parsed = WireLaunchResult.safeParse(raw);

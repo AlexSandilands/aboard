@@ -545,6 +545,8 @@ export interface UserMcp {
   servers: readonly string[];
   /** By provider; null or absent for one that hasn't said. */
   lists: Partial<Record<AgentHarness, readonly string[] | null>>;
+  /** The providers known to work where the run goes: tried before the others, which may be signed out. */
+  ready?: readonly AgentHarness[] | undefined;
 }
 
 /** What the operation is run for, each level optional. */
@@ -584,6 +586,31 @@ export const mcpServersIn = (
   servers.length === 0 ? "all" : !list ? "unknown" : servers.every((s) => list.includes(s)) ? "all" : "lacks";
 
 /**
+ * What a provider has of the servers over several machines: a run goes to one of them, so one machine must have them
+ * all. That machine's list, else null while one hasn't said, else the list of the one that lacks the fewest.
+ */
+export function mcpListOver(
+  lists: ReadonlyArray<readonly string[] | null>,
+  servers: readonly string[],
+): readonly string[] | null {
+  const all = lists.find((list) => mcpServersIn(list, servers) === "all");
+  if (all) return all;
+  const said = lists.filter((list) => list !== null);
+  if (said.length === 0 || said.length < lists.length) return null;
+  const lacks = (list: readonly string[]) => servers.filter((server) => !list.includes(server)).length;
+  return said.toSorted((a, b) => lacks(a) - lacks(b))[0]!;
+}
+
+/** The order providers are looked in for the user's own MCP servers: those known to work there, then the rest. */
+export const mcpTryOrder = (
+  providers: readonly AgentHarness[],
+  ready: readonly AgentHarness[] | undefined,
+): AgentHarness[] =>
+  ready
+    ? [...providers.filter((p) => ready.includes(p)), ...providers.filter((p) => !ready.includes(p))]
+    : [...providers];
+
+/**
  * The provider for a request that uses the user's own MCP servers (ADR 0022): the one picked for it, else the first of
  * `providers` that has them all, else the first that hasn't said what it has (a list that can't be read refuses
  * nothing; the machine looks again before it starts). Null when every one of them lacks a server.
@@ -593,11 +620,12 @@ export function mcpProviderOf(
   providers: readonly AgentHarness[],
 ): McpProviderChoice | null {
   if (ctx.mcpProvider) return ctx.mcpProvider;
-  const { servers = [], lists = {} } = ctx.userMcp ?? {};
+  const { servers = [], lists = {}, ready } = ctx.userMcp ?? {};
   const known = ctx.userMcp !== undefined && servers.length > 0;
-  const has = known ? providers.find((p) => mcpServersIn(lists[p], servers) === "all") : providers[0];
+  const order = mcpTryOrder(providers, ready);
+  const has = known ? order.find((p) => mcpServersIn(lists[p], servers) === "all") : order[0];
   if (has) return { provider: has, where: known ? `it has ${listWords(servers)}` : "the first one switched on" };
-  const unsure = providers.find((p) => mcpServersIn(lists[p], servers) === "unknown");
+  const unsure = order.find((p) => mcpServersIn(lists[p], servers) === "unknown");
   return unsure ? { provider: unsure, where: `it hasn't said whether it has ${listWords(servers)}` } : null;
 }
 

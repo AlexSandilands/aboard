@@ -4,7 +4,7 @@ import { createLoopMonitor } from "./loopMonitor.ts";
 import { withMovedT3Branches } from "./agents/sessionLaunch.ts";
 import { randomUUID } from "node:crypto";
 import { tmpdir } from "node:os";
-import { listUserMcpServers } from "./agents/userMcp.ts";
+import { listUserMcpServers, threadBoardName } from "./agents/userMcp.ts";
 import {
   AgentHarness,
   SAIL_ACTIVE_STATUSES,
@@ -249,6 +249,8 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     bus: deps.bus,
     services: deps.services,
     boardRef: ownBoardRef,
+    boardName: (instanceId, cwd) =>
+      threadBoardName(instanceId, deps.config.userHome, cwd, `http://127.0.0.1:${deps.config.port}/mcp`),
     ...(overrides.fetch ? { fetch: overrides.fetch } : {}),
     ...(overrides.openSocket ? { openSocket: overrides.openSocket } : {}),
     ...(overrides.log ? { log: overrides.log } : {}),

@@ -2,19 +2,23 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
   AGENT_HARNESSES,
-  type AgentHarness,
+  AgentHarness,
+  boardServerNames,
   BRAND,
   LOCAL_MCP_NAME,
   RUN_MCP_NAME,
   mcpRuleOf,
   namesOneTool,
+  t3InstanceHarness,
 } from "@repo/contracts";
 import { claudeOutput } from "./claudeCli.ts";
 import {
+  boardEntry,
   codexMcpEntries,
   codexServers,
   geminiHome,
   isBoardName,
+  mcpConfigPath,
   mcpEntriesOf,
   type McpEntry,
   parseClaudeMcpList,
@@ -120,11 +124,11 @@ const jsonEntries = (text: string | null): McpEntry[] => {
 };
 
 /**
- * Claude Code's entries a run in `cwd` gets: the user's (~/.claude.json), the ones `claude mcp add` stored for that
- * folder (its `projects` entry) and the folder's own `.mcp.json`.
+ * Claude Code's entries a run in `cwd` gets: the user's (~/.claude.json, or the one in CLAUDE_CONFIG_DIR, which the run
+ * inherits), the ones `claude mcp add` stored for that folder (its `projects` entry) and the folder's own `.mcp.json`.
  */
 export async function claudeMcpEntries(userHome: string, cwd: string): Promise<McpEntry[]> {
-  const text = await readText(join(userHome, ".claude.json"));
+  const text = await readText(mcpConfigPath("claude-code", userHome, process.env));
   let projects: unknown = null;
   try {
     projects = text === null ? null : (JSON.parse(text) as { projects?: unknown }).projects;
@@ -137,7 +141,7 @@ export async function claudeMcpEntries(userHome: string, cwd: string): Promise<M
 
 /** Codex's entries, from `config.toml` under CODEX_HOME, else ~/.codex. */
 export async function codexConfigEntries(userHome: string): Promise<McpEntry[]> {
-  const toml = await readText(join(process.env.CODEX_HOME || join(userHome, ".codex"), "config.toml"));
+  const toml = await readText(mcpConfigPath("codex", userHome, process.env));
   return toml === null ? [] : codexMcpEntries(toml);
 }
 
@@ -154,6 +158,47 @@ export async function otherBoardsIn(
   if (harness === "claude-code") return otherBoardNames(await claudeMcpEntries(userHome, cwd), url);
   if (harness === "codex") return otherBoardNames(await codexConfigEntries(userHome), url);
   return [];
+}
+
+/**
+ * What a CLI on this computer calls the board (its entry for `url`) in a session of the user's own in `cwd`; null when
+ * it has none that is on.
+ */
+export async function boardServerName(
+  harness: AgentHarness,
+  userHome: string,
+  cwd: string,
+  url: string,
+): Promise<string | null> {
+  const entries =
+    harness === "claude-code"
+      ? await claudeMcpEntries(userHome, cwd)
+      : harness === "codex"
+        ? await codexConfigEntries(userHome)
+        : jsonEntries(await readText(mcpConfigPath(harness, userHome, process.env)));
+  const entry = boardEntry(entries, url);
+  return entry && !entry.disabled ? entry.name : null;
+}
+
+/**
+ * The same for the agent of a T3 Code thread, by the provider instance it runs on; what each CLI here calls it where the
+ * instance's name doesn't say which one that is. Null when none has it.
+ */
+export async function threadBoardName(
+  instanceId: string,
+  userHome: string,
+  cwd: string,
+  url: string,
+): Promise<string | null> {
+  const harness = t3InstanceHarness(instanceId);
+  if (harness) return boardServerName(harness, userHome, cwd, url);
+  const apps = await Promise.all(
+    AgentHarness.options.map(async (id) => {
+      const name = await boardServerName(id, userHome, cwd, url);
+      return { label: AGENT_HARNESSES[id].label, names: name ? [name] : [] };
+    }),
+  );
+  return apps.some((app) => app.names.length > 0) ? boardServerNames(apps) : null;
 }
 
 /** Why a run can't use a server: it isn't set up in the provider that runs them. */

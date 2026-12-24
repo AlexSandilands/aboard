@@ -14,7 +14,7 @@ import type {
   TaskLink,
   TaskSummary,
 } from "@repo/contracts";
-import { BRAND, normalizeWorkspaceKey } from "@repo/contracts";
+import { BRAND, CLOUD_MCP_NAME, normalizeWorkspaceKey, onBoardServer } from "@repo/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { EventBus } from "../../bus.ts";
 import type { LinkSnapshot } from "../../services/types.ts";
@@ -994,6 +994,32 @@ describe("T3 thread launch", () => {
     const [launch, nudge, typed] = socket.sent.map((frame) => JSON.stringify(frame.payload));
     for (const sent of [launch, nudge]) expect(sent).toContain('pass board: \\"k3f9x2ab\\"');
     expect(typed).toContain('"text":"Use the blue one"');
+  });
+
+  it("names the board in the prompt as the thread's agent has it", async () => {
+    const { services } = fakeServices({ token: "tok", projects: [acme] });
+    const socket = fakeSocket((frame) => success(frame.id, { threadId: "th-new", resumed: false }));
+    const asked: string[] = [];
+    let name: string | null = `${CLOUD_MCP_NAME}-2`;
+    const t3 = createT3Integration({
+      t3Home: makeT3Home(),
+      bus: new EventBus(),
+      services: () => services,
+      boardName: async (instanceId) => {
+        asked.push(instanceId);
+        return name;
+      },
+      fetch: t3Fetch(),
+      openSocket: socket.open,
+    });
+    const prompt = `Call get_task ${onBoardServer(CLOUD_MCP_NAME)} first`;
+    await t3.startThread("task-1", { ...LAUNCH, prompt }, "user");
+    name = null;
+    await t3.startThread("task-1", { ...LAUNCH, prompt }, "user");
+    expect(asked).toEqual(["claudeAgent", "claudeAgent"]);
+    expect(
+      socket.sent.map((frame) => (frame.payload as { initialMessage: { text: string } }).initialMessage.text),
+    ).toEqual([`Call get_task ${onBoardServer(`${CLOUD_MCP_NAME}-2`)} first`, prompt]);
   });
 
   it("launches a thread and links it to the task", async () => {

@@ -22,6 +22,7 @@ import { AppSidebar } from "~/components/sidebar/AppSidebar";
 import { Sidebar, SidebarInset, SidebarProvider, SidebarRail, useSidebar } from "~/components/ui/sidebar";
 import { pagePath } from "~/lib/boardAddress";
 import { isReadOnly } from "~/state/connection";
+import { usePastedMcpName } from "~/state/fleet";
 import { queryKeys, useBoardEvents } from "~/state/queries";
 import { anyDialogOpen, type DeletableTask, useDialogs, usePalette } from "~/state/ui";
 import { closeTaskWindow, dockTaskWindow } from "~/components/task/taskWindowExit";
@@ -58,6 +59,7 @@ export function AppShell({
   useBoardEvents();
   useNotificationDelivery();
   useFillTimeZone();
+  usePastedMcpName();
 
   return (
     <SidebarProvider className="h-dvh! min-h-0!">

@@ -1867,9 +1867,13 @@ user may want a server in one provider only so it doesn't add to the others' con
 - **Which machine.** Each machine's CLIs have servers of their own, so the two are picked together. A ticket import takes
   the machine and provider that have them, from what each machine last reported (`userMcp`, [On a machine](issue-import.md#on-a-machine)). An
   automation's run on Any machine goes to one that has them first (`mcpRankOf`, `fleet/cortex/userMcp.ts`): of the first
-  provider in that same order that any machine has them in, whatever each machine's load. Any other
+  provider in that same order that any machine has them in, whatever each machine's load. Only a provider that works on
+  the machine counts, not one signed out there. Any other machine
   still counts, as a project's own files may name the server. There the runner picks the provider by listing each CLI from the run's
-  own worktree, in order, until one has them (`runOnDriver`, `sail/actions.ts`).
+  own worktree, in order, until one has them (`runOnDriver`, `sail/actions.ts`), those Cortex knows to work there first
+  (`mcpReady` in the run's request, `mcpTryOrder`).
+- **One machine has them all.** Lists of several machines are never added up, as a run goes to one: `mcpListOver` takes
+  the list of a machine that has every server, else says unknown while one hasn't said.
 - **Held to the named tools.** Tool names stay as stored, `mcp__<server>__<tool>`; `mcpRuleOf` reads the parts and each
   driver names them its own way. Claude Code takes them as allow rules (and a ticket's deny rules). Codex keeps the
   user's `config.toml` (where the server and its login are): each server whose rules all name one tool gets
@@ -1885,11 +1889,12 @@ user may want a server in one provider only so it doesn't add to the others' con
   tools as well ([The ACP driver](#the-acp-driver)). Codex's automations run all the same, with the note: the user
   decided (2026-12-05) that no provider is held back from them. What was checked on each CLI is [above](#the-users-own-mcp-servers-on-each-cli).
 - **A server that isn't there.** `listUserMcpServers` reads `claude mcp list`, `codex mcp list --json` or agy's
-  `mcp_config.json` (`GET /api/providers/:id/mcp-servers` for the web). A ticket import whose tools name a server the
+  `mcp_config.json`; the web reads each machine's in `GET /api/fleet/providers?parts=userMcp`. A ticket import whose tools name a server the
   provider doesn't list fails before running ("The MCP server "jira" isn't installed in Codex…"), and so does an
   automation's agent run (the runner checks once it has the provider, listing from the run's own worktree, where Claude
   Code also loads the project's `.mcp.json`); Antigravity's driver refuses the same way; the ticket system and
-  automation editors warn (`mcpProviderSelect`), from lists taken outside any project, so a project's own servers aren't in them. A list that can't be read refuses nothing, though Codex's driver refuses a
+  automation editors warn (`mcpProviderSelect`), for the machine picked for the ticket system or the ones a schedule is
+  on in, by name, else for any machine (`userMcpOver`, `automationMachines`), from lists taken outside any project, so a project's own servers aren't in them. A list that can't be read refuses nothing, though Codex's driver refuses a
   read-only run it couldn't switch the other servers off for.
 - **Built-in tools.** A rule like `WebFetch` is Claude Code's. An edit run elsewhere has its CLI's own tools anyway, so
   it asks nothing; a ticket import elsewhere reads without it, and the log says so.

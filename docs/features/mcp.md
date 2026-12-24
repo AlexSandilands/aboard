@@ -48,15 +48,19 @@ only switched off in the runs the board starts.
 
 - **Nothing has to change.** A registration under the old name, `<brand>`, keeps working: the board is found by its
   address.
-- **Prompts name the server the agent will use** (`onBoardServer`): a pasted prompt and a T3 Code thread `cortex`
-  (`pastedMcpName` in the web's `lib/serverRole.ts`, `CLOUD_MCP_NAME` on the server); a CLI session, which always runs on
-  a machine (the dialog renders its prompt with `SESSION_MCP` in `handoff/sessionMcp.ts`, and a CLI custom hand-off
+- **Prompts name the server the agent will use** (`onBoardServer`), which is `cortex-2` where Connect found `cortex`
+  taken. A T3 Code thread runs on the user's own setup: its prompt is written with `CLOUD_MCP_NAME`, and the machine that
+  starts it puts in the name the thread's agent has the board under there (`threadBoardName`, `withBoardServerName`).
+  Which agent a copied prompt is pasted into isn't known, so it says the names the machines reported for each provider,
+  as `cortex (cortex-2 in Codex)` (`pastedMcpName` in the web's `lib/serverRole.ts`, `boardServerNames`). A CLI session,
+  which always runs on a machine (the dialog renders its prompt with `SESSION_MCP` in `handoff/sessionMcp.ts`, and a CLI custom hand-off
   uses it too), a headless run, a tool result and Sail's prompts `RUN_MCP_NAME`.
 - **A run or session the board starts has one board.** It is given the board's own endpoint under `RUN_MCP_NAME`, and
   the user's other entries for a board are switched off (`otherBoardNames` in `integrations/agents/userMcp.ts`): those named
   `LOCAL_MCP_NAME`, `CLOUD_MCP_NAME` or a numbered `cortex-2` ([Board access](#board-access)), and any on the same server,
   whether for all its boards (`/mcp`) or one (`/b/<id>/mcp`), since a run's own endpoint is one board's. Each driver finds them where its CLI reads them
-  (its `otherBoards` hook): Claude Code in `~/.claude.json`, its entry for the folder and the folder's `.mcp.json`, and
+  (its `otherBoards` hook): Claude Code in `~/.claude.json` (or the one in `CLAUDE_CONFIG_DIR`, which the
+  run inherits), its entry for the folder and the folder's `.mcp.json`, and
   takes their tools away with `--disallowedTools mcp__<name>`; Codex in its `config.toml`, with
   `-c mcp_servers.<name>.enabled=false`, only for names it has, as a key for one it hasn't got breaks its config;
   Antigravity leaves them out of the `mcp_config.json` it copies. Copilot CLI is left to the user's config, as before.
@@ -547,13 +551,17 @@ with the same switch. **Switching it off** takes out what Cortex added, and noth
 - **On the machine** (`integrations/agents/boardAccess.ts`): the job `board.access` (`BOARD_ACCESS_OPERATION`, scope
   `machine`, behind the capability `boardAccess`) runs the CLI's own command, `mcpArgs` in contracts' `PROVIDERS`, as an
   argument list and with the machine's CLI path. It reads what the CLI already has first:
-  - The board is there, by address: nothing is added.
+  - The board is there, by address: nothing is added. Only for one project (Claude Code's local scope, or a `.mcp.json`)
+    doesn't count: Cortex shows it as not connected and offers Connect.
   - The board is there but switched off (Codex's `enabled = false`, Antigravity's `"disabled": true`): it doesn't count as
     connected, and Connect refuses, saying where to switch it on. It is never taken over, nor a second one put beside it.
   - The entry Cortex added before, or a `cortex` for every board (`/mcp`) that this same runner answers at, with another
     address: it is removed and added again, as Claude Code refuses to add over a name it has.
   - Any other `cortex`, such as one board of this runner (`/b/<id>/mcp`), another board or a server that isn't running now:
     it stays, and ours goes in as `cortex-2` (`freeBoardName`).
+
+  An entry is Cortex's only while its name and address are exactly the ones it recorded: with a token added, or
+  `localhost` for `127.0.0.1`, it is the user's now, and neither Connect nor switching off touches it.
 
   One change runs at a time, as the CLIs rewrite their whole file. What the command said when it fails is the reason shown.
 - **On Cortex** (`fleet/cortex/boardAccess.ts`): once per machine and provider. One that is offline, joins later or gets

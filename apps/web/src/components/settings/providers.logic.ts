@@ -15,6 +15,7 @@ import {
   requestNeeds,
   resolveOperationModel,
 } from "@repo/contracts";
+import type { PlacedUserMcp } from "./agents/machineProviders.logic";
 
 /** "2.1.30 (Claude Code)" → "v2.1.30": the number, when the CLI prints one. */
 export function versionOf(raw: string): string {
@@ -169,34 +170,48 @@ export const AUTOMATIC = "automatic";
 
 /**
  * The provider select of a ticket system or an automation whose tools name the user's own MCP servers: Automatic first,
- * which takes the one that has them (ADR 0022), and what is wrong with the choice, if anything. A list that couldn't be
- * read warns of nothing.
+ * which takes the one that has them (ADR 0022), and what is wrong with the choice, if anything, on the first machine
+ * chosen for it where something is. A list that couldn't be read warns of nothing.
  */
 export function mcpProviderSelect(
   settings: Pick<AppSettings, "providers">,
   picked: AgentHarness | null,
-  userMcp: UserMcp,
+  { servers, lists, pinned }: PlacedUserMcp,
 ): { items: { value: string; label: string }[]; warning: string | null } {
   const on = mcpProviderItems(settings);
   const items: { value: string; label: string }[] = [{ value: AUTOMATIC, label: "Automatic" }, ...on];
   if (picked && !on.some((item) => item.value === picked)) {
     items.push({ value: picked, label: `${PROVIDERS[picked].label} (off)` });
   }
-  const { servers, lists } = userMcp;
   const looked = picked ? [picked] : on.map((item) => item.value);
-  const lacking = looked.filter((id) => mcpServersIn(lists[id], servers) === "lacks");
-  if (servers.length === 0 || looked.length === 0 || lacking.length < looked.length) return { items, warning: null };
+  const places = pinned.length > 0 ? pinned : [{ machine: null, lists }];
+  const warnings = places.flatMap((place) => mcpWarning(servers, looked, picked, place) ?? []);
+  return { items, warning: warnings[0] ?? null };
+}
+
+/** `machine` null: it can run on any, and `lists` has what the best of them has. */
+function mcpWarning(
+  servers: readonly string[],
+  looked: readonly AgentHarness[],
+  picked: AgentHarness | null,
+  { machine, lists }: { machine: string | null; lists: UserMcp["lists"] },
+): string | null {
+  if (servers.length === 0 || looked.length === 0) return null;
+  if (looked.some((id) => mcpServersIn(lists[id], servers) !== "lacks")) return null;
+  const named = (list: readonly string[]) => list.map((s) => `"${s}"`).join(", ");
+  // Several servers may each be on some machine, but a run needs them on the one it goes to.
+  const together = machine === null && servers.length > 1;
+  const where = machine ? ` on ${machine}` : together ? " on one machine" : "";
   if (picked) {
+    const { label } = PROVIDERS[picked];
+    if (together) {
+      return `${label} doesn't have all of ${named(servers)}${where}: set up what's missing there, or choose Automatic.`;
+    }
     const missing = servers.filter((server) => !lists[picked]?.includes(server));
     const one = missing.length === 1;
-    return {
-      items,
-      warning: `${missing.map((s) => `"${s}"`).join(", ")} ${one ? "isn't" : "aren't"} installed in ${PROVIDERS[picked].label}: set ${one ? "it" : "them"} up there, or choose Automatic.`,
-    };
+    return `${named(missing)} ${one ? "isn't" : "aren't"} installed in ${label}${where}: set ${one ? "it" : "them"} up there, or choose Automatic.`;
   }
-  const one = servers.length === 1;
-  return {
-    items,
-    warning: `No provider has ${servers.map((s) => `"${s}"`).join(", ")} (looked in ${looked.map((id) => PROVIDERS[id].label).join(", ")}): set ${one ? "it" : "them"} up in one of them.`,
-  };
+  const them = servers.length === 1 ? "it" : "them";
+  const tried = looked.map((id) => PROVIDERS[id].label).join(", ");
+  return `No provider has ${named(servers)}${where} (looked in ${tried}): set ${them} up in one of them.`;
 }

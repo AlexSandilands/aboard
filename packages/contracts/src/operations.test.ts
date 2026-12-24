@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import type { AgentHarness } from "./providers/agentSessions.ts";
 import { ModelProfile, type ModelChoice } from "./providers/modelProfiles.ts";
 import { EMPTY_MODEL_TIERS, type ModelTiers } from "./providers/modelTiers.ts";
 import {
@@ -7,7 +8,9 @@ import {
   gradeName,
   HEADLESS_CAPABILITIES,
   IMPORT_TICKET_NEEDS,
+  mcpListOver,
   mcpProviderOf,
+  mcpTryOrder,
   missingNeeds,
   needsNote,
   relaxedNotes,
@@ -608,6 +611,22 @@ describe("the provider for the user's own MCP servers", () => {
     expect(mcpProviderOf(uses(split, ["jira", "linear"]), all)).toBeNull();
     // Nothing to look for, or nowhere looked: the first.
     expect(mcpProviderOf({}, all)?.provider).toBe("claude-code");
+    // One known to work there is tried before an earlier one that may be signed out, which still counts after it.
+    const ready = (...ids: AgentHarness[]) => ({ userMcp: { ...both.userMcp, ready: ids } });
+    expect(mcpProviderOf(ready("codex"), all)?.provider).toBe("codex");
+    expect(mcpProviderOf(ready("antigravity"), all)?.provider).toBe("claude-code");
+    expect(mcpTryOrder(all, ["antigravity", "codex"])).toEqual(["codex", "antigravity", "claude-code"]);
+  });
+
+  it("has servers over several machines only where one of them has them all", () => {
+    const both = ["jira", "github"];
+    expect(mcpListOver([["jira"], ["github"]], both)).toEqual(["jira"]);
+    expect(mcpListOver([[], ["github"]], both)).toEqual(["github"]);
+    expect(mcpListOver([["jira"], ["github", "jira"]], both)).toEqual(["github", "jira"]);
+    // One that hasn't said may have them, unless another is known to.
+    expect(mcpListOver([["jira"], null], both)).toBeNull();
+    expect(mcpListOver([["jira", "github"], null], both)).toEqual(["jira", "github"]);
+    expect(mcpListOver([], both)).toBeNull();
   });
 
   it("runs only on that provider, whatever the Providers order or the tier prefers", () => {

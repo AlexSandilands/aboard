@@ -24,6 +24,7 @@ import {
   userMcpProviders,
   userMcpServers,
   mcpServersIn,
+  mcpTryOrder,
   type RunShape,
   type UserMcp,
   type T3ModelBinding,
@@ -727,7 +728,8 @@ export function createSailRunner(deps: {
       const { explicit } = resolveOperationChoice(request.operation, runContext(request, options, task), settings);
       const only = request.mcpProvider ?? explicit?.provider;
       // In the order they are picked in, so none is asked past the first that has them.
-      for (const provider of only ? [only] : userMcpProviders(settings, runNeeds(shape))) {
+      const tried = mcpTryOrder(userMcpProviders(settings, runNeeds(shape)), request.mcpReady);
+      for (const provider of only ? [only] : tried) {
         lists[provider] = await deps.userMcpServers(provider, where.cwd);
         if (mcpServersIn(lists[provider], servers) === "all") break;
       }
@@ -735,6 +737,7 @@ export function createSailRunner(deps: {
     const plan = headlessRun(request, options, task, settings, shape, (harness) => executor.driverFor(harness), {
       servers,
       lists,
+      ready: request.mcpReady,
     });
     const { driver, resolved } = plan;
     // The board never installs a server: one the tools name that the provider picked doesn't list refuses here, with

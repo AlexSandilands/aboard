@@ -105,7 +105,11 @@ describe("the provider for the user's own MCP servers", () => {
     expect(mcpProviderItems({ providers }).map((item) => item.value)).toEqual(["claude-code"]);
   });
 
-  const jira = (lists: Partial<Record<AgentHarness, string[] | null>>) => ({ servers: ["jira"], lists });
+  const jira = (lists: Partial<Record<AgentHarness, string[] | null>>) => ({
+    servers: ["jira"],
+    lists,
+    pinned: [],
+  });
 
   it("starts with Automatic, and keeps a picked provider that was switched off", () => {
     const { items } = mcpProviderSelect({ providers: switchedOn("codex") }, "claude-code", jira({}));
@@ -126,7 +130,33 @@ describe("the provider for the user's own MCP servers", () => {
     // A list that couldn't be read warns of nothing, and nor do tools that name no server.
     expect(warning(null, { codex: null, "claude-code": [] })).toBeNull();
     expect(warning("codex", {})).toBeNull();
-    expect(mcpProviderSelect({ providers }, "codex", { servers: [], lists: { codex: [] } }).warning).toBeNull();
+    expect(
+      mcpProviderSelect({ providers }, "codex", { servers: [], lists: { codex: [] }, pinned: [] }).warning,
+    ).toBeNull();
+  });
+
+  it("warns about the machine it is bound to, and wants several servers on one machine", () => {
+    const providers = switchedOn("claude-code", "codex");
+    const pinned = [
+      { machine: "desk", lists: { codex: ["jira"], "claude-code": [] } },
+      { machine: "laptop", lists: { codex: [], "claude-code": [] } },
+    ];
+    const has = { ...jira({ codex: ["jira"], "claude-code": [] }), pinned };
+    expect(mcpProviderSelect({ providers }, "codex", has).warning).toBe(
+      '"jira" isn\'t installed in Codex on laptop: set it up there, or choose Automatic.',
+    );
+    expect(mcpProviderSelect({ providers }, null, has).warning).toBe(
+      'No provider has "jira" on laptop (looked in Claude Code, Codex): set it up in one of them.',
+    );
+    expect(mcpProviderSelect({ providers }, null, { ...has, pinned: pinned.slice(0, 1) }).warning).toBeNull();
+
+    const split = { servers: ["jira", "github"], lists: { codex: ["jira"], "claude-code": [] }, pinned: [] };
+    expect(mcpProviderSelect({ providers }, "codex", split).warning).toBe(
+      'Codex doesn\'t have all of "jira", "github" on one machine: set up what\'s missing there, or choose Automatic.',
+    );
+    expect(mcpProviderSelect({ providers }, null, split).warning).toBe(
+      'No provider has "jira", "github" on one machine (looked in Claude Code, Codex): set them up in one of them.',
+    );
   });
 });
 

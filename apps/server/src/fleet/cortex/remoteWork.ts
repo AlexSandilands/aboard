@@ -3,6 +3,7 @@ import {
   AgentHarness,
   AgentSessionRef,
   ApiErrorBody,
+  BRAND,
   MachineRunUsage,
   CarriedThread,
   T3ThreadRef,
@@ -52,6 +53,7 @@ import {
   FENCE_LIMIT,
   FenceFloors,
   FLEET_FENCES_PATH,
+  userMcpServers,
 } from "@repo/contracts";
 import type { z } from "zod";
 import { effectiveRunner, readRunnerOptions } from "../../sail/runnerOptions.ts";
@@ -72,6 +74,7 @@ import type { SentWork, ShellRequest, ShellResult } from "../../integrations/she
 import { elapsed, logInfo, messageOf, type Logger } from "../../integrations/util.ts";
 import type { FleetIntegration } from "./index.ts";
 import { providersInUse } from "./providersInUse.ts";
+import { readyMcpProviders } from "./userMcp.ts";
 import { carriedTask, copiedProject, folderTarget } from "../shared/repositoryOf.ts";
 import { machineSettingsOf, reviveJobError, SESSION_UPDATE, THREAD_UPDATE } from "../shared/work.ts";
 import { createSilence } from "./silence.ts";
@@ -300,7 +303,7 @@ export type JobEnding =
 export function createRemoteWork(deps: {
   services: () => Services;
   fleet: Pick<FleetIntegration, "request" | "can"> &
-    Partial<Pick<FleetIntegration, "check" | "comingUp" | "checkouts" | "machineSharesSessions">>;
+    Partial<Pick<FleetIntegration, "check" | "comingUp" | "checkouts" | "machineSharesSessions" | "waitFor">>;
   /** Puts an image's file on disk where it is only in the bucket (a cloud server). */
   bringImage?: (id: string) => Promise<void>;
   runGit: RunGit;
@@ -1135,6 +1138,9 @@ export function createRemoteWork(deps: {
         options: { ...request.options, ...options },
         ...(task ? { carriedTask: task } : {}),
         ...carriedSkills(machine.id, request.skill),
+        ...(userMcpServers(request.tools ?? [], BRAND.id).length > 0
+          ? { mcpReady: readyMcpProviders(s, deps.fleet, machine.id) }
+          : {}),
       },
     });
     if (task) job.taskId = task.id;

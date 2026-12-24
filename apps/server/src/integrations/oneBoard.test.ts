@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { agentArgs, claudeDriver, type AgentArgsInput } from "./agents/headlessAgent.ts";
 import { codexArgs, codexDriver } from "./agents/headlessDrivers.ts";
 import { ownMcpArgs } from "./remoteTerminal.ts";
-import { otherBoardNames, otherBoardsIn } from "./agents/userMcp.ts";
+import { otherBoardNames, otherBoardsIn, threadBoardName } from "./agents/userMcp.ts";
 
 // A run or session the board starts has exactly one board: its own server under RUN_MCP_NAME, with the user's other
 // entries for a board switched off (docs/features/mcp.md#connector-names). Antigravity's is in acp/driver.test.ts.
@@ -67,6 +67,7 @@ describe("a run for each provider", () => {
   beforeEach(() => {
     home = mkdtempSync(join(tmpdir(), `${BRAND.id}-one-board-`));
     vi.stubEnv("CODEX_HOME", "");
+    vi.stubEnv("CLAUDE_CONFIG_DIR", "");
   });
   afterEach(() => {
     vi.unstubAllEnvs();
@@ -161,6 +162,43 @@ describe("a run for each provider", () => {
     expect(await otherBoardsIn("codex", home, home, one)).toContain(second);
   });
 
+  it("Claude Code: reads the config folder the run inherits, not only the one in the home folder", async () => {
+    const one = "http://127.0.0.1:4318/b/k3f9x2ab/mcp";
+    const second = `${CLOUD_MCP_NAME}-2`;
+    const custom = join(home, "work config");
+    mkdirSync(custom);
+    writeFileSync(join(home, ".claude.json"), JSON.stringify({ mcpServers: {} }));
+    writeFileSync(
+      join(custom, ".claude.json"),
+      JSON.stringify({ mcpServers: { [second]: { url: "http://127.0.0.1:4318/mcp" } } }),
+    );
+    vi.stubEnv("CLAUDE_CONFIG_DIR", custom);
+    const hidden = await claudeDriver.otherBoards!({ userHome: home, cwd: home, url: one });
+    expect(hidden).toEqual([second]);
+    const args = agentArgs({ ...base, ownMcp: { ...own, url: one, hidden } });
+    expect(args.slice(args.indexOf("--disallowedTools") + 1)).toContain(`mcp__${second}`);
+  });
+
+  it("a T3 Code thread, on the user's own setup: the name its agent has the board under", async () => {
+    const url = "http://127.0.0.1:4318/mcp";
+    const second = `${CLOUD_MCP_NAME}-2`;
+    writeFileSync(join(home, ".claude.json"), JSON.stringify({ mcpServers: { [CLOUD_MCP_NAME]: { url } } }));
+    mkdirSync(join(home, ".codex"));
+    const codex = (enabled: boolean) =>
+      writeFileSync(
+        join(home, ".codex", "config.toml"),
+        `[mcp_servers.${CLOUD_MCP_NAME}]\nurl = "https://other.example.com/mcp"\n` +
+          `[mcp_servers.${second}]\nurl = "${url}"\nenabled = ${enabled}\n`,
+      );
+    codex(true);
+    expect(await threadBoardName("codex", home, home, url)).toBe(second);
+    expect(await threadBoardName("claudeAgent", home, home, url)).toBe(CLOUD_MCP_NAME);
+    // An instance that could be any agent's.
+    expect(await threadBoardName("mine", home, home, url)).toBe(`${CLOUD_MCP_NAME} (${second} in Codex)`);
+    codex(false);
+    expect(await threadBoardName("codex", home, home, url)).toBeNull();
+  });
+
   it("Codex and Claude Code: nothing to switch off when only the old name is registered", async () => {
     mkdirSync(join(home, ".codex"));
     writeFileSync(join(home, ".codex", "config.toml"), `[mcp_servers.${RUN_MCP_NAME}]\nurl = "${BOARD_URL}"\n`);
@@ -189,11 +227,13 @@ describe("a session on a machine", () => {
 
   it("reads the entries in the machine's own config for a detached session", async () => {
     const home = mkdtempSync(join(tmpdir(), `${BRAND.id}-one-board-`));
+    vi.stubEnv("CLAUDE_CONFIG_DIR", "");
     try {
       writeFileSync(join(home, ".claude.json"), JSON.stringify({ mcpServers: { "my board": { url: RUNNER } } }));
       expect(await otherBoardsIn("claude-code", home, home, RUNNER)).toEqual(["my board"]);
       expect(await otherBoardsIn("copilot-cli", home, home, RUNNER)).toEqual([]);
     } finally {
+      vi.unstubAllEnvs();
       rmSync(home, { recursive: true, force: true });
     }
   });

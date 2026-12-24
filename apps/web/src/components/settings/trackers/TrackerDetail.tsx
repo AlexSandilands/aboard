@@ -17,8 +17,7 @@ import {
   DialogTitle,
 } from "~/components/ui/dialog";
 import { Switch } from "~/components/ui/switch";
-import { useFleet } from "~/state/fleet";
-import { useUserMcp } from "~/state/queries";
+import { useFleet, useUserMcp } from "~/state/fleet";
 import { DetailBody, DetailHeader, DetailSection, SplitBack } from "../agents/SplitCard";
 import { parseToolList } from "../issueImport.logic";
 import { McpProviderSelect } from "../McpProviderSelect";
@@ -52,7 +51,8 @@ export function TrackerDetail({
   // With one machine there is nothing to pick, unless what was picked is another that has left.
   const picksMachine = machines.length > 1 || (system.importMachine ?? machines[0]?.id) !== machines[0]?.id;
 
-  const { items, warning } = mcpProviderSelect(settings, system.mcpProvider ?? null, useUserMcp(system.importTools));
+  const userMcp = useUserMcp(system.importTools, system.importMachine ? [system.importMachine] : null);
+  const { items, warning } = mcpProviderSelect(settings, system.mcpProvider ?? null, userMcp);
 
   // Keyed by the stored value, so a field shows what was saved once the settings come back.
   const pattern = (field: "keyPattern" | "urlPattern", label: string) => (

@@ -45,12 +45,7 @@ export const EVENT_REFETCHES: Partial<Record<EventType, ReadonlyArray<QueryKey>>
   // pick, what Sail settings say of it, and whether its provider report is live.
   "fleet.changed": [queryKeys.fleet, ["machinePick"], [...queryKeys.sail, "fleet"], queryKeys.machineProviders],
   // Each provider's board access is read out of the same report.
-  "machineProviders.changed": [
-    queryKeys.machineProviders,
-    [...queryKeys.fleet, "board-access"],
-    queryKeys.agentModels,
-    ["providers", "mcpServers"],
-  ],
+  "machineProviders.changed": [queryKeys.machineProviders, [...queryKeys.fleet, "board-access"], queryKeys.agentModels],
   "skills.changed": [queryKeys.skillLibrary, [...queryKeys.fleet, "skills"], ["skills"]],
   // An automation's line, and what an agent asks for on one, name the other boards whose projects have it on themselves,
   // those that aren't archived.
