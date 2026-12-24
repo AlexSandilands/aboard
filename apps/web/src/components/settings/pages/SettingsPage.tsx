@@ -10,6 +10,7 @@ import { VersionAndSocial } from "~/components/social/SocialSettings";
 import { desktopBridge } from "~/lib/desktopBridge";
 import { useSettings, useSettingsSelect } from "~/state/queries";
 import { CloudProvidersSection, selectProvidersSettings } from "../agents/CloudProvidersSection";
+import { CortexPage } from "../cortex/CortexPage";
 import { CustomHandoffsSection, selectHandoffsSettings } from "../agents/CustomHandoffsSection";
 import { ModelsSection, selectModelsSettings } from "../agents/ModelsSection";
 import { OperationsSection } from "../agents/OperationsSection";
@@ -23,8 +24,6 @@ import { KeybindingsSection } from "../KeybindingsSection";
 import { BoardsSection } from "../boards/BoardsSection";
 import { BoardFilesSection } from "../boards/BoardFilesSection";
 import { DevicesSection } from "../devices/DevicesSection";
-import { FleetSection } from "../fleet/FleetSection";
-import { MoveServerSection } from "../serverMove/MoveServerSection";
 import { PlanSkillSection } from "../PlanSkillSection";
 import { ReviewSettingsSection } from "../ReviewSettingsSection";
 import { SettingsScroller, SettingsTopBar } from "../shell/SettingsShell";
@@ -35,7 +34,6 @@ import { useSettingsSetup } from "../shell/useSettingsSetup";
 import { TemplatesSection } from "../TemplatesSection";
 import { ModelPricesSection } from "../ModelPricesSection";
 import { TicketSystemsSection } from "../TicketSystemsSection";
-import { TimeZoneSection } from "../TimeZoneSection";
 import { ProjectSettingsPage } from "./ProjectSettingsPage";
 
 /** Route component for `/settings/$page`: the page's sections in one scrolling column. */
@@ -53,6 +51,8 @@ export function SettingsPage() {
 function Page({ page }: { page: SettingsPageId }) {
   // Its top bar and scroller are around a dialog that outlives the project shown.
   if (page === "projects") return <ProjectSettingsPage />;
+  // Its top bar has the Map and List switch.
+  if (page === "cortex") return <CortexPage />;
   return (
     <>
       <SettingsTopBar page={page} />
@@ -61,7 +61,7 @@ function Page({ page }: { page: SettingsPageId }) {
   );
 }
 
-function pageContent(page: Exclude<SettingsPageId, "projects">): ReactNode {
+function pageContent(page: Exclude<SettingsPageId, "projects" | "cortex">): ReactNode {
   switch (page) {
     case "general":
       return (
@@ -163,25 +163,6 @@ function pageContent(page: Exclude<SettingsPageId, "projects">): ReactNode {
             <SailLimits />
           </SettingsSubsection>
         </EditingControls>
-      );
-    case "cortex":
-      return (
-        <div className="space-y-8">
-          <EditingControls className="space-y-8">
-            <SettingsSubsection id="server.fleet">
-              <FleetSection />
-            </SettingsSubsection>
-            <SettingsSubsection id="board.time-zone">
-              <WithSettings>{(settings) => <TimeZoneSection settings={settings} />}</WithSettings>
-            </SettingsSubsection>
-          </EditingControls>
-          {/* The server's, so it works on an archived board too, as Devices and Boards do. */}
-          <EditingControls ofServer className="space-y-8">
-            <SettingsSubsection id="server.moves">
-              <MoveServerSection />
-            </SettingsSubsection>
-          </EditingControls>
-        </div>
       );
     case "devices":
       return (

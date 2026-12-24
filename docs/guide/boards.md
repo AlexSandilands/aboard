@@ -47,12 +47,10 @@ Limits on how many agents run at once count every board a machine works for, sin
 ## Machines
 
 A machine in your [Fleet](fleet.md) works for every board, a new one too, and runs their tasks at the same time. You add
-it once, on any board. To keep a board's tasks off it, open the machine on the Cortex page and switch that board off in
-its table: it takes nothing new from that board and finishes what it already has.
+it once, on any board. To choose which machine a project's tasks run on, set the project's
+[Runs on](fleet.md#choosing-where-a-task-runs).
 
-The machine's limits (tasks at once, runs and spend a day, quiet hours) are for all its boards together. In the same
-table a board can have lower numbers of its own, or quiet hours of its own instead of the machine's; an empty cell
-follows the machine. When the machine is full, the boards take turns.
+A machine's limits are for all its boards together. When it is full, the boards take turns.
 
 ## The Boards page
 

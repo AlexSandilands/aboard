@@ -1,15 +1,6 @@
 import type { BoardSkill, MachineSkillSync } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
-import {
-  differing,
-  fleetSkillsLine,
-  machineMode,
-  pickedSkill,
-  skillGroups,
-  skillOfTarget,
-  skillRowId,
-  syncLine,
-} from "./skills.logic";
+import { differing, machineMode, pickedSkill, skillGroups, skillOfTarget, skillRowId, syncLine } from "./skills.logic";
 
 const skill = (name: string, source: BoardSkill["source"]): BoardSkill => ({
   name,
@@ -89,12 +80,5 @@ describe("the board's skills in Settings", () => {
       { name: "a", where: ["~/.claude/skills", "~/.codex/skills"] },
       { name: "b", where: ["~/.claude/skills"] },
     ]);
-  });
-
-  it("gives the Fleet card one line once a machine was synced", () => {
-    expect(fleetSkillsLine(sync())).toEqual({ tone: "success", label: "Skills: up to date" });
-    expect(fleetSkillsLine(sync({ harnesses: changed(["a"]) }))?.label).toBe("Skills: 1 differs");
-    expect(fleetSkillsLine(sync({ state: "never" }))).toBeNull();
-    expect(fleetSkillsLine(undefined)).toBeNull();
   });
 });

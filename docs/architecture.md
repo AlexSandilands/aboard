@@ -311,7 +311,7 @@ Of it, a board's backup has only what every board shares: the settings, automati
 | `trust_lowerings` | Each time the owner lowered a machine's trust, so an approval from before it stays withdrawn on every board |
 | `oauth_clients`, `oauth_codes`, `connector_grants`, `connector_tokens` | [Apps connected by signing in](features/cortex.md#connecting-an-app): the apps that registered, codes waiting to be traded, each connection's grant, and its keys, all keys and codes as SHA-256 hashes |
 | `passkeys`, `passkey_setup_codes` | The owner's passkeys, and the one-time links that add one ([sign-in](features/cortex.md#sign-in-and-devices)) |
-| `machines`, `machine_boards` | The machines connected to the server, each working for all of its boards: instance id, name, prefix, `share_sessions`; and per board whether it is switched off there and its Sail limits ([ADR 0038](decisions/0038-a-machine-works-for-every-board-of-one-server.md)) |
+| `machines` | The machines connected to the server, each working for all of its boards: instance id, name, prefix, `share_sessions`, `takes_work` and its Sail limits ([ADR 0038](decisions/0038-a-machine-works-for-every-board-of-one-server.md)) |
 | `project_moves` | The journal of project moves between boards, which a start reads to finish or undo a move a crash cut short ([ADR 0040](decisions/0040-a-project-moves-between-boards-whole-by-a-journal.md)) |
 | `server_moves` | Each side's record of a move of the whole server to another host ([server moves](features/server-moves.md), [ADR 0043](decisions/0043-a-whole-server-moves-by-copy-and-the-old-one-stays-a-week.md)) |
 | `secrets` | Credentials every board shares, such as the GitHub App ([Cortex](features/cortex.md#github)), sealed as a board's are |

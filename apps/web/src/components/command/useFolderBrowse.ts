@@ -1,6 +1,6 @@
 import type { AddedProject, CreateProjectInput } from "@repo/contracts";
 import { useMutation } from "@tanstack/react-query";
-import { useThisComputerInstanceId } from "~/components/settings/fleet/ThisComputerRow";
+import { useThisComputerInstanceId } from "~/components/settings/fleet/thisComputer";
 import { useFleet } from "~/state/fleet";
 import { useLetInLocally, useMachineFsBrowse } from "~/state/queries";
 import { api } from "~/lib/api";

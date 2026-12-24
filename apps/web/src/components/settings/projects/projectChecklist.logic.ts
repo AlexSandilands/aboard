@@ -151,7 +151,7 @@ const ROW_WORDS: Record<ProjectCheckRow["state"], string> = {
 };
 
 /**
- * The checks of every project set up on the machine that need the user, as rows of the card's Needs you list: named
+ * The checks of every project set up on the machine that need the user, as rows of its status card: named
  * with their project, each with its fix to run there.
  */
 export function projectNeeds(projects: readonly MachineProjectView[]): ReadinessRow[] {
@@ -169,8 +169,6 @@ export function projectNeeds(projects: readonly MachineProjectView[]): Readiness
     })),
   );
 }
-
-export const rowWords = (row: ProjectCheckRow): string => ROW_WORDS[row.state];
 
 /** Who proposed the checklist and when, in a line; null when no agent has. `ago` reads a time ("3 hours ago"). */
 export function proposedLine(checklist: ProjectChecklist | null, ago: (iso: string) => string): string | null {

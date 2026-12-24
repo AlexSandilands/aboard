@@ -323,8 +323,9 @@ export const SETTINGS_GROUPS: ReadonlyArray<SettingsGroupDef> = [
         id: "cortex",
         label: "Cortex",
         sections: [
-          section("server.fleet", "Fleet", [
-            "machines",
+          section("server.fleet", "Machines", [
+            "fleet",
+            "map",
             "remote",
             "runner",
             "tailscale",
@@ -485,10 +486,14 @@ const MOVED: ReadonlyArray<[from: string, to: string]> = [
   ["integrations.copilot.*", "agents.providers.copilot-cli.*"],
   ["integrations.codex.*", "agents.providers.codex.*"],
   // The server's sections in Integrations.
+  ["integrations.fleet.list", "server.fleet"],
   ["integrations.fleet.*", "server.fleet.*"],
   ["integrations.devices.*", "server.devices.*"],
   ["integrations.boards.*", "server.boards.*"],
   ["integrations.server.*", "server.moves.*"],
+  // The Fleet's list, and its offer of an always-on machine, before the Cortex page.
+  ["server.fleet.list", "server.fleet"],
+  ["server.fleet.always-on", "server.moves"],
   // The project page's old overrides sections, gathered in its overrides section.
   ["project.review-skill", "project.overrides"],
   ["project.review-skill.model", "project.overrides.reviewer"],
