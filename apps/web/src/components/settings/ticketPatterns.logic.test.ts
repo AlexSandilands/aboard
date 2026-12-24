@@ -1,6 +1,6 @@
 import { matchTicketKey, matchTicketUrl, TICKET_SYSTEM_PRESETS, type TicketSystem } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
-import { changeAddress, changeKeys, keysOf, readKeys, trackerLine } from "./ticketPatterns.logic";
+import { changeAddress, changeKeyPattern, changeKeys, keysOf, readKeys, trackerLine } from "./ticketPatterns.logic";
 import { addTicketSystem, updateTicketSystem } from "./ticketSystems.logic";
 
 const preset = (label: string) =>
@@ -15,6 +15,7 @@ const patched = (system: TicketSystem, change: Partial<TicketSystem>): TicketSys
 };
 const withKeys = (system: TicketSystem, text: string) => patched(system, changeKeys(system, readKeys(text)));
 const withAddress = (system: TicketSystem, address: string) => patched(system, changeAddress(system, address));
+const withKeyPattern = (system: TicketSystem, pattern: string) => patched(system, changeKeyPattern(system, pattern));
 const keyIn = (system: TicketSystem, url: string) => matchTicketUrl(url, [system])?.key ?? null;
 const takes = (system: TicketSystem, key: string) => matchTicketKey(key, [system]) !== null;
 
@@ -167,6 +168,37 @@ describe("a tracker's patterns", () => {
     expect(withAddress(own, jira.linkTemplate)).toEqual(withKeys(jira, "SHOP"));
   });
 
+  it("keeps the URL pattern with a key pattern edited under Advanced, and with the keys and address after it", () => {
+    const at = (site: string, key: string) => `https://${site}.example.com/t/${key}`;
+    const template = (site: string) => at(site, "{key}");
+    const own = withAddress(addTicketSystem([], null)[0]!, template("track"));
+    for (const start of [own, withAddress(preset("Jira"), template("track"))]) {
+      const shop = withKeyPattern(start, String.raw`SHOP-\d+`);
+      expect(keyIn(shop, at("track", "SHOP-1"))).toBe("SHOP-1");
+      expect(keyIn(shop, at("track", "PAY-1"))).toBeNull();
+      const pay = withKeys(shop, "PAY");
+      expect(keyIn(pay, at("track", "PAY-1"))).toBe("PAY-1");
+      expect(keyIn(pay, at("track", "SHOP-1"))).toBeNull();
+      const moved = withAddress(pay, template("new"));
+      expect(keyIn(moved, at("new", "PAY-1"))).toBe("PAY-1");
+      expect(keyIn(moved, at("track", "PAY-1"))).toBeNull();
+    }
+    const jira = withKeyPattern(preset("Jira"), String.raw`SHOP-\d+`);
+    expect(keyIn(jira, "https://acme.atlassian.net/browse/SHOP-1")).toBe("SHOP-1");
+    expect(keyIn(jira, "https://acme.atlassian.net/browse/PAY-1")).toBeNull();
+  });
+
+  it("still moves the URL pattern on after a key pattern that isn't just keys", () => {
+    const own = withKeys(withAddress(addTicketSystem([], null)[0]!, "https://track.example.com/t/{key}"), "SHOP");
+    const custom = withKeyPattern(own, String.raw`SHOP-\d{4}`);
+    expect(custom.urlPattern).toBe(own.urlPattern);
+    const moved = withAddress(custom, "https://new.example.com/t/{key}");
+    expect(moved.keyPattern).toBe(custom.keyPattern);
+    expect(keyIn(moved, "https://new.example.com/t/SHOP-1234")).toBe("SHOP-1234");
+    expect(keyIn(moved, "https://track.example.com/t/SHOP-1234")).toBeNull();
+    expect(keyIn(withKeyPattern(moved, String.raw`PAY-\d+`), "https://new.example.com/t/PAY-1")).toBe("PAY-1");
+  });
+
   it("never replaces one written by hand", () => {
     const own: TicketSystem = {
       ...preset("Jira"),
@@ -175,8 +207,10 @@ describe("a tracker's patterns", () => {
     };
     expect(changeKeys(own, ["OPS"])).toEqual({});
     expect(changeAddress(own, "https://x.test/{key}")).toEqual({ linkTemplate: "https://x.test/{key}" });
+    expect(changeKeyPattern(own, String.raw`OPS-\d+`)).toEqual({ keyPattern: String.raw`OPS-\d+` });
     // Its URL pattern alone.
     const keyed = { ...own, keyPattern: String.raw`SHOP-\d+` };
+    expect(changeKeyPattern(keyed, String.raw`OPS-\d+`)).toEqual({ keyPattern: String.raw`OPS-\d+` });
     expect(changeKeys(keyed, ["OPS"])).toEqual({ keyPattern: String.raw`(?:OPS)-\d+` });
     expect(changeAddress(keyed, "https://x.test/{key}")).toEqual({ linkTemplate: "https://x.test/{key}" });
   });

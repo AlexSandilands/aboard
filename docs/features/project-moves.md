@@ -139,6 +139,9 @@ order:
   answer in time, the move is refused saying the tasks were taken back and it can be tried again once they have.
 - A loss that appears after that refuses the move when the rows are read. So no loss moves.
 
+A machine that joins or leaves while the project is locked passes it by, so when the move ends, or is undone, the board that has the
+project places it on [the only machine](fleet.md#choosing-the-machine) (`placeOn`).
+
 Each machine keeps a store per board ([Fleet](fleet.md#a-machine-for-several-boards)). After the move, the server
 sets the project's folder up again for the new board on each reachable machine that had it ready (`carryFolders`). A
 machine that can't be reached, or refuses, is listed in the result with a note to choose the folder again in the project's settings.

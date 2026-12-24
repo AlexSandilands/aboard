@@ -25,7 +25,7 @@ import { parseToolList } from "../issueImport.logic";
 import { mcpProviderItems, serversMissing } from "../providers.logic";
 import { BlurInput } from "../shell/BlurInput";
 import { SettingsRow, StatusDot } from "../shell/settingsLayout";
-import { changeAddress, changeKeys, keysOf, readKeys } from "../ticketPatterns.logic";
+import { changeAddress, changeKeyPattern, changeKeys, keysOf, readKeys } from "../ticketPatterns.logic";
 import { Advanced, SourceTile } from "./marks";
 
 /** The provider select's value for "follow the board's choice". */
@@ -76,7 +76,9 @@ export function TrackerDetail({
       size="sm"
       className="font-mono sm:w-72"
       value={system[field] ?? ""}
-      onSave={(next) => onPatch({ [field]: next.trim() })}
+      onSave={(next) =>
+        onPatch(field === "keyPattern" ? changeKeyPattern(system, next.trim()) : { urlPattern: next.trim() })
+      }
     />
   );
   return (

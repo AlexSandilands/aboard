@@ -44,10 +44,17 @@ const presetPattern = (preset: Preset, keys: readonly string[]): string | undefi
     ? preset.urlPattern?.replace(/\(\[A-Z\]\[[^\]]+\]\+-\\d\+\)/, () => `(${keyIn(keys)})`)
     : preset.urlPattern;
 
-/** The preset a tracker's URL pattern still is, with the tracker's keys in it or without. */
-const presetOf = ({ keyPattern, urlPattern }: Patterns): Preset | undefined =>
+/** The project keys in a URL pattern's group, as they are written here; null when it has no such group. */
+function keysInUrl(urlPattern: string | undefined): string[] | null {
+  const group = /\((\(\?:[A-Z0-9_|]+\)-\\d\+|\[A-Z\]\[A-Z0-9_\]\+-\\d\+)\)/.exec(urlPattern ?? "")?.[1];
+  return group ? keysOf(group) : null;
+}
+
+/** The preset a tracker's URL pattern still is, with project keys in it or without. */
+const presetOf = ({ urlPattern }: Patterns): Preset | undefined =>
   TICKET_SYSTEM_PRESETS.find(
-    ({ system }) => urlPattern === system.urlPattern || urlPattern === presetPattern(system, keysOf(keyPattern) ?? []),
+    ({ system }) =>
+      urlPattern === system.urlPattern || urlPattern === presetPattern(system, keysInUrl(urlPattern) ?? []),
   )?.system;
 
 /**
@@ -83,12 +90,18 @@ function urlPatternFor(tracker: Tracker, keys: readonly string[], linkTemplate: 
 
 const keyPatternFor = (keys: readonly string[]) => (keys.length > 0 ? keyIn(keys) : NOT_STANDARDS + ANY_KEY);
 
-/** Whether the URL pattern is one written here or by a preset, so a change to the keys or the address may replace it. */
-function urlPatternIsOurs(tracker: Tracker): boolean {
-  if (!tracker.urlPattern || presetOf(tracker)) return true;
-  const keys = keysOf(tracker.keyPattern);
-  return keys !== null && tracker.urlPattern === urlPatternFor(tracker, keys, tracker.linkTemplate);
+/**
+ * The project keys of a URL pattern that was written here or by a preset; null for one written by hand. Told by the URL
+ * pattern and the address alone: the key pattern can be edited on its own, and must not cut the two apart.
+ */
+function writtenKeys(tracker: Tracker): string[] | null {
+  const keys = keysInUrl(tracker.urlPattern) ?? [];
+  const ours = presetOf(tracker) || tracker.urlPattern === addressPattern(keys, tracker.linkTemplate ?? "");
+  return tracker.urlPattern && ours ? keys : null;
 }
+
+/** Whether a change to the keys or the address may write the URL pattern. */
+const urlPatternIsOurs = (tracker: Tracker): boolean => !tracker.urlPattern || writtenKeys(tracker) !== null;
 
 /** What to save when the project keys are changed to `keys`. */
 export function changeKeys(tracker: Tracker, keys: readonly string[]): Partial<Patterns> {
@@ -98,9 +111,17 @@ export function changeKeys(tracker: Tracker, keys: readonly string[]): Partial<P
   return urlPattern ? { keyPattern, urlPattern } : { keyPattern };
 }
 
+/** What to save when the key pattern itself is changed: a URL pattern written here takes its keys, if it is just keys. */
+export function changeKeyPattern(tracker: Tracker, keyPattern: string): Partial<Patterns> {
+  const keys = keysOf(keyPattern);
+  if (keys === null || writtenKeys(tracker) === null) return { keyPattern };
+  return { keyPattern, urlPattern: urlPatternFor(tracker, keys, tracker.linkTemplate) };
+}
+
 /** What to save when an issue's address is changed. The key pattern stays, and a tracker with no pattern yet gets one. */
 export function changeAddress(tracker: Tracker, linkTemplate: string): Partial<Tracker> {
-  const keys = keysOf(tracker.keyPattern);
+  // With a key pattern written by hand, a URL pattern written here keeps the keys it has.
+  const keys = keysOf(tracker.keyPattern) ?? writtenKeys(tracker);
   if (keys === null || !urlPatternIsOurs(tracker)) return { linkTemplate };
   // One made from the old address goes with it.
   const urlPattern = urlPatternFor(tracker, keys, linkTemplate);

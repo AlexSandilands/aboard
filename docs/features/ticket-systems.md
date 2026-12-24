@@ -55,8 +55,10 @@ means any project's, leaving out the standards the presets leave out. The patter
 
 - **Read back, not stored.** The keys field shows what the key pattern stands for (`keysOf`). The list says it too
   ("SHOP-123, PAY-123", "Any project key").
-- **A pattern written by hand is never replaced.** A key pattern that isn't just keys reads as "Custom": the field is off and
-  a new address changes only the address. A URL pattern is written again only when it is what the editor or a preset wrote.
+- **A pattern written by hand is never replaced.** A key pattern that isn't just keys reads as "Custom": the field is off. A URL
+  pattern is written again only when it is what the editor or a preset writes, for whatever keys: that is told from the URL
+  pattern and the address, so editing the key pattern under **Advanced** doesn't cut it off. A key pattern edited to other keys
+  puts those in the URL pattern too.
 - **A preset's example address** (`your-site`) names nobody's site, so until it is changed the URL pattern stays the preset's,
   which takes any site, with the keys put in. So does a tracker with no address whose URL pattern is a preset's.
 - **What follows `{key}` in the address counts**, so `…?id={key}&project=shop` and `…&project=pay` are two trackers. Only a

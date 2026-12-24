@@ -416,6 +416,7 @@ export function createProjectMoves(
     /** Back as it was on both boards; what to throw, saying why. */
     const undo = (error: unknown): unknown => {
       from.ctx.services.projects.lockForMove(projectId, null);
+      placeOn(from.ctx, from.name);
       dropImages(to.ctx.db, toDir, rows0.taskIds);
       host.store.write(() =>
         host.store.projectMoves.settle(moveId, "undone", messageOf(error), new Date().toISOString()),
@@ -486,6 +487,8 @@ export function createProjectMoves(
       throw await dropMade(undo(error));
     }
     crashAt("loaded");
+    // Before it is taken off the old board, which may fail and leave it here all the same.
+    placeOn(to.ctx, to.name);
 
     try {
       const off = new Set(flagsOff(from.ctx.db, rows).map((t) => t.id));
@@ -523,6 +526,18 @@ export function createProjectMoves(
       images,
       folders: await carryFolders(from.ctx, to.ctx, projectId, targetProject),
     };
+  };
+
+  /**
+   * A machine that joined or left while the project was locked passed it by (`followOnlyMachine`): the board that has it
+   * now places it. It never decides how the move went.
+   */
+  const placeOn = (board: BoardContext, name: string) => {
+    try {
+      board.services.projects.followOnlyMachine();
+    } catch (error) {
+      log.warn(`[project moves] couldn't put ${name}'s projects on its only machine: ${messageOf(error)}`);
+    }
   };
 
   /** The move is done on both boards: the old board's images go, and the journal is closed. */
