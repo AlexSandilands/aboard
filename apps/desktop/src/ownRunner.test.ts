@@ -165,7 +165,7 @@ describe("trying again to join the Cortex the app shows", () => {
     }
   });
 
-  it("stops once it joined, tried to with a code, or is signed out, and repeats no failure it wasn't waiting through", () => {
+  it("stops once it joined, tried to with a code, or is signed out, and repeats no failure while it waits for no yes", () => {
     for (const waiting of [true, false]) {
       expect(triesJoiningAgain("done", waiting)).toBe(false);
       expect(triesJoiningAgain("signedOut", waiting)).toBe(false);

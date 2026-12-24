@@ -52,10 +52,11 @@ export type JoinTry = "done" | "signedOut" | "unreachable" | "notAllowed" | "fai
 /**
  * Whether the app tries again by itself. While it isn't allowed to manage Cortex (ADR 0051) it does until it is, which can
  * be hours later: a try in between that fails, as a laptop wakes before its network does, doesn't end the wait
- * (`waiting`). Not once a code was made: a join that failed would make a new one each time.
+ * (`awaitingYes`). A wait for the network alone does end at such a failure, which may never clear. Not once a code was
+ * made: a join that failed would make a new one each time.
  */
-export const triesJoiningAgain = (tried: JoinTry, waiting: boolean): boolean =>
-  tried === "notAllowed" || tried === "unreachable" || (tried === "failed" && waiting);
+export const triesJoiningAgain = (tried: JoinTry, awaitingYes: boolean): boolean =>
+  tried === "notAllowed" || tried === "unreachable" || (tried === "failed" && awaitingYes);
 
 type Asked = { ok: true; status: OutwardStatus } | { ok: false; error: string };
 

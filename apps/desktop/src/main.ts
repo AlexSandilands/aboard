@@ -963,6 +963,10 @@ async function exportOldBoards(): Promise<void> {
 let joining: Promise<void> = Promise.resolve();
 /** Set while the app tries again by itself (`triesJoiningAgain`): usually until it is allowed to manage Cortex. */
 let joinWait: NodeJS.Timeout | null = null;
+/** Cortex has answered that this app can't manage it yet, and it hasn't joined or stopped trying since. */
+let awaitingYes = false;
+/** Why it last didn't join, as logged: said once, not at every try. */
+let joinProblem: string | null = null;
 /** How often it asks again. Usually it is allowed a moment after it signed in, on another device. */
 const JOIN_AGAIN_MS = 30 * 1000;
 
@@ -979,16 +983,16 @@ function joinChosenCortex(): Promise<void> {
 }
 
 async function joinOnce(): Promise<void> {
-  const waited = joinWait !== null;
   if (joinWait) clearTimeout(joinWait);
   joinWait = null;
   const cortexUrl = prefs.cortexUrl;
   if (switchingSetup || chosenSetup() !== "elsewhere" || !cortexUrl || !server) return;
-  /** Ends this try, and says whether another follows. */
-  const settle = (tried: JoinTry): boolean => {
-    const again = triesJoiningAgain(tried, waited);
-    if (again) joinWait = setTimeout(() => void joinChosenCortex(), JOIN_AGAIN_MS).unref();
-    return again;
+  /** Ends this try, and plans the next if there is one. */
+  const settle = (tried: JoinTry): void => {
+    awaitingYes ||= tried === "notAllowed";
+    if (triesJoiningAgain(tried, awaitingYes))
+      joinWait = setTimeout(() => void joinChosenCortex(), JOIN_AGAIN_MS).unref();
+    else awaitingYes = false;
   };
   const signedIn = await cortexSignedIn(cortexUrl, cortexFetch);
   if (signedIn !== "yes") {
@@ -1014,10 +1018,10 @@ async function joinOnce(): Promise<void> {
     tried = "done";
     return made.data.code;
   });
-  const again = settle(problem === null ? "done" : tried);
-  // Said once, not at every try.
-  if (problem && !(waited && again))
-    console.warn(`[${BRAND.id}] this computer's runner didn't join ${cortexUrl}: ${problem}`);
+  settle(problem === null ? "done" : tried);
+  const said = problem && `this computer's runner didn't join ${cortexUrl}: ${problem}`;
+  if (said && said !== joinProblem) console.warn(`[${BRAND.id}] ${said}`);
+  joinProblem = said;
 }
 
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
