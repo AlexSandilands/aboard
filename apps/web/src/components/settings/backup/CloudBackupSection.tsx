@@ -1,15 +1,19 @@
 import type { AppSettings, BackupStatus, CloudBackups } from "@repo/contracts";
 import { CLOUD_BACKUPS_PATH } from "@repo/contracts";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { DownloadIcon } from "lucide-react";
 import { useState } from "react";
 import { ConfirmDialog } from "~/components/task/ConfirmDialog";
 import { Button } from "~/components/ui/button";
 import { Spinner } from "~/components/ui/spinner";
 import { api } from "~/lib/api";
 import { formatRelativeTimeLabel } from "~/lib/timestampFormat";
+import { exportHref } from "~/state/boardFiles";
+import { useBoards } from "~/state/boards";
 import { useUpdateSettings } from "~/state/mutations";
 import { queryKeys, useBackupStatus, useCloudBackups } from "~/state/queries";
 import { BackupIntervalRow, RestoreRows, useRunBackup } from "./backupRows";
+import { leftOutLine } from "../boards/boardFiles.logic";
 import { BlurInput } from "../shell/BlurInput";
 import { backupProblem, bucketLines, hasBackup, PUBLIC_REPOSITORY } from "./cloudBackup.logic";
 import { CloudBackupDialog, Verdict } from "./CloudBackupDialog";
@@ -25,7 +29,31 @@ export function CloudBackupSection({ settings }: { settings: AppSettings }) {
       ) : (
         <SettingsNote>{backups.error ? backups.error.message : <Spinner />}</SettingsNote>
       )}
+      <DownloadEverythingRow />
     </SettingsSection>
+  );
+}
+
+/** Every board in one file, which any Cortex takes (Add from a file, on the Boards page). For whoever manages them. */
+function DownloadEverythingRow() {
+  const boards = useBoards().data;
+  if (!boards?.canManage) return null;
+  return (
+    <SettingsRow
+      id="board.data.download-all"
+      title="Download everything"
+      description="Every board in one file, to keep yourself. Anyone with it can read every task."
+      status={leftOutLine(boards.boards)}
+      control={
+        <Button
+          size="sm"
+          variant="outline"
+          render={<a href={exportHref(null)} download aria-label="Download every board as a file" />}
+        >
+          <DownloadIcon /> Download
+        </Button>
+      }
+    />
   );
 }
 

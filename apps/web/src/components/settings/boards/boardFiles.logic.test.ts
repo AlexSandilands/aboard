@@ -1,13 +1,19 @@
 import { FIRST_RUN_FROM, MOVE_PART_BYTES, OLD_BOARDS_FIRST_RUN_PATH, type OldBoardsView } from "@repo/contracts";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   bringBody,
+  fileBoardLine,
   fileProblem,
   leftOutLine,
-  oldBoardsRow,
+  oldBoardsLeft,
+  oldBoardsOffer,
+  oldBoardsState,
   openedByFirstRun,
   partRange,
+  pausesSail,
+  readBoardFileHeader,
   sizeLine,
+  uploadParts,
 } from "./boardFiles.logic";
 
 describe("partRange", () => {
@@ -15,6 +21,43 @@ describe("partRange", () => {
     const size = MOVE_PART_BYTES * 2 + 10;
     expect(partRange(0, size)).toEqual({ start: 0, end: MOVE_PART_BYTES });
     expect(partRange(2, size)).toEqual({ start: MOVE_PART_BYTES * 2, end: size });
+  });
+});
+
+describe("uploadParts", () => {
+  const upload = (send: (index: number) => Promise<unknown>, signal = new AbortController().signal) => {
+    const progress: number[] = [];
+    const refused = (error: unknown) => (error as Error).message === "refused";
+    const done = uploadParts({ missing: [0, 1], send, refused, signal, onProgress: (n) => progress.push(n) });
+    return { done, progress };
+  };
+
+  it("sends a part that got lost again, and gives up on one that is refused or keeps failing", async () => {
+    let lost = 2;
+    const flaky = vi.fn<() => Promise<unknown>>(() =>
+      lost-- > 0 ? Promise.reject(new Error("offline")) : Promise.resolve(),
+    );
+    const { done, progress } = upload(flaky);
+    await done;
+    expect([flaky.mock.calls.length, progress]).toEqual([4, [0.5, 1]]);
+    const refused = vi.fn<() => Promise<unknown>>(() => Promise.reject(new Error("refused")));
+    await expect(upload(refused).done).rejects.toThrow("refused");
+    expect(refused).toHaveBeenCalledTimes(1);
+    const offline = vi.fn<() => Promise<unknown>>(() => Promise.reject(new Error("offline")));
+    await expect(upload(offline).done).rejects.toThrow("offline");
+    expect(offline).toHaveBeenCalledTimes(3);
+  });
+
+  it("stops once it is cancelled, even as the last part arrives, so its boards aren't built", async () => {
+    for (const at of [0, 1]) {
+      const cancel = new AbortController();
+      const send = vi.fn<(index: number) => Promise<unknown>>((index) => {
+        if (index === at) cancel.abort();
+        return Promise.resolve();
+      });
+      await expect(upload(send, cancel.signal).done).rejects.toMatchObject({ name: "AbortError" });
+      expect(send).toHaveBeenCalledTimes(at + 1);
+    }
   });
 });
 
@@ -35,35 +78,149 @@ describe("sizeLine", () => {
   });
 });
 
-describe("oldBoardsRow", () => {
-  const found = (brought: boolean, removed = false) =>
+/** A board file as the server writes one: the header's line, then its boards' bytes. */
+function boardFile(
+  change: Record<string, unknown> = {},
+  { body = 20, board = {} }: { body?: number; board?: object } = {},
+): Blob {
+  const header = {
+    format: "boards",
+    version: 1,
+    id: "abcdefghijklmnop",
+    app: "x",
+    appVersion: "1.0.0",
+    createdAt: "2026-12-24T00:00:00.000Z",
+    from: "cortex",
+    computer: null,
+    runners: [],
+    machines: [],
+    worktrees: [],
+    boards: [
+      {
+        name: "Work",
+        color: 20,
+        archived: false,
+        counts: { tasks: 184, projects: 5 },
+        sail: false,
+        dump: { bytes: 20, sha256: "a".repeat(64) },
+        images: [],
+        folders: [],
+        held: [],
+        ...board,
+      },
+    ],
+    ...change,
+  };
+  return new Blob([`${JSON.stringify(header)}\n`, "x".repeat(body)]);
+}
+
+describe("readBoardFileHeader", () => {
+  it("says what is in a board file from its first line, however long that is", async () => {
+    const { boards } = await readBoardFileHeader(boardFile());
+    expect(boards.map(({ name }) => name)).toEqual(["Work"]);
+    expect(fileBoardLine(boards[0]!)).toBe("184 tasks in 5 projects");
+    const held = Array.from({ length: 900 }, (_, i) => `Task ${i} ${"é".repeat(400)}`);
+    const long = await readBoardFileHeader(boardFile({}, { board: { held } }));
+    expect(long.boards[0]!.held).toEqual(held);
+  });
+
+  it("goes by the size of a board whose file doesn't say what it holds", async () => {
+    const { boards } = await readBoardFileHeader(boardFile({}, { board: { counts: undefined, sail: undefined } }));
+    expect(fileBoardLine(boards[0]!)).toBe("20 B");
+    expect(pausesSail("off", boards)).toBe(true);
+  });
+
+  it("refuses what isn't a board file, one of a newer version and one cut short, before anything is uploaded", async () => {
+    await expect(readBoardFileHeader(new Blob(['{"tasks":[]}\n']))).rejects.toThrow(/isn't a board file/);
+    await expect(readBoardFileHeader(new Blob(["\u0000PNG"]))).rejects.toThrow(/isn't a board file/);
+    await expect(readBoardFileHeader(boardFile({ version: 2 }))).rejects.toThrow(/newer version/);
+    await expect(readBoardFileHeader(boardFile({}, { body: 19 }))).rejects.toThrow(/cut short/);
+    await expect(readBoardFileHeader(boardFile().slice(0, 100))).rejects.toThrow(/cut short/);
+  });
+});
+
+describe("pausesSail", () => {
+  it("is so where Sail is on here or on a board that comes, and never where it is paused already", () => {
+    const [on, off] = [[{ sail: false }, { sail: true }], [{ sail: false }]];
+    expect([pausesSail("on", off), pausesSail("off", on), pausesSail("off", off)]).toEqual([true, true, false]);
+    expect([pausesSail("paused", on), pausesSail("paused", off)]).toEqual([false, false]);
+    // Not known yet: said rather than left out.
+    expect(pausesSail(undefined, off)).toBe(true);
+  });
+});
+
+describe("the line of the old boards", () => {
+  const board = (tasks: number) => ({ counts: { tasks } });
+  type Found = Extract<OldBoardsView, { found: true }>;
+  const found = (report: object = {}, over: object = {}) =>
     ({
       found: true,
-      report: {},
-      brought: brought ? { at: "2026-12-19T00:00:00.000Z" } : null,
-      removed,
+      report: { refusal: null, boards: [board(184), board(30)], unreadable: [], ...report },
+      brought: null,
+      removed: false,
       warnings: [],
-    }) as unknown as OldBoardsView;
-  const read = (data: OldBoardsView | undefined, error: Error | null = null) => ({ data, error });
+      ...over,
+    }) as unknown as Found;
+  const brought = (over: object = {}) =>
+    ({
+      boards: [
+        { held: [], folders: [] },
+        { held: [], folders: [] },
+      ],
+      machines: [],
+      worktrees: [],
+      ...over,
+    }) as unknown as NonNullable<Found["brought"]>;
+  const read = (data: OldBoardsView | undefined, error: Error | null = null) => oldBoardsState({ data, error });
 
-  it("holds the place a link to Bring them in lands on from the first frame, so a late scan still ends there", () => {
-    // A first-run link opens the page while the scan runs: the anchor is there before the report, and stays the
-    // same row once it comes, however late.
-    const states = [read(undefined), read(undefined), read(found(false))].map(oldBoardsRow);
-    expect(states).toEqual(["reading", "reading", "bring"]);
+  it("follows the folder: being read, can't be, refused, ready and brought", () => {
+    expect(read(undefined)).toBe("reading");
+    expect(read(undefined, new Error("offline"))).toBe("failed");
+    expect(read(found({ refusal: "Its server runs", boards: [] }))).toBe("refused");
+    expect(read(found())).toBe("ready");
+    // Read once, a failed refresh doesn't take it away.
+    expect(read(found(), new Error("offline"))).toBe("ready");
+    // Kept while something is left to do, with the folder or without; then the server finds nothing.
+    expect(read(found({}, { brought: brought() }))).toBe("brought");
+    expect(read(found({}, { brought: brought(), removed: true }))).toBe("brought");
   });
 
-  it("keeps the place when the scan fails, with what went wrong", () => {
-    expect(oldBoardsRow(read(undefined, new Error("offline")))).toBe("failed");
-    // Read once, a failed refresh doesn't take the confirmation away.
-    expect(oldBoardsRow(read(found(false), new Error("offline")))).toBe("bring");
+  it("isn't there when there is nothing to do", () => {
+    expect(read({ found: false, dataDir: null })).toBeNull();
+    expect(read(found({ boards: [], movedAlready: ["Main"] }))).toBeNull();
+    // A board nobody can read is the owner's to know of.
+    expect(read(found({ boards: [], unreadable: ["Main: gone"] }))).toBe("ready");
   });
 
-  it("shows nothing without an old folder, and what came once its boards are brought", () => {
-    expect(oldBoardsRow(read({ found: false, dataDir: null }))).toBeNull();
-    expect(oldBoardsRow(read(found(true)))).toBe("brought");
-    // The folder is gone, with something left to do by hand; done or dismissed, the server finds nothing.
-    expect(oldBoardsRow(read(found(true, true)))).toBe("brought");
+  it("offers them with how many there are", () => {
+    expect(oldBoardsOffer(found().report)).toEqual({
+      title: "Bring in your boards from before Cortex?",
+      line: "2 boards with 214 tasks are still in the old folder on this computer.",
+    });
+    expect(oldBoardsOffer(found({ boards: [board(1)] }).report)).toEqual({
+      title: "Bring in your board from before Cortex?",
+      line: "1 board with 1 task is still in the old folder on this computer.",
+    });
+    expect(oldBoardsOffer(found({ boards: [], unreadable: ["Main: gone"] }).report).title).toBe(
+      "Your old board can't be read",
+    );
+  });
+
+  it("then says what is left", () => {
+    const left = (what: object, removed = false, unreadable = 0) =>
+      oldBoardsLeft(brought(what), { removed, unreadable }).line;
+    expect(oldBoardsLeft(brought(), { removed: false, unreadable: 0 })).toEqual({
+      title: "Your 2 old boards are here",
+      line: "The old folder is still on this computer.",
+    });
+    expect(left({ machines: [{}] })).toBe("1 machine still has to join, and the old folder is still on this computer.");
+    expect(left({ machines: [{}, {}], worktrees: [{}] }, false, 1)).toBe(
+      "2 machines still have to join, 1 board couldn't be read, 1 worktree has work that isn't committed or pushed, and the old folder is still on this computer.",
+    );
+    // The worktrees went with the folder.
+    expect(left({ worktrees: [{}], boards: [{ held: ["x"], folders: ["y", "z"] }] }, true)).toBe(
+      "There is 1 note to read on tasks a machine held, and 2 project folders aren't set.",
+    );
   });
 });
 
