@@ -115,7 +115,7 @@ export function revokeQuestion(device: ListedDevice, current: string | null, oth
       title: here ? "Sign out here?" : `Sign out ${device.name}?`,
       text: [
         here ? "You'll have to sign in again." : "It stops working there at once, until you sign in again.",
-        last ? "No other device can manage Cortex: the next one to sign in can." : null,
+        last ? "No other device can manage Cortex: the next browser to sign in can." : null,
       ]
         .filter(Boolean)
         .join(" "),

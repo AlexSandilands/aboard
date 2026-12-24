@@ -156,7 +156,7 @@ describe("the questions", () => {
   });
 
   it("say who manages Cortex after the last device that can", () => {
-    const last = "the next one to sign in can";
+    const last = "the next browser to sign in can";
     expect(ask({ kind: "browser", canManage: true }, "d1", false).text).toContain(last);
     expect(ask({ kind: "browser", canManage: true }, "d1", true).text).not.toContain(last);
     expect(ask({ kind: "browser" }, "other", false).text).not.toContain(last);

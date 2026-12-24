@@ -361,7 +361,7 @@ export function registerAuthRoutes(
       `This browser can't open the board until you sign in again.${
         c.req.query(LAST_MANAGER) === undefined
           ? ""
-          : " It was the last device that can manage Cortex: the next one to sign in can."
+          : " It was the last device that can manage Cortex: the next browser to sign in can."
       }`,
       signInAgain("Sign in"),
     ),
@@ -490,10 +490,11 @@ function registerAppSignIn(
       failures.failed(address);
       return c.json({ error: "That code is used, expired or not this app's." }, 400);
     }
-    // Without the permission, whichever browser said yes, unless nothing has it (ADR 0051).
+    // Without the permission, whichever browser said yes (ADR 0051).
     const { device, token } = devices.add({
       kind: "browser",
       name: appDeviceName(BRAND.name, redeemed.computer),
+      app: true,
       appOf: redeemed.runner,
     });
     const cookie = await sessionCookieFor(signIn, token, device.expiresAt!);

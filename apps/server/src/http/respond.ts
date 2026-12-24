@@ -2,14 +2,23 @@ import { ACTOR_HEADER, type ApiErrorBody } from "@repo/contracts";
 import type { Context } from "hono";
 import { z } from "zod";
 import { AppError, httpStatusFor } from "../errors.ts";
+import { lostManage } from "./caller.ts";
+import { CANT_MANAGE } from "./managePaths.ts";
 
 type Handler = (c: Context) => Response | Promise<Response>;
+
+/** Whoever asks lost the permission the guard let them through on: its 403, from further in. */
+class Forbidden extends Error {}
 
 /** Maps any thrown error to the API error body and status. */
 export function errorResponse(c: Context, error: unknown): Response {
   if (error instanceof AppError) {
     const body: ApiErrorBody = { error: { code: error.code, message: error.message, details: error.details } };
     return c.json(body, httpStatusFor(error.code));
+  }
+  if (error instanceof Forbidden) {
+    const body: ApiErrorBody = { error: { code: "VALIDATION", message: error.message } };
+    return c.json(body, 403);
   }
   if (error instanceof z.ZodError) {
     const body: ApiErrorBody = { error: { code: "VALIDATION", message: "Invalid request", details: error.issues } };
@@ -40,6 +49,7 @@ export async function parseBody<S extends z.ZodType>(c: Context, schema: S): Pro
   } catch {
     throw new AppError("VALIDATION", "Request body must be valid JSON");
   }
+  if (lostManage(c)) throw new Forbidden(CANT_MANAGE);
   const parsed = schema.safeParse(raw);
   if (!parsed.success) throw new AppError("VALIDATION", "Invalid request body", parsed.error.issues);
   return parsed.data;

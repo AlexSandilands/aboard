@@ -2,6 +2,7 @@
 import { SIGN_OUT_PATH, type SessionInfo } from "@repo/contracts";
 import { CheckIcon } from "lucide-react";
 import { Button } from "~/components/ui/button";
+import { desktopBridge } from "~/lib/desktopBridge";
 import { useOffline } from "~/state/connection";
 import { useAskToManage } from "~/state/devices";
 import { SettingsGroup } from "../shell/settingsLayout";
@@ -60,22 +61,28 @@ function Ask({ asked }: { asked: boolean }) {
   );
 }
 
-/** The last device that could signed out: there is nobody to ask, and the next to sign in gets it. */
+/** The last device that could signed out: there is nobody to ask, and the next browser to sign in gets it. */
 function NobodyManages() {
   const offline = useOffline();
+  // The app never gets it by signing in, whichever browser says yes to it (ADR 0051).
+  const app = desktopBridge() !== null;
   return (
     <>
       <div className="space-y-1.5">
         <h2 className="text-base font-semibold">No device can manage Cortex now</h2>
         <p className="max-w-md text-sm text-muted-foreground">
-          The next one to sign in can. To make it this one, sign out here and sign in again.
+          {app
+            ? "The next browser to sign in can. Sign in to Cortex in a browser, after signing out there if you're signed in, then allow this app from it."
+            : "The next browser to sign in can. To make it this one, sign out here and sign in again."}
         </p>
       </div>
-      <form method="post" action={SIGN_OUT_PATH}>
-        <Button type="submit" size="sm" disabled={offline}>
-          Sign out
-        </Button>
-      </form>
+      {app ? null : (
+        <form method="post" action={SIGN_OUT_PATH}>
+          <Button type="submit" size="sm" disabled={offline}>
+            Sign out
+          </Button>
+        </form>
+      )}
     </>
   );
 }

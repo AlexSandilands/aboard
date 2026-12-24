@@ -6,6 +6,7 @@ import {
   FLEET_JOIN_PATH,
   GITHUB_APP_CONNECT_PATH,
   PASSKEY_NEW_OPTIONS_PATH,
+  SERVER_MOVE_ALLOWED_PATH,
   SERVER_MOVE_ALLOW_PATH,
   SERVER_MOVE_KEY_PATH,
   PASSKEY_NEW_PATH,
@@ -26,7 +27,16 @@ import { publicOrigin, type SignInConfig } from "../signInConfig.ts";
 import { STAND_IN_PATH } from "../integrations/signIn/standIn.ts";
 import { addressKind } from "./addresses.ts";
 import { readSessionCookie } from "./authCookies.ts";
-import { LOCAL_OWNER, canManage, fromPage, ownerAtBrowser, setCaller } from "./caller.ts";
+import {
+  LOCAL_OWNER,
+  canManage,
+  deviceOf,
+  fromPage,
+  isLocalOwner,
+  ownerAtBrowser,
+  passedAsManager,
+  setCaller,
+} from "./caller.ts";
 import { forbidden, peerAddress, unauthorized } from "./guard.ts";
 import { cameThroughServe } from "../integrations/signIn/serveSocket.ts";
 import { readForwarding } from "./proxy.ts";
@@ -121,7 +131,14 @@ export function ownerOnlyTo(what: string): MiddlewareHandler {
  */
 function refusedToManage(c: Context, path: string, reading: boolean): Response | null {
   const program = !ownerAtBrowser(c);
-  if (canManage(c) || !needsManage(path, { reading, program })) return null;
+  if (!needsManage(path, { reading, program })) return null;
+  if (canManage(c)) {
+    passedAsManager(c);
+    return null;
+  }
+  // The browser comes back here from the new Cortex, another site, so with `local` it doesn't count as a page of ours. The
+  // answer's one-time state ties it to a move started here.
+  if (path === SERVER_MOVE_ALLOWED_PATH && isLocalOwner(deviceOf(c))) return null;
   // The routes that were always the owner's say so themselves, and count as no use of an agent's credential.
   return forbidden(
     c,
@@ -150,7 +167,7 @@ function refusalLog() {
 export interface PublicGuardOptions {
   config: Pick<Config, "port"> & Partial<Pick<Config, "bind" | "proxy" | "webPort">>;
   signIn: SignInConfig;
-  devices: Pick<DevicesService, "verify" | "keep">;
+  devices: Pick<DevicesService, "verify" | "keep" | "canManage">;
   /** The connections apps made by signing in, whose keys open the resource they were issued for only (ADR 0035). */
   connections: Pick<ConnectorAccess, "resourceOf">;
 }
@@ -305,7 +322,7 @@ export function publicGuard({ config, signIn, devices, connections }: PublicGuar
         "Only the owner changes this, signed in with a browser: it decides what tasks are started with",
       );
     }
-    setCaller(c, { device: accepted, address });
+    setCaller(c, { device: accepted, address, managesNow: () => devices.canManage(accepted.id) });
     const refused = refusedToManage(c, path, reading);
     if (refused) return refused;
     await withHeaders(c, next, origin);

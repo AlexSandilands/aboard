@@ -203,6 +203,37 @@ describe("the permission, over the API", () => {
     expect(await set(manager, managerId, true)).toBe(403);
   });
 
+  it("is asked for again once a body that was held back is here", async () => {
+    const { h, manager, other } = await two();
+    const [managerId, otherId] = [await idOf(manager), await idOf(other)];
+    const { devices, settings } = h.services;
+    /** The permission goes after the guard's check, while the server waits for the body. */
+    const late = (path: string, method: string, json: object) => {
+      devices.setCanManage(managerId, true);
+      const body = new ReadableStream(
+        {
+          pull(controller) {
+            devices.setCanManage(otherId, true);
+            devices.setCanManage(managerId, false);
+            controller.enqueue(new TextEncoder().encode(JSON.stringify(json)));
+            controller.close();
+          },
+        },
+        { highWaterMark: 0 },
+      );
+      const init = { method, body, duplex: "half", headers: { "content-type": "application/json" } };
+      return manager.request(path, init as RequestInit).then((r) => r.status);
+    };
+    const before = { devices: devices.list().length, name: settings.get().machineName };
+    expect(await late(canManagePath(managerId), "PUT", { canManage: true })).toBe(403);
+    expect(devices.canManage(managerId)).toBe(false);
+    expect(await late(DEVICES_PATH, "POST", { kind: "client", name: "late" })).toBe(403);
+    expect(await late("/api/settings", "PATCH", { machineName: "Late" })).toBe(403);
+    expect({ devices: devices.list().length, name: settings.get().machineName }).toEqual(before);
+    // What every device may change isn't held to it.
+    expect(await late("/api/settings", "PATCH", { customHandoffs: [] })).toBe(200);
+  });
+
   it("goes to the next sign-in once the last that had it signs out", async () => {
     const { h, manager, other } = await two();
     expect((await manager.request(`${DEVICES_PATH}/${await idOf(manager)}`, { method: "DELETE" })).status).toBe(204);
@@ -222,7 +253,7 @@ describe("the permission, over the API", () => {
     ).toBe(true);
     const signOut = async (b: Browser) => (await b.request(SIGN_OUT_PATH, { method: "POST" })).headers.get("location")!;
     const said = async (path: string) => (await testBrowser(h).request(path)).text();
-    const line = "the next one to sign in can";
+    const line = "the next browser to sign in can";
     expect(await said(await signOut(manager))).not.toContain(line);
     expect(await said(await signOut(second))).toContain(line);
   });

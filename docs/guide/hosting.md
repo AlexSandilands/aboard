@@ -349,7 +349,8 @@ To allow a device, do one of these:
 Any device can pause and resume Sail. Agents, machines and connected apps can never manage Cortex.
 
 You can't lock yourself out. The last device that can manage Cortex can't be switched off, and if you sign out of it, the
-next one to sign in can. If you can't reach any device that can, run this on the server's machine, then reload the page:
+next browser to sign in can. The desktop app can't by signing in: allow it from a browser. If you can't reach any device
+that can, run this on the server's machine, then reload the page:
 
 - with Docker: `docker compose exec cortex node /app/entrypoint.mjs sign-in devices`, then the same with
   `sign-in allow <id>`

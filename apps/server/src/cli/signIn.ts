@@ -44,6 +44,8 @@ export function runSignInCommand(
   const store = openServerStore(path);
   try {
     if (command === "setup") return printSetupLink(store, homeDir, out);
+    // Without the mark of the server's sign-in setup, which only the server can work out: after a new secret, owner or
+    // address, a device from before still reads as one that can.
     const devices = createDevicesService({ server: store, now: () => new Date() });
     return command === "devices" ? listDevices(devices, out) : allowDevice(devices, id!, out);
   } finally {
@@ -75,7 +77,7 @@ const when = (at: string | null) => (at ? at.slice(0, 16).replace("T", " ") + " 
 function listDevices(devices: DevicesService, out: Out): number {
   const browsers = browsersOf(devices);
   if (browsers.length === 0) {
-    out(`You're signed in nowhere. The first device to sign in can manage Cortex.`);
+    out(`You're signed in nowhere. The first browser to sign in can manage Cortex.`);
     return 0;
   }
   const asking = new Set(devices.asks().map((ask) => ask.id));
@@ -87,7 +89,7 @@ function listDevices(devices: DevicesService, out: Out): number {
   out(
     browsers.some((d) => d.canManage)
       ? `Let another one manage Cortex: ${BRAND.id}-server sign-in allow <id>`
-      : `None can manage Cortex, so the next to sign in can. Or: ${BRAND.id}-server sign-in allow <id>`,
+      : `None can manage Cortex, so the next browser to sign in can. Or: ${BRAND.id}-server sign-in allow <id>`,
   );
   return 0;
 }

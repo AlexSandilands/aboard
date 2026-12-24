@@ -29,6 +29,11 @@ export interface DevicesService {
     before?: string | null;
     /** A browser let in with a setup link: whoever made that has a shell on Cortex's computer. */
     canManage?: boolean;
+    /**
+     * The desktop app, let in by a browser that is signed in. It never gets the permission by itself, not even while no
+     * device has it: that browser may be one without it, and nobody signed in just now.
+     */
+    app?: boolean;
     /** The install the desktop app that signs in says it runs beside. */
     appOf?: string | null;
   }): {
@@ -61,8 +66,10 @@ export interface DevicesService {
    * the last one that can, VALIDATION for another kind of device, which never can.
    */
   setCanManage(id: string, canManage: boolean): Device;
-  /** Whether any signed-in browser can manage Cortex. While none can, the next to sign in gets it. */
+  /** Whether any signed-in browser can manage Cortex. While none can, the next browser to sign in gets it. */
   managed(): boolean;
+  /** Whether this one can now: false for one that is gone or has run out. */
+  canManage(id: string): boolean;
   /** This browser asks to manage Cortex. Asking twice is one ask; one that can already has nothing to ask. */
   ask(id: string): void;
   /** Its ask goes, as it took it back or was told Not now. Nothing happens when it asks for nothing any more. */
@@ -142,7 +149,8 @@ export function createDevicesService(
       );
 
   return {
-    add({ kind, name, instanceId, inUse = false, replaces = null, before = null, canManage = false, appOf = null }) {
+    add({ kind, name, instanceId, inUse = false, replaces = null, before = null, canManage = false, ...from }) {
+      const { app = false, appOf = null } = from;
       const now = core.now();
       const { id, token, secretHash } = newCredential();
       const record: DeviceRecord = {
@@ -171,7 +179,7 @@ export function createDevicesService(
           // go, as the one it was before may be among them.
           const was = before === null ? null : repo.get(before);
           if (was) repo.delete(was.id);
-          record.canManage = canManage || (was?.canManage ?? false) || managers().length === 0;
+          record.canManage = canManage || (was?.canManage ?? false) || (!app && managers().length === 0);
           record.askedAt = record.canManage ? null : (was?.askedAt ?? null);
           record.appOf ??= was?.appOf ?? null;
         }
@@ -257,6 +265,10 @@ export function createDevicesService(
     },
 
     managed: () => managers().length > 0,
+    canManage(id) {
+      const record = repo.get(id);
+      return current(record) && record.canManage;
+    },
 
     ask(id) {
       const record = repo.get(id);

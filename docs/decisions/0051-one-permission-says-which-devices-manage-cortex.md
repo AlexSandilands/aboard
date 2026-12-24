@@ -31,12 +31,16 @@ Whatever closes this must not close out the owner. There is nobody else to let t
 ### Who has it
 
 - **A new device starts without it**, whichever browser let it in. Another device that has it allows it.
-- **When no signed-in device has it, the next one to sign in gets it.** That one rule covers the first device after setup,
+- **When no signed-in device has it, the next browser to sign in gets it.** That one rule covers the first device after setup,
   a permission that ran out with its 90 days, and one that was signed out.
+- **The desktop app never gets it by signing in**, not even then. A browser that is signed in already says yes to the app, and
+  nobody proves again that they are the owner. Otherwise a device without the permission could sign in an app of its own
+  and have it.
 - **Devices signed in at the update keep it.**
 - **The last one can't be switched off.** Signing out of it is allowed, since the rule above covers it.
-- **Signing in again in the same browser keeps its name and permission**, while it still has its old cookie, even an
-  expired one. The cookie proves which device it was, and signing in proves the owner.
+- **Signing in again in the same browser keeps its name and permission**, while it still has its old cookie. The cookie
+  proves which device it was, and signing in proves the owner. After its 90 days that rarely helps: the browser drops the
+  cookie, and the next device added clears the expired rows.
 - **A setup link gives it**, as making one takes a shell on Cortex's own computer. So does `sign-in allow <id>` there, for
   when no device that has it is at hand.
 - **With `local` sign-in, a page on this computer always has it.** Anyone there can read the database anyway.
@@ -47,7 +51,8 @@ Whatever closes this must not close out the owner. There is nobody else to let t
 ### Where it is checked
 
 - **On the server, at every request, from the row.** The guard asks `needsManage` (`http/managePaths.ts`) for each path,
-  right after it knows who calls. Taking the permission away works from the next request.
+  right after it knows who calls, and `parseBody` asks again once the body is here, as a sender can hold it back. Taking the
+  permission away works from the next request.
 - **Closed by default.** Whole path families are closed (`/api/devices`, `/api/sail`, `/api/fleet`, …) and what is open in
   them is listed by name. A test lists every route that writes by who may use it, and fails for one that is in no list.
 - **Beside the check for the owner, never in its place.** Something open to every device of the owner's is still refused to
@@ -69,6 +74,16 @@ Whatever closes this must not close out the owner. There is nobody else to let t
   device of the owner's, so the test's list is where that gets decided.
 - Writes to `/api/backup` were open to an agent's credential and to a program on a `local` Cortex's computer. They now take
   a page on a device that can manage Cortex. The scheduled backups are the server's own and don't change.
+- **One answer comes back without it.** With `local` sign-in the browser returns from the new Cortex, another site, to
+  `/api/server-moves/allowed`, so it doesn't count as a page of this server. The guard lets that path through, as its one-time
+  state belongs to a move started here.
+- A code for an app or a server move that was given out just before the permission was taken away still works until it
+  expires, two minutes at most. What came of it is in the lists, to disconnect or cancel.
+- Any device may fill in the time zone while the server has none (`POST /api/settings/time-zone`). Changing it takes the
+  permission.
+- `sign-in devices` can't tell a cookie from another sign-in setup, so it may list a device as able to manage that the
+  server doesn't count. `sign-in allow` works all the same.
+- The machine page's switch goes by what the app says of itself, which nothing checks. The row says so and names the device.
 - Agents may still make and change recurring rules: what those make waits for approval.
 - **It doesn't contain a device completely.** One without the permission can approve tasks and start agents, and an agent
   that runs on Cortex's own computer can reach what that computer's user can. The permission guards against a mistake, a

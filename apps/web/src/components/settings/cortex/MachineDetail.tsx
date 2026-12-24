@@ -17,6 +17,7 @@ import {
   useUpdateMachine,
 } from "~/state/fleet";
 import { useDevices, useSetCanManage } from "~/state/devices";
+import { formatRelativeTimeLabel } from "~/lib/timestampFormat";
 import { useSailMachines, useUpdateMachineLimits } from "~/state/sailFleet";
 import { DetailBody, DetailHeader, DetailSection } from "../agents/SplitCard";
 import { confirmsTrust, plural, removeMachineText, t3Line, TRUST_LEVELS } from "../fleet/fleet.logic";
@@ -166,8 +167,9 @@ function MachineSettings({ machine, several, here }: { machine: Machine; several
 }
 
 /**
- * "Can manage Cortex" (ADR 0051), for the desktop app on the machine: the app says which runner is beside it, so the row
- * names the device it changes. One row an app, as two of its sign-ins can be from there. Nothing where no app is signed in.
+ * "Can manage Cortex" (ADR 0051), for the desktop app on the machine: the app says which runner is beside it, and nothing
+ * checks that, so the row says it is the app's word and names the device it changes. One row an app, as two of its
+ * sign-ins can be from there. Nothing where no app is signed in.
  */
 function AppManages({ instanceId, here }: { instanceId: string | null; here: boolean }) {
   const { data } = useDevices();
@@ -186,7 +188,7 @@ function AppManages({ instanceId, here }: { instanceId: string | null; here: boo
               ? "You're using it now. Turn it off from another device."
               : `You can change these Server settings from the app ${here ? "here" : "on this computer"}. Its agents never can.`
           }
-          status={`Signed in as ${device.name}`}
+          status={`${device.name}, which says it runs here. Signed in ${formatRelativeTimeLabel(device.createdAt)}.`}
           control={
             <Switch
               aria-label={`${device.name} can manage Cortex`}

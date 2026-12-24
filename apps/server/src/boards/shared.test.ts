@@ -2,6 +2,7 @@ import {
   BOARDS_PATH,
   DEVICES_PATH,
   MANAGE_ASK_PATH,
+  SERVER_MOVE_ALLOWED_PATH,
   SESSION_PATH,
   localTimeZone,
   type AppSettings,
@@ -12,7 +13,7 @@ import {
 } from "@repo/contracts";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { AppContext } from "../app.ts";
+import { createApp, type AppContext } from "../app.ts";
 import { joinBoard } from "../fleet/runner/join.ts";
 import { agentsFull } from "../sail/limits.ts";
 import { openServerStore } from "./store.ts";
@@ -155,6 +156,42 @@ describe("the devices of a cloud server", TIMEOUT, () => {
       expect(await read<BoardList>(other.request(`${at}${BOARDS_PATH}`))).toMatchObject({ canManage: false });
     }
     expect(s.host.list()).toHaveLength(2);
+  });
+
+  it("lets nobody else use a route of the server's own that writes", async () => {
+    const s = await boardsServer(CLOUD);
+    const manager = await signIn(s);
+    const other = await signIn(s);
+    const { token } = await read<{ token: string }>(
+      manager.request(DEVICES_PATH, { method: "POST", json: { kind: "client", name: "agent" } }),
+    );
+    // Those `publicGuard.test.ts` can't list, as its harness has no server around the board.
+    const routes = createApp(s.host.moving.contextOf(s.host.defaultId())!).routes.filter(
+      ({ method, path }) =>
+        !["ALL", "GET"].includes(method) &&
+        /^\/api\/(?:boards|project-moves|server-moves|old-boards|board-files)(?:\/|$)/.test(path),
+    );
+    for (const family of ["boards", "project-moves", "server-moves", "old-boards", "board-files"]) {
+      expect([family, routes.some(({ path }) => path.startsWith(`/api/${family}`))]).toEqual([family, true]);
+    }
+    const headers = { authorization: `Bearer ${token}`, "content-type": "application/json" };
+    for (const { method, path } of routes) {
+      const url = path.replace(/:\w+(\{[^}]*\})?/g, "x");
+      expect([method, path, (await other.request(url, { method, json: {} })).status]).toEqual([method, path, 403]);
+      const program = await fetch(`${s.server.url}${url}`, { method, headers, body: "{}" });
+      expect([method, path, program.status]).toEqual([method, path, 403]);
+    }
+  });
+
+  it("lets the new Cortex's answer to a move back in on this computer, and nothing else from another site", async () => {
+    const s = await boardsServer(ON_THIS_COMPUTER);
+    const ask = (path: string) => fetch(`${s.server.url}${path}`, { headers: { "sec-fetch-site": "cross-site" } });
+    const back = await ask(`${SERVER_MOVE_ALLOWED_PATH}?${new URLSearchParams({ state: "x", code: "y" }).toString()}`);
+    expect(back.status).toBe(400);
+    expect(await back.text()).toContain("Start it again in Settings, under Move server");
+    for (const path of ["/api/server-moves/current", `${SERVER_MOVE_ALLOWED_PATH}/`, DEVICES_PATH]) {
+      expect([path, (await ask(path)).status]).toEqual([path, 403]);
+    }
   });
 
   it("tells every board's pages when a device asks and is allowed, and keeps both through a restart", async () => {

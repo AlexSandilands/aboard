@@ -193,7 +193,7 @@ export const SessionInfo = z.object({
   canManage: z.boolean().default(false),
   /** When this browser asked to; null while it doesn't ask. */
   askedAt: z.string().nullable().default(null),
-  /** Whether any signed-in device can. While none can, the next to sign in gets it. */
+  /** Whether any signed-in device can. While none can, the next browser to sign in gets it. */
   managed: z.boolean().default(true),
   /** Who asks, for a device that can answer; empty for every other. */
   asks: z.array(ManageAsk).default([]),

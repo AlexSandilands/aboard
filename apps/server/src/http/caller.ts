@@ -7,6 +7,10 @@ export interface Caller {
   /** Null where nobody has to be signed in. */
   device: Device | null;
   address: string | null;
+  /** Whether the device can manage Cortex as its row says now; without it, what `device` said as the request came in. */
+  managesNow?: () => boolean;
+  /** The guard let the request through as one from a device that can manage Cortex (managePaths.ts). */
+  asManager?: boolean;
 }
 
 /**
@@ -51,15 +55,28 @@ export function ownerAtBrowser(c: Context): boolean {
 }
 
 /**
- * Whether the caller can manage Cortex (ADR 0051): the owner at a browser, on a device that was allowed to. The guard reads
- * the device at each request, so it is as it is now. Beside `ownerAtBrowser`, never in its place: a program is no browser.
+ * Whether the caller can manage Cortex (ADR 0051): the owner at a browser, on a device that was allowed to. Read
+ * from its row each time, so it is as it is now. Beside `ownerAtBrowser`, never in its place: a program is no browser.
  */
-export const canManage = (c: Context): boolean => ownerAtBrowser(c) && deviceOf(c)!.canManage;
+export const canManage = (c: Context): boolean =>
+  ownerAtBrowser(c) && (callers.get(c)?.managesNow?.() ?? deviceOf(c)!.canManage);
 
 /** By context, not by request: a body limit puts another request in its place (hono/body-limit). */
 const callers = new WeakMap<Context, Caller>();
 
 export const setCaller = (c: Context, caller: Caller): void => void callers.set(c, caller);
+
+/** The guard says it let this request through because its device can manage Cortex. */
+export function passedAsManager(c: Context): void {
+  const caller = callers.get(c);
+  if (caller) callers.set(c, { ...caller, asManager: true });
+}
+
+/**
+ * Whether the permission the guard let this request through on is gone since. A sender can hold its body back for as long
+ * as it likes, so whoever reads one asks again once it is here.
+ */
+export const lostManage = (c: Context): boolean => callers.get(c)?.asManager === true && !canManage(c);
 
 /** The device whose credential the guard accepted for this request; null for one that needed none. */
 export const deviceOf = (c: Context): Device | null => callers.get(c)?.device ?? null;

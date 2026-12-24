@@ -7,6 +7,7 @@ import {
   BRAND,
   SESSION_PATH,
   SIGN_IN_PAGE_PATH,
+  SIGN_OUT_PATH,
 } from "@repo/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createAppSignInCodes } from "../services/access/appSignIn.ts";
@@ -102,6 +103,21 @@ describe("signing the desktop app in through the browser", () => {
       `${APP_SIGN_IN_PATH}?${new URLSearchParams({ ...fields, runner: "<b>" }).toString()}`,
     );
     expect(await odd.text()).not.toContain("<b>");
+  });
+
+  it("gives the app no permission while no device has it: the browser that says yes may lack it too", async () => {
+    const h = cloud();
+    const manager = await signInBrowser(h);
+    const other = await signInBrowser(h);
+    await manager.request(SIGN_OUT_PATH, { method: "POST" });
+    expect(h.services.devices.managed()).toBe(false);
+    const { secret, fields } = appRequest();
+    const code = (await answer(other, fields)).searchParams.get("code")!;
+    expect((await trade(testBrowser(h), code, secret)).status).toBe(200);
+    expect(h.services.devices.managed()).toBe(false);
+    // Signing in with a browser still gives it, so nobody is locked out.
+    await signInBrowser(h);
+    expect(h.services.devices.managed()).toBe(true);
   });
 
   it("sends a browser that isn't signed in to sign in first, and back to the question", async () => {

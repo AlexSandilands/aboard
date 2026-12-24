@@ -412,13 +412,15 @@ does allows it. It covers the Server pages of Settings, Sail's automations and A
 | | Sail's automations, yes to a drafted one included, Agent controls, recurring rules |
 
 - **Where it is checked.** The guard asks `needsManage` (`http/managePaths.ts`) at each request, from the row, so taking it
-  away works at the next one. Whole path families are closed and what is open in them is listed by name. Routes that need
+  away works at the next one, and `parseBody` asks again once a body is here. Whole path families are closed and what is
+  open in them is listed by name. Routes that need
   no credential ask for themselves: adding a passkey, connecting an app, and letting a server move here.
   `publicGuard.test.ts` lists every route that writes by who may use it, and fails for one in no list. The check stands
   beside the one for the owner: what is open to every device of theirs is still refused to a program.
-- **The next to sign in gets it when no signed-in device has it** (`managed()` in `services/access/devices.ts`): the first
+- **The next browser to sign in gets it when no signed-in device has it** (`managed()` in `services/access/devices.ts`): the first
   one after setup, and after the last one ran out or signed out. A setup link gives it too. A device whose cookie is from
-  another sign-in setup (a new secret, owner or address) doesn't count, since its cookie opens nothing.
+  another sign-in setup (a new secret, owner or address) doesn't count, since its cookie opens nothing. The desktop app never
+  gets it that way: a browser that may lack it says yes to the app, and nobody signs in anew.
 - **Signing in again in the same browser** keeps its name and permission, while it has its old cookie.
 - **The last one can't be switched off.** It can sign out, and its window and the signed-out page say who gets it next.
 - **From a shell** on Cortex's computer, `<id>-server sign-in devices` lists the devices and `sign-in allow <id>` gives one
@@ -433,7 +435,8 @@ does allows it. It covers the Server pages of Settings, Sail's automations and A
 - **In the web app** (`useCanManage`, `useCantManage` in `state/queries.ts`), which only hides what the server refuses: the
   Server group is one page with **Ask to manage Cortex** (`cortex/AskPage.tsx`; `PAGE_NEEDS`), and Automations, Agent
   controls and the automation editors are read-only (`EditingControls needsManage`) under a line saying why
-  (`shell/ManageNotice.tsx`). Where nobody can manage any more, the page says to sign out and in again.
+  (`shell/ManageNotice.tsx`). Where nobody can manage any more, the page says to sign out and in again, or in the
+  desktop app to sign in with a browser.
 
 What it doesn't do: a device without it can start agents, and one that runs on Cortex's own computer reaches what that
 computer's user can.
