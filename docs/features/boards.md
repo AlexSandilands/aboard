@@ -131,7 +131,7 @@ menu: **Name and colour…**, **Download as a file** ([board files](board-moves.
 
 `boardActions` decides what a row offers and the server checks again. A refusal (agents at work, a name taken) shows in
 the window that asked, which stays open while its request runs, as closed it would lose the answer. **Archive…** is
-disabled on the last board that runs, and says why. A delete is typed, and the question says what goes and which copies
+disabled on the last board that runs (one that couldn't be opened doesn't), and says why. A delete is typed, and the question says what goes and which copies
 stay (`deleteText`).
 
 **New board…** suggests the first colour no board has (`nextBoardColor`), and opens the board it made. **Add from a

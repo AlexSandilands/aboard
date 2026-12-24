@@ -2000,6 +2000,46 @@ describe("the settings of boards brought in", { timeout: PROCESS_TEST_TIMEOUT },
       expect(pausedOn(cloud)).toBe(true);
     });
 
+    it("but not for a switch for every project that came and was turned off since", async () => {
+      const [old, another] = [await oldFolder(), await oldFolder()];
+      const db = openDatabase(join(old.dir, "data.sqlite"));
+      createRepos(db).sailSettings.upsert({
+        automation: SAIL_START_PLANNED,
+        scopeKind: "board",
+        scopeId: null,
+        mode: "on",
+        lastOnMode: null,
+        lastOnAt: null,
+        config: {},
+        updatedAt: AT,
+      });
+      db.close();
+      const cloud = await cortexOn(old.dir);
+      await bring(cloud);
+      expect(await sailOf(cloud)).toEqual({ sail: "paused" });
+
+      const ctx = cloud.host.moving.contextOf(cloud.host.defaultId())!;
+      ctx.services.sail.setPaused(false);
+      expect(await sailOf(cloud)).toEqual({ sail: "on" });
+      ctx.services.sail.setScope("board", null, SAIL_START_PLANNED, { mode: "off" });
+      // The board that came still has its own row, which nothing reads.
+      const left = "SELECT mode FROM sail_settings WHERE scope_kind = 'board'";
+      expect(cloud.host.list().flatMap((b) => cloud.host.moving.contextOf(b.id)!.db.prepare(left).all())).toEqual([
+        { mode: "on" },
+      ]);
+      expect(await sailOf(cloud)).toEqual({ sail: "off" });
+
+      const work = mkdtempSync(join(tmpdir(), `${BRAND.id}-file-`));
+      try {
+        const path = join(work, "some.boards");
+        await exportOldFolder(another.dir, path, { runners: [] });
+        expect((await importFile(await ownerBrowser(cloud), path)).status).toBe(200);
+      } finally {
+        rmSync(work, { recursive: true, force: true });
+      }
+      expect(pausedOn(cloud)).toBe(false);
+    });
+
     it("and leave it as it was when none came in", async () => {
       const old = await oldFolder();
       const cloud = await cortexOn(old.dir);

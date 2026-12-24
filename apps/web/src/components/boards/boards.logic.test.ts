@@ -136,6 +136,9 @@ describe("the Boards page", () => {
   it("keeps the last board that runs, and has its menu say why", () => {
     expect(can(main, list([main, old]))).toEqual(["edit", "download", "lastOpen"]);
     expect(can(broken, list([broken, old]))).toEqual(["edit", "retry"]);
+    // One that couldn't be opened doesn't run either.
+    expect(can(main, list([main, broken, old]))).toEqual(["edit", "download", "lastOpen"]);
+    expect(can(broken, list([main, broken]))).toEqual(["edit", "retry", "delete"]);
   });
 
   it("lets anybody but the owner only open one", () => {

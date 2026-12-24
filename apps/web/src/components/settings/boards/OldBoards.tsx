@@ -1,7 +1,7 @@
 import { typedPathMatches, type OldBoard, type OldBoardsView } from "@repo/contracts";
 import { useLocation } from "@tanstack/react-router";
 import { FolderInputIcon } from "lucide-react";
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useState, type ReactNode } from "react";
 import { Button } from "~/components/ui/button";
 import {
   Dialog,
@@ -14,7 +14,7 @@ import {
 } from "~/components/ui/dialog";
 import { Input } from "~/components/ui/input";
 import { Spinner } from "~/components/ui/spinner";
-import { clearSettledError } from "~/lib/request.logic";
+import { clearSettledError, currentAnswer } from "~/lib/request.logic";
 import {
   useBringingSail,
   useBringOldBoards,
@@ -135,7 +135,14 @@ export function OldBoards() {
             }}
           />
         ) : (
-          <LeftWindow data={data} brought={data.brought} onRemove={() => setRemoving(true)} onClose={close} />
+          <LeftWindow
+            data={data}
+            brought={data.brought}
+            current={currentAnswer(view)}
+            unread={view.error ? { message: view.error.message, tryAgain } : null}
+            onRemove={() => setRemoving(true)}
+            onClose={close}
+          />
         )
       ) : state === "ready" ? (
         <BringWindow
@@ -186,7 +193,7 @@ function BringWindow({
   onBring: () => void;
   onClose: () => void;
 }) {
-  const sail = useBringingSail(true);
+  const sail = useBringingSail();
   const { boards, unreadable, movedAlready, dataDir } = report;
   return (
     // It stays open while it brings them: closed, it would lose the answer.
@@ -256,18 +263,24 @@ function BringWindow({
 function LeftWindow({
   data: { report, removed },
   brought,
+  current,
+  unread,
   onRemove,
   onClose,
 }: {
   data: FoundOldBoards;
   brought: Brought;
+  /** `data` is as the folder is now. Until then what removing it would lose isn't known, so it can't be removed. */
+  current: boolean;
+  /** Why the folder couldn't be read again. */
+  unread: { message: string; tryAgain: ReactNode } | null;
   onRemove: () => void;
   onClose: () => void;
 }) {
   const dismiss = useDismissOldBoards();
   const colors = new Map(useBoards().data?.boards.map(({ id, color }) => [id, color]));
   // Once its boards are here, a refusal says why the folder can't be removed.
-  const refusal = removed ? null : report.refusal;
+  const refusal = removed || unread ? null : report.refusal;
   const { title } = oldBoardsLeft(brought, { removed, unreadable: report.unreadable.length });
   return (
     <Dialog open onOpenChange={(next) => !next && !dismiss.isPending && onClose()}>
@@ -287,6 +300,14 @@ function LeftWindow({
           {refusal ? (
             <Callout tone="warning">
               <p className="wrap-anywhere">The old folder can&apos;t be removed yet. {refusal}</p>
+            </Callout>
+          ) : null}
+          {unread && !removed ? (
+            <Callout tone="warning">
+              <p className="wrap-anywhere">
+                The old folder couldn&apos;t be checked, so it can&apos;t be removed yet. {unread.message}
+              </p>
+              <div>{unread.tryAgain}</div>
             </Callout>
           ) : null}
           {dismiss.error ? (
@@ -312,7 +333,7 @@ function LeftWindow({
               {dismiss.isPending ? "Dismissing…" : "Dismiss"}
             </Button>
           ) : (
-            <Button size="sm" variant="destructive-outline" disabled={refusal !== null} onClick={onRemove}>
+            <Button size="sm" variant="destructive-outline" disabled={!current || refusal !== null} onClick={onRemove}>
               Remove the old folder…
             </Button>
           )}

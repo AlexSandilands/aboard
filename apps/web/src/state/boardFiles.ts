@@ -4,55 +4,66 @@ import {
   OLD_BOARDS_SETTINGS_PATH,
   type BoardFilesView,
   type BoardUpload,
+  type BringingSail,
   type BroughtBoards,
   type DismissOldBoardsInput,
   type OldBoardsView,
   type RemoveOldFolderInput,
 } from "@repo/contracts";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  mutationOptions,
+  queryOptions,
+  useMutation,
+  useQuery,
+  useQueryClient,
+  type QueryClient,
+} from "@tanstack/react-query";
 import { toastManager } from "~/components/ui/toast";
 import { bringBody, partRange, uploadParts } from "~/components/settings/boards/boardFiles.logic";
 import { api, ApiError, apiBytes } from "~/lib/api";
 import { toBoard } from "~/lib/boardAddress";
+import { currentAnswer } from "~/lib/request.logic";
 import { queryKeys } from "./queries";
 
 // Bringing boards into Cortex (docs/features/board-moves.md#migrating-into-cortex): the old board server's folder on
 // Cortex's computer, and board files exported and imported.
 
-export function useOldBoards(enabled = true) {
-  return useQuery({
-    queryKey: queryKeys.oldBoards,
-    queryFn: ({ signal }) => api<OldBoardsView>(OLD_BOARDS_PATH, { signal }),
-    enabled,
-    // What stands in the way (the old server running) changes outside this page.
-    refetchOnMount: "always",
-  });
-}
+export const oldBoardsQuery = queryOptions({
+  queryKey: queryKeys.oldBoards,
+  queryFn: ({ signal }) => api<OldBoardsView>(OLD_BOARDS_PATH, { signal }),
+  // What stands in the way (the old server running) changes outside this page.
+  refetchOnMount: "always",
+});
+
+export const useOldBoards = () => useQuery(oldBoardsQuery);
 
 /**
  * `replaceStarter`: the desktop's first run asked for this bring, which takes the place of the starter board while it is
  * untouched. The page may be that board's, gone once the bring is done: it opens the same line again at the address of no
  * board, which is the first board brought, where what is left shows.
  */
-export function useBringOldBoards({ replaceStarter = false } = {}) {
-  const client = useQueryClient();
-  return useMutation({
+export const useBringOldBoards = ({ replaceStarter = false } = {}) =>
+  useMutation(bringOldBoards(useQueryClient(), replaceStarter));
+
+export const bringOldBoards = (client: QueryClient, replaceStarter: boolean) =>
+  mutationOptions({
     mutationFn: () =>
       api<BroughtBoards>(`${OLD_BOARDS_PATH}/bring`, {
         method: "POST",
         body: bringBody(replaceStarter),
       }),
-    onSuccess: () => {
+    onSuccess: (brought) => {
+      // They are here whether or not the folder can be read again, so its window never offers them twice.
+      client.setQueryData(oldBoardsQuery.queryKey, (view) => (view?.found ? { ...view, brought } : view));
       if (replaceStarter) location.assign(`${location.origin}/${OLD_BOARDS_SETTINGS_PATH}`);
     },
-    // Held until the folder is read again, so its window goes straight on to what is left.
+    // The folder is read again for what removing it would lose, which the window waits for.
     onSettled: () =>
       Promise.all([
         client.invalidateQueries({ queryKey: queryKeys.oldBoards }),
         client.invalidateQueries({ queryKey: queryKeys.boards }),
       ]),
   });
-}
 
 export function useRemoveOldFolder() {
   const client = useQueryClient();
@@ -81,16 +92,22 @@ export function useDismissOldBoards() {
   });
 }
 
-/** What adding boards would do to Sail, asked as their window opens. */
-export function useBringingSail(enabled: boolean) {
-  return useQuery({
-    queryKey: queryKeys.boardFiles,
-    queryFn: ({ signal }) => api<BoardFilesView>(BOARD_FILES_PATH, { signal }),
-    enabled,
-    // Any board's switches change it, which this page doesn't hear of.
-    staleTime: 0,
-  }).data?.sail;
-}
+export const bringingSailQuery = queryOptions({
+  queryKey: queryKeys.boardFiles,
+  queryFn: ({ signal }) => api<BoardFilesView>(BOARD_FILES_PATH, { signal }),
+  // Any board's switches change it, which this page doesn't hear of.
+  staleTime: 0,
+});
+
+/** What the last read says of Sail; undefined while it is read again or when that failed, as Sail may have changed. */
+export const sailNow = (read: {
+  data: BoardFilesView | undefined;
+  error: unknown;
+  isFetching: boolean;
+}): BringingSail | undefined => (currentAnswer(read) ? read.data?.sail : undefined);
+
+/** What adding boards would do to Sail, asked each time their window opens. */
+export const useBringingSail = () => sailNow(useQuery(bringingSailQuery));
 
 /** Where a board file of one board, or of every board, downloads from. */
 export const exportHref = (boardId: string | null): string =>

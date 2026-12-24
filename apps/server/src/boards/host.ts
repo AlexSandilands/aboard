@@ -40,7 +40,7 @@ import { applySwitch } from "../serverMoves/staged.ts";
 import { createProjectMoves, type ProjectMoves } from "../projectMoves/index.ts";
 import { createAppSignInCodes, type AppSignInCodes } from "../services/access/appSignIn.ts";
 import { SAIL_PAUSED_KEY } from "../services/sailKeys.ts";
-import { sailOnBoard, sailSwitchedOn } from "../services/sailOn.ts";
+import { sailOnBoard, sailOnRunningBoard, sailSwitchedOn } from "../services/sailOn.ts";
 import { noSharedChange, type SharedChange } from "../services/sharedRepos.ts";
 import { createFailureLimit, type FailureLimit } from "../services/access/failureLimit.ts";
 import { applyTimeZone, storedTimeZone } from "../services/timeZone.ts";
@@ -299,7 +299,7 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
     });
   const sailState = (): BringingSail => {
     if (store.settings.get(SAIL_PAUSED_KEY) === true) return "paused";
-    return sailSwitchedOn(store.db) || running().some(({ ctx }) => sailOnBoard(ctx.db)) ? "on" : "off";
+    return sailSwitchedOn(store.db) || running().some(({ ctx }) => sailOnRunningBoard(ctx.db)) ? "on" : "off";
   };
   const atWork = (ctx: BoardContext): number => agentsAtWork(ctx.services, new Date());
   const changed = (): void => {

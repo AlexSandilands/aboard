@@ -94,7 +94,9 @@ export interface BoardActions {
 }
 
 export function boardActions(board: ListedBoard, { boards, current, canManage }: BoardList): BoardActions {
-  const others = boards.some(({ id, state }) => id !== board.id && state !== "archived");
+  const others = boards.filter(({ id }) => id !== board.id);
+  // One that couldn't be opened doesn't run, so it isn't what lets the last one go, though it is enough for a delete.
+  const othersRun = others.some(({ state }) => state === "open");
   const archived = board.state === "archived";
   // One that is leaving isn't deleted or turned on while the server's move may still need it.
   const moving = board.moved?.state === "moving";
@@ -102,12 +104,12 @@ export function boardActions(board: ListedBoard, { boards, current, canManage }:
     open: board.id !== current && board.error === null,
     edit: canManage && !archived,
     download: canManage && board.error === null,
-    archive: canManage && board.state === "open" && others,
-    lastOpen: canManage && board.state === "open" && !others,
+    archive: canManage && board.state === "open" && othersRun,
+    lastOpen: canManage && board.state === "open" && !othersRun,
     // Not while the server moves away, which refuses it: cancelling or rolling back the move turns it on.
     restore: canManage && archived && !moving,
     retry: canManage && board.state === "failed",
-    delete: canManage && board.state !== "open" && others && !moving,
+    delete: canManage && board.state !== "open" && others.some(({ state }) => state !== "archived") && !moving,
   };
 }
 

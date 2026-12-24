@@ -11,9 +11,20 @@ const any = (db: Db, sql: string): boolean => db.prepare(`${sql} LIMIT 1`).get()
 export const sailSwitchedOn = (db: Db): boolean =>
   any(db, "SELECT 1 FROM sail_settings WHERE mode IN ('on', 'preview')");
 
-/** In a board's database: its switches, or a recurring task, which has its own. */
-export const sailOnBoard = (db: Db): boolean =>
-  sailSwitchedOn(db) || any(db, "SELECT 1 FROM sail_recurring WHERE enabled = 1");
+const recursOn = (db: Db): boolean => any(db, "SELECT 1 FROM sail_recurring WHERE enabled = 1");
+
+/**
+ * In the database of a board that comes, before its settings are shared: its switches, those for every project too, or a
+ * recurring task, which has its own.
+ */
+export const sailOnBoard = (db: Db): boolean => sailSwitchedOn(db) || recursOn(db);
+
+/**
+ * In the database of a board that runs here. Its switches for every project are the server's (ADR 0050): rows of them
+ * left from before are never read, so they don't count.
+ */
+export const sailOnRunningBoard = (db: Db): boolean =>
+  any(db, "SELECT 1 FROM sail_settings WHERE scope_kind <> 'board' AND mode IN ('on', 'preview')") || recursOn(db);
 
 /** The same of a dump. */
 export const sailOnInDump = (dump: Pick<BoardDump, "sail_settings" | "sail_recurring">): boolean =>

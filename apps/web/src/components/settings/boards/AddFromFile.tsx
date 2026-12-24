@@ -80,7 +80,7 @@ function FileWindow({
   /** The file the request was for: its answer isn't another's, chosen since. */
   const [sent, setSent] = useState<File | null>(null);
   const [cancelled, setCancelled] = useState(false);
-  const sail = useBringingSail(true);
+  const sail = useBringingSail();
   const colors = new Map(useBoards().data?.boards.map(({ id, color }) => [id, color]));
   const busy = adding.isPending;
   const mine = sent === file;
