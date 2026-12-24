@@ -113,6 +113,6 @@ const machineThreadsSeen = (task: Pick<TaskSummary, "links">, at: Date): Pick<Ta
  */
 export function machineAgentsFull(s: Services, machineId: string, at: Date): boolean {
   const active = activeRuns(s, at, machineId) + machineWorkingAgents(s, machineId, at);
-  if (active >= s.sail.machineLimits(machineId).here.maxConcurrent) return true;
+  if (active >= s.sail.machineLimits(machineId).limits.maxConcurrent) return true;
   return roomOnMachine(s.sail.machineShareOn(machineId, at), active) <= 0;
 }

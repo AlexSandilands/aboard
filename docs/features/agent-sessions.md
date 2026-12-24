@@ -275,7 +275,7 @@ A provider (T3 Code, Claude Code, Codex, GitHub Copilot, Antigravity: `PROVIDERS
 opt-in, and the `providers` setting keeps `{ id, enabled, cliPath }` for each one added. **Settings → Providers** is a switch per offered provider (`CloudProvidersSection`): the agents the machines use for the board's
 tasks. Each CLI, its path and its login are the machine's own: **On each machine**, under the switches, has a card per
 machine with each switched-on provider's CLI (found, version, a path set for that machine), the board's MCP entry in
-it, its models and **Rescan**, and its card under Settings → Cortex says which are ready
+it, its models and **Rescan**, and its status under Settings → Cortex says which are ready
 ([Fleet](fleet.md#status-and-logins)). A
 provider that isn't added, or is switched off, shows nowhere else: not in the plan dialogs and T3 menus
 (`canStartProjectT3Thread`), the Models page's columns, or the model pickers' provider tabs. A provider the board
@@ -336,7 +336,7 @@ and, on each launch, links the user's `~/.gemini/config/skills` and `~/.gemini/a
 file at either link path makes that fail on every launch with only a logged warning (t3code #45309), so the board skills
 never reach Antigravity threads in T3. On each runner, `t3AntigravityLinks.ts` finds such files for its readiness
 (`t3:antigravity-links` in `/fleet/status`, only where T3 Code has an Antigravity profile, read afresh at each status, outside the minute's cache: it is a few
-`lstat`s), and the machine's card shows "T3 Code's Antigravity skill links are broken" under T3 Code threads with a
+`lstat`s), and the machine's status shows "T3 Code's skill links are broken" with a
 **Repair** that runs the runner's own `t3.antigravity-links.repair` operation
 ([fixing from the board](fleet.md#fixing-from-the-board)). There is no route for it on any server.
 
@@ -374,7 +374,7 @@ The hand-off menu on a card and in the panel offers **New Claude Code session…
 Copilot CLI session…** and **New Antigravity session…** on any open task, and on an epic (finished ones too), for each
 offered CLI whose hand-off entry is on (`handoffMenus`). The session runs on the task's machine
 ([Started by a cloud board](#started-by-a-cloud-board)), so a CLI is greyed out, with the reason and a link to the
-machine's card, only when the machine's checks say it can't open there (`heldHandoffClis`, `cliSessionAvailability`);
+machine's settings, only when the machine's checks say it can't open there (`heldHandoffClis`, `cliSessionAvailability`);
 what isn't known for sure is offered, for the start's own check ([ready for](fleet.md#ready-for)). A task on no
 machine answers `NEEDS_RUNNER`, "Choose a connected machine under Run on first". The dialog
 (`SessionLaunchDialog`) reads `GET /api/tasks/:id/session-launch-options` (CLIs, the project folder, its branches and

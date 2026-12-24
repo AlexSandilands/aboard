@@ -178,7 +178,7 @@ export function approvalText(approval: Pick<TaskApproval, "how" | "by" | "trust"
       return `by ${owner}, moving the board here`;
     case "trusted":
       return approval.trust?.level === "full"
-        ? `because ${owner} gave ${approval.by?.name ?? "its machine"} full trust`
+        ? `because ${owner} let tasks from ${approval.by?.name ?? "its machine"} start by themselves`
         : `because ${owner} ${owner === "you" ? "trust" : "trusts"} ${approval.by?.name ?? "its machine"}`;
     case "sail":
       return `by ${owner}, turning Sail on`;

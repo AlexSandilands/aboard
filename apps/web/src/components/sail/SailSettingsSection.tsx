@@ -107,8 +107,8 @@ function EngineSections({ engine }: { engine: SailEngineSettings }) {
 }
 
 /**
- * How many agents Sail runs at once for this board. A machine's own limit is on its Fleet row, the one place it is
- * edited (fleet.md#sail-on-the-machine). Each machine counts only its own runs.
+ * How many agents Sail runs at once for this board. A machine can have a number of its own, set on the Cortex page
+ * (fleet.md#sail-on-the-machine). Each machine counts only its own runs.
  */
 function LimitsSection({ engine }: { engine: SailEngineSettings }) {
   const update = useUpdateSailEngine();

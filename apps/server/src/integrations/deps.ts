@@ -7,6 +7,7 @@ import type { RunProcess } from "../fleet/runner/detachedSessions.ts";
 import type { LoginProbes } from "../fleet/runner/logins.ts";
 import type { MachineOperation } from "../fleet/runner/operations.ts";
 import type { OutwardDeps } from "../fleet/runner/outward.ts";
+import type { KindProbes } from "../fleet/runner/machineKind.ts";
 import type { ReadinessProbes } from "../fleet/runner/readiness.ts";
 import type { SelfUpdateDeps } from "../fleet/runner/selfUpdate.ts";
 import type { RunnerScope } from "../fleet/runner/types.ts";
@@ -194,6 +195,7 @@ export interface IntegrationOverrides {
   runnerHost?: {
     logins?: Partial<LoginProbes>;
     readiness?: Partial<ReadinessProbes>;
+    kind?: Partial<KindProbes>;
     update?: Partial<SelfUpdateDeps>;
     clone?: CloneRepo;
     /** The timing of the connection it opens to its board (server.ts). */

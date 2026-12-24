@@ -319,7 +319,7 @@ An assistant you talk to, such as Claude or ChatGPT, connects by signing in inst
 ## Your devices
 
 **Settings → Sign-in & devices** lists every browser and agent that can use the server, and when each was last there.
-Machines are in the [Fleet](fleet.md): **Remove from every board** there takes a machine's access away.
+Machines are on [the Cortex page](fleet.md): **Remove…** there takes a machine's access away.
 
 - **Revoke** takes one's access away at once.
 - **Sign out others** is for a lost phone or a borrowed computer. Your agents and machines stay connected.
@@ -342,8 +342,8 @@ The computer that runs the desktop app joins by itself once the app signs in to 
    [a machine you wiped](fleet.md#a-machine-you-wiped-or-reinstalled).
 3. In **Settings → Providers**, switch on the agents your machines should use, such as Claude Code. Until one is
    on, Sail starts nothing.
-4. In **Settings → Cortex**, set up your projects on the machine and sign its agents in
-   ([how](fleet.md#projects)).
+4. In **Settings → Projects**, set up your projects on the machine ([how](fleet.md#projects)), and sign its agents in:
+   **Settings → Cortex** says what is missing.
 
 With several boards on the server, a machine you connect once works for all of them
 ([Several boards](boards.md#machines)).
@@ -372,7 +372,7 @@ slots, then the least busy one. It skips a machine whose processor or memory is 
 
 Turn on **Start planned tasks** in Sail's settings and flag a task for Sail, and it starts on its machine by itself, once
 you have [approved it](#approving-tasks).
-**Tasks at once**, on the machine's card in **Settings → Cortex**, is how many Sail runs there
+**Agents at once**, in the machine's settings under **Settings → Cortex**, is how many Sail runs there
 together: ten on a big desktop, say, and two on a small server. Tasks past that stay on the server until there is room.
 
 ## GitHub
@@ -461,18 +461,18 @@ Tasks that were on the server before it had approvals count as approved.
 
 ### Trusting a machine
 
-Each machine's row in **Settings → Cortex** has a **Trust** setting for the tasks its agents add:
+Each machine in **Settings → Cortex** has a setting for the **Tasks its agents create**:
 
-- **Ask**, the default: they wait for your approval, as above.
-- **Trusted**: they are approved, but land in **Backlog**. Nothing starts until you move one to **Planned** and it is
+- **Wait for me**, the default: they wait for your approval, as above.
+- **Go to Backlog**: they are approved, but land in **Backlog**. Nothing starts until you move one to **Planned** and it is
   flagged for Sail, or start it yourself; no agent can move it there, the machine's own or another's, and nothing starts
   on it before then even if an agent moves it on to In progress or Review.
-- **Full trust**: they are approved and land where they would. Sail starts one once it is flagged, which an agent does only
-  when you told it to. You are asked before you give a machine full trust.
+- **Can start by themselves**: they are approved and land where they would. Sail starts one once it is flagged, which an agent does only
+  when you told it to. You are asked before you give a machine this.
 
 The computer the server runs on, when you sign in as `local`, is always trusted: its agents act for you. Trust belongs to
 the machine's credential, not its name: revoking the credential in **Settings → Sign-in & devices**, or joining the machine again,
-puts it back to Ask, as does removing it from the Fleet. Lowering a machine's trust, or revoking its credential, sends the tasks its trust approved back to
+puts it back to **Wait for me**, as does removing it. Lowering a machine's trust, or revoking its credential, sends the tasks its trust approved back to
 waiting for you if they haven't started.
 
 ## Backups
@@ -575,7 +575,8 @@ on it and choose **Move…**. It goes to either:
   projects or machines yet. You say yes to the move on it.
 
 Every board here is read-only while it moves, so wait for agents to finish first: the move says what is still running.
-Once the new server runs, the move lists your machines (they follow it by themselves) and, moving to passkeys, a link
+A line at the top of the Cortex page says how far it is. Once
+the new server runs, **Check and finish…** there lists your machines (they follow it by themselves) and, moving to passkeys, a link
 that adds your passkey there: passkeys belong to an address. Sign in there and look around, then **Finish the move**, or
 **Roll back** to carry on here. Apps you connected by signing in have to connect again at the new address. Once you
 roll back, the new server keeps its copy read-only for a week, and only what you signed in with there still opens it:

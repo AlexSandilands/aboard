@@ -172,19 +172,22 @@ describe("a server whose boards share their settings already", () => {
       insert("settings", { key, value_json: JSON.stringify(value) });
     }
     insert("sail_settings", switchRow("fix_prs", "on", "", '{"budgetUsd":3}'));
-    insert("machines", {
-      id: "m1",
-      instance_id: "i1",
-      name: "engine",
-      prefix: "E",
-      routes_json: "[]",
-      known_as: "k",
-      sail_limits_json: LIMITS,
-      created_at: AT,
-    });
     // One with a limit of the machine's agents, and one that had only quiet hours of its own.
-    insert("machine_boards", { machine_id: "m1", board_id: "work", sail_limits_json: LIMITS });
-    insert("machine_boards", { machine_id: "m1", board_id: "home", sail_limits_json: '{"quietHours":{}}' });
+    for (const [id, limits] of [
+      ["m1", LIMITS],
+      ["m2", '{"quietHours":{}}'],
+    ] as const) {
+      insert("machines", {
+        id,
+        instance_id: id,
+        name: id,
+        prefix: id,
+        routes_json: "[]",
+        known_as: "k",
+        sail_limits_json: limits,
+        created_at: AT,
+      });
+    }
     before.exec(`PRAGMA user_version = ${SERVER_SCHEMA_VERSION - 1}`);
     before.close();
 
@@ -192,10 +195,9 @@ describe("a server whose boards share their settings already", () => {
     undo.push(() => db.close());
     expect(settingsOf(db)).toEqual(SETTINGS_AFTER);
     expect(switchesOf(db)).toEqual({ "fix_prs@": [mode, mode, "{}"] });
-    expect(db.prepare("SELECT sail_limits_json AS v FROM machines").all()).toEqual([{ v: '{"maxConcurrent":2}' }]);
-    expect(db.prepare("SELECT board_id, sail_limits_json AS v FROM machine_boards ORDER BY board_id").all()).toEqual([
-      { board_id: "home", v: null },
-      { board_id: "work", v: '{"maxConcurrent":2}' },
+    expect(db.prepare("SELECT id, sail_limits_json AS v FROM machines ORDER BY id").all()).toEqual([
+      { id: "m1", v: '{"maxConcurrent":2}' },
+      { id: "m2", v: null },
     ]);
   });
 });

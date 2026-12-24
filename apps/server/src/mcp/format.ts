@@ -1232,7 +1232,7 @@ export function approvalLine(task: TaskSummary, canApprove: boolean): string | n
   // What the level leaves to the user (ADR 0046): a Trusted machine's task waits in Backlog for them.
   const next =
     trust?.level === "trusted" && task.status === "backlog"
-      ? ` ${machine} is Trusted, so the user moves it to Planned when they want it done; leave it in Backlog.`
+      ? ` Tasks from ${machine} go to Backlog, and the user moves one to Planned when they want it done; leave it there.`
       : trust
         ? " Sail starts it only once it is flagged: turn Sail on only when the user told you to."
         : "";

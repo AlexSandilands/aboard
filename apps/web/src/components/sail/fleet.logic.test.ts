@@ -8,7 +8,7 @@ const machine = (over: Partial<SailMachine> = {}): SailMachine => ({
   connection: "connected",
   runsSail: true,
   limits: { maxConcurrent: 1 },
-  ownLimits: false,
+  ownLimits: [],
   synced: true,
   pauseDelivered: true,
   activeRuns: 0,

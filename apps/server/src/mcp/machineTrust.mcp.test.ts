@@ -87,13 +87,15 @@ describe("an agent on a machine the owner trusts", () => {
     });
     expect(made.text).toContain("[Backlog]");
     expect(made.text).toContain(`Approval: approved because the user trusts ${engine.name}`);
-    expect(made.text).toContain("is Trusted, so the user moves it to Planned when they want it done");
+    expect(made.text).toContain(
+      `Tasks from ${engine.name} go to Backlog, and the user moves one to Planned when they want it done`,
+    );
     const moved = await engine.call("move_task", {
       task: "#1",
       status: "planned",
     });
     expect(moved.isError).toBe(true);
-    expect(moved.text).toContain(`${engine.name} is Trusted: the user moves its tasks to Planned`);
+    expect(moved.text).toContain(`Tasks from ${engine.name} go to Backlog, and the user moves them to Planned`);
   });
 
   it("on Full trust: its task is approved where it would go, with Sail off unless it says so", async () => {
@@ -105,7 +107,9 @@ describe("an agent on a machine the owner trusts", () => {
       phases,
     });
     expect(made.text).toContain("[Planned]");
-    expect(made.text).toContain(`Approval: approved because the user gave ${engine.name} full trust`);
+    expect(made.text).toContain(
+      `Approval: approved because the user let tasks from ${engine.name} start by themselves`,
+    );
     expect(made.text).toContain("turn Sail on only when the user told you to");
     expect(h.services.tasks.summary(h.services.tasks.resolveId("#1")).sail).toBeNull();
   });

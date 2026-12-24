@@ -24,6 +24,7 @@ function setup() {
       disconnectedAt: null,
       note: null,
       timeZone: null,
+      kind: null,
       replacedAt: null,
       createdAt: new Date().toISOString(),
     });

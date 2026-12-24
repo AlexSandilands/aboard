@@ -16,8 +16,8 @@ once a second one has joined. A single board doesn't move between servers any mo
 ### From the owner's side
 
 1. **Settings › Cortex › Move server**, on the Cortex that moves, signed in as its owner. When the Cortex runs on
-   the owner's computer (`local` sign-in, or a runner inside it) and a joined machine could take it, the row reads
-   **Put your server on an always-on machine**, and the Fleet section above shows the same offer, which leads here.
+   the owner's computer (`local` sign-in, or a runner inside it) and a joined machine could take it, the row
+   says the boards stop when this computer sleeps and names the machines that could run them instead.
 2. **Move…** opens the dialog. It says what moves (boards, tasks, devices, machines, images) and anything in the way
    now, and offers two targets:
    - **A joined machine**: the machines of this server, the ones that can take it first, the rest saying why not (not
@@ -38,17 +38,19 @@ once a second one has joined. A single board doesn't move between servers any mo
    has run out (`ALLOW_MS`) no longer counts as waiting. The owner's yes for a move that was replaced meanwhile finds
    it cancelled after the key exchange, and leaves it so (`allowed` checks the stage and state again before it saves).
 
-3. The section follows the move: each step, the parts copied, **Try again now** while the new host can't be reached,
+3. From then on the move is a line at the top of [the Cortex page](fleet.md#the-cortex-page), above the map and the list
+   (`MoveLine.tsx`, `moveHeadline`), and Move server is gone until it ends. The line says where the move stands, with a bar
+   while it copies, and its button opens a window with the rest: each step, the parts copied, **Try again now** while the new host can't be reached,
    and **Cancel move** until the new host is asked to switch. After that, **Cancel move** while it **waits** takes the
    server back here, once the new host hasn't answered for five minutes after the switch and hasn't come up on the copy.
-4. After the switch (**verifying**) it shows the new address, each machine (took the new address, connected there or
+4. After the switch (**verifying**) the line offers **Check and finish…**, and the window shows the new address, each machine (took the new address, connected there or
    not, or why it didn't), the command that connects a machine that didn't follow, and, moving to passkeys, **Add a
    passkey there**, a one-time link good for 30 minutes; one that lapses unused before the owner has a passkey there is
    replaced by a new one. One that was used, or that a recovery code (`sign-in setup`) took the place of, is not, nor
    is one after the owner has a passkey there, signed in or not: holding the move key gives no new way in. The link
    shows only while it still works and the owner isn't signed in there; an owner with a passkey there signs in as usual. It lists what is still to check (a machine not connected
    there, the owner not signed in there yet), then **Finish the move** or **Roll back**.
-5. Finished, the old Cortex says where the server went and until when it keeps its copy. On the new host the section
+5. Finished, the line on the old Cortex says where the server went and until when it keeps its copy. On the new host it
    says **Moved here from …**, with **Move back…** until then; after the week, for a copy left on a joined machine,
    **Delete the old copy**. The machine refuses that once a board of the copy was turned on again: one runs, or one
    the move archived lost its moved mark (a restore takes it off) or names somewhere else. What was done in it since is
@@ -228,5 +230,6 @@ See [ADR 0043](../decisions/0043-a-whole-server-moves-by-copy-and-the-old-one-st
 | [apps/server/src/http/routes/serverMoves.ts](../../apps/server/src/http/routes/serverMoves.ts)                                               | `/api/server-moves`, `/auth/server-move` and the keyed `/server-moves` API       |
 | [apps/server/src/http/routes/serverMoveHosting.ts](../../apps/server/src/http/routes/serverMoveHosting.ts)                                   | The runner's `/fleet/server-move*` and `/fleet/server-moved`                     |
 | [apps/server/src/db/repos/serverMoves.ts](../../apps/server/src/db/repos/serverMoves.ts)                                                     | The `server_moves` table in `server.sqlite`                                      |
-| [apps/web/src/components/settings/serverMove/MoveServerSection.tsx](../../apps/web/src/components/settings/serverMove/MoveServerSection.tsx) | The section, the dialog, the progress, Move back, the offer under Fleet          |
+| [apps/web/src/components/settings/serverMove/MoveServerSection.tsx](../../apps/web/src/components/settings/serverMove/MoveServerSection.tsx) | The Move server row and the dialog that starts a move |
+| [apps/web/src/components/settings/serverMove/MoveLine.tsx](../../apps/web/src/components/settings/serverMove/MoveLine.tsx) | The line above the map and list, its window with every stage, Move back |
 | [apps/server/src/serverMoves/serverMoves.test.ts](../../apps/server/src/serverMoves/serverMoves.test.ts)                                     | Real Cortexes and a runner on free ports: both targets, rollback, Move back      |

@@ -304,7 +304,6 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
   const atWork = (ctx: BoardContext): number => agentsAtWork(ctx.services, new Date());
   const changed = (): void => {
     for (const { ctx } of runtimes.values()) ctx?.bus.publish({ type: "boards.changed" });
-    machines.boardsChanged();
   };
   const pagePath = (id: string): string => {
     const record = store.boards.get(id);
@@ -623,7 +622,6 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
       else store.devices.deleteOfBoard(id);
     });
     await beforeFiles?.();
-    machines.boardDeleted(id);
     const left = removeBoardFiles(config, record);
     store.boards.setFilesLeft(id, left);
     if (left.length > 0) log.warn(`[boards] some files of ${record.name} are in use and go at the next start`);
@@ -725,7 +723,6 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
         shut(runtimes.get(id));
         runtimes.delete(id);
         store.write(() => store.boards.delete(record, new Date().toISOString()));
-        machines.boardDeleted(id);
         held.delete(id);
         const left = removeBoardFiles(config, record);
         store.boards.setFilesLeft(id, left);

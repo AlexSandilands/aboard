@@ -152,7 +152,7 @@ export function machineRoomOf(
   starting?: ReadonlySet<string>,
 ): { room: number; pending: number } {
   const { taken, pending } = machineTaken(services, machineId, now, starting);
-  const own = services.sail.machineLimits(machineId).here.maxConcurrent - taken;
+  const own = services.sail.machineLimits(machineId).limits.maxConcurrent - taken;
   const room = Math.max(0, Math.min(own, roomOnMachine(services.sail.machineShareOn(machineId, now), taken)));
   return { room, pending };
 }

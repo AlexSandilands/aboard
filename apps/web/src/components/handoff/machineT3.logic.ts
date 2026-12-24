@@ -41,7 +41,7 @@ export function heldT3Entry(
       // A runner too old to report its T3 Code: it may still start the thread.
       return { enabled: true, reason: null };
   }
-  const where = `Settings › Cortex › ${name} › Projects`;
+  const where = "Settings › Projects";
   switch (project?.state) {
     case "not-in-t3":
       return off(`${projectTitle} isn't a project in T3 Code on ${name} yet; add it under ${where}`);

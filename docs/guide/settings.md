@@ -49,7 +49,7 @@ above instead.
 |              | **Custom hand-offs**                          | Your own saved prompts for the hand-off menu ([using the board](using-the-board.md#custom-hand-offs))                                                                                                                                                                |
 | **Sail**     | [**Automations**](sail.md)                    | Status, Needs you, and every automation and [your own](custom-automations.md) in one list; the **Runs** tab has the [run history](sail.md#run-history)                                                                                                               |
 |              | [**Agent controls**](sail.md#limits)          | How many agents run at once, and the defaults for agent runs                                                                                                                                                                                                                     |
-| **Server**   | [**Cortex**](fleet.md)                        | The machines connected to it, its [time zone](hosting.md#its-time-zone), and [moving the server](hosting.md#moving-your-server)                                                                                                                                      |
+| **Server**   | [**Cortex**](fleet.md)                        | Cortex and its machines on a map or in a list, each machine's settings, its [time zone](hosting.md#its-time-zone), and [moving the server](hosting.md#moving-your-server)                                                                                                                                      |
 |              | [**Sign-in & devices**](hosting.md#your-devices) | How you sign in, and every browser, app and agent that may use the server                                                                                                                                                                                         |
 |              | [**Boards**](boards.md)                       | Your boards, and board files                                                                                                                                                                                                                                         |
 |              | [**Backups**](configuration.md#backup-and-restore) | Backing up this board to GitHub and a bucket                                                                                                                                                                                                                    |
@@ -164,7 +164,7 @@ models it runs; pick one to edit it on the right.
 
 **Providers** has a switch for each agent your machines may use for the board's tasks: Claude Code, Codex,
 Antigravity and T3 Code. Until one is on, Sail starts no task, and Models and Operations stay hidden. Each CLI is
-installed and signed in on the machine itself: the machine's card under **Settings → Cortex** says
+installed and signed in on the machine itself: its status under **Settings → Cortex** says
 which are ready there, and connects the machine's T3 Code ([T3 Code](t3-code.md)).
 
 Every provider you switch on runs every job it can, with nothing to accept. Where one keeps a safeguard only in part, a

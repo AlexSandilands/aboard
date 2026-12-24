@@ -102,6 +102,23 @@ describe("Sail on a machine", () => {
     ]);
   });
 
+  it("puts a machine's number back on the board's", async () => {
+    const { board, machine } = await setup();
+    const { sail } = board.services;
+    sail.setMachineLimits(machine.id, { maxConcurrent: 3 });
+    expect(board.integrations.sailSync.machines()[0]!.ownLimits).toEqual(["maxConcurrent"]);
+
+    // With nothing left of its own, it has no limits of its own.
+    expect(sail.setMachineLimits(machine.id, { maxConcurrent: null })).toMatchObject({
+      set: null,
+      own: false,
+      limits: { maxConcurrent: sail.engine().maxConcurrent },
+    });
+    expect(board.integrations.sailSync.machines()[0]!.ownLimits).toEqual([]);
+    sail.setMachineLimits(machine.id, { maxConcurrent: 2 });
+    expect(sail.setMachineLimits(machine.id, { reset: true })).toMatchObject({ set: null, own: false });
+  });
+
   it("carries Pause Sail and the machine's own limits, and says whether they arrived", async () => {
     const { board, runner, machine, sync, link } = await setup();
     // The machine has the board's Sail as it is.
@@ -111,7 +128,9 @@ describe("Sail on a machine", () => {
 
     await link(false);
     board.services.sail.setPaused(true);
-    expect(board.integrations.sailSync.machines()).toMatchObject([{ pauseDelivered: false, ownLimits: true }]);
+    expect(board.integrations.sailSync.machines()).toMatchObject([
+      { pauseDelivered: false, ownLimits: ["maxConcurrent"] },
+    ]);
 
     await link(true);
     await sync();

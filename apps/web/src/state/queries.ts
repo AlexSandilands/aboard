@@ -191,6 +191,12 @@ const boardQuery = {
   queryFn: ({ signal }: { signal: AbortSignal }) => api<BoardSnapshot>("/api/board", { signal }),
 };
 
+/** Whether any of the board's projects has a repository, so a machine could have a folder for it. */
+export function useHasRepositories(): boolean {
+  return useQuery({ ...boardQuery, select: hasRepositories }).data ?? false;
+}
+const hasRepositories = (board: BoardSnapshot) => board.projects.some((p) => p.repository !== null);
+
 /** The board's project ids in lane order; re-renders only when they change. */
 export function useProjectIds(): ReadonlyArray<string> | undefined {
   return useQuery({ ...boardQuery, select: (board) => board.projects.map((p) => p.id) }).data;

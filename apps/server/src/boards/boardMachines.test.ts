@@ -323,7 +323,7 @@ describe("a machine of a server with several boards", { timeout: 30_000 }, () =>
     );
   });
 
-  it("takes no new work from a board it is switched off for, finishes what it holds for it, and is on for a new board", async () => {
+  it("takes no new work from any board while switched off, keeps what it holds, and is on for every board again", async () => {
     const server = await start({});
     const home = server.boards!.defaultId();
     const side = (await server.boards!.create({ name: "Side", color: 3 })).id;
@@ -349,17 +349,12 @@ describe("a machine of a server with several boards", { timeout: 30_000 }, () =>
     );
     await other.integrations.fleetSync.handOver(held.id, machine.id, "user");
 
-    const off = other.integrations.fleet.setForBoard(machine.id, side, {
-      on: false,
-    });
-    expect(off.worksHere).toBe(false);
-    expect(off.boards).toEqual([
-      { id: home, name: expect.any(String), on: true, limits: null },
-      { id: side, name: "Side", on: false, limits: null },
-    ]);
-    // The home board's card says the same, and its own switch is still on.
-    expect(machinesOn(boardCtx(server, home))[0]?.worksHere).toBe(true);
-    expect(other.integrations.fleet.waitFor(machine.id, null)?.reason).toBe("not-for-board");
+    expect(other.integrations.fleet.update(machine.id, { takesWork: false }).takesWork).toBe(false);
+    // The machine's, for every board: the home board says the same.
+    expect(machinesOn(boardCtx(server, home))[0]?.takesWork).toBe(false);
+    for (const ctx of [other, boardCtx(server, home)]) {
+      expect(ctx.integrations.fleet.waitFor(machine.id, null)?.reason).toBe("not-taking-work");
+    }
     const next = asOwner(() =>
       other.services.tasks.create({
         projectId: project.id,
@@ -368,21 +363,22 @@ describe("a machine of a server with several boards", { timeout: 30_000 }, () =>
       }),
     );
     await expect(other.integrations.fleetSync.handOver(next.id, machine.id, "user")).rejects.toThrow(
-      "doesn't work for this board",
+      "doesn't take new work",
     );
     // What it holds stays its own until it gives it back.
     expect(other.services.holds.get(held.id)?.machineId).toBe(machine.id);
 
-    other.integrations.fleet.setForBoard(machine.id, side, { on: true });
+    boardCtx(server, home).integrations.fleet.update(machine.id, { takesWork: true });
     await other.integrations.fleetSync.handOver(next.id, machine.id, "user");
     expect(other.services.holds.get(next.id)?.machineId).toBe(machine.id);
 
-    // A board made since works with it from the start.
+    // Off, it takes nothing from a board made since either.
+    other.integrations.fleet.update(machine.id, { takesWork: false });
     const third = (await server.boards!.create({ name: "Third", color: 5 })).id;
     await until(() =>
       expect(machinesOn(boardCtx(server, third))[0]).toMatchObject({
         id: machine.id,
-        worksHere: true,
+        takesWork: false,
       }),
     );
   });
@@ -410,7 +406,7 @@ describe("a machine of a server with several boards", { timeout: 30_000 }, () =>
     expect(other.integrations.fleet.update(machine.id, { shareSessions: false }).shareSessions).toBe(false);
     // The machine's, so the home board says the same, kept in the server's list.
     expect(machinesOn(main)[0]?.shareSessions).toBe(false);
-    expect((server.boards as BoardHost).store.machines.sharesSessions(machine.id)).toBe(false);
+    expect((server.boards as BoardHost).store.machines.isOn(machine.id, "shareSessions")).toBe(false);
     // Each board sends it with its settings, and the store of each keeps it.
     for (const ctx of [main, other]) await ctx.integrations.remoteWork.syncSettings(machine.id);
     await until(() => {
@@ -423,7 +419,7 @@ describe("a machine of a server with several boards", { timeout: 30_000 }, () =>
     await main.integrations.remoteWork.syncSettings(machine.id);
     await until(() => expect(storeOf(runner, null)?.services.workingCopies.sessionsShared()).toBe(true));
     // A machine that isn't on the server's list can't be switched: answering as if it were would leave it sharing.
-    expect(() => server.ctx.server!.machines.setSharesSessions("not-listed", false)).toThrow(
+    expect(() => server.ctx.server!.machines.switches.set("not-listed", "shareSessions", false)).toThrow(
       "isn't on the server's list of machines",
     );
   });
@@ -452,54 +448,6 @@ describe("a machine of a server with several boards", { timeout: 30_000 }, () =>
         expect(storeOf(runner, board)?.services.settings.get().reviewMaxRounds).toBe(7);
       }
     });
-  });
-
-  it("goes by the machine alone again for the board that is left running, and keeps what was set for later", async () => {
-    const server = await start({});
-    const home = server.boards!.defaultId();
-    const side = (await server.boards!.create({ name: "Side", color: 3 })).id;
-    const runner = await start({ role: "runner" });
-    createConnectionFile((runner.ctx.config as Config).homeDir).write({
-      url: server.url,
-      token: (await credential(server)).token,
-      board: { instanceId: server.ctx.instanceId, name: "board" },
-    });
-    const main = boardCtx(server, home);
-    const machine = await until(() => {
-      const [found] = machinesOn(main);
-      expect(found?.connection).toBe("connected");
-      return found!;
-    });
-    main.services.sail.updateEngine({ maxConcurrent: 3 });
-    main.integrations.fleet.setForBoard(machine.id, home, { on: false });
-    main.integrations.fleet.setForBoard(machine.id, home, {
-      limits: { maxConcurrent: 1 },
-    });
-    expect(machinesOn(main)[0]?.worksHere).toBe(false);
-    expect(main.services.sail.machineLimits(machine.id).here.maxConcurrent).toBe(1);
-
-    // With the other board archived there is no switch or row of its own to show, so none holds it back.
-    await server.boards!.archive(side);
-    expect(machinesOn(main)[0]).toMatchObject({
-      worksHere: true,
-      boards: null,
-    });
-    expect(main.services.sail.machineLimits(machine.id).here.maxConcurrent).toBe(3);
-    const project = main.services.projects.create({ title: "Errands" });
-    const task = asOwner(() =>
-      main.services.tasks.create({
-        projectId: project.id,
-        title: "For it again",
-        plan,
-      }),
-    );
-    await main.integrations.fleetSync.handOver(task.id, machine.id, "user");
-    expect(main.services.holds.get(task.id)?.machineId).toBe(machine.id);
-
-    // Back beside another board, what was set for this one is in force again.
-    await server.boards!.restore(side);
-    expect(machinesOn(main)[0]?.worksHere).toBe(false);
-    expect(main.services.sail.machineLimits(machine.id).here.maxConcurrent).toBe(1);
   });
 
   it("takes its tasks back when their board is archived, and drops its store of a board that is deleted", async () => {
@@ -634,10 +582,9 @@ describe("a machine of a server with several boards", { timeout: 30_000 }, () =>
       board: { instanceId: server.ctx.instanceId, name: "board" },
     });
     await until(() => expect(machinesOn(boardCtx(server, home))[0]?.connection).toBe("connected"));
-    expect(server.ctx.server!.machines.boardsOf(machinesOn(boardCtx(server, home))[0]!.id)).toBeNull();
   });
 
-  it("has one set of limits for every board, under which each board can ask for less for itself", async () => {
+  it("has one set of limits for every board, its own or those of Agent controls", async () => {
     const server = await start({});
     const home = server.boards!.defaultId();
     const side = (await server.boards!.create({ name: "Side", color: 3 })).id;
@@ -667,24 +614,21 @@ describe("a machine of a server with several boards", { timeout: 30_000 }, () =>
     expect(other.services.sail.machineLimits(machine.id)).toMatchObject({
       own: true,
       limits: { maxConcurrent: 3 },
-      here: { maxConcurrent: 3 },
     });
 
-    // The side board asks for less, and more than the machine has gets it no more.
-    other.integrations.fleet.setForBoard(machine.id, side, {
-      limits: { maxConcurrent: 1 },
-    });
-    expect(other.services.sail.machineLimits(machine.id).here).toEqual({ maxConcurrent: 1 });
-    expect(main.services.sail.machineLimits(machine.id).here.maxConcurrent).toBe(3);
-    expect(machinesOn(main)[0]!.boards?.find((b) => b.id === side)?.limits).toMatchObject({ maxConcurrent: 1 });
-
-    // The machine is told both: what the board's runs go by, and the machine's for all of them.
+    // The machine is told them as what each board's runs go by, and as the machine's for all of them.
     const config = other.services.sail.machineConfig(machine.id);
-    expect(config.engine).toMatchObject({ maxConcurrent: 1 });
+    expect(config.engine).toMatchObject({ maxConcurrent: 3 });
     expect(config.machineTotals).toMatchObject({ maxConcurrent: 3 });
 
-    other.integrations.fleet.setForBoard(machine.id, side, { limits: null });
-    expect(other.services.sail.machineLimits(machine.id).here.maxConcurrent).toBe(3);
+    // What is set for it no longer follows Agent controls.
+    main.services.sail.updateEngine({ maxConcurrent: 4 });
+    expect(other.services.sail.machineLimits(machine.id)).toMatchObject({ own: true, limits: { maxConcurrent: 3 } });
+
+    // Without a number of its own it follows Agent controls again, and what is changed there.
+    expect(main.services.sail.setMachineLimits(machine.id, { reset: true }).own).toBe(false);
+    main.services.sail.updateEngine({ maxConcurrent: 5 });
+    expect(other.services.sail.machineLimits(machine.id)).toMatchObject({ own: false, limits: { maxConcurrent: 5 } });
   });
 
   it("fills its limit for all boards with any board's work, and a board that wants more waits its turn", async () => {
@@ -743,15 +687,11 @@ describe("a machine of a server with several boards", { timeout: 30_000 }, () =>
     expect(machineRoom(other, machine.id, at)).toBe(0);
     expect(machineAgentsFull(other, machine.id, at)).toBe(true);
 
-    // A board's own lower limit holds it back first.
     other.sail.setMachineLimits(machine.id, { maxConcurrent: 4 });
-    boardCtx(server, side).integrations.fleet.setForBoard(machine.id, side, {
-      limits: { maxConcurrent: 1 },
-    });
-    expect(machineRoom(other, machine.id, at)).toBe(1);
+    expect(machineRoom(other, machine.id, at)).toBe(2);
     runOn(other, "three");
-    expect(machineRoom(other, machine.id, at)).toBe(0);
-    // The machine still has room for the main board, under its total of four.
+    // Three of its four are taken, whichever board took them.
+    expect(machineRoom(other, machine.id, at)).toBe(1);
     expect(machineRoom(main, machine.id, at)).toBe(1);
     expect(machineAgentsFull(main, machine.id, at)).toBe(false);
   });

@@ -19,6 +19,18 @@ const machineColumns = (path: string): string[] => {
   }
 };
 
+/** Takes a database back to when each board had its own switch and limits on a machine. */
+const BEFORE_ONE_SWITCH = `
+  ALTER TABLE machines DROP COLUMN takes_work;
+  CREATE TABLE machine_boards (
+    machine_id TEXT NOT NULL REFERENCES machines (id) ON DELETE CASCADE,
+    board_id TEXT NOT NULL,
+    off_at TEXT,
+    sail_limits_json TEXT,
+    PRIMARY KEY (machine_id, board_id)
+  ) STRICT;
+`;
+
 describe("the server database", () => {
   it("drops the boards a machine once reported from a database that has them", () => {
     const dir = mkdtempSync(join(tmpdir(), `${BRAND.id}-server-db-`));
@@ -28,13 +40,63 @@ describe("the server database", () => {
     const db = openServerDatabase(path);
     db.exec("ALTER TABLE machines ADD COLUMN boards_json TEXT; ALTER TABLE machines ADD COLUMN boards_at TEXT;");
     db.exec("DROP TABLE trust_lowerings; ALTER TABLE devices DROP COLUMN replaces;");
+    db.exec(BEFORE_ONE_SWITCH);
     db.exec("DROP TABLE sail_custom; DROP TABLE sail_settings; DROP TABLE skills;");
-    db.exec(`PRAGMA user_version = ${SERVER_SCHEMA_VERSION - 5}`);
+    db.exec(`PRAGMA user_version = ${SERVER_SCHEMA_VERSION - 6}`);
     db.close();
 
     const columns = machineColumns(path);
     expect(columns).not.toContain("boards_json");
     expect(columns).not.toContain("boards_at");
     expect(columns).toContain("share_sessions");
+  });
+
+  /** Which machines take new work once `boards` and what each had switched off have been through the update. */
+  const afterOneSwitch = (boards: { id: string; archived?: boolean }[], off: Record<string, string[]>) => {
+    const dir = mkdtempSync(join(tmpdir(), `${BRAND.id}-server-db-`));
+    dirs.push(dir);
+    const path = join(dir, "server.sqlite");
+    const db = openServerDatabase(path);
+    db.exec(BEFORE_ONE_SWITCH);
+    const at = "2026-12-01T00:00:00.000Z";
+    for (const { id, archived } of boards) {
+      db.prepare("INSERT INTO boards (id, name, color, created_at, archived_at) VALUES (?, ?, 1, ?, ?)").run(
+        id,
+        id,
+        at,
+        archived ? at : null,
+      );
+    }
+    for (const [machine, boardIds] of Object.entries(off)) {
+      db.prepare(
+        "INSERT INTO machines (id, instance_id, name, prefix, routes_json, known_as, created_at) VALUES (?, ?, ?, ?, '[]', 'x', ?)",
+      ).run(machine, machine, machine, machine, at);
+      for (const id of boardIds) db.prepare("INSERT INTO machine_boards VALUES (?, ?, ?, NULL)").run(machine, id, at);
+    }
+    // And to before automation variables and budgets went, which came after it.
+    for (const column of ["off_because", "off_until_edited", "gone_variables_json"]) {
+      db.exec(`ALTER TABLE sail_custom DROP COLUMN ${column}`);
+    }
+    db.exec(`PRAGMA user_version = ${SERVER_SCHEMA_VERSION - 3}`);
+    db.close();
+    const after = openServerDatabase(path);
+    try {
+      const rows = after.prepare("SELECT id, takes_work FROM machines").all() as { id: string; takes_work: number }[];
+      return Object.fromEntries(rows.map((r) => [r.id, r.takes_work === 1]));
+    } finally {
+      after.close();
+    }
+  };
+
+  it("keeps a machine off only where every board had it off", () => {
+    expect(
+      afterOneSwitch([{ id: "home" }, { id: "side" }, { id: "old", archived: true }], {
+        every: ["home", "side"],
+        some: ["home"],
+        none: [],
+      }),
+    ).toEqual({ every: false, some: true, none: true });
+    // One board alone had no switch, so what it had set before didn't count.
+    expect(afterOneSwitch([{ id: "home" }], { alone: ["home"] })).toEqual({ alone: true });
   });
 });

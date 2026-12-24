@@ -260,8 +260,8 @@ lasts until it is revoked. A browser's 90 days are separate and stay.
 | Agents                           | `client`, `connector`                    | Last used, added; **Not used yet** with the time left | Renamed, revoked |
 | Machine credentials not used yet | `runner` that no machine has joined with | **Not joined yet** under the credential's own name    | Revoked          |
 
-- **A joined machine isn't on this page**: it, its credential and its state are on its [Fleet](fleet.md) row, whose
-  **Remove from every board…** revokes the credential. The group of machine credentials shows only while one waits.
+- **A joined machine isn't on this page**: it, its credential and its state are on [the Cortex page](fleet.md#the-cortex-page), whose
+  **Remove…** revokes the credential. The group of machine credentials shows only while one waits.
 - **Revoking asks first** and says what it does. For this browser it is the sidebar's sign-out.
 - **Sign out others…** signs out every other browser and leaves agents and machines alone.
 - **Add agent** shows the credential once, in a command or config lines for each offered agent app (`mcpWithCredential` in
@@ -673,8 +673,7 @@ as each task starts, preferring ones that are always on and less loaded, and sen
 A machine that goes quiet for five minutes is [disconnected](fleet.md#disconnected-machines), and its tasks wait for the
 owner, those it was picked for too. A deploy isn't that: the server starts counting again when it starts.
 
-With several boards, one machine works for all of them over its one connection, with a store for each, shared limits and
-a switch per board ([a machine for several boards](fleet.md#a-machine-for-several-boards)).
+With several boards, one machine works for all of them over its one connection, with a store for each and shared limits ([a machine for several boards](fleet.md#a-machine-for-several-boards)).
 
 ### This computer's runner
 
@@ -694,9 +693,9 @@ its own runner: what needs a computer is [still refused](#what-needs-a-runner) a
   nothing listens for nobody, and starts it again to join after 5 seconds, twice as long each time up to 5 minutes;
   its status says why meanwhile.
 - **It is a normal machine.** The owner chooses each project's folder on it ([fleet](fleet.md#projects-on-a-machine)), and
-  it updates with the app it runs in, as its card says (`updatesWithApp`, from the config's `insideCortex`). It says
+  it updates with the app it runs in, as its status says (`updatesWithApp`, from the config's `insideCortex`). It says
   `checkouts`, so the board never takes it for a board's own runner (`clonesProjects`), which clones its projects and
-  shares that board's T3 Code; its T3 Code is connected from the card like any machine's.
+  shares that board's T3 Code; its T3 Code is connected from its settings like any machine's.
 - **It steps aside.** While another runner already runs in its home, such as the computer's background service, Cortex
   starts none and logs which. Nor does it start one whose connection file names another server: the file is left
   alone, and Cortex's log says how to end it (`<id>-server connect stop`) to use it here. Why it isn't running is in
@@ -730,8 +729,8 @@ The whole server [moves](server-moves.md) to a machine that has joined it or to 
 from **Settings › Cortex › Move server**: every board, `server.sqlite` and every image as one copy, so devices and
 machines come along and every machine is told the new address. The new host signs in otherwise than `local`; moving to
 passkeys, it makes a one-time link that adds the owner's first passkey at its address. The old copy stays archived for a
-week, with Move back on the new host. While it runs on the owner's computer and a machine could take it, the Fleet
-section offers it as **Put your server on an always-on machine**.
+week, with Move back on the new host. While it runs on the owner's computer, the row names the
+machines that could run it instead, so that the boards don't stop when that computer sleeps.
 
 ### What needs a runner
 
@@ -791,7 +790,7 @@ Every page comes from a Cortex, so the web app has no role to tell apart:
   off and says why. Starting one approves the task, so only the owner's browser may. Opening it again attaches or
   resumes it there, and **Copy command** gives the `tmux attach` line. **Planning sessions** stay refused: no single
   machine has the project's tasks.
-- **Use this computer** in the Fleet, in the desktop app only, makes the computer the app runs on a machine of this
+- **Use this computer** on the Cortex page, in the desktop app only, makes the computer the app runs on a machine of this
   board ([Desktop](desktop.md#use-this-computer)).
 - **Local review** shows only the rounds a task already has, with no way to start another.
 - **An epic's delivery** offers **Integration branch** once GitHub is connected, and says to connect it until then
@@ -920,7 +919,8 @@ from the signed-in browser's console works the same way, over `/mcp` alone, with
 
 Each machine has a trust level, kept on its device credential
 (`devices.trust`) and never on its name ([ADR 0046](../decisions/0046-machine-trust-is-a-property-of-its-credential.md)).
-The owner sets it on the machine's row in Settings › Cortex (`PUT /api/fleet/:id/trust`, owner-only under
+The owner sets it under **Tasks its agents create** in the machine's settings on the Cortex page, whose choices are the
+levels in words (Wait for me, Go to Backlog, Can start by themselves) (`PUT /api/fleet/:id/trust`, owner-only under
 `OWNERS_WRITES`); each change is logged.
 
 | Level | Its agents' tasks |

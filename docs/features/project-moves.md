@@ -141,7 +141,7 @@ order:
 
 Each machine keeps a store per board ([Fleet](fleet.md#a-machine-for-several-boards)). After the move, the server
 sets the project's folder up again for the new board on each reachable machine that had it ready (`carryFolders`). A
-machine that can't be reached, or refuses, is listed in the result with a note to choose the folder again on its card.
+machine that can't be reached, or refuses, is listed in the result with a note to choose the folder again in the project's settings.
 
 Then it forgets the project in the old board's store on each machine that reported it (`machineProjects.forget`,
 `DELETE /fleet/projects/:id`), whether or not the folder could be set up again: the project is gone from the old board,

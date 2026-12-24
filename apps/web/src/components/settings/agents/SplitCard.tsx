@@ -16,6 +16,9 @@ export const CONTROL_PICKER = cn(
   SETTINGS_PICKER_WIDTH,
 );
 
+/** As high as the scroller, less its padding and the card's border. */
+const PANE_HEIGHT = "@min-[48rem]/split:max-h-[calc(100cqh-2rem-2px)]";
+
 /**
  * The card. Narrower than 48rem it stacks the list over the detail; with `detailOpen` set it shows one at a time
  * instead, as a phone would: the list, or the detail once something is picked (the detail then needs a way back,
@@ -26,12 +29,18 @@ export function SplitCard({
   children,
   detailOpen,
   wideList = false,
+  panes,
 }: {
   list: ReactNode;
   children: ReactNode;
   detailOpen?: boolean;
   /** A wider list column, for rows that end in a label of their own (a custom hand-off's "No dialog"). */
   wideList?: boolean;
+  /**
+   * What is selected, for a list too long to scroll with the page: side by side, the list and the detail each scroll by
+   * themselves, within the scroller's height (`SettingsScroller`'s `fit`). The detail starts at its top for each.
+   */
+  panes?: string;
 }) {
   const oneAtATime = detailOpen !== undefined;
   return (
@@ -49,11 +58,26 @@ export function SplitCard({
             "border-b border-border/60 bg-muted/10 @min-[48rem]/split:border-r @min-[48rem]/split:border-b-0",
             oneAtATime && "border-b-0",
             oneAtATime && detailOpen && "hidden @min-[48rem]/split:block",
+            panes !== undefined &&
+              cn(
+                PANE_HEIGHT,
+                "@min-[48rem]/split:[&>*]:flex @min-[48rem]/split:[&>*]:max-h-[inherit] @min-[48rem]/split:[&>*]:flex-col",
+              ),
           )}
         >
           {list}
         </div>
-        <div className={cn("min-w-0", oneAtATime && !detailOpen && "hidden @min-[48rem]/split:block")}>{children}</div>
+        <div
+          key={panes}
+          className={cn(
+            "min-w-0",
+            oneAtATime && !detailOpen && "hidden @min-[48rem]/split:block",
+            panes !== undefined &&
+              cn(PANE_HEIGHT, "@min-[48rem]/split:overflow-y-auto @min-[48rem]/split:overscroll-contain"),
+          )}
+        >
+          {children}
+        </div>
       </SettingsGroup>
     </div>
   );
@@ -152,11 +176,13 @@ export function SplitListItem({
 
 /** The list's last row: an action such as "Add provider". */
 export function SplitListAction({
+  id,
   icon,
   label,
   disabled,
   onClick,
 }: {
+  id?: string;
   icon: ReactNode;
   label: string;
   disabled?: boolean;
@@ -164,6 +190,7 @@ export function SplitListAction({
 }) {
   return (
     <button
+      id={id}
       type="button"
       disabled={disabled}
       className="flex w-full cursor-pointer items-center gap-3 px-3 py-3 text-left text-sm text-muted-foreground transition-colors outline-none hover:bg-muted/25 hover:text-foreground focus-visible:bg-muted/25 focus-visible:text-foreground disabled:cursor-default disabled:opacity-64 disabled:hover:bg-transparent disabled:hover:text-muted-foreground sm:px-4"
@@ -177,7 +204,7 @@ export function SplitListAction({
 
 /** The detail pane's content: a header, then sections, spaced as the provider editor's are. */
 export function DetailBody({ children }: { children: ReactNode }) {
-  return <div className="space-y-5 py-4">{children}</div>;
+  return <div className="flex flex-col gap-5 py-4">{children}</div>;
 }
 
 /** The selected item's name, one line under it, and its actions, above its sections. */

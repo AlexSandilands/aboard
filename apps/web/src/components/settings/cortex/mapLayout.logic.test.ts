@@ -1,0 +1,188 @@
+import { describe, expect, it } from "vitest";
+import { CARDS_UP_TO } from "./machines.logic";
+import {
+  BOX,
+  clearStretches,
+  constellation,
+  curveTo,
+  fan,
+  type MapLayout,
+  narrowed,
+  nearestSpot,
+  nextStop,
+  type Spot,
+  tabStop,
+} from "./mapLayout.logic";
+
+const CARD_HALF_HEIGHT = 26;
+
+/** Points along machine `i`'s line, as the canvas draws it. */
+function lineOf(l: MapLayout, i: number, points: number): Spot[] {
+  const c = curveTo(l, i, true);
+  return Array.from({ length: points + 1 }, (_, s) => {
+    const q = s / points;
+    const u = 1 - q;
+    const on = (from: number, a: number, b: number, end: number) =>
+      u ** 3 * from + 3 * u * u * q * a + 3 * u * q * q * b + q ** 3 * end;
+    return { x: on(l.cx, c.a.x, c.b.x, c.end.x), y: on(l.cy, c.a.y, c.b.y, c.end.y) };
+  });
+}
+
+const side = (a: Spot, b: Spot, c: Spot) => Math.sign((b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x));
+const cross = (p: Spot, q: Spot, r: Spot, s: Spot) =>
+  side(p, q, r) !== side(p, q, s) && side(r, s, p) !== side(r, s, q);
+
+function faults(l: MapLayout, width: number): string[] {
+  const cards = [...l.spots, ...(l.add ? [l.add] : [])];
+  const lines = l.spots.map((_, i) => lineOf(l, i, 60));
+  const said: string[] = [];
+  cards.forEach((a, i) => {
+    if (a.x - l.cell / 2 < 4 || a.x + l.cell / 2 > width - 4) said.push(`card ${i} is cut off at the side`);
+    if (a.y - CARD_HALF_HEIGHT < 4 || a.y + CARD_HALF_HEIGHT > l.height - 4) said.push(`card ${i} is cut off`);
+    cards.slice(i + 1).forEach((b, j) => {
+      if (Math.abs(a.x - b.x) < l.cell + 4 && Math.abs(a.y - b.y) < 56) said.push(`cards ${i} and ${i + 1 + j} touch`);
+    });
+    lines.forEach((line, j) => {
+      const behind = line.some(
+        (p) => Math.abs(p.x - a.x) < l.cell / 2 + 2 && Math.abs(p.y - a.y) < CARD_HALF_HEIGHT + 2,
+      );
+      if (i !== j && behind) said.push(`line ${j} runs behind card ${i}`);
+    });
+  });
+  // All of them start in Cortex, so they may meet under it.
+  const free = (p: Spot) => Math.hypot(p.x - l.cx, p.y - l.cy) > l.orb / 2 + 6;
+  lines.forEach((a, i) =>
+    lines.slice(i + 1).forEach((b, j) => {
+      const met = a.some(
+        (p, s) => s > 0 && free(a[s - 1]!) && b.some((q, t) => t > 0 && cross(a[s - 1]!, p, b[t - 1]!, q)),
+      );
+      if (met) said.push(`lines ${i} and ${i + 1 + j} cross`);
+    }),
+  );
+  return said;
+}
+
+describe("the map's cards", () => {
+  it("never touch, and no line crosses another or runs behind a card, at any number and width", () => {
+    const wrong: string[] = [];
+    for (let width = 560; width <= 1100; width += 60) {
+      for (let count = 1; count <= CARDS_UP_TO; count++) {
+        for (const l of [fan(count, width), narrowed(count, width)]) {
+          wrong.push(...faults(l, width).map((fault) => `${count} at ${width}: ${fault}`));
+        }
+      }
+    }
+    expect(wrong).toEqual([]);
+  });
+
+  it("leave a place for adding a machine, but not among what a filter found", () => {
+    expect(fan(4, 800)).toMatchObject({ places: 5 });
+    expect(fan(4, 800).add).not.toBeNull();
+    expect(narrowed(4, 800).add).toBeNull();
+    // As tall as the constellation it was, so the page doesn't jump while somebody types.
+    expect(narrowed(2, 800).height).toBe(constellation(40, 800).height);
+  });
+});
+
+describe("the constellation", () => {
+  it("has a place on the map for every machine, clear of Cortex, however many", () => {
+    for (const count of [9, 40, 400, 1000]) {
+      const l = constellation(count, 846);
+      expect(l.spots).toHaveLength(count);
+      const off = l.spots.filter(
+        (s) => s.x < 0 || s.x > 846 || s.y < 0 || s.y > l.height || Math.hypot(s.x - l.cx, s.y - l.cy) < l.orb / 2,
+      );
+      expect(off).toEqual([]);
+    }
+  });
+
+  it("puts the same machines in the same places every time", () => {
+    expect(constellation(40, 846)).toEqual(constellation(40, 846));
+  });
+
+  it("close in, has boxes that never touch and lines that never run behind another one", () => {
+    const wrong: string[] = [];
+    for (const width of [560, 700, 846, 1100]) {
+      for (const count of [9, 20, 40, 80, 150, 400, 1000]) {
+        const l = constellation(count, width);
+        // As far in as the map goes, and as far out as the lights are boxes.
+        for (const k of [l.boxesAt * 0.98, l.boxesAt * 1.35]) {
+          const where = `${count} at ${width}, ${k.toFixed(1)} times`;
+          const inside = (p: Spot, s: Spot) =>
+            Math.abs(p.x - s.x) * k < BOX.width / 2 && Math.abs(p.y - s.y) * k < BOX.height / 2;
+          const lines = clearStretches(l, k);
+          l.spots.forEach((s, i) => {
+            const { from, to } = lines[i]!;
+            const d = { x: s.x - l.cx, y: s.y - l.cy };
+            const line = Array.from({ length: 41 }, (_, n) => from + ((to - from) * n) / 40).map((q) => ({
+              x: l.cx + d.x * q,
+              y: l.cy + d.y * q,
+            }));
+            const box = Math.hypot(BOX.width, BOX.height) / 2 / k;
+            for (let j = 0; j < l.spots.length; j++) {
+              if (i === j) continue;
+              const o = l.spots[j]!;
+              if (Math.abs(s.x - o.x) * k < BOX.width && Math.abs(s.y - o.y) * k < BOX.height)
+                wrong.push(`${where}: boxes ${i} and ${j} touch`);
+              // A box further from the line than its own corners can't be on it.
+              const off = Math.abs(d.x * (o.y - l.cy) - d.y * (o.x - l.cx)) / Math.hypot(d.x, d.y);
+              if (off < box && from < to && line.some((p) => inside(p, o)))
+                wrong.push(`${where}: line ${i} runs behind box ${j}`);
+            }
+          });
+        }
+      }
+    }
+    expect(wrong.slice(0, 10)).toEqual([]);
+  });
+
+  it("draws a line whole where nothing is in its way, up to its own box", () => {
+    const l = constellation(9, 846);
+    const [first] = clearStretches(l, l.boxesAt);
+    expect(first!.from).toBe(0);
+    expect(first!.to).toBeGreaterThan(0.5);
+    expect(first!.to).toBeLessThan(1);
+  });
+
+  it("keeps 400 lights far enough apart to be told apart", () => {
+    const { spots } = constellation(400, 846);
+    const nearest = Math.min(
+      ...spots.map((a, i) => Math.min(...spots.slice(i + 1).map((b) => Math.hypot(a.x - b.x, a.y - b.y)), Infinity)),
+    );
+    expect(nearest).toBeGreaterThan(5);
+  });
+});
+
+describe("pointing at a light", () => {
+  it("means that light at its centre and a little beside it, however close the next one is", () => {
+    for (const width of [560, 846]) {
+      const { spots } = constellation(400, width);
+      const wrong = spots.filter((s, i) => {
+        const closest = Math.min(...spots.map((o) => (o === s ? Infinity : Math.hypot(o.x - s.x, o.y - s.y))));
+        const by = closest * 0.49;
+        return [s, { x: s.x + by, y: s.y }, { x: s.x, y: s.y - by }].some((p) => nearestSpot(spots, p) !== i);
+      });
+      expect(wrong).toEqual([]);
+    }
+  });
+});
+
+describe("the keyboard on the map", () => {
+  const lit = [false, true, false, false, true];
+
+  it("stops at the picked machine, or the first one that matches", () => {
+    expect(tabStop(lit, 4)).toBe(4);
+    expect(tabStop(lit, 2)).toBe(1);
+    expect(tabStop(lit, -1)).toBe(1);
+    expect(tabStop([false, false], 1)).toBe(0);
+  });
+
+  it("goes to the next match either way, also from a machine that doesn't match", () => {
+    expect(nextStop(lit, 1, 1)).toBe(4);
+    expect(nextStop(lit, 4, 1)).toBe(1);
+    expect(nextStop(lit, 1, -1)).toBe(4);
+    expect(nextStop(lit, 2, 1)).toBe(4);
+    expect(nextStop(lit, 2, -1)).toBe(1);
+    expect(nextStop([false, false], 1, 1)).toBe(1);
+  });
+});

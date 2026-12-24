@@ -84,7 +84,9 @@ describe("gateNotice", () => {
       "Added by an agent on engine. Approved because you trust engine. Nothing starts on it until you move it to " +
         "Planned or start a thread from the hand-off menu.",
     );
-    expect(trusted("full")).toBe("Added by an agent on engine. Approved because you gave engine full trust");
+    expect(trusted("full")).toBe(
+      "Added by an agent on engine. Approved because you let tasks from engine start by themselves",
+    );
   });
 
   it("says nothing for a task with no gate, or one the gate doesn't hold", () => {

@@ -16,7 +16,7 @@ new threads from a task:
 1. In the T3 Code desktop app, switch to that machine's environment (one connected over SSH counts), open **Settings →
    Connections → Create link** and allow "Operate tasks". Or, on the machine, run
    `t3 auth pairing create --ttl 10m`.
-2. Paste the link or token into **T3 Code on the machine**, in the machine's card under **Settings → Cortex**, and click **Connect**. The link works once.
+2. In **Settings → Cortex**, pick the machine and click **T3 Code**, paste the link or token, and click **Connect**. The link works once.
 
 A T3 Code server the desktop app started over SSH stops when the app disconnects. To keep one running, run
 `t3 service install` (or `t3 up`) on the machine.

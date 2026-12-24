@@ -1,7 +1,7 @@
 # Fleet
 
 Board tasks: #179, #180, #181, #12, #182, #183, #184, #185, #188, in epic #178 (run tasks on another machine); #343,
-#E3 and #401 in epic #357.
+#E3 and #401 in epic #357; #26 in epic #21.
 
 The machines a [Cortex](cortex.md) works with are its **Fleet**; a single one is called a machine. Cortex has no
 folders, terminals or agents of its own, so every task that runs code runs on one of them: a second computer, a
@@ -369,10 +369,10 @@ There is one way in: the machine [joins with a code](#joining-with-a-code) and o
 ([desktop](desktop.md)).
 
 **The prefix** is one to three capitals or digits starting with a letter, suggested from the name (`devbox` → `D`,
-then `DE`, …) and unique among the board's machines. The card shows it, and so does a task's number once it has run
+then `DE`, …) and unique among the board's machines. It isn't a setting: a task's number shows it once the task has run
 there ([where a task ran](#where-a-task-ran)). Machines of older versions numbered the tasks they made while their
 board was away with it ([numbers given by a machine](#numbers-given-by-a-machine)), so once a task carries it
-(`prefixFixed`) it can't change. Until then `PATCH /api/fleet/:id` changes it, with the name and the note.
+(`prefixFixed`) it can't change.
 
 `DELETE /api/fleet/:id` tells the runner to stop connecting when it can be reached, revokes its credential, takes its
 tasks back by force (each logs `released` with `forced: true`), ends the runs Cortex still has going there, and forgets
@@ -383,32 +383,66 @@ has no install command, unless `brandEnv("RELEASE_URL")` names a folder or serve
 `pnpm server:package` writes into `apps/server/release`); the install command then downloads from there and passes
 `--base-url`.
 
-### The Fleet page
+### The Cortex page
 
-Settings → Cortex (`components/settings/fleet/`) is `GET /api/fleet` drawn as one card: this computer's
-row in the desktop app (`ThisComputerRow.tsx`, **Use this computer**), an offer to move the server to an always-on
-machine when one has joined ([server moves](server-moves.md)), then a row per machine. The list is refetched on
+Settings › Cortex (`components/settings/cortex/`) is `GET /api/fleet` as one page for Cortex and every machine connected
+to it. The top half, a **map** or a **list**, only picks what the settings below are for: Cortex itself, or one machine.
+Only machines are on it, never browsers or phones, which are [devices](cortex.md#devices). The data is refetched on
 `fleet.changed`, which the server publishes on every change to a machine or its connection, so nothing on the page
-polls.
+polls. Map or List is remembered per device (`useCortexPage`). Below 560 px the map's cards are too small to read, so a
+phone always gets the list.
 
-- **A machine's row** is its name and a dot for its state (`machineSummary`): its connection, amber when it is
-  connected with something wrong. It opens to one line (status, version and its trust when it isn't Ask), a badge for
-  anything wrong (logins missing, a project it can't push, no CLI sessions, an update waiting, running or failed), a
-  callout for a machine that isn't connected, then four tabs: **Providers** ([Ready for](#ready-for), Projects, each
-  project's folder there with Set up: [projects on a machine](#projects-on-a-machine), and T3 Code on the machine),
-  **Limits** (every limit of the machine, the one place they are edited, with **Use <default board>'s limits** once it has its
-  own; with several boards also the boards it works for and, behind **Limits per board**, each board's own), **Trust** ([machine trust](cortex.md#machine-trust): Ask, Trusted or Full trust, with a line saying
-  what the chosen one does; raising it to Full trust asks first; this computer's runner shows that it is always
-  trusted; then **Share session history with every board**: [transcripts](#sessions-usage-and-transcripts)) and
-  **Machine** (the machine it may replace, Note, Version, Identity with name and prefix, and **Remove from every
-  board…**, which doesn't offer to uninstall this computer's own runner: its service runs the server).
-  Settings › Projects has the same row per machine, **Folder on <machine>**.
-- **A row opens by itself** when the machine needs the user: unreachable, needs updating, a login missing or an update
-  that failed. Once the user opens or closes a row, that choice holds until the page is left.
-- **Add machine** is the [join-code window](#joining-with-a-code). With no machine yet the list says agents run on the
-  user's own computers and offers it.
-- **A machine that may be a new install** of one the board has lost offers to [replace it](#replacing-a-machine).
-- **Remove** asks in place, and says the runner stays installed and how to remove it.
+**What a machine shows** (`machineView` in `machines.logic.ts`) is its name, an icon for its [kind](#status-and-logins)
+and one line: Offline, Connecting…, Needs an update, Access revoked, what needs fixing (its one problem in a few words, or
+"3 things to fix"), "2 agents running", Ready, or No new work. The view holds only that, so a report that changes none of
+it redraws nothing.
+
+**The map** (`CortexMap.tsx`) has Cortex in the middle, saying where it runs: on this computer, on another one, or in the
+cloud (`cortexHome`, from `cortexOn` in the response and whether the browser is on that computer).
+
+- **Layout** (`mapLayout.logic.ts`): up to eight machines are cards fanned out below Cortex, whose lines never cross and
+  never run behind another card. From nine they are lights on rings, a constellation, and those that need something carry
+  their name. Close in the lights are boxes, from where the closest two have room for theirs (`boxesAt`), and a line shows
+  only from the last box in its way to its own (`clearStretches`), so none runs behind another.
+- **Drawing.** Each machine is a DOM button, so it takes the pointer, the keyboard and a screen reader. The sky, the lines,
+  the light on them and Cortex itself are one canvas (`useMapSky.ts`, `drawCore.ts`). The canvas stops while the map is
+  out of sight and stands still with reduced motion.
+- **Pointing.** Lights are easier to hit than they are big, so far out the places to click them overlap: the closest light
+  to the pointer is the one meant (`nearestSpot`). A name means its own machine, except right on another's light. Cortex's own name
+  takes no clicks there, as lights can sit under it.
+- **The camera** (`useMapCamera.ts`): dragging moves the map, and the wheel or a pinch zooms at the pointer until the
+  lights become cards. The page scrolls as usual when the pointer is off the map. The camera writes each machine's
+  position itself, outside React and without an inherited CSS variable, which would restyle everything inside every
+  machine on each frame.
+- **By keyboard** the map is one tab stop, always a machine that matches the search and filter: the arrows go from match
+  to match, Enter picks, `+`, `-` and `0` zoom.
+
+**Search and filters** (`MachineSearch.tsx`) show from nine machines, on the map and the list alike: a search over name,
+note and system, then All, Working, Needs attention and Offline with their counts. On the map the machines that don't
+match dim. The funnel, off at first, takes them off it instead.
+
+**Above both** there can be a line (`PageLine.tsx`): a [move of the server](server-moves.md), or in the desktop app
+[Use this computer](desktop.md#use-this-computer).
+
+**Cortex's settings** (`CortexDetail.tsx`) are its address, the [time zone](cortex.md#time-zone) and
+[Move server](server-moves.md).
+
+**One machine's settings** (`MachineDetail.tsx`):
+
+- **Status** (`MachineStatus.tsx`): how it is in one line, then only what needs the user ([Ready for](#ready-for)), its
+  version when there is something to say of it ([updates](#updates)), and whether it may be a new install of a machine that
+  is gone ([replacing](#replacing-a-machine)).
+- **Settings**: Name; Note; **Takes new work** ([one switch for every board](#a-machine-for-several-boards)); **Agents at
+  once**, once there are two machines or it has a number of its own ([limits](#sail-on-the-machine)); **Tasks its agents create**, which is its
+  [trust](cortex.md#machine-trust), except on this computer's own runner; and **Share session history**
+  ([transcripts](#sessions-usage-and-transcripts)).
+- **On this machine**: a line each for what is set elsewhere, its Providers and its [projects](#projects-on-a-machine), and
+  its T3 Code, which opens the window that [connects it](#connecting-it-from-the-board).
+- **Remove…** asks first, and says the runner stays installed and how to remove it. This computer's own runner has none: it
+  is part of the server.
+
+**Links to a machine** (`machineAnchor`, `server.fleet.machine.<id>`) open the page with that machine picked
+(`pickedByTarget`). **Add machine** is the [join-code window](#joining-with-a-code).
 
 The server's sentences are shown as they are (`error`, a login's `detail`), so what the user is told to do is written
 once, where the cause is known.
@@ -627,7 +661,7 @@ its own runner with it ([Cortex](cortex.md#this-computers-runner)).
 
 A wiped or reinstalled machine is a stranger to Cortex: it joins as "engine 2", beside an "engine" that never comes
 back. `POST /api/fleet/:id/replace {machineId, instanceId}` puts it in the old one's place (`services/machines/replacements.ts`).
-The window offers it once the machine has joined, and the machine's card later on. Only the user does it: the name is a
+The window offers it once the machine has joined, and the machine's status later on. Only the user does it: the name is a
 hint, as two computers can share one, so the confirmation asks whether the old install is gone.
 
 **Refused**, with what to do, while the old machine isn't [disconnected](#disconnected-machines), and while the new one
@@ -719,7 +753,7 @@ runner, with the service's `PATH`, at most once a minute:
 | `claude` | `claude auth status` exits 0                                                                                                                                                                                   |
 | `codex`  | `codex login status` exits 0                                                                                                                                                                                   |
 | `gh`     | `gh auth status` exits 0                                                                                                                                                                                       |
-| `git`    | git has a credential helper (gh's counts only while gh is logged in), or `ssh -T git@github.com` is greeted; replaced on the card by [each project's push](#pushing-from-each-project) once there are projects |
+| `git`    | git has a credential helper (gh's counts only while gh is logged in), or `ssh -T git@github.com` is greeted; replaced on the page by [each project's push](#pushing-from-each-project) once there are projects |
 
 Each is `ok`, `logged-out`, `missing` (not on the `PATH`) or `unknown` (the check didn't finish), with a sentence
 saying what to run. The git check is about GitHub only, where the board's pull requests are. The checks start
@@ -729,6 +763,12 @@ with what was last known (`unknown` the first time); the check carries on for th
 `t3` is the machine's own T3 Code ([below](#connecting-it-from-the-board)); a runner from before `t3Connect` leaves
 it out, and a state Cortex doesn't know drops only that part, as an unknown login does. `timeZone` is the zone the
 machine's clock goes by.
+
+`kind` is what the machine is, for its icon: `laptop`, `desktop` or `server`. `fleet/runner/machineKind.ts` finds it once as
+the runner starts, from the case the system reports (SMBIOS chassis type, on Linux and Windows) and whether it has a
+battery (Linux and macOS). A virtual machine and Windows Server are servers; Linux inside Windows is a desktop.
+Cortex keeps the last answer (`fleet.kind`), so an offline machine still shows as what it is. It is null when the runner
+can't tell, and absent from an older one; either shows the server icon.
 
 #### Pushing from each project
 
@@ -747,28 +787,30 @@ credentials. So once the runner has projects, `pushes` checks each one in its ow
   to the user's own `GIT_SSH_COMMAND` (or the checkout's `core.sshCommand`). `GIT_ALLOW_PROTOCOL` allows what a clone
   does plus a local path, never `ext::`. It gives up after 20 seconds (`unknown`).
 - `ok`, `failing` (with why and the fix in `detail`, and `command` when one command fixes it), `not-cloned` (no
-  folder set up there yet), or `unknown` (being checked, which the card reads as "Checking"; didn't finish; or a checkout
+  folder set up there yet), or `unknown` (being checked, which the page reads as "Checking"; didn't finish; or a checkout
   with no commit yet, which has nothing to push and says nothing about credentials). Any host reports its real result;
   only the `gh auth setup-git` / `gh auth login` fix is GitHub's, and it names no command when gh isn't installed.
   Other failures quote git's last line.
 - It never slows the status: `/fleet/status` answers with the last result (`unknown` "Being checked." at first)
   and starts a check in the background when one is due. A pass is checked again after 10 minutes, anything else after
   a minute, so a fix the user makes shows within a minute. gh's login is read only when a push fails, for the fix text.
-- Nothing is fixed: credentials on a machine are its user's. The `command` is what the card offers to copy (and what
-  a "Fix with agent" can run).
+- Nothing is fixed: credentials on a machine are its user's. The `command` is what the page offers to copy (and what
+  Claude Code can run when asked to try).
 
 `pushes` is null when the runner has no projects, and from a runner before this check; Cortex keeps it in memory
-like `t3`. The card shows a row per project, and once one of them was actually tried (`ok` or `failing`) they
+like `t3`. Each project is a check of its own, and once one of them was actually tried (`ok` or `failing`) they
 replace the `git` login, which until then is all there is, and a failing one puts
-"Can't push N projects" on the machine's closed row and opens it.
+"Can't push" under the machine's name, with the projects in its status.
 
 ### Ready for
 
-A machine runs three kinds of work, and each needs different things there. The card's **Ready for** part
-(`ReadinessPart.tsx`) checks them up front, so the first launch isn't where a missing piece shows: one verdict
-(`readinessVerdict`, from the providers switched on and the projects there) with **Check now**, then only what needs
-the user, each with the command that fixes it, and every check behind **Show all checks**. Each provider on the
-Providers page is one verdict too, with what the machine found (path, version, MCP, models) behind **Details**.
+A machine runs three kinds of work, and each needs different things there. Its **Status**
+(`cortex/MachineStatus.tsx`) checks them up front, so the first launch isn't where a missing piece shows: one line for how
+it is (`statusSummary`) with **Check now**, then only what needs the user, each with its fix, and the checks that passed
+behind a button. `machineProblems` says each thing once: a CLI that isn't installed fails its login and its sessions and is
+one install, the pushes one command sets right are one problem, and a machine with no project folder yet says so. Each
+provider on the Providers page is one verdict too, with what the machine found (path, version, MCP, models) behind
+**Details**.
 
 | Kind            | Unlocked by                                                                         |
 | --------------- | ----------------------------------------------------------------------------------- |
@@ -787,7 +829,7 @@ custom model a label picks (the board reviewer too, while headless review is on)
 an automation whose runner is `t3` or `auto`. Cortex computes it (`fleet/cortex/providersInUse.ts`), lists it in
 `GET /api/fleet` (`providersInUse`) and sends it beside the settings as `configuredProviders` in `PUT /fleet/settings`,
 since no setting holds it. A runner keeps it in memory; one that hasn't been sent it (since a restart) checks every
-provider. The card names the providers left out ("GitHub Copilot isn't checked: nothing that runs on engine uses it").
+provider.
 
 **What the runner checks** (`fleet/runner/readiness.ts`) is what a login session there would find. It runs the
 one check script (`fleet/runner/checkScript.ts`) the way sshd runs a session's command: through the user's own
@@ -802,7 +844,8 @@ macOS) and the first package manager found (pacman, apt-get, dnf, zypper, apk, b
 is T3 Code's Antigravity skill links ([Antigravity in T3 Code](agent-sessions.md#antigravity-in-t3-code)): reported
 only where T3 Code has an Antigravity profile, `failing` while a stray file blocks a link, and read afresh at each
 status rather than once a minute (`liveItems`: a few `lstat`s), so a repair shows at once. A failing one makes the T3
-Code threads group partial. On Windows nothing runs: tmux reads as missing, since sessions there can't hold one.
+Code threads group partial. On Windows nothing runs: tmux reads as missing, since sessions there can't hold one, and the
+Cortex page doesn't count it as something to fix.
 
 **Fix commands** come from one table, `installFix` (`packages/contracts/src/fleet/machineFixes.ts`): `sudo pacman -S tmux`,
 `sudo apt install tmux`, `sudo dnf install tmux`, `sudo zypper install tmux`, `sudo apk add tmux`, `brew install tmux`
@@ -817,8 +860,8 @@ run it for them ([below](#fixing-from-the-board)).
 
 #### Fixing from the board
 
-Some of those commands Cortex can have the machine run (**Fix**), and some an agent there can finish without sudo
-(**Fix with agent**). Logins that open a browser or ask for a password, and anything that needs sudo, stay the user's,
+Some of those commands Cortex can have the machine run (a **Fix**), and some an agent there can finish without sudo
+(**Let Claude Code try**). Logins that open a browser or ask for a password, and anything that needs sudo, stay the user's,
 shown only as the command to copy.
 
 - **A fix id, never a command.** A row that has one carries `fixId` (`MachineFixId`: `install-tmux`, `install-gh`,
@@ -828,18 +871,18 @@ shown only as the command to copy.
   same table with its own OS (`fixPlan`) and runs only a command that starts with neither `sudo`, `su`, `doas`,
   `pkexec` nor `run0`: Homebrew installs, npm installs of the CLIs, Google's installer for agy, and
   `gh auth setup-git`. Anything else is refused on both sides with "run `…` yourself"; an id outside the list doesn't
-  parse. A runner older than a fix refuses its id, and the card says to update that runner (`fixError`).
+  parse. A runner older than a fix refuses its id, saying to update that runner (`fixError`).
 - **`fix-command`** (`fleet/runner/fixOperations.ts`) runs that argv in the user's login shell started as the
-  card's own check starts it: from only what sshd gives a session (`loginShellEnvironment`), never the runner
+  readiness check starts it: from only what sshd gives a session (`loginShellEnvironment`), never the runner
   service's environment, so a CLI that only the service's `PATH` finds (an nvm prefix) doesn't pass here and stay
-  missing on the card. With the installers' folders on `PATH`, stdin closed and nothing that prompts
+  missing on the page. With the installers' folders on `PATH`, stdin closed and nothing that prompts
   (`GIT_TERMINAL_PROMPT=0`, `DEBIAN_FRONTEND=noninteractive`, `SUDO_ASKPASS=/bin/false`, Homebrew's auto-update off).
   Then the runner forgets its readiness and login checks and runs the fix's check (`fixVerifyCommand`:
   `command -v tmux`, or gh's credential helper in git's config). The result is `{ok, exitCode, output, verified}`, with
   the end of the output, secrets taken out.
 - **The T3 link repair** (`repair-t3-antigravity-links`) is the one fix that is no command. Its row ("T3 Code's
   Antigravity skill links are broken") offers only **Repair**, on any OS (the `IntxLNK` placeholders are a Windows
-  thing), never Fix with agent or Copy. Cortex sends it as its own operation, `t3.antigravity-links.repair`
+  thing), never the agent or a command to copy. Cortex sends it as its own operation, `t3.antigravity-links.repair`
   (`t3LinksRepairOperation`), which takes no arguments: the runner finds the stray files at T3 Code's fixed link paths
   itself, checks each again and deletes it ([how narrow it is](agent-sessions.md#antigravity-in-t3-code)). Its result
   is `{ok, exitCode: null, output, verified}`, with `verified` true when no broken link is left. `fix-command` and
@@ -869,12 +912,11 @@ shown only as the command to copy.
   on Windows, with the machine's Claude Code logged in and sudo known to ask for a password (or not be there).
   Otherwise `agentOff` says why. `gh auth setup-git` is offered only once gh itself is logged in. Cortex checks the
   same before it sends anything (`fleet/cortex/fixes.ts`).
-- **The card** (`FixMenu.tsx`, `fixMenu.logic.ts`) gives each row with a fix id one split button: Fix where it is
-  offered, else Fix with agent (first once that Fix has failed), else Copy command; its menu lists all three, each
-  with what it does or why it is off. A running fix takes the button's place with Stop; how it ended shows under
-  the row with its output until dismissed, and the row stays under Needs you until then, even once its check
-  passes. A row with no fix id (a login in a browser), or on a runner without `prerequisiteFixes`, keeps its command
-  and Copy.
+- **On the page** (`problemFix` in `cortex/machines.logic.ts`, `fixes.logic.ts`) each problem has one thing to do: the
+  button that has the machine run its fix (Install Codex, Fix it, Repair), else the command to copy with **Let Claude Code
+  try** under it where the agent is offered. After a Fix failed the agent comes first, as the same command would likely
+  fail the same way. A running fix takes the button's place with Stop, and one that failed says so under the problem with
+  its output. A login in a browser, or a runner without `prerequisiteFixes`, has only the command.
 - **On Cortex**, `POST /api/fleet/:id/fixes {fix, mode: "command" | "agent"}` starts one and answers 202;
   `GET /api/fleet/:id/fixes` lists them (`MachineFixProgress`: running, done or failed, the output, whether the
   check passes); `DELETE /api/fleet/:id/fixes/:fix` cancels one still running (the job's processes are killed) or
@@ -882,12 +924,12 @@ shown only as the command to copy.
   printed) until a Fix of that item works, or its result is dismissed, so the agent stays offered, and told it, after
   an agent's try fails too (`commandFailed` on each entry). A Fix whose command exits 0 while the check still fails
   (npm installing outside the login shell's `PATH`) counts as failed. When one ends Cortex reads the machine's status
-  again, so the card's row shows the check's new answer at once.
+  again, so the page shows the check's new answer at once.
 - **Versions.** A runner says `prerequisiteFixes`; `Machine.fixes` is null for one that doesn't, and nothing is
   offered on it. In a sandbox, `PUT /api/demo/fleet/:id/fixes` sets what the list shows.
 
 `POST /api/fleet/:id/readiness` reads the machine's status again (a read under 15 seconds old is reused), which the
-card calls when it opens and from Check now.
+page calls when the machine is opened and from Check now.
 
 **Before a session is offered.** `cliSessionAvailability(machine, harness)` turns a CLI session off, with the reason,
 only when a check says it can't open: Windows, tmux missing (all CLIs), or that CLI missing (that one). A machine that
@@ -896,7 +938,7 @@ shows:
 
 - The hand-off menu and Fix in → on a task that runs on a machine (`useTaskHandoffClis`, `SessionLaunchItems`) offer
   each provider added and shown; one that can't open stays in place, greyed, with the reason and an
-  **Open <machine>'s card** link under it, and choosing it opens that card. T3 Code threads stay offered as before.
+  link to the machine's settings under it, and choosing it opens them. T3 Code threads stay offered as before.
 - The launch options for such a task report the CLI with `available: false` and its `reason`, which the launch dialog
   shows.
 - The Run on picker keeps the machine a choice, since its runs and threads still work, with "Connected · no CLI
@@ -925,8 +967,8 @@ A failure anywhere before step 4 leaves the running version as it was and report
 doesn't ask again by itself after a failure; `POST /api/fleet/:id/update` does. The answer to the request and
 `GET /fleet/status` both carry where the update is (`MachineUpdateState`).
 
-The runner inside a Cortex is never asked: its descriptor says it updates with the app it is part of, the card's
-Version line says to update that app, and it answers 409 if asked anyway. On a protocol mismatch it is `needs-update`
+The runner inside a Cortex is never asked: its descriptor says it updates with the app it is part of, the machine's
+status says to update that app, and it answers 409 if asked anyway. On a protocol mismatch it is `needs-update`
 like any machine, with nothing exchanged, until the app there is updated.
 
 Only a runner the install script installed, running as its service, can do this: the script's layout is what gives
@@ -991,7 +1033,7 @@ which the card and the panel show as `On <machine>` (the panel's chip and the ca
   `holds.place`, logged `handed_over`), with nothing sent: no prepare, confirm or copy behind it. It is refused for an
   epic, a manual or archived task, a task its owner hasn't [approved](cortex.md#approval), a machine that doesn't work
   for this board, isn't connected or needs an update, and a project with no folder there ("choose its folder there under
-  Settings › Cortex › engine › Projects"). Two hand-overs of one task at once are refused (`handingOver`).
+  Settings › Projects"). Two hand-overs of one task at once are refused (`handingOver`).
 
 ### Tasks on a machine of Cortex
 
@@ -1153,7 +1195,7 @@ app with `resolveRunOn` too (`components/task/runOn.logic.ts`).
   the same way. Each machine's state for the project comes from its Projects view (`useProjectCheckouts`), through
   `machineOptionOf` in contracts (`MachineOption`: `ready`, `not-set-up`, `unknown`, `unavailable`, `offline`), and
   `runOnOptions` / `runOnGroups` in `runOn.logic.ts`.
-- **Setting up from the menu.** Picking a machine under Needs setting up opens the machine card's Set up dialog
+- **Setting up from the menu.** Picking a machine under Needs setting up opens the Set up dialog
   (`components/task/RunOnSetUp.tsx`) with a line saying what happens next; the choice is saved only once the folder is
   set, and Cancel keeps the old one. A clone takes a while, so the choice waits in memory (`PendingRunOn`, in the app
   shell) and is saved once the machine reports the folder ready; a clone that fails or is cancelled drops it with a
@@ -1274,14 +1316,15 @@ and can be set to it on the Automations page: each run picks a machine with the 
 
 ### A machine's note and its limit
 
-A machine can have a **note** (`fleet.note`, up to 120 characters, e.g. "strong GPU"), edited in its card under
-Fleet. The Run on picker and `list_machines` show it. It is only words: nothing routes a task by it.
+A machine can have a **note** (`fleet.note`, up to 120 characters, e.g. "strong GPU"), edited in its settings on
+[the Cortex page](#the-cortex-page). The Run on picker and `list_machines` show it. It is only words: nothing routes a task by it.
 
-Each machine has its own **tasks at once** (Sail's `maxConcurrent`), editable in its card and in the Run on picker. Both
-write the machine's Sail limits (`PUT /api/sail/fleet/:id/limits`), which Cortex stores and sends to the machine with its
+How many agents run at once on each machine (Sail's `maxConcurrent`) is Agent controls' number, unless the machine has its
+own: **Agents at once** in its settings, and in the Run on picker. Both write the machine's Sail limits
+(`PUT /api/sail/fleet/:id/limits`), which Cortex stores and sends to the machine with its
 [Sail settings](#sail-on-the-machine). Two machines can differ: ten on a desktop, two on a small server. On a server
-with several boards the machine's limits are those of all its boards, and the table on its card has them with each
-board's own ([a machine for several boards](#a-machine-for-several-boards)).
+with several boards the number is for all of them together ([a machine for several
+boards](#a-machine-for-several-boards)).
 
 ### Pulling a task back
 
@@ -1568,7 +1611,7 @@ each machine report (`fleet.changed`): a project a report still lists and the bo
 at most every ten minutes per machine and project.
 
 **A hand-over** needs it: Cortex refuses a project with a repository and no folder there ("App isn't set up on engine:
-choose its folder there under Settings › Cortex › engine › Projects"). A project with no repository needs no folder.
+choose its folder there under Settings › Projects"). A project with no repository needs no folder.
 
 **Versions.** A runner says `checkouts` among its capabilities. An older version's runner inside a board server
 ([gone](#a-board-that-was-also-a-runner)) doesn't, clones a project the first time into its data dir, and refuses
@@ -1710,7 +1753,7 @@ included, since some tools report there (`java -version`).
 **The schedule** (`fleet/cortex/projectChecks.ts`) looks every minute, with background work on, for a
 project with accepted checks and a machine where its folder is `ready` (or, for a project with no repository, the
 machine its folder is on) and connected, last tried over 10 minutes ago.
-`POST /api/projects/:id/checklist/run` runs them now, and so do every save, a folder just set and the card's Check now
+`POST /api/projects/:id/checklist/run` runs them now, and so do every save, a folder just set and a machine's Check now
 (`POST /api/fleet/:id/project-checks`, every project on that machine). Asked again while a run is going there, Cortex
 runs once more when it ends, with the checklist as it is then. Results are kept in memory, like the checkouts, and
 each run publishes `fleet.changed`. A runner from before #228 refuses the operation ("doesn't know the operation
@@ -1739,10 +1782,8 @@ a repository): Propose checks (Propose again once there is a list) and the on/of
 machine's checkout it read when ("Proposed by an agent from engine's checkout 3 hours ago"), and the out-of-date
 callout, then the checks, drafts dashed with Accept / Edit / Discard, accepted ones with a badge per machine, then the
 verify step: the committed one, why the file isn't one, or the suggestion with Copy file, the path to commit it at and
-the line saying it gates keeping a review verdict after a base merge. On a machine's card, the project's row in
-[Projects](#projects-on-a-machine) gets a badge (`checksBadge`: "2 of 3 checks pass") and Show checks; a check that
-fails or is missing joins [Ready for](#ready-for)'s Needs you (`projectNeeds`), named with its project and with its
-fix to run in the project's folder there. There is no tile per project: the list grows only with what is wrong.
+the line saying it gates keeping a review verdict after a base merge. On [the Cortex page](#the-cortex-page), a machine's
+Projects line says how many are set up and how many checks fail (`countFailingChecks`), which its status says too, and leads to the project's settings.
 
 ### Work on the machine
 
@@ -2231,7 +2272,7 @@ Off, both sides refuse:
 The machine checks its own switch first, then its copy of the board's. Its refusal carries `details`, so Cortex says it
 with its own name for the machine. Cortex learns the machine's own switch from its status (`sharesSessions` in
 `GET /fleet/status`), keeps it in memory with the rest of the status and shows it as `Machine.machineSharesSessions`
-(null until the machine has said); the Fleet card then says the switch is off on the machine and how its owner turns it
+(null until the machine has said); the Cortex page then says the switch is off on the machine and how its owner turns it
 on. Cortex refuses before asking while that last status says off. A status is read every half minute, so for that long
 after the owner turns it on again Cortex still refuses; the machine refuses on its own as soon as the owner turns it
 off.
@@ -2278,11 +2319,11 @@ released once a log read ends without error or more pages with the machine on th
 (`sailSync.settled`), and then only work with no taskless run of it still queued or running there
 (`workPlaces.release`).
 
-**A limit per machine.** How many agents run at once is each machine's
-(`SailLimits`, `machines.sail_limits_json`; none set means the one in Settings → Agent controls, which is
-[every board's](sail.md#several-boards)). The machine's
-**Limits** tab in Settings › Cortex is the one place it is edited, with **Use Agent controls' limit** once it
-has its own (`GET /api/sail/fleet`). Cortex holds its runs to it (`machineAgentsFull`,
+**A limit per machine.** How many agents run at once can be each machine's (`SailLimits`). Only a number set for it is its
+own (`OwnSailLimits`, `machines.sail_limits_json`): without one it follows Settings → Agent controls, which is
+[every board's](sail.md#several-boards), and what is changed there. **Agents at once** in a machine's settings changes its
+number for that machine only, and its reset puts it back on Agent controls' (`maxConcurrent: null`). `GET /api/sail/fleet`
+says whether it is the machine's own (`ownLimits`). Cortex holds its runs to it (`machineAgentsFull`,
 [tasks on a machine](#tasks-on-a-machine-of-cortex)). The agent defaults are shared.
 
 **Pause Sail** is part of the config. `pauseDelivered` is false while a machine hasn't taken Cortex's current pause
@@ -2366,12 +2407,12 @@ link is on the board when the dialog's call returns. A refusal comes back as the
 
 #### Connecting it from the board
 
-A runner's T3 Code token is set from Cortex: Settings → Cortex has a **T3 Code on the machine** part in each machine's
-card, with a badge for the state `/fleet/status` reports, a sentence saying what to do, and a field for a pairing link
-(or token) made in T3 Code's environment for that machine under Settings → Connections. While the field shows, an info
-hover by the part's title gives the steps: the desktop app's environment for the machine (often an SSH one, with no T3
-app installed there), `t3 auth pairing create` on the machine as the alternative, and `t3 service install` to keep a
-server running once the app that started it over SSH disconnects.
+A runner's T3 Code token is set from Cortex: a machine's settings on [the Cortex page](#the-cortex-page) have a **T3 Code**
+line under **On this machine** with the state `/fleet/status` reports, and a **Connect…** beside the problem when it needs
+one. Both open a window (`ConnectT3Dialog.tsx`) with a field for a pairing link (or token) made in T3 Code's environment for
+that machine under Settings → Connections, and the steps: the desktop app's environment for the machine (often an SSH one,
+with no T3 app installed there), `t3 auth pairing create` on the machine as the alternative, and `t3 service install` to
+keep a server running once the app that started it over SSH disconnects.
 
 | State           | When                                                                                           |
 | --------------- | ---------------------------------------------------------------------------------------------- |
@@ -2394,10 +2435,10 @@ token pasted as it is), cleared whenever the token changes. That is what lets th
 doesn't offer a thread such a connection can't start. Like the token, it belongs to the machine and is never backed up.
 
 An older version's runner inside a board server (`clonesProjects`) shared that board's connection, so it refuses the
-connect, and the card says to connect T3 Code in that board's Settings instead.
+connect, and says to connect T3 Code in that board's Settings instead.
 
 A session that can't open on the machine offers this too ([agent sessions](agent-sessions.md#on-a-machine)): a T3
-Code thread there when its T3 Code is connected, else connecting it, which opens this part.
+Code thread there when its T3 Code is connected, else connecting it, which opens this window.
 
 #### Its project in T3 Code
 
@@ -2430,14 +2471,14 @@ doubled. On Cortex they are `GET`/`POST /api/fleet/:id/projects/:projectId/t3` (
 
 **A launch** on the runner asks the same matcher first, in the same order (`createT3Integration`'s `findProject`), so
 a thread goes where the card says even before anyone opens it. With none it is refused with where to add it ("App
-isn't a project in T3 Code here yet; add it under Settings › Cortex, in this machine's Projects", or "was removed; add it
+isn't a project in T3 Code here yet; add it under Settings › Projects", or "was removed; add it
 again" for a stored one), which Cortex shows as "On engine: …". The sentence names no machine: Cortex may call it
 something else.
 
-**On the board**, each set-up checkout on the machine's card and on the project's settings has a line under its folder
+**On the board**, each set-up checkout in the project's settings has a line under its folder
 (`CheckoutT3Line`): "In T3 Code on engine." (with the project and folder when matched by repository), "Not in T3 Code
 on engine. Add", "Its project in T3 Code on engine was removed. Add again", or T3 Code's own state with Connect…,
-which brings the card's T3 Code part into view. Its query is apart from the machines key, which a clone's progress
+which opens the machine's window for it. Its query is apart from the machines key, which a clone's progress
 refetches every second, since each read lists T3's projects and runs git on the machine; it is read again when the
 machine's T3 state changes.
 
@@ -2546,20 +2587,17 @@ so their branches stay. While the store is being removed it takes no call, the s
 `fleet/runner/stores.ts`); one it took before is waited for, and it looks again for work after git is done, before the store
 closes.
 
-**Which boards it works for.** Every board, a new one too, until the user switches one off on the machine's card
-(`PUT /api/fleet/:id/boards/:boardId {on}`, `machine_boards.off_at`). Off, it takes nothing new from that board (the
-wait reason `not-for-board`) and finishes what it holds for it. With only one board running there is no table to show
-the switch or the board's own limits in, so neither applies until another board runs again, when both are back as they
-were (`alone()` in `boards/boardMachines.ts`).
+**Takes new work.** A machine works for every board, a new one too. One switch on
+[the Cortex page](#the-cortex-page) stops it taking anything new from any of them (`PATCH /api/fleet/:id {takesWork}`,
+`machines.takes_work`): it finishes what it holds, and a task set to run there waits (the wait reason `not-taking-work`).
+Which machine a project's tasks run on is the project's own Runs on.
 
 **Limits.** The machine's limit is for all its boards together (`machines.sail_limits_json`; null follows Settings →
-Agent controls, the same for every board). A board can set its own under it (`machine_boards.sail_limits_json`,
-`SailLimitsOverride`): its tasks at once can only be lower and still count towards the machine's
-(`boardLimitsOn`). Both are edited in the table on the machine's card. When the
-machine is full, boards take turns: while another board has work waiting for it, a board takes no more than its share
-(`roomOnMachine` in `sail/limits.ts`). Waiting means a task that board's Start planned would start now (`wouldStart`),
-so slots don't stay empty. The runner counts what its other stores use (`fleet/runner/share.ts`), and the server what the
-other boards have taken of the machine (`boards/machineShare.ts`), so Start planned and `machineAgentsFull` see all of it.
+Agent controls, the same for every board). When the machine is full, boards take turns: while another board has work
+waiting for it, a board takes no more than its share (`roomOnMachine` in `sail/limits.ts`). Waiting means a task that
+board's Start planned would start now (`wouldStart`), so slots don't stay empty. The runner counts what its other stores
+use (`fleet/runner/share.ts`), and the server what the other boards have taken of the machine (`boards/machineShare.ts`),
+so Start planned and `machineAgentsFull` see all of it.
 
 **Agents on the machine** keep one address. A tool call at the unprefixed `/mcp`, and `/api/tasks/:ref`, goes to the
 store of the task it names, else of its project, else of its folder (`fleet/runner/route.ts`); the store asks Cortex
@@ -2575,9 +2613,9 @@ holds tasks or has a run going for any board, and each other board then settles 
 the first did (`replacements.followed`). The place answers to the server's id the new install joined with (`known_as`).
 
 **A project that moves to another board** ([Moving a project](project-moves.md)) has its folder on each machine set up
-for the other board's store by the server after the move (`carryFolders`), with the same check as choosing it on the
-machine's card. A machine that can't be reached or refuses is listed in the move's result, and the folder is chosen again
-on its card. The old board then asks each machine to forget the project ([projects on a machine](#projects-on-a-machine),
+for the other board's store by the server after the move (`carryFolders`), with the same check as choosing it in
+the project's settings. A machine that can't be reached or refuses is listed in the move's result, and the folder is chosen
+again there. The old board then asks each machine to forget the project ([projects on a machine](#projects-on-a-machine),
 **Forgetting one**), so the folder is the new board's store's alone and a call that names only that folder goes there.
 
 ### A board that was also a runner
@@ -2756,8 +2794,8 @@ switch on. For an agent without a real one, set a stand-in script as the provide
 | `apps/server/src/fleet/runner/baseMergeOperation.ts`                                  | `pr.base-merge-check` on the machine: a worktree of the merged head, the checks, the verify step                                                     |
 | `apps/server/src/fleet/cortex/projectChecks.ts`                                       | On Cortex: running each project's checks on its machines, the schedule, judging, `stale`                                                           |
 | `apps/server/src/integrations/git/stackFingerprint.ts`                                          | What a checklist was made from: lockfiles, version files, CI workflows                                                                             |
-| `apps/web/src/components/settings/projects/ProjectChecklistSection.tsx`, `projectChecklist.logic.ts` | Project settings' checklist editor, and what a machine's card shows of each project's checks                                                       |
-| `apps/web/src/components/settings/fleet/MachineProjectsPart.tsx`                            | A machine's Projects part and the Set up dialog (`SetUpCheckoutDialog.tsx`); each checkout's T3 Code line (`CheckoutT3Line.tsx`)                   |
+| `apps/web/src/components/settings/projects/ProjectChecklistSection.tsx`, `projectChecklist.logic.ts` | Project settings' checklist editor, and what of a project's checks needs the user                                                       |
+| `apps/web/src/components/settings/projects/ProjectMachineFolderRows.tsx` | A project's folder on each machine, with the Set up dialog (`SetUpCheckoutDialog.tsx`) and its T3 Code line (`CheckoutT3Line.tsx`) |
 | `apps/web/src/components/handoff/machineT3.logic.ts`, `useHeldT3Entry.ts`                   | The hand-off's T3 Code entry for a task on a machine: on, or off with why                                                                          |
 | `apps/server/src/mcp/runnerTools.ts`                                                        | The tools on a runner: every call passed on to Cortex, what is refused, `PASS_THROUGH_INSTRUCTIONS`                                                |
 | `packages/contracts/src/fleet/machineJobs.ts`, `machineProjectJobs.ts`, `machineOperations.ts`    | Jobs, task-less operations, the settings and transcript requests                                                                                   |
@@ -2790,7 +2828,8 @@ switch on. For an agent without a real one, set a stand-in script as the provide
 | `apps/server/src/db/repos/machineUptime.ts`                                                 | How long each machine was online each day, for always on                                                                                           |
 | `apps/web/src/components/task/RunOn.tsx`, `runOn.logic.ts`                                  | The panel's chip, the hand-off window's control, the card's number, the offline callout, the waiting marks                                         |
 | `apps/web/src/components/settings/projects/ProjectRunOnRow.tsx`                                      | Project settings › Runs on                                                                                                                         |
-| `apps/web/src/components/settings/fleet/`                                                   | The Fleet section, this computer's row, the join-code window, the T3 Code part and their logic                                                     |
+| `apps/web/src/components/settings/cortex/` | [The Cortex page](#the-cortex-page): the map (`CortexMap.tsx`, `mapLayout.logic.ts`, `useMapCamera.ts`, `useMapSky.ts`), the list, search and filters, Cortex's settings and a machine's, and what each machine says (`machines.logic.ts`) |
+| `apps/web/src/components/settings/fleet/` | The join-code window, replacing and removing a machine, the Set up dialog, this computer's line, and their logic |
 | `apps/web/src/state/fleet.ts`, `joinCodes.ts`                                               | The machines query and its mutations, connecting a machine's T3 Code, the machine to bring into view; the join code                                |
 | `apps/web/src/components/sessions/t3Offer.logic.ts`, `useT3OfferToast.ts`                   | A session error's offer: a T3 Code thread on the machine, or connecting its T3 Code                                                                |
 | `apps/server/src/test/boardAndRunner.ts`, `machineSocket.ts`                                | Cortex and a runner for tests, over an in-memory socket                                                                                            |

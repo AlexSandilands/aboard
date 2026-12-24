@@ -4,7 +4,6 @@ import { ProviderId } from "../providers/providers.ts";
 import { MachineCheckout } from "./machineProjects.ts";
 import { SERVER_LAUNCHER_NAME } from "./runnerInstall.ts";
 import { AnyServerRole } from "../schemas.ts";
-import { SailLimitsOverride } from "../sail/sailLimits.ts";
 import { TimeZone } from "../timeZone.ts";
 
 // The machine API: what Cortex and a runner say to each other over the connection the runner opened
@@ -259,12 +258,12 @@ export function machineT3Unavailable(machineName: string, t3: MachineT3Status | 
 }
 
 /**
- * Whether a machine's T3 Code can take work from the board now: the machine is connected and works for this board, and
+ * Whether a machine's T3 Code can take work from the board now: the machine is connected and takes new work, and
  * its T3 Code is connected with a token that can start threads. Cortex has no T3 Code of its own, so T3 Code is ready
  * for the board when one machine's is: its model pickers read the models from that machine.
  */
-export const machineT3Ready = (machine: Pick<Machine, "connection" | "worksHere" | "t3">): boolean =>
-  machine.connection === "connected" && machine.worksHere && machine.t3?.state === "connected";
+export const machineT3Ready = (machine: Pick<Machine, "connection" | "takesWork" | "t3">): boolean =>
+  machine.connection === "connected" && machine.takesWork && machine.t3?.state === "connected";
 
 /**
  * Whether git can push from the runner's checkout of a project, to the URL that checkout pushes to. `ok`: a dry-run
@@ -309,6 +308,13 @@ export const MachineOs = z.object({
   packageManager: PackageManager.nullable().catch(null),
 });
 export type MachineOs = z.infer<typeof MachineOs>;
+
+/**
+ * What sort of computer the machine is, for its icon and the filters: by its chassis, its battery, or on Windows also
+ * its edition of the system (`fleet/runner/machineKind.ts`).
+ */
+export const MachineKind = z.enum(["laptop", "desktop", "server"]);
+export type MachineKind = z.infer<typeof MachineKind>;
 
 /**
  * What a check is for: headless runs (logins, pushes), T3 Code threads, or CLI sessions in a terminal (ssh, tmux, each
@@ -385,6 +391,11 @@ export const MachineStatus = z.object({
     .unknown()
     .optional()
     .transform((value) => MachineOs.safeParse(value).data ?? null),
+  /** Laptop, desktop or server; null from a runner before it was reported, or one that couldn't tell. */
+  kind: z
+    .unknown()
+    .optional()
+    .transform((value) => MachineKind.safeParse(value).data ?? null),
   /**
    * What it checked beyond logins (tmux, each CLI on a login shell's PATH); null from a runner before readiness
    * checks. An item this board can't read (a group or state it doesn't know) is dropped.
@@ -559,27 +570,6 @@ export type MachineRouteState = z.infer<typeof MachineRouteState>;
 export const MachineConnection = z.enum(["connected", "connecting", "unreachable", "needs-update", "revoked"]);
 export type MachineConnection = z.infer<typeof MachineConnection>;
 
-/** A board of the server, as a machine works for it (ADR 0038). */
-export const MachineBoardState = z.object({
-  id: z.string(),
-  name: z.string(),
-  /** Whether the machine takes new work from it. Switched off, it still finishes what it holds for it. */
-  on: z.boolean(),
-  /** What the board set of the machine's limits for itself; null while it goes by the machine's. */
-  limits: SailLimitsOverride.nullable(),
-});
-export type MachineBoardState = z.infer<typeof MachineBoardState>;
-
-/**
- * `PUT /api/fleet/:id/boards/:boardId`: whether the machine works for that board, and the board's own limits on it
- * (null: back to the machine's).
- */
-export const MachineBoardInput = z.object({
-  on: z.boolean().optional(),
-  limits: SailLimitsOverride.nullable().optional(),
-});
-export type MachineBoardInput = z.infer<typeof MachineBoardInput>;
-
 /** A machine this board is connected to, with what was last seen of it and how it is reached now. */
 export const Machine = z.object({
   id: z.string(),
@@ -612,6 +602,8 @@ export const Machine = z.object({
   pushes: z.array(MachinePush).nullable(),
   /** Its operating system, as it last reported it; null when not known. Kept in memory only. */
   os: MachineOs.nullable(),
+  /** Laptop, desktop or server, as it last reported it; null for one that never said. */
+  kind: MachineKind.nullable().default(null),
   /** What it last reported checking beyond logins; null when not known (not reached yet, or an older runner). */
   readiness: z.array(MachineReadinessItem).nullable(),
   /**
@@ -648,8 +640,8 @@ export const Machine = z.object({
    * one's place now (null when it can). Null when no other has the name.
    */
   replaces: z.object({ id: z.string(), name: z.string(), refusal: z.string().nullable() }).nullable(),
-  /** Whether it takes new work from this board (ADR 0038). Switched off, it finishes what it holds for it. */
-  worksHere: z.boolean(),
+  /** Takes new work: the machine's, for every board (ADR 0038). Switched off, it finishes what it holds. */
+  takesWork: z.boolean(),
   /**
    * Whether other machines' agents and the board may read the transcripts of the agent sessions that ran on it (Share
    * session history). The machine's, for every board; on unless the owner switched it off.
@@ -660,8 +652,6 @@ export const Machine = z.object({
    * nothing the board sends changes it. A transcript is read only while both are on. Null until it has said.
    */
   machineSharesSessions: z.boolean().nullable(),
-  /** The boards of the server it may work for, this one among them; null on a server with one board. */
-  boards: z.array(MachineBoardState).nullable(),
   /** How far the owner trusts its agents, from its credential (ADR 0046); `self` for this computer's own runner. */
   trust: CallerTrust.default("ask"),
   /** This computer's runner, inside the Cortex on it (ADR 0041). */
@@ -706,6 +696,8 @@ export const UpdateMachineInput = z.object({
     .optional(),
   /** Share session history: whether its sessions' transcripts may be read from elsewhere. */
   shareSessions: z.boolean().optional(),
+  /** Takes new work, from every board. */
+  takesWork: z.boolean().optional(),
 });
 export type UpdateMachineInput = z.infer<typeof UpdateMachineInput>;
 
@@ -751,6 +743,8 @@ export const FleetResponse = z.object({
    */
   providersInUse: z.array(ProviderId).optional(),
   joinAddress: JoinAddress,
+  /** Where Cortex itself runs: behind a cloud host's proxy, or on a computer of the user's. */
+  cortexOn: z.enum(["cloud", "computer"]).default("computer"),
 });
 export type FleetResponse = z.infer<typeof FleetResponse>;
 

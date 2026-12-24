@@ -20,7 +20,6 @@ import {
   epicBranchName,
   repositoryAt,
   type SailRun,
-  type SailLimitsOverride,
   type StartSessionInput,
   type Project,
   type T3ThreadRef,
@@ -113,6 +112,7 @@ import { cloudPlacement, runnerPlacement } from "../sail/placement.ts";
 import { runScript } from "./scriptRunner.ts";
 import { runShellCommand } from "./shellCommand.ts";
 import { createLoginDetector } from "../fleet/runner/logins.ts";
+import { createKindDetector } from "../fleet/runner/machineKind.ts";
 import { createLoginPath, createReadinessDetector } from "../fleet/runner/readiness.ts";
 import { createSelfUpdater } from "../fleet/runner/selfUpdate.ts";
 import { createRouteOpener } from "../fleet/cortex/tunnel.ts";
@@ -746,11 +746,6 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
           addressOn: (machine: MachineRecord) =>
             shared.addressOn(machine.instanceId, { id: deps.server!.boardId, instanceId: deps.config.instanceId }),
           boards: {
-            worksHere: (machineId: string) => shared.worksFor(machineId, deps.server!.boardId),
-            list: (machineId: string) => shared.boardsOf(machineId),
-            set: (machineId: string, boardId: string, on: boolean) => shared.setWorksFor(machineId, boardId, on),
-            setLimits: (machineId: string, boardId: string, limits: SailLimitsOverride | null) =>
-              shared.setOverride(machineId, boardId, limits),
             replace: <T>(oldId: string, freshId: string, actor: string, run: () => T): T =>
               shared.replace(deps.server!.boardId, oldId, freshId, actor, run),
           },
@@ -761,6 +756,8 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     open: createRouteOpener(connections),
     releaseUrl: deps.config.releaseUrl ?? null,
     joinAddress: () => joinAddressOf(deps.config),
+    // Only a cloud host's image listens to the public (apps/cortex): one moved to a machine is behind its own proxy.
+    cortexOn: () => (deps.config.bind === "public" ? "cloud" : "computer"),
     // Runs failed while the machine couldn't be reached are read again once it is, and corrected by how their jobs
     // ended.
     onConnected: (machineId) => {
@@ -1036,6 +1033,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     checkouts,
     logins: runnerLogins,
     readiness: runnerReadiness,
+    kind: createKindDetector(overrides.runnerHost?.kind),
     repoGate,
     // One for the machine, the first store's: the others' calls to update come to it.
     updater:

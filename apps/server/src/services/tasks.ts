@@ -1002,7 +1002,7 @@ export function createTasksService(
         if (intoPlanned && trusted !== null) {
           throw new AppError(
             "VALIDATION",
-            `${trusted} is Trusted: the user moves its tasks to Planned. Leave ${taskLabel(current)} where it is.`,
+            `Tasks from ${trusted} go to Backlog, and the user moves them to Planned. Leave ${taskLabel(current)} where it is.`,
           );
         }
         // A Trusted machine's approval leaves the go to the user: nobody else sends its task towards Sail.
@@ -1010,7 +1010,7 @@ export function createTasksService(
         if (intoPlanned && awaitsGo(approval) && !actsAsOwner()) {
           throw new AppError(
             "VALIDATION",
-            `${taskLabel(current)} came from ${approval?.by?.name ?? "a Trusted machine"}, which is Trusted: the user ` +
+            `${taskLabel(current)} came from ${approval?.by?.name ?? "a machine"}, whose tasks go to Backlog: the user ` +
               "moves it to Planned themselves, on the board, and approving it again doesn't change that. Leave it where " +
               "it is; if the user asked you to move it, tell them to drag it to Planned on the board.",
           );
