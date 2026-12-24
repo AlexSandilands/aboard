@@ -93,7 +93,7 @@ function Leftovers({ machines, worktrees }: Pick<OldFolderReport, "machines" | "
       {machines.length > 0 ? (
         <div className="flex flex-col gap-1.5">
           <p className="font-medium">Machines</p>
-          <p className="text-xs text-muted-foreground">Run this on each, with a code from Fleet › Add machine.</p>
+          <p className="text-xs text-muted-foreground">Run this on each, with a code from Cortex › Add machine.</p>
           {machines.map((machine) => (
             <div key={machine.name} className="flex flex-col gap-1">
               <span className="truncate text-xs" title={machine.name}>

@@ -185,7 +185,7 @@ function LimitsSection({ engine }: { engine: SailEngineSettings }) {
       title="Spending & timing"
       headerAction={
         <span className="text-xs text-muted-foreground">
-          A machine&apos;s own: <SettingsLink to="server.fleet">Fleet</SettingsLink>
+          A machine&apos;s own: <SettingsLink to="server.fleet">Cortex</SettingsLink>
         </span>
       }
     >

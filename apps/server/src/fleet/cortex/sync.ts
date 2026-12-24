@@ -495,7 +495,7 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
     if (listed?.worksHere === false) {
       throw new AppError(
         "CONFLICT",
-        `${machine.name} doesn't work for this board. Switch it on for this board in its card under Fleet to give it tasks.`,
+        `${machine.name} doesn't work for this board. Switch it on for this board on its card in Settings → Cortex to give it tasks.`,
       );
     }
     // What the user must do comes first: approving the task, as a hand-over says (holds.place checks it again).

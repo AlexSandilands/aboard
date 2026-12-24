@@ -608,7 +608,7 @@ const WRITTEN: ReadonlyArray<Draft> = [
   draft(
     "server.devices.list",
     "Devices",
-    "The browsers you are signed in with and your agents. Rename one, or revoke its access. Machines are in the Fleet.",
+    "The browsers you are signed in with and your agents. Rename one, or revoke its access. Machines are on the Cortex page.",
     ["browsers", "apps", "agents", "machines", "credentials", "tokens", "revoke", "last used", "lost laptop", "stolen"],
   ),
   draft(

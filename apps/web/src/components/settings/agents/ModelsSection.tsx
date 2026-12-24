@@ -409,7 +409,7 @@ function ModelRows({
             }
             status={
               provider === "t3" && !providers.t3Ready ? (
-                <span>Connect T3 Code on a machine under Fleet to pick its models.</span>
+                <span>Connect T3 Code on a machine in Settings → Cortex to pick its models.</span>
               ) : null
             }
             control={

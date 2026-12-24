@@ -2209,7 +2209,7 @@ be read: Cortex has no sessions of its own, so it answers `NOT_FOUND` saying the
 **Share session history** lets the owner keep a machine's sessions to itself. There are two switches, both on by
 default, and a read is refused while either is off:
 
-- **The board's**, on each machine's row under Fleet. It is the machine's for every board (`machines.share_sessions`
+- **The board's**, on each machine's row on the Cortex page. It is the machine's for every board (`machines.share_sessions`
   in the server's database, `Machine.shareSessions`, set with `PATCH /api/fleet/:id`). Cortex sends it to the machine
   with its settings (`shareSessions` in `PUT /fleet/settings`), which keeps its own copy (`sessions_shared` in
   `runner_state`, so it holds across a restart). Whoever runs Cortex sets it, so it doesn't keep a machine's sessions
@@ -2226,7 +2226,7 @@ Off, both sides refuse:
 
 | Switch off        | Refused by                                                        | Says                                                                                     | `details`                         |
 | ----------------- | ----------------------------------------------------------------- | ---------------------------------------------------------------------------------------- | --------------------------------- |
-| The board's       | Cortex before it asks; the machine's copy when asked              | `notSharingSessions`: "<machine> doesn't share its session history: … under Fleet …"     | `{ sessions: "not-shared" }`      |
+| The board's       | Cortex before it asks; the machine's copy when asked              | `notSharingSessions`: "<machine> doesn't share its session history: … in Settings → Cortex."     | `{ sessions: "not-shared" }`      |
 | The machine's own | Cortex, once the machine's status said so; the machine when asked | `keptOnMachine`: "<machine> doesn't share its session history: its owner switched … off" | `{ sessions: "kept-on-machine" }` |
 
 The machine checks its own switch first, then its copy of the board's. Its refusal carries `details`, so Cortex says it

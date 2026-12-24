@@ -673,7 +673,7 @@ export const MACHINE_NOTE_MAX = 120;
 
 /** Why a session's transcript isn't read: the board's Share session history is off for its machine. Cortex and the machine both say it. */
 export const notSharingSessions = (machine: string): string =>
-  `${machine} doesn't share its session history: Share session history is off for it under Fleet in Settings.`;
+  `${machine} doesn't share its session history: Share session history is off for it in Settings → Cortex.`;
 
 /** What the machine's owner runs there to switch its own Share session history on or off. */
 export const shareSessionsCommand = (on: boolean): string =>
