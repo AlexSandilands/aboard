@@ -22,7 +22,7 @@ import { startServer } from "../server.ts";
 import { writeServerFile } from "../serverFile.ts";
 import { withoutProcesses } from "../test/harness.ts";
 import { LOCAL_SIGN_IN, serverConfig } from "../test/serverConfig.ts";
-import { boardsServer } from "../test/boards.ts";
+import { boardsServer, stopServers } from "../test/boards.ts";
 import { releasedRunner } from "../test/releasedRunner.ts";
 
 // `pnpm backup`, in this process and once as one, beside a cloud server on the same data dir.
@@ -33,7 +33,11 @@ let home: string;
 beforeEach(() => {
   home = mkdtempSync(join(tmpdir(), "backup-cli-test-"));
 });
-afterEach(() => rmSync(home, { recursive: true, force: true, maxRetries: 5 }));
+afterEach(async () => {
+  // Windows removes no folder with a database open in it.
+  await stopServers();
+  rmSync(home, { recursive: true, force: true, maxRetries: 5 });
+});
 
 function backup(...args: string[]): Promise<{ code: number | null; out: string }> {
   // No SIGN_IN: a cloud host's sign-in is the server's business, and the command serves nothing.
