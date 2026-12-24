@@ -47,7 +47,6 @@ export const queryKeys = {
   machinePick: (taskId: string) => ["machinePick", taskId] as const,
   prFix: (linkId: string, harness: string | null) => ["prFix", linkId, harness] as const,
   mergeWarning: (linkId: string) => ["mergeWarning", linkId] as const,
-  templates: ["templates"] as const,
   /** Prefix of every project's recurring rules query. */
   recurring: ["recurring"] as const,
   recurringRules: (projectId: string) => ["recurring", projectId] as const,

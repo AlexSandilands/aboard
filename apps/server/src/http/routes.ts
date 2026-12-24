@@ -17,7 +17,6 @@ import { registerRecurringRoutes } from "./routes/recurring.ts";
 import { registerCustomAutomationRoutes } from "./routes/customAutomations.ts";
 import { registerReviewRoutes } from "./routes/reviews.ts";
 import { registerSystemRoutes } from "./routes/system.ts";
-import { registerTemplateRoutes } from "./routes/templates.ts";
 import { registerTaskRoutes } from "./routes/tasks.ts";
 
 /** Registers all /api routes. Handlers are thin: parse → one service call → JSON. */
@@ -29,7 +28,6 @@ export function registerApiRoutes(app: Hono, ctx: AppContext): void {
   registerAttachmentRoutes(app, ctx);
   registerReviewRoutes(app, ctx);
   registerLabelRoutes(app, ctx);
-  registerTemplateRoutes(app, ctx);
   registerBackupRoutes(app, ctx);
   registerGithubAppRoutes(app, ctx);
   registerSailRoutes(app, ctx);

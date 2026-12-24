@@ -106,7 +106,7 @@ export function automationSentence(
         ? "When a task's PR is reviewed, green and mergeable, merge it: into its epic's branch if the epic has one, or into main if you flagged the task Auto-merge."
         : "When a task's PR into its epic's branch is reviewed, green and mergeable, merge it into that branch. Into main is off, so nothing merges into main.";
     case SAIL_RECURRING:
-      return "Make a task from a template whenever a recurring rule, in any project, comes due.";
+      return "Make a task whenever a recurring rule, in any project, comes due.";
     case AUTO_ARCHIVE:
       return `Archive tasks that have been in Done for ${plural(num(config, "days", 14), "day")}, and finished epics with their tasks.`;
     default:

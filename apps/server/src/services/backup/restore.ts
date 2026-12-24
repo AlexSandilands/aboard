@@ -33,6 +33,7 @@ const TABLES = [
   "projects",
   "label_colors",
   "counters",
+  // Only a schema from before migration 110 has it: an old dump is loaded at its own and then migrated.
   "task_templates",
   "task_relations",
   "tasks",

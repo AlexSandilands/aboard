@@ -83,7 +83,6 @@ export const ProjectMovePreview = z.object({
     archived: z.number().int(),
     deleted: z.number().int(),
     images: z.number().int(),
-    templates: z.number().int(),
     recurring: z.number().int(),
   }),
   /** Images the board has a row for but no file: their rows move, still without one. */
@@ -95,8 +94,8 @@ export const ProjectMovePreview = z.object({
   renumbered: z.array(z.object({ taskId: z.string(), title: z.string(), from: z.string(), to: z.string() })),
   /** A project there that may be this one. `required`: the tasks can only go into it. */
   existing: z.object({ id: z.string(), title: z.string(), why: SameProjectWhy, required: z.boolean() }).nullable(),
-  /** What the other board is given because it lacks it: label colours, templates. */
-  copied: z.object({ labels: z.array(z.string()), templates: z.array(z.string()) }),
+  /** What the other board is given because it lacks it: label colours. */
+  copied: z.object({ labels: z.array(z.string()) }),
   /** What is switched off there: its recurring tasks, its own Sail switches. */
   switchedOff: z.object({ recurring: z.number().int(), switches: z.number().int() }),
   /** Tasks a machine holds, which are taken back first. */

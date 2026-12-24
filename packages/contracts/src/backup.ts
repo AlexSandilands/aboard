@@ -142,7 +142,7 @@ export const BoardDump = z.object({
   projects: z.array(BackupRow),
   label_colors: z.array(BackupRow),
   counters: z.array(BackupRow),
-  /** Absent from dumps taken before templates existed. */
+  /** Task templates, which boards had until migration 110: only an older dump has any, to migrate its rules with. */
   task_templates: z.array(BackupRow).default([]),
   /** Blocks / blocked-by pairs. Backups from before relations existed have none. */
   task_relations: z.array(BackupRow).default([]),

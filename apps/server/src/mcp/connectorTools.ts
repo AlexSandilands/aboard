@@ -14,7 +14,6 @@ export const CONNECTOR_TOOLS: ReadonlySet<string> = new Set([
   "board_logbook",
   "list_boards",
   "list_projects",
-  "list_templates",
   "list_tasks",
   "get_task",
   "epic_overview",

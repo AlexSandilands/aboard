@@ -39,7 +39,6 @@ import {
   type TaskDetail,
   type TaskSummary,
   type TrashedTask,
-  type TaskTemplate,
 } from "@repo/contracts";
 import { useQueries, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo } from "react";
@@ -318,16 +317,6 @@ export function fetchTaskDetail(queryClient: QueryClient, taskId: string) {
   return queryClient.fetchQuery({
     ...taskDetailQuery(taskId),
     staleTime: 30_000,
-  });
-}
-
-/** Every task template, board-wide and per project. Changed only from the UI, so mutations refetch it. */
-export function useTemplates() {
-  return useQuery({
-    queryKey: queryKeys.templates,
-    queryFn: ({ signal }) => api<TaskTemplate[]>("/api/templates", { signal }),
-    // No SSE event covers templates, so refetch whenever a picker or Settings mounts.
-    staleTime: 0,
   });
 }
 

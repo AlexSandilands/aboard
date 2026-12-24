@@ -85,7 +85,6 @@ import { createDisconnectsService } from "./machines/disconnects.ts";
 import { createMachinePicksService } from "./machines/machinePicks.ts";
 import type { T3ThreadUsage } from "../integrations/usage/t3Usage.ts";
 import { createSuggestionsService } from "./suggestions.ts";
-import { createTemplatesService } from "./templates.ts";
 import type { ProjectMoves } from "../projectMoves/index.ts";
 import { createTasksService, syncEpicStatus } from "./tasks.ts";
 import type { ReviewsService, Services } from "./types.ts";
@@ -261,7 +260,6 @@ export function createServices(deps: ServiceDeps): Services {
     ...(deps.fetchThreadUsage ? { fetchThread: deps.fetchThreadUsage } : {}),
     ...(deps.modelPrices ? { modelPrices: deps.modelPrices } : {}),
   });
-  const templates = createTemplatesService(core, { projects });
 
   let plans: PlansModule | null = null;
   let links: LinksModule | null = null;
@@ -296,7 +294,6 @@ export function createServices(deps: ServiceDeps): Services {
     labels,
     settings,
     imports: () => imports!,
-    templates,
     relations: () => relations!,
     attachments,
     usage,
@@ -327,7 +324,7 @@ export function createServices(deps: ServiceDeps): Services {
     notifications,
   });
 
-  const recurring = createRecurringService(core, { projects, templates, tasks: tasks.service });
+  const recurring = createRecurringService(core, { projects, tasks: tasks.service });
   restartRecurring = (ids) => recurring.restart(ids);
   recurringClockMoved = () => recurring.clockMoved();
   const runShell = deps.runShell ?? runShellCommand;
@@ -548,7 +545,6 @@ export function createServices(deps: ServiceDeps): Services {
         ? { whereIs: (ref: string) => shared.projectMoves!().whereIs(shared.boardId, ref) }
         : {}),
     }),
-    templates,
     notifications,
     social: createSocialService(core, { resolveTask: (ref) => tasks.service.resolveId(ref) }),
     attention,

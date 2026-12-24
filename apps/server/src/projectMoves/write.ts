@@ -87,12 +87,6 @@ export function loadInto(
   const ownProject = plan.into === null;
   const taskIds = rows.taskIds;
   const fleet = new Set(all(db, "SELECT id FROM fleet").map((r) => String(r.id)));
-  const templates = new Set([
-    ...all(db, "SELECT id FROM task_templates").map((r) => String(r.id)),
-    ...rows.rows.task_templates.map((r) => String(r.id)),
-    ...plan.templates.map((r) => String(r.id)),
-  ]);
-  const template = (id: unknown) => (typeof id === "string" && templates.has(id) ? id : null);
   const inTasks = (id: unknown) => (typeof id === "string" && taskIds.has(id) ? id : null);
   const toProject = (row: Row): Row =>
     "project_id" in row && row.project_id !== null ? { ...row, project_id: projectId } : row;
@@ -100,7 +94,6 @@ export function loadInto(
   const shaped: Record<MovedTable, Row[]> = {
     ...rows.rows,
     projects: ownProject ? rows.rows.projects : [],
-    task_templates: rows.rows.task_templates.map(toProject),
     tasks: rows.rows.tasks.map((task) => {
       const choice = plan.numbers.get(String(task.id))!;
       return {
@@ -111,7 +104,6 @@ export function loadInto(
         moved_from_json: choice.movedFrom ? JSON.stringify(choice.movedFrom) : null,
         resolved_by_task_id: inTasks(task.resolved_by_task_id),
         parent_id: inTasks(task.parent_id),
-        template_id: template(task.template_id),
         ran_on_machine_id:
           typeof task.ran_on_machine_id === "string" && fleet.has(task.ran_on_machine_id)
             ? task.ran_on_machine_id
@@ -126,7 +118,6 @@ export function loadInto(
     sail_recurring: rows.rows.sail_recurring.map((rule) => ({
       ...toProject(rule),
       enabled: 0,
-      template_id: template(rule.template_id),
       last_task_id: inTasks(rule.last_task_id),
     })),
     // The project's switches go with it unless its tasks go into another project, whose own win.
@@ -139,7 +130,6 @@ export function loadInto(
     lost_holds: rows.rows.lost_holds.filter((h) => fleet.has(String(h.machine_id))),
   };
   insert(db, "label_colors", plan.labelColors, { ignore: true });
-  insert(db, "task_templates", plan.templates, { ignore: true });
   // Rows a board keeps once whatever brings them (a dedupe key, a pull request, a session read twice): the other board
   // already has them, from its own run or read, and the move adds nothing to its count.
   const once = new Set<MovedTable>([

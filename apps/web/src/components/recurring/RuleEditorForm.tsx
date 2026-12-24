@@ -3,13 +3,13 @@ import { type ReactNode, useState } from "react";
 import { EditorFooter, EditorHeader, EditorPanel, EditorTitle } from "~/components/settings/EditorFrame";
 import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
-import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "~/components/ui/select";
 import { Switch } from "~/components/ui/switch";
+import { Textarea } from "~/components/ui/textarea";
 import { Toggle, ToggleGroup } from "~/components/ui/toggle-group";
 import { useCreateRecurringRule, useUpdateRecurringRule } from "~/state/recurring";
 import { clockName } from "~/lib/boardClock.logic";
-import { useBoardClock, useTemplates } from "~/state/queries";
-import { formToInput, usableTemplates, WEEKDAYS, type RuleForm } from "./recurring.logic";
+import { useBoardClock } from "~/state/queries";
+import { formToInput, WEEKDAYS, type RuleForm } from "./recurring.logic";
 
 function Field({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
   return (
@@ -40,18 +40,11 @@ export function RuleEditorForm({
 }) {
   const [form, setForm] = useState(initial);
   const [error, setError] = useState<string | null>(null);
-  const templates = useTemplates();
   const clock = useBoardClock();
   const create = useCreateRecurringRule(projectId);
   const update = useUpdateRecurringRule();
   const pending = create.isPending || update.isPending;
   const patch = (next: Partial<RuleForm>) => setForm((current) => ({ ...current, ...next }));
-
-  const usable = usableTemplates(templates.data ?? [], projectId);
-  const templateItems = usable.map((t) => ({
-    value: t.id,
-    label: t.projectId === null ? t.name : `${t.name} (this project)`,
-  }));
 
   const save = () => {
     const result = formToInput(form);
@@ -70,8 +63,8 @@ export function RuleEditorForm({
       <EditorHeader>
         <EditorTitle>{ruleId ? "Edit recurring task" : "New recurring task"}</EditorTitle>
         <p className="text-sm text-muted-foreground">
-          Creates a task from a template on a schedule. It waits while the task it made last time is still open, so a
-          chore nobody has done doesn&apos;t pile up.
+          Creates a task on a schedule. It waits while the task it made last time is still open, so a chore nobody has
+          done doesn&apos;t pile up.
         </p>
       </EditorHeader>
       <EditorPanel className="space-y-4">
@@ -87,32 +80,35 @@ export function RuleEditorForm({
               onChange={(event) => patch({ name: event.currentTarget.value })}
             />
           </Field>
-          <Field
-            label="Template"
-            hint={
-              templateItems.length === 0
-                ? "No template with a title pattern yet. Add one in Settings."
-                : "Its title pattern names each task; its plan, if any, starts it in Planned."
-            }
-          >
-            <Select
-              items={templateItems}
-              value={form.templateId || null}
-              onValueChange={(value) => patch({ templateId: value ?? "" })}
-            >
-              <SelectTrigger size="sm" aria-label="Template">
-                <SelectValue placeholder="Pick a template" />
-              </SelectTrigger>
-              <SelectPopup>
-                {templateItems.map((item) => (
-                  <SelectItem key={item.value} value={item.value}>
-                    {item.label}
-                  </SelectItem>
-                ))}
-              </SelectPopup>
-            </Select>
-          </Field>
         </div>
+
+        <Field label="Task title" hint="{{date}} becomes the day it is made, and {{project}} the project's name.">
+          <Input
+            size="sm"
+            aria-label="Task title"
+            value={form.taskTitle}
+            placeholder="Bump dependencies {{date}}"
+            onChange={(event) => patch({ taskTitle: event.currentTarget.value })}
+          />
+        </Field>
+        <Field label="Details">
+          <Textarea
+            aria-label="Task details"
+            className="min-h-28"
+            value={form.details}
+            placeholder="What to do, for you or the agent that picks it up."
+            onChange={(event) => patch({ details: event.currentTarget.value })}
+          />
+        </Field>
+        <Field label="Labels" hint="Separated by commas.">
+          <Input
+            size="sm"
+            aria-label="Task labels"
+            value={form.labels}
+            placeholder="deps, chore"
+            onChange={(event) => patch({ labels: event.currentTarget.value })}
+          />
+        </Field>
 
         <Field label="Repeats">
           <ToggleGroup
@@ -186,7 +182,8 @@ export function RuleEditorForm({
           <span className="space-y-0.5">
             <span className="block text-sm font-medium">Flag for Sail</span>
             <span className="block text-xs text-muted-foreground">
-              New tasks carry the Sail flag, so Start planned tasks may pick them up once planned.
+              On, its tasks go to Planned with the Sail flag, so Start planned tasks can start them. Off, they go to
+              Backlog.
             </span>
           </span>
           <Switch

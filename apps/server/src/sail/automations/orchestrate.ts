@@ -219,7 +219,6 @@ function escalateStuck(
 export const ORCHESTRATE_BOARD_TOOLS = [
   "board_overview",
   "list_projects",
-  "list_templates",
   "list_tasks",
   "board_logbook",
   "get_task",

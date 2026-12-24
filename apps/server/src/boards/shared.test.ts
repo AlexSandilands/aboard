@@ -253,17 +253,13 @@ describe("the clock of a cloud server", TIMEOUT, () => {
       services.recurring.list(services.projects.list().find((p) => p.title === "Alpha")!.id)[0]!.lastDueAt;
     const dueOf = (s: BoardsServer, i: number) => cursor(s.host.contexts()[i]!);
     for (const { services } of first.host.contexts()) {
-      const template = services.templates.create({
-        name: "Bump",
-        titlePattern: "Bump {{date}}",
-      });
       const project = services.projects.create({
         title: "Alpha",
         repository: "github.com/o/alpha",
       });
       services.recurring.create(project.id, {
         name: "Daily",
-        templateId: template.id,
+        taskTitle: "Bump {{date}}",
         schedule: { kind: "weekly", days: [1], time: "09:00" },
       });
     }

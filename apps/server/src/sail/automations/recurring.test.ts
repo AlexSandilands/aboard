@@ -33,16 +33,17 @@ function setup() {
   };
   const engine = newEngine();
   const project = s.projects.create({ title: "Alpha", repository: "github.com/acme/alpha" });
-  const bump = s.templates.create({ name: "Bump", titlePattern: "Bump dependencies {{date}}", labels: ["deps"] });
-  const audit = s.templates.create({
-    name: "Audit",
-    titlePattern: "Audit {{project}}",
-    phases: [{ title: "Audit", steps: [{ title: "Run pnpm audit" }, { title: "Fix what it finds" }] }],
-  });
-  const rule = (input: { name?: string; templateId?: string; flagSail?: boolean; schedule?: RecurringSchedule }) =>
+  const bump = { taskTitle: "Bump dependencies {{date}}", labels: ["deps"] };
+  const audit = { taskTitle: "Audit {{project}}", details: "Run `pnpm audit` on {{date}}" };
+  const rule = (input: {
+    name?: string;
+    task?: typeof bump | typeof audit;
+    flagSail?: boolean;
+    schedule?: RecurringSchedule;
+  }) =>
     s.recurring.create(project.id, {
       name: input.name ?? "Weekly bump",
-      templateId: input.templateId ?? bump.id,
+      ...(input.task ?? bump),
       schedule: input.schedule ?? mondays,
       ...(input.flagSail !== undefined ? { flagSail: input.flagSail } : {}),
     });
@@ -57,7 +58,7 @@ function setup() {
 }
 
 describe("recurring tasks", () => {
-  it("creates a Backlog task from the template when a slot is due, as sail, with a note", async () => {
+  it("creates a Backlog task when a slot is due, as sail, with a note", async () => {
     const { s, rule, pass, tasks, runs } = setup();
     const r = rule({});
     await pass(at(12, 8, 59));
@@ -78,21 +79,19 @@ describe("recurring tasks", () => {
     ]);
   });
 
-  it("makes a Planned task when the template has a plan, and flags it when asked", async () => {
-    const { s, rule, pass, tasks, audit, bump } = setup();
-    rule({ name: "Audit", templateId: audit.id, flagSail: true });
-    rule({ name: "Flagged bump", templateId: bump.id, flagSail: true });
-    rule({ name: "Plain bump", templateId: bump.id });
+  it("makes a Planned task flagged for Sail when the rule's switch is on, and a Backlog one when it is off", async () => {
+    const { s, rule, pass, tasks, audit } = setup();
+    rule({ name: "On", task: audit, flagSail: true });
+    rule({ name: "Off" });
     await pass(at(12, 9, 1));
-    const audits = tasks().filter((t) => t.title.startsWith("Audit"));
-    expect(audits).toMatchObject([{ title: "Audit Alpha", status: "planned", sail: true }]);
-    const bumps = tasks().filter((t) => t.title.startsWith("Bump"));
-    expect(bumps.map((t) => [t.status, t.sail]).sort((a, b) => String(a[1]).localeCompare(String(b[1])))).toEqual([
-      ["backlog", null],
-      ["backlog", true],
-    ]);
-    const planned = s.tasks.detail(audits[0]!.id);
-    expect(planned.phases[0]!.steps.map((step) => step.title)).toEqual(["Run pnpm audit", "Fix what it finds"]);
+    const on = tasks().find((t) => t.title === "Audit Alpha")!;
+    expect(on).toMatchObject({ status: "planned", sail: true });
+    const planned = s.tasks.detail(on.id);
+    expect(planned.description).toBe("Run `pnpm audit` on 2026-10-12");
+    expect(planned.phases.flatMap((p) => p.steps.map((step) => step.title))).toEqual(["Do what the details say"]);
+    const off = tasks().find((t) => t.title.startsWith("Bump"))!;
+    expect(off).toMatchObject({ status: "backlog", sail: null });
+    expect(s.tasks.detail(off.id)).toMatchObject({ description: null, phases: [] });
   });
 
   it("runs an enabled rule with no switch anywhere, and does nothing while the rule is disabled", async () => {
@@ -218,19 +217,6 @@ describe("recurring tasks", () => {
     s.sail.updateEngine({ dryRun: false });
     await pass(at(12, 9, 2));
     expect(tasks()).toHaveLength(1);
-  });
-
-  it("fails the run, and still moves on, when the template was deleted", async () => {
-    const { s, rule, pass, tasks, runs, bump } = setup();
-    const r = rule({});
-    s.templates.delete(bump.id);
-    expect(s.recurring.get(r.id).templateId).toBeNull();
-    await pass(at(12, 9, 1));
-    expect(tasks()).toEqual([]);
-    expect(runs()).toMatchObject([
-      { status: "failed", error: expect.stringContaining('template of "Weekly bump" was deleted') },
-    ]);
-    expect(s.recurring.get(r.id).lastDueAt).toBe(localStamp(at(12, 9)));
   });
 
   it("works on an every-N-days schedule from a start date", async () => {

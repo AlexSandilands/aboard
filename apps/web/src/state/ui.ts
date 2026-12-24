@@ -2,7 +2,6 @@ import {
   storageKey,
   type AgentHarness,
   type AgentSessionSnapshot,
-  type CreateTemplateInput,
   type CustomHandoff,
   type MergeMethod,
   type SessionPermissions,
@@ -452,10 +451,6 @@ interface DialogsState {
   closeMergePr: () => void;
   openSessionWarning: (warning: NonNullable<DialogsState["sessionWarning"]>) => void;
   closeSessionWarning: () => void;
-  /** A template being made outside Settings, e.g. "Save as template" on a task. */
-  templateDraft: CreateTemplateInput | null;
-  openTemplateDraft: (draft: CreateTemplateInput) => void;
-  closeTemplateDraft: () => void;
   /** The "Close as done by / duplicate of…" picker for one task, or for the picked cards (done by only). */
   closeTaskAs: { tasks: Array<Pick<TaskSummary, "id" | "number" | "projectId">>; resolution: PickResolution } | null;
   openCloseTaskAs: (tasks: NonNullable<DialogsState["closeTaskAs"]>["tasks"], resolution: PickResolution) => void;
@@ -495,7 +490,6 @@ export function anyDialogOpen(state: DialogsState): boolean {
     state.planPicker !== null ||
     state.mergePr !== null ||
     state.sessionWarning !== null ||
-    state.templateDraft !== null ||
     state.closeTaskAs !== null ||
     state.closeEpic !== null ||
     state.deleteTask !== null ||
@@ -511,7 +505,6 @@ export const useDialogs = create<DialogsState>()((set) => ({
   planPicker: null,
   mergePr: null,
   sessionWarning: null,
-  templateDraft: null,
   closeTaskAs: null,
   closeEpic: null,
   deleteTask: null,
@@ -534,8 +527,6 @@ export const useDialogs = create<DialogsState>()((set) => ({
   closeMergePr: () => set({ mergePr: null }),
   openSessionWarning: (sessionWarning) => set({ sessionWarning }),
   closeSessionWarning: () => set({ sessionWarning: null }),
-  openTemplateDraft: (templateDraft) => set({ templateDraft }),
-  closeTemplateDraft: () => set({ templateDraft: null }),
   openCloseTaskAs: (tasks, resolution) => set({ closeTaskAs: { tasks, resolution } }),
   closeCloseTaskAs: () => set({ closeTaskAs: null }),
   openCloseEpic: (closeEpic) => set({ closeEpic }),

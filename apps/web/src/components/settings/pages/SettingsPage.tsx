@@ -32,7 +32,6 @@ import { SettingsSubsection } from "../shell/settingsLayout";
 import { SuggestionsSection } from "../SuggestionsSection";
 import { isSettingsPage, pageInstead, type SettingsPageId } from "../shell/settingsNav.logic";
 import { useSettingsSetup } from "../shell/useSettingsSetup";
-import { TemplatesSection } from "../TemplatesSection";
 import { ModelPricesSection } from "../ModelPricesSection";
 import { TicketSystemsSection } from "../TicketSystemsSection";
 import { TimeZoneSection } from "../TimeZoneSection";
@@ -94,7 +93,6 @@ function pageContent(page: Exclude<SettingsPageId, "projects">): ReactNode {
     case "tasks":
       return (
         <EditingControls className="space-y-8">
-          <TemplatesSection />
           <SettingsSubsection id="tasks.review">
             <WithSettings>{(settings) => <ReviewSettingsSection settings={settings} />}</WithSettings>
           </SettingsSubsection>

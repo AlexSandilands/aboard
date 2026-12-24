@@ -144,7 +144,6 @@ const AgentConfig = z.object(RUNNER_OPTION_SHAPE);
 export const CHECK_ITEM_BOARD_TOOLS = [
   "board_overview",
   "list_projects",
-  "list_templates",
   "list_tasks",
   "board_logbook",
   "get_task",

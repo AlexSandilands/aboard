@@ -158,7 +158,7 @@ export function RichMarkdownEditor({
     onBlur: () => props.current.onBlur?.(),
   });
 
-  // A new value from outside (a template filled in, the text cleared after creating a task) is loaded.
+  // A new value from outside (the text cleared after creating a task) is loaded.
   useEffect(() => {
     if (value === current.current) return;
     current.current = value;

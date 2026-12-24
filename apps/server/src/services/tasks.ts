@@ -8,7 +8,6 @@ import {
   findTicketKeys,
   normalizeLabel,
   parseImportSource,
-  renderTemplateText,
   overrideValue,
   parseTaskNumberRef,
   taskNumberValue,
@@ -17,7 +16,6 @@ import {
   applyTaskOperationModels,
   resolutionNeedsTask,
   startedEpicTasks,
-  templateHasPlan,
   type PlanInput,
   type TaskDetail,
   type TaskSummary,
@@ -45,15 +43,7 @@ import type { LabelsModule } from "./labels.ts";
 import { classifyLinkInput, type LinksModule } from "./links.ts";
 import { endQuietNotice } from "./notifications.ts";
 import type { RelationsModule } from "./relations.ts";
-import type {
-  CloseInput,
-  ProjectsService,
-  ReviewsService,
-  SettingsService,
-  TaskQuery,
-  TasksService,
-  TemplatesService,
-} from "./types.ts";
+import type { CloseInput, ProjectsService, ReviewsService, SettingsService, TaskQuery, TasksService } from "./types.ts";
 
 const DETAIL_EVENT_LIMIT = 100;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -179,7 +169,6 @@ export function createTasksService(
     labels: LabelsModule;
     settings: SettingsService;
     imports: () => ImportsModule;
-    templates: TemplatesService;
     relations: () => RelationsModule;
     approvals: () => Pick<ApprovalsService, "forNew" | "ownerFlagged" | "trustedCaller">;
     attachments: AttachmentsService;
@@ -516,9 +505,6 @@ export function createTasksService(
         if (kind === "epic" && input.sourceUrl) {
           throw new AppError("VALIDATION", "An epic can't be imported from an issue; give it a title");
         }
-        if (kind === "epic" && input.template) {
-          throw new AppError("VALIDATION", "An epic can't be made from a template; its tasks can");
-        }
         const epic = input.epicId ? epicFor(input.epicId, project.id) : null;
         const systems = deps.settings.get().ticketSystems;
         const source = input.sourceUrl
@@ -535,54 +521,11 @@ export function createTasksService(
         }
         if (source && input.plan)
           throw new AppError("VALIDATION", "A task imported from an issue can't start with a plan");
-        const template = input.template ? deps.templates.resolve(input.template, project.id) : null;
-        const templatePlan = template && !input.plan && templateHasPlan(template);
-        if (source && templatePlan) {
-          throw new AppError(
-            "VALIDATION",
-            `Template "${template.name}" has a plan, and a task imported from an issue can't start with one`,
-          );
-        }
-        // What the template fills in is rendered once, here, and copied: the task never reads the template again.
-        const context = { date: new Date(), project: project.title };
-        const fromPattern = template ? renderTemplateText(template.titlePattern, context).trim() : "";
-        const title = input.title ?? source?.placeholder ?? (fromPattern || undefined);
-        if (!title) {
-          throw new AppError(
-            "VALIDATION",
-            template
-              ? `A task needs a title; template "${template.name}" has no title pattern`
-              : "A task needs a title",
-          );
-        }
+        const title = input.title ?? source?.placeholder;
+        if (!title) throw new AppError("VALIDATION", "A task needs a title");
         // An imported task takes its description from the issue, and only while it is still empty.
-        // A description given, even a blank one, is explicit: blank means none, not "use the template's".
-        const description =
-          input.description !== undefined
-            ? input.description.trim()
-              ? input.description
-              : undefined
-            : source || !template?.description
-              ? undefined
-              : renderTemplateText(template.description, context);
-        const plan: PlanInput | undefined =
-          input.plan ??
-          (templatePlan
-            ? {
-                ...(template.planContext ? { context: template.planContext } : {}),
-                ...(template.suggestedTier ? { suggestedModel: { tier: template.suggestedTier } } : {}),
-                // A stored template may predate the empty-phase filter; a plan can't hold a phase with no steps.
-                phases: template.phases
-                  .filter((phase) => phase.steps.length > 0)
-                  .map((phase) => ({
-                    title: phase.title,
-                    steps: phase.steps.map((step) => ({
-                      title: step.title,
-                      ...(step.notes ? { notes: step.notes } : {}),
-                    })),
-                  })),
-              }
-            : undefined);
+        const description = input.description?.trim() ? input.description : null;
+        const plan: PlanInput | undefined = input.plan;
         const hasSteps = (plan?.phases ?? []).some((p) => p.steps.length > 0);
         const now = nowIso();
         const numbering = opts.number ?? deps.numbering?.() ?? { prefix: "", number: repos.tasks.nextNumber() };
@@ -590,10 +533,7 @@ export function createTasksService(
         const wanted = input.status ?? (input.plan && hasSteps ? "planned" : "backlog");
         const status = wanted === "planned" && deps.approvals().trustedCaller() !== null ? "backlog" : wanted;
         if (status === "planned" && !hasSteps && !manual) {
-          throw new AppError(
-            "VALIDATION",
-            "A planned task needs a plan; give one, or start from a template that has one",
-          );
+          throw new AppError("VALIDATION", "A planned task needs a plan");
         }
         const task: TaskRecord = {
           id: randomUUID(),
@@ -603,7 +543,7 @@ export function createTasksService(
           kind,
           parentId: epic?.id ?? null,
           title,
-          description: description ?? null,
+          description,
           planContext: null,
           status,
           position: positionAmong(repos.tasks.lane(project.id, status), {}),
@@ -626,7 +566,6 @@ export function createTasksService(
           dueDate: null,
           attentionRequest: null,
           suggestedModel: null,
-          templateId: template?.id ?? null,
           delivery: null,
           integrationBranch: null,
           integrationMergedAt: null,
@@ -641,7 +580,6 @@ export function createTasksService(
         repos.tasks.insert(task);
         fx.log(task.id, actor, "created", {
           status,
-          ...(template ? { template: template.name } : {}),
           ...(kind === "epic" ? { kind } : {}),
           ...(manual ? { manual } : {}),
           ...(epic ? { epic: epic.number } : {}),
@@ -650,8 +588,7 @@ export function createTasksService(
           fx.log(epic.id, actor, "child_added", { task: taskNumberValue(task), title: task.title });
           syncEpic(epic.id, actor, fx);
         }
-        const labels = input.labels ?? template?.labels;
-        if (labels?.length) deps.labels.setIn(task.id, labels, actor, fx);
+        if (input.labels?.length) deps.labels.setIn(task.id, input.labels, actor, fx);
         if (plan) deps.plans().replacePlan(task, plan, actor, fx);
         if (input.blockedBy?.length) deps.relations().addBlockersIn(task.id, input.blockedBy, actor, fx);
         if (source) {

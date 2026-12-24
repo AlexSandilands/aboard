@@ -11,7 +11,8 @@ import { randomUUID } from "node:crypto";
 import { nowIso } from "../db/database.ts";
 import { AppError, notFound } from "../errors.ts";
 import type { Core } from "./core.ts";
-import type { ProjectsService, TasksService, TemplatesService } from "./types.ts";
+import { toLabels } from "./labels.ts";
+import type { ProjectsService, TasksService } from "./types.ts";
 
 /** What the Recurring tasks automation records about a slot it dealt with. */
 export interface RecurringHandled {
@@ -29,7 +30,7 @@ export interface RecurringService {
   /** A project's rules, oldest first, with when each is next due. */
   list(projectId: string): RecurringRuleView[];
   get(id: string): RecurringRule;
-  /** Throws NOT_FOUND for an unknown project or template, VALIDATION for one the project can't use, CONFLICT for a name taken. */
+  /** Throws NOT_FOUND for an unknown project, VALIDATION for bad labels, CONFLICT for a name taken. */
   create(projectId: string, input: CreateRecurringRuleInput): RecurringRuleView;
   /**
    * Switching a rule on, or changing its schedule, starts it from now: slots that passed meanwhile are not caught up.
@@ -52,7 +53,7 @@ export interface RecurringService {
 
 export function createRecurringService(
   core: Core,
-  deps: { projects: ProjectsService; templates: TemplatesService; tasks: TasksService },
+  deps: { projects: ProjectsService; tasks: TasksService },
 ): RecurringService {
   const { repos } = core;
 
@@ -81,20 +82,6 @@ export function createRecurringService(
     return rule;
   };
 
-  /** The template must be one the project can use, and give the tasks a title. */
-  const assertTemplate = (templateId: string, projectId: string) => {
-    const template = deps.templates.get(templateId);
-    if (template.projectId !== null && template.projectId !== projectId) {
-      throw new AppError("VALIDATION", `Template "${template.name}" belongs to another project`);
-    }
-    if (!template.titlePattern.trim()) {
-      throw new AppError(
-        "VALIDATION",
-        `Template "${template.name}" has no title pattern, so the tasks it makes would have no title`,
-      );
-    }
-  };
-
   const assertNameFree = (projectId: string, name: string, selfId?: string) => {
     const taken = repos.sailRecurring.byName(projectId, name);
     if (taken && taken.id !== selfId) {
@@ -110,14 +97,15 @@ export function createRecurringService(
     create(projectId, input) {
       return core.write((fx) => {
         const project = deps.projects.get(projectId);
-        assertTemplate(input.templateId, project.id);
         assertNameFree(project.id, input.name);
         const now = nowIso();
         const rule: RecurringRule = {
           id: randomUUID(),
           projectId: project.id,
           name: input.name,
-          templateId: input.templateId,
+          taskTitle: input.taskTitle,
+          details: input.details?.trim() ? input.details : "",
+          labels: toLabels(input.labels ?? []),
           schedule: input.schedule,
           flagSail: input.flagSail ?? false,
           enabled: input.enabled ?? true,
@@ -135,8 +123,6 @@ export function createRecurringService(
     update(id, input) {
       return core.write((fx) => {
         const current = get(id);
-        const templateId = input.templateId ?? current.templateId;
-        if (input.templateId !== undefined) assertTemplate(input.templateId, current.projectId);
         const name = input.name ?? current.name;
         if (name !== current.name) assertNameFree(current.projectId, name, id);
         const schedule = input.schedule ?? current.schedule;
@@ -145,7 +131,9 @@ export function createRecurringService(
         const next: RecurringRule = {
           ...current,
           name,
-          templateId,
+          taskTitle: input.taskTitle ?? current.taskTitle,
+          details: input.details === undefined ? current.details : input.details.trim() ? input.details : "",
+          labels: input.labels === undefined ? current.labels : toLabels(input.labels),
           schedule,
           flagSail: input.flagSail ?? current.flagSail,
           enabled,

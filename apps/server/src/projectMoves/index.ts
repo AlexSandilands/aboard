@@ -277,7 +277,6 @@ export function createProjectMoves(
           archived: tasks.filter((t) => t.archived_at !== null && t.deleted_at === null).length,
           deleted: tasks.filter((t) => t.deleted_at !== null).length,
           images: images.length,
-          templates: rows.rows.task_templates.length,
           recurring: rows.rows.sail_recurring.length,
         },
         missingImages: images.filter((row) => !existsSync(imagePath(dir, row) ?? "")).length,
@@ -298,7 +297,6 @@ export function createProjectMoves(
         existing: plan.existing,
         copied: {
           labels: plan.labelColors.map((r) => String(r.label)),
-          templates: plan.templates.map((r) => String(r.name)),
         },
         switchedOff: {
           recurring: rows.rows.sail_recurring.filter((r) => r.enabled === 1).length,

@@ -79,7 +79,7 @@ describe("parseSettingsTarget", () => {
     expect(page("server")).toEqual({ page: "cortex", anchor: null });
     expect(page("project")).toEqual({ page: "projects", anchor: null });
     expect(page("board.data")).toEqual({ page: "backups", anchor: "board.data.backup" });
-    expect(page("tasks.new-tasks")).toEqual({ page: "tasks", anchor: "tasks.new-tasks.templates" });
+    expect(page("tasks.new-tasks")).toEqual({ page: "tasks", anchor: null });
   });
 
   it("reads a target on the old Providers and Models pages as the one it is now", () => {
@@ -317,11 +317,9 @@ describe("settings paths", () => {
   });
 
   it("returns each editor to where what it edits is listed", () => {
-    expect(editorListSection("/settings/tasks/templates/new")).toBe("tasks.new-tasks.templates");
     // The page itself: its list's own anchor is past the tabs.
     expect(editorListSection("/settings/automations/custom/new")).toBe("automations");
     expect(editorListSection("/settings/automations/recurring/r1")).toBe("sail.automations.recurring");
-    expect(sectionOf("tasks.new-tasks.templates")?.id).toBe("tasks.new-tasks.templates");
     expect(sectionOf("sail.automations.recurring")?.id).toBe("sail.automations");
   });
 
@@ -329,12 +327,12 @@ describe("settings paths", () => {
     expect(isEditorPath("/settings/automations")).toBe(false);
     expect(isEditorPath("/settings/automations/runs/all")).toBe(false);
     expect(isEditorPath("/settings/automations/custom/new")).toBe(true);
-    expect(isEditorPath("/settings/tasks/templates/new")).toBe(true);
+    expect(isEditorPath("/settings/automations/recurring/new")).toBe(true);
   });
 
   it("names the heading, the page and the editor in the top bar", () => {
     expect(settingsCrumbs("agent-controls", null)).toEqual(["Sail", "Agent controls"]);
-    expect(settingsCrumbs("tasks", "New template")).toEqual(["Workflow", "Tasks", "New template"]);
+    expect(settingsCrumbs("automations", "New automation")).toEqual(["Sail", "Automations", "New automation"]);
   });
 });
 

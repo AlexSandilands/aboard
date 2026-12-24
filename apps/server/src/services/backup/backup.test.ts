@@ -46,18 +46,10 @@ function seed() {
     title: "Feature",
     description: "Line one\nline two",
     plan,
-    template: "Bug",
     labels: ["ui", "backend"],
     sail: true,
     autoMerge: true,
     links: [{ value: "ABC-1" }, { value: "https://github.com/o/r/pull/7" }],
-  });
-  s.templates.create({
-    name: "Weekly review",
-    projectId: project.id,
-    titlePattern: "Review {{date}}",
-    labels: ["ops"],
-    phases: [{ title: "Review", steps: [{ title: "Read the board" }] }],
   });
   const b = s.tasks.create({ projectId: project.id, title: "Duplicate", plan, sail: false, autoMerge: false });
   s.tasks.close(b.id, { resolution: "duplicate", byTaskId: a.id }, "agent");
@@ -81,10 +73,11 @@ function seed() {
   s.tasks.update(a.id, { reviewModel: { provider: "claude-code", model: "claude-opus-5-5" } }, "agent");
   s.labels.setColor("ui", 120);
   // A recurring rule remembers the task it last made, so it must come back after the tasks.
-  const weekly = s.templates.list({ projectId: project.id }).find((t) => t.name === "Weekly review")!;
   const rule = s.recurring.create(project.id, {
     name: "Weekly review",
-    templateId: weekly.id,
+    taskTitle: "Review {{date}}",
+    details: "Read the board",
+    labels: ["ops"],
     schedule: { kind: "weekly", days: [1, 4], time: "09:00" },
     flagSail: true,
   });
@@ -161,7 +154,6 @@ const PRIMARY_KEYS: Record<string, string> = {
   projects: "id",
   label_colors: "label",
   counters: "name",
-  task_templates: "id",
   sail_settings: "scope_kind, scope_id, automation",
   sail_recurring: "id",
   sail_custom: "id",
@@ -538,28 +530,6 @@ describe("restore", { timeout: DISK_TEST_TIMEOUT }, () => {
     expect(readdirSync(join(dbPath, ".."))).toEqual([]);
   });
 
-  it("reads a folder written before templates existed, with no templates.json", () => {
-    const { s, db } = seed();
-    const dir = tempDir();
-    writeDumpDir(dir, s.backup.dump());
-    rmSync(join(dir, "templates.json"));
-    const dump = readDumpDir(dir);
-    expect(dump.task_templates).toEqual([]);
-    const dbPath = join(tempDir(), "data.sqlite");
-    // An older manifest doesn't count templates, and its tasks and recurring rules don't point at any.
-    const { task_templates: _n, sail_recurring: _r, ...counts } = dump.manifest.counts;
-    const tasks = dump.tasks.map((b) => ({ ...b, task: { ...b.task, template_id: null } }));
-    restoreBoard(dbPath, { ...dump, manifest: { ...dump.manifest, counts }, sail_recurring: [], tasks });
-    const restored = openDatabase(dbPath);
-    try {
-      expect(restored.prepare("SELECT count(*) AS n FROM tasks").get()).toEqual(
-        db.prepare("SELECT count(*) AS n FROM tasks").get(),
-      );
-    } finally {
-      restored.close();
-    }
-  });
-
   it("restores a dump taken at an older schema and migrates it forward", () => {
     const { s, a } = seed();
     const dump = s.backup.dump();
@@ -628,7 +598,6 @@ describe("restore", { timeout: DISK_TEST_TIMEOUT }, () => {
           review_model_json: _rm,
           pr_reviewers_json: _prv,
           operation_models_json: _om,
-          template_id: _m,
           delivery: _d,
           integration_branch: _b,
           integration_merged_at: _im,
@@ -681,9 +650,6 @@ describe("restore", { timeout: DISK_TEST_TIMEOUT }, () => {
     try {
       const statuses = restored.prepare("SELECT status FROM tasks").all() as Array<{ status: string }>;
       expect(statuses.map((r) => r.status)).not.toContain("idea");
-      // The migrations after the dump's schema seed the starter templates.
-      const names = restored.prepare("SELECT name FROM task_templates ORDER BY name").all();
-      expect(names).toEqual([{ name: "Bug" }, { name: "Feature" }, { name: "Spike" }]);
       const created = restored
         .prepare("SELECT payload_json FROM logbook_entries WHERE task_id = ? AND type = 'created'")
         .get(a.id) as { payload_json: string };
@@ -771,7 +737,10 @@ describe("backups from before Sail had its name", { timeout: DISK_TEST_TIMEOUT }
       { scope_kind: "epic", mode: "on" },
       { scope_kind: "project", mode: "preview" },
     ]);
-    expect(all("SELECT name, flag_sail FROM sail_recurring")).toEqual([{ name: "Weekly", flag_sail: 1 }]);
+    // Its template has no title pattern, so its tasks are titled with the rule's name.
+    expect(all("SELECT name, flag_sail, task_title, enabled FROM sail_recurring")).toEqual([
+      { name: "Weekly", flag_sail: 1, task_title: "Weekly", enabled: 1 },
+    ]);
     expect(all("SELECT name FROM sail_custom")).toEqual([{ name: "Look back" }]);
     expect(all("SELECT actor, type FROM logbook_entries ORDER BY id DESC LIMIT 1")).toEqual([
       { actor: "sail", type: "sail_run" },
@@ -833,6 +802,17 @@ describe("backups from before Sail had its name", { timeout: DISK_TEST_TIMEOUT }
     expect(written).toContain("sail.json");
     expect(removed).toContain("autopilot.json");
     expect(readdirSync(dir)).not.toContain("autopilot.json");
+    // Boards have no templates any more.
+    expect(removed).toContain("templates.json");
+  });
+
+  it("puts back a single task made from a template", () => {
+    const { s } = seed();
+    const file = join(tempDir(), "board.json");
+    writeFileSync(file, JSON.stringify(oldDump()));
+    const { taskId } = s.backup.restoreTask(readDump(file), 4, { actor: "user", force: true });
+    expect(taskId).toBe("plain");
+    expect(s.tasks.summary("plain").title).toBe("Task 4");
   });
 });
 
@@ -931,19 +911,6 @@ describe("restoreTask", { timeout: DISK_TEST_TIMEOUT }, () => {
     expect(after.links.map((l) => l.url)).toEqual(before.links.map((l) => l.url));
     expect(after.events.at(-1)).toMatchObject({ type: "restored", actor: "user" });
     expect(events.some((e) => e.type === "task.upserted")).toBe(true);
-  });
-
-  it("brings a task back without its template when the template has been deleted since", () => {
-    const { s, db, a } = seed();
-    const dump = s.backup.dump();
-    const bug = s.templates.list().find((t) => t.name === "Bug")!;
-    expect(db.prepare("SELECT template_id FROM tasks WHERE id = ?").get(a.id)).toEqual({ template_id: bug.id });
-    s.tasks.update(a.id, { archived: true }, "user");
-    s.tasks.delete([a.id], {}, "user");
-    s.tasks.purge([a.id], "user");
-    s.templates.delete(bug.id);
-    s.backup.restoreTask(dump, a.number, { actor: "user" });
-    expect(db.prepare("SELECT template_id FROM tasks WHERE id = ?").get(a.id)).toEqual({ template_id: null });
   });
 
   it("puts back what it blocked, and keeps current relations when it replaces a task", () => {

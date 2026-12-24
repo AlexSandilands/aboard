@@ -70,7 +70,6 @@ function dumpRows(db: Db, server: Db): BoardDump {
   const projects = rowsOf(db, "projects", "SELECT * FROM projects ORDER BY id");
   const labelColors = rowsOf(db, "label_colors", "SELECT * FROM label_colors ORDER BY label");
   const counters = rowsOf(db, "counters", "SELECT * FROM counters ORDER BY name");
-  const templates = rowsOf(db, "task_templates", "SELECT * FROM task_templates ORDER BY id");
   const relations = rowsOf(db, "task_relations", "SELECT * FROM task_relations ORDER BY blocker_id, blocked_id");
   const sailIn = (from: Db, where = "") =>
     rowsOf(from, "sail_settings", `SELECT * FROM sail_settings ${where} ORDER BY scope_kind, scope_id, automation`);
@@ -123,7 +122,6 @@ function dumpRows(db: Db, server: Db): BoardDump {
     projects: projects.length,
     label_colors: labelColors.length,
     counters: counters.length,
-    task_templates: templates.length,
     task_relations: relations.length,
     sail_settings: sail.length,
     sail_recurring: recurring.length,
@@ -158,7 +156,7 @@ function dumpRows(db: Db, server: Db): BoardDump {
     projects,
     label_colors: labelColors,
     counters,
-    task_templates: templates,
+    task_templates: [],
     task_relations: relations,
     sail_settings: sail,
     sail_recurring: recurring,

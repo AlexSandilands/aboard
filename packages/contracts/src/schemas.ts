@@ -1054,22 +1054,14 @@ export const CreateTaskInput = z
      * open issues). Can't be combined with a plan.
      */
     sourceUrl: z.string().trim().min(1).optional(),
-    /**
-     * A template (id or name) to start from. Its title pattern, description, labels and plan fill in whatever the
-     * other fields leave out; fields given here win. See templates.ts.
-     */
-    template: z.string().trim().min(1).optional(),
-    /**
-     * Where the task lands. Defaults to "planned" when a plan is given and to "backlog" otherwise, so a template's
-     * plan is copied into a Backlog task unless "planned" is asked for.
-     */
+    /** Where the task lands. Defaults to "planned" when a plan is given and to "backlog" otherwise. */
     status: z.enum(["backlog", "planned"]).optional(),
     /** What it was made from, when others wrote that: kept with its origin, and it then always needs approval. */
     cameFrom: CameFrom.optional(),
     actor: z.string().optional(),
   })
-  .refine((input) => input.title !== undefined || input.sourceUrl !== undefined || input.template !== undefined, {
-    message: "Provide a title, a sourceUrl or a template",
+  .refine((input) => input.title !== undefined || input.sourceUrl !== undefined, {
+    message: "Provide a title or a sourceUrl",
     path: ["title"],
   })
   .refine((input) => input.sourceUrl === undefined || input.plan === undefined, {

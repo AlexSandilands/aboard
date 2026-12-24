@@ -299,7 +299,6 @@ const READ_TOOLS: ReadonlySet<string> = new Set([
   "board_overview",
   "board_logbook",
   "list_projects",
-  "list_templates",
   "list_machines",
   "list_tasks",
   "get_task",

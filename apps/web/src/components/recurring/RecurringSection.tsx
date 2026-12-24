@@ -13,9 +13,9 @@ import { Button } from "~/components/ui/button";
 import { Switch } from "~/components/ui/switch";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { boardToday, withZone } from "~/lib/boardClock.logic";
-import { useSailOverview, useBoard, useBoardClock, useTemplates } from "~/state/queries";
+import { useSailOverview, useBoard, useBoardClock } from "~/state/queries";
 import {
-  useAddSuggestedRule,
+  useCreateRecurringRule,
   useDeleteRecurringRule,
   useRecurringRules,
   useUpdateRecurringRule,
@@ -68,7 +68,6 @@ export function ProjectRuleRows({ project, withAdd = false }: { project: Project
     });
   const rules = useRecurringRules(project.id);
   const clock = useBoardClock();
-  const templates = useTemplates();
   const paused = useBoard().data?.sail.paused ?? false;
   const dryRun = useSailOverview().data?.engine.dryRun ?? false;
   // A rule has no switch above it any more: it acts unless Sail is paused or previewing everything.
@@ -77,10 +76,6 @@ export function ProjectRuleRows({ project, withAdd = false }: { project: Project
   const remove = useDeleteRecurringRule();
   const [deleting, setDeleting] = useState<RecurringRuleView | null>(null);
   const list = rules.data ?? [];
-  const templateName = (rule: RecurringRuleView) =>
-    rule.templateId
-      ? (templates.data?.find((t) => t.id === rule.templateId)?.name ?? "A template")
-      : "Template deleted: pick another";
 
   return (
     <>
@@ -88,11 +83,7 @@ export function ProjectRuleRows({ project, withAdd = false }: { project: Project
         <SettingsRow
           title={rules.error ? "Couldn't load the rules" : "No recurring tasks"}
           description={
-            rules.error
-              ? rules.error.message
-              : withAdd
-                ? "Add a rule below. Each needs a template."
-                : "Add a rule, or start from an example. Each needs a template."
+            rules.error ? rules.error.message : withAdd ? "Add a rule below." : "Add a rule, or start from an example."
           }
         />
       ) : (
@@ -109,16 +100,10 @@ export function ProjectRuleRows({ project, withAdd = false }: { project: Project
                       Paused
                     </Badge>
                   )}
-                  {rule.templateId ? null : (
-                    <Badge variant="warning" size="sm">
-                      No template
-                    </Badge>
-                  )}
                 </span>
               }
               description={[
                 withZone(describeSchedule(rule.schedule), clock),
-                templateName(rule),
                 rule.enabled ? `Next: ${nextDueLabel(rule, running, undefined, clock.timeZone)}` : null,
                 last ? `Last: ${last}` : null,
                 rule.flagSail ? "Flagged for Sail" : null,
@@ -148,7 +133,7 @@ export function ProjectRuleRows({ project, withAdd = false }: { project: Project
       {withAdd ? (
         <SettingsRow
           title="Add a rule"
-          description={`Makes a task in ${project.title} from a template on a schedule.`}
+          description={`Makes a task in ${project.title} on a schedule.`}
           control={
             <Button size="xs" variant="outline" onClick={() => onEdit("new")}>
               <PlusIcon />
@@ -161,7 +146,7 @@ export function ProjectRuleRows({ project, withAdd = false }: { project: Project
         open={deleting !== null}
         onOpenChange={(open) => !open && setDeleting(null)}
         title={`Delete ${deleting?.name ?? "rule"}?`}
-        description="Tasks it already made stay. Its template stays too."
+        description="Tasks it already made stay."
         confirmLabel="Delete"
         onConfirm={() => deleting && remove.mutate(deleting.id)}
       />
@@ -206,15 +191,15 @@ export function RecurringRulesByProject() {
   );
 }
 
-/** Example rules the project doesn't have yet, each added with a template of its own. */
+/** Example rules the project doesn't have yet. */
 function RuleExamples({ project }: { project: Project }) {
   const clock = useBoardClock();
-  const addSuggested = useAddSuggestedRule(project.id);
+  const addSuggested = useCreateRecurringRule(project.id);
   const rules = useRecurringRules(project.id);
   const suggestions = remainingSuggestions(rules.data ?? []);
   if (suggestions.length === 0) return null;
   return (
-    <DetailSection title="Examples" info="Each adds a template for this project, which you can edit.">
+    <DetailSection title="Examples" info="Each adds a rule to this project, which you can edit.">
       {suggestions.map((suggestion) => (
         <SettingsRow
           key={suggestion.id}
@@ -228,7 +213,7 @@ function RuleExamples({ project }: { project: Project }) {
               onClick={() =>
                 addSuggested.mutate({
                   name: suggestion.name,
-                  template: suggestion.template,
+                  ...suggestion.task,
                   schedule: anchorSchedule(suggestion.schedule, boardToday(clock)),
                 })
               }

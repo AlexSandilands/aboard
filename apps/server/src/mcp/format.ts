@@ -44,7 +44,6 @@ import {
   type PrSnapshot,
   type Project,
   type TaskDetail,
-  type TaskTemplate,
   type LogbookEntry,
   type TaskLink,
   type TaskRelation,
@@ -293,21 +292,6 @@ export function renderTaskGroups(tasks: ReadonlyArray<TaskSummary>, indent = "")
     if (inStatus.length === 0) continue;
     lines.push(`${indent}${label} (${inStatus.length}):`);
     for (const t of inStatus) lines.push(`${indent}  ${summaryLine(t)}`);
-  }
-  return lines.join("\n");
-}
-
-/** One template for list_templates: name, scope, what it fills in, and its plan. */
-export function renderTemplate(template: TaskTemplate, project: Project | undefined): string {
-  const scope = template.projectId ? `project ${project?.title ?? "?"}` : "board-wide";
-  const lines = [`${template.name}  (${scope})`];
-  if (template.titlePattern) lines.push(`  title: ${template.titlePattern}`);
-  if (template.labels.length) lines.push(`  labels: ${template.labels.join(", ")}`);
-  const headline = template.description?.split("\n").find((line) => line.trim());
-  if (headline) lines.push(`  description: ${headline.slice(0, 80)}${headline.length > 80 ? "..." : ""}`);
-  if (template.suggestedTier) lines.push(`  suggested model: ${template.suggestedTier}`);
-  for (const phase of template.phases) {
-    lines.push(`  plan: ${phase.title}: ${phase.steps.map((step) => step.title).join("; ")}`);
   }
   return lines.join("\n");
 }

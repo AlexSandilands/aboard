@@ -3,18 +3,21 @@ import {
   RECURRING_EVERY_DAYS_MAX,
   RECURRING_NAME_MAX,
   isoDate,
+  normalizeLabels,
   type CreateRecurringRuleInput,
-  type CreateTemplateInput,
+  type RecurringRule,
   type RecurringRuleView,
   type RecurringSchedule,
-  type TaskTemplate,
 } from "@repo/contracts";
 import { zonedFormat } from "~/lib/boardClock.logic";
 
 /** A rule as the editor holds it: numbers and dates as typed. */
 export interface RuleForm {
   name: string;
-  templateId: string;
+  taskTitle: string;
+  details: string;
+  /** Comma-separated, as typed. */
+  labels: string;
   kind: "weekly" | "every";
   /** 0 is Sunday. */
   days: number[];
@@ -41,7 +44,9 @@ export const WEEKDAYS: ReadonlyArray<{ value: number; short: string; long: strin
 export function emptyRuleForm(today: Date = new Date()): RuleForm {
   return {
     name: "",
-    templateId: "",
+    taskTitle: "",
+    details: "",
+    labels: "",
     kind: "weekly",
     days: [1],
     time: "09:00",
@@ -57,7 +62,9 @@ export function formFromRule(rule: RecurringRuleView, today: Date = new Date()):
   return {
     ...base,
     name: rule.name,
-    templateId: rule.templateId ?? "",
+    taskTitle: rule.taskTitle,
+    details: rule.details,
+    labels: rule.labels.join(", "),
     kind: rule.schedule.kind,
     ...(rule.schedule.kind === "weekly"
       ? { days: rule.schedule.days }
@@ -94,24 +101,29 @@ export function formToInput(form: RuleForm): RuleFormResult {
   if (!name) return { ok: false, error: "Give the rule a name" };
   if (name.length > RECURRING_NAME_MAX)
     return { ok: false, error: `Keep the name under ${RECURRING_NAME_MAX} characters` };
-  if (!form.templateId) return { ok: false, error: "Pick the template the tasks are made from" };
+  const taskTitle = form.taskTitle.trim();
+  if (!taskTitle) return { ok: false, error: "Give its tasks a title" };
+  let labels: string[];
+  try {
+    labels = normalizeLabels(form.labels.split(",").filter((label) => label.trim()));
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : "Check the labels" };
+  }
   const schedule = scheduleFromForm(form);
   if (!schedule.ok) return schedule;
   return {
     ok: true,
     input: {
       name,
-      templateId: form.templateId,
+      taskTitle,
+      details: form.details,
+      labels,
       schedule: schedule.schedule,
       flagSail: form.flagSail,
       enabled: form.enabled,
     },
   };
 }
-
-/** Templates a project's rule can use: board-wide ones and the project's own, with a title pattern. */
-export const usableTemplates = (templates: readonly TaskTemplate[], projectId: string): TaskTemplate[] =>
-  templates.filter((t) => (t.projectId === null || t.projectId === projectId) && t.titlePattern.trim() !== "");
 
 const WHEN = zonedFormat(undefined, {
   weekday: "short",
@@ -146,12 +158,12 @@ export function lastTaskLabel(rule: Pick<RecurringRuleView, "lastTask">): string
   return `${taskLabel(task)} ${task.archived ? "archived" : task.status === "done" ? "done" : "still open"}`;
 }
 
-/** An example rule: a template to create for the project, and the schedule to run it on. */
+/** An example rule: the tasks it makes, and the schedule to run it on. */
 export interface RuleSuggestion {
   id: string;
   name: string;
   summary: string;
-  template: Pick<CreateTemplateInput, "titlePattern" | "description" | "labels">;
+  task: Pick<RecurringRule, "taskTitle" | "details" | "labels">;
   schedule: RecurringSchedule;
 }
 
@@ -162,9 +174,9 @@ export const RULE_SUGGESTIONS: readonly RuleSuggestion[] = [
     id: "dependency-bumps",
     name: "Weekly dependency bumps",
     summary: "Mondays at 09:00",
-    template: {
-      titlePattern: "Bump dependencies {{date}}",
-      description: "Update dependencies, run the checks and open a PR for what passes.\n",
+    task: {
+      taskTitle: "Bump dependencies {{date}}",
+      details: "Update dependencies, run the checks and open a PR for what passes.\n",
       labels: ["deps", "chore"],
     },
     schedule: weekly(1),
@@ -173,9 +185,9 @@ export const RULE_SUGGESTIONS: readonly RuleSuggestion[] = [
     id: "pnpm-audit",
     name: "Weekly security audit",
     summary: "Tuesdays at 09:00",
-    template: {
-      titlePattern: "Security audit {{date}}",
-      description: "Run `pnpm audit`, fix or document what it finds, and note anything that has to wait.\n",
+    task: {
+      taskTitle: "Security audit {{date}}",
+      details: "Run `pnpm audit`, fix or document what it finds, and note anything that has to wait.\n",
       labels: ["security", "chore"],
     },
     schedule: weekly(2),
@@ -184,9 +196,9 @@ export const RULE_SUGGESTIONS: readonly RuleSuggestion[] = [
     id: "docs-drift",
     name: "Monthly docs drift check",
     summary: "Every 28 days at 09:00",
-    template: {
-      titlePattern: "Docs drift check {{date}}",
-      description: "Compare the docs with what the code does now, and fix or file what has drifted.\n",
+    task: {
+      taskTitle: "Docs drift check {{date}}",
+      details: "Compare the docs with what the code does now, and fix or file what has drifted.\n",
       labels: ["docs", "chore"],
     },
     schedule: { kind: "every", everyDays: 28, startDate: "2026-01-05", time: "09:00" },
@@ -195,10 +207,9 @@ export const RULE_SUGGESTIONS: readonly RuleSuggestion[] = [
     id: "stale-branches",
     name: "Stale branch and worktree cleanup",
     summary: "Fridays at 16:00",
-    template: {
-      titlePattern: "Clean up stale branches and worktrees {{date}}",
-      description:
-        "List branches and worktrees with no recent work or an open PR, and remove the ones that are done.\n",
+    task: {
+      taskTitle: "Clean up stale branches and worktrees {{date}}",
+      details: "List branches and worktrees with no recent work or an open PR, and remove the ones that are done.\n",
       labels: ["chore"],
     },
     schedule: weekly(5, "16:00"),
@@ -207,9 +218,9 @@ export const RULE_SUGGESTIONS: readonly RuleSuggestion[] = [
     id: "flaky-tests",
     name: "Flaky test sweep",
     summary: "Every 14 days at 09:00",
-    template: {
-      titlePattern: "Flaky test sweep {{date}}",
-      description: "Find tests that failed and passed on rerun in CI, and fix or quarantine them.\n",
+    task: {
+      taskTitle: "Flaky test sweep {{date}}",
+      details: "Find tests that failed and passed on rerun in CI, and fix or quarantine them.\n",
       labels: ["tests", "chore"],
     },
     schedule: { kind: "every", everyDays: 14, startDate: "2026-01-05", time: "09:00" },
@@ -218,9 +229,9 @@ export const RULE_SUGGESTIONS: readonly RuleSuggestion[] = [
     id: "release-prep",
     name: "Release prep",
     summary: "Thursdays at 10:00",
-    template: {
-      titlePattern: "Prepare the release {{date}}",
-      description: "Check the changelog and version, run the full checks and list what is left before releasing.\n",
+    task: {
+      taskTitle: "Prepare the release {{date}}",
+      details: "Check the changelog and version, run the full checks and list what is left before releasing.\n",
       labels: ["release"],
     },
     schedule: weekly(4, "10:00"),
@@ -229,9 +240,9 @@ export const RULE_SUGGESTIONS: readonly RuleSuggestion[] = [
     id: "t3-token",
     name: "Renew the T3 token",
     summary: "Every 28 days at 09:00",
-    template: {
-      titlePattern: "Renew the T3 token {{date}}",
-      description: "Create a new T3 Code token and update it under Settings, before the current one expires.\n",
+    task: {
+      taskTitle: "Renew the T3 token {{date}}",
+      details: "Create a new T3 Code token and update it under Settings, before the current one expires.\n",
       labels: ["chore"],
     },
     schedule: { kind: "every", everyDays: 28, startDate: "2026-01-05", time: "09:00" },

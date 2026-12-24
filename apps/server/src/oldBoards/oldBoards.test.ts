@@ -171,18 +171,11 @@ function seed(ctx: MovingContext) {
 }
 
 /**
- * A bit of everything a board carries beside its tasks: a review, templates, automations, trash, usage, relations. The
+ * A bit of everything a board carries beside its tasks: a review, automations, trash, usage, relations. The
  * review is written as the old board's own reviewer left it: Cortex opens none for a task that runs on no machine.
  */
 function fill(ctx: MovingContext, projectId: string, taskId: string) {
   const s = ctx.services;
-  s.templates.create({
-    name: "Weekly review",
-    projectId,
-    titlePattern: "Review {{date}}",
-    labels: ["ops"],
-    phases: [{ title: "Review", steps: [{ title: "Read the board" }] }],
-  });
   const review = randomUUID();
   ctx.db
     .prepare(
@@ -1194,7 +1187,6 @@ describe("bringing the old folder's boards into a Cortex on this computer", { ti
     expect(count(main, "notifications")).toBe(1);
     expect(count(main, "session_usage")).toBe(1);
     expect(main.services.tasks.detail(old.task.id).gate?.approval?.how).toBe("spoken");
-    expect(main.services.templates.list().map((t) => t.name)).toContain("Weekly review");
     const file = join(cloud.host.moving.attachmentsDirOf(mainId), old.task.id, `${old.image.id}.png`);
     expect(readFileSync(file).equals(PNG)).toBe(true);
     // The held task came as the board knew it, and is held by nothing here.

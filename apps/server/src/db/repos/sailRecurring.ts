@@ -5,7 +5,9 @@ interface RuleRow {
   id: string;
   project_id: string;
   name: string;
-  template_id: string | null;
+  task_title: string;
+  details: string;
+  labels_json: string;
   schedule_json: string;
   flag_sail: number;
   enabled: number;
@@ -19,7 +21,9 @@ const toRule = (r: RuleRow): RecurringRule => ({
   id: r.id,
   projectId: r.project_id,
   name: r.name,
-  templateId: r.template_id,
+  taskTitle: r.task_title,
+  details: r.details,
+  labels: JSON.parse(r.labels_json) as string[],
   // Written through the schema, so it parses; a hand-edited row that doesn't is a corrupt database, not a rule.
   schedule: RecurringSchedule.parse(JSON.parse(r.schedule_json)),
   flagSail: r.flag_sail === 1,
@@ -34,7 +38,9 @@ const toRow = (r: RecurringRule) => ({
   id: r.id,
   project_id: r.projectId,
   name: r.name,
-  template_id: r.templateId,
+  task_title: r.taskTitle,
+  details: r.details,
+  labels_json: JSON.stringify(r.labels),
   schedule_json: JSON.stringify(r.schedule),
   flag_sail: r.flagSail ? 1 : 0,
   enabled: r.enabled ? 1 : 0,
