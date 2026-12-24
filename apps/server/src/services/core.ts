@@ -141,6 +141,8 @@ export interface ServerData extends SharedRepos {
   write: <T>(fn: () => T) => T;
   /** Opens such a transaction for the caller to end. */
   open: () => OpenTransaction;
+  /** Tells every open page that the devices, or what one may do, changed. */
+  devicesChanged: () => void;
 }
 
 export interface Core {
@@ -434,6 +436,7 @@ export function createCore(deps: {
       secrets: repos.secrets,
       write: (fn) => write(() => fn()),
       open: () => openTransaction(db),
+      devicesChanged: () => bus.publish({ type: "devices.changed" }),
     },
     bus,
     t3Status: deps.t3Status,

@@ -11,6 +11,12 @@ export interface DeviceRecord extends Device {
   trust: MachineTrust;
   /** A machine's credential a join code gave: the one the join proved the install has, which this may replace. */
   replaces: string | null;
+  /** When a browser that can't manage Cortex asked to (ADR 0051); null while it doesn't ask. */
+  askedAt: string | null;
+  /** The install a desktop app says it runs beside, which nothing checked; null for any other device. */
+  appOf: string | null;
+  /** Which sign-in setup a browser's cookie is from (`sessionMark`); null while that isn't known. */
+  sessionMark: string | null;
 }
 
 interface DeviceRow {
@@ -26,6 +32,10 @@ interface DeviceRow {
   board_id?: string | null;
   trust: string;
   replaces: string | null;
+  can_manage: number;
+  asked_at: string | null;
+  app_of: string | null;
+  session_mark: string | null;
 }
 
 const recordOf = (r: DeviceRow): DeviceRecord => ({
@@ -41,6 +51,11 @@ const recordOf = (r: DeviceRow): DeviceRecord => ({
   // Read as `ask` unless it is one this version knows: a level it can't read gives nothing.
   trust: MachineTrust.safeParse(r.trust).data ?? "ask",
   replaces: r.replaces,
+  // No other kind ever can, whatever its row says: a board's table has it on by default.
+  canManage: r.kind === "browser" && r.can_manage === 1,
+  askedAt: r.asked_at,
+  appOf: r.app_of,
+  sessionMark: r.session_mark,
 });
 
 /**
@@ -68,6 +83,10 @@ export function createDevicesRepo(sql: Sql, { inServer = false }: { inServer?: b
         instance_id: d.instanceId,
         trust: d.trust,
         replaces: d.replaces,
+        can_manage: d.canManage ? 1 : 0,
+        asked_at: d.askedAt,
+        app_of: d.appOf,
+        session_mark: d.sessionMark,
         ...(inServer ? { board_id: d.boardId } : {}),
       });
     },
@@ -76,6 +95,25 @@ export function createDevicesRepo(sql: Sql, { inServer = false }: { inServer?: b
     },
     setTrust(id: string, trust: MachineTrust): void {
       sql.run("UPDATE devices SET trust = ? WHERE id = ?", trust, id);
+    },
+    /** What it asked for is answered with it. */
+    setCanManage(id: string, canManage: boolean): void {
+      sql.run("UPDATE devices SET can_manage = ?, asked_at = NULL WHERE id = ?", canManage ? 1 : 0, id);
+    },
+    setAsked(id: string, at: string | null): void {
+      sql.run("UPDATE devices SET asked_at = ? WHERE id = ?", at, id);
+    },
+    /** Its cookie was read under the sign-in setup `mark` names, so it is from that one. */
+    setSessionMark(id: string, mark: string): void {
+      sql.run("UPDATE devices SET session_mark = ? WHERE id = ?", mark, id);
+    },
+    /** The browsers nothing is known of yet are from the setup the server starts with. */
+    markSessions(mark: string): void {
+      sql.run("UPDATE devices SET session_mark = ? WHERE kind = 'browser' AND session_mark IS NULL", mark);
+    },
+    /** Every browser is from another host's setup: none counts as signed in here until it comes back. */
+    markSessionsMoved(): void {
+      sql.run("UPDATE devices SET session_mark = 'moved' WHERE kind = 'browser'");
     },
     touch(id: string, at: string): void {
       sql.run("UPDATE devices SET last_used_at = ? WHERE id = ?", at, id);

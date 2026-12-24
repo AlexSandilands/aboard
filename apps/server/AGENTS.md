@@ -52,7 +52,8 @@ modules everything uses (`errors.ts`, `bus.ts`, `sse.ts`, `logging.ts`, `private
   needs none and is the owner, under the localhost guard's Host, Origin and peer checks
   ([ADR 0041](../../docs/decisions/0041-cortex-is-the-only-server-and-every-computer-is-a-runner.md)). Who is asking
   is `deviceOf(c)`; what only the owner may do goes behind `ownerOnly`, or in `OWNERS_WRITES` when it decides what a
-  task is started with; and a connection that outlives its request asks `services.devices.active` again before it sends.
+  task is started with; what only a device that can manage Cortex may do is sorted in `http/managePaths.ts`
+  ([ADR 0051](../../docs/decisions/0051-one-permission-says-which-devices-manage-cortex.md)); and a connection that outlives its request asks `services.devices.active` again before it sends.
 - A runner has the localhost guard, `http/guard.ts`, which is how the agents on its machine reach it. Keep its
   Host/Origin/peer checks intact ([ADR 0003](../../docs/decisions/0003-localhost-guard.md)).
 - Machines reach Cortex at two paths: `/fleet/join`, where one swaps a short code for a `runner` device's credential

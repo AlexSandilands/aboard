@@ -15,6 +15,9 @@ import { z } from "zod";
 import type { AppContext } from "../../app.ts";
 import { AppError } from "../../errors.ts";
 import { manualFix } from "../../sail/automations/fixPrs.ts";
+import { canManage } from "../caller.ts";
+import { forbidden } from "../guard.ts";
+import { CANT_MANAGE, changesManaged } from "../managePaths.ts";
 import { actorOf, handle, noContent, parseBody, parseQuery, idParam } from "../respond.ts";
 
 /** Board snapshot, links, settings, integrations and the folder picker. */
@@ -139,6 +142,8 @@ export function registerSystemRoutes(app: Hono, { services, integrations, config
     "/api/settings",
     handle(async (c) => {
       const input = await parseBody(c, UpdateSettingsInput);
+      // The others are open to the owner on every device, so the guard can't tell by the path (managePaths.ts).
+      if (config.role === "cortex" && changesManaged(input) && !canManage(c)) return forbidden(c, CANT_MANAGE);
       if (config.role === "cortex" && (input.backupDir !== undefined || input.backupRemote !== undefined)) {
         throw new AppError("VALIDATION", "A board in the cloud backs up to the repository its deploy key is for");
       }

@@ -1,15 +1,20 @@
 import {
   BOARDS_PATH,
   DEVICES_PATH,
+  MANAGE_ASK_PATH,
+  SERVER_MOVE_ALLOWED_PATH,
+  SESSION_PATH,
+  canManagePath,
   localTimeZone,
   type AppSettings,
   type BoardList,
   type BoardSnapshot,
   type DeviceList,
+  type SessionInfo,
 } from "@repo/contracts";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { AppContext } from "../app.ts";
+import { createApp, type AppContext } from "../app.ts";
 import { joinBoard } from "../fleet/runner/join.ts";
 import { agentsFull } from "../sail/limits.ts";
 import { openServerStore } from "./store.ts";
@@ -116,6 +121,135 @@ describe("the devices of a cloud server", TIMEOUT, () => {
     expect(await read<BoardList>(browser.request(BOARDS_PATH))).toMatchObject({
       canManage: true,
     });
+  });
+
+  it("keeps the boards, moves and board files to a device that can manage Cortex, on every board", async () => {
+    const s = await boardsServer(CLOUD);
+    const manager = await signIn(s);
+    const { id } = await addBoard(manager, "Personal");
+    const other = await signIn(s);
+    const allow = `/auth/server-move?${new URLSearchParams({ challenge: "x".repeat(43), state: "y".repeat(43), from: "https://old.example.com" }).toString()}`;
+    for (const at of ["", `/b/${id}`]) {
+      for (const [method, path] of [
+        ["GET", DEVICES_PATH],
+        ["POST", BOARDS_PATH],
+        ["PATCH", `${BOARDS_PATH}/${id}`],
+        ["DELETE", `${BOARDS_PATH}/${id}`],
+        // Moving a project can make a board for it.
+        ["POST", "/api/project-moves/preview"],
+        ["POST", "/api/project-moves"],
+        ["GET", "/api/old-boards"],
+        ["POST", "/api/old-boards/bring"],
+        ["GET", "/api/server-moves"],
+        ["POST", "/api/server-moves"],
+        ["GET", "/api/board-files"],
+        ["GET", "/api/board-files/export"],
+        ["POST", "/api/board-files/import"],
+        ["GET", allow],
+      ] as const) {
+        const init = { method, ...(method === "GET" ? {} : { json: {} }) };
+        const refused = await other.request(`${at}${path}`, init);
+        expect([method, `${at}${path}`, refused.status]).toEqual([method, `${at}${path}`, 403]);
+        expect(await refused.text()).toMatch(/can(?:'|&#39;)t manage Cortex/);
+      }
+      expect((await manager.request(`${at}${allow}`)).status).not.toBe(403);
+      expect((await other.request(`${at}/api/board`)).status).toBe(200);
+      expect(await read<BoardList>(other.request(`${at}${BOARDS_PATH}`))).toMatchObject({ canManage: false });
+    }
+    expect(s.host.list()).toHaveLength(2);
+  });
+
+  it("lets no server move here from a device that can't manage Cortex, nor one that can't any more", async () => {
+    const s = await boardsServer(CLOUD);
+    const manager = await signIn(s);
+    const other = await signIn(s);
+    const { device } = await read<SessionInfo>(other.request(SESSION_PATH));
+    const fields = { challenge: "x".repeat(43), state: "y".repeat(43), from: "https://old.example.com" };
+    const page = `/auth/server-move?${new URLSearchParams(fields).toString()}`;
+    const answer = (browser: typeof other) =>
+      browser.request("/auth/server-move", {
+        method: "POST",
+        headers: { "content-type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({ ...fields, decision: "allow" }).toString(),
+      });
+    const refused = async () => {
+      const res = await answer(other);
+      expect([res.status, res.headers.get("location")]).toEqual([403, null]);
+      expect(await res.text()).toContain("This device can&#39;t manage Cortex");
+    };
+    const allow = (canManage: boolean) =>
+      manager.request(canManagePath(device.id), { method: "PUT", json: { canManage } });
+
+    await refused();
+    // The question was on screen while the permission was taken away.
+    expect((await allow(true)).status).toBe(200);
+    expect((await other.request(page)).status).toBe(200);
+    expect((await allow(false)).status).toBe(200);
+    await refused();
+    const allowed = await answer(manager);
+    expect(allowed.status).toBe(303);
+    expect(new URL(allowed.headers.get("location")!).searchParams.get("code")).toBeTruthy();
+  });
+
+  it("lets nobody else use a route of the server's own that writes", async () => {
+    const s = await boardsServer(CLOUD);
+    const manager = await signIn(s);
+    const other = await signIn(s);
+    const { token } = await read<{ token: string }>(
+      manager.request(DEVICES_PATH, { method: "POST", json: { kind: "client", name: "agent" } }),
+    );
+    // Those `publicGuard.test.ts` can't list, as its harness has no server around the board.
+    const routes = createApp(s.host.moving.contextOf(s.host.defaultId())!).routes.filter(
+      ({ method, path }) =>
+        !["ALL", "GET"].includes(method) &&
+        /^\/api\/(?:boards|project-moves|server-moves|old-boards|board-files)(?:\/|$)/.test(path),
+    );
+    for (const family of ["boards", "project-moves", "server-moves", "old-boards", "board-files"]) {
+      expect([family, routes.some(({ path }) => path.startsWith(`/api/${family}`))]).toEqual([family, true]);
+    }
+    const headers = { authorization: `Bearer ${token}`, "content-type": "application/json" };
+    for (const { method, path } of routes) {
+      const url = path.replace(/:\w+(\{[^}]*\})?/g, "x");
+      expect([method, path, (await other.request(url, { method, json: {} })).status]).toEqual([method, path, 403]);
+      const program = await fetch(`${s.server.url}${url}`, { method, headers, body: "{}" });
+      expect([method, path, program.status]).toEqual([method, path, 403]);
+    }
+  });
+
+  it("lets the new Cortex's answer to a move back in on this computer, and nothing else from another site", async () => {
+    const s = await boardsServer(ON_THIS_COMPUTER);
+    const ask = (path: string) => fetch(`${s.server.url}${path}`, { headers: { "sec-fetch-site": "cross-site" } });
+    const back = await ask(`${SERVER_MOVE_ALLOWED_PATH}?${new URLSearchParams({ state: "x", code: "y" }).toString()}`);
+    expect(back.status).toBe(400);
+    expect(await back.text()).toContain("Start it again in Settings, under Move server");
+    for (const path of ["/api/server-moves/current", `${SERVER_MOVE_ALLOWED_PATH}/`, DEVICES_PATH]) {
+      expect([path, (await ask(path)).status]).toEqual([path, 403]);
+    }
+  });
+
+  it("tells every board's pages when a device asks and is allowed, and keeps both through a restart", async () => {
+    const s = await boardsServer(CLOUD);
+    const manager = await signIn(s);
+    const { id } = await addBoard(manager, "Personal");
+    const other = await signIn(s);
+    const heard: string[] = [];
+    for (const board of s.host.list()) {
+      s.host.moving.contextOf(board.id)!.bus.subscribe((e) => {
+        if (e.type === "devices.changed") heard.push(board.id);
+      });
+    }
+    expect((await other.request(`/b/${id}${MANAGE_ASK_PATH}`, { method: "POST" })).status).toBe(204);
+    expect(heard.toSorted()).toEqual(
+      s.host
+        .list()
+        .map((b) => b.id)
+        .toSorted(),
+    );
+    const { asks } = await read<SessionInfo>(manager.request(SESSION_PATH));
+    expect(asks).toHaveLength(1);
+    const again = await s.restart();
+    expect(again.host.store.devices.get(asks[0]!.id)).toMatchObject({ canManage: false, askedAt: asks[0]!.askedAt });
+    expect(again.host.store.devices.list().filter((d) => d.canManage)).toHaveLength(1);
   });
 
   it("counts wrong join codes for every board together", async () => {

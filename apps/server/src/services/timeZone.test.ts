@@ -234,8 +234,9 @@ describe("setting the time zone", () => {
     expect(results.filter((r) => r.filled)).toHaveLength(1);
     expect(results.map((r) => r.settings.timeZone)).toEqual([winner, winner]);
     expect(localTimeZone()).toBe(winner);
-    // Changing it is something else.
-    expect((await two.request("/api/settings", set(NEW_YORK))).status).toBe(200);
+    // Changing it is something else: it is Cortex's, for a browser that can manage it.
+    expect((await two.request("/api/settings", set(NEW_YORK))).status).toBe(403);
+    expect((await one.request("/api/settings", set(NEW_YORK))).status).toBe(200);
     expect(localTimeZone()).toBe(NEW_YORK);
   });
 

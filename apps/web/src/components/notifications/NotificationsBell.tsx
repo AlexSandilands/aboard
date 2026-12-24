@@ -2,6 +2,7 @@ import { NOTIFICATION_GROUP_LABELS, type InboxNotification, type NotificationGro
 import { BellIcon } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useOpenTask } from "~/components/board/boardNavigation";
+import { ManageAskRow } from "~/components/settings/devices/ManageAskRow";
 import { useOpenSettings } from "~/components/settings/shell/settingsNavigation";
 import { Button } from "~/components/ui/button";
 import { Popover, PopoverPopup, PopoverTrigger } from "~/components/ui/popover";
@@ -10,13 +11,14 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { formatRelativeTimeLabel } from "~/lib/timestampFormat";
 import { cn } from "~/lib/utils";
 import { useMarkAllNotificationsRead, useMarkNotificationRead } from "~/state/mutations";
-import { useNotifications } from "~/state/queries";
+import { useManageAsks, useNotifications } from "~/state/queries";
 import { bellText, filterByGroup, groupsPresent, unreadDescription } from "./notifications.logic";
 
 /** The header's bell: the unread count, and the attention inbox it opens. */
 export function NotificationsBell() {
   const [open, setOpen] = useState(false);
-  const unread = useNotifications().data?.unread ?? 0;
+  const asks = useManageAsks().length;
+  const unread = (useNotifications().data?.unread ?? 0) + asks;
   const label = unread > 0 ? `Notifications, ${unreadDescription(unread)}` : "Notifications";
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -69,6 +71,7 @@ function Inbox({ onClose }: { onClose: () => void }) {
   const markAll = useMarkAllNotificationsRead();
   const openTask = useOpenTask();
   const openSettings = useOpenSettings();
+  const asks = useManageAsks();
   const items = inbox.data?.items;
   const unread = inbox.data?.unread ?? 0;
   const present = useMemo(() => groupsPresent(items ?? []), [items]);
@@ -99,6 +102,14 @@ function Inbox({ onClose }: { onClose: () => void }) {
           Mark all read
         </Button>
       </div>
+      {/* The server's and not this board's, so they are no notifications to read or filter: an answer takes them away. */}
+      {asks.length > 0 ? (
+        <div className="max-h-64 shrink-0 overflow-y-auto">
+          {asks.map((ask) => (
+            <ManageAskRow key={ask.id} ask={ask} icon={null} />
+          ))}
+        </div>
+      ) : null}
       {present.length > 1 ? (
         <div
           // shrink-0: overflow-x makes overflow-y auto too, so without it the list squeezes this row into a scrollbar.
@@ -120,7 +131,11 @@ function Inbox({ onClose }: { onClose: () => void }) {
         <p className="px-3 py-6 text-center text-sm text-muted-foreground">Couldn't load notifications.</p>
       ) : shown.length === 0 ? (
         <p className="px-3 py-8 text-center text-sm text-muted-foreground">
-          {inbox.isPending ? "Loading..." : "Nothing needs you right now."}
+          {inbox.isPending
+            ? "Loading..."
+            : asks.length > 0
+              ? "Nothing else needs you right now."
+              : "Nothing needs you right now."}
         </p>
       ) : (
         // flex-col: the popup has only a max height, so the viewport's h-full resolves to its content. As a flex item it shrinks and scrolls.

@@ -3,7 +3,10 @@
 
 import { Switch as SwitchPrimitive } from "@base-ui/react/switch";
 
+import { use } from "react";
+
 import { cn } from "~/lib/utils";
+import { ControlsDisabledContext } from "./controlsDisabled";
 
 /**
  * `mixed` renders the thumb centred on a muted track for a selection whose
@@ -14,10 +17,13 @@ function Switch({
   className,
   size = "default",
   mixed = false,
+  disabled,
   ...props
 }: SwitchPrimitive.Root.Props & { size?: "default" | "sm"; mixed?: boolean }) {
+  const allDisabled = use(ControlsDisabledContext);
   return (
     <SwitchPrimitive.Root
+      disabled={disabled || allDisabled}
       className={cn(
         "inline-flex h-[calc(var(--thumb-size)+2px)] w-[calc(var(--thumb-size)*2-2px)] shrink-0 cursor-pointer items-center rounded-full p-[2px] outline-none transition-[background-color,box-shadow] duration-200 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background data-checked:bg-primary data-unchecked:bg-input data-disabled:cursor-not-allowed data-disabled:opacity-64 data-[mixed]:bg-input",
         size === "sm"

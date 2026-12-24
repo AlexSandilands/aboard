@@ -8,8 +8,9 @@ import { EditingControls } from "~/components/layout/OfflineBanner";
 import { NotificationsSection } from "~/components/notifications/NotificationsSection";
 import { VersionAndSocial } from "~/components/social/SocialSettings";
 import { desktopBridge } from "~/lib/desktopBridge";
-import { useSettings, useSettingsSelect } from "~/state/queries";
+import { useManageState, useSessionInfo, useSettings, useSettingsSelect } from "~/state/queries";
 import { CloudProvidersSection, selectProvidersSettings } from "../agents/CloudProvidersSection";
+import { AskPage } from "../cortex/AskPage";
 import { CortexPage } from "../cortex/CortexPage";
 import { CustomHandoffsSection, selectHandoffsSettings } from "../agents/CustomHandoffsSection";
 import { ModelsSection, selectModelsSettings } from "../agents/ModelsSection";
@@ -24,10 +25,11 @@ import { BoardSection } from "../BoardSection";
 import { BoardsSection } from "../boards/BoardsSection";
 import { DevicesSection } from "../devices/DevicesSection";
 import { ReviewSettingsSection } from "../ReviewSettingsSection";
+import { ManageNotice, ManageUnread } from "../shell/ManageNotice";
 import { SettingsScroller, SettingsTopBar } from "../shell/SettingsShell";
 import { SettingsSubsection } from "../shell/settingsLayout";
 import { SuggestionsSection } from "../SuggestionsSection";
-import { isSettingsPage, pageInstead, type SettingsPageId } from "../shell/settingsNav.logic";
+import { isManagersPage, isSettingsPage, pageInstead, type SettingsPageId } from "../shell/settingsNav.logic";
 import { useSettingsSetup } from "../shell/useSettingsSetup";
 import { SourceControlCard } from "../trackers/SourceControlCard";
 import { ProjectSettingsPage } from "./ProjectSettingsPage";
@@ -48,7 +50,11 @@ function Page({ page }: { page: SettingsPageId }) {
   // Its top bar and scroller are around a dialog that outlives the project shown.
   if (page === "projects") return <ProjectSettingsPage />;
   // Its top bar has the Map and List switch.
-  if (page === "cortex") return <CortexPage />;
+  if (page === "cortex") return <CortexOrAsk />;
+  return isManagersPage(page) ? <ManagersPage page={page} /> : <PlainPage page={page} />;
+}
+
+function PlainPage({ page }: { page: ContentPage }) {
   return (
     <>
       <SettingsTopBar page={page} />
@@ -57,7 +63,36 @@ function Page({ page }: { page: SettingsPageId }) {
   );
 }
 
-function pageContent(page: Exclude<SettingsPageId, "projects" | "cortex">): ReactNode {
+/** A page only a device that can manage Cortex has: nothing of it before the server has said that this one can. */
+function ManagersPage({ page }: { page: ContentPage }) {
+  return useManageState() === "yes" ? <PlainPage page={page} /> : <ManageUnknown page={page} />;
+}
+
+/** Until it is known whether this device can manage Cortex: the page would read what one that can't is refused. */
+function ManageUnknown({ page }: { page: SettingsPageId }) {
+  const unread = useManageState() === "unread";
+  return (
+    <>
+      <SettingsTopBar page={page} />
+      {unread ? (
+        <SettingsScroller>
+          <ManageUnread />
+        </SettingsScroller>
+      ) : null}
+    </>
+  );
+}
+
+/** The Cortex page, which on a device that can't manage it only asks to (ADR 0051), until it is allowed. */
+function CortexOrAsk() {
+  const session = useSessionInfo().data;
+  if (!session) return <ManageUnknown page="cortex" />;
+  return session.canManage ? <CortexPage /> : <AskPage session={session} />;
+}
+
+type ContentPage = Exclude<SettingsPageId, "projects" | "cortex">;
+
+function pageContent(page: ContentPage): ReactNode {
   switch (page) {
     case "general":
       return (
@@ -148,11 +183,14 @@ function pageContent(page: Exclude<SettingsPageId, "projects" | "cortex">): Reac
       return <SailAutomationsTab />;
     case "agent-controls":
       return (
-        <EditingControls className="space-y-8">
-          <SettingsSubsection id="sail.limits">
-            <SailLimits />
-          </SettingsSubsection>
-        </EditingControls>
+        <>
+          <ManageNotice>Its agent controls can only be read here.</ManageNotice>
+          <EditingControls needsManage className="space-y-8">
+            <SettingsSubsection id="sail.limits">
+              <SailLimits />
+            </SettingsSubsection>
+          </EditingControls>
+        </>
       );
     case "devices":
       return (

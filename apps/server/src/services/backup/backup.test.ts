@@ -810,19 +810,21 @@ describe("backup routes", () => {
     const { request } = h;
     expect((await request("/api/backup/history")).status).toBe(400);
     expect((await request("/api/backup/diff?commit=HEAD")).status).toBe(400);
-    // It brings a backup's settings with it, so only the owner's browser restores a whole board.
+    // Only a browser that can manage Cortex restores anything.
     const browser = await signInBrowser(h);
     const unconfirmed = await browser.request("/api/backup/restore-board", {
       method: "POST",
       json: { confirm: "yes" },
     });
     expect(unconfirmed.status).toBe(400);
-    const tasks = await request("/api/backup/restore-tasks", { method: "POST", json: { numbers: [1] } });
+    const tasks = await browser.request("/api/backup/restore-tasks", { method: "POST", json: { numbers: [1] } });
     expect(tasks.status).toBe(400);
   });
 
   it("serves the status and reports a run without a repository; restoring one task has no route (m9)", async () => {
-    const { s, a, request } = seed();
+    const h = seed();
+    const { s, a } = h;
+    const { request } = await signInBrowser(h);
     s.settings.update({ backupDir: "" });
     expect(await (await request("/api/backup/status")).json()).toMatchObject({ lastRunAt: null, running: false });
     const run = (await (await request("/api/backup/run", { method: "POST" })).json()) as { lastError: string };

@@ -1,6 +1,7 @@
 # 0036 The desktop app signs in to Cortex through the browser, as a browser device of its own
 
-Status: Accepted
+Status: Accepted. Amended by [0051](0051-one-permission-says-which-devices-manage-cortex.md): the app starts without the
+permission to manage Cortex, and says which runner it is beside.
 
 Amends [0026](0026-cortex-sign-in-and-devices.md) (two more open paths, and a browser device that isn't a browser).
 

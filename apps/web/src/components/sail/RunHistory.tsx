@@ -161,7 +161,7 @@ export function RunHistory({
                 : "Select all loaded"}
           </label>
           <div className="ms-auto flex items-center gap-2">
-            <EditingControls>
+            <EditingControls needsManage>
               <Button
                 size="xs"
                 variant="destructive-outline"
@@ -216,7 +216,7 @@ export function RunHistory({
         onLoadMore={() => void history.fetchNextPage()}
         cleanUp={
           <Menu>
-            <EditingControls>
+            <EditingControls needsManage>
               <MenuTrigger render={<Button size="xs" variant="ghost-muted" disabled={runs.length === 0} />}>
                 Clean up…
               </MenuTrigger>

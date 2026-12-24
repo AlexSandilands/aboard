@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { BRAND, NotificationKind } from "@repo/contracts";
 import { afterEach, describe, expect, it } from "vitest";
 import { type Db, migrate, openDatabase } from "./database.ts";
+import { BEFORE_CAN_MANAGE } from "../test/oldServerDatabase.ts";
 import { openServerDatabase, SERVER_SCHEMA_VERSION } from "./serverDatabase.ts";
 
 const undo: Array<() => void> = [];
@@ -36,7 +37,8 @@ function server(kinds: Record<string, boolean>): unknown {
   const path = join(dir, "server.sqlite");
   const before = openServerDatabase(path);
   store(before, kinds);
-  before.exec(`PRAGMA user_version = ${SERVER_SCHEMA_VERSION - 1}`);
+  before.exec(BEFORE_CAN_MANAGE);
+  before.exec(`PRAGMA user_version = ${SERVER_SCHEMA_VERSION - 2}`);
   before.close();
   const db = openServerDatabase(path);
   undo.push(() => db.close());

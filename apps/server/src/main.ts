@@ -19,6 +19,8 @@ const USAGE = `Usage:
   ${BRAND.id}-server connect stop          stop connecting to it
   ${BRAND.id}-server share-sessions on|off  whether this machine lets others read its agent sessions' transcripts (only here)
   ${BRAND.id}-server sign-in setup         print a one-time link that adds a passkey to this computer's Cortex
+  ${BRAND.id}-server sign-in devices       list where you're signed in, and which can manage Cortex
+  ${BRAND.id}-server sign-in allow <id>    let one of those devices manage Cortex
   ${BRAND.id}-server old-boards            what this computer's board server from before Cortex has
   ${BRAND.id}-server old-boards export [file]  write its boards to a file, to import on a Cortex elsewhere
   ${BRAND.id}-server --version`;

@@ -352,6 +352,16 @@ const MIGRATIONS: readonly string[] = [
     ))
   WHERE key = 'notifications';
   `,
+  // Which devices can manage Cortex (ADR 0051): those signed in now keep it, a new one starts without. `asked_at` is when
+  // one without it asked, `app_of` the install a desktop app says it runs beside, and `session_mark` which sign-in setup
+  // its cookie is from (`sessionMark` in signInConfig.ts), null until the server next starts.
+  `
+  ALTER TABLE devices ADD COLUMN can_manage INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE devices ADD COLUMN asked_at TEXT;
+  ALTER TABLE devices ADD COLUMN app_of TEXT;
+  ALTER TABLE devices ADD COLUMN session_mark TEXT;
+  UPDATE devices SET can_manage = 1 WHERE kind = 'browser';
+  `,
 ];
 
 /** The schema this version writes: a copy from a newer one can't be read (a server move, ADR 0043). */

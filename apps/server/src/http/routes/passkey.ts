@@ -11,6 +11,7 @@ import type { SignInConfig } from "../../signInConfig.ts";
 import { readSigningInCookie, setSigningInCookie, takeSigningInCookie } from "../authCookies.ts";
 import { browserName } from "../browserName.ts";
 import { clientAddressOf } from "../caller.ts";
+import { CANT_MANAGE } from "../managePaths.ts";
 import { PASSKEY_SCRIPT } from "../passkeyScript.ts";
 import { safeReturnTo, signInAgain, type SignInFlow } from "./auth.ts";
 import { escapeHtml, page } from "../pages.ts";
@@ -58,7 +59,7 @@ const status = `<p class="note status" id="passkey-status" role="status"></p>`;
 /**
  * Signing in with a passkey, and adding one (docs/features/cortex.md#passkeys, ADR 0041). The guard lets these through
  * without a credential: signing in has the challenge in this browser's signing-in cookie, and adding a passkey needs
- * the owner's browser or a setup link's code.
+ * the owner's browser, one that can manage Cortex, or a setup link's code.
  */
 export function registerPasskeyRoutes(
   app: Hono,
@@ -78,6 +79,8 @@ export function registerPasskeyRoutes(
   },
 ): void {
   const { origin, browserOf } = flow;
+  /** A passkey is a way in for good, so a browser adds one by being signed in only if it can manage Cortex (ADR 0051). */
+  const adds = async (c: Context) => (await browserOf(c))?.canManage ?? false;
 
   app.get(PASSKEY_SCRIPT_PATH, (c) =>
     c.body(PASSKEY_SCRIPT, 200, {
@@ -149,7 +152,7 @@ export function registerPasskeyRoutes(
   });
 
   app.get(PASSKEY_NEW_PATH, async (c) => {
-    const signedIn = (await browserOf(c)) !== null;
+    const signedIn = await adds(c);
     const returnTo = safeReturnTo(c.req.query("returnTo"), origin());
     return page(
       c,
@@ -181,11 +184,14 @@ export function registerPasskeyRoutes(
       .safeParse(await c.req.json().catch(() => null));
     if (!input.success) return c.json({ error: "Ask from the passkey page." }, 400);
     const { code, returnTo } = input.data;
-    const signedIn = (await browserOf(c)) !== null;
+    const signedIn = await adds(c);
     const moving = refusal?.(!signedIn && code ? "setup" : "other") ?? null;
     if (moving) return c.json({ error: moving }, 409);
     if (!signedIn) {
-      if (!code) return c.json({ error: "Sign in first, or open the setup link the server printed." }, 403);
+      if (!code) {
+        const error = (await browserOf(c)) ? CANT_MANAGE : "Sign in first, or open the setup link the server printed.";
+        return c.json({ error }, 403);
+      }
       if (!passkeys.setupCodeLive(code)) {
         failures.failed(address);
         return c.json(
@@ -213,12 +219,14 @@ export function registerPasskeyRoutes(
     if (!pending) {
       return page(c, 400, "Start again", "Adding the passkey took too long or began in another tab.", again);
     }
-    const signedIn = (await browserOf(c)) !== null;
+    const signedIn = await adds(c);
     const code = typeof form.code === "string" ? form.code : "";
     const moving = refusal?.(!signedIn && code ? "setup" : "other") ?? null;
     if (moving) return page(c, 403, "No passkey added", moving);
     if (!signedIn && !code) {
-      return page(c, 403, "Sign in first", "Only the owner adds a passkey, signed in or with a setup link.");
+      return (await browserOf(c))
+        ? page(c, 403, "No passkey added", `${CANT_MANAGE}.`)
+        : page(c, 403, "Sign in first", "Only the owner adds a passkey, signed in or with a setup link.");
     }
     const response = answerOf(form.response);
     if (!response) return page(c, 400, "No passkey added", "The browser didn't send a new passkey.", again);
@@ -242,7 +250,8 @@ export function registerPasskeyRoutes(
     logInfo(console, "sign-in", `the owner added the passkey “${passkey.name}”`);
     c.header("cache-control", "no-store");
     if (signedIn) return c.redirect(`${origin()}${pending.returnTo}`, 303);
-    // With a setup link, this browser is the owner's from now on: it signs in with the passkey it just made.
-    return flow.finish(c, { passkey: passkey.id }, { returnTo: "/" });
+    // With a setup link, this browser is the owner's from now on: it signs in with the passkey it just made. The link took
+    // a shell on Cortex's own computer, which could give any device the permission.
+    return flow.finish(c, { passkey: passkey.id }, { returnTo: "/" }, { canManage: true });
   });
 }

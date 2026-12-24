@@ -14,6 +14,7 @@ import { useAutomationRequest, useCustomAutomations } from "~/state/customAutoma
 import { boardToday } from "~/lib/boardClock.logic";
 import { useBoard, useBoardClock } from "~/state/queries";
 import { useRecurringRules } from "~/state/recurring";
+import { ManageNotice } from "../shell/ManageNotice";
 import { SettingsLink } from "../shell/settingsLayout";
 import { RECURRING_LIST, type SettingsPageId } from "../shell/settingsNav.logic";
 import { FROM_SETTINGS_LIST, useLeaveEditor } from "../shell/settingsNavigation";
@@ -27,7 +28,11 @@ function EditorShell({ page, label, children }: { page: SettingsPageId; label: s
   return (
     <>
       <SettingsTopBar page={page} editor={label} />
-      <SettingsScroller>{children}</SettingsScroller>
+      <SettingsScroller>
+        {/* Every editor is one of Sail's. */}
+        <ManageNotice>This can only be read here.</ManageNotice>
+        {children}
+      </SettingsScroller>
     </>
   );
 }
@@ -57,7 +62,7 @@ export function CustomAutomationEditorPage() {
   return (
     <EditorShell page="automations" label={isNew ? "New automation" : `Automation: ${custom?.name ?? "…"}`}>
       {isNew || custom ? (
-        <EditingControls className="space-y-8">
+        <EditingControls needsManage className="space-y-8">
           <CustomAutomationEditorForm
             key={customId}
             customId={custom?.id ?? null}
@@ -90,7 +95,7 @@ export function AutomationRequestPage() {
   return (
     <EditorShell page="automations" label={`Automation: ${custom?.name ?? "…"}`}>
       {custom && request.data ? (
-        <EditingControls className="space-y-8">
+        <EditingControls needsManage className="space-y-8">
           <AutomationRequestReview
             custom={custom}
             request={request.data}
@@ -160,7 +165,7 @@ export function CustomAutomationImportPage() {
   const recipe = AUTOMATION_RECIPES.find((r) => r.id === recipeId);
   return (
     <EditorShell page="automations" label={recipe ? `Recipe: ${recipe.title}` : "Import automation"}>
-      <EditingControls className="space-y-8">
+      <EditingControls needsManage className="space-y-8">
         <CustomAutomationImportForm
           examples={AUTOMATION_EXAMPLES}
           initial={recipe?.bundle}
@@ -217,7 +222,7 @@ function RuleEditor({ projectId, ruleId }: { projectId: string; ruleId: string }
   return (
     <EditorShell page="automations" label={isNew ? "New recurring task" : `Recurring task: ${rule?.name ?? "…"}`}>
       {isNew || rule ? (
-        <EditingControls className="space-y-8">
+        <EditingControls needsManage className="space-y-8">
           <RuleEditorForm
             projectId={projectId}
             ruleId={rule?.id ?? null}

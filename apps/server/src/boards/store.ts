@@ -26,6 +26,8 @@ export interface ServerStore extends ServerData {
   serverMoves: ServerMovesRepo;
   /** Runs `hook` after every write that has committed. */
   onWrite(hook: () => void): void;
+  /** Runs `hook` when the devices, or what one may do, changed (`devicesChanged`). */
+  onDevicesChanged(hook: () => void): void;
   close(): void;
 }
 
@@ -33,6 +35,7 @@ export function openServerStore(path: string): ServerStore {
   const db = openServerDatabase(path);
   const sql = createSql(db);
   const hooks: Array<() => void> = [];
+  const deviceHooks: Array<() => void> = [];
   const written = () => {
     for (const hook of hooks) hook();
   };
@@ -66,6 +69,10 @@ export function openServerStore(path: string): ServerStore {
       };
     },
     onWrite: (hook) => void hooks.push(hook),
+    onDevicesChanged: (hook) => void deviceHooks.push(hook),
+    devicesChanged() {
+      for (const hook of deviceHooks) hook();
+    },
     close: () => db.close(),
   };
 }

@@ -8,17 +8,18 @@ import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 interface PendingCode {
   challenge: string;
   computer: string;
+  runner: string | null;
   expiresAt: number;
 }
 
 export interface AppSignInCodes {
   /** A new code for the app that sent `challenge`. */
-  issue(input: { challenge: string; computer: string }): string;
+  issue(input: { challenge: string; computer: string; runner?: string | null }): string;
   /**
-   * The computer the app named, when `code` is one and `secret` hashes to its challenge; null otherwise. The code is
+   * The computer the app named, and the runner it says is there, when `code` is one and `secret` hashes to its challenge; null otherwise. The code is
    * spent whatever the answer, so a second try with it, right or wrong, finds nothing.
    */
-  redeem(code: string, secret: string): { computer: string } | null;
+  redeem(code: string, secret: string): { computer: string; runner: string | null } | null;
 }
 
 const hashOf = (secret: string) => createHash("sha256").update(secret).digest("base64url");
@@ -35,10 +36,10 @@ export function createAppSignInCodes(now: () => number = Date.now): AppSignInCod
     for (const [code, pending] of codes) if (pending.expiresAt <= now()) codes.delete(code);
   };
   return {
-    issue({ challenge, computer }) {
+    issue({ challenge, computer, runner = null }) {
       sweep();
       const code = randomBytes(24).toString("base64url");
-      codes.set(code, { challenge, computer, expiresAt: now() + APP_SIGN_IN_CODE_MS });
+      codes.set(code, { challenge, computer, runner, expiresAt: now() + APP_SIGN_IN_CODE_MS });
       return code;
     },
     redeem(code, secret) {
@@ -46,7 +47,7 @@ export function createAppSignInCodes(now: () => number = Date.now): AppSignInCod
       const pending = codes.get(code);
       codes.delete(code);
       if (!pending || !same(hashOf(secret), pending.challenge)) return null;
-      return { computer: pending.computer };
+      return { computer: pending.computer, runner: pending.runner };
     },
   };
 }

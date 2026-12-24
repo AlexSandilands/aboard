@@ -434,8 +434,10 @@ match dim. The funnel, off at first, takes them off it instead.
   is gone ([replacing](#replacing-a-machine)).
 - **Settings**: Name; Note; **Takes new work** ([one switch for every board](#a-machine-for-several-boards)); **Agents at
   once**, once there are two machines or it has a number of its own ([limits](#sail-on-the-machine)); **Tasks its agents create**, which is its
-  [trust](cortex.md#machine-trust), except on this computer's own runner; and **Share session history**
-  ([transcripts](#sessions-usage-and-transcripts)).
+  [trust](cortex.md#machine-trust), except on this computer's own runner; **Share session history**
+  ([transcripts](#sessions-usage-and-transcripts)); and **Can manage Cortex** for each desktop app signed in on that machine
+  ([who can](cortex.md#who-can-manage-cortex)). The app says which runner it is beside and nothing checks it, so the row says
+  that and names the device it changes. There is no row where no app is signed in.
 - **On this machine**: a line each for what is set elsewhere, its Providers and its [projects](#projects-on-a-machine), and
   its T3 Code, which opens the window that [connects it](#connecting-it-from-the-board).
 - **Remove…** asks first, and says the runner stays installed and how to remove it. This computer's own runner has none: it
