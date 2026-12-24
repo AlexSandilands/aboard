@@ -125,7 +125,8 @@ export function CortexMap({
       </div>
       {cards
         ? machines.map((m, i) => (
-            <div key={m.id} className="cortex-at" {...at(layout.spots[i]!.x, layout.spots[i]!.y, true)}>
+            // Not the key of its light below, which would keep the scale the camera gave the card.
+            <div key={`card:${m.id}`} className="cortex-at" {...at(layout.spots[i]!.x, layout.spots[i]!.y, true)}>
               <Box machine={m} index={i} width={layout.cell} selected={m.id === selected} onSelect={onSelect} />
             </div>
           ))
