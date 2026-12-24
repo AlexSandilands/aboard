@@ -516,8 +516,7 @@ kept live by `sail.changed`) and none of them shown while the catalogue has no a
     no task isn't clickable). An epic's popover has it for the runs on its tasks.
   - **Orchestrate** is pinned above the other automations, in a card of its own (`OrchestrateSection`): its row, then one line with
     "Next check in 12:34" (hover it for the latest run, `lastRunText`) ticking every second (`useNow`; the slot is counted in the browser with
-    `nextMinutesSlot`), or instead why no check is coming (`orchestrateLine`: running, run requested, off, paused, quiet
-    hours until their end, today's cap, idle), beside a **History** button (`RunHistoryLink`, not marked as opened from
+    `nextMinutesSlot`), or instead why no check is coming (`orchestrateLine`: running, run requested, off, paused, idle), beside a **History** button (`RunHistoryLink`, not marked as opened from
     Settings) that opens the run history page filtered to the project and a **▶ Run now** button
     (`useRunOrchestrateNow`; disabled with a spinner while a run is going or asked for, a refusal is a toast with the
     server's reason). It reads `useOrchestrateState`, refetched on
@@ -525,8 +524,7 @@ kept live by `sail.changed`) and none of them shown while the catalogue has no a
     The rest of the automations follow under an "Automations" label.
   - **The pill's countdown.** While Orchestrate is on in the project the pill reads `Sail · 12m`
     (`pillTimerAt`, `formatPillCountdown`): only when a slot would run, so not while paused, while any run is going,
-    with nothing to look at (`useProjectHasOrchestrateWork`, from the snapshot with the server's rule) or in quiet hours
-    at the slot. The daily caps are left to the popover. One display preference, `showSailTimer` in
+    with nothing to look at (`useProjectHasOrchestrateWork`, from the snapshot with the server's rule). One display preference, `showSailTimer` in
     `useBoardView` (default on), is switched in Settings → Appearance (**Sail countdown on lanes**,
     `board.appearance.sail-countdown`).
 - **The epic's Sail button** (`SailEpicButton`), a small circle at the end of the epic band's header and
@@ -602,8 +600,7 @@ Right-click, the Menu key or Shift+F10 on a card (or an epic's header, in its ba
 status follows its tasks), the **Turn Sail / auto-merge / auto-review on / off** items (`AutomationMenuItems`;
 see below), then the panel's More menu without **Jump to card** (the card is in view; a click opens it), which starts
 with **Open in window** ([the task window](#the-task-window)). The two share their items (`TaskMenuItems` in `components/task`),
-which take a `TaskSummary`, since a card has no more; **Save as template…** fetches the task's detail when picked
-(`fetchTaskDetail`). Pin toggles are the panel's only. `CardContextMenu` wraps the card in a `ContextMenu`
+which take a `TaskSummary`, since a card has no more. Pin toggles are the panel's only. `CardContextMenu` wraps the card in a `ContextMenu`
 (`components/ui/context-menu.tsx`, Base UI) whose trigger draws no box (`display: contents`) and whose items mount only
 while the menu is open. The close-as and delete dialogs are app-level (`TaskMenuDialogs`, driven by
 `useDialogs.closeTaskAs` and `deleteTask`), because the menu is gone by the time they show. **Delete…** is the last item,
@@ -651,8 +648,8 @@ five headings (`SETTINGS_GROUPS` in `shell/settingsNav.logic.ts`, the one place 
 
 `/settings` and an address that is no page open General. `pages/SettingsPage.tsx` renders a page's sections in one
 column; what each section holds is in its feature's doc. Almost every setting is
-[every board's](boards.md#what-the-boards-share), so a page reads the same on each of them; Projects and Tasks'
-templates, the deleted tasks and the backup are the board's own.
+[every board's](boards.md#what-the-boards-share), so a page reads the same on each of them; Projects, Tasks'
+deleted tasks and the backup are the board's own.
 
 **Pages that depend on the setup** (`PAGE_NEEDS`, `useSettingsSetup`): Models and Skills show once a provider is on, and
 Skills also while there are suggestions, open or decided, as they are answered there alone. Sign-in & devices shows where
@@ -695,7 +692,7 @@ models and hand-offs are each a row in a list, however many there are:
   notes, or why nothing can. With no CLI provider added and switched on (`activeProviderIds`) nothing can run, so the
   rows are dimmed and inert under one notice instead of each carrying the same reason.
 
-Model prices are the last section of Models, and Suggestions of Skills, whose entry in the sidebar counts the open ones.
+Suggestions are the last section of Skills, whose entry in the sidebar counts the open ones.
 
 General has one section that only exists in the desktop app: **Desktop app** (`board.desktop`,
 `components/desktop/DesktopAppSection.tsx`), the app's version with its update status and **Check now** /
@@ -716,9 +713,9 @@ devices and Boards are the server's, so they work on an archived board; the mach
 one. Every other page of an archived board is read-only (`EditingControls`).
 
 The reviewer and issue-import models live only under Operations: Source control & issues' Issue
-import section has the switch and the budget (`IssueImportSection`), and Tasks' Review section has the
+import section has the switch (`IssueImportSection`), and Tasks' Review section has the
 [local review](local-review.md#the-loop) settings, with a line per reviewer saying what it runs on and linking to its
-row there (`OperationModelLink`). The editors are sub-routes: `tasks/templates/<id>`, `automations/custom/<id>` and
+row there (`OperationModelLink`). The editors are sub-routes: `automations/custom/<id>` and
 `automations/recurring/<id>`, with `new` for one not saved yet. Leaving a rule's editor returns to the Recurring tasks
 automation (`editorListSection`). Its `?project=` is the rule's project.
 
@@ -759,7 +756,7 @@ projects** line (`OverriddenInProjects`, fed by `useOverridingProjects(field)`, 
 when that list changes): with one project a link to its row on the Projects page, with several a menu of them. On
 Sail, what a project sets for itself has its own picker inside the section, in local state rather than the URL
 (an old link's `?project=` only picks its first value):
-Agent controls › Variables (`variables`, those for every project shown as inherited) and the Recurring tasks detail (that
+the Recurring tasks detail (that
 project's rules and the example rules). Where an automation runs per project is its Where it runs table.
 
 The Project page's sections from before #151 (`project.plan-skill`, `project.review-skill`, `project.models` and their
@@ -1015,7 +1012,7 @@ Both live in zustand stores in `apps/web/src/state/ui.ts`, persisted in localSto
 | `apps/web/src/components/settings/SettingsAskRow.tsx`, `apps/server/src/integrations/settingsAsk.ts`                                                                 | The settings Ask: its row in the results (disabled on Cortex, `ASK_STATUS` in `providers.logic.ts`), and the endpoint that asks the Ask operation's provider (server tested)                         |
 | `apps/web/src/components/settings/shell/settingsNavigation.ts`                                                                                                             | `useOpenSettings`, `useLeaveWindow`                                                                                                                                                                  |
 | `apps/web/src/components/settings/pages/`                                                                                                                            | The settings pages, the Projects page and the editor sub-pages                                                                                                                                           |
-| `apps/web/src/components/settings/integrations.logic.ts`                                                                                                             | GitHub's and model prices' status dots (tested)                                                                                                                                                      |
+| `apps/web/src/components/settings/integrations.logic.ts`                                                                                                             | GitHub's status dots (tested)                                                                                                                                                                        |
 | `apps/web/src/components/settings/agents/` | What the Agents pages show: the split card, Providers (a switch per provider, `CloudProvidersSection`), Models (tiers, custom models), Custom hand-offs, Skills and Operations; `agents.logic.ts` is tested |
 | `apps/web/src/components/settings/providers.logic.ts`                                                                                                                | The providers list's edits and notes, and what the board's own MCP choice offers (tested)                                                                                                            |
 | `apps/web/src/components/settings/pages/ProjectSettingsPage.tsx`                                                                                                     | The Projects page: the project itself, its checklist, its overrides (the reviewer model among them), Danger zone and the archived projects                                                                                    |

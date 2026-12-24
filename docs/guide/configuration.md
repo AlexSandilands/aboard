@@ -34,9 +34,9 @@ credential of its own, and the board's page opens on this computer alone. A [run
 listens on port 4318 by default: [which address agents use](connect-agents.md).
 
 Once a day the board downloads [LiteLLM](https://github.com/BerriAI/litellm)'s model price list from GitHub, to
-estimate what agents' tokens would cost at API prices. Nothing about you or your board is sent. Turn it off in
-**Settings → Models → Model prices**; estimates then use the prices built into the board. The last list fetched
-is kept in `~/.aboard-cortex/model-prices.json`, so being offline still has prices.
+estimate what agents' tokens would cost at API prices. Nothing about you or your board is sent. The last list fetched
+is kept in `~/.aboard-cortex/model-prices.json`, so being offline still has prices; until there is one, estimates use
+the prices built into the board.
 
 ## Who gets in
 

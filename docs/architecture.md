@@ -154,7 +154,7 @@ which serve always sets there; only on that socket is serve's login header belie
   A machine without one swaps a short code for it at `/fleet/join`
   ([ADR 0031](decisions/0031-a-machine-joins-with-a-short-code.md), [Fleet](features/fleet.md#joining-with-a-code)).
 - **What only the owner's browser writes:** `OWNERS_WRITES` in `publicGuard.ts` covers settings, Sail, suggestions,
-  skills, templates, the Fleet routes, restoring a whole board, the cloud backup, the PR row's Merge
+  skills, the Fleet routes, restoring a whole board, the cloud backup, the PR row's Merge
   (`POST /api/links/:id/merge`, which needs no auto-merge flag because it is the owner's own click), and every path under
   `/api/projects/:id` but `recurring`: a project's repository and
   folder decide what its tasks run. Under `local` an agent on this computer is refused these too; only a page of the
@@ -247,7 +247,6 @@ There are two kinds of database: each board's `data.sqlite`, below, and the serv
 | `task_imports`    | A task created from a ticket or a GitHub issue: source, `pending`/`failed`/`done`, error, attempts, the machine it was sent to (name and id) or why it waits for one ([issue import](features/issue-import.md)) |
 | `logbook_entries`     | The Logbook: actor, type, JSON payload                                                                                   |
 | `task_attachments` | Images pasted into a task's text; the file is on disk ([pasted images](features/attachments.md)) |
-| `task_templates`  | Starting points for new tasks, board-wide or per project; `tasks.template_id` records which one a task came from ([templates](features/templates.md)) |
 | `task_relations`  | "Blocker blocks blocked" pairs, across projects; cascade on delete ([relations](features/relations.md))                       |
 | `task_labels`     | A task's labels, normalized; one row per task and label ([labels](features/labels.md))                                        |
 | `attention_dismissals` | Attention flags the user dismissed: task, reason key, the fingerprint of the state dismissed ([task lifecycle](features/task-lifecycle.md#dismissing-flags)) |
@@ -267,7 +266,7 @@ There are two kinds of database: each board's `data.sqlite`, below, and the serv
 | `project_moves`, `moved_tasks` | This board's side of each project that moved to or from another board of the server (`in` or `out`), and a pointer for each task that moved away: where it went and its number there ([project moves](features/project-moves.md)). A renumbered task keeps its old number in `tasks.moved_from_json`. In a backup |
 | `counters`        | `task_number`, the high-water mark for task numbers, and `machine_task_number:<prefix>`, the same for each connected machine's prefixed numbers |
 | `sail_settings` | A Sail automation's mode and config for one project or epic; the row for every project is the server's ([sail](features/sail.md))               |
-| `sail_recurring` | Recurring-task rules: project, template, schedule, flag, the cursor and the last task made ([sail](features/sail.md)) |
+| `sail_recurring` | Recurring-task rules: project, the task's title, details and labels, schedule, flag, the cursor and the last task made ([sail](features/sail.md)) |
 | `machine_skills` | Each machine's choice for a skill: off or its own text ([MCP](features/mcp.md#the-boards-skills)). Not part of a backup |
 | `sail_runs`  | What Sail did or would do: automation, task, dedupe key, status, whether it started an agent, runner details, the machine it was sent to and ran on, cost, error, needs attention |
 | `sail_auto_pauses` | An automation paused in one project after failing there several times in a row, until the user resumes it |
@@ -321,8 +320,7 @@ Of it, a board's backup has only what every board shares: the settings, automati
 | `skills` | The user's skills and those automations brought; built-ins are the app's ([MCP](features/mcp.md#the-boards-skills)) |
 
 Where the rules live: [task lifecycle](features/task-lifecycle.md), [plans](features/plans.md),
-[local review](features/local-review.md), [labels](features/labels.md), [relations](features/relations.md), [issue import](features/issue-import.md),
-[templates](features/templates.md).
+[local review](features/local-review.md), [labels](features/labels.md), [relations](features/relations.md), [issue import](features/issue-import.md).
 
 ## Integrations
 
@@ -347,8 +345,7 @@ runner: Cortex hands it to the task's machine or answers `NEEDS_RUNNER`
   every 20 seconds while a token is set (a runner polls whether or not a browser is open; Cortex asks the machines for
   the status of the threads linked to its tasks), project import, and thread launches
   over T3's WebSocket RPC. See [agent-handoff.md](features/agent-handoff.md).
-- **Model prices:** an hourly check fetches LiteLLM's model price list from GitHub once it is a day old (and on
-  Refresh now), unless the `modelPriceFetch` setting is off; the last good copy is kept in the data dir. The only
+- **Model prices:** an hourly check fetches LiteLLM's model price list from GitHub once it is a day old; the last good copy is kept in the data dir. The only
   outbound call that isn't to a git host or T3 Code. See [token-usage.md](features/token-usage.md#litellms-price-list).
 - **Issue import:** not a timer. A task created with a `sourceUrl` starts a background job: Cortex reads a GitHub issue
   through its git host and makes the task from it. Only the optional summary needs a machine: a connected one runs it on

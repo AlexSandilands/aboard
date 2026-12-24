@@ -330,7 +330,8 @@ project as the machine finds its folder), since the machine keeps no copy
 `MACHINE_PROTOCOL_VERSION`: Cortex and a runner exchange anything beyond the descriptor and the update request only
 when `machineProtocolCompatible` says so, whatever their app versions. Raise it when a change would make an older peer
 misread a newer one: 3 came with runners that run no Sail engine, whose `MachineSailConfig` a runner of 2 refuses, so
-such a runner is told to update instead of syncing nothing. `capabilities` lists what the runner can do (`CAPABILITIES` in `http/routes/fleetApi.ts`); Cortex
+such a runner is told to update instead of syncing nothing; 5 came with limits that are only how many agents run at
+once, whose settings a runner of 4 refuses. `capabilities` lists what the runner can do (`CAPABILITIES` in `http/routes/fleetApi.ts`); Cortex
 drops the ones it doesn't know, and checks one before a call a runner from before it would refuse. `paired` says the
 runner works for a board now. `updatesWithApp` is true for the runner inside a Cortex
 ([Cortex](cortex.md#this-computers-runner)), which nobody else updates; a runner from before it leaves it out, which
@@ -727,7 +728,7 @@ with what was last known (`unknown` the first time); the check carries on for th
 
 `t3` is the machine's own T3 Code ([below](#connecting-it-from-the-board)); a runner from before `t3Connect` leaves
 it out, and a state Cortex doesn't know drops only that part, as an unknown login does. `timeZone` is the zone the
-machine's clock goes by, which its quiet hours and caps are in.
+machine's clock goes by.
 
 #### Pushing from each project
 
@@ -1010,11 +1011,10 @@ While a machine holds a task, Cortex still has the task and does everything to i
   Cortex links as a follow-up stays one (`links.add` sets the role on a thread linked before without it). A follow-up
   thread whose answer was lost is linked without the role, which `link` can't set.
 - **Cortex's Sail runs every automation of the task** ([Sail on the machine](#sail-on-the-machine)).
-- **The machine's limits hold them.** An agent run of a task on a machine, or set to run on one, starts only when the
-  machine's limits, quiet hours and daily caps let it, by the machine's clock: the engine asks `machineAgentHold` for
-  the machine `cloudPlacement.countsOn` names. The run counts toward that machine, not Cortex's own limits: while it
-  goes, toward its concurrency by where the task is; for the caps, by `sail_runs.ran_on_id`, set as the run is recorded
-  or sent (`sail.ranOn`, for a machine picked on Any machine) and kept when the task leaves the machine.
+- **The machine's limit holds them.** An agent run of a task on a machine, or set to run on one, starts only when the
+  machine has a free slot: the engine asks `machineAgentsFull` for the machine `cloudPlacement.countsOn` names. The run
+  counts toward that machine while it goes, by where the task is. `sail_runs.ran_on_id`, set as the run is recorded or
+  sent (`sail.ranOn`, for a machine picked on Any machine) and kept when the task leaves the machine, says where it ran.
 - **Review.** Cortex keeps a task's [review rounds](local-review.md#a-task-a-machine-holds): its watchdog nudges the
   task's T3 thread on the machine (`withMachineThreads` sends the message as a job), then runs the board reviewer there
   through the task-less operation `review.task` (`contracts/reviews/reviewJobs.ts`, `fleet/runner/reviewOperation.ts`),
@@ -1202,7 +1202,7 @@ with no failed run.
 **Only as many as it has room for.** Start planned hands a machine no more flagged tasks than it can start
 (`handsOverByRoom` in `startPlanned.ts`, `machineRoom` in `sail/capacity.ts`): its limit, less its runs and agents at work, the tasks it was
 handed and hasn't started, and those on their way. The rest stay unheld, where they can be set to another machine, and
-go as room frees. Quiet hours and the daily caps aren't counted here: the run's own `machineAgentHold` holds it to them.
+go as room frees.
 
 ### Any machine
 
@@ -1223,9 +1223,8 @@ task goes, instead of the user naming one
   tasks don't both take a machine's last slot (`withinRoom`).
 - **What it picks** (`pickMachine` in `packages/contracts/src/fleet/machinePick.ts`). The candidates are the board's machines
   that could take a pinned task now: ready by [`machineWait`](#waiting-for-a-machine), with the project set up, and a
-  free slot by `machineRoom` and by what the machine said of itself. For Sail's start, a machine in its quiet hours or
-  past its daily run or spend cap (`machineAgentHold`, by its clock and its runs Cortex counts toward it) is passed over
-  too. A session the user starts isn't Sail's, so its pick leaves them out (`byHand`). What a machine said counts only
+  free slot by `machineRoom` and by what the machine said of itself. For Sail's start, a machine with as many agents as its limit allows (`machineAgentsFull`)
+  is passed over too. A session the user starts isn't Sail's, so its pick leaves that out (`byHand`). What a machine said counts only
   its agents at work, so Cortex takes off it the tasks it handed the machine that haven't started and those it counted
   out for it this pass (`machineRoomOf`'s `pending`); otherwise a machine that says one free slot would win every task
   of a pass. It skips one whose fresh reading has its processor 95% busy or more, or 5% of its memory or less free. Of
@@ -1235,7 +1234,7 @@ task goes, instead of the user naming one
   unlike laptop (2 free slots)").
 - **What a machine reports.** Its heartbeat carries `load` (`MachineLoad`): processor busy and count, free and total
   memory, read by `fleet/runner/load.ts`, and each board's store's free slots (`byBoard`): how many more agents that store
-  could start now by its own limits, quiet hours, caps and pause, less its agents at work, T3 threads and terminal
+  could start now by its own limit and pause, less its agents at work, T3 threads and terminal
   sessions whose run ended included (`runnerWorkingAgents`, from its own runs and what it last read of their threads and
   sessions, a reading counting for ten minutes: Cortex asks again on every pass while it holds the task), within its turn of the machine's limit (`freeSlotsOnMachine` in `fleet/runner/share.ts`). Having no tasks, it
   can't tell a Done task's thread that still works from an open one's, so it counts both: that thread still uses the
@@ -1327,7 +1326,7 @@ A finished task a machine holds is let go by itself, so it doesn't sit held for 
 ### A merged PR on a task still on its machine
 
 A Review task goes to Done once its PRs are finished, and is handed back then. One that stays open with a merged PR (In
-Progress, or with another PR still open) would keep its merged worktree until the retention: the machine's own sweep
+Progress, or with another PR still open) would keep its merged worktree for its seven days: the machine's own sweep
 can't see the merge, having no copy of the task. So the same pass, for each held task that isn't finished, has merged
 PRs and nothing still working on it, sends the machine the same `POST /fleet/tasks/:id/clean` (`cleanMerged`), without
 dropping the hold, and with `onlyMerged`: the machine removes only the worktrees whose tip is in what merged, and leaves
@@ -1794,7 +1793,7 @@ runner records, so Cortex reads it again after a restart.
 
 **Runs.** Cortex's runner is wrapped (`remoteWork.runner`): a run sent to a machine (`run.sentTo`, work without a task)
 or whose task a machine holds goes there, a nudge into the task's T3 thread too ([nudges](#t3-code-threads-from-sail)):
-Cortex runs no agent, so its own runner only refuses. Cortex's own defaults (budget, timeout) are resolved here and
+Cortex runs no agent, so its own runner only refuses. Cortex's own defaults (the timeout) are resolved here and
 travel in the run's options; a terminal runner becomes headless. On the machine `runnerWork` hands it to the machine's runner (`createMachineRunner`) and on to the same `createSailRunner`, so the
 worktree is under the runner's data dir (`<data dir>/worktrees`), with the push guard and, for a run that has them,
 run tools minted and served by the runner itself. Three things differ from a run on the user's own computer:
@@ -1815,7 +1814,7 @@ status follows it, and the worktree cleanup finds it later. It logs nothing on t
 run does.
 
 **Cortex's settings.** A runner's own settings were never set by anyone, so Cortex sends the ones a machine works by
-(`MACHINE_SETTING_KEYS`): auto-review, the round limit, the board reviewer and its budget, the built-in review skill,
+(`MACHINE_SETTING_KEYS`): auto-review, the round limit, the board reviewer, the built-in review skill,
 the operation models, tiers and profiles, which providers are on, and ticket systems. They go with
 `PUT /fleet/settings` before a run and on each round of the log when they changed, one at a time per machine, so an
 older send can't land after a newer one. Each send carries a `revision`, a hash of what the machine keeps and runs by:
@@ -2076,7 +2075,7 @@ commits and token usage, [stats.md](stats.md#commits)). It goes as a job of the 
   `instanceId`), else the first that can take the work, and says so in its place when none can. The server checks the
   pick again, as the machine may have gone since.
 - **An agent.** An operation that runs an agent (the board reviewer's round, `review.task`) runs it with
-  `runAgentOperation` (`fleet/runner/agentOperation.ts`): Cortex's prompt, provider, model, effort and budget, on
+  `runAgentOperation` (`fleet/runner/agentOperation.ts`): Cortex's prompt, provider, model and effort, on
   the machine's own CLI (its path from the machine's settings), in the operation's folder, under the request shape's
   lockdown (`requestLockdown`), keeping no session. Images Cortex sent go to a folder of the run's own that the agent
   may read, named in the prompt by their path there (`MACHINE_IMAGE_PREFIX<id>`), and removed when the run ends. The
@@ -2268,10 +2267,10 @@ A runner runs no Sail of its own: its engine is never started, and `runnerPlacem
 Cortex sends it only what holds the runs it sends there (`PUT /fleet/sail`, `MachineSailConfig`,
 `fleet/cortex/sailSync.ts`, `cloudMachineConfig` in `services/sail.ts`): the engine settings with the machine's
 limits laid in (and the totals on a server with several boards), Pause Sail and whether the approval gate is on. No
-switches, custom automations, auto-pauses or variables go: what a run needs of them, Cortex works out before it sends
-it (a script's environment, say). Its limits are what its heartbeat's free slots are counted by
+switches, custom automations or auto-pauses go: what a run needs of them, Cortex works out before it sends
+it (a script's environment, say). Its limit is what its heartbeat's free slots are counted by
 ([Any machine](#any-machine)). Every run a runner keeps for its board (`sail.adopt`, a `machine:` key) is an agent's,
-so it counts toward those slots and the day's caps whatever automation sent it: the runner knows none of the board's
+so it counts toward those slots whatever automation sent it: the runner knows none of the board's
 custom automations by name. Each config is named by a `revision` (a hash of it), sent when it differs from what the
 machine has, which every answer to the log read says (`ChangesResponse.sail`). Work without a task a machine still held
 from before ADR 0044 (`sail_work`, legacy ownership, apart from the machines picked now in `sail_machines`) is
@@ -2279,18 +2278,18 @@ released once a log read ends without error or more pages with the machine on th
 (`sailSync.settled`), and then only work with no taskless run of it still queued or running there
 (`workPlaces.release`).
 
-**Limits per machine.** Max concurrent, the daily run and spend caps and quiet hours are each machine's
-(`SailLimits`, `machines.sail_limits_json`; none set means those in Settings → Agent controls, which are
-[every board's](sail.md#several-boards)), by the machine's clock. The machine's
-**Limits** tab in Settings › Cortex is the one place they are edited, with **Use Agent controls' limits** once it
-has its own (`GET /api/sail/fleet`). Cortex holds its runs to them (`machineAgentHold`,
-[tasks on a machine](#tasks-on-a-machine-of-cortex)). Dry run, the agent defaults and worktree retention are shared.
+**A limit per machine.** How many agents run at once is each machine's
+(`SailLimits`, `machines.sail_limits_json`; none set means the one in Settings → Agent controls, which is
+[every board's](sail.md#several-boards)). The machine's
+**Limits** tab in Settings › Cortex is the one place it is edited, with **Use Agent controls' limits** once it
+has its own (`GET /api/sail/fleet`). Cortex holds its runs to it (`machineAgentsFull`,
+[tasks on a machine](#tasks-on-a-machine-of-cortex)). The agent defaults are shared.
 
 **Pause Sail** is part of the config. `pauseDelivered` is false while a machine hasn't taken Cortex's current pause
 state (null until it has answered since Cortex started); the Automations page's status line and the header's Resume button
 name such machines.
 
-**Worktrees** of the runs on a machine are cleaned up after the retention (`sail/cleanup.ts`), those of a finished
+**Worktrees** of the runs on a machine are cleaned up after seven days (`sail/cleanup.ts`), those of a finished
 task when it is [handed back](#handing-a-finished-task-back), and those in a merged PR of a task still there
 [when it merges](#a-merged-pr-on-a-task-still-on-its-machine). A run's Sail branch goes with its worktree: by force
 (`git branch -D`) when it has no commits of its own, none on any branch of origin (`hasOwnCommits`, `deleteRunBranch`
@@ -2326,7 +2325,7 @@ A T3 Code-only automation runs headless on a machine rather than fail, since the
 and the work still gets done. A run that can only be headless (read-only, with tools or structured output) stays
 headless without asking. The thread is linked with `ref.machine` like any the machine starts, and its status read from
 the machine, so Start planned keeps its slot taken while the thread works, Review PRs waits on it
-(`prWaitsForAgent`), and Cortex counts it against the machine's limits (`machineAgentHold`).
+(`prWaitsForAgent`), and Cortex counts it against the machine's limit (`machineAgentsFull`).
 
 **Nudges.** Fix PRs' nudge and Review PRs' hand-off to the task's thread (`kind: "nudge"`) are runs like any other:
 they go to the machine that holds the task, never to Cortex's own runner, and the job keeps its kind there
@@ -2553,15 +2552,14 @@ wait reason `not-for-board`) and finishes what it holds for it. With only one bo
 the switch or the board's own limits in, so neither applies until another board runs again, when both are back as they
 were (`alone()` in `boards/boardMachines.ts`).
 
-**Limits.** The machine's limits are for all its boards together (`machines.sail_limits_json`; null follows Settings →
-Agent controls, the same for every board). A board can set its own under them (`machine_boards.sail_limits_json`,
-`SailLimitsOverride`): tasks at once and the daily caps can only be lower and still count towards the machine's, and
-its own quiet hours replace the machine's (`boardLimitsOn`). Both are edited in the table on the machine's card. When the
+**Limits.** The machine's limit is for all its boards together (`machines.sail_limits_json`; null follows Settings →
+Agent controls, the same for every board). A board can set its own under it (`machine_boards.sail_limits_json`,
+`SailLimitsOverride`): its tasks at once can only be lower and still count towards the machine's
+(`boardLimitsOn`). Both are edited in the table on the machine's card. When the
 machine is full, boards take turns: while another board has work waiting for it, a board takes no more than its share
 (`roomOnMachine` in `sail/limits.ts`). Waiting means a task that board's Start planned would start now (`wouldStart`),
 so slots don't stay empty. The runner counts what its other stores use (`fleet/runner/share.ts`), and the server what the
-other boards have taken of the machine (`boards/machineShare.ts`), so Start planned, `machineAgentHold` and
-`dailyCapHold` (Orchestrate's check of the caps) see all of it.
+other boards have taken of the machine (`boards/machineShare.ts`), so Start planned and `machineAgentsFull` see all of it.
 
 **Agents on the machine** keep one address. A tool call at the unprefixed `/mcp`, and `/api/tasks/:ref`, goes to the
 store of the task it names, else of its project, else of its folder (`fleet/runner/route.ts`); the store asks Cortex

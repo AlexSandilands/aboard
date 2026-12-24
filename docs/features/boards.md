@@ -36,7 +36,7 @@ A project moves from one board to another whole, with its tasks, and the board i
 One set of settings, for every board: the keys `SETTING_OWNERS` (`services/settingOwners.ts`) gives to `shared`, Sail's
 switches for every project, the custom automations and the skills. They are in `server.sqlite` alone (`settings`,
 `sail_settings`, `sail_custom`, `skills`), and no board keeps a copy. What names a board's own projects or tasks is the
-board's: saved views, templates, label colours, a project's and an epic's Sail switches, and the backup's setup.
+board's: saved views, label colours, a project's and an epic's Sail switches, and the backup's setup.
 
 - **Reading and writing.** Services use their board's repos as for a task. `withShared` (`services/sharedRepos.ts`), which
   `createContext` puts around the repos of a board with a server, sends each call to the database that has the row. A
@@ -168,7 +168,7 @@ deleted board's own database never is.
 
 The sweep of temp folders, the price list, who `gh` is signed in as, the process's clock and the
 limits on wrong join codes and failed sign-ins are the server's. The stall monitor is one board's, and another takes over
-when that one is archived (`integrations/loopMonitor.ts`). `agentHold` counts the agents at work on every board against each board's own limit, as they share a computer.
+when that one is archived (`integrations/loopMonitor.ts`). `agentsFull` counts the agents at work on every board against each board's own limit, as they share a computer.
 A change of time zone starts the schedules (recurring tasks) of every board again (`boards/zone.ts`); a
 board that was archived meanwhile catches up when it is restored.
 

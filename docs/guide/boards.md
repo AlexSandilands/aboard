@@ -50,9 +50,8 @@ A machine in your [Fleet](fleet.md) works for every board, a new one too, and ru
 it once, on any board. To keep a board's tasks off it, open the machine on the Cortex page and switch that board off in
 its table: it takes nothing new from that board and finishes what it already has.
 
-The machine's limits (tasks at once, runs and spend a day, quiet hours) are for all its boards together. In the same
-table a board can have lower numbers of its own, or quiet hours of its own instead of the machine's; an empty cell
-follows the machine. When the machine is full, the boards take turns.
+The machine's limit, how many tasks run at once, is for all its boards together. In the same table a board can have a
+lower number of its own; an empty cell follows the machine. When the machine is full, the boards take turns.
 
 ## The Boards page
 

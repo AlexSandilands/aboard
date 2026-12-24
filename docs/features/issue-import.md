@@ -85,7 +85,7 @@ and sends the run there as a task-less job; the machine runs its own CLI and ans
 
 Both Claude Code runs use `--permission-mode dontAsk`, `--tools ""` (no built-in tools, so no files or shell),
 `--setting-sources user` (the project's and local settings files, with their allow rules, hooks and MCP servers,
-don't apply; the user's do, because sign-in can live there) and `--max-budget-usd`, with the result as
+don't apply; the user's do, because sign-in can live there), with the result as
 structured output (`{found, reason?, title, description, labels, isEpic?, children?, childTotal?}`; the last three
 only for a ticket epic, see [Epics](#epics)).
 `found: false` is how the model reports an issue it couldn't read. The CLI path is the provider's on that machine
@@ -99,7 +99,7 @@ before joins the run still going there, and a retry runs afresh:
 
 | Operation          | Arguments                                                       | What the machine does                                                                                                         |
 | ------------------ | --------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| `import.summarise` | provider, model, effort, budget, the prompt                     | A no-tools run of its CLI (`runImportAgent`, `kind: "summary"`)                                                               |
+| `import.summarise` | provider, model, effort, the prompt                             | A no-tools run of its CLI (`runImportAgent`, `kind: "summary"`)                                                               |
 | `import.ticket`    | the same, and the system's name and import tools                | Lists its CLI's MCP servers, refuses one the tools name that it lacks, builds the deny rules, runs it (`kind: "ticket"`)     |
 
 Both answer `MachineImport`: the agent's answer as it gave it (also `found: false`), the tokens it used and its cost.
@@ -271,14 +271,12 @@ cache; nothing polls an issue, so a restored `issue` link shows no open/closed b
 
 ### Settings
 
-Settings → Source control & issues → **Issue import** (`IssueImportSection`): Fill in imported tasks, and Budget per import
-while it is on.
+Settings → Source control & issues → **Issue import** (`IssueImportSection`): Fill in imported tasks.
 
 | Setting                | Default | What it does                                                          |
 | ---------------------- | ------- | --------------------------------------------------------------------- |
 | `issueImportEnabled`   | on      | Run the model. Off: GitHub issues import as written, tickets fail     |
 | `operationModels.issueImport` | light tier | A `ModelChoice`: a tier, a custom model or a typed model, see below |
-| `issueImportBudgetUsd` | 0.5     | `claude --max-budget-usd` for one import                              |
 
 A ticket system's `importTools`, `importInstructions` and `importMachine` are on the system
 ([ticket systems](ticket-systems.md#a-system)), not here. Before ticket systems a Jira tools setting (`issueImportJiraTools`) lived here; it became the `jira` system's

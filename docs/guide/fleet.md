@@ -260,7 +260,7 @@ its panel says where it is: **On devbox**.
   pointing at the runner, on port 4318 ([which address to use](connect-agents.md)), so the agent can read its task.
   Until then the run goes headless, and its detail says why.
 - **Each machine has its own limits.** On the machine's card in **Settings → Cortex**, the **Limits** tab sets
-  how many runs it may have at once, its daily caps and its quiet hours. Until you do, it goes by the board's, which
+  how many runs it may have at once. Until you do, it goes by the board's, which
   are in **Settings → Agent controls**.
 - **Reviews happen there too.** The board's reviewer runs on the machine, by your review settings; the findings show
   in the task's panel as usual.

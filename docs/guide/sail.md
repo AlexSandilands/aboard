@@ -47,15 +47,15 @@ the epic's own switch and days decide.
 [Manual tasks](using-the-board.md#manual-tasks) are yours: no automation starts, reviews, fixes or reminds you
 about one. Notifications still tell you when finishing one unblocks a task.
 
-**Settings → Automations** has two tabs, **Automations** and **Runs**. Sail's limits, the defaults for agent runs and the
-variables are in **Settings → Agent controls**.
+**Settings → Automations** has two tabs, **Automations** and **Runs**. Sail's limit and the defaults for agent runs
+are in **Settings → Agent controls**.
 
 **Automations** opens on a strip saying whether Sail is running or paused, how many agent runs it started today
 and what they cost, and your limits in one line, with **Pause Sail** beside it. Under it, **Needs you** lists what only
 you can sort out, and is hidden when there's nothing: a run that failed on a task (**Retry** or **Dismiss**; a
 run with no task, such as a scheduled custom agent's, shows as a red dot on its automation instead), someone else's pull request
 Review PRs found clean but left for you to approve (**Open PR**), an automation an agent wrote or changed for you, waiting for
-your yes (**Review**), and an automation that can't run until you fill in a tool, a variable or a setting (**Fix**).
+your yes (**Review**), and an automation that can't run until you fill in a tool or a setting (**Fix**).
 
 Then every automation, in a list down the left grouped as **Ship work**, **Pull requests**, **Upkeep** and
 **Yours** (the ones you made or imported). Each row has the automation's switch for all projects, which
@@ -83,7 +83,7 @@ projects of another board switched it on themselves, the row says "On in project
   The lane pill and the epic button edit the same thing, so they always agree;
 - **Settings**: the few options most people change;
 - **Advanced**, closed: everything else. For an automation that starts an agent it opens with two lines: the
-  **Model**, which comes from Settings → Models → Operations and says what it runs on now, and **Runner, budget and
+  **Model**, which comes from Settings → Models → Operations and says what it runs on now, and **Runner and
   timeout**, which come from the [defaults for agent runs](#limits). Each has **Override**, to set it for this
   automation alone. A value you change gets a ↶ reset beside its name (its tooltip says what it goes back to), and
   **↶ Reset** on the group puts all of them back. Advanced's heading counts what you've changed ("Agent · 2 changed").
@@ -155,7 +155,7 @@ agent itself only reads the pull request and reports its findings; Sail posts th
   fix would address. When the last
   round still has some, the card says "Sail gave up" under Needs attention and you get a notification.
 - Its settings: **Rounds per PR**, the **review skill** it follows (the built-in one by default), **Review drafts**,
-  and the model, budget and timeout, plus the reviewers ([several reviewers](#several-reviewers)). It always runs headless, since it must be held to read-only. It
+  and the model and timeout, plus the reviewers ([several reviewers](#several-reviewers)). It always runs headless, since it must be held to read-only. It
   needs `gh` signed in to the PR's host on the machine and the PR's branch on `origin`, so a PR from a fork isn't
   reviewed.
 - Switching it on reviews every open PR already linked in the project, once per head commit. **Preview** shows
@@ -275,7 +275,7 @@ the PR's branch and replies on each thread, starting with Sail's mark and "fixed
   the task, the row says **Sail is fixing** or **Sail gave up** instead, with **Fix in** in its menu.
 - Its settings: the six switches (**Sail's review** with its **Fix findings at or above** severity beside it), the
   two attempt limits, then under Advanced
-  **Resolve threads it fixed**, a **Fix skill** to follow on top of the fix prompt, the model, the runner, the budget,
+  **Resolve threads it fixed**, a **Fix skill** to follow on top of the fix prompt, the model, the runner,
   the timeout and **T3 Code access**.
 
 You can add your own automations too: a trigger you pick and an agent prompt or a command to run. See
@@ -283,7 +283,7 @@ You can add your own automations too: a trigger you pick and an agent prompt or 
 
 ## How agents run
 
-Where an agent runs, its budget, its timeout and its T3 Code access are set once for every automation, under
+Where an agent runs, its timeout and its T3 Code access are set once for every automation, under
 **Defaults for agent runs** in Settings → Agent controls; an automation can override any of them under
 its Advanced settings. The **runner**:
 
@@ -291,7 +291,7 @@ its Advanced settings. The **runner**:
 - **T3 Code only**: the thread gets the task's model (below), and never more access than T3 Code's
   own default. You can lower it further.
 - **Headless only**: a CLI in a git worktree of its own on the machine, never your checkout, on a new `sail/…`
-  branch: `claude -p` unless the run's model says otherwise (below). It has a timeout, and on Claude Code a budget.
+  branch: `claude -p` unless the run's model says otherwise (below). Its timeout is the only thing that stops a long one.
   Its session is linked on the card, so you can resume it where it stopped.
 
 Sail doesn't open runs in a terminal. An automation or a task still set to run **In a terminal** from an older
@@ -331,14 +331,14 @@ only reads is allowed reads inside the run's folder and the run's own tools, and
 afterwards (the run says so). An edit works in its worktree with your own Antigravity skills and servers, and the board
 refuses merging, pushing past its push guard and MCP tools the run wasn't given; its conversation is linked on the task,
 and can be resumed from there. So that it asks before every call, an edit reads its settings from a `-headless`
-folder the board keeps in `~/.gemini/antigravity-cli/` on the machine, not from your own. Codex and Antigravity have no budget and report no
-cost, so only the timeout stops them and the spend cap doesn't count them. A model with none set for its provider runs
+folder the board keeps in `~/.gemini/antigravity-cli/` on the machine, not from your own. Codex and Antigravity report no
+cost. A model with none set for its provider runs
 on the CLI's default, and the run says so. Each run records the provider and model it ran on.
 
 Headless agents can't force-push, delete a branch or push to the default branch: their worktree's `pre-push` hook
 refuses it, whatever the CLI (your repository's own hooks still run). Claude Code and Antigravity are also refused
 `gh pr merge`; Codex is only told not to merge. A worktree is removed
-once the task's PR merges, or after **Worktree retention** days (7 by default). One with uncommitted changes is
+once the task's PR merges, or after 7 days. One with uncommitted changes is
 kept.
 
 ## Start planned tasks
@@ -357,7 +357,7 @@ if it needs an answer it marks the step blocked and stops. It runs on the task's
 picks, else the one you mapped to its suggested tier. Its settings:
 
 - **Implement skill**: what the agent follows; the default is the board's own workflow.
-- **Runner**, **budget**, **timeout** and **T3 Code access**, as in [How agents run](#how-agents-run).
+- **Runner**, **timeout** and **T3 Code access**, as in [How agents run](#how-agents-run).
 - **Start from**: the branch its worktree starts from; blank is the project's default branch. A task of an epic
   delivered through an integration branch always starts from that branch, and opens its pull request against it.
 - **Start grace period** (15 minutes): the agent moves the task to In Progress itself.
@@ -505,10 +505,8 @@ popover (below).
 
 Orchestrate sits at the top of the lane's Sail popover, in a card of its own. It shows when the next check
 is ("Next check in 12:34"). A check is a look, not a promise of a run: when the next one won't
-run, the section says why instead (idle with nothing to check, nothing changed since the last check, paused, quiet
-hours, today's cap reached). **▶ Run
-now** runs it for the project straight away, even when it's idle, unless it is already running, Sail is paused,
-it's quiet hours or a daily cap is reached; then a message says so. While it's on, the lane's pill shows the time to
+run, the section says why instead (idle with nothing to check, nothing changed since the last check, paused). **▶ Run
+now** runs it for the project straight away, even when it's idle, unless it is already running or Sail is paused; then a message says so. While it's on, the lane's pill shows the time to
 the next check too (`Sail · 12m`). Switch that off under **Settings → Appearance → Sail
 countdown on lanes**. **History** in the popover's card opens the run history filtered to that project.
 
@@ -568,7 +566,7 @@ it can be tried again, and **Ask an agent**, which hands the error and output to
 A run that stopped because the pull request moved on while it worked shows as **Deferred: head moved**: nothing went
 wrong, and Sail acts on the new commit next.
 
-Narrow the list by automation, outcome (failed, succeeded, deferred, skipped, dry run or running), project and time
+Narrow the list by automation, outcome (failed, succeeded, deferred, skipped, preview or running), project and time
 (the last 24 hours, 7 or 30 days, or a range of days), and search by run id, project name, a task as `#12`, or any word
 of the summary or handover. Automations that no longer exist are listed by their old names. The filters are in the
 page's address, so you can bookmark a view.
@@ -598,7 +596,6 @@ under **Needs you**:
 - An automation failed 3 of its last 5 runs: **Ask an agent to fix** copies a prompt with the errors.
 - Start planned tasks is on, but none of your Planned tasks is flagged for Sail: **Flag** them.
 - Orchestrate runs very often: run it less often.
-- Today's run or spend cap is reached: see your limits.
 
 **Dismiss** a hint you don't want; it comes back only if the situation changes.
 
@@ -610,16 +607,15 @@ and Needs you show why, with **Resume**. Resuming starts the count again.
 
 In **Settings → Agent controls**:
 
-- **Agent runs at once**, a **daily run cap** and a **daily spend cap**.
-- **Quiet hours**: a window (it may cross midnight) in which no agent runs start. Automations that only change the
-  board still run. Each machine goes by its own clock for this and for the daily caps.
-- **Defaults for agent runs**: where agents run (Auto, T3 Code or headless), the **budget** and **timeout** of a
-  headless run ($5 and 60 minutes by default) and **T3 Code access**. Every automation that starts an agent uses
+- **Agent runs at once**. Automations that only change the board don't count.
+- **Defaults for agent runs**: where agents run (Auto, T3 Code or headless), the **timeout** of a
+  headless run (60 minutes by default) and **T3 Code access**. Every automation that starts an agent uses
   these unless it overrides them. Models are set per kind of run in Settings → Models → Operations.
 - Review PRs' rounds and Fix PRs' threshold and attempts are on those automations.
-- Under **Advanced**, **Preview everything**: every automation records what it would do, and does nothing. To try one
-  automation, put just that one in [Preview](#trying-one-out-with-preview) instead. Also **Worktree retention**.
-- The **Variables** your custom automations read.
+
+There is no spending limit, daily cap or quiet hours any more, and no Preview everything: put an automation in
+[Preview](#trying-one-out-with-preview) by itself. If you had Preview everything on when you upgraded, each automation
+that was on is now in Preview, and recurring rules, which have none, are switched off.
 
 ## Pausing
 
