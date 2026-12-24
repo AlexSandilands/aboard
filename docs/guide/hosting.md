@@ -510,7 +510,7 @@ waiting for you if they haven't started.
 ## Backups
 
 There are two, and you can have both. A **bucket** has the whole server, to within seconds, and an empty server starts again
-from it. A **GitHub repository** has a board as files with a history, every hour, to bring back one task or all of them.
+from it. A **GitHub repository** has every board as files with a history, every hour, to bring back one task or a whole board.
 **Settings → Backups** shows how both are doing, and warns when you have neither.
 
 ### The bucket
@@ -534,19 +534,22 @@ aren't in it: keep the cookie secret somewhere safe too.
 
 ### Backing up to GitHub
 
-1. Open **Settings → Backups** and click **Connect…** beside GitHub.
-2. Click **New repository on GitHub** and make a **private** one, then paste its address. A repository another board or server
-   backs up to works too: each has its own folder in it.
-3. Copy the key the dialog shows, click **Add a deploy key on GitHub**, paste it and tick **Allow write access**.
-4. Click **Check the key**, then **Next** and **Back up now**.
+1. Open **Settings → Backups** and click **Connect GitHub…** (**Connect…** beside GitHub when you have a bucket).
+2. Click **New repository on GitHub** and make a **private** one, then paste its address and click **Next**. A repository
+   another server backs up to works too: every board has its own folder in it.
+3. Copy the key, click **Add a deploy key on GitHub**, paste it and tick **Allow write access**.
+4. Click **Back up now**. If the key can't write there yet, the window says why.
 
-The server then backs up every hour if something changed. The key opens that repository only, and deleting it on GitHub cuts
-the server off. **Restore…** in the same place brings back tasks or the whole board from any backup. Devices aren't in this
-backup, so add them again on a new server.
+The server then backs up every board each hour if something changed. The key opens that repository only, and deleting it on
+GitHub cuts the server off. **Restore…** in the same place brings back tasks or a whole board from any backup
+([Restore](configuration.md#restore)). Devices aren't in this backup, so add them again on a new server.
 
-**Replace key…** makes a new key. You need it if you change the cookie secret, which the key is encrypted with.
+**Replace the key…**, in GitHub's **⋯** menu, makes a new key. You need it if you change the cookie secret, which the key is encrypted with.
 
-### Bringing the board back
+**Disconnect…** stops the backup, and what is on GitHub stays. If the server still has backups that never got there, it keeps
+them in `unpushed-backups` in its data folder, and a notification says where.
+
+### Bringing your boards back
 
 Start the server with the same variables and an **empty volume**. It finds no board there, takes all of them from the bucket
 and goes on copying to it. Archived boards come back archived. Pasted images follow in
@@ -560,11 +563,13 @@ It would otherwise begin an empty board in its place.
 
 **From GitHub, without a bucket:**
 
-1. Start a new server and [connect the same repository](#backing-up-to-github), with the new key it shows. Give it a folder
-   name that isn't there yet, such as `cortex-new`: the old board still has `cortex`.
-2. Click **Restore…**, pick the old folder under **Machine**, then **Whole board**, and answer **Yes: take over cortex/**.
-   The new server then backs up to the old folder.
-3. Add your devices again. `cortex-new` stays in the repository, and you can delete it there.
+1. Start a new server and [connect the same repository](#backing-up-to-github), with the new key it shows.
+2. It says which boards the repository has. Leave them ticked and click **Bring back**. The empty board a new server starts
+   with makes way for them, and the settings and automations saved with them replace any you have made on the new server.
+3. Add your devices and machines again, and choose each project's folder. Then resume Sail: it is paused if it was on.
+
+The boards are backed up into new folders from then on. The old ones stay in the repository; delete them on GitHub once you
+don't need their history.
 
 ### Going back to an earlier time
 

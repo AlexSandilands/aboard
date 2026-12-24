@@ -8,16 +8,15 @@ import {
   RemoveOldFolderInput,
   StartBoardUpload,
   type BoardFilesView,
-  type Requester,
 } from "@repo/contracts";
 import { Readable } from "node:stream";
-import type { Context, Hono } from "hono";
+import type { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
 import type { AppContext } from "../../app.ts";
 import { AppError } from "../../errors.ts";
 import type { BoardBringing } from "../../oldBoards/service.ts";
-import { deviceOf } from "../caller.ts";
+import { ownerAsking } from "../caller.ts";
 import { ownerOnlyTo } from "../publicGuard.ts";
 import { bodyBytes, errorResponse, handle, noContent, parseBody, parseQuery } from "../respond.ts";
 
@@ -38,10 +37,6 @@ export function registerOldBoardRoutes(app: Hono, ctx: AppContext): void {
     app.use(path, owner);
     app.use(`${path}/*`, owner);
   }
-  const by = (c: Context): Requester => {
-    const device = deviceOf(c);
-    return { kind: "owner", id: device?.id ?? null, name: device?.name ?? null };
-  };
 
   app.get(
     OLD_BOARDS_PATH,
@@ -51,7 +46,7 @@ export function registerOldBoardRoutes(app: Hono, ctx: AppContext): void {
     `${OLD_BOARDS_PATH}/bring`,
     handle(async (c) => {
       const { replaceStarter } = await parseBody(c, BringOldInput);
-      return c.json(await bringing().bringOld(by(c), { replaceStarter }));
+      return c.json(await bringing().bringOld(ownerAsking(c), { replaceStarter }));
     }),
   );
   app.post(
@@ -105,6 +100,6 @@ export function registerOldBoardRoutes(app: Hono, ctx: AppContext): void {
   );
   app.post(
     `${BOARD_FILES_PATH}/:id/import`,
-    handle(async (c) => c.json(await bringing().importUpload(c.req.param("id") ?? "", by(c)))),
+    handle(async (c) => c.json(await bringing().importUpload(c.req.param("id") ?? "", ownerAsking(c)))),
   );
 }

@@ -73,8 +73,6 @@ export interface IntegrationDeps {
       reposDir: string;
       /** This board's id (instance.ts), which owns its folder in the backup repo. */
       instanceId: string;
-      /** Where the backup setup offers to keep the backup clone: `<data dir>/backup`. */
-      backupDefaultDir: string;
       /** `<data dir>/model-prices.json`; null keeps the fetched price list in memory only (an in-memory board). */
       modelPricesPath: string | null;
     };
@@ -82,17 +80,7 @@ export interface IntegrationDeps {
   /** Late-bound: services are created after integrations (they read t3Status). */
   services: () => Services;
   /** The board's view of the server it shares with others; none for a runner, or a test of one board. */
-  server?: Pick<
-    BoardScope,
-    | "boardId"
-    | "priceList"
-    | "name"
-    | "boards"
-    | "defaultMachineName"
-    | "otherBackupRemote"
-    | "readOnly"
-    | "listCopyProblem"
-  > &
+  server?: Pick<BoardScope, "boardId" | "priceList" | "name" | "boards" | "readOnly" | "listCopyProblem"> &
     Partial<Pick<BoardScope, "gitLogins" | "machines" | "projectMoves">>;
   /** A store's view of the runner it is in (fleet/runner/stores.ts); none for a board. */
   runner?: RunnerScope;
@@ -114,7 +102,7 @@ export interface IntegrationOverrides {
   modelPricesFetch?: FetchFn;
   /** Reaches the bucket of a cloud server, which is there only when the config names one. */
   bucketFetch?: typeof fetch;
-  /** Asks GitHub whether a cloud server's backup repository is public. */
+  /** Asks GitHub whether the backup repository is public (read by the board host, boards/host.ts). */
   backupFetch?: typeof fetch;
   /** Reaches the other Cortex of a move of the whole server (ADR 0043). */
   moveFetch?: typeof fetch;
@@ -134,7 +122,7 @@ export interface IntegrationOverrides {
   projectMoveSettleMs?: number;
   /** Tests: stops a bring of old boards after its `n`th board is listed, as if the server died there. */
   bringCrash?: (n: number) => void;
-  /** The ssh a cloud server's backup signs in with: a command, as git runs it. */
+  /** The ssh the backup signs in to GitHub with: a command, as git runs it (read by the board host). */
   backupSsh?: string;
   openSocket?: OpenSocket;
   runHeadless?: RunHeadless;
@@ -143,7 +131,7 @@ export interface IntegrationOverrides {
   listUserMcpServers?: (provider: AgentHarness, cli: string | null, cwd?: string) => Promise<string[] | null>;
   /** Git for reading project folders: session launch, and the stats' commits (read by the services, see createContext). */
   runGit?: RunGit;
-  /** The git the backup runs in its own clone, where that differs from `runGit` (the cortex role, cortex.ts). */
+  /** The git the backup runs in its own clone (read by the board host); `runGit` is for the projects' folders. */
   backupGit?: RunGit;
   /** What provider detection runs: the CLIs and the MCP config files. */
   providerProbes?: Partial<ProviderProbes>;

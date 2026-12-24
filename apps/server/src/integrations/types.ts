@@ -11,14 +11,7 @@ import type {
   ProviderLimitsResponse,
   AskSettingsInput,
   AskSettingsResult,
-  BackupCommit,
-  BackupDiff,
-  BackupMachine,
-  BackupSource,
-  BackupStatus,
-  CloudBackups,
-  DeployKey,
-  DeployKeyCheck,
+  BucketStatus,
   EpicDelivery,
   ConnectT3Result,
   GitHostStatus,
@@ -31,13 +24,6 @@ import type {
   ResumeMode,
   ResumeResult,
   ResumeSessionInput,
-  RestoreBoardInput,
-  RestoreBoardResult,
-  ImportTasksInput,
-  ImportTasksResult,
-  MachineTasks,
-  RestoreTasksInput,
-  RestoreTasksResult,
   SessionLaunchOptions,
   StartCustomHandoffInput,
   StartCustomHandoffResult,
@@ -342,32 +328,6 @@ export interface Integrations {
    * anything that reads the file, such as the page that shows it.
    */
   bringImage(id: string): Promise<void>;
-  /** The last scheduled or manual git backup. */
-  backupStatus(): BackupStatus;
-  /** Backs the board up to its git repo now; failures land in the returned status. */
-  runBackup(): Promise<BackupStatus>;
-  /** The machine folders in the backup repo, as of its last pull. */
-  backupMachines(): Promise<BackupMachine[]>;
-  /** The latest backup commits that touched a machine's folder (this machine's by default). */
-  backupHistory(machine?: string): Promise<BackupCommit[]>;
-  /** The tasks in the backup at a commit that the board lacks or has with other contents. */
-  backupDiff(source: BackupSource): Promise<BackupDiff>;
-  /** Puts tasks from the backup at a commit back on the board. */
-  restoreBackupTasks(input: RestoreTasksInput, actor: string): Promise<RestoreTasksResult>;
-  /** Replaces the whole board with the backup at a commit (publishes board.reset). */
-  restoreBackupBoard(input: RestoreBoardInput): Promise<RestoreBoardResult>;
-  /** Another machine's latest backup, offered for moving or copying its tasks here. */
-  backupMachineTasks(machine: string): Promise<MachineTasks>;
-  /** Moves or copies tasks from another machine's latest backup onto this board. */
-  importBackupTasks(input: ImportTasksInput, actor: string): Promise<ImportTasksResult>;
-  /** How a cloud server's copies in its bucket and its GitHub backup are doing. The rest throw VALIDATION at home too. */
-  cloudBackups(): CloudBackups;
-  /** Makes a deploy key for a repository, or gives the one that waits to be used there. */
-  backupDeployKey(repository: string): DeployKey;
-  /** Whether the key made last can push to its repository. */
-  checkBackupDeployKey(): Promise<DeployKeyCheck>;
-  /** Backs up with that key from now on, starting with one backup; failures of it land in the returned status. */
-  connectCloudBackup(machineName: string): Promise<BackupStatus>;
-  /** Stops the GitHub backup and forgets its key. */
-  disconnectCloudBackup(): Promise<void>;
+  /** How a cloud server's copies of this board in its bucket are doing; null without a bucket. */
+  bucketStatus(): BucketStatus | null;
 }

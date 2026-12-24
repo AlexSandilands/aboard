@@ -66,7 +66,8 @@ export function sealSecret(cookieSecret: string, salt: string, name: string, val
   return `${VERSION}.${data.toString("base64url")}`;
 }
 
-function createSealedStore(
+/** For either of them, or a board's opened by itself (cortexBackup/takeOver.ts). */
+export function createSealedStore(
   store: { repo: SecretsRepo; write: <T>(fn: () => T) => T; now: () => Date },
   cookieSecret: string | null,
   salt: string,

@@ -8,17 +8,7 @@ import type { AppSettings, UpdateSettingsInput } from "@repo/contracts";
  * Normalising (trimming, dropping blank fields) is left to the reply too; nothing here reads those fields back.
  */
 export function applySettingsPatch(settings: AppSettings, input: UpdateSettingsInput): AppSettings {
-  const {
-    handoffMenus,
-    operationModels,
-    modelTiers,
-    notifications,
-    backupDir,
-    backupRemote,
-    machineName,
-    t3Token,
-    ...replaced
-  } = input;
+  const { handoffMenus, operationModels, modelTiers, notifications, machineName, t3Token, ...replaced } = input;
   const next: AppSettings = { ...settings };
   for (const [key, value] of Object.entries(replaced)) {
     if (value !== undefined) (next as Record<string, unknown>)[key] = value;
@@ -40,8 +30,6 @@ export function applySettingsPatch(settings: AppSettings, input: UpdateSettingsI
       switches: { ...settings.notifications.switches, ...notifications.switches },
     };
   }
-  if (backupDir !== undefined) next.backupDir = backupDir || null;
-  if (backupRemote !== undefined) next.backupRemote = backupRemote || null;
   if (typeof machineName === "string") {
     next.machineName = machineName;
     next.machineNameIsDefault = false;

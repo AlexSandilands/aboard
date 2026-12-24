@@ -23,7 +23,7 @@ export function NewBoardDialog({ list, onClose }: { list: BoardList; onClose: ()
   return (
     <BoardNameDialog
       title="New board"
-      description="Automations that are on for every project run on its projects too. Its backup is off."
+      description="Automations that are on for every project run on its projects too."
       confirm="Make and open"
       working="Making it…"
       boards={list.boards}

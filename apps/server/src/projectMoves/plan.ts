@@ -231,7 +231,7 @@ export function planRefusals(plan: MovePlan, toName: string): ProjectMoveRefusal
   if (plan.tasksThere.length > 0) {
     refusals.push({
       kind: "tasks-there",
-      message: `Some of its tasks are on "${toName}" already, as a backup or Move tasks… put them there. Delete them there for good first.`,
+      message: `Some of its tasks are on "${toName}" already, as a backup put them there. Delete them there for good first.`,
       items: plan.tasksThere,
     });
   }

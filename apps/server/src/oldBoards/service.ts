@@ -41,7 +41,15 @@ import { joinAddressOf } from "../http/addresses.ts";
 import type { RunGit } from "../integrations/backup/backup.ts";
 import { logInfo, messageOf, type Logger } from "../integrations/util.ts";
 import { dumpMigrationExtras } from "../services/backup/dump.ts";
-import { bringBoards, folderMachineOf, placeFolders, undoMade, type BringDeps, type WaitingFolder } from "./bring.ts";
+import {
+  bringBoards,
+  folderMachineOf,
+  placeFolders,
+  undoMade,
+  type BoardToBring,
+  type BringDeps,
+  type WaitingFolder,
+} from "./bring.ts";
 import { boardFileStream, readBoardFile, type FileBoard } from "./file.ts";
 import {
   hasOldData,
@@ -69,9 +77,14 @@ const IMPORTED_KEY = "boardFilesImported";
 const WAITING_KEY = "broughtFolders";
 /**
  * The starter board a first run's bring takes the place of, from its commit until it is gone: a stop between leaves it
- * here, and the next start finishes it (`replaceStarter`), so two boards don't keep one name.
+ * here, and the next start finishes it (`replaceStarter`), so two boards don't keep one name. With the boards that came,
+ * from the old folder or from a backup; an earlier version kept only its id, and only the former came.
  */
 const STARTER_KEY = "oldBoardsStarter";
+const Starter = z.union([
+  z.object({ id: z.string(), by: z.array(z.string()) }),
+  z.string().transform((id) => ({ id, by: null })),
+]);
 /**
  * What `BRINGING_KEY` keeps: the boards a bring or import under way has made so far, each written as its folder is,
  * before it is built or listed: written before the first, and gone once it ends either way. One a stop cut short leaves
@@ -123,6 +136,16 @@ export interface BoardBringing {
   part(id: string, index: number, bytes: Uint8Array): BoardUpload;
   /** Reads an uploaded file and builds its boards here. */
   importUpload(id: string, by: Requester): Promise<BroughtBoards>;
+  /**
+   * Builds boards of the backup repository here (cortexBackup/restore.ts), all of them or none, and returns them in the
+   * same order. With `replaceStarter` the starter board makes way for them, while it is untouched. `done` gets their ids in
+   * the write that makes them stay.
+   */
+  bringSaved(
+    boards: readonly BoardToBring[],
+    how: { by: Requester; replaceStarter: boolean },
+    done: (ids: string[]) => void,
+  ): Promise<Array<{ id: string; name: string }>>;
   /** Sets folders that waited for their runner, and forgets old uploads. */
   sweep(): Promise<void>;
   /** At the start: takes off the list again the boards of a bring or import a stop cut short, so it is all or nothing. */
@@ -232,10 +255,11 @@ export function createBoardBringing(
     store.write(() => store.settings.set(BRINGING_KEY, { at: now().toISOString(), boards }));
   /** A first run's bring a stop cut short after its commit: its starter board goes now, or gives up its name. */
   const finishReplacing = async (): Promise<void> => {
-    const starter = z.string().safeParse(store.settings.get(STARTER_KEY)).data;
+    const starter = Starter.safeParse(store.settings.get(STARTER_KEY)).data;
     if (!starter) return;
     const brought = readBrought();
-    const settled = await host.moving.replaceStarter(starter, { by: brought?.boards.map((b) => b.id) ?? [] }).then(
+    const by = starter.by ?? brought?.boards.map((b) => b.id) ?? [];
+    const settled = await host.moving.replaceStarter(starter.id, { by }).then(
       () => true,
       (error: unknown) => {
         log.warn(`[boards] couldn't settle the starter board, and the next start tries again: ${messageOf(error)}`);
@@ -310,7 +334,8 @@ export function createBoardBringing(
         const tell = store.write(() => {
           done(kept);
           store.settings.delete(BRINGING_KEY);
-          if (kept.starter) store.settings.set(STARTER_KEY, (starter = kept.starter));
+          starter = kept.starter;
+          if (starter) store.settings.set(STARTER_KEY, { id: starter, by: kept.boards.map((b) => b.id) });
           return host.moving.shareSettings(
             kept.boards.map((b) => b.id),
             { starter: kept.starter },
@@ -714,6 +739,25 @@ export function createBoardBringing(
       writeFileSync(join(dir, "got", String(index)), "");
       return { id, parts: meta.parts, missing: missingOf(dir, meta.parts) };
     },
+
+    bringSaved: (boards, { by, replaceStarter }, done) =>
+      inTurn(async () => {
+        const { boards: built } = await journaled(
+          (journal) =>
+            bringBoards(host, boards, {
+              by,
+              now,
+              log,
+              runners: [],
+              from: "cortex",
+              replaceStarter,
+              ...journal,
+              ...testCrash,
+            }),
+          (kept) => done(kept.boards.map((b) => b.id)),
+        );
+        return built.map(({ id, name }) => ({ id, name }));
+      }),
 
     importUpload: (id, by) => {
       importing.add(id);

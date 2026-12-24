@@ -1541,7 +1541,7 @@ describe("what stands in the way", () => {
       expect(await refused.text()).toContain("Agents are at work");
       A.db.prepare("DELETE FROM sail_runs WHERE id = ?").run(run);
 
-      // A task of it on the other board already, as a backup or Move tasks… put it there.
+      // A task of it on the other board already, as a backup put it there.
       B.db.prepare("PRAGMA foreign_keys = OFF").run();
       B.db
         .prepare(
