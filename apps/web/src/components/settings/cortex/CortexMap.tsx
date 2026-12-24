@@ -88,24 +88,36 @@ export function CortexMap({
   useLayoutEffect(() => {
     drawn.current = scene;
   }, [scene]);
-  /** The machine the pointer means when it is on the one with `id`. Enter, and a box, mean their own. */
-  const pointed = useCallback(
-    (e: MouseEvent<HTMLElement>, id: string) => {
-      if (e.currentTarget.dataset.boxed !== undefined || (e.type === "click" && e.detail === 0)) return id;
+  /** The machine whose light is closest to the pointer, and how far away on screen. */
+  const closest = useCallback(
+    (e: MouseEvent<HTMLElement>) => {
       const from = stage.current!.getBoundingClientRect();
       const { k, x, y } = camRef.current;
       const spot = { x: (e.clientX - from.left - x) / k, y: (e.clientY - from.top - y) / k };
       const { machines: all, layout: l } = drawn.current;
-      const closest = nearestSpot(l.spots, spot);
-      const light = l.spots[closest];
-      if (!light) return id;
-      // A name reaches past its light, so it means its own machine, unless the pointer is right on another's light.
-      const onName = (e.target as HTMLElement).closest("[data-name]") !== null;
-      if (onName && Math.hypot(light.x - spot.x, light.y - spot.y) * k > 8) return id;
-      return all[closest]?.id ?? id;
+      const i = nearestSpot(l.spots, spot);
+      const light = l.spots[i];
+      return light && all[i] ? { id: all[i].id, away: Math.hypot(light.x - spot.x, light.y - spot.y) * k } : null;
     },
     [camRef],
   );
+  /** The machine the pointer means when it is on the one with `id`. Enter, and a box, mean their own. */
+  const pointed = useCallback(
+    (e: MouseEvent<HTMLElement>, id: string) => {
+      if (e.currentTarget.dataset.boxed !== undefined || (e.type === "click" && e.detail === 0)) return id;
+      const light = closest(e);
+      // A name reaches past its light, so it means its own machine, unless the pointer is right on another's light.
+      const onName = (e.target as HTMLElement).closest("[data-name]") !== null;
+      return light && (!onName || light.away <= 8) ? light.id : id;
+    },
+    [closest],
+  );
+  // A light that came to the front between press and release leaves the click to the map itself.
+  const onClick = (e: MouseEvent<HTMLElement>) => {
+    if (e.target !== e.currentTarget || cards || view.level === "boxes") return;
+    const light = closest(e);
+    if (light && light.away <= roomOf(view.level, layout.cell) / 2) onSelect(light.id);
+  };
 
   // The search's Enter: go there.
   const flown = useRef(flyingTo);
@@ -146,6 +158,7 @@ export function CortexMap({
       role="group"
       aria-label="Cortex and its machines"
       onKeyDown={onKeyDown}
+      onClick={onClick}
       className={cn(
         "cortex-stage relative isolate overflow-clip rounded-[inherit] select-none",
         still && "cortex-still",
@@ -196,7 +209,13 @@ export function CortexMap({
           onClick={() => onSelect(CORTEX)}
           className="group absolute flex cursor-pointer flex-col items-center rounded-full outline-none"
         >
-          <span className="absolute bottom-full mb-3.5 flex flex-col items-center whitespace-nowrap">
+          <span
+            className={cn(
+              "absolute bottom-full mb-3.5 flex flex-col items-center whitespace-nowrap",
+              // Lights can sit under it, and a click there is for them.
+              !cards && "pointer-events-none",
+            )}
+          >
             <span className="text-base leading-5 font-semibold text-foreground">Cortex</span>
             <span className="mt-0.5 text-xs text-muted-foreground">{home.line}</span>
           </span>
@@ -338,6 +357,9 @@ function Face({ machine, selected }: { machine: MachineView; selected: boolean }
   );
 }
 
+/** How wide the round place to click a light is. */
+const roomOf = (level: Level, cell: number) => (level === "far" ? Math.min(32, Math.max(16, cell)) : 36);
+
 const Star = memo(function Star({
   machine,
   index,
@@ -365,7 +387,7 @@ const Star = memo(function Star({
   const boxed = level === "boxes" && near;
   const size =
     Math.max(5, Math.min(12, cell * 0.34)) + (machine.state === "attention" ? 2 : 0) + (level === "far" ? 0 : 3);
-  const room = level === "far" ? Math.min(32, Math.max(16, cell)) : 36;
+  const room = roomOf(level, cell);
   return (
     <button
       type="button"

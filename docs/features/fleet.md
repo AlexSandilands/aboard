@@ -407,7 +407,8 @@ cloud (`cortexHome`, from `cortexOn` in the response and whether the browser is 
   the light on them and Cortex itself are one canvas (`useMapSky.ts`, `drawCore.ts`). The canvas stops while the map is
   out of sight and stands still with reduced motion.
 - **Pointing.** Lights are easier to hit than they are big, so far out the places to click them overlap: the closest light
-  to the pointer is the one meant (`nearestSpot`). A name means its own machine, except right on another's light.
+  to the pointer is the one meant (`nearestSpot`). A name means its own machine, except right on another's light. Cortex's own name
+  takes no clicks there, as lights can sit under it.
 - **The camera** (`useMapCamera.ts`): dragging moves the map, and the wheel or a pinch zooms at the pointer until the
   lights become cards. The page scrolls as usual when the pointer is off the map. The camera writes each machine's
   position itself, outside React and without an inherited CSS variable, which would restyle everything inside every
