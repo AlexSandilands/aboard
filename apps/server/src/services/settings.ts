@@ -34,6 +34,7 @@ import { PROVIDERS_DETECT_SEED_KEY } from "../db/codeMigrations.ts";
 import type { Repos } from "../db/repos/index.ts";
 import { AppError } from "../errors.ts";
 import { SAIL_ENGINE_KEY } from "./sail.ts";
+import { autoAfter, BOARD_ACCESS_AUTO_KEY } from "./access/boardAccess.ts";
 import { SAIL_IMPROVE_KEY, SAIL_LAST_PLACES_KEY } from "./sailKeys.ts";
 import type { Core, Effects } from "./core.ts";
 import { GENERAL_PROJECT_KEY } from "./projects.ts";
@@ -452,10 +453,11 @@ export function createSettingsService(
           repos.settings.set("headlessReviewEnabled", input.headlessReviewEnabled);
         }
         if (input.providers !== undefined) {
-          repos.settings.set(
-            "providers",
-            offeredProviderList(input.providers, load().providers).map(normalizeProvider),
-          );
+          const before = load();
+          const providers = offeredProviderList(input.providers, before.providers).map(normalizeProvider);
+          repos.settings.set("providers", providers);
+          const auto = repos.settings.all().get(BOARD_ACCESS_AUTO_KEY);
+          repos.settings.set(BOARD_ACCESS_AUTO_KEY, autoAfter(auto, before, { providers }));
           fx.providers();
         }
         if (input.mcpProvider !== undefined) {

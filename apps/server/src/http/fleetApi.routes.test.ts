@@ -85,6 +85,7 @@ describe("machine descriptor", () => {
         "providerReports",
         "checklistProposals",
         "skills",
+        "boardAccess",
         "activityReports",
         "baseMergeChecks",
         "imports",

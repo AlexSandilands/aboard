@@ -58,6 +58,7 @@ const OTHERS: Readonly<Record<string, SettingOwner>> = {
   sailLastPlaces: "shared",
   // What the T3 token may do, and whether the providers are still to be looked for: each goes with its setting.
   t3Access: "shared",
+  boardAccessAuto: "shared",
   providersDetectSeed: "shared",
   generalProjectId: "board",
   instanceId: "board",
@@ -70,6 +71,7 @@ const OTHERS: Readonly<Record<string, SettingOwner>> = {
   skillInstalls: "board",
   timeZoneChangedAt: "server",
   githubBots: "server",
+  boardAccess: "server",
 };
 
 export const SETTING_OWNERS: Readonly<Record<string, SettingOwner>> = { ...USERS, ...OTHERS };

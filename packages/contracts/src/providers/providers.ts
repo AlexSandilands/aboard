@@ -30,8 +30,11 @@ export interface ProviderInfo {
   harness: AgentHarness | null;
   /** The hand-off menu entry it offers, if any. */
   handoff: HandoffTarget | null;
-  /** The command that registers the board's MCP server, or null when it is set up another way. */
-  mcpCommand: ((name: string, url: string) => string) | null;
+  /**
+   * Its CLI's own arguments for adding a remote MCP server for every project of the user, and for taking it out again;
+   * null for T3 Code, whose threads use the access of the agent they run. Run as a list, never through a shell.
+   */
+  mcpArgs: { add: (name: string, url: string) => string[]; remove: (name: string) => string[] } | null;
   /**
    * How it is given a board in the cloud's MCP server, with the credential the board made for it. Null for T3 Code, whose
    * agents are the other apps here, and for one that isn't offered (ADR 0022). Each was tried against a real server.
@@ -59,7 +62,7 @@ export const PROVIDERS: Record<ProviderId, ProviderInfo> = {
     cli: null,
     harness: null,
     handoff: "t3-code",
-    mcpCommand: null,
+    mcpArgs: null,
     mcpWithCredential: null,
     detectsMcp: false,
     skill: null,
@@ -72,7 +75,10 @@ export const PROVIDERS: Record<ProviderId, ProviderInfo> = {
     cli: "claude",
     harness: "claude-code",
     handoff: "claude-code",
-    mcpCommand: (name, url) => `claude mcp add --scope user --transport http ${name} ${url}`,
+    mcpArgs: {
+      add: (name, url) => ["mcp", "add", "--scope", "user", "--transport", "http", name, url],
+      remove: (name) => ["mcp", "remove", "--scope", "user", name],
+    },
     mcpWithCredential: (name, url, token) => ({
       kind: "command",
       // The name and address come first: `--header` takes every argument after it.
@@ -90,7 +96,7 @@ export const PROVIDERS: Record<ProviderId, ProviderInfo> = {
     cli: "codex",
     harness: "codex",
     handoff: "codex",
-    mcpCommand: (name, url) => `codex mcp add ${name} --url ${url}`,
+    mcpArgs: { add: (name, url) => ["mcp", "add", name, "--url", url], remove: (name) => ["mcp", "remove", name] },
     // `codex mcp add` takes only the name of an environment variable to read a token from, which then has to be set
     // wherever Codex is started from.
     mcpWithCredential: (name, url, token) => ({
@@ -109,7 +115,10 @@ export const PROVIDERS: Record<ProviderId, ProviderInfo> = {
     cli: "copilot",
     harness: "copilot-cli",
     handoff: "copilot-cli",
-    mcpCommand: (name, url) => `copilot mcp add --transport http ${name} ${url}`,
+    mcpArgs: {
+      add: (name, url) => ["mcp", "add", "--transport", "http", name, url],
+      remove: (name) => ["mcp", "remove", name],
+    },
     mcpWithCredential: null,
     detectsMcp: true,
     skill: "copilot",
@@ -123,7 +132,10 @@ export const PROVIDERS: Record<ProviderId, ProviderInfo> = {
     cli: "agy",
     harness: "antigravity",
     handoff: "antigravity",
-    mcpCommand: (name, url) => `agy mcp add --type http ${name} ${url}`,
+    mcpArgs: {
+      add: (name, url) => ["mcp", "add", "--type", "http", name, url],
+      remove: (name) => ["mcp", "remove", name],
+    },
     mcpWithCredential: (name, url, token) => ({
       kind: "command",
       // agy refuses a flag after the name.
@@ -134,6 +146,12 @@ export const PROVIDERS: Record<ProviderId, ProviderInfo> = {
     scansModels: true,
     offered: true,
   },
+};
+
+/** The command that adds the board's MCP server to a provider by hand; null for one with no MCP config of its own. */
+export const mcpCommand = (id: ProviderId, name: string, url: string): string | null => {
+  const { cli, mcpArgs } = PROVIDERS[id];
+  return cli && mcpArgs ? [cli, ...mcpArgs.add(name, url)].join(" ") : null;
 };
 
 /** The provider a harness's sessions belong to: each CLI harness is its own provider. */

@@ -1,0 +1,263 @@
+import {
+  AgentHarness,
+  BOARD_ACCESS_OPERATION,
+  BoardConnectResult,
+  CLOUD_MCP_NAME,
+  type MachineBoardAccess,
+  mcpCommand,
+  PROVIDERS,
+  providerActive,
+  type ProviderBoardAccess,
+  type ProviderId,
+  providerOffered,
+} from "@repo/contracts";
+import type { EventBus } from "../../bus.ts";
+import type { MachineRecord } from "../../db/repos/fleet.ts";
+import { AppError } from "../../errors.ts";
+import { messageOf, type Logger } from "../../integrations/util.ts";
+import type { BoardAccessRow } from "../../services/access/boardAccess.ts";
+import type { Services } from "../../services/types.ts";
+import type { FleetIntegration } from "./index.ts";
+import type { MachineProvidersIntegration } from "./machineProviders.ts";
+import type { RemoteWork } from "./remoteWork.ts";
+
+// Cortex's side of board access (docs/features/mcp.md#board-access): when a provider is switched on it has each machine
+// that has its CLI add the board to it (`board.access`), once, and take that out again when it is switched off. A
+// machine that is away, joins later or gets the CLI later is reached when it is there. Connect does the rest. The skills
+// go with the same switch, sent by skillSyncs.ts.
+
+/** A machine whose connection comes and goes isn't tried again each time for what failed there. */
+const RETRY_EVERY_MS = 30 * 60_000;
+
+export interface BoardAccesses {
+  /** Each of the board's machines, with how every provider stands there. */
+  list(): MachineBoardAccess[];
+  /**
+   * Connects one provider on one machine now (the Connect button). Resolves once the machine answered; what failed
+   * there is in the provider's `error`. Throws CONFLICT where it can't be asked.
+   */
+  connect(machineId: string, provider: ProviderId): Promise<MachineBoardAccess>;
+  /** The machine is connected: what it missed is done, and what failed there is tried again. */
+  connected(machineId: string): void;
+  /** The providers switched on changed, or what a machine has: only that machine when it is named. */
+  changed(machineId?: string): void;
+  /** Settles once nothing is under way; for tests. */
+  idle(): Promise<void>;
+  stop(): void;
+}
+
+/** What is under way on each machine, by `instanceId|provider`: shared by the server's boards, which each have one of these. */
+interface Running {
+  jobs: Map<string, { action: "connect" | "disconnect"; done: Promise<void> }>;
+  /** Tells each board's open pages. */
+  tell: Set<() => void>;
+}
+const runningOn = new WeakMap<object, Running>();
+
+export function createBoardAccesses(deps: {
+  services: () => Services;
+  fleet: Pick<FleetIntegration, "list" | "can">;
+  work: Pick<RemoteWork, "taskless">;
+  providers: Pick<MachineProvidersIntegration, "read">;
+  bus: EventBus;
+  now?: () => number;
+  log?: Logger;
+}): BoardAccesses {
+  const log = deps.log ?? console;
+  const now = deps.now ?? Date.now;
+  const store = () => deps.services().boardAccess;
+  const tell = () => deps.bus.publish({ type: "fleet.changed" });
+  let stopped = false;
+  /** Found at first use: the services are built after this. */
+  const running = (): Running => {
+    const { server } = store();
+    const shared = runningOn.get(server) ?? { jobs: new Map(), tell: new Set() };
+    runningOn.set(server, shared);
+    if (!stopped) shared.tell.add(tell);
+    return shared;
+  };
+  const changed = () => running().tell.forEach((each) => each());
+  const machines = (): MachineRecord[] =>
+    deps
+      .services()
+      .fleet.list()
+      .filter((m) => m.replacedAt === null);
+  const isConnected = (machineId: string) =>
+    deps.fleet.list().machines.some((m) => m.id === machineId && m.connection === "connected");
+  const canAsk = (machineId: string) => deps.fleet.can(machineId, "boardAccess") === true && isConnected(machineId);
+
+  const reported = (machineId: string) => {
+    const part = deps.services().fleet.report(machineId).providers;
+    return part?.ok ? { readAt: part.readAt, ...part.value } : null;
+  };
+  const cliFound = (machineId: string, provider: AgentHarness): boolean =>
+    reported(machineId)?.providers.find((p) => p.id === provider)?.cli?.found ?? false;
+
+  const providerView = (machine: MachineRecord, provider: AgentHarness): ProviderBoardAccess => {
+    const report = reported(machine.id);
+    const status = report?.providers.find((p) => p.id === provider);
+    const row = store().get(machine.instanceId, provider);
+    // For one project only, it is no access anywhere else.
+    const listed = status?.mcp?.registered === true && status.mcp.scope !== "local";
+    // Done since the machine last said what it has.
+    const newer = row !== null && (!report || row.at >= report.readAt);
+    const state: ProviderBoardAccess["state"] =
+      running().jobs.get(`${machine.instanceId}|${provider}`)?.action === "connect"
+        ? "connecting"
+        : !status?.cli?.found
+          ? "absent"
+          : row?.state === "failed" && (newer || !listed)
+            ? "failed"
+            : listed || (newer && row.state === "connected")
+              ? "connected"
+              : "not-connected";
+    return {
+      provider,
+      state,
+      error: state === "failed" ? (row?.error ?? null) : null,
+      command: report ? mcpCommand(provider, CLOUD_MCP_NAME, report.mcpUrl) : null,
+    };
+  };
+
+  const viewOf = (machine: MachineRecord): MachineBoardAccess => ({
+    machineId: machine.id,
+    needsUpdate: deps.fleet.can(machine.id, "boardAccess") === false,
+    providers: AgentHarness.options.filter(providerOffered).map((provider) => providerView(machine, provider)),
+  });
+
+  /** Runs one change on a machine, unless one is under way there for the provider: that one is what is waited for. */
+  const run = (
+    machine: MachineRecord,
+    provider: AgentHarness,
+    action: "connect" | "disconnect",
+    work: (row: BoardAccessRow | null) => Promise<BoardAccessRow | null>,
+  ): Promise<void> => {
+    const key = `${machine.instanceId}|${provider}`;
+    const going = running().jobs.get(key);
+    if (going) return going.done;
+    const row = store().get(machine.instanceId, provider);
+    const done = (async () => {
+      let next: BoardAccessRow | null;
+      try {
+        next = await work(row);
+      } catch (error) {
+        const said = messageOf(error);
+        next = {
+          state: action === "connect" ? "failed" : "leaving",
+          added: row?.added ?? null,
+          error: said,
+          at: new Date(now()).toISOString(),
+        };
+        const what = action === "connect" ? "connect" : "disconnect";
+        log.warn(`[board access] couldn't ${what} ${PROVIDERS[provider].label} on ${machine.name}: ${said}`);
+      }
+      store().set(machine.instanceId, provider, next);
+    })().finally(() => {
+      running().jobs.delete(key);
+      changed();
+      // What the machine has now, for its own page, and the switch may have moved meanwhile.
+      if (isConnected(machine.id)) {
+        void deps.providers.read({ machineId: machine.id, parts: ["providers"], refresh: true }).catch(() => {});
+      }
+      reconcile(machine);
+    });
+    running().jobs.set(key, { action, done });
+    changed();
+    return done;
+  };
+
+  const connectOn = (machine: MachineRecord, provider: AgentHarness): Promise<void> =>
+    run(machine, provider, "connect", async (row) => {
+      const answer = await deps.work.taskless(machine.id, { scope: "machine" }, BOARD_ACCESS_OPERATION, {
+        action: "connect",
+        provider,
+        ours: row?.added ?? null,
+      });
+      const { entry, added } = BoardConnectResult.parse(answer);
+      // Found there: Cortex's only if it was the one that added it.
+      const still = row?.added?.name === entry.name && row.added.url === entry.url;
+      return {
+        state: "connected",
+        added: added || still ? entry : null,
+        error: null,
+        at: new Date(now()).toISOString(),
+      };
+    });
+
+  const disconnectOn = (machine: MachineRecord, provider: AgentHarness): Promise<void> =>
+    run(machine, provider, "disconnect", async (row) => {
+      if (row?.added) {
+        await deps.work.taskless(machine.id, { scope: "machine" }, BOARD_ACCESS_OPERATION, {
+          action: "disconnect",
+          provider,
+          entry: row.added,
+        });
+      }
+      return null;
+    });
+
+  /** One nobody waits for: what failed on the machine is kept in its row, and anything else is for the log. */
+  const inBackground = (work: Promise<void>) =>
+    void work.catch((error: unknown) => log.warn(`[board access] ${messageOf(error)}`));
+
+  /** Does what the switches ask of a machine and it hasn't had. `retry`: what failed there a while ago as well. */
+  const reconcile = (machine: MachineRecord, { retry = false } = {}): void => {
+    if (!canAsk(machine.id)) return;
+    const settings = deps.services().settings.get();
+    const auto = store().auto();
+    for (const provider of AgentHarness.options.filter(providerOffered)) {
+      const row = store().get(machine.instanceId, provider);
+      const due = retry && row !== null && now() - Date.parse(row.at) >= RETRY_EVERY_MS;
+      if (providerActive(settings, provider)) {
+        const wanted = auto.includes(provider) && (row === null || (row.state !== "connected" && due));
+        // Switched on again before it was taken out: Cortex still answers for what is there.
+        const kept = row?.state === "leaving";
+        if ((wanted || kept) && cliFound(machine.id, provider)) inBackground(connectOn(machine, provider));
+      } else if (row && (row.state !== "leaving" || due)) {
+        inBackground(disconnectOn(machine, provider));
+      }
+    }
+  };
+
+  const recordOf = (machineId: string): MachineRecord => deps.services().fleet.get(machineId);
+
+  return {
+    list: () => machines().map(viewOf),
+
+    async connect(machineId, id) {
+      const machine = recordOf(machineId);
+      const provider = AgentHarness.safeParse(id).data;
+      const { label } = PROVIDERS[id];
+      if (!provider || !providerOffered(provider)) {
+        throw new AppError("VALIDATION", `${label} uses the board access of the agent it runs`);
+      }
+      if (!providerActive(deps.services().settings.get(), provider)) {
+        throw new AppError("CONFLICT", `Switch ${label} on first`);
+      }
+      if (deps.fleet.can(machineId, "boardAccess") === false) {
+        throw new AppError("CONFLICT", `${machine.name} runs a version that can't connect ${label}; update it first`);
+      }
+      if (!isConnected(machineId)) throw new AppError("CONFLICT", `${machine.name} isn't connected`);
+      await connectOn(machine, provider);
+      return viewOf(machine);
+    },
+
+    connected(machineId) {
+      const machine = machines().find((m) => m.id === machineId);
+      if (machine) reconcile(machine, { retry: true });
+    },
+
+    changed(machineId) {
+      for (const machine of machines()) if (!machineId || machine.id === machineId) reconcile(machine);
+    },
+
+    async idle() {
+      while (running().jobs.size > 0) await Promise.all([...running().jobs.values()].map((job) => job.done));
+    },
+
+    stop() {
+      stopped = true;
+      running().tell.delete(tell);
+    },
+  };
+}

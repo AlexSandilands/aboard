@@ -71,6 +71,8 @@ export const CLOUD_STANDS = {
   projectChecks: HERE,
   // Sent to the connected machines (skillSyncs.ts).
   skillSyncs: HERE,
+  // Added and taken out by the connected machines (fleet/cortex/boardAccess.ts).
+  boardAccess: HERE,
   machineFixes: HERE,
   activity: HERE,
   reattach: HERE,

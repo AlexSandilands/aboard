@@ -62,6 +62,7 @@ const OWNER_WRITES_ANYWHERE = [
   "POST /api/fleet/:id/projects/:projectId/check",
   "POST /api/fleet/:id/projects/:projectId/clone",
   "POST /api/fleet/:id/projects/:projectId/t3",
+  "POST /api/fleet/:id/providers/:provider/board",
   "POST /api/fleet/:id/readiness",
   "POST /api/fleet/:id/t3/connect",
   "POST /api/fleet/providers/rescan",

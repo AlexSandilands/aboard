@@ -43,6 +43,7 @@ import { boardLabel } from "../boards/label.ts";
 import { boardMcpUrl, boardUrlOf, type Config } from "../config.ts";
 import { createAgentModels } from "./agents/agentModels.ts";
 import { createAgentSessionsIntegration, sessionKey } from "./agents/agentSessions.ts";
+import { createBoardAccess } from "./agents/boardAccess.ts";
 import { createRepoGate } from "../sail/repoGate.ts";
 import { createBackupIntegration, defaultRunGit } from "./backup/backup.ts";
 import { createTaskStopper } from "./agents/stopTask.ts";
@@ -129,8 +130,10 @@ import { projectChecklistOperation } from "../fleet/runner/checklistOperation.ts
 import { importOperations } from "../fleet/runner/importOperations.ts";
 import { pickImportMachine } from "../fleet/cortex/importMachine.ts";
 import { settingsAskOperation } from "../fleet/runner/settingsAskOperation.ts";
+import { boardAccessOperation } from "../fleet/runner/boardAccessOperation.ts";
 import { skillOperations } from "../fleet/runner/skillOperations.ts";
 import { folderOperations } from "../fleet/runner/folderOperations.ts";
+import { createBoardAccesses } from "../fleet/cortex/boardAccess.ts";
 import { createSkillSyncs } from "../fleet/cortex/skillSyncs.ts";
 import { createCustomHandoffLauncher } from "./agents/customHandoff.ts";
 import { createSessionLaunch } from "./agents/sessionLaunch.ts";
@@ -766,6 +769,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
       if (deps.config.pollers) machineProviders.connected(machineId);
       // The board's skills, unless it had them within the half hour.
       if (deps.config.pollers) skillSyncs.connected(machineId);
+      if (deps.config.pollers) boardAccess.connected(machineId);
       // What was made there and what its agents used, for Stats and the task panels.
       if (deps.config.pollers) activityReports.connected(machineId);
       // Imports waiting for a machine: this one may read them.
@@ -786,6 +790,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     services: deps.services,
     remoteWork,
     publish: (event) => deps.bus.publish(event),
+    ...(overrides.now ? { now: () => overrides.now!().getTime() } : {}),
     ...(overrides.log ? { log: overrides.log } : {}),
   });
   const projectChecks = createProjectChecks({
@@ -806,6 +811,15 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     services: deps.services,
     fleet,
     work: remoteWork,
+    bus: deps.bus,
+    ...(overrides.now ? { now: () => overrides.now!().getTime() } : {}),
+    ...(overrides.log ? { log: overrides.log } : {}),
+  });
+  const boardAccess = createBoardAccesses({
+    services: deps.services,
+    fleet,
+    work: remoteWork,
+    providers: machineProviders,
     bus: deps.bus,
     ...(overrides.now ? { now: () => overrides.now!().getTime() } : {}),
     ...(overrides.log ? { log: overrides.log } : {}),
@@ -1020,6 +1034,18 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
           ...(overrides.log ? { log: overrides.log } : {}),
         }),
         ...skillOperations(() => deps.services().skillSync),
+        boardAccessOperation(
+          createBoardAccess({
+            mcpUrl: () => `http://127.0.0.1:${deps.config.port}/mcp`,
+            instanceId: deps.config.instanceId,
+            userHome: deps.config.userHome,
+            env: () => (overrides.terminalHost ?? systemTerminalHost)().env,
+            platform: () => (overrides.terminalHost ?? systemTerminalHost)().platform,
+            cliFor: (provider) => harnessCliSetting(deps.services().settings.get(), provider),
+            fetch: overrides.fetch ?? fetch,
+            ...(overrides.boardAccessRun ? { run: overrides.boardAccessRun } : {}),
+          }),
+        ),
         activityReadOperation({
           runGit: overrides.sailGit ?? defaultRunGit,
           usage: { report: (input) => deps.services().usage.report(input) },
@@ -1180,6 +1206,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     folderProjects,
     projectChecks,
     skillSyncs,
+    boardAccess,
     machineFixes,
     activity: activityReports,
     reattach: async (runs) => {
@@ -1238,6 +1265,10 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
           if (event.type === "skills.changed" || event.type === "providers.changed" || event.type === "board.reset") {
             skillSyncs.changed();
           }
+          // A provider was switched, or a machine said what it has: one with the CLI is connected, one that joined
+          // or got it later included.
+          if (event.type === "providers.changed" || event.type === "board.reset") boardAccess.changed();
+          if (event.type === "machineProviders.changed") boardAccess.changed(event.machineId);
         });
         activityReports.start();
       }
@@ -1270,6 +1301,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
       unfollowSkills?.();
       unfollowSkills = null;
       skillSyncs.stop();
+      boardAccess.stop();
       activityReports.stop();
       importer.stop();
       // The machine's, which the first store stops.

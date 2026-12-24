@@ -47,6 +47,7 @@ export * from "./selfLink.ts";
 export * from "./providers/sessionLaunch.ts";
 export * from "./taskBranches.ts";
 export * from "./providers/providers.ts";
+export * from "./providers/boardAccess.ts";
 export * from "./sail/sail.ts";
 export * from "./sail/sailRunHistory.ts";
 export * from "./sail/sailHealth.ts";

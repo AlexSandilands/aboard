@@ -21,6 +21,7 @@ import {
 import type { Services } from "../../services/types.ts";
 import { claudeOutput, executableVersion, resolveExecutable } from "./claudeCli.ts";
 import { type CacheRead, staleCache } from "../staleCache.ts";
+import { homeEnvironment } from "../childEnv.ts";
 import { messageOf } from "../util.ts";
 import type { TerminalHost } from "../terminal.ts";
 
@@ -183,10 +184,10 @@ const matching = <T extends McpEntry>(entries: readonly T[], boardUrl: string): 
 /** ~/.claude.json's entry for the board: the user-scope ones first, then any project's. */
 const claudeConfigMatch = (
   read: (path: string) => string | null,
-  home: string,
+  path: string,
   boardUrl: string,
 ): { entry: McpEntry; scope: "user" | "local" } | null => {
-  const text = read(join(home, ".claude.json"));
+  const text = read(path);
   let json: unknown;
   try {
     json = text === null ? null : JSON.parse(text);
@@ -232,6 +233,20 @@ const mtimeOf = (path: string): number | null => {
  * 1.5.19 wrote `mcp add` to ~/.gemini with it set elsewhere, and T3 Code points it at a private copy of its own.
  */
 export const geminiHome = (userHome: string): string => join(userHome, ".gemini");
+
+/** The file each CLI keeps the user's own MCP servers in. */
+export function mcpConfigPath(provider: AgentHarness, userHome: string, env: NodeJS.ProcessEnv): string {
+  switch (provider) {
+    case "claude-code":
+      return join(env.CLAUDE_CONFIG_DIR || userHome, ".claude.json");
+    case "codex":
+      return join(env.CODEX_HOME || join(userHome, ".codex"), "config.toml");
+    case "copilot-cli":
+      return join(env.COPILOT_HOME || join(userHome, ".copilot"), "mcp-config.json");
+    case "antigravity":
+      return join(geminiHome(userHome), "config", "mcp_config.json");
+  }
+}
 
 const readText = (path: string): string | null => {
   try {
@@ -283,11 +298,15 @@ export function createProviders(deps: {
       return resolveExecutable(command, h.env, h.platform);
     },
     version: executableVersion,
-    claudeMcp: (exe, args, timeoutMs) => claudeOutput(exe, args, { timeoutMs, cwd: deps.userHome }),
+    claudeMcp: (exe, args, timeoutMs) =>
+      claudeOutput(exe, args, { timeoutMs, cwd: deps.userHome, env: homeEnvironment(deps.userHome) }),
     readFile: readText,
     mtime: mtimeOf,
     ...deps.probes,
   };
+
+  const configPath = (provider: AgentHarness) =>
+    mcpConfigPath(provider, deps.userHome, homeEnvironment(deps.userHome, deps.host().env));
 
   // agy is a PyInstaller bundle that unpacks a whole runtime on each start, so its `--version` is asked once per
   // binary (path and modified time) and again only on a re-check, not on every status refresh.
@@ -337,7 +356,7 @@ export function createProviders(deps: {
         const found = matching(listed, boardUrl);
         if (!found) {
           // Added with `claude mcp add` in a project folder (local scope), it is only listed from there.
-          const stored = claudeConfigMatch(probes.readFile, deps.userHome, boardUrl);
+          const stored = claudeConfigMatch(probes.readFile, configPath("claude-code"), boardUrl);
           return stored
             ? {
                 registered: true,
@@ -363,7 +382,7 @@ export function createProviders(deps: {
         askError = `claude mcp list failed: ${messageOf(error).slice(0, 120)}`;
       }
     }
-    const stored = claudeConfigMatch(probes.readFile, deps.userHome, boardUrl);
+    const stored = claudeConfigMatch(probes.readFile, configPath("claude-code"), boardUrl);
     return stored
       ? {
           registered: true,
@@ -376,8 +395,7 @@ export function createProviders(deps: {
   };
 
   const copilotMcp = (boardUrl: string): ProviderMcpStatus => {
-    const home = deps.host().env.COPILOT_HOME ?? join(deps.userHome, ".copilot");
-    const path = join(home, "mcp-config.json");
+    const path = configPath("copilot-cli");
     if (probes.readFile(path) === null) return NOT_REGISTERED("No MCP config for Copilot CLI yet");
     const found = matching(entriesInFile(probes.readFile, path), boardUrl);
     return found
@@ -392,8 +410,7 @@ export function createProviders(deps: {
   };
 
   const codexMcp = (boardUrl: string): ProviderMcpStatus => {
-    const home = deps.host().env.CODEX_HOME ?? join(deps.userHome, ".codex");
-    const text = probes.readFile(join(home, "config.toml"));
+    const text = probes.readFile(configPath("codex"));
     if (text === null) return NOT_REGISTERED("No Codex config yet");
     const found = matching(codexMcpEntries(text), boardUrl);
     return found
@@ -406,7 +423,7 @@ export function createProviders(deps: {
    * config. An empty or missing file is no servers yet (agy creates it empty).
    */
   const antigravityMcp = (boardUrl: string): ProviderMcpStatus => {
-    const path = join(geminiHome(deps.userHome), "config", "mcp_config.json");
+    const path = configPath("antigravity");
     const text = probes.readFile(path);
     if (text === null || !text.trim()) return NOT_REGISTERED("No MCP servers set up for Antigravity yet");
     const found = matching(entriesInFile(probes.readFile, path), boardUrl);

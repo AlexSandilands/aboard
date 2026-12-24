@@ -1,6 +1,6 @@
 import type { AgentModelsStatus, ProviderSetting, ProvidersStatus, T3IntegrationStatus } from "@repo/contracts";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createTestHarness } from "../../test/harness.ts";
@@ -373,7 +373,7 @@ describe("providers: Codex", () => {
 
   it("finds the board in config.toml under CODEX_HOME", async () => {
     const read = (p: string) => (p.replace(/\\/g, "/") === "/x/config.toml" ? TOML : null);
-    const { svc } = service({ readFile: read }, { env: { CODEX_HOME: "/x" } });
+    const { svc } = service({ readFile: read }, { env: { CODEX_HOME: "/x" }, userHome: homedir() });
     const codex = providerOf(await svc.status(), "codex");
     expect(codex.cli).toMatchObject({ found: true, path: "/bin/codex" });
     expect(codex.mcp).toMatchObject({ registered: true, name: "my board", scope: "user" });

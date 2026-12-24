@@ -1,5 +1,6 @@
 import {
-  LOCAL_MCP_NAME,
+  CLOUD_MCP_NAME,
+  mcpCommand,
   PARTS_ON_CONNECT,
   PROVIDERS,
   type AppSettings,
@@ -244,7 +245,7 @@ function ProviderOnMachine({
   // The command shows only while the MCP server isn't registered there: once it is, it is noise.
   const command =
     row.status?.cli?.found && row.status.mcp && !row.status.mcp.registered && mcpUrl
-      ? info.mcpCommand?.(LOCAL_MCP_NAME, mcpUrl)
+      ? mcpCommand(row.id, CLOUD_MCP_NAME, mcpUrl)
       : undefined;
   const label = `${info.label} CLI path on ${machineName}`;
   const control = (

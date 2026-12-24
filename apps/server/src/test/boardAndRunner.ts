@@ -217,13 +217,17 @@ export async function createBoardAndRunner(options: PairOptions = {}) {
   /** The machines added beside the first one (`addRunner`). */
   const others: Array<{ app: typeof runner; line: MachineLine }> = [];
   /** Connects one more machine, with a connection of its own. Its projects' folders are the test's to set up. */
-  const addRunner = async (name: string, own: { worktreesDir?: string; integrations?: IntegrationOverrides } = {}) => {
+  const addRunner = async (
+    name: string,
+    own: { worktreesDir?: string; userHome?: string; integrations?: IntegrationOverrides } = {},
+  ) => {
     let made: MachineLine;
     const reach = netOf(() => made);
     const app = createTestHarness({
       role: "runner",
       cortex: () => made.cortex(),
       ...(own.worktreesDir ? { worktreesDir: own.worktreesDir } : {}),
+      ...(own.userHome ? { userHome: own.userHome } : {}),
       integrations: { now: () => clock.now, readRemote: () => null, ...own.integrations },
     });
     app.services.settings.update({ machineName: name });
