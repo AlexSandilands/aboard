@@ -4,7 +4,7 @@ import { HarnessIcon } from "~/components/sessions/SessionParts";
 import { useOpenSettings } from "~/components/settings/shell/settingsNavigation";
 import { MenuItem } from "~/components/ui/menu";
 import { api } from "~/lib/api";
-import { useMachineFocus } from "~/state/fleet";
+import { machineAnchor } from "~/state/fleet";
 import type { HandoffCli } from "./handoff.logic";
 
 /**
@@ -20,7 +20,7 @@ function CheckMachineOnOpen({ machineId }: { machineId: string }) {
 
 /**
  * A menu's "New … session" items. One the machine holding the task can't open stays in place, greyed, with why under
- * it and a link to that machine's card, where the fix is (docs/features/fleet.md#ready-for).
+ * it and a link to that machine's settings, where the fix is (docs/features/fleet.md#ready-for).
  */
 export function SessionLaunchItems({
   clis,
@@ -34,29 +34,26 @@ export function SessionLaunchItems({
   onPick: (harness: AgentHarness) => void;
 }) {
   const openSettings = useOpenSettings();
-  const openCard = (machineId: string) => {
-    useMachineFocus.getState().focus(machineId);
-    openSettings("server.fleet.list");
-  };
+  const openMachine = (machineId: string) => openSettings(machineAnchor(machineId));
   return (
     <>
       {machine ? <CheckMachineOnOpen machineId={machine.id} /> : null}
       {clis.map(({ harness, unavailable }) =>
         unavailable && machine ? (
-          // Greyed, with why under it and a link to the machine's card, where the fix is. The whole row is that link:
+          // Greyed, with why under it and a link to the machine's settings, where the fix is. The whole row is that link:
           // a session can't start from it.
           <MenuItem
             key={harness}
             className="items-start"
-            aria-label={`${label(harness)} ${unavailable}. Open ${machine.name}'s card`}
-            onClick={() => openCard(machine.id)}
+            aria-label={`${label(harness)} ${unavailable}. Open ${machine.name}'s settings`}
+            onClick={() => openMachine(machine.id)}
           >
             <HarnessIcon harness={harness} className="mt-1 opacity-50" />
             <span className="flex min-w-0 flex-col">
               <span className="text-muted-foreground">{label(harness)}</span>
               <span className="text-xs text-muted-foreground">{unavailable}.</span>
               <span className="text-xs text-info-foreground underline underline-offset-2">
-                Open {machine.name}'s card
+                Open {machine.name}'s settings
               </span>
             </span>
           </MenuItem>

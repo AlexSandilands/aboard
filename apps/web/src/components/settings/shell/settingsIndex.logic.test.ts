@@ -165,7 +165,7 @@ describe("settings links", () => {
   });
 });
 
-/** The component names a source renders, and the files its imports bring them from. */
+/** The component names a source renders, with the hooks it calls (one can bring what it renders), and the files its imports bring them from. */
 function rendered(source: string, file: string) {
   const imports = new Map<string, string>();
   for (const [, names, from] of source.matchAll(/import (?:type )?\{([^}]+)\} from "([^"]+)"/g)) {
@@ -173,7 +173,10 @@ function rendered(source: string, file: string) {
     const path = from!.startsWith("~/") ? posix.join(SRC, from!.slice(2)) : posix.join(posix.dirname(file), from!);
     for (const name of names!.split(",")) imports.set(name.trim(), path.replace(/(\.tsx)?$/, ".tsx"));
   }
-  return { imports, tags: new Set([...source.matchAll(/<([A-Z]\w+)/g)].map((match) => match[1]!)) };
+  return {
+    imports,
+    tags: new Set([...source.matchAll(/<([A-Z]\w+)|\b(use[A-Z]\w+)\(/g)].map((match) => (match[1] ?? match[2])!)),
+  };
 }
 
 /** The setting ids each page renders, following its components from the page's `case` in SettingsPage.tsx down. */
@@ -189,7 +192,7 @@ function idsByPage(): Map<string, string[]> {
   };
   const pages = new Map<string, string[]>();
   const blocks = source.split(/\n    case /).slice(1);
-  for (const block of [...blocks, `"projects": <ProjectSettingsPage />`]) {
+  for (const block of [...blocks, `"projects": <ProjectSettingsPage />`, `"cortex": <CortexPage />`]) {
     const page = /^"([^"]+)"/.exec(block)![1]!;
     const text = block.split("\n  }\n}")[0]!;
     const ids = idsIn(text);

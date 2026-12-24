@@ -1,4 +1,4 @@
-import { SailLimits, SailLimitsOverride } from "@repo/contracts";
+import { OwnSailLimits } from "@repo/contracts";
 import { parseJson } from "../database.ts";
 import { routesOf, type MachineRecord } from "./fleet.ts";
 import type { Sql } from "./sql.ts";
@@ -58,6 +58,11 @@ const rowOf = (m: ServerMachineRecord): Row => ({
   created_at: m.createdAt,
 });
 
+/** A machine's own switches (Share session history, Takes new work), each on until the owner switches it off. */
+export type MachineSwitch = "shareSessions" | "takesWork";
+
+const SWITCH_COLUMNS: Record<MachineSwitch, string> = { shareSessions: "share_sessions", takesWork: "takes_work" };
+
 /** The server's machines, in `server.sqlite`. */
 export function createServerMachinesRepo(sql: Sql) {
   return {
@@ -93,66 +98,26 @@ export function createServerMachinesRepo(sql: Sql) {
       sql.run("DELETE FROM machines WHERE id = ?", id);
     },
 
-    /** The boards the machine doesn't take new work from, and since when. */
-    offBoards(machineId: string): Map<string, string> {
-      const rows = sql.all<{ board_id: string; off_at: string }>(
-        "SELECT board_id, off_at FROM machine_boards WHERE machine_id = ? AND off_at IS NOT NULL",
-        machineId,
-      );
-      return new Map(rows.map((r) => [r.board_id, r.off_at]));
-    },
-    setOff(machineId: string, boardId: string, at: string | null): void {
-      sql.run(
-        `INSERT INTO machine_boards (machine_id, board_id, off_at) VALUES (?, ?, ?)
-         ON CONFLICT(machine_id, board_id) DO UPDATE SET off_at = excluded.off_at`,
-        machineId,
-        boardId,
-        at,
-      );
-    },
-
-    /** Share session history; on for a machine that isn't on the list. */
-    sharesSessions(machineId: string): boolean {
-      const row = sql.get<{ v: number }>("SELECT share_sessions AS v FROM machines WHERE id = ?", machineId);
+    /** One of its switches; on for a machine that isn't on the list. */
+    isOn(machineId: string, key: MachineSwitch): boolean {
+      const row = sql.get<{ v: number }>(`SELECT ${SWITCH_COLUMNS[key]} AS v FROM machines WHERE id = ?`, machineId);
       return row ? row.v === 1 : true;
     },
-    setSharesSessions(machineId: string, on: boolean): void {
-      sql.run("UPDATE machines SET share_sessions = ? WHERE id = ?", on ? 1 : 0, machineId);
+    setSwitch(machineId: string, key: MachineSwitch, on: boolean): void {
+      sql.run(`UPDATE machines SET ${SWITCH_COLUMNS[key]} = ? WHERE id = ?`, on ? 1 : 0, machineId);
     },
 
-    /** The limits of the machine for all boards together; null while it has none. */
-    sailLimits(machineId: string): SailLimits | null {
+    /** The limits set for the machine, for all boards together; null while it has none of its own. */
+    sailLimits(machineId: string): OwnSailLimits | null {
       const row = sql.get<{ v: string | null }>("SELECT sail_limits_json AS v FROM machines WHERE id = ?", machineId);
-      return SailLimits.safeParse(parseJson(row?.v ?? null)).data ?? null;
+      return OwnSailLimits.safeParse(parseJson(row?.v ?? null)).data ?? null;
     },
-    setSailLimits(machineId: string, limits: SailLimits | null): void {
+    setSailLimits(machineId: string, limits: OwnSailLimits | null): void {
       sql.run(
         "UPDATE machines SET sail_limits_json = ? WHERE id = ?",
         limits === null ? null : JSON.stringify(limits),
         machineId,
       );
-    },
-    /** A board's own limits on the machine, under the machine's; null while it follows the machine. */
-    boardLimits(machineId: string, boardId: string): SailLimitsOverride | null {
-      const row = sql.get<{ v: string | null }>(
-        "SELECT sail_limits_json AS v FROM machine_boards WHERE machine_id = ? AND board_id = ?",
-        machineId,
-        boardId,
-      );
-      return SailLimitsOverride.safeParse(parseJson(row?.v ?? null)).data ?? null;
-    },
-    setBoardLimits(machineId: string, boardId: string, limits: SailLimitsOverride | null): void {
-      sql.run(
-        `INSERT INTO machine_boards (machine_id, board_id, sail_limits_json) VALUES (?, ?, ?)
-         ON CONFLICT(machine_id, board_id) DO UPDATE SET sail_limits_json = excluded.sail_limits_json`,
-        machineId,
-        boardId,
-        limits === null ? null : JSON.stringify(limits),
-      );
-    },
-    /** What is a board's own on every machine goes with it. */
-    forgetBoard(boardId: string): void {
-      sql.run("DELETE FROM machine_boards WHERE board_id = ?", boardId);
     },
   };
 }

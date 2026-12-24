@@ -2,7 +2,7 @@ import type { Machine, MachineProjectView } from "@repo/contracts";
 import { T3Code } from "~/components/handoff/providerIcons";
 import { useOpenSettings } from "~/components/settings/shell/settingsNavigation";
 import { Spinner } from "~/components/ui/spinner";
-import { useAddMachineProjectToT3, useMachineFocus, useMachineProjectT3 } from "~/state/fleet";
+import { machineT3Anchor, useAddMachineProjectToT3, useMachineProjectT3 } from "~/state/fleet";
 import { CHECKOUT_T3_ACTIONS, checkoutT3Line } from "./fleet.logic";
 
 /**
@@ -24,9 +24,7 @@ export function CheckoutT3Line({ machine, view }: { machine: Machine; view: Mach
   if (!line) return null;
   const act = () => {
     if (line.action === "connect") {
-      // The card's T3 Code part, brought into view: on the Cortex page this is, from a project's settings too.
-      useMachineFocus.getState().focus(machine.id);
-      openSettings("server.fleet.list");
+      openSettings(machineT3Anchor(machine.id));
     } else if (line.action) {
       add.mutate({ machineId: machine.id, projectId: view.projectId });
     }

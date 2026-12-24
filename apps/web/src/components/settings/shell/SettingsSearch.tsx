@@ -15,7 +15,7 @@ import { entryAt, settingsIndex, settingsLocation, type SettingsIndexEntry } fro
 import { SettingsAskRow, type AskState } from "../SettingsAskRow";
 import { askMachine, askMachines, askStatus } from "../providers.logic";
 import { orderMachines } from "../agents/machineProviders.logic";
-import { useThisComputerInstanceId } from "../fleet/ThisComputerRow";
+import { useThisComputerInstanceId } from "../fleet/thisComputer";
 import { DESKTOP_ONLY_SECTIONS, isPageShown } from "./settingsNav.logic";
 import { useSettingsSetup } from "./useSettingsSetup";
 import { askEntries, initialActive, isSearchShortcut, moveResult, searchSettings } from "./settingsSearch.logic";

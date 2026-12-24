@@ -28,9 +28,6 @@ import {
   serverReleaseBaseUrl,
   type Device,
   type Machine,
-  type MachineBoardInput,
-  type MachineBoardState,
-  type SailLimitsOverride,
   type MachineCapability,
   type MachineCheckout,
   type MachineDescriptor,
@@ -72,6 +69,7 @@ export interface FleetDeps {
   releaseUrl: string | null;
   /** Where a machine that opens the connection itself reaches this board. */
   joinAddress: () => JoinAddress;
+  cortexOn: () => FleetResponse["cortexOn"];
   /**
    * After each pass of a machine's link that finds it connected: as it comes up, and on every check after (about every
    * 30 seconds), so what was given up on while it seemed up is looked at again too.
@@ -86,12 +84,8 @@ export interface FleetDeps {
    * has the store it always had there, and `/b/<board id>` for every other. Nothing for a board alone on its server.
    */
   addressOn?: (machine: MachineRecord) => string;
-  /** Which boards of the server a machine works for (ADR 0038); none on a server with one board. */
+  /** The server's other boards, which share its machines (ADR 0038); none in a test of one board. */
   boards?: {
-    worksHere(machineId: string): boolean;
-    list(machineId: string): MachineBoardState[] | null;
-    set(machineId: string, boardId: string, on: boolean): void;
-    setLimits(machineId: string, boardId: string, limits: SailLimitsOverride | null): void;
     /** Replaces the machine on this board with `run`, and has the server's other boards follow (SharedMachines). */
     replace<T>(oldId: string, freshId: string, actor: string, run: () => T): T;
   };
@@ -203,11 +197,6 @@ export interface FleetIntegration {
    * the machine, which that board did.
    */
   dropHere(id: string): void;
-  /**
-   * Switches the machine on or off for a board of the server. Off, it takes no new work from that board and finishes
-   * what it holds for it, which comes back as usual. Throws NOT_FOUND, and CONFLICT on a server with one board.
-   */
-  setForBoard(id: string, boardId: string, input: MachineBoardInput): Machine;
   /**
    * Tells the machine the server deleted a board, so that it removes its store of it. Nothing for a machine from
    * before stores, which has none. `unreachable` when it can't be told now, so it keeps the store; throws CONFLICT, with
@@ -336,6 +325,7 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
       t3: entry?.status?.t3 ?? null,
       pushes: entry?.status?.pushes ?? null,
       os: entry?.status?.os ?? null,
+      kind: record.kind,
       readiness: entry?.status?.readiness ?? null,
       fixes: entry?.capabilities?.includes("prerequisiteFixes") ? { sudo: entry.status?.sudo ?? null } : null,
       updatesWithApp: entry?.updatesWithApp ?? false,
@@ -352,11 +342,10 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
       lastSeenAt: record.lastSeenAt,
       createdAt: record.createdAt,
       replaces: replacesOf(record),
-      worksHere: deps.boards?.worksHere(record.id) ?? true,
+      takesWork: fleet().takesWork(record.id),
       shareSessions: fleet().sharesSessions(record.id),
       // The machine's own switch, as it last reported it: only its owner sets it, so nothing here writes it.
       machineSharesSessions: entry?.status?.sharesSessions ?? null,
-      boards: deps.boards?.list(record.id) ?? null,
       trust: trust.level,
       thisComputer: trust.thisComputer,
       ...demoReports.get(record.id),
@@ -495,6 +484,7 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
       platform: status?.platform ?? null,
       logins: status?.logins ?? null,
       timeZone: status?.timeZone ?? null,
+      kind: status?.kind ?? null,
     });
 
     const behind = compareReleaseVersions(descriptor.version, BRAND.version) < 0;
@@ -749,6 +739,7 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
       releaseAvailable,
       providersInUse: providersInUse(deps.services()),
       joinAddress: deps.joinAddress(),
+      cortexOn: deps.cortexOn(),
     }),
 
     acceptConnection(device, socket) {
@@ -801,17 +792,6 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
       closeLink(live.get(id));
       live.delete(id);
       forgetHere(machine);
-    },
-
-    setForBoard(id, boardId, { on, limits }) {
-      const machine = fleet().get(id);
-      const boards = deps.boards?.list(id);
-      if (!deps.boards || !boards)
-        throw new AppError("CONFLICT", "This server has one board, which every machine works for.");
-      if (!boards.some((b) => b.id === boardId)) throw new AppError("NOT_FOUND", `Board not found: ${boardId}`);
-      if (on !== undefined) deps.boards.set(id, boardId, on);
-      if (limits !== undefined) deps.boards.setLimits(id, boardId, limits);
-      return compose(fleet().get(machine.id));
     },
 
     async dropStore(id, boardId) {

@@ -9,10 +9,10 @@ import { describe, expect, it } from "vitest";
 import {
   checklistInput,
   checksBadge,
+  countFailingChecks,
   EMPTY_FORM,
   formOf,
   lastVerifyView,
-  projectNeeds,
   proposedLine,
   readForm,
   verifyStepView,
@@ -223,19 +223,9 @@ describe("on the machine card", () => {
     });
   });
 
-  it("lists every project's failing checks for Needs you, named with the project", () => {
+  it("counts the failing checks of every project on it", () => {
     const project = { projectId: "p", title: "aboard", checks: checks() } as MachineProjectView;
-    expect(projectNeeds([project, { ...project, projectId: "q", checks: null }])).toEqual([
-      {
-        id: "project:p:a",
-        group: "cli",
-        name: "pnpm 11",
-        state: "missing",
-        words: "Missing · aboard",
-        detail: "not there",
-        fix: { command: "corepack enable pnpm", where: "machine" },
-        fixId: null,
-      },
-    ]);
+    expect(countFailingChecks([project, { ...project, projectId: "q" }, { ...project, checks: null }])).toBe(2);
+    expect(countFailingChecks([])).toBe(0);
   });
 });

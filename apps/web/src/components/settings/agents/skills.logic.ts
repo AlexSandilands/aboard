@@ -65,17 +65,6 @@ export function syncLine(sync: MachineSkillSync, connected: boolean): { tone: St
   }
 }
 
-/** The Fleet card's words ("Skills: up to date", "Skills: 2 differ"); null before the first sync, or never. */
-export function fleetSkillsLine(sync: MachineSkillSync | undefined): { tone: StatusTone; label: string } | null {
-  if (!sync) return null;
-  if (sync.state === "failed") return { tone: "danger", label: "Skills: the last sync failed" };
-  if (sync.state !== "synced") return null;
-  const differ = skillsThatDiffer(sync).length;
-  return differ > 0
-    ? { tone: "warning", label: `Skills: ${differ} ${differ === 1 ? "differs" : "differ"}` }
-    : { tone: "success", label: "Skills: up to date" };
-}
-
 /** The skills a machine reported as changed there, with the agent apps each is changed in. */
 export function differing(sync: MachineSkillSync): Array<{ name: string; where: string[] }> {
   return skillsThatDiffer(sync).map((name) => ({

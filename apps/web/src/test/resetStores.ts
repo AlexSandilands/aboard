@@ -2,7 +2,6 @@ import type { StoreApi } from "zustand";
 import { afterEach } from "vitest";
 import { useThemeEditorStore } from "~/components/settings/theme/themeEditorStore";
 import { useConnection } from "~/state/connection";
-import { useMachineFocus } from "~/state/fleet";
 import * as ui from "~/state/ui";
 
 // Vitest setup: the files in a worker share their modules (`isolate: false` in vite.config.ts), so a store one test
@@ -14,7 +13,6 @@ const isStore = (value: unknown): value is Store =>
 
 const stores: Store[] = [
   useConnection,
-  useMachineFocus,
   useThemeEditorStore,
   ...Object.values(ui as Record<string, unknown>).filter(isStore),
 ];

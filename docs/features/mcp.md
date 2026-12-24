@@ -223,7 +223,8 @@ Nothing starts on a task until the user has approved it
 - An agent on a machine the user trusts ([machine trust](cortex.md#machine-trust)) reads how: on Trusted, that its task
   waits in Backlog for the user to move it to Planned, and `move_task` or `update_task` to Planned is refused; on Full
   trust, that Sail starts it only once it is flagged, which it does only when told to. The skill and `CORTEX_INSTRUCTIONS`
-  say the same.
+  say the same. What agents read names the setting and its choices as the Cortex page does (Tasks its agents create: Wait
+  for me, Go to Backlog, Can start by themselves), never the levels' own names, which the user doesn't see.
 
 ### Automations agents write
 

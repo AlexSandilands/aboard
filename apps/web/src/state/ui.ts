@@ -618,3 +618,28 @@ export const usePanel = create<PanelState>()((set) => ({
   planEditorRequest: 0,
   requestPlanEditor: () => set((s) => ({ planEditorRequest: s.planEditorRequest + 1 })),
 }));
+
+/** How the Cortex page shows its machines, per device. */
+export type CortexPageMode = "map" | "list";
+
+interface CortexPageState {
+  mode: CortexPageMode;
+  setMode: (mode: CortexPageMode) => void;
+}
+
+export const useCortexPage = create<CortexPageState>()(
+  persist(
+    (set) => ({
+      mode: "map",
+      setMode: (mode) => set({ mode }),
+    }),
+    {
+      name: storageKey("cortex-page"),
+      merge: (persisted, current) => ({
+        ...current,
+        mode: (persisted as Partial<CortexPageState> | undefined)?.mode === "list" ? "list" : "map",
+      }),
+      partialize: ({ mode }) => ({ mode }),
+    },
+  ),
+);

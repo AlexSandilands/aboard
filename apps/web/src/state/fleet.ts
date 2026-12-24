@@ -2,7 +2,6 @@ import {
   machineT3Ready,
   type ConnectMachineT3Response,
   type Machine,
-  type MachineBoardInput,
   type MachineCheckoutCheck,
   type MachineFixesResponse,
   type MachineFixId,
@@ -32,7 +31,6 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { create } from "zustand";
 import { toastManager } from "~/components/ui/toast";
 import { api } from "~/lib/api";
 import { queryKeys } from "./queries";
@@ -44,13 +42,14 @@ import { queryKeys } from "./queries";
 
 const enc = encodeURIComponent;
 
+export const fleetQuery = {
+  queryKey: queryKeys.fleet,
+  queryFn: ({ signal }: { signal: AbortSignal }) => api<FleetResponse>("/api/fleet", { signal }),
+};
+
 /** `enabled` false reads nothing (a card whose task no machine holds), sharing the cache with every other reader. */
 export function useFleet(enabled = true) {
-  return useQuery({
-    queryKey: queryKeys.fleet,
-    queryFn: ({ signal }) => api<FleetResponse>("/api/fleet", { signal }),
-    enabled,
-  });
+  return useQuery({ ...fleetQuery, enabled });
 }
 
 /**
@@ -88,15 +87,6 @@ export function useRemoveMachine() {
   return useMutation({
     mutationFn: (id: string) => api<void>(`/api/fleet/${enc(id)}`, { method: "DELETE" }),
     onError: failed("Couldn't remove the machine"),
-  });
-}
-
-/** Whether the machine works for a board of this server, and what the board asks of its limits for itself. */
-export function useSetMachineBoard() {
-  return useMutation({
-    mutationFn: ({ id, boardId, ...input }: MachineBoardInput & { id: string; boardId: string }) =>
-      api<Machine>(`/api/fleet/${enc(id)}/boards/${enc(boardId)}`, { method: "PUT", body: input }),
-    onError: failed("Couldn't change what the machine does for the board"),
   });
 }
 
@@ -332,23 +322,11 @@ export function useAddMachineProjectToT3() {
   });
 }
 
-/**
- * A machine to open and bring into view on the Cortex page, set by whatever sends the user there to do something
- * about it: the part that connects its T3 Code, or the whole card, which Settings itself scrolls to when it is opened
- * at `machineAnchor`. The page clears it once shown.
- */
-export const useMachineFocus = create<{
-  id: string | null;
-  part: "t3" | "card";
-  focus: (id: string | null, part?: "t3" | "card") => void;
-}>((set) => ({
-  id: null,
-  part: "t3",
-  focus: (id, part = "t3") => set({ id, part }),
-}));
-
-/** The settings target of a machine's card. */
+/** The settings target of a machine: the Cortex page opens with it picked. */
 export const machineAnchor = (id: string): string => `server.fleet.machine.${id}`;
+
+/** The same, with the window that connects its T3 Code open. */
+export const machineT3Anchor = (id: string): string => `${machineAnchor(id)}.t3`;
 
 // --- A project's checklist on each machine (docs/features/fleet.md#a-projects-checklist) ---
 

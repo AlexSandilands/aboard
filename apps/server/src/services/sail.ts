@@ -53,12 +53,12 @@ import {
   type SailRun,
   type SailRunPage,
   type RunMachine,
+  type OwnSailLimits,
   type SailLimits,
   type MachineSailConfig,
   type UpdateSailLimitsInput,
+  OwnSailLimits as OwnSailLimitsSchema,
   SailLimits as SailLimitsSchema,
-  type SailLimitsOverride,
-  boardLimitsOn,
   limitsOf,
   type SailElsewhere,
   type SailModeRow,
@@ -513,14 +513,15 @@ export const RUN_REQUEST_TTL_MS = 60 * 60_000;
 const RETRIED_AFTER_RESTART: ReadonlySet<string> = new Set([SAIL_REVIEW_PRS, SAIL_FIX_PRS]);
 
 /**
- * A machine's Sail limits as a board sees them. `limits` are the machine's (for every board, once its machines are the
- * server's), its own once set, else the board's (`own: false`); `here` are what this board's runs there go by, under
- * what the board set for itself.
+ * A machine's Sail limits as a board sees them (for every board, once its machines are the server's). `limits` are all of
+ * them: those `set` for the machine, and the board's for the rest.
  */
 export interface MachineLimits {
   limits: SailLimits;
+  /** Those that are the machine's own; null for none. */
+  set: OwnSailLimits | null;
+  /** Whether any is its own. */
   own: boolean;
-  here: SailLimits;
   /** The machine works for several boards, so `limits` hold for all of them together. */
   shared: boolean;
 }
@@ -566,18 +567,14 @@ export function createSailService(
     autoPause?: boolean;
     /** The board's services, for an automation's `retryRefusal` that reads beyond the runs (Task sessions). */
     services?: () => Services;
-    /**
-     * On a server with several boards, once its machines are its own (ADR 0038): their limits for every board, and
-     * what this board set of them for itself.
-     */
+    /** On a server with several boards, once its machines are its own (ADR 0038): their limits, for every board. */
     sharedLimits?: {
       ready(): boolean;
       of(machineId: string): {
-        totals: SailLimits | null;
-        ownTotals: boolean;
-        override: SailLimitsOverride | null;
+        set: OwnSailLimits | null;
+        defaults: SailLimits | null;
       } | null;
-      setTotals(machineId: string, limits: SailLimits | null): void;
+      setTotals(machineId: string, limits: OwnSailLimits | null): void;
     };
   },
 ): SailService {
@@ -1219,20 +1216,16 @@ export function createSailService(
   const machineLimitsOf = (machineId: string): MachineLimits => {
     if (!repos.fleet.get(machineId)) throw new AppError("NOT_FOUND", `Machine ${machineId} not found`);
     const shared = deps.sharedLimits?.ready() ? deps.sharedLimits.of(machineId) : null;
-    if (shared) {
-      const limits = shared.totals ?? limitsOf(loadSailEngine(repos));
-      return { limits, own: shared.ownTotals, here: boardLimitsOn(limits, shared.override), shared: true };
-    }
-    const own = repos.fleet.sailLimits(machineId);
-    const limits = own ?? limitsOf(loadSailEngine(repos));
-    return { limits, own: own !== null, here: limits, shared: false };
+    const set = shared ? shared.set : repos.fleet.sailLimits(machineId);
+    const limits = { ...(shared?.defaults ?? limitsOf(loadSailEngine(repos))), ...set };
+    return { limits, set, own: set !== null, shared: shared !== null };
   };
 
   const cloudMachineConfig = (machineId: string): ReturnType<SailService["machineConfig"]> => {
     const limits = machineLimitsOf(machineId);
     return {
       paused: loadSailStatus(repos).paused,
-      engine: { ...loadSailEngine(repos), ...limits.here },
+      engine: { ...loadSailEngine(repos), ...limits.limits },
       ...(limits.shared ? { machineTotals: limits.limits } : {}),
       approvals: repos.gated(),
     };
@@ -1822,8 +1815,8 @@ export function createSailService(
       return stranded.length;
     },
     setMachineLimits(machineId, input) {
-      const { reset, ...patch } = input;
-      const current = machineLimitsOf(machineId).limits;
+      const { reset, maxConcurrent, ...patch } = input;
+      const { limits: current, set } = machineLimitsOf(machineId);
       const shared = deps.sharedLimits?.ready() ? deps.sharedLimits : null;
       if (reset) {
         if (shared) shared.setTotals(machineId, null);
@@ -1834,16 +1827,21 @@ export function createSailService(
           });
         return machineLimitsOf(machineId);
       }
-      const next = SailLimitsSchema.safeParse({
-        ...current,
+      // Only what is set here becomes the machine's own: the rest goes on following Agent controls.
+      const { maxConcurrent: had, ...others } = set ?? {};
+      const number = maxConcurrent === undefined ? had : maxConcurrent;
+      const next = OwnSailLimitsSchema.safeParse({
+        ...others,
         ...patch,
-        quietHours: { ...current.quietHours, ...patch.quietHours },
+        ...(number == null ? {} : { maxConcurrent: number }),
+        ...(patch.quietHours ? { quietHours: { ...current.quietHours, ...patch.quietHours } } : {}),
       });
       if (!next.success) throw new AppError("VALIDATION", "Invalid Sail limits", next.error.issues);
-      if (shared) shared.setTotals(machineId, next.data);
+      const own = Object.keys(next.data).length > 0 ? next.data : null;
+      if (shared) shared.setTotals(machineId, own);
       else
         core.write((fx) => {
-          repos.fleet.setSailLimits(machineId, next.data);
+          repos.fleet.setSailLimits(machineId, own);
           fx.sail();
         });
       return machineLimitsOf(machineId);

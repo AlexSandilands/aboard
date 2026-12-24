@@ -114,6 +114,14 @@ describe("parseSettingsTarget", () => {
 
   it("reads targets from when the server's sections were in Integrations", () => {
     expect(parseSettingsTarget("integrations.fleet")).toEqual({ page: "cortex", anchor: "server.fleet" });
+    expect(redirectSettingsTarget("integrations.fleet.list")).toBe("server.fleet");
+    expect(redirectSettingsTarget("server.fleet.list")).toBe("server.fleet");
+    expect(redirectSettingsTarget("server.fleet.always-on")).toBe("server.moves");
+    // A machine's own address isn't moved: the Cortex page opens with it picked.
+    expect(parseSettingsTarget("server.fleet.machine.m2")).toEqual({
+      page: "cortex",
+      anchor: "server.fleet.machine.m2",
+    });
     expect(redirectSettingsTarget("integrations.devices.add")).toBe("server.devices.add");
     expect(redirectSettingsTarget("integrations.boards.files")).toBe("server.boards.files");
     expect(redirectSettingsTarget("integrations.boards.import")).toBe("server.boards.files");

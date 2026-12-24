@@ -4,7 +4,7 @@ import { useRemoveMachine } from "~/state/fleet";
 import { removeMachineText } from "./fleet.logic";
 import { Callout } from "./parts";
 
-/** Asks before the board forgets a machine, on its card and in the Add machine window. */
+/** Asks before the board forgets a machine, in the Add machine window. */
 export function RemoveMachineCallout({
   machine,
   onRemoved,

@@ -344,7 +344,16 @@ const SCROLL_REQUEST_TTL_MS = 3000;
  * The page's scroll area. It brings a requested section or row into view once it has rendered (content may still be
  * loading). On first mount with nothing requested it honours the URL hash, so a reload lands where it was.
  */
-export function SettingsScroller({ children, className }: { children: ReactNode; className?: string }) {
+export function SettingsScroller({
+  children,
+  className,
+  fit = false,
+}: {
+  children: ReactNode;
+  className?: string;
+  /** The page is one card whose sides scroll by themselves where they fit side by side (`SplitCard`'s `panes`). */
+  fit?: boolean;
+}) {
   const { page, inEditor } = useSettingsLocation();
   const ref = useRef<HTMLDivElement>(null);
   const target = useSettingsNav((s) => s.scrollTarget);
@@ -423,8 +432,16 @@ export function SettingsScroller({ children, className }: { children: ReactNode;
   return (
     // Opaque, with the grain scrolling along (bg-local), so Chromium scrolls it on the compositor, as the board's
     // scroller does. Over the main area's background it repainted the whole screen on every scroll frame.
-    <div ref={ref} className={cn("min-h-0 flex-1 overflow-y-auto bg-background surface-grain bg-local", className)}>
-      <div className="mx-auto w-full max-w-4xl space-y-8 px-4 pt-4 pb-24 sm:px-6">
+    <div
+      ref={ref}
+      data-settings-scroller=""
+      className={cn(
+        "min-h-0 flex-1 overflow-y-auto bg-background surface-grain bg-local",
+        fit && "[container-type:size]",
+        className,
+      )}
+    >
+      <div className={cn("mx-auto w-full max-w-4xl space-y-8 px-4 pt-4 pb-24 sm:px-6", fit && "@min-[51rem]:pb-4")}>
         {isScopedPage(page) && !inEditor ? <ScopedPage>{children}</ScopedPage> : children}
       </div>
     </div>

@@ -16,7 +16,7 @@ import {
 } from "lucide-react";
 import { type ReactNode, useId, useState } from "react";
 import { orderMachines } from "~/components/settings/agents/machineProviders.logic";
-import { useThisComputerInstanceId } from "~/components/settings/fleet/ThisComputerRow";
+import { useThisComputerInstanceId } from "~/components/settings/fleet/thisComputer";
 import { StatusDot } from "~/components/settings/shell/settingsLayout";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";

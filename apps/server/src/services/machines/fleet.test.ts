@@ -88,7 +88,7 @@ describe("fleet", () => {
       t3Status: () => h.integrations.t3Status(),
     });
     const fleet = createFleetService(core, {
-      of: () => true,
+      isOn: () => true,
       settable: () => false,
       set: () => {
         throw new AppError("CONFLICT", "not on the list");

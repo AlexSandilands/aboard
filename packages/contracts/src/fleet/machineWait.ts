@@ -7,12 +7,12 @@ import type { ProviderId } from "../providers/providers.ts";
 // start. How busy the machine is isn't asked: it starts the task itself, once it has room.
 
 /**
- * `not-for-board`: switched off for this board (ADR 0038). `offline`: not connected. `update`: too old. `not-set-up`: no folder for the project. `signed-out`: no agent works
+ * `not-taking-work`: Takes new work is off for it. `offline`: not connected. `update`: too old. `not-set-up`: no folder for the project. `signed-out`: no agent works
  * there. `t3`: T3 Code, the only provider in use, can't start threads there. `no-provider`: the board uses none, so no
  * machine can start anything.
  */
 export type MachineWaitReason =
-  | "not-for-board"
+  | "not-taking-work"
   | "offline"
   | "update"
   | "not-set-up"
@@ -30,7 +30,7 @@ export type WaitMachine = Pick<
   Machine,
   "name" | "connection" | "logins" | "t3" | "readiness" | "runsSail" | "projectsSetUp"
 > &
-  Partial<Pick<Machine, "worksHere" | "id">>;
+  Partial<Pick<Machine, "takesWork" | "id">>;
 
 /** What machineWait reads of a project. */
 export interface WaitProject {
@@ -54,10 +54,10 @@ export function machineWait(
   providersInUse?: readonly ProviderId[],
 ): MachineWait | null {
   const { name } = machine;
-  if (machine.worksHere === false) {
+  if (machine.takesWork === false) {
     return {
-      reason: "not-for-board",
-      detail: `${name} doesn't work for this board; switch it on under Settings → Cortex`,
+      reason: "not-taking-work",
+      detail: `${name} doesn't take new work; switch it on under Settings → Cortex`,
     };
   }
   if (machine.connection === "needs-update" || (machine.connection === "connected" && machine.runsSail === false)) {

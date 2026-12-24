@@ -12,7 +12,6 @@ import {
   ReplaceMachineInput,
   RequestMachineUpdateInput,
   UpdateMachineInput,
-  MachineBoardInput,
   SetMachineTrustInput,
   MachineProvidersQuery,
   RescanMachineProvidersInput,
@@ -100,13 +99,6 @@ export function registerFleetRoutes(app: Hono, ctx: AppContext): void {
       if (input.shareSessions !== undefined) void integrations.remoteWork.syncSettings(id).catch(() => {});
       return c.json(machine);
     }),
-  );
-  // Which boards of the server the machine works for (ADR 0038).
-  app.put(
-    "/api/fleet/:id/boards/:boardId",
-    handle(async (c) =>
-      c.json(fleet.setForBoard(idParam(c), c.req.param("boardId") ?? "", await parseBody(c, MachineBoardInput))),
-    ),
   );
   app.delete(
     "/api/fleet/:id",

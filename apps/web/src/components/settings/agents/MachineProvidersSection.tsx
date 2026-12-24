@@ -17,7 +17,7 @@ import {
   useSetMachineCliPath,
 } from "~/state/fleet";
 import { BlurInput } from "../shell/BlurInput";
-import { useThisComputerInstanceId } from "../fleet/ThisComputerRow";
+import { useThisComputerInstanceId } from "../fleet/thisComputer";
 import { cliPathRowId, versionOf } from "../providers.logic";
 import {
   CommandSnippet,
