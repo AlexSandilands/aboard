@@ -1200,11 +1200,10 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
     if (zone) applyTimeZone(zone);
     // Those of a bring a stop cut short open held, and `start` takes them off again before anything else.
     for (const id of boardsBringing(store)) held.add(id);
-    // Before any board is opened: they read their settings from the server's database.
-    const byDefault = records().toSorted((a, b) => Number(a.archivedAt !== null) - Number(b.archivedAt !== null));
+    // Before any board is opened: they read their settings from the server's database. The first board leads the list.
     cutOver(
       store,
-      inMemory ? [] : byDefault.map((b) => ({ name: b.name, dbPath: boardConfig(config, b).dbPath })),
+      inMemory ? [] : records().map((b) => ({ name: b.name, dbPath: boardConfig(config, b).dbPath })),
       log,
     );
     for (const record of everyRecord()) runtimes.set(record.id, open(record));

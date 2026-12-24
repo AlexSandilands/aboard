@@ -32,6 +32,11 @@ export function createSharedService(
   const { repos, server } = core;
   // The board's own, not `repos.settings`: which of the two has each count is `SETTING_OWNERS`' to say.
   const switches = switchesFollowed(repos.settings, server.settings);
+  /**
+   * Whether `catchUp` ran. The boards of a server start one after another, and one that starts may tell of a change the
+   * next hears of before its turn: what that one missed until then is still for its own `catchUp` to find.
+   */
+  let caughtUp = false;
 
   /** What of this board's went with automations another one deleted. */
   const sweep = () => {
@@ -77,7 +82,7 @@ export function createSharedService(
             new Map(projects.map((p) => [p.id, effectiveVariables([...board], p)] as const));
           deps.customAutomations.rearmWhereFilled(each(variablesWere), each(now ?? []));
         }
-        switches.note();
+        if (caughtUp) switches.note();
       });
     },
 
@@ -88,6 +93,7 @@ export function createSharedService(
         deps.sail.startAfresh();
         switches.note();
       });
+      caughtUp = true;
     },
   };
 }

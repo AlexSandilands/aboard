@@ -20,6 +20,7 @@ import {
   SETTINGS_PAGES,
   settingsCrumbs,
   settingsPaletteEntries,
+  settingsRedirect,
 } from "./settingsNav.logic";
 
 describe("SETTINGS_GROUPS", () => {
@@ -212,6 +213,32 @@ describe("what a target selects", () => {
     expect(isRunsTarget("sail.runs.delete")).toBe(true);
     expect(isRunsTarget("sail.runsx")).toBe(false);
     expect(isRunsTarget(null)).toBe(false);
+  });
+});
+
+describe("settingsRedirect", () => {
+  it("leaves an address that is right alone, with a hash nothing knows too", () => {
+    expect(settingsRedirect("tasks", "")).toBeNull();
+    expect(settingsRedirect("tasks", "tasks.review")).toBeNull();
+    expect(settingsRedirect("tasks", "whatever")).toBeNull();
+  });
+
+  it("sends an old address to its page, going by the hash first", () => {
+    expect(settingsRedirect("board", "board.desktop")).toEqual({
+      page: "general",
+      anchor: "board.desktop",
+      runs: false,
+    });
+    expect(settingsRedirect("sail", "")).toMatchObject({ page: "automations", runs: false });
+    expect(settingsRedirect("nothing", "")).toEqual({ page: FIRST_SETTINGS_PAGE, anchor: null, runs: false });
+  });
+
+  it("opens the Runs tab for its bookmarks, which the Automations page doesn't show", () => {
+    const runs = { page: "automations", anchor: "sail.runs", runs: true };
+    expect(settingsRedirect("sail", "sail.runs")).toEqual(runs);
+    expect(settingsRedirect("sail", "sail.runs", "p1")).toEqual(runs);
+    expect(settingsRedirect("automations", "sail.runs")).toEqual(runs);
+    expect(settingsRedirect("sail.runs", "")).toEqual(runs);
   });
 });
 

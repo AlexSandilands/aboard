@@ -541,9 +541,10 @@ describe("a backup of a board, on a server that shares its settings", TIMEOUT, (
 
 describe("the first start with one set of settings", TIMEOUT, () => {
   /** Two boards as a version before left them: each with settings of its own, and none in the server's database. */
-  async function fromBefore() {
+  async function fromBefore(also: (s: BoardsServer, main: string) => Promise<unknown> = async () => {}) {
     const { s, main, side } = await twoBoards();
     const at = project(s, side, "Tool");
+    await also(s, main);
     await s.stop();
     const store = openServerStore(join(s.config.homeDir, "server.sqlite"));
     store.write(() => {
@@ -627,6 +628,33 @@ describe("the first start with one set of settings", TIMEOUT, () => {
     servicesOf(s, side).settings.update({ trashRetentionDays: 30 });
     const again = await s.restart();
     expect(servicesOf(again, main).settings.get().trashRetentionDays).toBe(30);
+  });
+
+  it("starts every other board from now, a third one too", async () => {
+    let third = "";
+    let there = "";
+    const { config, main, side, at } = await fromBefore(async (s) => {
+      third = (await s.add("Third")).id;
+      there = project(s, third, "Far").id;
+    });
+    const db = openDatabase(join(config.homeDir, "boards", third, "data.sqlite"));
+    createRepos(db).settings.delete("sailFollowed");
+    db.close();
+    const s = await boardsServer(config);
+    // The second, as it starts afresh, writes to the automation, which the third hears of before it has started itself.
+    const { armedProjects } = servicesOf(s, main).customAutomations.get("Main's");
+    expect(armedProjects[at.id]).toBeDefined();
+    expect(armedProjects[there]).toBeDefined();
+    expect(contextOf(s, side).services.sail.status().paused).toBe(false);
+  });
+
+  it("takes the first board's when it is archived too", async () => {
+    const { config, main, side } = await fromBefore((s, first) => s.host.archive(first));
+    const s = await boardsServer(config);
+    for (const id of [main, side]) {
+      expect(servicesOf(s, id).settings.get().trashRetentionDays).toBe(3);
+      expect(servicesOf(s, id).sail.status().paused).toBe(false);
+    }
   });
 
   it("takes the next board's when the first can't be read", async () => {

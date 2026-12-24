@@ -49,10 +49,10 @@ board's: saved views, templates, label colours, a project's and an epic's Sail s
   drops what it kept of an automation or a skill that is gone. An archived board only publishes.
 - **A board that didn't run then** catches up when it starts (`catchUp`): the server counts each time something was switched
   on (`sailSwitches`), a board notes the count it followed (`sailFollowed`), and one that is behind starts its schedules
-  afresh.
+  afresh. Until it has caught up it notes nothing: the boards start one after another, and one tells the next of its own.
 - **An archived board's** Settings page is read-only, the shared settings on it too. They are changed on any other board.
 
-**The first start with shared settings** takes the first board's for all of them, once (`cutOver` in
+**The first start with shared settings** takes the first board's, archived or not, for all of them, once (`cutOver` in
 `boards/takeShared.ts`, noted as `settingsShared`). The rows the boards have of their own stay in their databases, and
 nothing reads them. A board [brought in](board-moves.md#what-it-keeps) replaces the shared settings when it takes the
 untouched starter board's place, or when that board is still untouched and nobody has set anything here (`sharedIsSet`),
@@ -74,8 +74,8 @@ read-only, and the agents at work for the other boards. A runner, and a test of 
 - **Deleted**: its folder goes at once, or at the next start if a file is in use. Its machines' credentials are revoked.
   Its copies in a cloud server's [bucket](cortex.md#several-boards) go after seven days.
 
-`boards.changed` is published on every board when the list changes, and refetches Sail's overview too, whose lines name
-the other boards.
+`boards.changed` is published on every board when the list changes, and refetches Sail's overview and the custom
+automations too, whose lines and requests name the other boards.
 
 ### Addresses
 

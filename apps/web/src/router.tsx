@@ -7,7 +7,7 @@ import {
   redirect,
   type ParsedLocation,
 } from "@tanstack/react-router";
-import { BoardFilterParams, type TaskDetail } from "@repo/contracts";
+import { BoardFilterParams, SAIL_ALL_RUNS, type TaskDetail } from "@repo/contracts";
 import { z } from "zod";
 import { resolveTaskNumber } from "./components/board/taskNumberLink.logic.ts";
 import { RunHistorySearch } from "./components/sail/runHistory.logic.ts";
@@ -35,10 +35,9 @@ import { SettingsShell } from "./components/settings/shell/SettingsShell.tsx";
 import {
   automationOfTarget,
   FIRST_SETTINGS_PAGE,
-  isSettingsPage,
   movedSettingsPath,
-  parseSettingsTarget,
   providerOfTarget,
+  settingsRedirect,
 } from "./components/settings/shell/settingsNav.logic.ts";
 import { SocialFeedPage } from "./components/social/SocialFeedPage.tsx";
 import { StatsPage } from "./components/stats/StatsPage.tsx";
@@ -119,16 +118,19 @@ export const settingsPageRoute = createRoute({
   // A link from before a setting moved (`/settings/board#board.desktop`, `/settings/integrations#integrations.fleet`)
   // goes to the page it is on now, with the setting as its hash and the provider or automation it selects.
   beforeLoad: ({ params, search, location }) => {
-    const hash = decodeURIComponent(location.hash.replace(/^#/, ""));
     const { project } = search;
-    // An address that is no page may be an old one, and its hash says more of where it pointed.
-    const onPage = isSettingsPage(params.page) ? params.page : null;
-    const target =
-      (hash ? parseSettingsTarget(hash, project) : null) ?? parseSettingsTarget(onPage ?? params.page, project);
-    const page = target?.page ?? FIRST_SETTINGS_PAGE;
-    const anchor = target?.anchor ?? null;
-    // A hash that names no setting is left alone.
-    if (page === onPage && (anchor === null || anchor === hash)) return;
+    const now = settingsRedirect(params.page, decodeURIComponent(location.hash.replace(/^#/, "")), project);
+    if (!now) return;
+    const { page, anchor } = now;
+    if (now.runs) {
+      throw redirect({
+        to: "/settings/automations/runs/$automation",
+        params: { automation: SAIL_ALL_RUNS },
+        search: project ? { project } : {},
+        hash: anchor ?? "",
+        replace: true,
+      });
+    }
     const provider = search.provider ?? providerOfTarget(anchor);
     const automation = search.automation ?? automationOfTarget(anchor);
     throw redirect({

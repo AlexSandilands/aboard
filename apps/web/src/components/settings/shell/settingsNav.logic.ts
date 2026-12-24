@@ -583,6 +583,26 @@ export function parseSettingsTarget(
 }
 
 /**
+ * Where `/settings/<address>#<hash>` is now, or null when it is right as it is: an address from before a setting moved,
+ * or one whose setting another page shows. `runs` is the Automations page's Runs tab, which has a path of its own.
+ */
+export function settingsRedirect(
+  address: string,
+  hash: string,
+  project?: string | null,
+): { page: SettingsPageId; anchor: string | null; runs: boolean } | null {
+  // An address that is no page may be an old one, and its hash says more of where it pointed.
+  const onPage = isSettingsPage(address) ? address : null;
+  const target = (hash ? parseSettingsTarget(hash, project) : null) ?? parseSettingsTarget(address, project);
+  const page = target?.page ?? FIRST_SETTINGS_PAGE;
+  const anchor = target?.anchor ?? null;
+  const runs = isRunsTarget(anchor);
+  // A hash that names no setting is left alone.
+  if (!runs && page === onPage && (anchor === null || anchor === hash)) return null;
+  return { page, anchor, runs };
+}
+
+/**
  * Where `/settings/<old path>` under one of the old groups is now: the rest of the path moves along, and the group
  * itself is its page.
  */

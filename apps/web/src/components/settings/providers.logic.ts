@@ -124,6 +124,10 @@ export function addableProviders(providers: readonly Pick<ProviderSetting, "id">
 export const shownProviders = <T extends Pick<ProviderSetting, "id">>(providers: readonly T[]): T[] =>
   providers.filter((p) => providerOffered(p.id));
 
+/** Whether a provider is on: one that is switched off stays on the list. */
+export const hasProviderOn = (providers: readonly Pick<ProviderSetting, "id" | "enabled">[]): boolean =>
+  shownProviders(providers).some((p) => p.enabled);
+
 /**
  * The targets a custom hand-off's Starts picker offers: every one the board offers, plus the saved one when it is a
  * provider the board has since hidden, so the picker still shows what is saved. Each starts on the machine that has

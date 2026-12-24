@@ -2,10 +2,10 @@ import type { AppSettings } from "@repo/contracts";
 import { useMemo } from "react";
 import { useSessionInfo, useSettingsSelect } from "~/state/queries";
 import { useSuggestions } from "~/state/suggestions";
-import { shownProviders } from "../providers.logic";
+import { hasProviderOn } from "../providers.logic";
 import { needsCredentials, type SettingsSetup } from "./settingsNav.logic";
 
-const selectHasProvider = (settings: AppSettings) => shownProviders(settings.providers).length > 0;
+const selectHasProvider = (settings: AppSettings) => hasProviderOn(settings.providers);
 
 /** What this server and board have that decides which settings pages there are (`isPageShown`). */
 export function useSettingsSetup(): SettingsSetup {

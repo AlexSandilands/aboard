@@ -52,7 +52,7 @@ test reads the source for any other key that is missing.
 
 ### Going over to it
 
-- **The first board's settings win.** The first start on this version takes the first board's settings, switches,
+- **The first board's settings win**, archived or not. The first start on this version takes its settings, switches,
   automations and skills for all of them, once. There is no screen for boards that differ. The other boards' own stay in
   their databases, and nothing reads them. A first board that can't be read is passed over for the next.
 - **A board brought in** sets the shared settings when it is the first one in: when it takes the untouched starter
