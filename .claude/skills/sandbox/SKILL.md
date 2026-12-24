@@ -72,7 +72,7 @@ runner, on a made-up machine "Workstation" that never connects.
 - `stats`: the showcase board with twelve weeks of finished tasks and Sail runs, for the stats page (`/stats`).
   No PRs, sessions or review rounds are backdated, so those charts stay flat.
 - `sail`: the showcase board with Sail set up for Settings → Automations: five automations on for the board
-  in dry run (so no agent ever starts), a failed run, an agent's draft and a custom automation with an empty tool slot.
+  in Preview (so no agent ever starts), a failed run, an agent's draft and a custom automation with an empty tool slot.
 - `crowded`: the `sail` board plus eighteen empty projects, past the eight Where it runs shows without a search
   box, so its rows scroll and it shows the search.
 - `dense`: for checking rendering cost. A project with twenty cards in every column, one with an epic whose children
