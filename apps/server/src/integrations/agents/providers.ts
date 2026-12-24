@@ -19,6 +19,7 @@ import {
   t3ProviderStatus,
 } from "@repo/contracts";
 import type { Services } from "../../services/types.ts";
+import { parse as parseToml } from "smol-toml";
 import { claudeOutput, executableVersion, resolveExecutable } from "./claudeCli.ts";
 import { type CacheRead, staleCache } from "../staleCache.ts";
 import { homeEnvironment } from "../childEnv.ts";
@@ -138,35 +139,27 @@ export function projectMcpEntriesOf(json: unknown): McpEntry[] {
 }
 
 /**
- * The server a `config.toml` line opens a table for: `[mcp_servers.board]` or `[mcp_servers."my board"]`, else null.
- * A sub-table such as `[mcp_servers.board.env]` isn't one.
+ * The servers Codex's `config.toml` names (`mcp_servers`), or null when it isn't valid TOML. Only names, `url` strings
+ * and whether there is a `command` are taken from it; `http_headers` and `env`, where tokens live, are not touched.
  */
-export function codexServerTable(line: string): string | null {
-  const header = /^\[\s*mcp_servers\.(?:"([^"]+)"|([A-Za-z0-9_-]+))\s*\]$/.exec(line);
-  return header ? (header[1] ?? header[2])! : null;
+export function codexServers(toml: string): Array<McpEntry & { command: boolean }> | null {
+  let config: Record<string, unknown>;
+  try {
+    config = parseToml(toml);
+  } catch {
+    return null;
+  }
+  const servers = config.mcp_servers;
+  if (!servers || typeof servers !== "object") return [];
+  return Object.entries(servers).map(([name, value]) => {
+    const entry = value && typeof value === "object" ? (value as { url?: unknown; command?: unknown }) : {};
+    return { name, url: typeof entry.url === "string" ? entry.url : null, command: entry.command !== undefined };
+  });
 }
 
-/**
- * The servers Codex's `config.toml` names, from its `[mcp_servers.<name>]` tables and the `url` in each. A line-based
- * read of the few shapes Codex writes, not a TOML parser: only table headers and `url` lines are looked at, so
- * `http_headers` and `env`, where tokens live, are never read.
- */
-export function codexMcpEntries(toml: string): McpEntry[] {
-  const entries: McpEntry[] = [];
-  let current: McpEntry | null = null;
-  for (const raw of toml.split(/\r?\n/)) {
-    const line = raw.trim();
-    if (line.startsWith("[")) {
-      const name = codexServerTable(line);
-      current = name === null ? null : { name, url: null };
-      if (current) entries.push(current);
-      continue;
-    }
-    const url = current && /^url\s*=\s*(?:"([^"]*)"|'([^']*)')/.exec(line);
-    if (current && url) current.url = url[1] ?? url[2] ?? null;
-  }
-  return entries;
-}
+/** The same as entries; none for a config that can't be read. */
+export const codexMcpEntries = (toml: string): McpEntry[] =>
+  (codexServers(toml) ?? []).map(({ name, url }) => ({ name, url }));
 
 const entriesInFile = (read: (path: string) => string | null, path: string): McpEntry[] => {
   const text = read(path);

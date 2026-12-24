@@ -60,6 +60,11 @@ export interface SkillsService {
    * one of the machine's own.
    */
   forRun(name: string): SyncedSkill | null;
+  /**
+   * `offReason` for the skill an automation would bring: the one the board has that `keepFromAutomation` would put it
+   * in place of, or use as it is, keeps its switch. Null for one that would be new, which starts on.
+   */
+  offReasonKept(skill: BundleSkill, automationId: string): string | null;
   /** Why an agent told to use the skill can't, which is that it is off; null when it can, or for one the board doesn't hold. */
   offReason(name: string): string | null;
   /**
@@ -111,6 +116,25 @@ export function createSkillsService(core: Core): SkillsService {
     const skill = find(name);
     if (!skill) throw new AppError("NOT_FOUND", `The board has no skill called ${name}`);
     return skill;
+  };
+  const offReason = (name: string): string | null => {
+    const skill = name ? find(name) : null;
+    return skill && !skill.on ? `Its skill ${skill.name} is off: switch it on in Settings → Skills` : null;
+  };
+  /** The skill the board has that one an automation brings is kept as; `own` when its text is replaced. */
+  const heldFor = (skill: BundleSkill, automationId: string): { name: string; own: boolean } | null => {
+    const all = list();
+    // The automation's own, brought again by a change to it: replaced in place, under the name it was kept by, which is
+    // another (`-2`) when its own was taken.
+    const own = all.find(
+      (s) => s.source === "automation" && s.automationId === automationId && keptAs(s.name, skill.name),
+    );
+    if (own) return { name: own.name, own: true };
+    // The same skill under its own name already (the file imported twice): that one serves.
+    const taken = all.find((s) => same(s.name, skill.name));
+    return taken && taken.body === withFrontmatterName(skill.body, taken.name)
+      ? { name: taken.name, own: false }
+      : null;
   };
   const owned = (name: string): BoardSkill => {
     const skill = get(name);
@@ -227,20 +251,13 @@ export function createSkillsService(core: Core): SkillsService {
             updatedAt: now,
           });
         const all = list();
-        // The automation's own, brought again by a change to it: replaced in place, under the name it was kept by,
-        // which is another (`-2`) when its own was taken.
-        const own = all.find(
-          (s) => s.source === "automation" && s.automationId === automationId && keptAs(s.name, skill.name),
-        );
-        if (own) {
-          put(own.name);
-          fx.skills();
-          return { name: own.name, renamed: own.name !== skill.name };
-        }
-        const taken = all.find((s) => same(s.name, skill.name));
-        // The same skill under its own name already (the file imported twice): that one serves.
-        if (taken && taken.body === withFrontmatterName(skill.body, taken.name)) {
-          return { name: taken.name, renamed: taken.name !== skill.name };
+        const held = heldFor(skill, automationId);
+        if (held) {
+          if (held.own) {
+            put(held.name);
+            fx.skills();
+          }
+          return { name: held.name, renamed: held.name !== skill.name };
         }
         let name = skill.name;
         for (let n = 2; all.some((s) => same(s.name, name)); n++) name = numberedSkillName(skill.name, n);
@@ -280,10 +297,9 @@ export function createSkillsService(core: Core): SkillsService {
       return skill && sendable(copyOf(skill));
     },
 
-    offReason(name) {
-      const skill = name ? find(name) : null;
-      return skill && !skill.on ? `Its skill ${skill.name} is off: switch it on in Settings → Skills` : null;
-    },
+    offReason,
+
+    offReasonKept: (skill, automationId) => offReason(heldFor(skill, automationId)?.name ?? ""),
 
     instructions(name) {
       const skill = find(name);

@@ -93,4 +93,12 @@ describe("turnOnWrites", () => {
       after([row("project", "a", "on"), row("project", "b", "preview"), row("epic", "e1", "on")], "preview"),
     ).toEqual({ board: "preview", a: "on", e1: "on" });
   });
+
+  it("into Preview, leaves an epic in Preview under a project that is live, which it would follow to On", () => {
+    expect(after([row("project", "a", "on"), row("epic", "e1", "preview")], "preview")).toEqual({
+      board: "preview",
+      a: "on",
+      e1: "preview",
+    });
+  });
 });

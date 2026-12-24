@@ -59,15 +59,20 @@ export const turnOnDetail = ({ automation }: Item): string =>
 
 /**
  * The writes that switch one automation on, or into Preview, for all projects. From off it is Everywhere, so the rows
- * Only in… left are dropped, except that going into Preview leaves a project or epic that is live on its own as it is. One already
- * in Preview only changes mode: Everywhere is for one that is off. A project switched off stays off.
+ * Only in… left are dropped, except that going into Preview leaves what is live on its own as it is: a project, with
+ * the epics in it, or an epic. One already in Preview only changes mode: Everywhere is for one that is off. A project switched off stays off.
  */
 export function turnOnWrites(input: WhereInput, mode: SailOnMode): WhereWrite[] {
   if (boardState(input.board) !== "off") {
     return input.board === mode ? [] : [{ target: { kind: "board" }, mode }];
   }
-  const live = new Set([...input.projects, ...input.epics].filter((s) => s.mode === "on").map((s) => s.id));
+  const liveProjects = new Set(input.projects.filter((p) => p.mode === "on").map((p) => p.id));
+  // An epic in Preview in a live project would follow it to On without its own row.
+  const kept = new Set([
+    ...liveProjects,
+    ...input.epics.filter((e) => e.mode === "on" || liveProjects.has(e.projectId)).map((e) => e.id),
+  ]);
   return whereEverywhere(input, mode).filter(
-    ({ target }) => mode === "on" || target.kind === "board" || !live.has(target.id),
+    ({ target }) => mode === "on" || target.kind === "board" || !kept.has(target.id),
   );
 }

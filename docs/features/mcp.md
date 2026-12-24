@@ -547,9 +547,10 @@ with the same switch. **Switching it off** takes out what Cortex added, and noth
   `machine`, behind the capability `boardAccess`) runs the CLI's own command, `mcpArgs` in contracts' `PROVIDERS`, as an
   argument list and with the machine's CLI path. It reads what the CLI already has first:
   - The board is there, by address: nothing is added.
-  - An entry of ours at an old address on this computer: it is removed and added again, as Claude Code refuses to add over a
-    name it has.
-  - `cortex` is something else of the user's, or another board: it stays, and ours goes in as `cortex-2`.
+  - The entry Cortex added before, or a `cortex` this same runner answers at, with another address: it is removed and added
+    again, as Claude Code refuses to add over a name it has.
+  - Any other `cortex`, such as another board or a server that isn't running now: it stays, and ours goes in as
+    `cortex-2`.
 
   One change runs at a time, as the CLIs rewrite their whole file. What the command said when it fails is the reason shown.
 - **On Cortex** (`fleet/cortex/boardAccess.ts`): once per machine and provider. One that is offline, joins later or gets

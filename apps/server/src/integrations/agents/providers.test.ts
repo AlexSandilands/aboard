@@ -371,6 +371,15 @@ describe("providers: Codex", () => {
     ]);
   });
 
+  it("reads them however TOML lets them be written, and nothing from a config that isn't valid", () => {
+    const toml = "[mcp_servers.'a'] # mine\nurl = 'http://a/mcp'\n[mcp_servers]\nb = { url = \"http://b/mcp\" }\n";
+    expect(codexMcpEntries(toml)).toEqual([
+      { name: "a", url: "http://a/mcp" },
+      { name: "b", url: "http://b/mcp" },
+    ]);
+    expect(codexMcpEntries("[mcp_servers.a\n")).toEqual([]);
+  });
+
   it("finds the board in config.toml under CODEX_HOME", async () => {
     const read = (p: string) => (p.replace(/\\/g, "/") === "/x/config.toml" ? TOML : null);
     const { svc } = service({ readFile: read }, { env: { CODEX_HOME: "/x" }, userHome: homedir() });

@@ -1041,8 +1041,8 @@ export async function actRepoPr(
 }
 
 /**
- * The review skill's text for the prompt, inlined so the agent needs no file outside its checkout: the board's skill as
- * the machine the run was sent to has it, or, for one of that machine's own, where it is installed there.
+ * The review skill's text for the prompt, inlined so the agent needs no file outside its checkout: the board's text, or,
+ * for one only the machine the run was sent to has, where it is installed there.
  */
 function skillText(services: Services, config: Record<string, unknown>): string {
   const parsed = ReviewSkillRef.safeParse(config.skill);

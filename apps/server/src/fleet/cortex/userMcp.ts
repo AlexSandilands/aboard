@@ -3,6 +3,8 @@ import {
   customAllowedTools,
   customAutomationId,
   mcpServersIn,
+  ModelChoice,
+  resolveOperationChoice,
   userMcpProviders,
   userMcpServers,
   type AgentHarness,
@@ -20,27 +22,40 @@ export function userMcpOn(services: Services, machineId: string, provider: Agent
   return listed?.ok ? (listed.value[provider] ?? null) : null;
 }
 
-/** The servers a custom automation's tools name and the provider picked for them; null when they name none. */
+/** The servers a custom automation's tools name, and the provider and model picked for it; null when they name none. */
 function namedBy(
   services: Services,
   automation: string,
-): { servers: string[]; picked: AgentHarness | undefined } | null {
+): { servers: string[]; picked: AgentHarness | undefined; model: ModelChoice | undefined } | null {
   const id = customAutomationId(automation);
   const action = id ? services.customAutomations.list().find((a) => a.id === id)?.action : undefined;
   if (action?.kind !== "agent") return null;
   const servers = userMcpServers(customAllowedTools(action), BRAND.id);
-  return servers.length > 0 ? { servers, picked: action.mcpProvider } : null;
+  return servers.length > 0 ? { servers, picked: action.mcpProvider, model: action.model } : null;
 }
 
 /**
  * How well a machine suits an automation whose tools name the user's own MCP servers: 0 with a provider that has them,
  * 1 when it hasn't said, 2 when it said it lacks them. Null for an automation that names none. A preference only: a
- * run also finds servers its project's own files name, which no machine lists.
+ * run also finds servers its project's own files name, which no machine lists. A model typed for one provider runs only
+ * there, as the resolver has it (`resolveOperationModel`).
  */
-export function mcpRankOf(services: Services, automation: string): ((machineId: string) => 0 | 1 | 2) | null {
+export function mcpRankOf(
+  services: Services,
+  automation: string,
+  projectId: string,
+): ((machineId: string) => 0 | 1 | 2) | null {
   const named = namedBy(services, automation);
   if (!named) return null;
-  const providers = named.picked ? [named.picked] : userMcpProviders(services.settings.get(), ["userMcp"]);
+  const settings = services.settings.get();
+  const chosen = services.sail.scope("project", projectId).find((e) => e.automation === automation)?.effectiveConfig;
+  const typed = resolveOperationChoice(
+    "customDetached",
+    { automation: [ModelChoice.safeParse(chosen?.modelChoice).data, named.model] },
+    settings,
+  ).explicit?.provider;
+  const able = userMcpProviders(settings, ["userMcp"]);
+  const providers = named.picked ? [named.picked] : typed ? able.filter((p) => p === typed) : able;
   return (machineId) => {
     const has = new Set(
       providers.map((provider) => mcpServersIn(userMcpOn(services, machineId, provider), named.servers)),

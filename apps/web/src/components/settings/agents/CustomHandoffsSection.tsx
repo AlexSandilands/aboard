@@ -170,17 +170,15 @@ export function CustomHandoffsSection({ settings }: { settings: HandoffsSettings
           }
         >
           {selected ? (
-            <EditingControls>
-              {/* Keyed per hand-off, so a field left mid-edit doesn't carry its draft into the next one's field. */}
-              <HandoffEditor
-                key={selected.id}
-                handoff={selected}
-                settings={settings}
-                projects={projects}
-                save={(patch) => save({ kind: "change", id: selected.id, patch })}
-                remove={() => save({ kind: "remove", id: selected.id })}
-              />
-            </EditingControls>
+            // Keyed per hand-off, so a field left mid-edit doesn't carry its draft into the next one's field.
+            <HandoffEditor
+              key={selected.id}
+              handoff={selected}
+              settings={settings}
+              projects={projects}
+              save={(patch) => save({ kind: "change", id: selected.id, patch })}
+              remove={() => save({ kind: "remove", id: selected.id })}
+            />
           ) : (
             <SettingsNote>Save a prompt you send often, and start it from any task's hand-off menu.</SettingsNote>
           )}
@@ -293,143 +291,151 @@ function HandoffEditor({
         title={handoff.name}
         subtitle={handoffDoes(handoff)}
         actions={
-          <Button size="xs" variant="ghost-destructive" onClick={() => setConfirmingDelete(true)}>
-            Delete
-          </Button>
+          <EditingControls>
+            <Button size="xs" variant="ghost-destructive" onClick={() => setConfirmingDelete(true)}>
+              Delete
+            </Button>
+          </EditingControls>
         }
       />
       <DetailSection title="Hand-off">
         <SettingsRow
           title="Name in the menu"
           control={
-            <BlurInput
-              size="sm"
-              className={cn("w-full", SETTINGS_PICKER_WIDTH)}
-              aria-label="Hand-off name"
-              value={handoff.name}
-              onSave={(name) => save({ name })}
-            />
+            <EditingControls>
+              <BlurInput
+                size="sm"
+                className={cn("w-full", SETTINGS_PICKER_WIDTH)}
+                aria-label="Hand-off name"
+                value={handoff.name}
+                onSave={(name) => save({ name })}
+              />
+            </EditingControls>
           }
         />
         <SettingsRow
           title="Starts"
           description="What a click on it starts."
           control={
-            <Select
-              items={targets.map((value) => ({
-                value,
-                label: handoffTargetLabel(value),
-              }))}
-              value={handoff.target}
-              onValueChange={(value) => {
-                const next = HandoffTarget.safeParse(value);
-                if (next.success) save({ target: next.data });
-              }}
-            >
-              <SelectTrigger size="sm" className={cn("w-full min-w-0", SETTINGS_PICKER_WIDTH)} aria-label="Starts">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectPopup alignItemWithTrigger={false}>
-                {targets.map((value) => (
-                  <SelectItem key={value} value={value}>
-                    <span className="flex items-center gap-2">
-                      <HandoffTargetIcon target={value} className="size-4 sm:size-4" />
-                      {handoffTargetLabel(value)}
-                    </span>
-                  </SelectItem>
-                ))}
-              </SelectPopup>
-            </Select>
+            <EditingControls>
+              <Select
+                items={targets.map((value) => ({
+                  value,
+                  label: handoffTargetLabel(value),
+                }))}
+                value={handoff.target}
+                onValueChange={(value) => {
+                  const next = HandoffTarget.safeParse(value);
+                  if (next.success) save({ target: next.data });
+                }}
+              >
+                <SelectTrigger size="sm" className={cn("w-full min-w-0", SETTINGS_PICKER_WIDTH)} aria-label="Starts">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectPopup alignItemWithTrigger={false}>
+                  {targets.map((value) => (
+                    <SelectItem key={value} value={value}>
+                      <span className="flex items-center gap-2">
+                        <HandoffTargetIcon target={value} className="size-4 sm:size-4" />
+                        {handoffTargetLabel(value)}
+                      </span>
+                    </SelectItem>
+                  ))}
+                </SelectPopup>
+              </Select>
+            </EditingControls>
           }
         />
         <PromptRow handoff={handoff} onSave={(prompt) => save({ prompt })} />
       </DetailSection>
-      <DetailSection title="Launch">
-        <SettingsRow
-          title="Runs in"
-          description={
-            handoff.workspace === "task_worktree"
-              ? "The worktree the task's work is in. When it has none yet, a new one is made."
-              : handoff.workspace === "current"
-                ? "The project's own folder, on whatever branch is checked out."
-                : "A new worktree from the default branch, or the epic's branch."
-          }
-          control={
-            <Select
-              items={WORKSPACE_OPTIONS}
-              value={handoff.workspace}
-              onValueChange={(value) => {
-                const next = WORKSPACE_OPTIONS.find((o) => o.value === value);
-                if (next) save({ workspace: next.value satisfies CustomHandoffWorkspace });
-              }}
-            >
-              <SelectTrigger size="sm" className={cn("w-full min-w-0", SETTINGS_PICKER_WIDTH)} aria-label="Runs in">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectPopup alignItemWithTrigger={false}>
-                {WORKSPACE_OPTIONS.map((option) => (
-                  <SelectItem key={option.value} value={option.value}>
-                    {option.label}
-                  </SelectItem>
-                ))}
-              </SelectPopup>
-            </Select>
-          }
-        />
-        <SettingsRow
-          title="Start without the dialog"
-          description={
-            handoff.skipDialog
-              ? `A click starts it straight away, on ${picksModel ? "the model below" : "the task's own model"}.${harness ? "" : " Access never goes above T3 Code's default."}`
-              : "A click opens the launch dialog with all of this filled in, to change before sending."
-          }
-          control={
-            <Switch
-              aria-label="Start without the dialog"
-              checked={handoff.skipDialog}
-              onCheckedChange={(skipDialog) => save({ skipDialog })}
-            />
-          }
-        />
-        {picksModel ? (
+      <EditingControls>
+        <DetailSection title="Launch">
           <SettingsRow
-            title="Model"
-            description={handoff.skipDialog ? "Used for every launch." : "Picked in the dialog when it opens."}
-            info="Task's model runs each task on what a plain hand-off of it would: a custom model one of its labels picks, else its suggested tier. A tier or a custom model uses the model set for it in Models."
-            status={
-              warning ? (
-                <span role="note" className="text-warning-foreground">
-                  {warning}
-                </span>
-              ) : null
+            title="Runs in"
+            description={
+              handoff.workspace === "task_worktree"
+                ? "The worktree the task's work is in. When it has none yet, a new one is made."
+                : handoff.workspace === "current"
+                  ? "The project's own folder, on whatever branch is checked out."
+                  : "A new worktree from the default branch, or the epic's branch."
             }
             control={
-              <ModelChoicePicker
-                op="launch"
-                value={handoff.model}
-                inherit={{ label: "Task's model", detail: "A label's custom model, else the suggested tier" }}
-                // A CLI can only start on its own models; T3 Code's come from the tier or custom model picked.
-                lockedProvider={harness}
-                ariaLabel={`${handoff.name} model`}
-                size="sm"
-                className={CONTROL_PICKER}
-                onChange={(model) => save({ model: model ?? "inherit" })}
+              <Select
+                items={WORKSPACE_OPTIONS}
+                value={handoff.workspace}
+                onValueChange={(value) => {
+                  const next = WORKSPACE_OPTIONS.find((o) => o.value === value);
+                  if (next) save({ workspace: next.value satisfies CustomHandoffWorkspace });
+                }}
+              >
+                <SelectTrigger size="sm" className={cn("w-full min-w-0", SETTINGS_PICKER_WIDTH)} aria-label="Runs in">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectPopup alignItemWithTrigger={false}>
+                  {WORKSPACE_OPTIONS.map((option) => (
+                    <SelectItem key={option.value} value={option.value}>
+                      {option.label}
+                    </SelectItem>
+                  ))}
+                </SelectPopup>
+              </Select>
+            }
+          />
+          <SettingsRow
+            title="Start without the dialog"
+            description={
+              handoff.skipDialog
+                ? `A click starts it straight away, on ${picksModel ? "the model below" : "the task's own model"}.${harness ? "" : " Access never goes above T3 Code's default."}`
+                : "A click opens the launch dialog with all of this filled in, to change before sending."
+            }
+            control={
+              <Switch
+                aria-label="Start without the dialog"
+                checked={handoff.skipDialog}
+                onCheckedChange={(skipDialog) => save({ skipDialog })}
               />
             }
           />
-        ) : null}
-        <SettingsRow
-          title="Show on"
-          description="The projects whose tasks offer it."
-          control={
-            <ProjectsPicker
-              value={handoff.projectIds}
-              projects={projects}
-              onChange={(projectIds) => save({ projectIds })}
+          {picksModel ? (
+            <SettingsRow
+              title="Model"
+              description={handoff.skipDialog ? "Used for every launch." : "Picked in the dialog when it opens."}
+              info="Task's model runs each task on what a plain hand-off of it would: a custom model one of its labels picks, else its suggested tier. A tier or a custom model uses the model set for it in Models."
+              status={
+                warning ? (
+                  <span role="note" className="text-warning-foreground">
+                    {warning}
+                  </span>
+                ) : null
+              }
+              control={
+                <ModelChoicePicker
+                  op="launch"
+                  value={handoff.model}
+                  inherit={{ label: "Task's model", detail: "A label's custom model, else the suggested tier" }}
+                  // A CLI can only start on its own models; T3 Code's come from the tier or custom model picked.
+                  lockedProvider={harness}
+                  ariaLabel={`${handoff.name} model`}
+                  size="sm"
+                  className={CONTROL_PICKER}
+                  onChange={(model) => save({ model: model ?? "inherit" })}
+                />
+              }
             />
-          }
-        />
-      </DetailSection>
+          ) : null}
+          <SettingsRow
+            title="Show on"
+            description="The projects whose tasks offer it."
+            control={
+              <ProjectsPicker
+                value={handoff.projectIds}
+                projects={projects}
+                onChange={(projectIds) => save({ projectIds })}
+              />
+            }
+          />
+        </DetailSection>
+      </EditingControls>
     </DetailBody>
   );
 }
@@ -439,9 +445,10 @@ const PROMPT_CHIPS: readonly InsertChip[] = CUSTOM_HANDOFF_PLACEHOLDERS.map((tex
   return { label, tone: "task", options: [{ label, text, also: null }] };
 });
 
-/** What the prompt asks for, in a line or two, with the whole of it behind Edit. */
+/** What the prompt asks for, in a line or two, with the whole of it behind Edit, or View on a board that takes no edits. */
 function PromptRow({ handoff, onSave }: { handoff: CustomHandoff; onSave: (prompt: string) => void }) {
   const [open, setOpen] = useState(false);
+  const readOnly = useReadOnly();
   return (
     <>
       <SettingsRow
@@ -452,9 +459,14 @@ function PromptRow({ handoff, onSave }: { handoff: CustomHandoff; onSave: (promp
           </span>
         }
         control={
-          <Button size="sm" variant="outline" aria-label="Edit the prompt" onClick={() => setOpen(true)}>
+          <Button
+            size="sm"
+            variant="outline"
+            aria-label={readOnly ? "View the prompt" : "Edit the prompt"}
+            onClick={() => setOpen(true)}
+          >
             <FileTextIcon />
-            Edit
+            {readOnly ? "View" : "Edit"}
           </Button>
         }
       />
@@ -477,6 +489,8 @@ function PromptDialog({
   // What the user typed; null shows the prompt as it is saved, a change made elsewhere meanwhile too.
   const [draft, setDraft] = useState<string | null>(null);
   const inserter = useRef<Inserter>(null);
+  // The window is in a portal, outside the page's EditingControls.
+  const readOnly = useReadOnly();
   const text = draft ?? handoff.prompt;
   const show = (next: boolean) => {
     if (!next) setDraft(null);
@@ -497,24 +511,31 @@ function PromptDialog({
         <DialogPanel>
           <ScriptEditor
             language="markdown"
+            readOnly={readOnly}
             label={`${handoff.name} prompt`}
             value={text}
             onChange={setDraft}
             inserter={inserter}
-            header={<InsertChips chips={PROMPT_CHIPS} onInsert={(value) => inserter.current?.insert(value)} />}
+            header={
+              readOnly ? undefined : (
+                <InsertChips chips={PROMPT_CHIPS} onInsert={(value) => inserter.current?.insert(value)} />
+              )
+            }
           />
         </DialogPanel>
         <DialogFooter>
-          <DialogClose render={<Button variant="ghost" />}>Cancel</DialogClose>
-          <Button
-            disabled={text === handoff.prompt}
-            onClick={() => {
-              onSave(text);
-              show(false);
-            }}
-          >
-            Save
-          </Button>
+          <DialogClose render={<Button variant="ghost" />}>{readOnly ? "Close" : "Cancel"}</DialogClose>
+          {readOnly ? null : (
+            <Button
+              disabled={text === handoff.prompt}
+              onClick={() => {
+                onSave(text);
+                show(false);
+              }}
+            >
+              Save
+            </Button>
+          )}
         </DialogFooter>
       </DialogPopup>
     </Dialog>

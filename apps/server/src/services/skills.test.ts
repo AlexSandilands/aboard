@@ -103,6 +103,12 @@ describe("the board's skills", () => {
       name: "triage-2",
       renamed: true,
     });
+    // Its next text would keep the switch it has; another automation's would be a new skill, which starts on.
+    expect(skills.offReasonKept({ name: "triage", body: "v3" }, "a1")).toBeNull();
+    skills.setOn("triage", false);
+    expect(skills.offReasonKept({ name: "triage", body: "v3" }, "a1")).toMatch(/^Its skill triage is off/);
+    expect(skills.offReasonKept({ name: "triage", body: "v3" }, "a3")).toBeNull();
+    skills.setOn("triage", true);
     skills.forgetAutomation("a1");
     expect(skills.get("triage")).toMatchObject({ source: "automation", automationId: null });
   });

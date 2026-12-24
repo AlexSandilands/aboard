@@ -99,7 +99,7 @@ export function pickForWork(
   automation?: string,
 ): MachinePick {
   const candidates = workPickCandidates(services, fleet, projectId, needsAgent, now);
-  const rank = needsAgent && automation ? mcpRankOf(services, automation) : null;
+  const rank = needsAgent && automation ? mcpRankOf(services, automation, projectId) : null;
   if (rank) {
     for (const wanted of [0, 1] as const) {
       const pick = pickMachine(candidates.filter((c) => rank(c.id) === wanted));

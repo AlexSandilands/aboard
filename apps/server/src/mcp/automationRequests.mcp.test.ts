@@ -421,6 +421,17 @@ describe("automations agents write on a cloud board", () => {
     expect(said.status).toBe(200);
     expect(h.services.skills.get("tidy")).toMatchObject({ source: "automation", automationId: custom("Tidy").id });
     expect(custom("Tidy").action).toMatchObject({ skill: "tidy" });
+
+    // A change that brings its next text keeps the skill's switch, so while that is off a yes would leave it unable to run.
+    h.services.skills.setOn("tidy", false);
+    const next = { ...withSkill, skill: { ...skill, body: "Tidy more." } };
+    expect((await agent.call("draft_automation", { automation: next, replaces: "Tidy" })).isError).toBe(false);
+    expect(await request("Tidy")).toMatchObject({
+      kind: "change",
+      refusal: "Its skill tidy is off: switch it on in Settings → Skills",
+    });
+    h.services.skills.setOn("tidy", true);
+    expect(await request("Tidy")).toMatchObject({ refusal: null });
   });
 
   it.each([

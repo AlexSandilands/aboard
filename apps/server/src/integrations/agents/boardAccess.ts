@@ -15,7 +15,7 @@ import type { FetchFn } from "../t3/t3.ts";
 import { messageOf } from "../util.ts";
 import { resolveExecutable, runCli } from "./claudeCli.ts";
 import { redact } from "./claudeTranscript.ts";
-import { codexMcpEntries, mcpConfigPath, mcpEntriesOf, type McpEntry, sameMcpUrl } from "./providers.ts";
+import { codexServers, mcpConfigPath, mcpEntriesOf, type McpEntry, sameMcpUrl } from "./providers.ts";
 
 // The board's MCP server in this machine's agent CLIs (docs/features/mcp.md#board-access): put there and taken out
 // with each CLI's own `mcp add` and `mcp remove`, so the CLI writes its config and the board only reads it, for names
@@ -91,7 +91,11 @@ export function createBoardAccess(deps: BoardAccessDeps): BoardAccess {
       if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
       throw new AppError("CONFLICT", `Couldn't read ${path}: ${messageOf(error)}`);
     }
-    if (provider === "codex") return codexMcpEntries(text);
+    if (provider === "codex") {
+      const servers = codexServers(text);
+      if (!servers) throw new AppError("CONFLICT", `${path} isn't valid TOML, so nothing was changed in it`);
+      return servers;
+    }
     // agy creates the file empty.
     if (!text.trim()) return [];
     try {
@@ -130,24 +134,18 @@ export function createBoardAccess(deps: BoardAccessDeps): BoardAccess {
   const remove = (provider: AgentHarness, name: string) => command(provider, argsOf(provider).remove(name));
 
   /**
-   * Whether an entry under our name with another address is this machine's old one: an address on this computer where
-   * nothing answers any more, or where this same runner does. A command, an address elsewhere and another board's
-   * server that answers are the user's.
+   * Whether an entry under our name with another address is this machine's own: this same runner answers there. One
+   * where nothing answers may be another board's, or any server of the user's, that isn't running now, and taking it
+   * out would lose its headers.
    */
-  const isOldAddress = async (entry: McpEntry): Promise<boolean> => {
+  const isThisRunner = async (entry: McpEntry): Promise<boolean> => {
     const origin = entry.url === null ? null : loopbackOrigin(entry.url);
     if (origin === null) return false;
-    let response: Response;
     try {
-      response = await deps.fetch(`${origin}${FLEET_DESCRIPTOR_PATH}`, {
+      const response = await deps.fetch(`${origin}${FLEET_DESCRIPTOR_PATH}`, {
         signal: AbortSignal.timeout(PROBE_TIMEOUT_MS),
         redirect: "manual",
       });
-    } catch (error) {
-      // Too slow is still somebody's server; only a refused connection says there is none.
-      return !(error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError"));
-    }
-    try {
       return ((await response.json()) as { instanceId?: unknown } | null)?.instanceId === deps.instanceId;
     } catch {
       return false;
@@ -165,10 +163,10 @@ export function createBoardAccess(deps: BoardAccessDeps): BoardAccess {
     const url = deps.mcpUrl();
     const entries = entriesOf(provider);
     const present = entries.find((e) => e.url !== null && sameMcpUrl(e.url, url));
-    // Replaced: what Cortex added here before, and our name left on an address of this machine that has gone.
+    // Replaced: what Cortex added here before, and our name on another address this runner answers at.
     for (const entry of entries) {
       if (entry === present) continue;
-      if (isEntry(entry, ours) || (entry.name === CLOUD_MCP_NAME && (await isOldAddress(entry)))) {
+      if (isEntry(entry, ours) || (entry.name === CLOUD_MCP_NAME && (await isThisRunner(entry)))) {
         await remove(provider, entry.name);
       }
     }

@@ -13,7 +13,7 @@ import {
 import { claudeOutput } from "./claudeCli.ts";
 import {
   codexMcpEntries,
-  codexServerTable,
+  codexServers,
   geminiHome,
   mcpEntriesOf,
   type McpEntry,
@@ -159,20 +159,9 @@ export async function otherBoardsIn(
 export const notInstalled = (server: string, provider: AgentHarness): string =>
   `The MCP server "${server}" isn't installed in ${AGENT_HARNESSES[provider].label}. Set it up there yourself (${BRAND.name} never installs one), or pick the provider that has it.`;
 
-/**
- * Whether Codex's `config.toml` registers the server `name` as a command (a stdio server): a `[mcp_servers.<name>]`
- * table with a `command` key. A line-based read like codexMcpEntries, so headers and env, where tokens live, are
- * never looked at.
- */
-export function codexServerIsCommand(toml: string, name: string): boolean {
-  let inTable = false;
-  for (const raw of toml.split(/\r?\n/)) {
-    const line = raw.trim();
-    if (line.startsWith("[")) inTable = codexServerTable(line) === name;
-    else if (inTable && /^command\s*=/.test(line)) return true;
-  }
-  return false;
-}
+/** Whether Codex's `config.toml` registers the server `name` as a command (a stdio server). */
+export const codexServerIsCommand = (toml: string, name: string): boolean =>
+  codexServers(toml)?.some((server) => server.name === name && server.command) ?? false;
 
 /** The servers `codex mcp list --json` reports switched on, or null when its output isn't the list it should be. */
 export function parseCodexMcpList(stdout: string): string[] | null {

@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { customAutomationKey, type AgentHarness } from "@repo/contracts";
+import { customAutomationKey, type AgentHarness, type ModelChoice } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
 import { createTestHarness } from "../../test/harness.ts";
 import { automationMcp } from "./userMcp.ts";
@@ -9,7 +9,7 @@ import { pickForWork, type WorkFleet } from "./workWait.ts";
 
 const READY: WorkFleet = { waitFor: () => null, can: () => true, reading: () => null };
 
-function setup(mcpProvider?: AgentHarness) {
+function setup(mcpProvider?: AgentHarness, model?: ModelChoice) {
   const { services: s } = createTestHarness();
   s.settings.update({
     providers: [
@@ -26,6 +26,7 @@ function setup(mcpProvider?: AgentHarness) {
       prompt: "Triage the new defects",
       allowedTools: ["mcp__linear__list_issues"],
       ...(mcpProvider ? { mcpProvider } : {}),
+      ...(model ? { model } : {}),
     },
   });
   const machine = (name: string, lists?: Partial<Record<AgentHarness, string[]>>) => {
@@ -62,6 +63,20 @@ describe("an automation whose tools name one of the user's MCP servers", () => {
     machine("alpha", { "claude-code": ["linear"], codex: [] });
     const has = machine("beta", { "claude-code": [], codex: ["linear"] });
     expect(pick()).toBe(has);
+  });
+
+  it("looks only in the provider of a model typed for one: the action's, or the automation's Model setting", () => {
+    const opus = { provider: "claude-code", model: "opus" } as const;
+    const typed = setup(undefined, opus);
+    typed.machine("alpha", { "claude-code": [], codex: ["linear"] });
+    const has = typed.machine("beta", { "claude-code": ["linear"], codex: [] });
+    expect(typed.pick()).toBe(has);
+
+    const set = setup();
+    set.s.sail.setScope("board", null, set.automation, { config: { modelChoice: opus } });
+    set.machine("alpha", { "claude-code": [], codex: ["linear"] });
+    const there = set.machine("beta", { "claude-code": ["linear"], codex: [] });
+    expect(set.pick()).toBe(there);
   });
 
   it("goes to another machine while the one that has it can't take it", () => {

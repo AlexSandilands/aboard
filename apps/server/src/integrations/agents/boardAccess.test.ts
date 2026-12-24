@@ -118,9 +118,19 @@ describe.each(PROVIDERS_WITH_CLI)("board access in %s", (provider) => {
     expect(t.calls).toEqual([]);
   });
 
-  it("replaces our name on an address of this machine that has gone", async () => {
-    const t = setup(provider, [cortex("http://127.0.0.1:4999/mcp"), linear]);
-    expect(await t.access.connect(provider, null)).toEqual({ entry: added, added: true });
+  it("leaves our name on an address of this computer where nothing answers: that server may only be stopped", async () => {
+    for (const theirs of [cortex("http://localhost:4418/mcp"), cortex("http://localhost:9000/some/other/tool")]) {
+      const t = setup(provider, [theirs, linear]);
+      const entry = { ...added, name: "cortex-2" };
+      expect(await t.access.connect(provider, null)).toEqual({ entry, added: true });
+      expect(t.read()).toEqual([theirs, linear, entry]);
+    }
+  });
+
+  it("replaces what Cortex added at an address that has gone", async () => {
+    const ours = { name: "cortex", url: "http://127.0.0.1:4999/mcp" };
+    const t = setup(provider, [ours, linear]);
+    expect(await t.access.connect(provider, ours)).toEqual({ entry: added, added: true });
     expect(t.read()).toEqual([linear, added]);
   });
 
@@ -195,6 +205,22 @@ describe.each(PROVIDERS_WITH_CLI)("board access in %s", (provider) => {
 });
 
 describe("board access, beside the CLIs", () => {
+  it("sees a name taken in Codex's config however it is written", async () => {
+    for (const toml of [
+      '[mcp_servers.cortex] # mine\nurl = "https://board.example.com/mcp"\n',
+      `[mcp_servers.'cortex']\nurl = "https://board.example.com/mcp"\n`,
+      '[mcp_servers]\ncortex = { url = "https://board.example.com/mcp" }\n',
+    ]) {
+      const t = setup("codex", [linear]);
+      writeFileSync(t.path, toml);
+      expect((await t.access.connect("codex", null)).entry.name).toBe("cortex-2");
+    }
+    const t = setup("codex", [linear]);
+    writeFileSync(t.path, "[mcp_servers.cortex\n");
+    await expect(t.access.connect("codex", null)).rejects.toThrow("isn't valid TOML");
+    expect(t.calls).toEqual([]);
+  });
+
   it("changes nothing in a config it can't read", async () => {
     const t = setup("antigravity", [linear]);
     writeFileSync(t.path, "{ not json");
