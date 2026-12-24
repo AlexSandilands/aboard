@@ -194,7 +194,7 @@ function BringWindow({
   onBring: () => void;
   onClose: () => void;
 }) {
-  const sail = useBringingSail();
+  const sail = useBringingSail(busy);
   const { boards, unreadable, movedAlready, dataDir } = report;
   return (
     // It stays open while it brings them: closed, it would lose the answer.

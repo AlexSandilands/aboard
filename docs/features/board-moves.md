@@ -24,7 +24,7 @@ here, each start logs where it is and where to bring them in (`BoardBringing.not
 - **Cortex on the same computer.** While the folder has something to do, **Settings › Boards** has a line above the
   list (`OldBoards.tsx`, `oldBoardsState`): how many boards and tasks it has (`GET /api/old-boards`), with **Bring them
   in…**. Its window lists each board with what it holds and what to know of it (projects that become one, held tasks,
-  images with no file), says that Sail pauses where it does (`pausesSail`; asked each time the window opens, and said until the answer is in), and **Bring them in** builds them all
+  images with no file), says that Sail pauses where it does (`pausesSail`; asked as the window opens, as the owner comes back to it and on `sail.changed`, and said until the answer is in), and **Bring them in** builds them all
   (`POST /api/old-boards/bring`). A folder that can't be read, or is refused, has the reason on the line, with **Try
   again**.
 - **What is left.** Once they are here the line says what is left to do (`oldBoardsLeft`), and **What's left…** opens the

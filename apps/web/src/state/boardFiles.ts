@@ -114,8 +114,10 @@ export const bringingSailQuery = queryOptions({
   queryKey: queryKeys.boardFiles,
   queryFn: ({ signal }) => api<BoardFilesView>(BOARD_FILES_PATH, { signal }),
   networkMode: "always",
-  // Any board's switches change it, which this page doesn't hear of.
+  // Another board's own switches change it, which this page doesn't hear of: read as a window opens and as the owner
+  // comes back to it. What every board shares comes by `sail.changed`.
   staleTime: 0,
+  refetchOnWindowFocus: "always",
 });
 
 /** What the last read says of Sail; undefined while it is read again or when that failed, as Sail may have changed. */
@@ -125,8 +127,11 @@ export const sailNow = (read: {
   fetchStatus: FetchStatus;
 }): BringingSail | undefined => (readNow(read) ? read.data?.sail : undefined);
 
-/** What adding boards would do to Sail, asked each time their window opens. */
-export const useBringingSail = () => sailNow(useQuery(bringingSailQuery));
+/**
+ * What adding boards would do to Sail, while their window is open. Not read again while it is `adding` them: that pauses
+ * Sail itself, and the window says what it said before.
+ */
+export const useBringingSail = (adding: boolean) => sailNow(useQuery({ ...bringingSailQuery, enabled: !adding }));
 
 /** Where a board file of one board, or of every board, downloads from. */
 export const exportHref = (boardId: string | null): string =>

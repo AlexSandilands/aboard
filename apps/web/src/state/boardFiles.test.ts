@@ -2,6 +2,7 @@ import type { BoardFilesView, BroughtBoards, OldBoardsView } from "@repo/contrac
 import { focusManager, MutationObserver, onlineManager, QueryClient, QueryObserver } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { oldBoardsState, pausesSail } from "~/components/settings/boards/boardFiles.logic";
+import { EVENT_REFETCHES } from "./liveSync.logic";
 import { bringingSailQuery, bringOldBoards, oldBoardsQuery, readNow, sailNow } from "./boardFiles";
 
 const api = vi.hoisted(() => vi.fn<(path: string, options?: { method?: string }) => Promise<unknown>>());
@@ -113,6 +114,37 @@ describe("what adding boards does to Sail", () => {
     focusManager.setFocused(true);
     await vi.waitFor(() => expect(sailNow(read.getCurrentResult())).toBe("on"));
     close();
+    client.unmount();
+  });
+
+  it("follows a change made elsewhere while the window is open, and stays as it was while it adds them", async () => {
+    // Switched on in another tab, then in a board this page hears nothing from.
+    const changes: (() => unknown)[] = [
+      () => Promise.all(EVENT_REFETCHES["sail.changed"]!.map((queryKey) => client.invalidateQueries({ queryKey }))),
+      () => focusManager.setFocused(true),
+    ];
+    client.mount();
+    for (const change of changes) {
+      client.clear();
+      focusManager.setFocused(false);
+      api.mockResolvedValueOnce({ sail: "off" });
+      const read = new QueryObserver(client, bringingSailQuery);
+      const close = read.subscribe(() => {});
+      await vi.waitFor(() => expect(sailNow(read.getCurrentResult())).toBe("off"));
+      api.mockResolvedValueOnce({ sail: "on" });
+      void change();
+      await vi.waitFor(() => expect(sailNow(read.getCurrentResult())).toBe("on"));
+
+      // Adding them pauses it, which mustn't take the warning away meanwhile.
+      read.setOptions({ ...bringingSailQuery, enabled: false });
+      api.mockResolvedValue({ sail: "paused" });
+      focusManager.setFocused(false);
+      focusManager.setFocused(true);
+      await client.invalidateQueries({ queryKey: bringingSailQuery.queryKey });
+      expect(sailNow(read.getCurrentResult())).toBe("on");
+      close();
+      api.mockReset();
+    }
     client.unmount();
   });
 });

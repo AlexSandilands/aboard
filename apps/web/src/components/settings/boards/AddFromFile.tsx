@@ -121,8 +121,8 @@ function FileWindow({
   /** The file the request was for: its answer isn't another's, chosen since. */
   const [sent, setSent] = useState<File | null>(null);
   const [cancelled, setCancelled] = useState(false);
-  const sail = useBringingSail();
   const busy = adding.isPending;
+  const sail = useBringingSail(busy);
   const mine = sent === file;
   const uploading = busy && progress < 1;
   const failed = problem ?? (mine && !cancelled ? (adding.error?.message ?? null) : null);
@@ -168,7 +168,6 @@ function FileWindow({
                   />
                 ))}
               </ComingBoards>
-              {/* As it was before they came: adding them pauses it, which would take this away meanwhile. */}
               {pausesSail(sail, header.boards) ? <SailWillPause /> : null}
             </>
           ) : problem ? null : (
