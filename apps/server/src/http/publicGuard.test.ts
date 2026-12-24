@@ -38,6 +38,8 @@ const PUBLIC_SIGN_IN: SignInConfig = {
 
 /** The writes of a Cortex by who may make them (`sorts every route`), a task's own left out. */
 const AGENTS_WRITE = [
+  "DELETE /api/recurring/:id",
+  "PATCH /api/recurring/:id",
   "POST /api/attachments",
   "POST /api/integrations/t3/connect",
   "POST /api/integrations/t3/import",
@@ -93,11 +95,13 @@ const MANAGERS_WRITE = [
   "DELETE /api/fleet/:id/fixes/:fix",
   "DELETE /api/fleet/join-codes/:id",
   "DELETE /api/passkeys/:id",
+  "DELETE /api/recurring/:id",
   "DELETE /api/sail/custom/:id",
   "DELETE /api/sail/custom/:id/request",
   "PATCH /api/devices/:id",
   "PATCH /api/fleet/:id",
   "PATCH /api/passkeys/:id",
+  "PATCH /api/recurring/:id",
   "PATCH /api/sail/custom/:id",
   "PATCH /api/sail/engine",
   "POST /api/backup/cloud/check",
@@ -318,7 +322,7 @@ describe("a cloud server's guard", () => {
     const manager = h.services.devices.add({ kind: "browser", name: "first" });
     const other = h.services.devices.add({ kind: "browser", name: "second" });
     expect([manager.device.canManage, other.device.canManage]).toEqual([true, false]);
-    const tasks = /^\/api\/(?:tasks|phases|steps|links|recurring|notifications|labels|demo)\//;
+    const tasks = /^\/api\/(?:tasks|phases|steps|links|notifications|labels|demo)\//;
     const routes = h.app.routes.filter(
       ({ method, path }) =>
         !["ALL", "GET"].includes(method) && !path.includes("*") && path.startsWith("/api/") && !tasks.test(path),
@@ -344,7 +348,11 @@ describe("a cloud server's guard", () => {
     // Is it on a Server page of Settings, or a setting of Sail's? Then it takes a device that can manage Cortex.
     expect([...agents].toSorted()).toEqual(AGENTS_WRITE);
     // A rule an agent writes makes tasks that wait for approval, and one the owner writes makes approved ones.
-    expect([...agents].filter((r) => !anywhere.has(r))).toEqual(["POST /api/projects/:id/recurring"]);
+    expect([...agents].filter((r) => !anywhere.has(r)).toSorted()).toEqual([
+      "DELETE /api/recurring/:id",
+      "PATCH /api/recurring/:id",
+      "POST /api/projects/:id/recurring",
+    ]);
     expect([...anywhere].filter((r) => !agents.has(r)).toSorted()).toEqual(OWNER_WRITES_ANYWHERE);
     expect([...managing].filter((r) => !anywhere.has(r)).toSorted()).toEqual(MANAGERS_WRITE);
     expect(routes.map((r) => `${r.method} ${r.path}`).filter((r) => !managing.has(r))).toEqual([]);

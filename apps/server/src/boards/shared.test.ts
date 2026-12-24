@@ -4,6 +4,7 @@ import {
   MANAGE_ASK_PATH,
   SERVER_MOVE_ALLOWED_PATH,
   SESSION_PATH,
+  canManagePath,
   localTimeZone,
   type AppSettings,
   type BoardList,
@@ -156,6 +157,38 @@ describe("the devices of a cloud server", TIMEOUT, () => {
       expect(await read<BoardList>(other.request(`${at}${BOARDS_PATH}`))).toMatchObject({ canManage: false });
     }
     expect(s.host.list()).toHaveLength(2);
+  });
+
+  it("lets no server move here from a device that can't manage Cortex, nor one that can't any more", async () => {
+    const s = await boardsServer(CLOUD);
+    const manager = await signIn(s);
+    const other = await signIn(s);
+    const { device } = await read<SessionInfo>(other.request(SESSION_PATH));
+    const fields = { challenge: "x".repeat(43), state: "y".repeat(43), from: "https://old.example.com" };
+    const page = `/auth/server-move?${new URLSearchParams(fields).toString()}`;
+    const answer = (browser: typeof other) =>
+      browser.request("/auth/server-move", {
+        method: "POST",
+        headers: { "content-type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({ ...fields, decision: "allow" }).toString(),
+      });
+    const refused = async () => {
+      const res = await answer(other);
+      expect([res.status, res.headers.get("location")]).toEqual([403, null]);
+      expect(await res.text()).toContain("This device can&#39;t manage Cortex");
+    };
+    const allow = (canManage: boolean) =>
+      manager.request(canManagePath(device.id), { method: "PUT", json: { canManage } });
+
+    await refused();
+    // The question was on screen while the permission was taken away.
+    expect((await allow(true)).status).toBe(200);
+    expect((await other.request(page)).status).toBe(200);
+    expect((await allow(false)).status).toBe(200);
+    await refused();
+    const allowed = await answer(manager);
+    expect(allowed.status).toBe(303);
+    expect(new URL(allowed.headers.get("location")!).searchParams.get("code")).toBeTruthy();
   });
 
   it("lets nobody else use a route of the server's own that writes", async () => {
