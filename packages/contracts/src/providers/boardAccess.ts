@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { defineMachineOperation } from "../fleet/machineOperations.ts";
 import { AgentHarness } from "./agentSessions.ts";
-import { ProviderId } from "./providers.ts";
+import { ProviderId, PROVIDERS } from "./providers.ts";
 
 // Board access (docs/features/mcp.md#board-access): the board's MCP server in a provider's own config on a machine, so
 // the sessions the user starts themselves can use the board. Cortex asks the machine, which runs the provider's own
@@ -45,6 +45,19 @@ export const BoardDisconnectResult = z.object({
 export type BoardDisconnectResult = z.infer<typeof BoardDisconnectResult>;
 
 /**
+ * What a provider that has the board switched off in its own config is told: neither Connect nor a run changes that.
+ */
+export const boardSwitchedOff = (provider: AgentHarness, name: string): string => {
+  const how =
+    provider === "codex"
+      ? "enabled = false in config.toml"
+      : provider === "antigravity"
+        ? '"disabled": true in mcp_config.json'
+        : "its own config";
+  return `${PROVIDERS[provider].label} has the board as "${name}", but it's switched off there (${how}). Switch it on there, or remove it and connect again.`;
+};
+
+/**
  * How one provider on one machine stands for board access. `absent`: the provider isn't installed there, or the machine
  * hasn't said yet.
  */
@@ -54,10 +67,15 @@ export type BoardAccessState = z.infer<typeof BoardAccessState>;
 export const ProviderBoardAccess = z.object({
   provider: ProviderId,
   state: BoardAccessState,
-  /** What the provider's command said when it failed. */
+  /** What the provider's command said when it failed, or why the board that is there doesn't count (boardSwitchedOff). */
   error: z.string().nullable(),
-  /** The command that does it by hand; null until the machine has said what its address is. */
+  /**
+   * The command that does it by hand, under a name that is free there; null until the machine has said what its address
+   * is, and where a command isn't what puts it right.
+   */
   command: z.string().nullable(),
+  /** The machine didn't say which names are taken (an older version, or a config it can't read), so `command`'s may be. */
+  nameUnchecked: z.boolean(),
 });
 export type ProviderBoardAccess = z.infer<typeof ProviderBoardAccess>;
 

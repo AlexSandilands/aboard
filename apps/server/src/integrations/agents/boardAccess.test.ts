@@ -15,13 +15,20 @@ const write = (provider: AgentHarness, path: string, entries: McpEntry[]) => {
   mkdirSync(dirname(path), { recursive: true });
   if (provider === "codex") {
     const tables = entries.map((e) =>
-      e.url ? `[mcp_servers.${e.name}]\nurl = "${e.url}"\n` : `[mcp_servers.${e.name}]\ncommand = "npx"\n`,
+      e.url
+        ? `[mcp_servers.${e.name}]\nurl = "${e.url}"\n${e.disabled ? "enabled = false\n" : ""}`
+        : `[mcp_servers.${e.name}]\ncommand = "npx"\n`,
     );
     writeFileSync(path, `model = "gpt"\n\n${tables.join("\n")}`);
     return;
   }
   const key = provider === "antigravity" ? "serverUrl" : "url";
-  const servers = Object.fromEntries(entries.map((e) => [e.name, e.url ? { [key]: e.url } : { command: "npx" }]));
+  const servers = Object.fromEntries(
+    entries.map((e) => [
+      e.name,
+      e.url ? { [key]: e.url, ...(e.disabled ? { disabled: true } : {}) } : { command: "npx" },
+    ]),
+  );
   writeFileSync(path, JSON.stringify({ theme: "dark", mcpServers: servers }));
 };
 
@@ -142,6 +149,14 @@ describe.each(PROVIDERS_WITH_CLI)("board access in %s", (provider) => {
     expect(t.read()).toEqual([added]);
   });
 
+  it("leaves our name on one board of this same runner, and goes in beside it", async () => {
+    const one = cortex("http://127.0.0.1:4318/b/k3f9x2ab/mcp");
+    const t = setup(provider, [one], { answers: { "http://127.0.0.1:4318": INSTANCE } });
+    const entry = { ...added, name: "cortex-2" };
+    expect(await t.access.connect(provider, null)).toEqual({ entry, added: true });
+    expect(t.read()).toEqual([one, entry]);
+  });
+
   it("replaces what Cortex added before, under any name", async () => {
     const ours = { name: "cortex-2", url: "http://127.0.0.1:4999/mcp" };
     const t = setup(provider, [ours], { answers: { "http://127.0.0.1:4999": "somebody else" } });
@@ -201,6 +216,29 @@ describe.each(PROVIDERS_WITH_CLI)("board access in %s", (provider) => {
     await access.connect(provider, null);
     expect(t.calls[0]![0]).toBe(shim);
     await expect(t.access.disconnect(provider, added)).rejects.toThrow("isn't installed here");
+  });
+});
+
+describe.each(["codex", "antigravity"] as const)("a board switched off in %s", (provider) => {
+  const off = (name: string, url: string): McpEntry => ({ name, url, disabled: true });
+
+  it("isn't counted, taken over or written over: Connect says to switch it on", async () => {
+    const t = setup(provider, [off("cortex", URL_NOW), linear]);
+    await expect(t.access.connect(provider, null)).rejects.toThrow(/has the board as "cortex", but it's switched off/);
+    expect(t.calls).toEqual([]);
+  });
+
+  it("is passed over for one that is on", async () => {
+    const mine = { name: "my-board", url: URL_NOW };
+    const t = setup(provider, [off("cortex", URL_NOW), mine]);
+    expect(await t.access.connect(provider, null)).toEqual({ entry: mine, added: false });
+  });
+
+  it("stays as it is at another address of this runner", async () => {
+    const old = off("cortex", "http://127.0.0.1:4999/mcp");
+    const t = setup(provider, [old], { answers: { "http://127.0.0.1:4999": INSTANCE } });
+    await t.access.connect(provider, null);
+    expect(t.read()).toEqual([old, { ...added, name: "cortex-2" }]);
   });
 });
 

@@ -35,8 +35,9 @@ function namedBy(
 }
 
 /**
- * How well a machine suits an automation whose tools name the user's own MCP servers: 0 with a provider that has them,
- * 1 when it hasn't said, 2 when it said it lacks them. Null for an automation that names none. A preference only: a
+ * How well each machine suits an automation whose tools name the user's own MCP servers, lowest first: by the first
+ * provider that has them there, in the Providers page's order, then by the first that hasn't said. A machine whose
+ * providers all said they lack them has no rank. Null for an automation that names none. A preference only: a
  * run also finds servers its project's own files name, which no machine lists. A model typed for one provider runs only
  * there, as the resolver has it (`resolveOperationModel`).
  */
@@ -44,7 +45,7 @@ export function mcpRankOf(
   services: Services,
   automation: string,
   projectId: string,
-): ((machineId: string) => 0 | 1 | 2) | null {
+): ((machineId: string) => number | null) | null {
   const named = namedBy(services, automation);
   if (!named) return null;
   const settings = services.settings.get();
@@ -57,10 +58,12 @@ export function mcpRankOf(
   const able = userMcpProviders(settings, ["userMcp"]);
   const providers = named.picked ? [named.picked] : typed ? able.filter((p) => p === typed) : able;
   return (machineId) => {
-    const has = new Set(
-      providers.map((provider) => mcpServersIn(userMcpOn(services, machineId, provider), named.servers)),
-    );
-    return has.has("all") ? 0 : has.has("unknown") ? 1 : 2;
+    // The one the machine would run it on, too (mcpProviderOf): its load only tells machines of one rank apart.
+    const has = providers.map((provider) => mcpServersIn(userMcpOn(services, machineId, provider), named.servers));
+    const first = has.indexOf("all");
+    if (first !== -1) return first;
+    const unsure = has.indexOf("unknown");
+    return unsure === -1 ? null : has.length + unsure;
   };
 }
 

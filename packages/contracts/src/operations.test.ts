@@ -20,6 +20,7 @@ import {
   readOperationModels,
   resolveOperationChoice,
   resolveOperationModel,
+  userMcpProviders,
   runNeeds,
   reviewerModelLine,
   t3InstanceHarness,
@@ -348,25 +349,23 @@ describe("resolveOperationModel: picking a provider", () => {
     }
   });
 
-  it("falls back in the user's Providers order, with no preference for a full lockdown", () => {
-    // A tier that prefers nothing and has no CLI models: the first provider in the order runs it.
+  it("falls back in the Providers page's order, whichever was switched on first, with no preference for a lockdown", () => {
+    // A tier that prefers nothing and has no CLI models: the first provider on the page runs it.
     const bare = { ...tiers, standard: { description: null, t3: null, cli: {} } };
     const order = (...ids: ProviderSetting["id"][]) => settings({ modelTiers: bare, providers: on(...ids) });
-    expect(resolveOperationModel("prReview", {}, order("codex", "claude-code"))).toMatchObject({
+    for (const added of [order("codex", "claude-code"), order("claude-code", "codex")]) {
+      expect(resolveOperationModel("prReview", {}, added)).toMatchObject({
+        ok: true,
+        provider: "claude-code",
+        warning: null,
+        note: null,
+      });
+    }
+    expect(resolveOperationModel("prReview", {}, order("antigravity", "codex"))).toMatchObject({
       ok: true,
       provider: "codex",
       warning: CODEX_NOTE,
     });
-    expect(resolveOperationModel("prReview", {}, order("claude-code", "codex"))).toMatchObject({
-      ok: true,
-      provider: "claude-code",
-      warning: null,
-      note: null,
-    });
-    // The light tier has a Codex model and no preference: the first in the order that has a model for it runs it.
-    expect(
-      resolveOperationModel("projectChecklist", {}, settings({ providers: on("codex", "claude-code") })),
-    ).toMatchObject({ ok: true, provider: "codex", model: "gpt-mini", warning: CODEX_NOTE });
   });
 
   it("runs a tier on its preferred relaxed provider whatever picked the tier", () => {
@@ -419,7 +418,7 @@ describe("resolveOperationModel: picking a provider", () => {
     });
   });
 
-  it("takes the first provider in the user's order that has a model for the tier", () => {
+  it("takes the first provider on the page that has a model for the tier", () => {
     const light = { ...tiers, light: { description: null, t3: null, cli: { codex: "gpt-mini" } } };
     const r = resolveOperationModel(
       "customDetached",
@@ -624,6 +623,19 @@ describe("the provider for the user's own MCP servers", () => {
       model: "opus",
       note: expect.stringContaining("prefers Codex, but your own MCP servers run on Claude Code (it has jira)"),
     });
+  });
+
+  it("tries them in the Providers page's order, whichever was switched on first", () => {
+    const reversed = settings({ providers: on("antigravity", "codex", "claude-code") });
+    expect(userMcpProviders(reversed, ["userMcp"])).toEqual(["claude-code", "codex", "antigravity"]);
+    // A ticket import and an automation without a task alike.
+    const both = {
+      needs: ["userMcp" as const],
+      ...uses({ "claude-code": ["jira"], codex: ["jira"], antigravity: ["jira"] }),
+    };
+    for (const op of ["issueImport", "customDetached"] as const) {
+      expect(resolveOperationModel(op, both, reversed)).toMatchObject({ ok: true, provider: "claude-code" });
+    }
   });
 
   it("looks for the servers only where a typed model runs", () => {

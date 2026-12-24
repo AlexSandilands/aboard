@@ -1,4 +1,10 @@
-import { SaveSkillInput, SwitchSkillInput, SyncMachineSkillsInput, type SkillInfo } from "@repo/contracts";
+import {
+  KeepMachineSkillInput,
+  SaveSkillInput,
+  SwitchSkillInput,
+  SyncMachineSkillsInput,
+  type SkillInfo,
+} from "@repo/contracts";
 import type { Context, Hono } from "hono";
 import { z } from "zod";
 import type { AppContext } from "../../app.ts";
@@ -55,7 +61,10 @@ export function registerSkillSyncRoutes(app: Hono, { services, integrations }: A
   // Keep that version: the copy changed on the machine becomes the skill, for every machine.
   app.post(
     "/api/skill-sync/:machineId/skills/:name/keep",
-    handle(async (c) => c.json(await syncs.keep(machineParam(c), nameParam(c)))),
+    handle(async (c) => {
+      const { harness } = await parseBody(c, KeepMachineSkillInput);
+      return c.json(await syncs.keep(machineParam(c), nameParam(c), harness));
+    }),
   );
 
   /**

@@ -1,4 +1,10 @@
-import type { AgentModelsStatus, ProviderSetting, ProvidersStatus, T3IntegrationStatus } from "@repo/contracts";
+import type {
+  AgentModelsStatus,
+  ProviderId,
+  ProviderSetting,
+  ProvidersStatus,
+  T3IntegrationStatus,
+} from "@repo/contracts";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
@@ -217,6 +223,7 @@ describe("providers: Claude Code", () => {
       scope: "user",
       name: "tasks",
       detail: "Connected",
+      freeName: "cortex",
     });
   });
 
@@ -901,5 +908,44 @@ describe("providers: the CLI-only answer", () => {
     await svc.status();
     expect(version).toHaveBeenCalledTimes(4);
     expect(claudeMcp).toHaveBeenCalled();
+  });
+});
+
+describe("providers: an entry switched off, and a free name", () => {
+  const board = "http://localhost:4317/mcp";
+  const CODEX = (off: string) =>
+    `[mcp_servers.cortex]\nurl = "https://ai.example.com/mcp"\n[mcp_servers.tasks]\nurl = "${board}"\n${off}`;
+  const AGY = (off: object) =>
+    JSON.stringify({
+      mcpServers: { cortex: { serverUrl: "https://ai.example.com/mcp" }, tasks: { serverUrl: board, ...off } },
+    });
+  const mcpOf = async (id: ProviderId, file: string, text: string | null) =>
+    providerOf(
+      await service({ readFile: (path) => (path.replace(/\\/g, "/").endsWith(file) ? text : null) }).svc.status(),
+      id,
+    ).mcp;
+
+  it.each([
+    ["codex", ".codex/config.toml", CODEX("enabled = false\n"), CODEX("enabled = true\n")],
+    ["antigravity", "config/mcp_config.json", AGY({ disabled: true }), AGY({ disabled: false })],
+  ] as const)("doesn't count the board %s has switched off, and says so", async (id, file, off, on) => {
+    expect(await mcpOf(id, file, off)).toMatchObject({
+      registered: false,
+      switchedOff: "tasks",
+      detail: expect.stringContaining('has the board as "tasks", but it\'s switched off there'),
+    });
+    const active = await mcpOf(id, file, on);
+    expect(active).toMatchObject({ registered: true, name: "tasks" });
+    expect(active!.switchedOff).toBeUndefined();
+  });
+
+  it("says a name nothing there has, and none for a config it can't read", async () => {
+    expect((await mcpOf("codex", ".codex/config.toml", CODEX("")))!.freeName).toBe("cortex-2");
+    expect((await mcpOf("codex", ".codex/config.toml", null))!.freeName).toBe("cortex");
+    expect((await mcpOf("codex", ".codex/config.toml", "[mcp_servers.cortex\n"))!.freeName).toBeUndefined();
+    expect((await mcpOf("antigravity", "config/mcp_config.json", AGY({})))!.freeName).toBe("cortex-2");
+    expect((await mcpOf("antigravity", "config/mcp_config.json", "{ not json"))!.freeName).toBeUndefined();
+    const claude = JSON.stringify({ mcpServers: { cortex: { url: "https://ai.example.com/mcp" } } });
+    expect((await mcpOf("claude-code", ".claude.json", claude))!.freeName).toBe("cortex-2");
   });
 });

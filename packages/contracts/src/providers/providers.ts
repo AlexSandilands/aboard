@@ -157,6 +157,11 @@ export const mcpCommand = (id: ProviderId, name: string, url: string): string | 
 /** The provider a harness's sessions belong to: each CLI harness is its own provider. */
 export const providerOfHarness = (harness: AgentHarness): ProviderId => harness;
 
+/** Each agent app the board's skills go in, by its provider's name. */
+export const SKILL_HARNESS_LABELS = Object.fromEntries(
+  Object.values(PROVIDERS).flatMap(({ skill, label }) => (skill ? [[skill, label]] : [])),
+) as Record<SkillSyncHarness, string>;
+
 /** Whether the board offers the provider (`ProviderInfo.offered`). */
 export const providerOffered = (id: ProviderId): boolean => PROVIDERS[id].offered;
 
@@ -171,7 +176,7 @@ export const offeredHarnessesOf = (registry: Record<ProviderId, ProviderInfo>): 
     return harness ? [harness] : [];
   });
 
-/** The providers the board offers, in the registry's order: what the Add provider dialog and the list show. */
+/** The providers the board offers, in the registry's order: what the Providers page lists. */
 export const OFFERED_PROVIDERS: readonly ProviderId[] = offeredProvidersOf(PROVIDERS);
 
 /**
@@ -188,7 +193,7 @@ export const ProviderSetting = z.object({
 });
 export type ProviderSetting = z.infer<typeof ProviderSetting>;
 
-/** The added providers, in the user's order. One entry per provider. */
+/** The added providers, in the order they were first switched on, which nothing goes by. One entry per provider. */
 export const ProviderSettings = z
   .array(ProviderSetting)
   .refine((list) => new Set(list.map((p) => p.id)).size === list.length, "A provider is listed twice");
@@ -203,6 +208,14 @@ export const providerSetting = (settings: WithProviders, id: ProviderId): Provid
 /** Added, switched on and offered: what the menus, dialogs and pickers offer. */
 export const providerActive = (settings: WithProviders | undefined, id: ProviderId): boolean =>
   providerOffered(id) && (settings?.providers.some((p) => p.id === id && p.enabled) ?? false);
+
+/**
+ * The providers switched on, in the Providers page's order: what "the first one on" means wherever a provider is picked
+ * by itself. Not the stored order, which is when each was first switched on and shows nowhere. One the board doesn't offer is
+ * among them.
+ */
+export const providersOn = (settings: { providers: ReadonlyArray<{ id: string; enabled: boolean }> }): ProviderId[] =>
+  ProviderId.options.filter((id) => settings.providers.some((p) => p.id === id && p.enabled));
 
 /** The CLI path set for a harness in Settings → Providers, or null to look its name up on PATH. */
 export const harnessCliSetting = (settings: WithProviders, harness: AgentHarness): string | null =>
@@ -229,6 +242,10 @@ export const ProviderMcpStatus = z.object({
   name: z.string().nullable(),
   /** What was found or why the check couldn't tell, in words. Never a URL or token. */
   detail: z.string().nullable(),
+  /** The name of the board's entry when it is there but the user switched it off, so it isn't registered. */
+  switchedOff: z.string().optional(),
+  /** A name nothing in the config has, for adding the board by hand; absent when that isn't known. */
+  freeName: z.string().optional(),
 });
 export type ProviderMcpStatus = z.infer<typeof ProviderMcpStatus>;
 

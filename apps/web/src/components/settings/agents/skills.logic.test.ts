@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   changedOn,
   duplicateName,
+  keepChoices,
   machineSkillLine,
   pickedSkill,
   showsMachines,
@@ -82,6 +83,23 @@ describe("the board's skills in Settings", () => {
     // A connected machine isn't told it syncs "when it connects".
     expect(line({ state: "never" }).label).toBe("Not synced yet");
     expect(line({ state: "never" }, true, false).label).toBe("Syncs when it connects");
+  });
+
+  it("names the agent apps whose copy was changed, and offers each one's version", () => {
+    const triage = skill("triage", "user");
+    const both = sync({ harnesses: changed(["triage"]) });
+    expect(machineSkillLine(triage, both, true).label).toBe("Changed in Claude Code and Codex");
+    expect(keepChoices(triage, both)).toEqual([
+      { harness: "claude", label: "Keep Claude Code's" },
+      { harness: "codex", label: "Keep Codex's" },
+    ]);
+    // Only the first has the other skill changed.
+    const one = sync({ harnesses: changed(["other", "triage"]) });
+    expect(machineSkillLine(triage, one, true).label).toBe("Changed in Claude Code");
+    expect(keepChoices(triage, one)).toEqual([{ harness: "claude", label: "Keep that version" }]);
+    const alone = sync({ harnesses: changed(["triage"]).slice(0, 1) });
+    expect(machineSkillLine(triage, alone, true).label).toBe("Changed there by hand");
+    expect(keepChoices(triage, sync())).toEqual([]);
   });
 
   it("lists the machines when there are several, and one alone only when something is up with it", () => {

@@ -10,7 +10,7 @@ import {
   SkillFiles,
   SkillName,
   SkillSyncHarnessResult,
-  type SkillSyncHarness,
+  SkillSyncHarness,
 } from "./skillSync.ts";
 
 // The skills Cortex holds (docs/features/mcp.md#the-boards-skills): the built-ins, read from here at runtime so an
@@ -136,6 +136,13 @@ export type SwitchSkillInput = z.infer<typeof SwitchSkillInput>;
  */
 export const SyncMachineSkillsInput = z.object({ overwrite: z.array(SkillName).default([]) });
 export type SyncMachineSkillsInput = z.input<typeof SyncMachineSkillsInput>;
+
+/**
+ * `POST /api/skill-sync/:machineId/skills/:name/keep`: Keep that version. `harness` is the agent app whose copy to keep,
+ * needed where more than one was changed.
+ */
+export const KeepMachineSkillInput = z.object({ harness: SkillSyncHarness.optional() });
+export type KeepMachineSkillInput = z.infer<typeof KeepMachineSkillInput>;
 
 /**
  * Cortex's view of one machine's skills (`GET /api/skill-sync`): its last sync, which the Fleet card and Settings › Skills show.

@@ -113,7 +113,7 @@ capability):
   can't take the job, the import waits. Once that machine is removed, the import fails saying to pick another.
 - With no provider picked for the system, any that is on may read it, and the machine and the provider are picked
   together: on the machine named, the provider there that has every server the import tools name.
-- Otherwise any connected machine that can. The first provider in the Providers order with a machine whose CLI has
+- Otherwise any connected machine that can. The first provider in the Providers page's order with a machine whose CLI has
   every server the import tools name, as it last reported its MCP servers (the `userMcp` part of
   [its report](plan-limits.md#each-machines-report)), goes first, then one that hasn't said. One that said it lacks them
   is never tried: with only those, the import waits.

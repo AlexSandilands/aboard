@@ -134,9 +134,13 @@ export const SKILL_READ_OPERATION = defineMachineOperation({
   timeoutMs: 15_000,
 });
 
-/** The skill's whole `SKILL.md`; null when the machine has none of that name. */
+/**
+ * The skill's whole `SKILL.md`; null when the machine has none of that name. `harness`: the agent app whose copy it is,
+ * when one was asked for (a machine from before that says none).
+ */
 export const SkillReadResult = z.object({
   skill: z.object({ name: SkillName, body: SkillBody }).nullable(),
+  harness: SkillSyncHarness.optional(),
 });
 export type SkillReadResult = z.infer<typeof SkillReadResult>;
 

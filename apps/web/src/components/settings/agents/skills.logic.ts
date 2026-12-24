@@ -6,6 +6,7 @@ import {
   ReviewSkillRef,
   reviewSkillName,
   SAIL_REVIEW_PRS,
+  SKILL_HARNESS_LABELS,
   SKILL_NAME_MAX,
   type AppSettings,
   type BoardSkill,
@@ -14,6 +15,7 @@ import {
   type Project,
   type SailScopeEntry,
   type SkillSource,
+  type SkillSyncHarness,
 } from "@repo/contracts";
 import type { StatusTone } from "../shell/settingsLayout";
 
@@ -53,7 +55,23 @@ const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
 /** The machines whose copy of the skill was changed there by hand. */
 export const changedOn = (skill: Pick<BoardSkill, "name">, syncs: readonly MachineSkillSync[]): MachineSkillSync[] =>
-  syncs.filter((sync) => sync.harnesses.some((h) => h.differs.includes(skill.name)));
+  syncs.filter((sync) => changedIn(skill, sync).length > 0);
+
+/** The agent apps on a machine whose copy of the skill was changed there by hand. */
+export const changedIn = (skill: Pick<BoardSkill, "name">, sync: MachineSkillSync): SkillSyncHarness[] =>
+  sync.harnesses.flatMap((h) => (h.differs.includes(skill.name) ? [h.harness] : []));
+
+/** The versions a machine offers to keep: one per agent app whose copy was changed, named when there are several. */
+export function keepChoices(
+  skill: Pick<BoardSkill, "name">,
+  sync: MachineSkillSync,
+): Array<{ harness: SkillSyncHarness; label: string }> {
+  const changed = changedIn(skill, sync);
+  return changed.map((harness) => ({
+    harness,
+    label: changed.length > 1 ? `Keep ${SKILL_HARNESS_LABELS[harness]}'s` : "Keep that version",
+  }));
+}
 
 /** How a machine stands with one skill; `changed` when its copy waits for the user to choose. */
 export function machineSkillLine(
@@ -66,7 +84,15 @@ export function machineSkillLine(
   if (sync.state === "failed") return { tone: "danger", label: sync.error ?? "The last sync failed" };
   if (sync.state === "never") return { tone: "muted", label: connected ? "Not synced yet" : "Syncs when it connects" };
   if (!skill.on) return { tone: "muted", label: "Off" };
-  if (changedOn(skill, [sync]).length > 0) return { tone: "warning", label: "Changed there by hand", changed: true };
+  const changed = changedIn(skill, sync);
+  if (changed.length > 0) {
+    // Which app's, where the machine has the skill in more than one.
+    const label =
+      sync.harnesses.length > 1
+        ? `Changed in ${changed.map((h) => SKILL_HARNESS_LABELS[h]).join(" and ")}`
+        : "Changed there by hand";
+    return { tone: "warning", label, changed: true };
+  }
   if (sync.harnesses.some((h) => h.installed.includes(skill.name))) return { tone: "success", label: "Up to date" };
   return {
     tone: "muted",

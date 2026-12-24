@@ -41,6 +41,25 @@ describe("the user's other entries for a board", () => {
       ),
     ).toEqual(["my board", CLOUD_MCP_NAME, LOCAL_MCP_NAME]);
   });
+
+  it("finds the board of every board of the server a run on one of them has, under any name Connect gave it", () => {
+    const one = "http://127.0.0.1:4318/b/k3f9x2ab/mcp";
+    expect(
+      otherBoardNames(
+        [
+          entry(CLOUD_MCP_NAME, "https://ai.example.com/mcp"),
+          entry(`${CLOUD_MCP_NAME}-2`, "http://127.0.0.1:4318/mcp"),
+          // Its port has changed since.
+          entry(`${CLOUD_MCP_NAME}-3`, "http://127.0.0.1:4999/mcp"),
+          entry("tasks", "http://localhost:4318/mcp/"),
+          entry("personal", "http://127.0.0.1:4318/b/p8q2m4zz/mcp"),
+          entry("elsewhere", "http://127.0.0.1:4999/b/k3f9x2ab/mcp"),
+          entry(`${CLOUD_MCP_NAME}-analyst`, "https://ai.example.com/mcp"),
+        ],
+        one,
+      ),
+    ).toEqual([CLOUD_MCP_NAME, `${CLOUD_MCP_NAME}-2`, `${CLOUD_MCP_NAME}-3`, "tasks", "personal"]);
+  });
 });
 
 describe("a run for each provider", () => {
@@ -116,6 +135,30 @@ describe("a run for each provider", () => {
     expect(args.join(" ")).not.toContain("linear");
     // Without the old name registered, the run's own board is still the one it gets.
     expect(args).toContain(`mcp_servers.${RUN_MCP_NAME}.enabled=true`);
+  });
+
+  it("on a server's second board: leaves out the entry for all of them that Connect put in as cortex-2", async () => {
+    const one = "http://127.0.0.1:4318/b/k3f9x2ab/mcp";
+    const second = `${CLOUD_MCP_NAME}-2`;
+    const servers = {
+      [CLOUD_MCP_NAME]: { url: "https://ai.example.com/mcp" },
+      [second]: { url: "http://127.0.0.1:4318/mcp" },
+    };
+    writeFileSync(join(home, ".claude.json"), JSON.stringify({ mcpServers: servers }));
+    mkdirSync(join(home, ".codex"));
+    writeFileSync(
+      join(home, ".codex", "config.toml"),
+      Object.entries(servers)
+        .map(([name, { url }]) => `[mcp_servers.${name}]\nurl = "${url}"\n`)
+        .join("\n"),
+    );
+    const ctx = { userHome: home, cwd: home, url: one };
+    const claude = agentArgs({ ...base, ownMcp: { ...own, url: one, hidden: await claudeDriver.otherBoards!(ctx) } });
+    expect(claude.slice(claude.indexOf("--disallowedTools") + 1)).toContain(`mcp__${second}`);
+    const codex = codexArgs({ ...base, ownMcp: { ...own, url: one, hidden: await codexDriver.otherBoards!(ctx) } });
+    expect(codex).toContain(`mcp_servers.${second}.enabled=false`);
+    // A session the runner starts for the user, too.
+    expect(await otherBoardsIn("codex", home, home, one)).toContain(second);
   });
 
   it("Codex and Claude Code: nothing to switch off when only the old name is registered", async () => {

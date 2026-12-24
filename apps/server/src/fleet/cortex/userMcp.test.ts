@@ -49,6 +49,31 @@ describe("an automation whose tools name one of the user's MCP servers", () => {
     expect(pick()).toBe(has);
   });
 
+  it("goes where the first provider on the Providers page has the server, whichever was switched on first", () => {
+    const { s, machine, pick } = setup();
+    s.settings.update({
+      providers: [
+        { id: "codex", enabled: true, cliPath: null },
+        { id: "claude-code", enabled: true, cliPath: null },
+      ],
+    });
+    const codex = machine("alpha", { "claude-code": [], codex: ["linear"] });
+    // The least busy, and the first in the list: only what tells machines of one provider apart.
+    const readings: WorkFleet = {
+      ...READY,
+      reading: (id) =>
+        ({ ageMs: 0, reading: { freeSlots: id === codex ? 9 : 1 } }) as unknown as ReturnType<WorkFleet["reading"]>,
+    };
+    expect(pick(readings)).toBe(codex);
+    const claude = machine("beta", { "claude-code": ["linear"], codex: ["linear"] });
+    expect(pick(readings)).toBe(claude);
+    // Of machines that haven't said, the same.
+    const unsure = setup();
+    unsure.machine("alpha", { "claude-code": [] });
+    const first = unsure.machine("beta");
+    expect(unsure.pick()).toBe(first);
+  });
+
   it("prefers one that hasn't said to one that lacks it, but still runs where it is lacking", () => {
     const { machine, pick } = setup();
     const lacks = machine("alpha", { "claude-code": ["github"], codex: [] });

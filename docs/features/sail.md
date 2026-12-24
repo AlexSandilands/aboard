@@ -1858,7 +1858,7 @@ the board's) read through a server the user set up by hand in one CLI ([ADR 0022
 user may want a server in one provider only so it doesn't add to the others' context. It only reads each CLI's own list.
 
 - **Which provider.** `mcpProviderOf` (contracts `operations.ts`): the one picked where it is used (a ticket system's
-  `mcpProvider`, an agent action's `mcpProvider`), else **Automatic**, the first in the user's Providers order that is on,
+  `mcpProvider`, an agent action's `mcpProvider`), else **Automatic**, the first in the Providers page's order that is on,
   can do what the run needs and has every server the tools name. One whose list isn't known goes after those that have
   them; when every provider said it lacks one, the run refuses and names it ("…uses the MCP server "jira", and no provider
   has it (looked in Claude Code and Codex). Set it up there first."). The resolver runs a `userMcp` request only there: a
@@ -1866,7 +1866,8 @@ user may want a server in one provider only so it doesn't add to the others' con
   and each CLI's list to it.
 - **Which machine.** Each machine's CLIs have servers of their own, so the two are picked together. A ticket import takes
   the machine and provider that have them, from what each machine last reported (`userMcp`, [On a machine](issue-import.md#on-a-machine)). An
-  automation's run on Any machine goes to one that has them first (`mcpRankOf`, `fleet/cortex/userMcp.ts`), but any other
+  automation's run on Any machine goes to one that has them first (`mcpRankOf`, `fleet/cortex/userMcp.ts`): of the first
+  provider in that same order that any machine has them in, whatever each machine's load. Any other
   still counts, as a project's own files may name the server. There the runner picks the provider by listing each CLI from the run's
   own worktree, in order, until one has them (`runOnDriver`, `sail/actions.ts`).
 - **Held to the named tools.** Tool names stay as stored, `mcp__<server>__<tool>`; `mcpRuleOf` reads the parts and each
@@ -2301,7 +2302,7 @@ and keeps every server on an edit run; it runs such automations anyway, with the
 ([ADR 0022](../decisions/0022-every-offered-provider-runs-every-operation.md)), so no operation runs on it.
 
 - **Which one.** The provider the run's operation resolves to ([Models](#models)): the chosen model's preferred
-  provider when it can do what the run needs, else the first in the user's Providers order that can. A run that uses
+  provider when it can do what the run needs, else the first in the Providers page's order that can. A run that uses
   the user's own MCP servers (a custom automation whose tools name one, a ticket import) runs only on the provider
   that has them, or the one picked ([Your own MCP servers](#your-own-mcp-servers)), and its detail says why when the
   model preferred another; with none that has them, it fails with the reason. Codex runs every request: edits (a scheduled one too, behind the [task-less push guard](#a-run-with-no-task)), the
@@ -2755,9 +2756,10 @@ The grade's note says so, in plain words, wherever it matters:
   (`providerWarning`), and a tier that resolves to it reads ", with a note".
 - **On the run:** `needsNote` gives it, `resolveOperationModel` puts it in `ResolvedModel.warning` and `note`, so a
   Sail run's detail (a PR review's included) repeats it, and issue import and project checklists log it.
-- **No preference.** Fallbacks follow the user's Providers order only. A fully locked-down provider isn't tried first
-  for runs that read strangers' text (Alex, 2026-12-03). Someone with Codex above Claude Code in that order has PR
-  review, issue import and project checklists run on Codex.
+- **No preference.** Fallbacks follow the Providers page's order only (`providersOn`: the page lists every provider in one
+  fixed order, so the order they were switched on in counts for nothing). A fully locked-down provider isn't tried first
+  for runs that read strangers' text (Alex, 2026-12-03). Someone who wants PR review, issue import or project checklists
+  on another picks it as the tier's preferred provider, or a model of its own.
 
 The only thing a user would ever be asked to accept is bypass mode: a provider that can cover everything only by
 running work that isn't an edit with its permissions off. No provider needs that, so there is no acceptance screen.
@@ -3100,12 +3102,12 @@ asks on top: `runNeeds` in `packages/contracts/src/operations.ts`, which the web
 - A typed model runs on its own provider, with its effort when that CLI takes it. If that provider isn't on, or can't
   do what the operation needs, the operation refuses.
 - A tier or custom model runs on its preferred provider (`ModelTierSetting.provider`, the **Preferred** radio on Settings → Models;
-  it has no default) when that counts; otherwise on the first provider in the Providers order that counts and has a
+  it has no default) when that counts; otherwise on the first provider in the Providers page's order that counts and has a
   model for it, else on the first that counts, on the CLI's default model. A CLI model comes with its effort; when a
   tier has no CLI model for a provider, its T3 model stands in when T3 files it under that provider
   (`t3InstanceHarness`: `claude…`, `codex…`, `copilot…`/`github…`, `antigravity…`), with no effort.
 - A provider that meets a need only in part (a relaxed grade, with its [note](#lockdown-notes)) counts like any
-  other: for a typed model, as a preferred provider and as a fallback, in the user's Providers order.
+  other: for a typed model, as a preferred provider and as a fallback, in the Providers page's order.
 - A provider the board doesn't offer (the Copilot CLI) never counts: a stored entry reads as off.
 - No provider counts: the operation refuses with the reason ("Ask needs a provider that can return structured output
   and run with no tools; add one in Settings → Providers"). It never runs something else quietly. The refusal is the

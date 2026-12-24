@@ -321,7 +321,7 @@ custom agent with no task (the board guards its pushes as it does a task's), the
 untrusted check items (the board serves those their tools) and PR review. For those the model
 picker shows a warning on Codex: it can't keep its file reads inside its folder, so text in a pull request, a CI log,
 an issue or a task's notes could make it leak local files into what it writes. Codex counts like any other provider
-for them (a tier that prefers it, or the Providers order, picks it), and each run on it repeats the warning. Antigravity
+for them (a tier that prefers it, or its place on the Providers page, picks it), and each run on it repeats the warning. Antigravity
 runs all of them with no warning, each in a conversation where it asks the board before each tool call. A run that
 only reads is allowed reads inside the run's folder and the run's own tools, and its conversation can't be reopened
 afterwards (the run says so). An edit works in its worktree with your own Antigravity skills and servers, and the board

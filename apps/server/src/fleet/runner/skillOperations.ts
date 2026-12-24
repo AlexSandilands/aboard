@@ -18,7 +18,10 @@ export function skillOperations(skills: () => SkillSyncService): MachineOperatio
     }),
     defineOperation({
       spec: SKILL_READ_OPERATION,
-      run: async ({ args }): Promise<SkillReadResult> => ({ skill: skills().read(args.name, args.harness) }),
+      run: async ({ args }): Promise<SkillReadResult> => ({
+        skill: skills().read(args.name, args.harness),
+        ...(args.harness ? { harness: args.harness } : {}),
+      }),
     }),
   ];
 }

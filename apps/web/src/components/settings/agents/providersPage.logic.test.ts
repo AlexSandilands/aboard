@@ -65,6 +65,7 @@ const access = (state: ProviderBoardAccess["state"]): MachineBoardAccess => ({
     state,
     error: null,
     command: "x mcp add",
+    nameUnchecked: false,
   })),
 });
 

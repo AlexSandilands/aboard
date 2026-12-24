@@ -116,6 +116,62 @@ describe("the board's skills on its machines", () => {
     expect(read("triage")).toBe(mine);
   });
 
+  it("keeps the version the user picks where two agent apps changed it differently, and leaves the other a conflict", async () => {
+    const { board, machine, syncs, home, read, put } = await pair();
+    board.services.settings.update({
+      providers: [
+        { id: "claude-code", enabled: true },
+        { id: "codex", enabled: true },
+      ],
+    });
+    board.services.skills.add({ body: SKILL });
+    await syncs.sync(machine.id);
+    const inClaude = "---\nname: triage\n---\nClaude's way.";
+    const inCodex = "---\nname: triage\n---\nCodex's way.";
+    put("triage", inClaude);
+    writeFileSync(join(home, ".codex", "skills", "triage", "SKILL.md"), inCodex);
+    await syncs.sync(machine.id);
+    await expect(syncs.keep(machine.id, "triage")).rejects.toThrow(
+      "triage was changed in Claude Code and Codex on engine: pick whose version to keep",
+    );
+    const owner = await signInBrowser(board);
+    const kept = await owner.request(`/api/skill-sync/${machine.id}/skills/triage/keep`, {
+      method: "POST",
+      json: { harness: "codex" },
+    });
+    expect(await kept.json()).toMatchObject({ body: inCodex });
+    const after = await syncs.sync(machine.id);
+    expect(after.harnesses.map((h) => [h.harness, h.differs])).toEqual([
+      ["claude", ["triage"]],
+      ["codex", []],
+    ]);
+    expect(read("triage")).toBe(inClaude);
+    // The one left is the only one now, and the server's version settles it.
+    await expect(syncs.keep(machine.id, "triage", "codex")).rejects.toThrow("hasn't been changed in Codex on engine");
+    await syncs.sync(machine.id, { overwrite: ["triage"] });
+    expect(read("triage")).toBe(inCodex);
+  });
+
+  it("keeps neither of two versions from a machine too old to say whose it sent", async () => {
+    const { board, machine, syncs, home, put } = await pair();
+    board.services.settings.update({
+      providers: [
+        { id: "claude-code", enabled: true },
+        { id: "codex", enabled: true },
+      ],
+    });
+    board.services.skills.add({ body: SKILL });
+    await syncs.sync(machine.id);
+    put("triage", "---\nname: triage\n---\nClaude's way.");
+    writeFileSync(join(home, ".codex", "skills", "triage", "SKILL.md"), "---\nname: triage\n---\nCodex's way.");
+    await syncs.sync(machine.id);
+    vi.spyOn(board.integrations.remoteWork, "taskless").mockResolvedValueOnce({
+      skill: { name: "triage", body: "---\nname: triage\n---\nClaude's way." },
+    });
+    await expect(syncs.keep(machine.id, "triage", "codex")).rejects.toThrow(/can't say whose version/);
+    expect(board.services.skills.get("triage").body).toBe(SKILL);
+  });
+
   it("keeps no machine's version of a built-in, nor the server's own from a machine too old to read one app's", async () => {
     const { board, machine, syncs, put } = await pair();
     board.services.skills.add({ body: SKILL });

@@ -15,7 +15,7 @@ said ([Each machine's report](#each-machines-report)); the Stats page's Plan lim
 ## How it works
 
 A machine reads its CLIs with `integrations/agents/providerLimits.ts`, which answers `ProviderLimitsResponse`
-(`packages/contracts/src/providers/providerLimits.ts`): one `ProviderLimits` per **enabled** provider, in the user's Providers
+(`packages/contracts/src/providers/providerLimits.ts`): one `ProviderLimits` per **enabled** provider, in the Providers page's
 order, and `refreshAfter`. Cortex gets that as the `limits` part of the machine's report. `GET /api/provider-limits`
 (`apps/server/src/http/routes/system.ts`, where `?refresh=1` reads again on a machine) still answers one list: on Cortex, for each
 enabled provider the limits of the first machine that could read them (`providerLimits: PARTLY` in `CLOUD_STANDS`,

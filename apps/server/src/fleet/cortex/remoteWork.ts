@@ -825,7 +825,7 @@ export function createRemoteWork(deps: {
   const knownClis = new Map<string, { clis: string; revision: string }>();
 
   const clisCurrent: RemoteWork["clisCurrent"] = (machineId) => {
-    if (settingsSending.has(machineId)) return false;
+    // Unset while a send that could change them is on its way. One still queued, or with nothing new, leaves it.
     const known = knownClis.get(machineId);
     if (!known) return false;
     // One that says it has another revision than the one it took them with had its database replaced since.

@@ -2,15 +2,23 @@
 // target names, the line under each, and what the T3 Code row shows while its models can't be picked.
 import {
   AgentHarness,
+  configuredReviewers,
+  customAutomationKey,
   isBoardOperation,
   MODEL_TIERS,
+  ModelChoice,
   ModelTier,
   OPERATIONS,
+  resolveOperationChoice,
   type AppSettings,
-  type ModelChoice,
+  type CustomAutomation,
   type ModelProfile,
   type ModelTierSetting,
   type OperationId,
+  type Project,
+  type SailAutomation,
+  type SailConfig,
+  type SailScopeEntry,
 } from "@repo/contracts";
 import { operationTarget } from "~/components/models/operations.logic";
 import { FAVORITES_TAB, type PickerModel, type PickerRow } from "~/components/models/modelPicker.logic";
@@ -77,20 +85,90 @@ export interface TierUse {
   key: string;
   name: string;
   to: string | null;
+  /** The project it is a setting of. */
+  project?: string;
 }
 
-/** What runs on a tier besides the tasks suggested for it: kinds of run, then the user's hand-offs. */
-export function usedByTier(
-  tier: ModelTier,
-  settings: Pick<AppSettings, "operationModels" | "customHandoffs">,
-): TierUse[] {
+/** What "Used by" goes by. The Sail parts are empty until they are read. */
+export interface TierUseSources {
+  settings: Pick<AppSettings, "modelTiers" | "modelProfiles" | "operationModels" | "customHandoffs">;
+  projects: readonly Pick<Project, "id" | "title" | "reviewModel">[];
+  automations: readonly Pick<SailAutomation, "key" | "title" | "fields">[];
+  /** What each automation runs with for every project (`project` null), then in each project. */
+  scopes: ReadonlyArray<{
+    project: string | null;
+    entries: readonly Pick<SailScopeEntry, "automation" | "effectiveConfig">[];
+  }>;
+  /** The user's own automations, whose action can name a model too. */
+  custom: readonly Pick<CustomAutomation, "id" | "action">[];
+}
+
+/** The operation an automation's runs are, from its Model field; null for one that runs no agent. */
+const operationOf = (automation: Pick<SailAutomation, "fields">): OperationId | null =>
+  automation.fields.flatMap((f) => (f.kind === "model" && f.operation ? [f.operation] : []))[0] ?? null;
+
+/** The models an automation names in a scope: its reviewers' for one that has them, else its Model setting's. */
+const namedModels = (automation: Pick<SailAutomation, "fields">, config: SailConfig): Array<ModelChoice | null> =>
+  automation.fields.some((f) => f.kind === "reviewers")
+    ? configuredReviewers(config).map((r) => r.model)
+    : [ModelChoice.safeParse(config.modelChoice).data ?? null];
+
+/**
+ * What runs on a tier besides the tasks suggested for it: the kinds of run set to it, the automations and projects that
+ * pick it themselves, then the user's hand-offs. A kind of run that only automations start isn't listed once each of
+ * them picks a model of its own.
+ */
+export function usedByTier(tier: ModelTier, from: TierUseSources): TierUse[] {
+  const { settings, projects, automations, scopes, custom } = from;
   const isThis = (choice: ModelChoice) => typeof choice === "object" && "tier" in choice && choice.tier === tier;
+  const actionModel = (key: string) => {
+    const action = custom.find((c) => customAutomationKey(c.id) === key)?.action;
+    return action?.kind === "agent" ? action.model : undefined;
+  };
+  /** The operations a known automation runs, and of those the ones some automation leaves to the board's choice. */
+  const known = new Set<OperationId>();
+  const followed = new Set<OperationId>();
+  const own: TierUse[] = [];
+  for (const automation of automations) {
+    const op = operationOf(automation);
+    if (!op) continue;
+    let everywhere = false;
+    for (const { project, entries } of scopes) {
+      const entry = entries.find((e) => e.automation === automation.key);
+      if (!entry) continue;
+      known.add(op);
+      const resolved = namedModels(automation, entry.effectiveConfig).map((choice) =>
+        resolveOperationChoice(op, { automation: [choice, actionModel(automation.key)] }, settings),
+      );
+      if (resolved.some((r) => r.source !== "automation")) followed.add(op);
+      const here = resolved.some((r) => r.source === "automation" && r.profile?.tier === tier);
+      if (project === null) everywhere = here;
+      // A project's is said only where it isn't what every project has.
+      if (!here || (project !== null && everywhere)) continue;
+      const title = projects.find((p) => p.id === project)?.title;
+      own.push({
+        key: `${automation.key}|${project ?? ""}`,
+        name: title ? `${automation.title} in ${title}` : automation.title,
+        to: `sail.automations.${automation.key}`,
+      });
+    }
+  }
   const runs = (Object.keys(USED_BY_NAMES) as OperationId[]).flatMap((op): TierUse[] => {
+    // The user may have no automation of their own that follows it, or none at all.
+    if (op === "customDetached" ? !followed.has(op) : known.has(op) && !followed.has(op)) return [];
     const picked = isBoardOperation(op) ? settings.operationModels[op] : undefined;
     if (!isThis(picked ?? OPERATIONS[op].default)) return [];
     const to = isBoardOperation(op) ? operationTarget(op) : op === "customDetached" ? "sail.automations" : null;
     return [{ key: op, name: USED_BY_NAMES[op]!, to }];
   });
+  const reviewers = projects
+    .filter((p) => p.reviewModel && isThis(p.reviewModel))
+    .map((p): TierUse => ({
+      key: `reviewer|${p.id}`,
+      name: `Reviewers in ${p.title}`,
+      to: "project.overrides.reviewer",
+      project: p.id,
+    }));
   const handoffs = settings.customHandoffs
     .filter((handoff) => isThis(handoff.model))
     .map((handoff): TierUse => ({
@@ -98,7 +176,7 @@ export function usedByTier(
       name: `“${handoff.name}” hand-off`,
       to: `agents.handoffs.${handoff.id}`,
     }));
-  return [...runs, ...handoffs];
+  return [...runs, ...own, ...reviewers, ...handoffs];
 }
 
 /**

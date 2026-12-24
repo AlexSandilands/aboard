@@ -1,4 +1,10 @@
-import type { BoardSkill, MachineSkillSync, SaveSkillInput, SyncMachineSkillsInput } from "@repo/contracts";
+import type {
+  BoardSkill,
+  KeepMachineSkillInput,
+  MachineSkillSync,
+  SaveSkillInput,
+  SyncMachineSkillsInput,
+} from "@repo/contracts";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toastManager } from "~/components/ui/toast";
 import { api } from "~/lib/api";
@@ -79,11 +85,11 @@ export function useSwitchSkill() {
   });
 }
 
-/** Keep that version: the copy changed on the machine becomes the skill, for every machine. */
+/** Keep that version: the copy changed on the machine, in the agent app named, becomes the skill for every machine. */
 export function useKeepMachineSkill() {
   return useMutation({
-    mutationFn: ({ machineId, name }: { machineId: string; name: string }) =>
-      api<BoardSkill>(`/api/skill-sync/${enc(machineId)}/skills/${enc(name)}/keep`, { method: "POST" }),
+    mutationFn: ({ machineId, name, ...input }: KeepMachineSkillInput & { machineId: string; name: string }) =>
+      api<BoardSkill>(`/api/skill-sync/${enc(machineId)}/skills/${enc(name)}/keep`, { method: "POST", body: input }),
     onError: failed("Couldn't keep that version"),
   });
 }

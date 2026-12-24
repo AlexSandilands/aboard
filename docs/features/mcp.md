@@ -54,7 +54,8 @@ only switched off in the runs the board starts.
   uses it too), a headless run, a tool result and Sail's prompts `RUN_MCP_NAME`.
 - **A run or session the board starts has one board.** It is given the board's own endpoint under `RUN_MCP_NAME`, and
   the user's other entries for a board are switched off (`otherBoardNames` in `integrations/agents/userMcp.ts`): those named
-  `LOCAL_MCP_NAME` or `CLOUD_MCP_NAME`, and any at the board's address. Each driver finds them where its CLI reads them
+  `LOCAL_MCP_NAME`, `CLOUD_MCP_NAME` or a numbered `cortex-2` ([Board access](#board-access)), and any on the same server,
+  whether for all its boards (`/mcp`) or one (`/b/<id>/mcp`), since a run's own endpoint is one board's. Each driver finds them where its CLI reads them
   (its `otherBoards` hook): Claude Code in `~/.claude.json`, its entry for the folder and the folder's `.mcp.json`, and
   takes their tools away with `--disallowedTools mcp__<name>`; Codex in its `config.toml`, with
   `-c mcp_servers.<name>.enabled=false`, only for names it has, as a key for one it hasn't got breaks its config;
@@ -547,16 +548,21 @@ with the same switch. **Switching it off** takes out what Cortex added, and noth
   `machine`, behind the capability `boardAccess`) runs the CLI's own command, `mcpArgs` in contracts' `PROVIDERS`, as an
   argument list and with the machine's CLI path. It reads what the CLI already has first:
   - The board is there, by address: nothing is added.
-  - The entry Cortex added before, or a `cortex` this same runner answers at, with another address: it is removed and added
-    again, as Claude Code refuses to add over a name it has.
-  - Any other `cortex`, such as another board or a server that isn't running now: it stays, and ours goes in as
-    `cortex-2`.
+  - The board is there but switched off (Codex's `enabled = false`, Antigravity's `"disabled": true`): it doesn't count as
+    connected, and Connect refuses, saying where to switch it on. It is never taken over, nor a second one put beside it.
+  - The entry Cortex added before, or a `cortex` for every board (`/mcp`) that this same runner answers at, with another
+    address: it is removed and added again, as Claude Code refuses to add over a name it has.
+  - Any other `cortex`, such as one board of this runner (`/b/<id>/mcp`), another board or a server that isn't running now:
+    it stays, and ours goes in as `cortex-2` (`freeBoardName`).
 
   One change runs at a time, as the CLIs rewrite their whole file. What the command said when it fails is the reason shown.
 - **On Cortex** (`fleet/cortex/boardAccess.ts`): once per machine and provider. One that is offline, joins later or gets
   the CLI later is connected when it is there; one that failed is tried again when it connects, at most every half hour. If the user removes
   the entry by hand, only **Connect** (`POST /api/fleet/:id/providers/:provider/board`) puts it back. What was added is kept in
-  the server's settings (`boardAccess`, by the machine's instance id), so every board has one answer.
+  the server's settings (`boardAccess`, by the machine's instance id), so every board has one answer. The machine is sent the
+  board's settings first, and isn't asked unless it is known to have the CLI paths set for it (`clisCurrent`).
+- **By hand:** the page shows the same command, under a name the machine said is free (`freeName` in its report). An older
+  machine doesn't say, so the page tells the user to pick another name if `cortex` is taken.
 - **At the update** that brought this, providers already on are left alone and show Connect (`boardAccessAuto` lists the
   ones switched on since).
 - **T3 Code** has no entry of its own: a thread uses the access of the agent it runs.
@@ -600,7 +606,9 @@ card ("Skills: up to date", "Skills: 2 differ") and Settings show.
   settings, `skillInstalls`) and only rewrites a file that still has it. A copy changed by hand **differs**. A built-in skill's is written over
   at the next sync, as Cortex names every built-in in `overwrite`. Any other is left alone until the owner chooses: **Use the
   server's** writes over it, which only the sync it asked for does, even when that one fails, and **Keep that version** reads the
-  copy from the machine and makes it the skill for every machine (`POST /api/skill-sync/<machine>/skills/<name>/keep`). A
+  copy from the machine and makes it the skill for every machine (`POST /api/skill-sync/<machine>/skills/<name>/keep`). Where
+  several agent apps have a changed copy, the row names them with a **Keep** for each, and the call must say which
+  (`harness`); the others' copies still differ after it, until the owner chooses for them too. A
   copy that matches the board's text already is adopted.
 - A skill the board no longer sends (deleted, switched off, or its agent app switched off) is taken away if
   the board wrote it and it is unchanged; a changed one is kept and becomes the user's. A folder that was there before

@@ -164,11 +164,11 @@ models it runs; pick one to edit it on the right.
 - **Tiers**: a description (named in copied prompts), then one row per provider you switched on with the
   model and effort a session starts on when a task suggests that tier (**Default model** leaves the provider's
   default). **Preferred provider** is the one headless runs on that tier try first; with **First that can**, or when it
-  can't do the job, the first able provider in the Providers list runs it.
+  can't do the job, the first able one on the **Providers** page runs it.
 - **Custom models**: **Add model** adds one: a name, the task labels that pick it whatever the task's tier, and the
   same per-provider rows.
 - **Used by**, under each tier, says what runs on it, each with a link to where that is picked: an automation, local review,
-  issue import, a custom hand-off. An automation's model is on its own page ([Sail](sail.md#how-agents-run)); a project (under
+  issue import, a project's reviewers, a custom hand-off. An automation's model is on its own page ([Sail](sail.md#how-agents-run)); a project (under
   **Projects**) and a task can still pick their own reviewer.
 
 ## Providers
@@ -184,7 +184,8 @@ it up on the right:
 - **Board access**: whether the agents you start yourself, and T3 Code threads that run on it, can read and update your tasks.
   Switching a provider on adds the board's **MCP server** and its [**skills**](#skills) on each machine that has it, one that
   joins later too. **Connect** does it where that hasn't happened: on a provider that was on before an update, or where you took
-  the board out by hand. It runs the provider's own command, which is under **Or run the command yourself**. Switching the
+  the board out by hand. It runs the provider's own command, which is under **Or run the command yourself**. A board you switched off in the
+  provider's own config doesn't count as connected; the page says how to switch it on again. Switching the
   provider off takes out again what the board put in, never an entry of your own or your other MCP servers. T3 Code has no
   access of its own: a thread uses that of the agent it runs.
 - **In the app**: **Show in hand-off menus**, whether its "New … session" (or "New T3 Code thread") is offered on tasks and
@@ -215,6 +216,7 @@ pick.
 - **Used by** says what names it, with links.
 - **Machines** says how each one stands. A built-in skill changed by hand on a machine is put right at the next sync. For one of
   yours you choose: **Use the server's** writes over that copy, and **Keep that version** makes it the skill on every machine.
+  Changed in two agents on one machine, such as Claude Code and Codex, it has a **Keep** for each.
 - **Delete** is for your own and those from automations. A deleted skill is taken away on each machine unless it was changed
   there by hand.
 

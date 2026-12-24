@@ -675,7 +675,8 @@ within the window (`SettingsScroller`'s `fit`):
   in `agents/T3TierPicker.tsx`, which adds a **Default model** row), and **Preferred provider**, the CLI headless runs
   on the tier try first (`ModelTierSetting.provider`), left out with fewer than two CLIs. The pickers list no scanned
   models on Cortex, which can't ask the CLIs ([agent sessions](agent-sessions.md#choosing-a-clis-model)), so a model is
-  typed. **Used by** (`usedByTier`) links what runs on the tier to where that is picked. Which item a target names and what the list says is `agents/agents.logic.ts`.
+  typed. **Used by** (`usedByTier`) links what runs on the tier to where that is picked: kinds of run, each automation (Review PRs'
+  reviewers and a custom one's action included) or project with a choice of its own, and hand-offs. A kind of run every automation chose otherwise for isn't listed. Which item a target names and what the list says is `agents/agents.logic.ts`.
 - **Custom hand-offs** (`agents.handoffs`, `agents/CustomHandoffsSection.tsx`): the same split card: the user's saved prompts in
   menu order on the left (`agents.handoffs.<id>`), each with the tile of what it starts, whether it
   opens the dialog and a grip to drag it by; the selected one's settings on

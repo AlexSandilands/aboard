@@ -26,7 +26,7 @@ import {
   type SuggestedModel,
 } from "./providers/modelTiers.ts";
 import { BRAND } from "./brand.ts";
-import { OFFERED_HARNESSES, type ProviderId, type ProviderSetting } from "./providers/providers.ts";
+import { OFFERED_HARNESSES, type ProviderId, providersOn, type ProviderSetting } from "./providers/providers.ts";
 import { userMcpServers } from "./toolRules.ts";
 import { T3ModelBinding } from "./providers/t3Launch.ts";
 
@@ -727,16 +727,16 @@ const harnessLabel = (harness: AgentHarness) => AGENT_HARNESSES[harness].label;
  */
 export const HEADLESS_HARNESSES: readonly AgentHarness[] = OFFERED_HARNESSES;
 
-/** The headless providers the user added and switched on, in their order. */
+/** The headless providers switched on, in the Providers page's order (providersOn). */
 const activeHarnesses = (settings: { providers: readonly ProviderSetting[] }): AgentHarness[] =>
-  settings.providers.flatMap((p) => {
-    const harness = AgentHarness.safeParse(p.id);
-    return p.enabled && harness.success && HEADLESS_HARNESSES.includes(harness.data) ? [harness.data] : [];
+  providersOn(settings).flatMap((id) => {
+    const harness = AgentHarness.safeParse(id);
+    return harness.success && HEADLESS_HARNESSES.includes(harness.data) ? [harness.data] : [];
   });
 
 /**
  * The providers that may run a request using the user's own MCP servers, in the order they are tried: those switched on
- * that can do what it needs, in the user's Providers order.
+ * that can do what it needs, in the Providers page's order.
  */
 export const userMcpProviders = (
   settings: { providers: readonly ProviderSetting[] },
@@ -749,8 +749,8 @@ const listWords = (words: readonly string[]): string =>
 /**
  * The model and provider an operation runs on, or why it can't run. The choice is resolveOperationChoice's. A typed
  * model runs on its own provider, which must be added, switched on and able to do what the operation needs. A tier or
- * custom model runs on its preferred provider when that is all three, else on the first provider in the user's
- * Providers order that is all three and has a model for it (a T3 model T3 files under it counts), else on the first
+ * custom model runs on its preferred provider when that is all three, else on the first provider in the
+ * Providers page's order that is all three and has a model for it (a T3 model T3 files under it counts), else on the first
  * that is all three, on the CLI's default model. Any fallback is in `note`. With no such provider at all it refuses,
  * and never runs something else quietly. A provider that meets a need only in part (a relaxed grade) counts like any
  * other (ADR 0022): its note is in `note` and `warning`.

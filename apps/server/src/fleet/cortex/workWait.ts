@@ -88,7 +88,8 @@ export function workPickCandidates(
 
 /**
  * The machine one run of work in the project goes to on Any machine, with why; or why none can take it. For an
- * automation whose tools name the user's own MCP servers, one that can take it and has them goes first.
+ * automation whose tools name the user's own MCP servers, one that can take it and has them goes first: on the first
+ * provider in the Providers page's order that any of them has them in.
  */
 export function pickForWork(
   services: Services,
@@ -101,8 +102,12 @@ export function pickForWork(
   const candidates = workPickCandidates(services, fleet, projectId, needsAgent, now);
   const rank = needsAgent && automation ? mcpRankOf(services, automation, projectId) : null;
   if (rank) {
-    for (const wanted of [0, 1] as const) {
-      const pick = pickMachine(candidates.filter((c) => rank(c.id) === wanted));
+    const ranked = candidates.flatMap((candidate) => {
+      const at = rank(candidate.id);
+      return at === null ? [] : [{ candidate, at }];
+    });
+    for (const wanted of [...new Set(ranked.map((r) => r.at))].sort((a, b) => a - b)) {
+      const pick = pickMachine(ranked.filter((r) => r.at === wanted).map((r) => r.candidate));
       if (pick.machineId !== null) return pick;
     }
   }

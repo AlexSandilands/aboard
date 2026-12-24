@@ -4,7 +4,6 @@ import {
   AGENT_HARNESSES,
   type AgentHarness,
   BRAND,
-  CLOUD_MCP_NAME,
   LOCAL_MCP_NAME,
   RUN_MCP_NAME,
   mcpRuleOf,
@@ -15,10 +14,11 @@ import {
   codexMcpEntries,
   codexServers,
   geminiHome,
+  isBoardName,
   mcpEntriesOf,
   type McpEntry,
   parseClaudeMcpList,
-  sameMcpUrl,
+  sameBoardServer,
 } from "./providers.ts";
 
 // The user's own MCP servers, as each CLI keeps them (ADR 0022, docs/features/sail.md#your-own-mcp-servers). The
@@ -93,16 +93,17 @@ export async function antigravityAcpServers(
 
 /**
  * The user's entries that would be a second board in a run or session the board starts, which has the board's own
- * server under RUN_MCP_NAME (docs/features/mcp.md#connector-names): the names the board suggests registering a server
- * under, wherever they point (another board on this computer, or Cortex), and any entry with the address of the board
- * that started it. The run switches them off, so it works on exactly one board.
+ * server under RUN_MCP_NAME (docs/features/mcp.md#connector-names): the names the board's own entry goes in under
+ * (`cortex`, or `cortex-2` where that was taken) and the ones it suggests, wherever they point (another board on this
+ * computer, or Cortex), and any entry on the server that started it, whichever of its boards that is for (`/mcp`, or
+ * `/b/<id>/mcp`). The run switches them off, so it works on exactly one board.
  */
 export function otherBoardNames(entries: readonly McpEntry[], boardUrl: string): string[] {
   const names = entries
     .filter(
       ({ name, url }) =>
         mcpServerKey(name) !== RUN_MCP_NAME &&
-        (name === LOCAL_MCP_NAME || name === CLOUD_MCP_NAME || (url !== null && sameMcpUrl(url, boardUrl))),
+        (name === LOCAL_MCP_NAME || isBoardName(name) || (url !== null && sameBoardServer(url, boardUrl))),
     )
     .map(({ name }) => name);
   return [...new Set(names)];

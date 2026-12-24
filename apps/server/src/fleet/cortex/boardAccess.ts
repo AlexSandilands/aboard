@@ -2,6 +2,7 @@ import {
   AgentHarness,
   BOARD_ACCESS_OPERATION,
   BoardConnectResult,
+  boardSwitchedOff,
   CLOUD_MCP_NAME,
   type MachineBoardAccess,
   mcpCommand,
@@ -11,6 +12,7 @@ import {
   type ProviderId,
   providerOffered,
 } from "@repo/contracts";
+import type { z } from "zod";
 import type { EventBus } from "../../bus.ts";
 import type { MachineRecord } from "../../db/repos/fleet.ts";
 import { AppError } from "../../errors.ts";
@@ -28,6 +30,10 @@ import type { RemoteWork } from "./remoteWork.ts";
 
 /** A machine whose connection comes and goes isn't tried again each time for what failed there. */
 const RETRY_EVERY_MS = 30 * 60_000;
+/** How often the settings are sent before a machine is asked, while they keep changing. */
+const SETTINGS_TRIES = 5;
+
+type BoardAccessArgs = z.input<typeof BOARD_ACCESS_OPERATION.args>;
 
 export interface BoardAccesses {
   /** Each of the board's machines, with how every provider stands there. */
@@ -57,7 +63,7 @@ const runningOn = new WeakMap<object, Running>();
 export function createBoardAccesses(deps: {
   services: () => Services;
   fleet: Pick<FleetIntegration, "list" | "can">;
-  work: Pick<RemoteWork, "taskless">;
+  work: Pick<RemoteWork, "taskless" | "syncSettings" | "clisCurrent">;
   providers: Pick<MachineProvidersIntegration, "read">;
   bus: EventBus;
   now?: () => number;
@@ -111,11 +117,14 @@ export function createBoardAccesses(deps: {
             : listed || (newer && row.state === "connected")
               ? "connected"
               : "not-connected";
+    const off = state === "not-connected" || state === "failed" ? status?.mcp?.switchedOff : undefined;
+    const free = status?.mcp?.freeName;
     return {
       provider,
       state,
-      error: state === "failed" ? (row?.error ?? null) : null,
-      command: report ? mcpCommand(provider, CLOUD_MCP_NAME, report.mcpUrl) : null,
+      error: off ? boardSwitchedOff(provider, off) : state === "failed" ? (row?.error ?? null) : null,
+      command: report && !off ? mcpCommand(provider, free ?? CLOUD_MCP_NAME, report.mcpUrl) : null,
+      nameUnchecked: free === undefined,
     };
   };
 
@@ -166,13 +175,25 @@ export function createBoardAccesses(deps: {
     return done;
   };
 
+  /**
+   * Asks the machine, once it is known to have the CLI paths set for it: it runs the CLI at the one it has, so one that
+   * may still have the path from before isn't asked (as reading its CLIs, machineProviders.ts).
+   */
+  const ask = async (machine: MachineRecord, args: BoardAccessArgs): Promise<unknown> => {
+    let failed: string | null = null;
+    // Again where another change of the settings (the next provider switched on) was on its way as this one arrived.
+    for (let tries = 0; tries < SETTINGS_TRIES && failed === null; tries++) {
+      failed = await deps.work.syncSettings(machine.id).then(() => null, messageOf);
+      if (deps.work.clisCurrent(machine.id)) {
+        return deps.work.taskless(machine.id, { scope: "machine" }, BOARD_ACCESS_OPERATION, args);
+      }
+    }
+    throw new AppError("CONFLICT", failed ?? `${machine.name} may not have the CLI paths set for it yet; try again`);
+  };
+
   const connectOn = (machine: MachineRecord, provider: AgentHarness): Promise<void> =>
     run(machine, provider, "connect", async (row) => {
-      const answer = await deps.work.taskless(machine.id, { scope: "machine" }, BOARD_ACCESS_OPERATION, {
-        action: "connect",
-        provider,
-        ours: row?.added ?? null,
-      });
+      const answer = await ask(machine, { action: "connect", provider, ours: row?.added ?? null });
       const { entry, added } = BoardConnectResult.parse(answer);
       // Found there: Cortex's only if it was the one that added it.
       const still = row?.added?.name === entry.name && row.added.url === entry.url;
@@ -187,11 +208,7 @@ export function createBoardAccesses(deps: {
   const disconnectOn = (machine: MachineRecord, provider: AgentHarness): Promise<void> =>
     run(machine, provider, "disconnect", async (row) => {
       if (row?.added) {
-        await deps.work.taskless(machine.id, { scope: "machine" }, BOARD_ACCESS_OPERATION, {
-          action: "disconnect",
-          provider,
-          entry: row.added,
-        });
+        await ask(machine, { action: "disconnect", provider, entry: row.added });
       }
       return null;
     });

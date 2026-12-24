@@ -5,6 +5,7 @@ import {
   type BoardConnectResult,
   type BoardDisconnectResult,
   type BoardMcpEntry,
+  boardSwitchedOff,
   CLOUD_MCP_NAME,
   FLEET_DESCRIPTOR_PATH,
   PROVIDERS,
@@ -15,7 +16,15 @@ import type { FetchFn } from "../t3/t3.ts";
 import { messageOf } from "../util.ts";
 import { resolveExecutable, runCli } from "./claudeCli.ts";
 import { redact } from "./claudeTranscript.ts";
-import { codexServers, mcpConfigPath, mcpEntriesOf, type McpEntry, sameMcpUrl } from "./providers.ts";
+import {
+  boardEntry,
+  codexServers,
+  freeBoardName,
+  mcpConfigPath,
+  mcpEntriesOf,
+  type McpEntry,
+  sameMcpUrl,
+} from "./providers.ts";
 
 // The board's MCP server in this machine's agent CLIs (docs/features/mcp.md#board-access): put there and taken out
 // with each CLI's own `mcp add` and `mcp remove`, so the CLI writes its config and the board only reads it, for names
@@ -134,13 +143,14 @@ export function createBoardAccess(deps: BoardAccessDeps): BoardAccess {
   const remove = (provider: AgentHarness, name: string) => command(provider, argsOf(provider).remove(name));
 
   /**
-   * Whether an entry under our name with another address is this machine's own: this same runner answers there. One
-   * where nothing answers may be another board's, or any server of the user's, that isn't running now, and taking it
-   * out would lose its headers.
+   * Whether an entry under our name with another address is this machine's own: this same runner answers there, and it
+   * is the endpoint for every board, as ours is. One with another path was put there for something else, such as one
+   * board alone (`/b/<id>/mcp`). One where nothing answers may be another board's, or any server of the user's, that
+   * isn't running now, and taking it out would lose its headers.
    */
   const isThisRunner = async (entry: McpEntry): Promise<boolean> => {
     const origin = entry.url === null ? null : loopbackOrigin(entry.url);
-    if (origin === null) return false;
+    if (origin === null || !sameMcpUrl(entry.url!, `${origin}${new URL(deps.mcpUrl()).pathname}`)) return false;
     try {
       const response = await deps.fetch(`${origin}${FLEET_DESCRIPTOR_PATH}`, {
         signal: AbortSignal.timeout(PROBE_TIMEOUT_MS),
@@ -152,26 +162,21 @@ export function createBoardAccess(deps: BoardAccessDeps): BoardAccess {
     }
   };
 
-  /** A free name for the board: `cortex`, else `cortex-2` and on. */
-  const freeName = (entries: readonly McpEntry[]): string => {
-    const taken = new Set(entries.map((e) => e.name));
-    if (!taken.has(CLOUD_MCP_NAME)) return CLOUD_MCP_NAME;
-    for (let n = 2; ; n++) if (!taken.has(`${CLOUD_MCP_NAME}-${n}`)) return `${CLOUD_MCP_NAME}-${n}`;
-  };
-
   const connect = async (provider: AgentHarness, ours: BoardMcpEntry | null): Promise<BoardConnectResult> => {
     const url = deps.mcpUrl();
     const entries = entriesOf(provider);
-    const present = entries.find((e) => e.url !== null && sameMcpUrl(e.url, url));
+    const present = boardEntry(entries, url);
+    // Theirs to switch on again: a second entry beside it, or one written over it, would undo what they chose.
+    if (present?.disabled) throw new AppError("CONFLICT", boardSwitchedOff(provider, present.name));
     // Replaced: what Cortex added here before, and our name on another address this runner answers at.
     for (const entry of entries) {
       if (entry === present) continue;
-      if (isEntry(entry, ours) || (entry.name === CLOUD_MCP_NAME && (await isThisRunner(entry)))) {
+      if (isEntry(entry, ours) || (entry.name === CLOUD_MCP_NAME && !entry.disabled && (await isThisRunner(entry)))) {
         await remove(provider, entry.name);
       }
     }
     if (present) return { entry: { name: present.name, url: present.url! }, added: false };
-    const name = freeName(entriesOf(provider));
+    const name = freeBoardName(entriesOf(provider));
     await command(provider, argsOf(provider).add(name, url));
     const added = entriesOf(provider).find((e) => e.name === name && e.url !== null && sameMcpUrl(e.url, url));
     if (!added) {

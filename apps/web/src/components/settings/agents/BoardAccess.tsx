@@ -1,6 +1,6 @@
 // A provider's way to the board on each machine: the board's MCP server and its skills (docs/features/mcp.md#board-access).
 // Switching the provider on sets both up; Connect is for where that hasn't happened.
-import { type MachineSkillSync, type ProviderId, PROVIDERS } from "@repo/contracts";
+import { CLOUD_MCP_NAME, type MachineSkillSync, type ProviderId, PROVIDERS } from "@repo/contracts";
 import { useState } from "react";
 import { Button } from "~/components/ui/button";
 import { machineAnchor, useConnectBoard } from "~/state/fleet";
@@ -131,7 +131,15 @@ function NotConnected({ standing, needsUpdate }: { standing: Standing; needsUpda
         </p>
       ) : null}
       {access.command === null ? null : open ? (
-        <CommandSnippet command={access.command} />
+        <>
+          {access.nameUnchecked ? (
+            <p>
+              If {PROVIDERS[access.provider].label} already has a server called {CLOUD_MCP_NAME}, use another name, such
+              as {CLOUD_MCP_NAME}-2, or that one may be replaced.
+            </p>
+          ) : null}
+          <CommandSnippet command={access.command} />
+        </>
       ) : (
         <button
           type="button"

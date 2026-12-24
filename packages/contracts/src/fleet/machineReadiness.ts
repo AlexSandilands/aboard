@@ -28,7 +28,13 @@ import {
   type OperationId,
   type OperationNeed,
 } from "../operations.ts";
-import { OFFERED_HARNESSES, OFFERED_PROVIDERS, PROVIDERS, type ProviderId } from "../providers/providers.ts";
+import {
+  OFFERED_HARNESSES,
+  OFFERED_PROVIDERS,
+  PROVIDERS,
+  type ProviderId,
+  providersOn,
+} from "../providers/providers.ts";
 import type { AppSettings } from "../schemas.ts";
 
 // What a connected machine is ready for (docs/features/fleet.md#ready-for): which providers are worth
@@ -82,13 +88,13 @@ export type ProvidersInUseSettings = Pick<
  * would run there. That is a hand-off the menus show (its own target, or a custom hand-off's), or a run an automation
  * starts (or the board reviewer), resolved as resolveOperationModel would for a task on each tier and each custom
  * model a label picks, since a task's own model is what `inherit` comes down to. T3 Code counts for a T3 hand-off, or
- * an automation whose runner may start a thread. In the user's Providers order.
+ * an automation whose runner may start a thread. In the Providers page's order.
  */
 export function configuredProviders(
   settings: ProvidersInUseSettings,
   automations: readonly AutomationInUse[],
 ): ProviderId[] {
-  const active = settings.providers.filter((p) => p.enabled).map((p) => p.id);
+  const active = providersOn(settings);
   const used = new Set<ProviderId>();
   for (const id of active) {
     const target = PROVIDERS[id].handoff;

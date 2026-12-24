@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { BRAND, type AgentHarness, type ProviderId } from "@repo/contracts";
+import { BRAND, FLEET_SETTINGS_PATH, type AgentHarness, type ProviderId } from "@repo/contracts";
 import { afterEach, describe, expect, it } from "vitest";
 import type { IntegrationOverrides } from "../../integrations/deps.ts";
 import { codexMcpEntries, mcpConfigPath, mcpEntriesOf, type McpEntry } from "../../integrations/agents/providers.ts";
@@ -38,11 +38,17 @@ function fakeMachine(installed: string[]) {
     mkdirSync(dirname(pathOf(provider)), { recursive: true });
     const text =
       provider === "codex"
-        ? list.map((e) => `[mcp_servers.${e.name}]\nurl = "${e.url}"\n`).join("\n")
-        : JSON.stringify({ mcpServers: Object.fromEntries(list.map((e) => [e.name, { url: e.url }])) });
+        ? list
+            .map((e) => `[mcp_servers.${e.name}]\nurl = "${e.url}"\n${e.disabled ? "enabled = false\n" : ""}`)
+            .join("\n")
+        : JSON.stringify({
+            mcpServers: Object.fromEntries(
+              list.map((e) => [e.name, { url: e.url, ...(e.disabled ? { disabled: true } : {}) }]),
+            ),
+          });
     writeFileSync(pathOf(provider), text);
   };
-  const state = { fail: null as string | null, ran: [] as string[] };
+  const state = { fail: null as string | null, ran: [] as string[], exes: [] as string[] };
   const cliOf = (exe: string) => exe.replace(/\\/g, "/").split("/").at(-1)!;
   const integrations: IntegrationOverrides = {
     terminalHost: () => ({ env, platform: "linux" }) as never,
@@ -59,6 +65,7 @@ function fakeMachine(installed: string[]) {
     },
     boardAccessRun: async (exe, args) => {
       const provider = COMMANDS[cliOf(exe)]!;
+      state.exes.push(exe);
       state.ran.push(`${cliOf(exe)} ${args[1]}`);
       if (state.fail) return { code: 1, stdout: "", stderr: state.fail };
       const name = args[1] === "remove" ? args.at(-1)! : "cortex";
@@ -228,6 +235,80 @@ describe("board access", () => {
     t.on();
     await t.settle();
     expect(t.engine.entries("codex")).toEqual([]);
+  });
+
+  it("suggests a command under a free name, and says when it can't tell", async () => {
+    const t = await pair();
+    t.engine.write("codex", [{ name: "cortex", url: "https://ai.example.com/mcp" }]);
+    await t.read();
+    expect(t.stateOf("codex")).toMatchObject({ nameUnchecked: false });
+    expect(t.stateOf("codex").command).toMatch(/ cortex-2 /);
+    expect(t.stateOf("antigravity").command).toMatch(/ cortex /);
+    // A machine from before it said which names are free.
+    const { id } = t.machine;
+    const part = t.board.services.fleet.report(id).providers!;
+    if (!part.ok) throw new Error(part.error);
+    const older = part.value.providers.map((p) => {
+      if (!p.mcp) return p;
+      const { freeName: _freeName, ...mcp } = p.mcp;
+      return { ...p, mcp };
+    });
+    t.board.services.fleet.storeReport(id, { providers: { ...part, value: { ...part.value, providers: older } } });
+    expect(t.stateOf("codex")).toMatchObject({ nameUnchecked: true, command: expect.stringMatching(/ cortex /) });
+  });
+
+  it.each(["codex", "antigravity"] as const)("doesn't call a board switched off in %s connected", async (provider) => {
+    const t = await pair();
+    const url = t.stateOf("codex").command!.split(" ").at(-1)!;
+    t.engine.write(provider, [{ name: "cortex", url, disabled: true }]);
+    await t.read();
+    expect(t.stateOf(provider)).toMatchObject({
+      state: "not-connected",
+      error: expect.stringContaining("switched off there"),
+      command: null,
+    });
+    t.on(provider);
+    await t.settle();
+    expect(t.stateOf(provider)).toMatchObject({
+      state: "failed",
+      error: expect.stringContaining("switched off there"),
+    });
+    // Never Cortex's, so switching the provider off leaves it.
+    t.on();
+    await t.settle();
+    expect(t.engine.entries(provider)).toEqual([{ name: "cortex", url, disabled: true }]);
+    expect(t.engine.state.ran).toEqual([]);
+  });
+
+  it("connects and disconnects with the CLI path set now, once the machine has it", async () => {
+    const t = await pair(["codex"]);
+    const moved = join(t.engine.home, "elsewhere", "codex");
+    mkdirSync(dirname(moved));
+    writeFileSync(moved, "");
+    t.on("codex");
+    await t.settle();
+    expect(t.engine.state.exes).toEqual([join(t.engine.home, "bin", "codex")]);
+    // Set while its settings are slow to arrive: nothing may run by the path from before.
+    t.net.arriving = async (path) => {
+      if (path === FLEET_SETTINGS_PATH) await new Promise((r) => setTimeout(r, 30));
+    };
+    t.board.services.fleet.setCliPath(t.machine.id, "codex", moved);
+    t.engine.write("codex", []);
+    await t.access.connect(t.machine.id, "codex");
+    t.board.services.settings.update({ providers: [{ id: "codex", enabled: false, cliPath: null }] });
+    await t.settle();
+    expect(t.engine.state.exes.slice(1)).toEqual([moved, moved]);
+  });
+
+  it("asks nothing of a machine its settings don't reach, and says why", async () => {
+    const t = await pair(["codex"]);
+    t.net.rewrite = (path, res) =>
+      path === FLEET_SETTINGS_PATH ? Response.json({ error: { message: "no" } }, { status: 500 }) : res;
+    t.board.services.fleet.setCliPath(t.machine.id, "codex", "/opt/codex");
+    t.on("codex");
+    await t.settle();
+    expect(t.stateOf("codex")).toMatchObject({ state: "failed", error: expect.stringContaining("board's settings") });
+    expect(t.engine.state.ran).toEqual([]);
   });
 
   it("asks nothing of an older machine, which says it needs an update", async () => {

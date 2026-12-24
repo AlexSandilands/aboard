@@ -67,6 +67,7 @@ import {
 import {
   changedOn,
   duplicateName,
+  keepChoices,
   machineSkillLine,
   pickedSkill,
   showsMachines,
@@ -433,16 +434,19 @@ function MachineSkillRow({ sync, skill }: { sync: MachineSkillSync; skill: Board
             >
               Use the server's
             </Button>
-            {skill.source === "builtin" ? null : (
-              <Button
-                size="xs"
-                variant="outline"
-                disabled={busy}
-                onClick={() => keep.mutate({ machineId: sync.machineId, name: skill.name })}
-              >
-                Keep that version
-              </Button>
-            )}
+            {skill.source === "builtin"
+              ? null
+              : keepChoices(skill, sync).map(({ harness, label }) => (
+                  <Button
+                    key={harness}
+                    size="xs"
+                    variant="outline"
+                    disabled={busy}
+                    onClick={() => keep.mutate({ machineId: sync.machineId, name: skill.name, harness })}
+                  >
+                    {label}
+                  </Button>
+                ))}
           </EditingControls>
         ) : null
       }

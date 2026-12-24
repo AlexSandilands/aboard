@@ -12,6 +12,7 @@ import {
   type ModelProfile,
   type ModelTier,
   type ModelTierSetting,
+  type Project,
   type T3ModelCatalog,
   type T3ModelSelection,
 } from "@repo/contracts";
@@ -27,7 +28,8 @@ import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "~/c
 import { cn } from "~/lib/utils";
 import { useMachineT3Ready, useRescanMachineProviders } from "~/state/fleet";
 import { useUpdateSettings } from "~/state/mutations";
-import { useT3ModelCatalog } from "~/state/queries";
+import { useCustomAutomations } from "~/state/customAutomations";
+import { useBoard, useSailOverview, useSailProjectScopes, useSailScope, useT3ModelCatalog } from "~/state/queries";
 import { useSettingsNav } from "~/state/ui";
 import { BlurInput } from "../shell/BlurInput";
 import {
@@ -249,6 +251,7 @@ function TierDetail({
   providers: Providers;
 }) {
   const updateSettings = useUpdateSettings();
+  const uses = useTierUses(tier, settings);
   const edits = useRef(createTierEdits()).current;
   const { label, description } = MODEL_TIERS.find((t) => t.value === tier)!;
   const setting = settings.modelTiers[tier];
@@ -280,9 +283,28 @@ function TierDetail({
         />
       </DetailSection>
       <ModelRows name={`${label} tier`} setting={setting} providers={providers} onChange={save} />
-      <UsedBy label={label} uses={usedByTier(tier, settings)} />
+      <UsedBy label={label} uses={uses} />
     </DetailBody>
   );
+}
+
+const NO_PROJECTS: Project[] = [];
+
+/** What runs on a tier, from the settings, the projects and Sail's automations in each of them. */
+function useTierUses(tier: ModelTier, settings: ModelsSettings): TierUse[] {
+  const projects = useBoard().data?.projects ?? NO_PROJECTS;
+  const board = useSailScope(null).data;
+  const own = useSailProjectScopes(projects.map((p) => p.id));
+  return usedByTier(tier, {
+    settings,
+    projects,
+    automations: useSailOverview().data?.automations ?? [],
+    scopes: [
+      ...(board ? [{ project: null, entries: board }] : []),
+      ...projects.flatMap((p, i) => (own[i]?.data ? [{ project: p.id, entries: own[i].data }] : [])),
+    ],
+    custom: useCustomAutomations().data ?? [],
+  });
 }
 
 /** What runs on a tier, each linked to where that is picked. */
@@ -297,13 +319,21 @@ function UsedBy({ label, uses }: { label: string; uses: readonly TierUse[] }) {
           ) : (
             <>
               And{" "}
-              {uses.map(({ key, name, to }, i) => (
+              {uses.map(({ key, name, to, project }, i) => (
                 <Fragment key={key}>
-                  {i > 0 ? ", " : ""}
-                  {to ? <SettingsLink to={to}>{name}</SettingsLink> : name}
+                  {/* A link is a button, which a line can break after: keep its comma or full stop with it. */}
+                  <span className="whitespace-nowrap *:whitespace-normal">
+                    {to ? (
+                      <SettingsLink to={to} project={project}>
+                        {name}
+                      </SettingsLink>
+                    ) : (
+                      name
+                    )}
+                    {i < uses.length - 1 ? "," : "."}
+                  </span>{" "}
                 </Fragment>
               ))}
-              .
             </>
           )
         }

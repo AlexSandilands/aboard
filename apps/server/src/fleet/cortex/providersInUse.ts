@@ -36,7 +36,7 @@ function automationsInUse(services: Services): AutomationInUse[] {
 const REUSE_MS = 5_000;
 const recent = new WeakMap<Services, { at: number; providers: string; value: ProviderId[] }>();
 
-/** The providers worth checking on a machine, in the user's Providers order. */
+/** The providers worth checking on a machine, in the Providers page's order. */
 export function providersInUse(services: Services, now: number = Date.now()): ProviderId[] {
   const settings = services.settings.get();
   // Switching one on or off counts at once: the page that did it asks again right after.
