@@ -103,7 +103,7 @@ describe("parseSettingsTarget", () => {
     expect(redirectSettingsTarget("integrations.t3-code.connection")).toBe("agents.providers.t3-code");
     expect(redirectSettingsTarget("agents.providers.t3-code.pairing")).toBe("agents.providers.t3-code");
     expect(redirectSettingsTarget("integrations.codex.status")).toBe("agents.providers.codex.cli-path");
-    expect(redirectSettingsTarget("agents.providers.claude-code.mcp")).toBe("agents.providers.claude-code.cli-path");
+    expect(redirectSettingsTarget("agents.providers.claude-code.mcp")).toBe("agents.providers.claude-code.mcp");
     expect(redirectSettingsTarget("agents.providers.t3-code.open-links-in")).toBe(
       "agents.providers.t3-code.open-links-in",
     );
@@ -233,6 +233,8 @@ describe("sectionOf", () => {
 describe("what a target selects", () => {
   it("reads the provider a target is about", () => {
     expect(providerOfTarget("agents.providers.codex.cli-path")).toBe("codex");
+    expect(providerOfTarget("agents.providers.machine-devbox.codex.cli-path")).toBe("codex");
+    expect(providerOfTarget("agents.providers.machine-devbox")).toBeNull();
     expect(providerOfTarget("agents.providers.copilot-cli")).toBe("copilot-cli");
     expect(providerOfTarget("agents.providers")).toBeNull();
     expect(providerOfTarget("agents.providers.gemini")).toBeNull();

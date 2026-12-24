@@ -2,6 +2,7 @@ import {
   machineT3Ready,
   type ConnectMachineT3Response,
   type Machine,
+  type MachineBoardAccess,
   type MachineCheckoutCheck,
   type MachineFixesResponse,
   type MachineFixId,
@@ -12,6 +13,7 @@ import {
   type MachineProjectT3,
   type MachineProviders,
   type MachineProvidersResponse,
+  type ProviderId,
   type ProviderReportPart,
   type RescanMachineProvidersInput,
   type SetMachineCliPathInput,
@@ -422,6 +424,30 @@ export function useSetMachineCliPath() {
       api<MachineProviders>(`/api/fleet/${enc(machineId)}/cli-path`, { method: "PUT", body: input }),
     onSuccess: (entry) => mergeMachineProviders(queryClient, [entry]),
     onError: failed("Couldn't save the CLI path"),
+  });
+}
+
+/** Each machine's board access (docs/features/mcp.md#board-access), under the machines key: `fleet.changed` refetches it. */
+const boardAccessKey = [...queryKeys.fleet, "board-access"] as const;
+
+export function useBoardAccess() {
+  return useQuery({
+    queryKey: boardAccessKey,
+    queryFn: ({ signal }) => api<MachineBoardAccess[]>("/api/fleet/board-access", { signal }),
+  });
+}
+
+/** Connects one provider on one machine to the board. What failed there is in the answer, which its row shows. */
+export function useConnectBoard() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ machineId, provider }: { machineId: string; provider: ProviderId }) =>
+      api<MachineBoardAccess>(`/api/fleet/${enc(machineId)}/providers/${enc(provider)}/board`, { method: "POST" }),
+    onSuccess: (machine) =>
+      queryClient.setQueryData<MachineBoardAccess[]>(boardAccessKey, (list) =>
+        list?.map((entry) => (entry.machineId === machine.machineId ? machine : entry)),
+      ),
+    onError: failed("Couldn't connect it to the board"),
   });
 }
 

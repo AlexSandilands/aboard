@@ -9,7 +9,7 @@ import { NotificationsSection } from "~/components/notifications/NotificationsSe
 import { VersionAndSocial } from "~/components/social/SocialSettings";
 import { desktopBridge } from "~/lib/desktopBridge";
 import { useManageState, useSessionInfo, useSettings, useSettingsSelect } from "~/state/queries";
-import { CloudProvidersSection, selectProvidersSettings } from "../agents/CloudProvidersSection";
+import { ProvidersSection, selectProvidersSettings } from "../agents/ProvidersSection";
 import { AskPage } from "../cortex/AskPage";
 import { CortexPage } from "../cortex/CortexPage";
 import { CustomHandoffsSection, selectHandoffsSettings } from "../agents/CustomHandoffsSection";
@@ -221,7 +221,7 @@ function pageContent(page: ContentPage): ReactNode {
 // Each reads only its own settings, so a change to another doesn't re-render its split card.
 const Providers = memo(function Providers() {
   const settings = useSettingsSelect(selectProvidersSettings);
-  return settings ? <CloudProvidersSection settings={settings} /> : null;
+  return settings ? <ProvidersSection settings={settings} /> : null;
 });
 
 const Models = memo(function Models() {

@@ -418,12 +418,6 @@ const WRITTEN: ReadonlyArray<Draft> = [
     "An agent orchestrating an epic may start its tasks in new T3 threads and message them in your name.",
     ["epic", "orchestrator", "subagent", "worktree", "permission"],
   ),
-  draft(
-    "agents.providers.machines",
-    "Providers on each machine",
-    "What each machine has of the providers switched on: each CLI's version and path, the board's MCP server in it, its models and your own MCP servers, as the machine last said. Rescan asks again.",
-    ["machine", "fleet", "rescan", "version", "installed", "cli path", "offline", "last report", "this computer"],
-  ),
   // Skills
   draft(
     "agents.skills.library",
@@ -728,7 +722,9 @@ function generated(): Draft[] {
         `agents.providers.${id}`,
         PROVIDERS[id].label,
         `Switch ${PROVIDERS[id].label} on for the board's machines. ${PROVIDERS[id].blurb}`,
-        ["provider", "switch on", "enable", "agent"],
+        id === "t3-code"
+          ? ["provider", "switch on", "enable", "agent", "pairing link", "connect", "token", "machine"]
+          : ["provider", "switch on", "enable", "agent"],
       ),
     ),
     ...OFFERED_PROVIDERS.map((id) =>
@@ -742,9 +738,29 @@ function generated(): Draft[] {
     ...OFFERED_PROVIDERS.filter((id) => PROVIDERS[id].cli).map((id) =>
       draft(
         `agents.providers.${id}.cli-path`,
-        `${PROVIDERS[id].label} CLI path`,
-        `Where ${PROVIDERS[id].cli} is on each machine, and what that machine found: its version, the board's MCP server in it, its models. Empty runs ${PROVIDERS[id].cli} from the PATH there.`,
-        ["executable", "binary", "path", "version", "installed", "machine", "mcp", "register", "rescan", "status"],
+        `${PROVIDERS[id].label} command`,
+        `Where ${PROVIDERS[id].cli} is on each machine, its version there and whether it's signed in. Empty runs ${PROVIDERS[id].cli} from the PATH there.`,
+        [
+          "cli path",
+          "executable",
+          "binary",
+          "version",
+          "installed",
+          "machine",
+          "sign in",
+          "login",
+          "rescan",
+          "status",
+          "offline",
+        ],
+      ),
+    ),
+    ...OFFERED_PROVIDERS.filter((id) => PROVIDERS[id].mcpArgs).map((id) =>
+      draft(
+        `agents.providers.${id}.mcp`,
+        `Connect ${PROVIDERS[id].label} to the board`,
+        `The board's MCP server and skills in ${PROVIDERS[id].label} on each machine, for the sessions you start yourself. Connect runs ${PROVIDERS[id].label}'s own command for it.`,
+        ["mcp server", "board access", "register", "skills", "mcp add", "connect", "machine"],
       ),
     ),
     draft(

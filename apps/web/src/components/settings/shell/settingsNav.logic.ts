@@ -552,12 +552,17 @@ function moved(target: string): string {
 }
 
 /** A provider's rows that are still where they were; the board-wide ones for T3 Code too. */
-const PROVIDER_ROWS: ReadonlySet<string> = new Set(["cli-path", "handoff-menus", "open-links-in", "agent-threads"]);
+const PROVIDER_ROWS: ReadonlySet<string> = new Set([
+  "cli-path",
+  "mcp",
+  "handoff-menus",
+  "open-links-in",
+  "agent-threads",
+]);
 
 /**
- * A provider's row as it is now. Its status, version, MCP command, skills and pairing rows went with each machine's
- * card, which the CLI path row opens; a provider with no CLI (T3 Code) has its switch row, and one the board no longer
- * offers, the Providers section.
+ * A provider's row as it is now. Its status, version and sign-in are on its command's row; a provider with no CLI (T3
+ * Code) has its own item in the list, and one the board no longer offers, the Providers section.
  */
 function providerRow(target: string): string {
   const [group, page, id, row] = target.split(".");
@@ -656,9 +661,13 @@ export function movedSettingsPath(path: string): string {
   return path === "sail/limits" ? "agent-controls" : `automations/${rest}`;
 }
 
-/** The provider a Providers target is about (`agents.providers.codex.cli-path` → codex), or null. */
+/**
+ * The provider a Providers target is about (`agents.providers.codex.cli-path` → codex, and
+ * `agents.providers.machine-<id>.codex.cli-path`, another machine's row, too), or null.
+ */
 export function providerOfTarget(target: string | null | undefined): ProviderId | null {
-  const [group, page, id] = (target ?? "").split(".");
+  const [group, page, first, second] = (target ?? "").split(".");
+  const id = first?.startsWith("machine-") ? second : first;
   const parsed = ProviderId.safeParse(id);
   return group === "agents" && page === "providers" && parsed.success ? parsed.data : null;
 }

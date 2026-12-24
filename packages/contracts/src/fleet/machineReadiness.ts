@@ -37,7 +37,7 @@ import type { AppSettings } from "../schemas.ts";
 // options read the CLI sessions group to stop offering a session that would fail.
 
 /** What a login's own fix is: the command that logs it in on the machine. */
-const LOGIN_COMMANDS: Partial<Record<MachineLogin["name"], string>> = {
+export const LOGIN_COMMANDS: Partial<Record<MachineLogin["name"], string>> = {
   claude: "claude",
   codex: "codex login",
   gh: "gh auth login",
