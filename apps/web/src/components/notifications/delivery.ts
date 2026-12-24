@@ -1,4 +1,4 @@
-import type { InboxNotification } from "@repo/contracts";
+import type { DesktopNotification } from "@repo/contracts";
 import { boardStorageKey } from "~/lib/boardAddress";
 import { desktopBridge } from "~/lib/desktopBridge";
 import { useNotificationPrefs } from "~/state/notificationPrefs";
@@ -11,12 +11,12 @@ import {
   type TabState,
 } from "./notifications.logic";
 
-/** What a click on a popup opens: the task, and the notification is read. */
-export type OpenNotification = (n: Pick<InboxNotification, "id" | "taskId">) => void;
+/** What a click on a popup opens: the task, and the notification is read; or the part of Settings it is about. */
+export type OpenNotification = (n: Pick<DesktopNotification, "id" | "taskId" | "settingsTarget">) => void;
 
 let opener: OpenNotification | null = null;
 
-/** The window's way to open a task from a popup; set while the board is mounted. */
+/** The window's way to open what a popup is about; set while the board is mounted. */
 export function setNotificationOpener(next: OpenNotification | null): void {
   opener = next;
 }
@@ -25,9 +25,25 @@ const TAB_ID = crypto.randomUUID();
 let tabs: TabState = { current: null };
 let holdsLock = true;
 
+/**
+ * Whether the browser turned out not to let a page show a popup. Chrome on Android has the API and grants the
+ * permission, but only a service worker may show one there: the constructor throws, and nothing says so before.
+ */
+let refusesPages = false;
+
 export function popupPermission(): PopupPermission {
   if (!window.isSecureContext) return "insecure";
-  return typeof Notification === "undefined" ? "unsupported" : Notification.permission;
+  return typeof Notification === "undefined" || refusesPages ? "unsupported" : Notification.permission;
+}
+
+/** The popup, or null where the browser can't show one: the bell has what it would have said. */
+function browserPopup(title: string, options: NotificationOptions): Notification | null {
+  try {
+    return new Notification(title, options);
+  } catch {
+    refusesPages = true;
+    return null;
+  }
 }
 
 /**
@@ -79,7 +95,7 @@ export function startTabCoordination(): () => void {
 }
 
 /** Shows the OS popup for a new notification, where `deliveryTarget` says one belongs. */
-export function deliverNotification(notification: InboxNotification): void {
+export function deliverNotification({ id, title, body, taskId, settingsTarget }: DesktopNotification): void {
   const bridge = desktopBridge();
   const target = deliveryTarget({
     desktop: bridge !== null,
@@ -89,15 +105,14 @@ export function deliverNotification(notification: InboxNotification): void {
     popups: useNotificationPrefs.getState().popups,
   });
   if (target === "desktop") {
-    const { id, title, body, taskId } = notification;
-    bridge?.notify({ id, title, body, taskId });
+    bridge?.notify({ id, title, body, taskId, ...(settingsTarget ? { settingsTarget } : {}) });
   } else if (target === "browser") {
     // The tag lets the OS replace a popup it already shows for the same notification.
-    const popupNotification = new Notification(notification.title, { body: notification.body, tag: notification.id });
-    popupNotification.addEventListener("click", () => {
+    const popupNotification = browserPopup(title, { body, tag: id });
+    popupNotification?.addEventListener("click", () => {
       window.focus();
       popupNotification.close();
-      opener?.(notification);
+      opener?.({ id, taskId, ...(settingsTarget ? { settingsTarget } : {}) });
     });
   }
 }

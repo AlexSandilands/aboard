@@ -150,6 +150,9 @@ export function prepareStaged(
       // The old Cortex's own side of this move, and any earlier move it remembered, aren't this host's to act on.
       store.serverMoves.clear();
       store.serverMoves.put(record);
+      // The old host's browsers have no cookie for this address, so none of them counts as able to manage this Cortex:
+      // the first to sign in here gets that (ADR 0051). One at the same address counts again once it comes back.
+      store.devices.markSessionsMoved();
       if (secrets) {
         for (const [name, value] of Object.entries(secrets.server)) {
           store.secrets.set(name, sealSecret(cookieSecret, SERVER_SECRETS_SALT, name, value), now.toISOString());

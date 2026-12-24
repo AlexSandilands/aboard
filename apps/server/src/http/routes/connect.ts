@@ -5,6 +5,7 @@ import {
   CONNECT_CONFIRM_PATH,
   PROTECTED_RESOURCE_PATH,
   REGISTER_PATH,
+  SIGN_IN_PATH,
   TOKEN_PATH,
 } from "@repo/contracts";
 import type { Context, Hono } from "hono";
@@ -31,7 +32,7 @@ import {
   type Connecting,
 } from "../authCookies.ts";
 import { clientAddressOf } from "../caller.ts";
-import type { StartSignIn } from "./auth.ts";
+import type { SignInFlow, StartSignIn } from "./auth.ts";
 import { escapeHtml, page } from "../pages.ts";
 import { RESOURCE_PATH } from "../connectPaths.ts";
 
@@ -53,6 +54,8 @@ export interface ConnectRoutesDeps {
   signIn: SignInConfig;
   access: ConnectorAccess;
   startSignIn: StartSignIn;
+  /** The browser signed in to Cortex itself, beside the sign-in for the app; null for none. */
+  browserOf: SignInFlow["browserOf"];
   /** Tries one address may make, shared with signing in. */
   failures: FailureLimit;
   readMetadata: ClientMetadataReader;
@@ -82,7 +85,7 @@ const strangerLimitsFor = (failures: FailureLimit): StrangerLimits => {
 
 export function registerConnectRoutes(
   app: Hono,
-  { port, signIn, access, startSignIn, failures, readMetadata, boardName }: ConnectRoutesDeps,
+  { port, signIn, access, startSignIn, browserOf, failures, readMetadata, boardName }: ConnectRoutesDeps,
 ): void {
   const origin = () => publicOrigin(signIn, port);
 
@@ -204,9 +207,40 @@ export function registerConnectRoutes(
   const startAgain = (c: Context) =>
     page(c, 400, "Start again from the app", "This connection took too long, or began in another browser or tab.");
 
+  /**
+   * An app that connects acts for the owner until it is disconnected, so only a browser that can manage Cortex lets one in
+   * (ADR 0051). Signing in for the app signed this browser in to nothing: it has to be signed in to Cortex itself.
+   */
+  const notFromHere = async (c: Context): Promise<Response | null> => {
+    const browser = await browserOf(c);
+    if (browser?.canManage) return null;
+    c.header("cache-control", "no-store");
+    const link = (href: string, label: string, kind = "") =>
+      `<a class="button ${kind}" href="${escapeHtml(href)}">${label}</a>`;
+    if (!browser) {
+      const back = new URLSearchParams({ returnTo: CONNECT_CONFIRM_PATH }).toString();
+      return page(
+        c,
+        403,
+        "Sign in here first",
+        `Only a browser that can manage Cortex connects an app, and this one isn't signed in to ${BRAND.name}.`,
+        link(`${SIGN_IN_PATH}?${back}`, "Sign in", "primary"),
+      );
+    }
+    return page(
+      c,
+      403,
+      "This device can't manage Cortex",
+      "Only one that can connects an app. Ask for it in Settings here, allow it on a device that can, then try again within ten minutes. Or connect the app from a browser that can.",
+      link("/settings/cortex", "Open Settings", "primary") + link(CONNECT_CONFIRM_PATH, "Try again"),
+    );
+  };
+
   app.get(CONNECT_CONFIRM_PATH, async (c) => {
     const connecting = await readConnectingCookie(c, signIn.cookieSecret);
     if (!connecting?.signedIn) return startAgain(c);
+    const refused = await notFromHere(c);
+    if (refused) return refused;
     return confirmPage(c, connecting, reachOf(connecting.resource, boardName));
   });
 
@@ -216,6 +250,9 @@ export function registerConnectRoutes(
     // The form first: the cookie is read, and its answer taken, once the whole request is here.
     const form: Record<string, unknown> = await c.req.parseBody().catch(() => ({}));
     const connecting = await readConnectingCookie(c, signIn.cookieSecret);
+    // Allow is only for a browser that can manage Cortex now; Cancel takes nothing. Before the cookie's one answer is used.
+    const refused = form.decision === "allow" ? await notFromHere(c) : null;
+    if (refused) return refused;
     if (!connecting?.signedIn || form.nonce !== connecting.nonce || !useConnecting(connecting)) return startAgain(c);
     clearConnectingCookie(c);
     const { redirectUri, state } = connecting;

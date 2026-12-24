@@ -25,6 +25,7 @@ import {
   type IntegrationsStatus,
   type PrFixInfo,
   type MergeWarning,
+  type ManageAsk,
   type NotificationList,
   type SkillInfo,
   type SocialFeed,
@@ -52,9 +53,15 @@ import { boardKnown } from "~/lib/boardAddress";
 import { clockOf, type BoardClock } from "~/lib/boardClock.logic";
 import { snapshotCardRects } from "~/components/board/cardMotion";
 import { applyBoardEvent, eventMovesCards } from "./boardReducer";
-import { EVENT_REFETCHES, RECONNECT_REFETCHES, followBoardReads, refetchAfterStreamClosed } from "./liveSync.logic";
+import {
+  EVENT_REFETCHES,
+  RECONNECT_REFETCHES,
+  followBoardReads,
+  followDeviceReads,
+  refetchAfterStreamClosed,
+} from "./liveSync.logic";
 import { isOffline, useConnection } from "./connection";
-import { OFFLINE_GRACE_MS, SILENCE_MS, reconnectDelay } from "./connection.logic";
+import { type ManageState, OFFLINE_GRACE_MS, SILENCE_MS, manageState, reconnectDelay } from "./connection.logic";
 import { withPendingSettingsWrites } from "./settingsWrites";
 import { queryKeys, type SailRunsScope } from "./queryKeys";
 
@@ -175,11 +182,30 @@ export function useLetInLocally(): boolean | undefined {
 /** What the server says of this browser's credential and how its owner signs in. */
 export function useSessionInfo() {
   return useQuery({
-    queryKey: ["session"],
+    queryKey: queryKeys.session,
     queryFn: ({ signal }) => api<SessionInfo>(SESSION_PATH, { signal }),
     staleTime: Infinity,
+    // What says that the read failed reads this too: were mounting it a new try, the two would go round for ever.
+    retryOnMount: false,
   });
 }
+
+/** Whether this device can manage Cortex (ADR 0051): change the Server pages, Sail's automations and Agent controls. */
+export const useManageState = (): ManageState => manageState(useSessionInfo());
+
+/** The same as a yes or a no; undefined while the server hasn't said, also when it couldn't be asked. */
+export function useCanManage(): boolean | undefined {
+  const state = useManageState();
+  return state === "yes" ? true : state === "no" ? false : undefined;
+}
+
+const NO_ASKS: ManageAsk[] = [];
+
+/** The devices that ask to manage Cortex: only for one that can answer, and none for the others. */
+export const useManageAsks = (): readonly ManageAsk[] => useSessionInfo().data?.asks ?? NO_ASKS;
+
+/** Whether what only such a device changes is switched off: until the server has said that this one can. */
+export const useCantManage = (): boolean => useManageState() !== "yes";
 
 /** The whole board: projects, task summaries and T3 status. Kept live by useBoardEvents. */
 export function useBoard() {
@@ -684,6 +710,7 @@ export function useBoardEvents() {
     let silenceTimer: ReturnType<typeof setTimeout> | undefined;
     const connection = useConnection.getState();
     const boardReads = followBoardReads(queryClient);
+    const deviceReads = followDeviceReads(queryClient);
 
     const lost = () => {
       connection.send("lost");
@@ -704,12 +731,16 @@ export function useBoardEvents() {
       if (wasOffline) {
         // Away for longer than a blink: anything may have changed, the lists no event covers included.
         boardReads.resync();
+        deviceReads.missed();
         void queryClient.invalidateQueries();
       } else if (connectedOnce) {
         // Down for a blink: any event may have been missed, so everything an event keeps fresh is read again. The
         // stream also ends when its board is archived, restored or deleted, which the boards list says.
         boardReads.resync();
+        deviceReads.missed();
         for (const queryKey of RECONNECT_REFETCHES) void queryClient.invalidateQueries({ queryKey });
+      } else {
+        deviceReads.connected();
       }
       connectedOnce = true;
     };
@@ -722,6 +753,7 @@ export function useBoardEvents() {
         board ? applyBoardEvent(board, event) : board,
       );
       boardReads.heard(event);
+      if (event.type === "devices.changed") deviceReads.missed();
       for (const queryKey of EVENT_REFETCHES[event.type] ?? []) void queryClient.invalidateQueries({ queryKey });
       // The server pairs every task.upserted with a task.detail_changed, so detail only listens to the latter.
       if (event.type === "task.detail_changed") {
@@ -810,6 +842,7 @@ export function useBoardEvents() {
     return () => {
       stopped = true;
       boardReads.stop();
+      deviceReads.stop();
       window.removeEventListener("offline", onOffline);
       window.removeEventListener("online", onOnline);
       clearTimeout(retryTimer);

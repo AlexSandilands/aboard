@@ -674,6 +674,8 @@ export interface SettingsSetup {
   hasProvider: boolean | undefined;
   /** Whether agents suggested changes, decided ones included: answering the last must not take its page away. */
   hasSuggestions: boolean | undefined;
+  /** Whether this device can manage Cortex (ADR 0051). One that can't has a single Server page, where it can ask to. */
+  manages: boolean | undefined;
 }
 
 /** `signsIn`, from what the server says of itself. */
@@ -681,30 +683,43 @@ export const needsCredentials = ({ signIn, network }: Pick<SessionInfo, "signIn"
   signIn !== "local" || network;
 
 interface PageNeeds {
-  /** One of these is enough. */
-  needs: ReadonlyArray<keyof SettingsSetup>;
+  /** All of these; of the ones in a list of its own, one is enough. */
+  needs: ReadonlyArray<ReadonlyArray<keyof SettingsSetup>>;
   /** The page to open in its place where the setup has none of them. */
   instead: SettingsPageId;
 }
 
 /** The pages that need something of the setup. */
 const PAGE_NEEDS: Partial<Record<SettingsPageId, PageNeeds>> = {
-  devices: { needs: ["signsIn"], instead: "cortex" },
+  devices: { needs: [["manages"], ["signsIn"]], instead: "cortex" },
+  boards: { needs: [["manages"]], instead: "cortex" },
+  backups: { needs: [["manages"]], instead: "cortex" },
   // Both have nothing to set until a provider is on, but suggestions are answered on Skills alone.
-  models: { needs: ["hasProvider"], instead: "providers" },
-  skills: { needs: ["hasProvider", "hasSuggestions"], instead: "providers" },
+  models: { needs: [["hasProvider"]], instead: "providers" },
+  skills: { needs: [["hasProvider", "hasSuggestions"]], instead: "providers" },
 };
+
+/** Whether only a device that can manage Cortex has the page. */
+export const isManagersPage = (page: SettingsPageId): boolean =>
+  PAGE_NEEDS[page]?.needs.some((some) => some.includes("manages")) ?? false;
 
 /** Whether the sidebar, search and the palette list a page. Not while its setup isn't known, so none flashes by. */
 export function isPageShown(page: SettingsPageId, setup: SettingsSetup): boolean {
   const rule = PAGE_NEEDS[page];
-  return !rule || rule.needs.some((need) => setup[need] === true);
+  return !rule || rule.needs.every((some) => some.some((need) => setup[need] === true));
 }
+
+/**
+ * Whether search and the palette list something on a page: the page itself, or a setting on it. The Cortex page of a
+ * device that can't manage it has none of its settings, only the button that asks.
+ */
+export const isTargetShown = (page: SettingsPageId, isPage: boolean, setup: SettingsSetup): boolean =>
+  isPageShown(page, setup) && (isPage || page !== "cortex" || setup.manages === true);
 
 /** The page to open instead of one this setup doesn't have; null when it has it, or that isn't known yet. */
 export function pageInstead(page: SettingsPageId, setup: SettingsSetup): SettingsPageId | null {
   const rule = PAGE_NEEDS[page];
-  return rule?.needs.every((need) => setup[need] === false) ? rule.instead : null;
+  return rule?.needs.some((some) => some.every((need) => setup[need] === false)) ? rule.instead : null;
 }
 
 /** `/settings/automations/custom/new` → ["automations", "custom", "new"]. */

@@ -50,13 +50,15 @@ above instead.
 | **Sail**     | [**Automations**](sail.md)                    | Status, Needs you, and every automation and [your own](custom-automations.md) in one list; the **Runs** tab has the [run history](sail.md#run-history)                                                                                                               |
 |              | [**Agent controls**](sail.md#limits)          | How many agents run at once, and the defaults for agent runs                                                                                                                                                                                                                     |
 | **Server**   | [**Cortex**](fleet.md)                        | Cortex and its machines on a map or in a list, each machine's settings, its [time zone](hosting.md#its-time-zone), and [moving the server](hosting.md#moving-your-server)                                                                                                                                      |
-|              | [**Sign-in & devices**](hosting.md#your-devices) | How you sign in, and every browser, app and agent that may use the server                                                                                                                                                                                         |
+|              | [**Sign-in & devices**](hosting.md#your-devices) | How you sign in, where you're signed in, and the apps you connected                                                                                                                                                                                         |
 |              | [**Boards**](boards.md)                       | Your boards, and board files                                                                                                                                                                                                                                         |
 |              | [**Backups**](configuration.md#backup-and-restore) | Backing up this board to GitHub and a bucket                                                                                                                                                                                                                    |
 
 Settings are the same on [every board](boards.md#what-boards-share) of the server. **Projects**, **Backups**,
 suggestions and recently deleted tasks are the open board's.
 
+- On a device that [can't manage Cortex](hosting.md#who-can-manage-cortex) yet, **Server** is one page with a button that asks
+  for it, and the Sail pages can only be read.
 - **Sign-in & devices** only shows on a server people sign in to, or on your own computer once
   [other computers can reach it](fleet.md#when-the-board-is-on-your-own-computer). **Models** and **Skills** show once a
   provider is switched on; **Skills** also shows when an agent has suggested a change.

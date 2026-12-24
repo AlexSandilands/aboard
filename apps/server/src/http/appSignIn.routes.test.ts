@@ -7,6 +7,7 @@ import {
   BRAND,
   SESSION_PATH,
   SIGN_IN_PAGE_PATH,
+  SIGN_OUT_PATH,
 } from "@repo/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createAppSignInCodes } from "../services/access/appSignIn.ts";
@@ -86,6 +87,37 @@ describe("signing the desktop app in through the browser", () => {
     expect((await app.request("/api/board")).status).toBe(200);
     // The owner's browser keeps its own session.
     expect(h.services.devices.list().filter((d) => d.kind === "browser")).toHaveLength(2);
+  });
+
+  it("gives an app that can't manage Cortex, which says which machine's runner it is beside", async () => {
+    const h = cloud();
+    const browser = await signInBrowser(h);
+    const { secret, fields } = appRequest();
+    const runner = "0b8f1f4e-2d4c-4d6b-9a0e-1f2a3b4c5d6e";
+    const code = (await answer(browser, { ...fields, runner })).searchParams.get("code")!;
+    const { device } = AppSignInSession.parse(await (await trade(testBrowser(h), code, secret)).json());
+    expect(h.services.devices.list().find((d) => d.id === device.id)?.canManage).toBe(false);
+    expect(h.services.devices.appsOf()).toEqual(new Map([[device.id, runner]]));
+    // Its word alone, which the page that asks carries along as text.
+    const odd = await browser.request(
+      `${APP_SIGN_IN_PATH}?${new URLSearchParams({ ...fields, runner: "<b>" }).toString()}`,
+    );
+    expect(await odd.text()).not.toContain("<b>");
+  });
+
+  it("gives the app no permission while no device has it: the browser that says yes may lack it too", async () => {
+    const h = cloud();
+    const manager = await signInBrowser(h);
+    const other = await signInBrowser(h);
+    await manager.request(SIGN_OUT_PATH, { method: "POST" });
+    expect(h.services.devices.managed()).toBe(false);
+    const { secret, fields } = appRequest();
+    const code = (await answer(other, fields)).searchParams.get("code")!;
+    expect((await trade(testBrowser(h), code, secret)).status).toBe(200);
+    expect(h.services.devices.managed()).toBe(false);
+    // Signing in with a browser still gives it, so nobody is locked out.
+    await signInBrowser(h);
+    expect(h.services.devices.managed()).toBe(true);
   });
 
   it("sends a browser that isn't signed in to sign in first, and back to the question", async () => {
@@ -189,7 +221,7 @@ describe("the codes", () => {
     const late = codes.issue({ challenge, computer: "bridge" });
     const early = codes.issue({ challenge, computer: "bridge" });
     now = APP_SIGN_IN_CODE_MS - 1;
-    expect(codes.redeem(early, secret)).toEqual({ computer: "bridge" });
+    expect(codes.redeem(early, secret)).toEqual({ computer: "bridge", runner: null });
     now = APP_SIGN_IN_CODE_MS;
     expect(codes.redeem(late, secret)).toBeNull();
   });

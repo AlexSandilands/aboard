@@ -105,7 +105,7 @@ export function QuickSetup({
               <Button size="sm" variant="ghost-muted" onClick={() => setLevel(null)}>
                 Cancel
               </Button>
-              <EditingControls>
+              <EditingControls needsManage>
                 <Button size="sm" disabled={apply.isPending || writes.length === 0} onClick={onApply}>
                   {writes.length === 0 ? "Nothing to switch on" : `Apply ${QUICK_SETUP_PRESETS[level].label}`}
                 </Button>

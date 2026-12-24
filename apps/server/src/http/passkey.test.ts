@@ -343,6 +343,34 @@ describe("the owner's passkeys in Settings", () => {
     expect(list.passkeys.find((p) => p.name === "Phone")?.lastUsedAt).toBeNull();
   });
 
+  it("adds none in a browser that can't manage Cortex, which a setup link lets both", async () => {
+    const { h, owner, authenticator } = await withPasskey();
+    const other = browserOf(h);
+    expect((await signIn(other, authenticator)).status).toBe(302);
+    const manages = async (b: Browser) =>
+      ((await (await b.request(SESSION_PATH)).json()) as { canManage: boolean }).canManage;
+    expect([await manages(owner), await manages(other)]).toEqual([true, false]);
+
+    expect((await other.request(PASSKEYS_PATH)).status).toBe(403);
+    const asked = await other.request(PASSKEY_NEW_OPTIONS_PATH, { method: "POST", json: {} });
+    expect(asked.status).toBe(403);
+    expect(await asked.text()).toContain("can't manage Cortex");
+    // With options it got while it could.
+    const { id } = h.services.devices.list().find((d) => d.kind === "browser" && !d.canManage)!;
+    h.services.devices.setCanManage(id, true);
+    const options = (await (
+      await other.request(PASSKEY_NEW_OPTIONS_PATH, { method: "POST", json: {} })
+    ).json()) as PublicKeyCredentialCreationOptionsJSON;
+    h.services.devices.setCanManage(id, false);
+    const response = JSON.stringify(softAuthenticator().create(options, ORIGIN));
+    expect((await other.request(PASSKEY_NEW_PATH, form({ response, name: "Phone" }))).status).toBe(403);
+    expect(h.services.passkeys.list()).toHaveLength(1);
+
+    const code = h.services.passkeys.issueSetupCode();
+    expect((await addPasskey(other, softAuthenticator(), { name: "Phone", code })).status).toBe(302);
+    expect(await manages(other)).toBe(true);
+  });
+
   it("renames and revokes them, but never the last", async () => {
     const { h, owner } = await withPasskey();
     const [only] = h.services.passkeys.list();
@@ -380,8 +408,7 @@ describe("what signing in leads to, with a passkey", () => {
   }
 
   it("an app connecting by signing in: the owner signs in with a passkey, then is asked", async () => {
-    const { h, authenticator } = await withPasskey();
-    const browser = browserOf(h);
+    const { h, authenticator, owner: browser } = await withPasskey();
     const started = await browser.request(`${AUTHORIZE_PATH}?${authorizeQuery({ resource: `${ORIGIN}/mcp` })}`);
     expect(started.headers.get("location")).toBe(PASSKEY_PATH);
     const options = await optionsAfter(browser, started);

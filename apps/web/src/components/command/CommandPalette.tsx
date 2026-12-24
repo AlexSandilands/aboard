@@ -44,7 +44,7 @@ import { type PaletteIntent, useDialogs, usePalette, usePanel } from "~/state/ui
 import {
   DESKTOP_ONLY_SECTIONS,
   FIRST_SETTINGS_PAGE,
-  isPageShown,
+  isTargetShown,
   settingsPaletteEntries,
 } from "~/components/settings/shell/settingsNav.logic";
 import { useSettingsSetup } from "~/components/settings/shell/useSettingsSetup";
@@ -639,7 +639,7 @@ function PaletteBody({ intent }: { intent: PaletteIntent }) {
           },
           // Sections only once the user types, so the list without a query stays short.
           ...settingsPaletteEntries()
-            .filter((entry) => isPageShown(entry.page, settingsSetup) && (entry.isPage || query.trim()))
+            .filter((entry) => isTargetShown(entry.page, entry.isPage, settingsSetup) && (entry.isPage || query.trim()))
             .filter((entry) => desktopBridge() || !DESKTOP_ONLY_SECTIONS.has(entry.target))
             .map((entry): PaletteItem => ({
               value: `settings:${entry.target}`,

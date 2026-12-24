@@ -42,6 +42,9 @@ import { clientAddressOf, deviceOf, fromPage, isLocalOwner } from "../caller.ts"
 import { SIGNED_OUT_PATH } from "../publicGuard.ts";
 import { escapeHtml, page } from "../pages.ts";
 
+/** On the signed-out page's address after the last device that could manage Cortex signed out (ADR 0051). */
+const LAST_MANAGER = "last";
+
 const random = () => randomBytes(32).toString("base64url");
 
 const same = (a: string, b: string): boolean => {
@@ -83,9 +86,10 @@ export interface SignInFlow {
   start: StartSignIn;
   /**
    * Where every provider ends: the owner check, then this browser's device and session cookie, or the app's confirm page.
-   * Anyone else gets a refusal that says nothing about who they signed in as.
+   * Anyone else gets a refusal that says nothing about who they signed in as. `canManage`: let in with a setup link, so
+   * this browser can manage Cortex (ADR 0051).
    */
-  finish: (c: Context, who: SignedIn, pending: PendingSignIn) => Promise<Response>;
+  finish: (c: Context, who: SignedIn, pending: PendingSignIn, options?: { canManage?: boolean }) => Promise<Response>;
   /** The browser this request's cookie belongs to, or this computer's owner at a page with `local`. */
   browserOf: (c: Context) => Promise<Device | null>;
   /** This server's address as browsers reach it. */
@@ -106,7 +110,7 @@ export function createSignInFlow({
   provider: SignInProvider;
   /** Read on each call: a port asked for as 0 is only known once the server listens. */
   config: { readonly port: number };
-  devices: Pick<DevicesService, "add" | "revoke" | "verify">;
+  devices: Pick<DevicesService, "add" | "signedInBefore" | "verify">;
 }): SignInFlow {
   const origin = () => publicOrigin(signIn, config.port);
 
@@ -119,7 +123,7 @@ export function createSignInFlow({
     return device?.kind === "browser" ? device : null;
   };
 
-  const finish: SignInFlow["finish"] = async (c, who, pending) => {
+  const finish: SignInFlow["finish"] = async (c, who, pending, { canManage = false } = {}) => {
     if (!isOwner(who, signIn.ownerEmail)) {
       logInfo(console, "sign-in", "refused an account that isn't the owner's");
       return page(
@@ -141,13 +145,16 @@ export function createSignInFlow({
       c.header("cache-control", "no-store");
       return c.redirect(`${origin()}${CONNECT_CONFIRM_PATH}`);
     }
-    // A browser that signs in again gets a new credential, not a second row in the list.
-    const before = await browserOf(c);
+    // A browser that signs in again gets a new credential, not a second row in the list, and keeps its name and whether
+    // it can manage Cortex: also once its 90 days are over, while it still has the cookie.
+    const cookie = await readSessionCookie(c, signIn);
+    const before = cookie ? devices.signedInBefore(cookie) : null;
     const { device, token } = devices.add({
       kind: "browser",
       name: before?.name ?? browserName(c.req.header("user-agent")),
+      before: before?.id ?? null,
+      canManage,
     });
-    if (before) devices.revoke(before.id);
     await setSessionCookie(c, signIn, token, device.expiresAt!);
     logInfo(console, "sign-in", `the owner signed in (${device.name})`);
     c.header("cache-control", "no-store");
@@ -342,11 +349,22 @@ export function registerAuthRoutes(
     if (device && isLocalOwner(device)) return c.redirect("/", 303);
     if (device) devices.revoke(device.id);
     clearSessionCookie(c);
-    return c.redirect(SIGNED_OUT_PATH, 303);
+    const last = device?.canManage === true && !devices.managed();
+    return c.redirect(last ? `${SIGNED_OUT_PATH}?${LAST_MANAGER}` : SIGNED_OUT_PATH, 303);
   });
 
   app.get(SIGNED_OUT_PATH, (c) =>
-    page(c, 200, "Signed out", "This browser can't open the board until you sign in again.", signInAgain("Sign in")),
+    page(
+      c,
+      200,
+      "Signed out",
+      `This browser can't open the board until you sign in again.${
+        c.req.query(LAST_MANAGER) === undefined
+          ? ""
+          : " It was the last device that can manage Cortex: the next browser to sign in can."
+      }`,
+      signInAgain("Sign in"),
+    ),
   );
 
   registerAppSignIn(app, { origin, browserOf, devices, signIn, failures, appCodes });
@@ -438,7 +456,7 @@ function registerAppSignIn(
       c,
       200,
       "Let the desktop app on this computer sign in?",
-      `It gets a session of its own, called “${name}”, for 90 days. Revoke it any time in Settings, under Devices. Say yes only if you just asked for this in the app.`,
+      `It gets a session of its own, called “${name}”, for 90 days. Sign it out any time in Settings, under Sign-in & devices. Say yes only if you just asked for this in the app.`,
       `<form method="post" action="${APP_SIGN_IN_PATH}">${hidden(request.data)}` +
         `<button class="primary" name="decision" value="allow">Let the app sign in</button></form>` +
         `<form method="post" action="${APP_SIGN_IN_PATH}">${hidden(request.data)}` +
@@ -456,7 +474,8 @@ function registerAppSignIn(
     if (!(await browserOf(c))) {
       return page(c, 403, "Sign in first", "Only the owner's browser can let the app in.", signInAgain("Sign in"));
     }
-    const code = appCodes.issue({ challenge: request.data.challenge, computer: request.data.computer });
+    const { challenge, computer, runner } = request.data;
+    const code = appCodes.issue({ challenge, computer, runner: runner ?? null });
     logInfo(console, "sign-in", "the owner let the desktop app sign in");
     return c.redirect(appAnswerUrl(request.data, { code }), 303);
   });
@@ -471,7 +490,13 @@ function registerAppSignIn(
       failures.failed(address);
       return c.json({ error: "That code is used, expired or not this app's." }, 400);
     }
-    const { device, token } = devices.add({ kind: "browser", name: appDeviceName(BRAND.name, redeemed.computer) });
+    // Without the permission, whichever browser said yes (ADR 0051).
+    const { device, token } = devices.add({
+      kind: "browser",
+      name: appDeviceName(BRAND.name, redeemed.computer),
+      app: true,
+      appOf: redeemed.runner,
+    });
     const cookie = await sessionCookieFor(signIn, token, device.expiresAt!);
     logInfo(console, "sign-in", `the desktop app signed in (${device.name})`);
     return c.json({

@@ -5,7 +5,7 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { useNow } from "~/hooks/useNow";
 import { cn } from "~/lib/utils";
 import { useRunOrchestrateNow } from "~/state/mutations";
-import { useOrchestrateState } from "~/state/queries";
+import { useCantManage, useOrchestrateState } from "~/state/queries";
 import { lastRunText, orchestrateLine } from "./orchestrate.logic";
 import { RunHistoryLink } from "./RunHistoryLink";
 import { ScopeCard } from "./ScopeRow";
@@ -27,6 +27,7 @@ export function OrchestrateSection({
 }) {
   const state = useOrchestrateState(projectId);
   const run = useRunOrchestrateNow(projectId);
+  const cantManage = useCantManage();
   const now = useNow(1_000);
   const line = state.data ? orchestrateLine(state.data, now) : null;
   const going = line?.kind === "running" || line?.kind === "requested" || run.isPending;
@@ -64,7 +65,7 @@ export function OrchestrateSection({
           <Button
             size="compact"
             variant="outline"
-            disabled={going || state.data.hold === "machine"}
+            disabled={cantManage || going || state.data.hold === "machine"}
             aria-label={`Run ${automation.title} in ${title} now`}
             onClick={() => run.mutate()}
           >
