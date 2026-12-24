@@ -1,10 +1,12 @@
-import { existsSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { githubRepositoryOf } from "@repo/contracts";
 import type { ServerStore } from "../boards/store.ts";
 import { openDatabase, transaction, type Db } from "../db/database.ts";
 import { createRepos } from "../db/repos/index.ts";
 import { KEY_IN_USE, NEXT_KEY } from "../integrations/backup/githubKeys.ts";
+import { childEnvironment, GIT_LOCATION_VARS } from "../integrations/childEnv.ts";
 import { logInfo, messageOf, type Logger } from "../integrations/util.ts";
 import {
   BOARD_SECRETS_SALT,
@@ -22,6 +24,8 @@ import { CLONE_FOLDER, patchBackupState, readBackupState, SAVED_BY_FILE, type Ba
 const TAKEN_KEY = "boardBackupsTaken";
 /** What a board's backup kept in its own settings. */
 const OLD_SETTINGS = ["backupEnabled", "backupDir", "backupRemote", "backupIntervalMinutes"] as const;
+/** In the data dir: the clones of boards whose last backups never got to GitHub, by the board's id. */
+export const UNPUSHED_FOLDER = "unpushed-backups";
 
 interface BoardFiles {
   id: string;
@@ -122,7 +126,13 @@ function settle(
     if (taken && !existsSync(clone)) {
       if (board.first && folder) writeFileSync(join(board.clone, SAVED_BY_FILE), folder);
       renameSync(board.clone, clone);
-    } else rmSync(board.clone, { recursive: true, force: true, maxRetries: 3 });
+    } else if (allPushed(board.clone)) rmSync(board.clone, { recursive: true, force: true, maxRetries: 3 });
+    else {
+      const kept = join(homeDir, UNPUSHED_FOLDER, board.id);
+      mkdirSync(dirname(kept), { recursive: true });
+      renameSync(board.clone, kept);
+      log.warn(`[backup] ${board.name} may have backups that never got to GitHub: they are kept in ${kept}`);
+    }
   }
   let keyStays = false;
   if (taken && server.get(KEY_IN_USE).state === "none" && !copyKey(secrets, server)) {
@@ -136,6 +146,23 @@ function settle(
     if (!keyStays) rows.remove(KEY_IN_USE);
   });
   return keyStays;
+}
+
+/**
+ * Whether GitHub has every commit of a clone, as of its last fetch or push: a backup made offline, or kept on a branch as it
+ * couldn't be pushed, is nowhere else. Where git can't say, it isn't known to have them.
+ */
+function allPushed(clone: string): boolean {
+  const env = childEnvironment({ GIT_TERMINAL_PROMPT: "0" });
+  for (const key of GIT_LOCATION_VARS) delete env[key];
+  const { status, stdout } = spawnSync("git", ["rev-list", "--count", "--branches", "--not", "--remotes"], {
+    cwd: clone,
+    env,
+    encoding: "utf8",
+    timeout: 10_000,
+    windowsHide: true,
+  });
+  return status === 0 && stdout.trim() === "0";
 }
 
 function read(board: BoardFiles, { cookieSecret, now }: { cookieSecret: string | null; now: () => Date }): OwnBackup {

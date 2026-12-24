@@ -80,7 +80,8 @@ board, so nothing starts before you have looked. On a new Cortex they take the p
 replace its settings and automations with their own; the window says so first. Backups the app made before Cortex work too.
 
 If each of your boards had a backup of its own before, the first board's repository is used for all of them now. The other
-repositories stay on GitHub, and you can connect one again to bring boards back from it.
+repositories stay on GitHub, and you can connect one again to bring boards back from it. Backups that never got to GitHub are kept
+in `unpushed-backups` in the data folder, which [`pnpm backup import`](#exporting-and-importing-by-hand) can read.
 
 ### Exporting and importing by hand
 

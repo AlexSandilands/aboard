@@ -485,6 +485,7 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
     if (!started || !runtime.ctx || runtime.stop || !record || held.has(runtime.id)) return;
     const { ctx } = runtime;
     const work = record.archivedAt === null ? startWork : startArchived;
+    if (record.archivedAt === null) host.backup?.opened(record.id);
     const begin = () => work(ctx, { pollers: config.pollers });
     // Its lines say which board they are about, once there is another.
     runtime.stop = record.first ? begin() : withLogPrefix(`[${record.name}]`, begin);

@@ -251,6 +251,72 @@ describe("the backup of every board", { timeout: PROCESS_TEST_TIMEOUT }, () => {
     expect((await b.run()).status.lastError).toContain("No board can be read");
   });
 
+  it("counts a board as backed up only once GitHub has it", async () => {
+    let failing: string | null = null;
+    const b = await backupServer({
+      overrides: {
+        backupGit: (args, cwd, env) =>
+          failing && args.includes(failing) && cwd.endsWith("git-backup")
+            ? Promise.resolve({ code: 1, stdout: "", stderr: `no ${failing}` })
+            : defaultRunGit(args, cwd, env),
+      },
+    });
+    b.github.createRepository(REPO);
+    const broken = await b.s.add("Broken");
+    addTask(b.s, broken, "Lost");
+    failing = "commit";
+    expect(await b.connect()).toMatchObject({ boards: 0, waiting: 2, status: { lastError: expect.any(String) } });
+
+    // Nothing of it was committed, so it isn't there though the next backup works.
+    const { backup } = contextOf(b.s, broken).services;
+    const cannot = () => {
+      throw new Error("database disk image is malformed");
+    };
+    const dump = vi.spyOn(backup, "dump").mockImplementation(cannot);
+    failing = null;
+    const without = await b.run();
+    expect(without).toMatchObject({ boards: 1, waiting: 0, status: { lastError: null } });
+    expect(without.unread.map(({ name, saved }) => [name, saved])).toEqual([["Broken", false]]);
+    expect(b.folders()).toEqual(["main"]);
+
+    // Committed here, it still isn't: only the next push takes it there.
+    dump.mockRestore();
+    failing = "push";
+    expect(await b.run()).toMatchObject({ boards: 1, waiting: 1, unread: [] });
+    vi.spyOn(backup, "dump").mockImplementation(cannot);
+    expect((await b.run()).unread).toMatchObject([{ name: "Broken", saved: false }]);
+    failing = null;
+    const all = await b.run();
+    expect(all).toMatchObject({ boards: 2, unread: [{ name: "Broken", saved: true }], status: { lastError: null } });
+    expect(b.folders()).toEqual(["broken", "main"]);
+
+    // Taken off GitHub since, it isn't there any more.
+    pushTo(b.github, REPO, (work) => rmSync(join(work, "broken"), { recursive: true }));
+    expect(await b.run()).toMatchObject({ boards: 1, unread: [{ name: "Broken", saved: false }] });
+  });
+
+  it("backs up what is set in a new Cortex, though it has no tasks and nothing was brought back", async () => {
+    const one = await backupServer();
+    one.github.createRepository(REPO);
+    addTask(one.s, (await one.s.list())[0]!, "First");
+    await one.connect();
+    const two = await backupServer({ github: one.github });
+    expect(await two.connect()).toMatchObject({ boards: 0, waiting: 0, starter: true });
+    expect((await two.run()).boards).toBe(0);
+    expect(two.folders()).toEqual(["main"]);
+
+    const [main] = (await two.s.list()) as [ListedBoard];
+    contextOf(two.s, main).services.settings.update({ trashRetentionDays: 12 });
+    expect(await two.view()).toMatchObject({ boards: 0, waiting: 1 });
+    // Boards brought back may still take its place.
+    expect(await two.run()).toMatchObject({ boards: 1, waiting: 0, starter: true });
+    expect(two.folders()).toEqual(["main", "main-2"]);
+    const { value_json } = (two.read("main-2/settings.json") as unknown as Array<Record<string, unknown>>).find(
+      ({ key }) => key === "trashRetentionDays",
+    )!;
+    expect(value_json).toBe("12");
+  });
+
   it("shares a repository with another Cortex, each with folders of its own", async () => {
     const one = await backupServer();
     one.github.createRepository(REPO);
@@ -431,6 +497,55 @@ describe("a backup that keeps failing", { timeout: PROCESS_TEST_TIMEOUT }, () =>
     await again.connect();
     expect((await again.view()).status).toMatchObject({ lastError: null, failingSince: null });
     expect(notices(s)).toEqual([]);
+  });
+});
+
+describe("a board that was archived while the backup failed", { timeout: PROCESS_TEST_TIMEOUT }, () => {
+  const failed = async () => {
+    const time = clock();
+    const b = await backupServer({ overrides: { now: time.now } });
+    b.github.createRepository(REPO);
+    const personal = await b.s.add("Personal");
+    await b.connect();
+    b.github.removeKeys();
+    await b.run();
+    time.pass(25 * HOUR);
+    await b.run();
+    const turn = (what: "archive" | "restore") => b.s.json(`${BOARDS_PATH}/${personal.id}/${what}`, { method: "POST" });
+    const unread = () =>
+      contextOf(b.s, personal)
+        .services.notifications.list({ kind: "backup_notice" })
+        .items.filter((n) => n.readAt === null);
+    expect(unread()).toHaveLength(1);
+    await turn("archive");
+    return { b, time, turn, unread };
+  };
+
+  it("has no notice left once it is back, when the backup works again or is disconnected", async () => {
+    const works = await failed();
+    expect((await works.b.connect()).status.lastError).toBeNull();
+    await works.turn("restore");
+    expect(works.unread()).toEqual([]);
+
+    const off = await failed();
+    await off.b.s.request(`${BACKUPS_PATH}/repository`, { method: "DELETE" });
+    await off.turn("restore");
+    expect(off.unread()).toEqual([]);
+  });
+
+  it("is told of the failure there is now, not the one that is over", async () => {
+    const { b, time, turn, unread } = await failed();
+    const [before] = unread();
+    await b.connect();
+    b.github.removeKeys();
+    time.pass(48 * HOUR);
+    await b.run();
+    await turn("restore");
+    expect(unread()).toEqual([]);
+    time.pass(25 * HOUR);
+    await b.run();
+    expect(unread()).toHaveLength(1);
+    expect(unread()[0]!.id).not.toBe(before!.id);
   });
 });
 

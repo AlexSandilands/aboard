@@ -1,4 +1,11 @@
-import { taskLabel, type BackedUpBoard, type BackupCommit, type BackupDiffTask, type MovedAway } from "@repo/contracts";
+import {
+  taskLabel,
+  type BackedUpBoard,
+  type BackupCommit,
+  type BackupDiffTask,
+  type BackupTaskNumber,
+  type MovedAway,
+} from "@repo/contracts";
 import { momentLabel, starterMakesWay } from "./backups.logic";
 
 /** A board to restore, by its folder: the ones on Cortex first, and for the others where they are. */
@@ -33,14 +40,43 @@ export function timeChoices(
 export const chosenCommit = (picked: string, commits: readonly BackupCommit[]): string =>
   picked || (commits[0]?.commit ?? "");
 
+/** What is chosen in the window: a board's folder and one of its backups ("" while on the first of each), and tasks in it. */
+export interface Choice {
+  folder: string;
+  commit: string;
+  picked: ReadonlySet<BackupTaskNumber>;
+}
+export const NOTHING_CHOSEN: Choice = { folder: "", commit: "", picked: new Set() };
+
 /**
- * Whether what is chosen can be restored. The whole of a board that is here only once the backup was compared with it, as
- * that is what tells which tasks would come back twice (`compared`: read now, for this backup).
+ * Ticks a task, or takes its tick off. A tick is of the backup it was made in (`shown`): the window stays on that one as
+ * newer backups come, or the task would come back from another time than the one looked at.
+ */
+export function pickTask(
+  { picked }: Choice,
+  number: BackupTaskNumber,
+  shown: { folder: string; commit: string },
+): Choice {
+  const next = new Set(picked);
+  if (!next.delete(number)) next.add(number);
+  return { ...shown, picked: next };
+}
+
+/** The ticked tasks that can be restored as the backup and the board are now: one in the list, and not held back. */
+export const pickedNow = (
+  picked: ReadonlySet<BackupTaskNumber>,
+  tasks: readonly BackupDiffTask[],
+): BackupTaskNumber[] =>
+  tasks.filter((task) => picked.has(task.number) && taskHeldBack(task) === null).map(({ number }) => number);
+
+/**
+ * Whether what is chosen can be restored. Tasks, and the whole of a board that is here, only once the backup was compared
+ * with it (`compared`: read now, for this backup): that is what tells which tasks differ, and which would come back twice.
  */
 export const canRestore = (
   what: "tasks" | "board",
   { here, compared, picked }: { here: boolean; compared: boolean; picked: number },
-): boolean => (what === "tasks" ? picked > 0 : !here || compared);
+): boolean => (what === "tasks" ? compared && picked > 0 : !here || compared);
 
 /** Why a task can't be picked; null when it can. */
 export const taskHeldBack = ({ movedAway, projectOnBoard, projectName }: BackupDiffTask): string | null =>

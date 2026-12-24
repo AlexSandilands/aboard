@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { BACKUPS_PATH, type BackupHistory, type ListedBoard } from "@repo/contracts";
 import { afterEach, describe, expect, it } from "vitest";
@@ -14,6 +14,7 @@ import type { BoardsServer } from "../test/boards.ts";
 import type { createGithubSsh } from "../test/fakeGithubSsh.ts";
 import { LOCAL_SIGN_IN } from "../test/serverConfig.ts";
 import { PROCESS_TEST_TIMEOUT } from "../test/timeouts.ts";
+import { UNPUSHED_FOLDER } from "./takeOver.ts";
 
 // The first start after each board had a backup of its own (docs/features/backup.md#from-a-backup-of-each-board).
 
@@ -158,6 +159,50 @@ describe("the first start after boards had backups of their own", { timeout: PRO
     expect((await next.view()).repository?.name).toBe(REPO);
     expect((await next.run()).status.lastError).toBeNull();
     expect(next.folders()).toEqual(["home", "main"]);
+  });
+
+  it("keeps the clone of a board whose last backup never got to GitHub, and says where", async () => {
+    // In a repository of its own, and in the one that goes on.
+    for (const repository of ["kay/personal", REPO]) {
+      const old = await before(([main, personal]) => [
+        { board: main!, repository: REPO, folder: "cortex" },
+        { board: personal!, repository, folder: "home" },
+      ]);
+      const { homeDir } = boardConfig(old.s.config, { id: old.personal.id, first: false });
+      const clone = join(homeDir, "backup");
+      const as = ["-c", "user.name=Kay", "-c", "user.email=kay@localhost"];
+      git(clone, ...as, "commit", "--quiet", "--allow-empty", "-m", "Made offline");
+      const last = git(clone, "rev-parse", "HEAD");
+
+      const b = await old.start();
+      const kept = join(b.s.config.homeDir, UNPUSHED_FOLDER, old.personal.id);
+      expect(leftOf(b.s, old.personal)).toEqual(NOTHING);
+      expect(git(kept, "rev-parse", "HEAD")).toBe(last);
+      expect(existsSync(join(kept, "home", "manifest.json"))).toBe(true);
+      expect(b.warnings.join("\n")).toContain(`never got to GitHub: they are kept in ${kept}`);
+      expect((await b.run()).status.lastError).toBeNull();
+      await b.s.stop();
+    }
+  });
+
+  it("keeps a clone git can't read, and drops one GitHub has all of", async () => {
+    const old = await before(([main, personal]) => [
+      { board: main!, repository: REPO, folder: "cortex" },
+      { board: personal!, repository: REPO, folder: "home" },
+    ]);
+    const { homeDir } = boardConfig(old.s.config, { id: old.personal.id, first: false });
+    rmSync(join(homeDir, "backup", ".git", "HEAD"));
+    const b = await old.start();
+    expect(existsSync(join(b.s.config.homeDir, UNPUSHED_FOLDER, old.personal.id, "home"))).toBe(true);
+    await b.s.stop();
+
+    const pushed = await before(([main, personal]) => [
+      { board: main!, repository: REPO, folder: "cortex" },
+      { board: personal!, repository: REPO, folder: "home" },
+    ]);
+    const next = await pushed.start();
+    expect(leftOf(next.s, pushed.personal)).toEqual(NOTHING);
+    expect(existsSync(join(next.s.config.homeDir, UNPUSHED_FOLDER))).toBe(false);
   });
 
   it("does it once, and does nothing where no board had one", async () => {

@@ -206,17 +206,20 @@ board. A run:
 
 - **Which boards:** all of them, archived ones too, but none that a [move of the server](server-moves.md) took elsewhere. The
   empty board a new Cortex starts with gets no folder while the repository has other boards': it makes way for those
-  [brought back](#boards-that-arent-here). While the server moves away, nothing runs.
+  [brought back](#boards-that-arent-here). Once anything is set on it or in Cortex (`isAsNew`), it is backed up like any other,
+  as no other board's folder would hold that. While the server moves away, nothing runs.
 - **A board that can't be read** doesn't stop the rest. Its folder stays as it was last saved, and the status names the board
   and since when. A run in which no board could be read has failed. One that fails halfway through its folder is put back,
   and its folder is left out of the commit in any case (`except` in `commitAll`), so half a board is never saved over its last
   good backup, also when git can't put it back.
 - **What is kept** between runs is in `server.sqlite` (`cortexBackup/state.ts`), so it survives a restart and comes along when
   the server moves: the repository, the last good run, since when it fails and why, the boards that couldn't be read, each
-  board's folder, and which boards were brought back from which folder. The key is beside it in the server's
+  board's folder, and which boards were brought back from which folder. A board counts as backed up (`folders`) only once a
+  push got its folder to GitHub; until then its folder is one of the `unpushed`. The key is beside it in the server's
   [secrets](cortex.md#secrets). The clone stays behind in a move and is made again.
 - **After a day without a good run**, every board that isn't archived gets one `backup_notice` in its inbox, with a pop-up
-  ([notifications](notifications.md)). It is resolved by the next good run, or by disconnecting. A shorter failure shows on
+  ([notifications](notifications.md)). It is resolved by the next good run, or by disconnecting. A board that
+  was archived or couldn't be opened meanwhile catches up as it opens (`opened`). A shorter failure shows on
   the page only, as a laptop is offline for an evening all the time.
 
 `GIT_TERMINAL_PROMPT=0` makes a missing credential fail instead of hanging. When git has no identity, commits use the app's
@@ -319,8 +322,11 @@ bring back, while the server runs.
   publishes `board.reset`, and open boards refetch everything ([live-sync](live-sync.md)). It is synchronous from the VACUUM
   to the commit, so no scheduler tick or request writes in between; an agent run already going carries on against the restored
   board.
-- **The window waits** for the comparison with the board (`diff`) before it restores the whole of one that is here, as that
-  tells which tasks [would come back twice](#moving-a-project-to-another-board). One that failed can be tried again.
+- **The window waits** for the comparison with the board (`diff`) before it restores tasks or the whole of a board that is
+  here, as that tells which tasks differ and which
+  [would come back twice](#moving-a-project-to-another-board). One that failed can be tried again. The first task ticked keeps
+  the window on the backup it is in (`pickTask`), though a newer one comes meanwhile, and only ticked tasks that are still in
+  the comparison are restored (`pickedNow`).
 - **An archived board** is read-only, so neither is done to it: restore it under Boards first.
 
 #### Boards that aren't here
@@ -362,6 +368,11 @@ Before this, each board had a repository, a key, a clone and an interval of its 
 sealed again as the server's, and the board loses its own only once the server's can be read. The other boards' connections
 stop, with a line in the log; their repositories stay on GitHub, and can be connected again and restored from. Every board
 keeps the folder it had. Stopped at any point, the next start goes on.
+
+The first board's clone goes on as the server's, and the others' are deleted, but only when GitHub has every commit in them.
+A clone with backups that were never pushed, or that git can't read, is moved to `<data dir>/unpushed-backups/<board id>`, with
+a line in the log that says where. Cortex doesn't touch it again: the CLI's `import` and `restore-task` read it like any backup
+repository, and the user deletes it.
 
 A board that can't be read then, or whose backup can't be stopped, doesn't keep Cortex from starting: it stays as it is, and
 each start tries again. Its connection becomes the server's if none has been made the server's or been connected since.

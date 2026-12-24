@@ -35,6 +35,9 @@ import {
   firstChoice,
   movedAwayBoards,
   movedAwayWarning,
+  NOTHING_CHOSEN,
+  pickedNow,
+  pickTask,
   taskHeldBack,
   timeChoices,
   wholeBoardLine,
@@ -52,18 +55,16 @@ export function RestoreDialog({
   onFound: () => void;
   onClose: () => void;
 }) {
-  const [chosen, setChosen] = useState("");
-  const [time, setTime] = useState("");
+  const [chosen, setChosen] = useState(NOTHING_CHOSEN);
   const [tab, setTab] = useState<"tasks" | "board">("tasks");
-  const [picked, setPicked] = useState<ReadonlySet<BackupTaskNumber>>(new Set());
   const [refused, setRefused] = useState<RestoreTasksResult["results"]>([]);
   const now = useNow(60_000);
   const list = useBoards().data;
   const boards = useQuery(backedUpBoardsQuery);
-  const folder = chosen || (boards.data ? firstChoice(boards.data, list?.current) : "");
+  const folder = chosen.folder || (boards.data ? firstChoice(boards.data, list?.current) : "");
   const board = boards.data?.find((b) => b.folder === folder);
   const history = useBackupHistory(folder);
-  const commit = chosenCommit(time, history.data ?? []);
+  const commit = chosenCommit(chosen.commit, history.data ?? []);
   const here = board !== undefined && board.boardId !== null;
   const diff = useBackupDiff(folder, commit, here);
   const restoreTasks = useRestoreTasks();
@@ -74,6 +75,7 @@ export function RestoreDialog({
   const what = here ? tab : "board";
   const readOnly = here && board.archived;
   const compared = readNow(diff);
+  const picked = pickedNow(chosen.picked, diff.data?.tasks ?? []);
   // An archived board can't open in its place. As it was asked for while it comes: that takes the starter board away.
   const replaceStarter = restoreBoard.isPending
     ? restoreBoard.variables.replaceStarter
@@ -81,18 +83,13 @@ export function RestoreDialog({
   const gone = boards.data ? goneBoards(boards.data).length : 0;
   const error = boards.error ?? history.error ?? (here ? diff.error : null) ?? restoreTasks.error ?? restoreBoard.error;
 
-  const startOver = () => {
-    setPicked(new Set());
+  const startOver = (next: { folder: string; commit: string }) => {
+    setChosen({ ...next, picked: new Set() });
     setRefused([]);
     restoreTasks.reset();
     restoreBoard.reset();
   };
-  const toggle = (number: BackupTaskNumber) =>
-    setPicked((was) => {
-      const next = new Set(was);
-      if (!next.delete(number)) next.add(number);
-      return next;
-    });
+  const toggle = (number: BackupTaskNumber) => setChosen((was) => pickTask(was, number, { folder, commit }));
   const go = () => {
     const source = { folder, commit };
     if (what === "board") {
@@ -112,7 +109,7 @@ export function RestoreDialog({
     }
     setRefused([]);
     restoreTasks.mutate(
-      { ...source, numbers: [...picked] },
+      { ...source, numbers: picked },
       {
         onSuccess: ({ results }) => {
           const failed = results.filter(({ ok }) => !ok);
@@ -121,7 +118,7 @@ export function RestoreDialog({
             toastManager.add({ type: "success", title: done === 1 ? "1 task restored" : `${done} tasks restored` });
           }
           if (failed.length === 0) return onClose();
-          setPicked(new Set(failed.map(({ number }) => number)));
+          setChosen({ ...source, picked: new Set(failed.map(({ number }) => number)) });
           setRefused(failed);
         },
       },
@@ -151,21 +148,14 @@ export function RestoreDialog({
               items={boardChoices(boards.data ?? [])}
               value={folder}
               disabled={busy}
-              onPick={(next) => {
-                setChosen(next);
-                setTime("");
-                startOver();
-              }}
+              onPick={(next) => startOver({ folder: next, commit: "" })}
             />
             <Pick
               label="From"
               items={timeChoices(history.data ?? [], now)}
               value={commit}
               disabled={busy}
-              onPick={(next) => {
-                setTime(next);
-                startOver();
-              }}
+              onPick={(next) => startOver({ folder, commit: next })}
             />
           </div>
           {history.hasNextPage ? (
@@ -240,7 +230,7 @@ export function RestoreDialog({
                         <input
                           type="checkbox"
                           className="size-4 shrink-0 accent-primary"
-                          checked={picked.has(task.number)}
+                          checked={picked.includes(task.number)}
                           disabled={heldBack !== null || busy}
                           onChange={() => toggle(task.number)}
                         />
@@ -287,7 +277,7 @@ export function RestoreDialog({
             size="sm"
             variant={what === "board" && here ? "destructive" : "default"}
             disabled={
-              busy || readOnly || !board || !commit || !canRestore(what, { here, compared, picked: picked.size })
+              busy || readOnly || !board || !commit || !canRestore(what, { here, compared, picked: picked.length })
             }
             onClick={go}
           >
@@ -297,8 +287,8 @@ export function RestoreDialog({
                 ? here
                   ? "Restore the board"
                   : "Bring back the board"
-                : picked.size > 1
-                  ? `Restore ${picked.size} tasks`
+                : picked.length > 1
+                  ? `Restore ${picked.length} tasks`
                   : "Restore"}
           </Button>
         </DialogFooter>

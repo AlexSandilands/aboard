@@ -232,6 +232,10 @@ export function createBackupClone({ dir, runGit, log }: { dir: string; runGit: R
     await runGit(["clean", "-fdxq", "--", folder], dir);
   };
 
+  /** The top folders in the last commit, whatever half of a run is on disk. */
+  const committedFolders = async (): Promise<string[]> =>
+    (await git("ls-tree", "-d", "-z", "--name-only", "HEAD")).split("\0").filter(Boolean);
+
   /** Whose folder a commit has, by its manifest; null when that doesn't say, or there is none. */
   const ownerAt = async (commit: string, folder: string): Promise<string | null> => {
     const shown = await runGit(["show", `${commit}:${folder}/manifest.json`], dir);
@@ -356,6 +360,7 @@ export function createBackupClone({ dir, runGit, log }: { dir: string; runGit: R
     commitAll,
     moveFlat,
     discard,
+    committedFolders,
     placeAt,
     history,
     withTree,
