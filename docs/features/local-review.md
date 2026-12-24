@@ -15,11 +15,10 @@ Turn it on with the `autoReview` setting ("Review before the PR"). A task can ov
 shows what applies to the task; a task that sets nothing follows the board, and the switch saves an explicit On or Off
 only when it differs from the board's setting.
 
-The board's settings are under Settings → Tasks → Review (`ReviewSettingsSection`): **Review before the PR**
-(`autoReview`), **Review skill** (`reviewSkill`), **Rounds** (`reviewMaxRounds`, 1 to 5), a line with each reviewer's
-model linking to Settings → Models → Operations, and the **Board reviewer**
-(`headlessReviewEnabled`). A project overrides the skill and the reviewer model under
-Projects → This project's overrides.
+The board's settings are under Settings → Tasks → Planning and review (`ReviewSettingsSection`): **Review before the PR**
+(`autoReview`), **Review skill** (`reviewSkill`), **Rounds** (`reviewMaxRounds`, 1 to 5), **Reviewer model**, and the **Backup reviewer**
+(`headlessReviewEnabled`; the board reviewer in these docs) with its own model once it is on. A project overrides the skill and the reviewer model
+under Projects → Planning and review.
 
 The task panel's Local review section has, beside the switch and the task's reviewer model (`reviewControls`):
 **Run review**, which opens a round past the limit and shows only while a machine holds the task, since the server
@@ -96,8 +95,8 @@ The reviewer subagent and the board reviewer are two operations (`reviewer`, `bo
 [Sail's Models](sail.md#models)), each with a `ModelChoice` (a tier, a custom model, a model typed for one
 provider, or inherit). The nearest level wins: the task (**Reviewer** in the task panel's Local review section, or
 `update_task(reviewModel)`: a tier, a custom model's id, `provider:model`, or `null` to inherit), then the project
-(Settings → Projects → This project's overrides, `project.overrides.reviewer`), then the board (`operationModels.reviewer` and
-`.boardReviewer`, each its own row under Settings → Models → Operations), then the operation's default. The task and
+(Settings → Projects → Planning and review, `project.overrides.reviewer`), then the board (`operationModels.reviewer` and `.boardReviewer`, **Reviewer model** and **Backup reviewer model** under
+Settings → Tasks), then the operation's default. The task and
 project overrides apply to both reviewers.
 
 - **Subagent:** `services.reviews.modelLineFor(taskId)` gives `reviewLoopInstructions` the `reviewerModelLine` as
@@ -126,7 +125,7 @@ The reviewer follows a skill:
 - **Another skill, by its name.** The picker lists what `GET /api/skills` gives: the board's own skills
   ([The board's skills](mcp.md#the-boards-skills)) and those its machines said they have besides. It chooses by name
   (`skillKey`): a board skill has no file on Cortex, and the path saved with it is only where a machine keeps it. A
-  project can pick its own under Projects › This project's overrides. The prompts get it through
+  project can pick its own under Projects › Planning and review. The prompts get it through
   `services.reviews.briefSkillFor`, which looks the name up in `services.skills`: a board skill's text goes into the
   brief whole, as the machine holding the task has it (its own text when it was given one there), so the reviewer
   needn't have it installed. A skill only a machine has is named, for the agent there to find in its skills folder.
@@ -333,5 +332,5 @@ The board-run reviewer survives as fallback 3, where it fits: rounds nobody else
 | `apps/server/src/integrations/agents/headlessReview.ts` | The board reviewer (`claude -p`, or another driver) |
 | `apps/web/src/components/review/` | Card badge and the panel's Local review section |
 | `apps/web/src/components/settings/ReviewSettingsSection.tsx` | The Review settings, the project's review skill, and `ReviewSkillSelect`, the skill picker Sail and the planning skill use too |
-| `apps/web/src/components/settings/HeadlessReviewerRows.tsx` | The Board reviewer |
+| `apps/web/src/components/settings/HeadlessReviewerRows.tsx` | The backup reviewer (the board's own) |
 | `apps/server/src/fleet/runner/reviewOperation.ts` | The board reviewer on a machine (`review.task`) |

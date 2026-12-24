@@ -23,6 +23,7 @@ import { defineAutomation } from "../sail/types.ts";
 import { createBoardAndRunner } from "../test/boardAndRunner.ts";
 import { createTestHarness } from "../test/harness.ts";
 import { signInBrowser } from "../test/signIn.ts";
+import { leaveUnplaced } from "../test/unplaced.ts";
 
 const archive = defineAutomation({
   key: "archive",
@@ -262,6 +263,7 @@ describe("Sail REST routes", () => {
       title: "P",
       repository: "github.com/acme/p",
     });
+    leaveUnplaced(h.services, project.id);
     const path = `/api/sail/orchestrate/${project.id}`;
     const state = (await (await h.request(path)).json()) as OrchestrateState;
     expect(state).toMatchObject({

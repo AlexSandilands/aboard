@@ -108,8 +108,7 @@ query and mapping are `githubSnapshot.ts`):
   | warm | 2 min | other open and draft PRs |
   | cold | 30 min | merged and closed PRs, whoever is looking |
 
-- **Right away.** A PR link added over REST or MCP is read at once (`prLinked` → `pollLink`, which honours **Poll PR
-  status**). When a task panel opens, and every 20 s while it stays open and visible, the web calls
+- **Right away.** A PR link added over REST or MCP is read at once (`prLinked` → `pollLink`, which honours **Keep pull requests up to date**). When a task panel opens, and every 20 s while it stays open and visible, the web calls
   `POST /api/tasks/:id/view` (`useTaskView`): the server reads the task's PR links that were last read more than 15 s ago
   and treats the task as open for 40 s, so its PRs are hot even if they're otherwise warm.
 - **Back-off.** A PR GitHub can't find, or a host that answered with a rate limit or a refused token, is left alone
@@ -117,7 +116,7 @@ query and mapping are `githubSnapshot.ts`):
 - A PR GitHub can't find comes back as an error on its alias; the rest of the batch is stored, and
   the error is logged once per link. A rate limit or a refused token stops that host for the rest of
   the poll and is logged once per host.
-- Skipped when **Poll PR status** is off in Settings, or the server isn't signed in to GitHub (no app connected, and no
+- Skipped when **Keep pull requests up to date** is off in Settings, or the server isn't signed in to GitHub (no app connected, and no
   `gh` or one signed out everywhere).
 - **Refresh** on a link (`POST /api/links/:id/refresh`) reads it now and reports why it can't (no
   app connected or `gh` missing, not signed in to that host, no project with the repository, GitHub's error). The PR row in the task panel has it as an always-visible icon
@@ -458,4 +457,4 @@ still unknown, one merge mustn't finish a task whose other PR is open.
 | `apps/web/src/components/handoff/FixPrMenu.tsx`          | The slot hook (`usePrSlot`) and the Fix in → menu items         |
 | `apps/web/src/components/handoff/fixPr.logic.ts`         | `prSailState`: Fix PRs' state for the slot                 |
 | `apps/server/src/sail/automations/fixPrs.ts`        | `manualFix` and `fixPrompt`, which Fix PRs and Fix in → share   |
-| `apps/web/src/components/settings/IntegrationsSections.tsx` | The GitHub section in Settings → Source control & issues                |
+| `apps/web/src/components/settings/GithubConnection.tsx` | GitHub's connection in Settings → Source control & issues                |

@@ -1,6 +1,5 @@
 import { DEFAULT_KEYBINDINGS, KeybindingCommand, resolveKeybindings, type KeybindingOverrides } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
-import { formatShortcut } from "~/components/layout/keyboard.logic";
 import {
   describeConflict,
   isCustomised,
@@ -87,43 +86,14 @@ describe("keybindingGroups", () => {
 });
 
 describe("keybindingSections", () => {
-  const label = (shortcut: string) => formatShortcut(shortcut, false);
-  const sections = (query: string, overrides: KeybindingOverrides = {}) =>
-    keybindingSections(resolveKeybindings(overrides), query, label).map((section) => [
-      section.label,
-      section.bindings.map((binding) => binding.command),
-    ]);
-
   it("lists every command once, under its registry group", () => {
-    const listed = keybindingSections(resolveKeybindings(), "", label).flatMap((section) =>
+    const listed = keybindingSections(resolveKeybindings()).flatMap((section) =>
       section.bindings.map((binding) => binding.command),
     );
     expect([...listed].sort()).toEqual([...KeybindingCommand.options].sort());
-    for (const section of keybindingSections(resolveKeybindings(), "", label)) {
+    for (const section of keybindingSections(resolveKeybindings())) {
       for (const binding of section.bindings) expect(DEFAULT_KEYBINDINGS[binding.command].group).toBe(section.label);
     }
-  });
-
-  it("filters by title, shown key and condition, and drops groups left empty", () => {
-    expect(sections("palette")).toEqual([["General", ["palette.open"]]]);
-    expect(sections("ctrl+k")).toEqual([["General", ["palette.open"]]]);
-    expect(sections("canGoBack")).toEqual([["Navigation", ["back"]]]);
-    expect(sections("navigation")).toEqual([["Navigation", ["back", "task.reveal"]]]);
-    expect(sections("nothing like this")).toEqual([]);
-  });
-
-  it("needs every word, in any order, and ignores case", () => {
-    expect(sections("PALETTE command")).toEqual([["General", ["palette.open"]]]);
-    expect(sections("settings palette")).toEqual([]);
-  });
-
-  it("matches a changed key or condition, and Always for an empty one", () => {
-    expect(sections("shift+q", { back: { key: "shift+q" } })).toEqual([["Navigation", ["back"]]]);
-    expect(sections("always")).toEqual([["General", ["palette.open"]]]);
-    expect(sections("canGoBack", { "idea.new": { when: "canGoBack" } })).toEqual([
-      ["General", ["idea.new"]],
-      ["Navigation", ["back"]],
-    ]);
   });
 });
 

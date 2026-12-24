@@ -9,6 +9,7 @@ import {
   type ProjectCheckFields,
   type ProjectChecklistView,
 } from "@repo/contracts";
+import { ListChecksIcon } from "lucide-react";
 import { useState } from "react";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
@@ -38,9 +39,10 @@ import {
   type VerifyRunView,
   type VerifyStepView,
 } from "./projectChecklist.logic";
-import { CopyButton, SettingsNote, SettingsRow, SettingsSection, SettingsSubsection } from "../shell/settingsLayout";
+import { DetailSection } from "../agents/SplitCard";
+import { CopyButton, SettingsNote, SettingsRow, SettingsSubsection } from "../shell/settingsLayout";
 
-// Project settings › Checks on each machine (docs/features/fleet.md#a-projects-checklist): what an agent
+// Project settings › Checks (docs/features/fleet.md#a-projects-checklist): what an agent
 // proposed from a machine's checkout of the repository, as drafts to accept one by one, the user's own checks, how each
 // stands on every machine the project is set up on, and the repository's verify step.
 
@@ -296,11 +298,20 @@ function VerifyStepNote({ verify, lastRun }: { verify: VerifyStepView | null; la
   );
 }
 
-function ChecklistBody({ project, view }: { project: Project; view: ProjectChecklistView }) {
+function ChecklistBody({
+  project,
+  view,
+  startWriting,
+}: {
+  project: Project;
+  view: ProjectChecklistView;
+  /** Opens with an empty check to fill in. */
+  startWriting: boolean;
+}) {
   const save = useSaveProjectChecklist(project.id);
   const propose = useProposeProjectChecklist(project.id);
   const run = useRunProjectChecks(project.id);
-  const [editing, setEditing] = useState<string | null>(null); // a check's id, or "new"
+  const [editing, setEditing] = useState<string | null>(startWriting ? "new" : null); // a check's id, or "new"
   const checklist = view.checklist;
   const checks = checklist?.checks ?? [];
   const drafts = checks.filter((c) => !c.accepted).length;
@@ -440,19 +451,44 @@ function ChecklistBody({ project, view }: { project: Project; view: ProjectCheck
 /**
  * The section, for a project whose files a machine has and an agent there can read: one with a repository a machine
  * sets up, or a folder on a machine (`onMachine`), which the checks and proposals run in as they do in a checkout.
+ * Until there is a check, one row says what they are for.
  */
 export function ProjectChecklistSection({ project }: { project: Project }) {
   const query = useProjectChecklist(project.id);
+  const propose = useProposeProjectChecklist(project.id);
+  const [writing, setWriting] = useState(false);
   if (!project.repository && !project.onMachine) return null;
+  const view = query.data;
+  const empty = view && !view.checklist && view.generation.state === "idle" && !propose.isPending && !writing;
   return (
     <SettingsSubsection id="project.checks">
-      <SettingsSection id="project.checks.settings" title="Checks on each machine">
-        {query.data ? (
-          <ChecklistBody project={project} view={query.data} />
-        ) : (
+      <DetailSection
+        title="Checks"
+        info="Things this project needs on a machine, such as a Node version or a running database. Accepted checks run there every 10 minutes. Nothing is ever installed."
+      >
+        {!view ? (
           <SettingsNote>{query.error ? query.error.message : "Loading the checklist…"}</SettingsNote>
+        ) : empty ? (
+          <SettingsRow
+            id="project.checks.enabled"
+            title="No checks yet"
+            description="An agent can read the repository and suggest what a machine needs to work on it."
+            control={
+              <>
+                <Button size="sm" variant="ghost-muted" onClick={() => setWriting(true)}>
+                  Write my own
+                </Button>
+                <Button size="sm" variant="outline" onClick={() => propose.mutate(undefined)}>
+                  <ListChecksIcon />
+                  Suggest checks
+                </Button>
+              </>
+            }
+          />
+        ) : (
+          <ChecklistBody project={project} view={view} startWriting={writing} />
         )}
-      </SettingsSection>
+      </DetailSection>
     </SettingsSubsection>
   );
 }

@@ -203,8 +203,8 @@ describe("adding a folder", () => {
     const app = board.services.projects.create({ title: "The app", repository: "github.com/acme/app" });
     expect(await add(at("app"))).toMatchObject({ id: app.id, title: "The app", outcome: "existing", note: null });
     expect(checkout(app.id)).toMatchObject({ state: "ready", path: "~/app" });
-    // Its machine wasn't chosen by adding a folder of a project that was there.
-    expect(board.services.projects.get(app.id).runOn).toBeNull();
+    // The only machine is where every project runs, whoever sets its folder.
+    expect(board.services.projects.get(app.id).runOn).toBe(machine.id);
 
     // A second clone: the first stays the project's folder, and the user is told so.
     expect(await add(at("app-next"))).toMatchObject({

@@ -21,6 +21,7 @@ import type { Runner, RunnerRequest } from "../../sail/types.ts";
 import { sailPlace } from "./workWait.ts";
 import { defaultRunGit, type RunGit } from "../../integrations/backup/backup.ts";
 import { PROCESS_TEST_TIMEOUT, SERVER_WAIT } from "../../test/timeouts.ts";
+import { leaveUnplaced } from "../../test/unplaced.ts";
 
 // Work without a task on a cloud server (ADRs 0032, 0044): the server decides every run and sends it to a machine, which
 // one, and that what no machine can do now waits rather than fails.
@@ -194,7 +195,8 @@ async function setup() {
 
 describe("a scheduled automation of a cloud server", () => {
   it("is decided by the server and sent to the project's machine as a job, which its own Sail never runs", async () => {
-    const { board, runner, machine, did, runOn, automation, passes, later, runs } = await setup();
+    const { board, runner, machine, project, did, runOn, automation, passes, later, runs } = await setup();
+    leaveUnplaced(board.services, project.id);
     const { key } = automation("Nightly", HOURLY, SHELL);
     later(61);
     await passes(board, runner);
@@ -413,7 +415,9 @@ describe("work without a task on Any machine", () => {
 
 describe("an automation set off by a task no machine holds", () => {
   it("runs its command on the project's machine, in that machine's folder", async () => {
-    const { board, runner, machine, did, runOn, automation, passes, task, finish, sync, later, runs } = await setup();
+    const all = await setup();
+    const { board, runner, machine, project, did, runOn, automation, passes, task, finish, sync, later, runs } = all;
+    leaveUnplaced(board.services, project.id);
     const { key } = automation("Release", ON_DONE, SHELL);
     const done = task("Ship it");
     later(1);
@@ -633,7 +637,7 @@ describe("a schedule by the board's clock", () => {
 
     asOwner(() => board.services.sail.setScope("board", null, key, { mode: "off" }));
     expect(place().nextAt).toBeNull();
-    runOn(null);
+    leaveUnplaced(board.services, project.id);
     expect(place()).toMatchObject({ machineId: null, wait: { reason: "no-machine", detail: "Choose a machine" } });
   });
 
@@ -665,6 +669,7 @@ describe("a script of a cloud server's automation", () => {
 
   it("is tested on the machine, by the signed-in owner only", async () => {
     const { board, runner, machine, project, did, runOn, link } = await setup();
+    leaveUnplaced(board.services, project.id);
     const input = { projectId: project.id, script: CHECK, role: "action" as const, name: "Draft" };
     const test = () => asOwner(() => board.services.customAutomations.testScript(input));
     await expect(test()).rejects.toThrow("Choose a machine for App first");

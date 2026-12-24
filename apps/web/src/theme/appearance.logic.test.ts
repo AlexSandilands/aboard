@@ -48,14 +48,6 @@ describe("normalizeAppearancePrefs", () => {
   });
 });
 
-describe("the side nav's open on hover", () => {
-  it("keeps a saved choice and is on for anything else", () => {
-    expect(normalizeAppearancePrefs({ sideNavOpensOnHover: false }).sideNavOpensOnHover).toBe(false);
-    expect(normalizeAppearancePrefs({}).sideNavOpensOnHover).toBe(true);
-    expect(normalizeAppearancePrefs({ sideNavOpensOnHover: "no" }).sideNavOpensOnHover).toBe(true);
-  });
-});
-
 describe("cssFontFamilies", () => {
   it("quotes names that need it and keeps plain and quoted ones", () => {
     expect(cssFontFamilies("Inter, JetBrains Mono, 'Fira Code'")).toBe("Inter, \"JetBrains Mono\", 'Fira Code'");

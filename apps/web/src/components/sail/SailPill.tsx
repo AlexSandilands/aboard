@@ -6,7 +6,6 @@ import { cn } from "~/lib/utils";
 import { useNow } from "~/hooks/useNow";
 import { useProjectHasOrchestrateWork, useSailOverview, useSailScope, useSailStatus } from "~/state/queries";
 import { useSailPlaces } from "~/state/sailFleet";
-import { useBoardView } from "~/state/ui";
 import { pillActivity, type PillActivity } from "./activity.logic";
 import { pillState, pillTooltip, projectActiveRuns, type PillState } from "./sail.logic";
 import { formatPillCountdown, pillTimerAt } from "./orchestrate.logic";
@@ -92,8 +91,7 @@ export function SailPill({ project }: { project: Project }) {
   const status = useSailStatus();
   const scope = useSailScope(project.id);
   const hasWork = useProjectHasOrchestrateWork(project.id);
-  const showTimer = useBoardView((s) => s.showSailTimer);
-  const orchestrateOn = showTimer && Boolean(scope.data?.some((e) => e.automation === SAIL_ORCHESTRATE && e.enabled));
+  const orchestrateOn = Boolean(scope.data?.some((e) => e.automation === SAIL_ORCHESTRATE && e.enabled));
   const places = useSailPlaces(orchestrateOn);
   const place = places.data?.find((p) => p.automation === SAIL_ORCHESTRATE && p.projectId === project.id);
   // Minutes are all the pill shows, so a few ticks a minute keep it close enough.

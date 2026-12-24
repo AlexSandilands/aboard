@@ -3,7 +3,7 @@
 Status: Accepted. Amended by [0044](0044-cortex-decides-every-run-of-work-without-a-task.md): Cortex decides every
 run of work without a task, schedules and other people's pull requests included, by the board's time zone; Any machine
 picks a machine for each run; the ownership lists and their hand-off go. The standby its consequences name went with
-held tasks in #401.
+held tasks in #401. With one machine connected, that one is every project's machine.
 
 Applies to a [cloud server](0025-cortex-cloud-server.md) and its machines. Every server is a Cortex since [0041](0041-cortex-is-the-only-server-and-every-computer-is-a-runner.md), on this computer
 too, so it applies to every board.

@@ -37,12 +37,12 @@ above instead.
 
 | Heading      | Page                                          | What is on it                                                                                                                                                                                                                                                        |
 | ------------ | --------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **App**      | **General**                                   | [Notifications](notifications.md), and the [desktop app](#updating-the-desktop-app) when you use it                                                                                                                                                                  |
-|              | **Appearance**                                | [Colors & themes](#appearance), contrast, glass, sidebar banner, priority lane and its pinned height, scroll to a task, the task's side nav, the Sail countdown on lanes, panel animations, fonts                                                                    |
-|              | **Keybindings**                               | [Shortcuts](using-the-board.md#keyboard) by group (General, Navigation, Layout, Tasks), with a search box                                                                                                                                                            |
-| **Workflow** | **Projects**                                  | For the project chosen at the top: its name, icon, repository, its folder on a machine and the machine it runs on, its checks, its overrides and the danger zone. Then the archived projects                                                                         |
-|              | **Tasks**                                     | [Review](local-review.md), [Planning](using-the-board.md#planning-several-tasks-at-once) (planning skill), recently deleted tasks and how long they are kept                                                                              |
-|              | **Source control & issues**                   | [GitHub](hosting.md#github), ticket systems, [issue import](importing-issues.md)                                                                                                                                                                                     |
+| **App**      | **General**                                   | Scroll to a task, the pinned priority lane's height, [notifications](notifications.md), and the [desktop app](#updating-the-desktop-app) when you use it                                                                                                                                                                  |
+|              | **Appearance**                                | [Colors & themes](#appearance), contrast, glass, sidebar banner, panel and window animations, fonts                                                                    |
+|              | **Keybindings**                               | [Shortcuts](using-the-board.md#keyboard) by group (General, Navigation, Layout, Tasks)                                                                                                                                                            |
+| **Workflow** | **Projects**                                  | Your projects in a list, with the archived ones below. For the one you pick: its name, icon, repository, where it runs, its planning and review, its checks, and archive, move or delete                                                                         |
+|              | **Tasks**                                     | The [planning skill](using-the-board.md#planning-several-tasks-at-once), [local review](local-review.md) and its models, recently deleted tasks and how long they are kept                                                                              |
+|              | **Source control & issues**                   | [GitHub](hosting.md#github) and your [issue trackers](#issue-trackers) in one list, and [importing issues](importing-issues.md)                                                                                                                                                                                     |
 | **Agents**   | [**Providers**](#providers)                   | Which agents your machines use                                                                                                                                                                                                                                       |
 |              | [**Models**](#models)                         | The Light, Standard and Deep tiers and custom models picked by a task label, Operations (the model each kind of run uses)                                                                                                                              |
 |              | [**Skills**](#skills)                         | The skills every machine's agents get, and [suggested changes](#suggested-changes)                                                                                                                                                                                   |
@@ -68,7 +68,7 @@ suggestions and recently deleted tasks are the open board's.
   terminal session starts on the task's machine ([Terminal sessions](hosting.md#terminal-sessions)).
 - **Projects → Choose icon → Image** takes an image you upload. Cortex has no project folders, so it finds
   none in the project for you.
-- GitHub and Ticket systems each have a dot by their name: green when working, amber when something needs fixing.
+- GitHub has a dot by its name: green when working, amber when something needs fixing.
 - **Source control & issues → GitHub** says which login the board uses: the `gh` on your own computer, or a GitHub App
   ([GitHub](hosting.md#github)).
 - When your GitHub account's API limit runs out (often because agents' own `gh` calls used it), GitHub shows the host
@@ -85,24 +85,37 @@ suggestions and recently deleted tasks are the open board's.
 
 ## Settings for one project
 
-The **Projects** page starts with **Settings for [project ▾]**, on the first project: pick another there to see and
-change it. A project's gear or right-click in the sidebar opens it with that project
-already chosen. With more than six projects the menu has a search
-box. For the project it shows:
+The **Projects** page lists your projects on the left; pick one to see and change its settings on the right (on a phone the list comes
+first, and **All projects** leads back to it). A project's gear or right-click in the sidebar opens it with that project
+already picked. From nine projects the list has a filter. For the project it shows:
 
-- **Project details**: its name, icon, repository, its folder on each machine, and **Runs on**, the machine its tasks run on.
-- **This project's overrides**: its own **Planning skill**. **Board's** goes back to the board's. One the project has changed is marked **Overridden for this project**, with a
+- **Project**: its name, icon and repository, and its folder on your machine.
+- **Where it runs**, once you have connected a second machine: **Runs on**, the machine its tasks run on, and its folder on each. With one
+  machine they run there.
+- **Planning and review**: its own planning skill, review skill and reviewer model. **Default** goes back to what **Tasks** says. One the project has changed is marked **Overridden for this project**, with a
   button that puts it back to the board's.
-- **Danger zone**: archive or delete it.
+- **Checks**: what each machine needs before work on it starts.
+- **Archive or delete**, or move it to another board. Archived projects are under the list, with **Restore**.
 
 Every other page shows the settings that all projects use. A row some projects override says **Overridden in 1 project** (or **in
-N projects**, a menu of them); click it to open that project's overrides. A few things on the Automations page have
+N projects**, a menu of them); click it to open that project's own. A few things on the Automations page have
 their own project menu instead:
 
 - **Recurring tasks**: pick a project to see only its rules, with example rules to add.
 - **Runs**: the run history's own **Project** filter.
 
 Where each automation runs in each project is its **Where it runs** table, or the lane's Sail pill.
+
+## Issue trackers
+
+**Source control & issues → Add issue tracker** adds Jira, Linear or **Another one**. Then say:
+
+- **Project keys**: the letters before the number, such as `SHOP, PAY`. Leave it empty for any.
+- **Address of an issue**, with `{key}` where the key goes: `https://acme.atlassian.net/browse/{key}`.
+
+Keys and addresses you paste as links then become links to the issue. **Link keys in titles** does it for the keys in a task's title too. **Importing** is
+for [filling in tasks from issues](importing-issues.md). Under **Advanced** are the patterns the board made from the keys and the address; if you write
+your own there, the board leaves it alone.
 
 ## Updating the desktop app
 

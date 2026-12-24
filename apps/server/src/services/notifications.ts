@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import {
+  notificationOn,
   SAIL_ACTOR,
   type InboxNotification,
   type NotificationKind,
@@ -40,7 +41,7 @@ export type ResolveMatch = { keyPrefix: string } | { taskId: string; kind: Notif
 /** The attention inbox (docs/features/notifications.md). Producers call `notify`; the rest serves the inbox. */
 export interface NotificationsService {
   /**
-   * Records a state change for the inbox, unless its kind is switched off or its dedupe key already has one (null
+   * Records a state change for the inbox, unless its group is switched off or its dedupe key already has one (null
    * then). Joins an open write, so a producer's change and its notification commit together.
    */
   notify(input: NotifyInput): InboxNotification | null;
@@ -90,8 +91,7 @@ export function createNotificationsService(
   return {
     notify(input) {
       deps.raised?.(input);
-      const settings = loadSettings(repos).notifications;
-      if (!settings.kinds[input.kind]) return null;
+      if (!notificationOn(loadSettings(repos).notifications, input.kind)) return null;
       return core.write((fx) => {
         const now = core.now();
         // Pruned here rather than on a timer: nothing is added without passing through, and reads skip old rows.

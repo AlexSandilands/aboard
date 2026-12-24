@@ -52,7 +52,7 @@ describe("request attention", () => {
 
   it("keeps the flag when the notification kind is switched off", () => {
     const { s, task, created } = setup();
-    s.settings.update({ notifications: { kinds: { agent_request: false } } });
+    s.settings.update({ notifications: { switches: { needs_you: false } } });
     expect(s.attention.request(task.id, "Look", "claude-code").attention).toHaveLength(1);
     expect(created()).toHaveLength(0);
   });

@@ -5,6 +5,7 @@ import {
   deliveryTarget,
   filterByGroup,
   isDeliveringTab,
+  popupsView,
   groupsPresent,
   newAsks,
   reduceTabs,
@@ -68,7 +69,13 @@ describe("deliveryTarget", () => {
     focused: false,
     deliveringTab: true,
     permission: "granted",
+    popups: true,
   };
+
+  it("shows nothing with this device's switch off", () => {
+    expect(deliveryTarget({ ...base, popups: false })).toBeNull();
+    expect(deliveryTarget({ ...base, desktop: true, popups: false })).toBeNull();
+  });
 
   it("pops up in the desktop app whatever the browser permission", () => {
     expect(deliveryTarget({ ...base, desktop: true, permission: "default" })).toBe("desktop");
@@ -144,5 +151,30 @@ describe("devices that ask to manage Cortex", () => {
       settingsTarget: "server.devices",
       taskId: null,
     });
+  });
+});
+
+describe("popupsView", () => {
+  const view = (permission: DeliveryContext["permission"], popups = true, desktop = false) =>
+    popupsView({ desktop, permission, popups });
+
+  it("follows the switch once the browser allows them", () => {
+    expect(view("granted")).toMatchObject({ on: true, disabled: false, asks: false, note: null });
+    expect(view("granted", false)).toMatchObject({ on: false, disabled: false });
+  });
+
+  it("shows off and asks the browser when it was never asked", () => {
+    expect(view("default")).toMatchObject({ on: false, disabled: false, asks: true });
+  });
+
+  it("can't be switched on where the browser won't show them, and says why", () => {
+    for (const permission of ["denied", "insecure", "unsupported"] as const) {
+      expect(view(permission)).toMatchObject({ on: false, disabled: true, note: expect.any(String) });
+    }
+  });
+
+  it("doesn't depend on the browser in the desktop app", () => {
+    expect(view("denied", true, true)).toMatchObject({ on: true, disabled: false, note: null });
+    expect(view("default", false, true)).toMatchObject({ on: false, asks: false });
   });
 });

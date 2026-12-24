@@ -37,7 +37,7 @@ export function applySettingsPatch(settings: AppSettings, input: UpdateSettingsI
   if (modelTiers) next.modelTiers = { ...settings.modelTiers, ...modelTiers };
   if (notifications) {
     next.notifications = {
-      kinds: { ...settings.notifications.kinds, ...notifications.kinds },
+      switches: { ...settings.notifications.switches, ...notifications.switches },
     };
   }
   if (backupDir !== undefined) next.backupDir = backupDir || null;
