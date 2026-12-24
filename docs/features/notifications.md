@@ -50,8 +50,7 @@ so a night's work there isn't taken for quiet ([Fleet](fleet.md#after-a-wake)). 
 is gone: a quiet task no longer gets a "Stale" reason on its card and in the sidebar's Needs attention list, because
 that came from the automation's run, and a reminder records none; the inbox notice is the signal now; the
 two keys stay in `RETIRED_AUTOMATION_TITLES` so their old runs show a plain name. `board_logbook` and the stats read
-the stalls from these notifications as well as from those old runs. Migration `047_reminder_notifications` set the
-three switches: each of the two automations' effective state somewhere (the project's mode, else the board's, or an
+the stalls from these notifications as well as from those old runs. Migration `047_reminder_notifications` set the three switches they had then: each of the two automations' effective state somewhere (the project's mode, else the board's, or an
 unarchived epic with it On) became the setting, and an install with no projects or Sail settings keeps the defaults
 (on, on, and off for `task_unblocked`).
 
@@ -118,7 +117,7 @@ The web app's `useBoardEvents` puts a created notification into the inbox query 
 `deliverNotification` (`apps/web/src/components/notifications/delivery.ts`), which asks `deliveryTarget`
 where a pop-up belongs:
 
-- Never when `popup` is false, or while this window has focus (the bell shows it).
+- Never when `popup` is false, with **Pop-ups in this browser** off, or while this window has focus (the bell shows it).
 - **Desktop app:** `window.desktopBridge.notify`. The shell validates it, shows an Electron `Notification`,
   and on click brings the window forward and sends it back, and the page opens the task and marks it read.
 - **Browser:** the Notification API, once the user allowed it in Settings, and only from one tab. Tabs elect
@@ -142,11 +141,26 @@ where a pop-up belongs:
 
 ### Settings
 
-`AppSettings.notifications` (stored under the `notifications` settings key, exported in backups): a switch
-per kind. Every switch defaults on except `sail_notice` and `task_unblocked` (`DEFAULT_NOTIFICATION_KINDS`).
-Only switches the user set are stored, so a kind they never touched follows the default, including a changed one.
-Settings saved before this change hold the whole record, so those keep what they had. **Settings → General → Notifications** shows them and the browser's
-permission state.
+`AppSettings.notifications` (stored under the `notifications` settings key, exported in backups): a switch per group of
+kinds (`NOTIFICATION_SWITCHES`), on for every board. A group that is off is off everywhere: nothing in the bell and no pop-up.
+
+| Switch                                   | Kinds                                                                                                                         |
+| ---------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| An agent needs you (`needs_you`)         | `thread_waiting`, `session_waiting`, `thread_waited`, `agent_request`, `review_finished`, `suggestion`, `automation_draft` |
+| Pull requests (`pull_requests`)          | `pr_checks_failing`, `pr_changes_requested`, `pr_ready`                                                                     |
+| Sail ran into trouble (`sail_trouble`)   | `sail_failed`                                                                                                                 |
+| Work has gone quiet (`quiet`)            | `task_quiet`                                                                                                                  |
+| Other news (`news`), off unless switched on | `task_unblocked`, `sail_notice`                                                                                            |
+| None, always shown                       | `backup_notice`                                                                                                               |
+
+Only switches the user set are stored, so one they never touched follows its default. Until migration
+`113_notification_switches` each kind had a switch of its own: a group is on if any of its kinds was. Links to a kind's
+row open its group's.
+
+**Pop-ups in this browser** (**on this computer** in the desktop app) isn't one of them: it is kept in this browser or desktop app (`useNotificationPrefs`), is on
+by default, and only stops this device's pop-ups. The bell and the badges go on as before. In a browser, switching it on asks
+for the permission pop-ups need; while the browser hasn't been asked, or blocks them, the row says so and what to do
+(`popupsView`).
 
 ### The bell's filter
 
@@ -167,14 +181,13 @@ attention** list and the `attentionOnly` filters show it, and the same write sen
 - It stands until the user dismisses it (**Dismiss** in the task panel, `DELETE /api/tasks/:id/attention-request`) or
   an agent calls `request_attention(task, clear: true)`. Opening the panel marks the notification read but leaves the
   flag, so a glance doesn't lose it.
-- With the kind's switch off the flag still shows; only the notification is skipped.
+- With **An agent needs you** off the flag still shows; only the notification is skipped.
 - A task that is finished (moved to Done or closed) loses its request, and one can't be made on a Done task.
 - The task's Logbook has `attention_requested` and `attention_cleared`.
 
 ## Decisions
 
-- **A switch off means not recorded.** The inbox is a list of things to act on, so a kind you don't want
-  doesn't sit in it. Turning it back on doesn't bring back what was skipped.
+- **A switch off means not recorded.** The inbox is a list of things to act on, so a group you don't want doesn't sit in it. Turning it back on doesn't bring back what was skipped.
 - **The first sight of a link says nothing.** Otherwise linking a PR that already fails, or restarting after
   a poll gap, would announce old news.
 - **The server decides, the window delivers.** Dedupe and switches are server rules, so every
@@ -183,8 +196,7 @@ attention** list and the `attentionOnly` filters show it, and the same write sen
 - **No pop-up while the window has focus.** The bell already shows it; a toast on top is noise.
 - **The page draws the Windows overlay.** The main process has no canvas or text rendering, and a bundled
   image per count can't cover `9+` and screen scaling cleanly. Costs a data URL over IPC, validated.
-- **A browser and the desktop app open at once both pop up.** They can't see each other; turn the browser
-  permission off if that bothers you.
+- **A browser and the desktop app open at once both pop up.** They can't see each other; switch **Pop-ups in this browser** off in one of them if that bothers you.
 
 ## Alternatives considered
 

@@ -149,6 +149,30 @@ describe("parseSettingsTarget", () => {
     expect(redirectSettingsTarget("tasks.review.rounds")).toBe("tasks.review.rounds");
   });
 
+  it("opens a model on the page of what it is for, not the list of operations", () => {
+    const page = (target: string) => parseSettingsTarget(target)?.page;
+    expect(page("agents.operations.reviewer")).toBe("tasks");
+    expect(page("agents.operations.boardReviewer")).toBe("tasks");
+    expect(page("agents.operations.issueImport")).toBe("source-control");
+    expect(page("agents.operations.prReview")).toBe("models");
+    expect(page("agents.operations")).toBe("models");
+  });
+
+  it("sends the sections Tasks and Source control had to what took their place", () => {
+    expect(redirectSettingsTarget("tasks.planning")).toBe("tasks.planning.skill");
+    expect(redirectSettingsTarget("tasks.planning.skill")).toBe("tasks.planning.skill");
+    expect(redirectSettingsTarget("integrations.tickets.status")).toBe("integrations.tickets");
+    expect(redirectSettingsTarget("integrations.tickets.system-jira")).toBe("integrations.tickets.system-jira");
+  });
+
+  it("sends the switches that are gone from General to their section, and a kind of notification to its group", () => {
+    for (const id of ["priority-lane", "side-nav", "sail-countdown"])
+      expect(redirectSettingsTarget(`board.appearance.${id}`)).toBe("board.view");
+    expect(redirectSettingsTarget("board.desktop.board")).toBe("board.desktop");
+    expect(redirectSettingsTarget("board.notifications.kind-pr_ready")).toBe("board.notifications.group-pull_requests");
+    expect(redirectSettingsTarget("board.notifications.kind-task_quiet")).toBe("board.notifications.group-quiet");
+  });
+
   it("sends the project page's old sections to its overrides", () => {
     expect(redirectSettingsTarget("project.plan-skill.skill")).toBe("project.overrides.plan-skill");
     expect(redirectSettingsTarget("project.plan-skill")).toBe("project.overrides");
@@ -362,7 +386,7 @@ describe("settingsPaletteEntries", () => {
 
   it("has an entry per section that isn't its page by another name", () => {
     const review = entries.find((e) => e.target === "tasks.review");
-    expect(review).toMatchObject({ title: "Settings: Review", page: "tasks", isPage: false });
+    expect(review).toMatchObject({ title: "Settings: Planning and review", page: "tasks", isPage: false });
     expect(review?.searchTerms).toContain("Tasks");
     expect(entries.map((e) => e.target)).toEqual(
       expect.arrayContaining(["board.time-zone", "project.checks", "server.moves"]),

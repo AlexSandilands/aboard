@@ -17,6 +17,7 @@ import { orchestrate, orchestrateState, requestOrchestrateRun } from "../sail/au
 import type { Runner, RunnerRequest } from "../sail/types.ts";
 import { createBoardAndRunner } from "../test/boardAndRunner.ts";
 import { asOwner } from "../test/signIn.ts";
+import { leaveUnplaced } from "../test/unplaced.ts";
 
 // Orchestrate of a cloud server (ADR 0032): the server decides when to look, the agent runs on the project's machine,
 // and what it does to the board is asked of the server, which alone knows what the run may do.
@@ -165,6 +166,7 @@ async function setup(own: IntegrationOverrides = {}) {
 describe("Orchestrate from a cloud server", () => {
   it("looks over the project on its machine, or on the one picked for it, and nowhere without one", async () => {
     const { board, runner, machine, project, runOn, stalled, pass, looks, runs } = await setup();
+    leaveUnplaced(board.services, project.id);
     stalled("Stuck");
     const state = () =>
       orchestrateState(
@@ -565,6 +567,7 @@ describe("a session a look asks for", () => {
 
   it("starts nothing on a task nobody approved, or with no machine", async () => {
     const { board, machine, project, runOn, stalled, pass, agent, call, started } = await setup();
+    leaveUnplaced(board.services, project.id);
     asOwner(() => board.services.workPlaces.setOrchestrateMachine(project.id, machine.id));
     const added = asRequester({ kind: "client", id: "c1", name: "Agent" }, () => {
       const made = board.services.tasks.create({ projectId: project.id, title: "From elsewhere", plan: PLAN });

@@ -2,10 +2,9 @@ import { TICKET_SYSTEM_PRESETS, type TicketSystem } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
 import {
   addTicketSystem,
-  importMachineText,
   newTicketSystemId,
+  pickedSource,
   removeTicketSystem,
-  ticketSystemsDot,
   updateTicketSystem,
 } from "./ticketSystems.logic";
 
@@ -48,22 +47,20 @@ describe("ticket systems settings", () => {
     expect("systems" in cleared && cleared.systems[0]).not.toHaveProperty("urlPattern");
   });
 
-  it("removes a system and says how many there are", () => {
+  it("removes a system", () => {
     const systems = addTicketSystem([], jiraPreset);
-    expect(ticketSystemsDot(systems)).toEqual({ tone: "success", label: "1 system" });
     expect(removeTicketSystem(systems, "jira")).toEqual([]);
-    expect(ticketSystemsDot([]).tone).toBe("muted");
   });
 });
 
-describe("the machine a system's imports run on", () => {
-  const machines = [{ id: "m1", name: "engine" }];
-
-  it("names it, or any connected machine, or one removed since", () => {
-    expect(importMachineText(null, machines)).toBe("on any connected machine");
-    expect(importMachineText("m1", machines)).toBe("on engine");
-    expect(importMachineText("gone", machines)).toBe("on a machine that was removed");
-    // Before the machines have loaded.
-    expect(importMachineText("m1", undefined)).toBe("on the machine chosen below");
+describe("what a link opens", () => {
+  it("opens GitHub or a tracker, and the list for anything else", () => {
+    expect(pickedSource("integrations.github")).toEqual({ kind: "github" });
+    expect(pickedSource("integrations.github.poll-prs")).toEqual({ kind: "github" });
+    expect(pickedSource("integrations.tickets.system-jira-2")).toEqual({ kind: "tracker", id: "jira-2" });
+    // A tracker can have GitHub's name.
+    expect(pickedSource("integrations.tickets.system-github")).toEqual({ kind: "tracker", id: "github" });
+    for (const target of ["integrations.tickets", "tasks.new-tasks.issue-import", ""])
+      expect(pickedSource(target)).toBeNull();
   });
 });

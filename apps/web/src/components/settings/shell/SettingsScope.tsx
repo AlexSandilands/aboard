@@ -35,8 +35,8 @@ export function useScopeParam(): string | undefined {
 }
 
 /**
- * The settings scope: the project chosen in `?project=`, or null for All projects (also when the id is gone), the
- * projects the menu offers, and a way to switch that keeps the page and its other params.
+ * The Projects page's project: the one chosen in `?project=`, or the first (also when the id is gone); the projects its
+ * list offers, and a way to switch that keeps the page and its other params.
  */
 export function useSettingsScope(): {
   project: Project | null;
@@ -54,24 +54,14 @@ export function useSettingsScope(): {
       void navigate({
         to: ".",
         search: (prev: Record<string, unknown>) => ({ ...prev, project: projectId ?? undefined }),
-        hash: (prev) => prev ?? "",
+        // A row the link opened was of the project before.
+        hash: "",
         hashScrollIntoView: false,
         replace: true,
       }),
     [navigate],
   );
   return { project, projects, setScope };
-}
-
-/** "Settings for [a project ▾]": the scope sentence at the top of the Projects page, which picks the project shown. */
-export function SettingsScopeSentence() {
-  const { project, projects, setScope } = useSettingsScope();
-  return (
-    <p className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1 px-3 text-sm text-muted-foreground sm:px-4">
-      <span className="shrink-0">Settings for</span>
-      <ProjectPicker project={project} projects={projects} onChange={setScope} withAll={false} />
-    </p>
-  );
 }
 
 /**
@@ -137,21 +127,18 @@ export function ProjectPicker({
   projects,
   onChange,
   ariaLabel = "Project",
-  withAll = true,
 }: {
   project: Project | null;
   projects: ReadonlyArray<Project>;
   onChange: (projectId: string | null) => void;
   ariaLabel?: string;
-  /** Whether null is a choice: not where one project is always shown. */
-  withAll?: boolean;
 }) {
   const [query, setQuery] = useState("");
   const searchable = usesScopeSearch(projects.length);
   const value = project?.id ?? ALL;
   const label = project?.title ?? ALL_LABEL;
   const choices: ScopeOption[] = [
-    ...(withAll ? [{ value: ALL, label: ALL_LABEL, project: null }] : []),
+    { value: ALL, label: ALL_LABEL, project: null },
     ...projects.map((p) => ({ value: p.id, label: p.title, project: p })),
   ];
   const pick = (next: string) => onChange(next === ALL ? null : next);
@@ -230,7 +217,7 @@ export function ProjectPicker({
                     <MenuRadioItemIndicator />
                   </span>
                 </MenuRadioItem>
-                {index === 0 && withAll && choices.length > 1 ? <MenuSeparator /> : null}
+                {index === 0 && choices.length > 1 ? <MenuSeparator /> : null}
               </div>
             ))}
           </MenuRadioGroup>

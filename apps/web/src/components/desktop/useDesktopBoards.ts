@@ -1,11 +1,10 @@
-import { DesktopBoards, type DesktopBoardChoice } from "@repo/contracts";
+import { DesktopBoards } from "@repo/contracts";
 import { useEffect, useMemo, useState } from "react";
 import { desktopBridge } from "~/lib/desktopBridge";
 import { boardsBridgeOf } from "./desktopBoards.logic";
 
 export interface DesktopBoardsControl {
   boards: DesktopBoards;
-  show: (choice: DesktopBoardChoice) => void;
   signIn: () => void;
   cancelSignIn: () => void;
 }
@@ -17,7 +16,7 @@ const parse = (value: unknown): DesktopBoards | null => {
 };
 
 /**
- * The boards of Cortex's the desktop app can show, kept current as the shell reports changes. Null outside the desktop
+ * Where the desktop app stands with Cortex, kept current as the shell reports changes. Null outside the desktop
  * shell, in one from before Cortex, and until it has answered.
  */
 export function useDesktopBoards(): DesktopBoardsControl | null {
@@ -46,7 +45,6 @@ export function useDesktopBoards(): DesktopBoardsControl | null {
       bridge && boards
         ? {
             boards,
-            show: (choice) => bridge.showBoard(choice),
             signIn: () => bridge.signInToCortex(),
             cancelSignIn: () => bridge.cancelCortexSignIn(),
           }

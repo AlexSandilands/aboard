@@ -539,7 +539,7 @@ const SOURCE_WORDS: Record<ResolvedModel["source"], string> = {
   task: "set on the task",
   project: "the project's reviewer model",
   automation: "the automation's setting",
-  board: "set under Operations",
+  board: "set in Settings",
   default: "the default",
   label: "picked by a task label",
   tier: "the task's suggested tier",

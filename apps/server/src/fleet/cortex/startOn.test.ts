@@ -6,6 +6,7 @@ import { createSailEngine } from "../../sail/engine.ts";
 import { cloudPlacement } from "../../sail/placement.ts";
 import { handOverAtStart, handOverFirst, waitAfterFailure } from "./startOn.ts";
 import { asOwner } from "../../test/signIn.ts";
+import { leaveUnplaced } from "../../test/unplaced.ts";
 
 const stops: Array<() => void> = [];
 afterEach(() => {
@@ -69,6 +70,7 @@ async function startThere(board: Board, taskId: string) {
 describe("where a task runs, on the board", () => {
   it("resolves the task's choice, then its project's, then this machine", async () => {
     const { board, machine, project, task } = await setup();
+    leaveUnplaced(board.services, project.id);
     expect(taskRunsOn(board.services, task.id)).toEqual({
       machineId: null,
       machineName: null,
