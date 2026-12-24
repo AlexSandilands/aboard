@@ -122,7 +122,9 @@ where a pop-up belongs:
   and on click brings the window forward and sends it back, and the page opens the task and marks it read.
 - **Browser:** the Notification API, once the user allowed it in Settings, and only from one tab. Tabs elect
   it over a `BroadcastChannel`: the tab focused last delivers; with none focused yet, the tab holding a Web
-  Lock does. Inside the desktop app the browser API isn't used.
+  Lock does. Inside the desktop app the browser API isn't used. Chrome on Android grants the permission but lets only a
+  service worker show pop-ups, which the app has none of: the first try throws, which is caught, and from then on the page
+  counts the browser as one that can't show them. The bell has everything there.
 
 ### Asks to manage Cortex
 

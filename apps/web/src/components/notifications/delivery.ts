@@ -25,9 +25,25 @@ const TAB_ID = crypto.randomUUID();
 let tabs: TabState = { current: null };
 let holdsLock = true;
 
+/**
+ * Whether the browser turned out not to let a page show a popup. Chrome on Android has the API and grants the
+ * permission, but only a service worker may show one there: the constructor throws, and nothing says so before.
+ */
+let refusesPages = false;
+
 export function popupPermission(): PopupPermission {
   if (!window.isSecureContext) return "insecure";
-  return typeof Notification === "undefined" ? "unsupported" : Notification.permission;
+  return typeof Notification === "undefined" || refusesPages ? "unsupported" : Notification.permission;
+}
+
+/** The popup, or null where the browser can't show one: the bell has what it would have said. */
+function browserPopup(title: string, options: NotificationOptions): Notification | null {
+  try {
+    return new Notification(title, options);
+  } catch {
+    refusesPages = true;
+    return null;
+  }
 }
 
 /**
@@ -92,8 +108,8 @@ export function deliverNotification({ id, title, body, taskId, settingsTarget }:
     bridge?.notify({ id, title, body, taskId, ...(settingsTarget ? { settingsTarget } : {}) });
   } else if (target === "browser") {
     // The tag lets the OS replace a popup it already shows for the same notification.
-    const popupNotification = new Notification(title, { body, tag: id });
-    popupNotification.addEventListener("click", () => {
+    const popupNotification = browserPopup(title, { body, tag: id });
+    popupNotification?.addEventListener("click", () => {
       window.focus();
       popupNotification.close();
       opener?.({ id, taskId, ...(settingsTarget ? { settingsTarget } : {}) });
