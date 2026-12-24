@@ -95,7 +95,14 @@ export function CortexMap({
       const from = stage.current!.getBoundingClientRect();
       const { k, x, y } = camRef.current;
       const spot = { x: (e.clientX - from.left - x) / k, y: (e.clientY - from.top - y) / k };
-      return drawn.current.machines[nearestSpot(drawn.current.layout.spots, spot)]?.id ?? id;
+      const { machines: all, layout: l } = drawn.current;
+      const closest = nearestSpot(l.spots, spot);
+      const light = l.spots[closest];
+      if (!light) return id;
+      // A name reaches past its light, so it means its own machine, unless the pointer is right on another's light.
+      const onName = (e.target as HTMLElement).closest("[data-name]") !== null;
+      if (onName && Math.hypot(light.x - spot.x, light.y - spot.y) * k > 8) return id;
+      return all[closest]?.id ?? id;
     },
     [camRef],
   );
@@ -407,6 +414,7 @@ const Star = memo(function Star({
           />
           {level === "names" && near ? (
             <span
+              data-name=""
               className={cn(
                 "cortex-arrive absolute top-full -mt-1.5 text-xs whitespace-nowrap",
                 selected
