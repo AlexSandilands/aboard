@@ -18,7 +18,8 @@ import type { Core } from "../core.ts";
 import type { NotificationsService } from "../notifications.ts";
 import { syncEpicStatus } from "../tasks.ts";
 import { copyAttachmentFiles } from "./files.ts";
-import { assertOwnRows, broughtBy, insertRows, upgradeDump } from "./restore.ts";
+import { assertOwnRows, broughtBy, upgradeDump } from "./restore.ts";
+import { insertRows } from "./rows.ts";
 
 // Moving and copying tasks between boards through the backup repo
 // (docs/features/backup.md#moving-tasks-between-machines). The board taking a task keeps its uuid, gives it a number of

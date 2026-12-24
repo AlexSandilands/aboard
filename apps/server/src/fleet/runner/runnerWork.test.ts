@@ -272,7 +272,7 @@ describe("createT3Blocker", () => {
 
   it("says when T3 Code has no project for the task's, and where to add it", async () => {
     expect(await blockerFor({ states: ["connected"], project: "none" }).blocker()).toBe(
-      "its T3 Code has no project for App; add it under Settings › Fleet, in its Projects",
+      "its T3 Code has no project for App; add it under Settings › Cortex, in its Projects",
     );
     expect(await blockerFor({ states: ["connected"], project: "unreachable" }).blocker()).toBe(
       "its T3 Code couldn't say whether it has App (T3 Code is not running)",

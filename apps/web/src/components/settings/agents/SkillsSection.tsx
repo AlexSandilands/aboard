@@ -1,4 +1,4 @@
-// Settings → Agents → Skills: the skills the board holds and sends to every machine (docs/features/mcp.md#the-boards-skills).
+// Settings → Skills: the skills the board holds and sends to every machine (docs/features/mcp.md#the-boards-skills).
 // The same split card as Providers: the skills down the left in groups (built in, yours, from automations), the
 // selected one's text and its switch on each machine on the right. Under it, how each machine stands with them, and
 // the AGENTS.md snippet for agents that read no skills.

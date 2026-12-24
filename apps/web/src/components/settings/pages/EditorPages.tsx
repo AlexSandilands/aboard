@@ -5,7 +5,7 @@ import { EditingControls } from "~/components/layout/OfflineBanner";
 import { AutomationRequestReview } from "~/components/sail/AutomationRequestReview";
 import { CustomAutomationEditorForm } from "~/components/sail/CustomAutomationEditorForm";
 import { CustomAutomationImportForm } from "~/components/sail/CustomAutomationImportForm";
-import { SailTabPage } from "~/components/sail/SailPage";
+import { SailRunsTab } from "~/components/sail/SailPage";
 import { emptyCustomForm, formFromCustom } from "~/components/sail/customAutomations.logic";
 import { RunHistory } from "~/components/sail/RunHistory";
 import { emptyRuleForm, formFromRule } from "~/components/recurring/recurring.logic";
@@ -18,21 +18,18 @@ import { useBoard, useBoardClock, useTemplates } from "~/state/queries";
 import { useRecurringRules } from "~/state/recurring";
 import { EditorPage } from "../EditorFrame";
 import { SettingsLink } from "../shell/settingsLayout";
-import { editorListSection, type SettingsGroupId } from "../shell/settingsNav.logic";
+import { RECURRING_LIST, type SettingsPageId } from "../shell/settingsNav.logic";
 import { FROM_SETTINGS_LIST, useLeaveEditor } from "../shell/settingsNavigation";
 import { SettingsScroller, SettingsTopBar } from "../shell/SettingsShell";
-
-/** Where the rule editor returns to: the Recurring tasks automation, showing the project's rules. */
-const RECURRING_LIST = editorListSection("project");
 
 /** "new" in an editor's URL stands for one not saved yet. */
 const NEW = "new";
 
 /** An editor sub-page: the top bar's crumbs end with what is being edited, and the form in the page. */
-function EditorShell({ group, label, children }: { group: SettingsGroupId; label: string; children: ReactNode }) {
+function EditorShell({ page, label, children }: { page: SettingsPageId; label: string; children: ReactNode }) {
   return (
     <>
-      <SettingsTopBar group={group} editor={label} />
+      <SettingsTopBar page={page} editor={label} />
       <SettingsScroller>
         <EditorPage>{children}</EditorPage>
       </SettingsScroller>
@@ -59,12 +56,11 @@ function EditorMessage({ children, back }: { children: ReactNode; back?: { to: s
 export function TemplateEditorPage() {
   const { templateId } = useParams({ from: "/_app/settings/tasks/templates/$templateId" });
   const templates = useTemplates();
-  const leaveEditor = useLeaveEditor();
-  const back = () => leaveEditor("tasks");
+  const back = useLeaveEditor();
   const isNew = templateId === NEW;
   const template = isNew ? null : templates.data?.find((t) => t.id === templateId);
   return (
-    <EditorShell group="tasks" label={isNew ? "New template" : `Template: ${template?.name ?? "…"}`}>
+    <EditorShell page="tasks" label={isNew ? "New template" : `Template: ${template?.name ?? "…"}`}>
       {isNew || template ? (
         <EditingControls className="space-y-8">
           <TemplateEditorForm
@@ -76,7 +72,7 @@ export function TemplateEditorPage() {
           />
         </EditingControls>
       ) : templates.data || templates.error ? (
-        <EditorMessage back={{ to: "tasks.new-tasks", label: "Back to templates" }}>
+        <EditorMessage back={{ to: "tasks.new-tasks.templates", label: "Back to templates" }}>
           {templates.error ? templates.error.message : "This template no longer exists."}
         </EditorMessage>
       ) : (
@@ -86,16 +82,15 @@ export function TemplateEditorPage() {
   );
 }
 
-/** Route component for `/settings/sail/custom/$customId`. */
+/** Route component for `/settings/automations/custom/$customId`. */
 export function CustomAutomationEditorPage() {
-  const { customId } = useParams({ from: "/_app/settings/sail/custom/$customId" });
+  const { customId } = useParams({ from: "/_app/settings/automations/custom/$customId" });
   const customs = useCustomAutomations();
-  const leaveEditor = useLeaveEditor();
-  const back = () => leaveEditor("sail");
+  const back = useLeaveEditor();
   const isNew = customId === NEW;
   const custom = isNew ? null : customs.data?.find((c) => c.id === customId);
   return (
-    <EditorShell group="sail" label={isNew ? "New automation" : `Automation: ${custom?.name ?? "…"}`}>
+    <EditorShell page="automations" label={isNew ? "New automation" : `Automation: ${custom?.name ?? "…"}`}>
       {isNew || custom ? (
         <EditingControls className="space-y-8">
           <CustomAutomationEditorForm
@@ -117,19 +112,18 @@ export function CustomAutomationEditorPage() {
   );
 }
 
-/** Route component for `/settings/sail/custom/$customId/review`: what an agent asks for. */
+/** Route component for `/settings/automations/custom/$customId/review`: what an agent asks for. */
 export function AutomationRequestPage() {
-  const { customId } = useParams({ from: "/_app/settings/sail/custom/$customId/review" });
+  const { customId } = useParams({ from: "/_app/settings/automations/custom/$customId/review" });
   const customs = useCustomAutomations();
   const custom = customs.data?.find((c) => c.id === customId);
   const request = useAutomationRequest(customId);
   // Either read failing, or the list without it, ends the wait: it would otherwise say Loading for good.
   const failed = request.error ?? customs.error;
   const navigate = useNavigate();
-  const leaveEditor = useLeaveEditor();
-  const back = () => leaveEditor("sail");
+  const back = useLeaveEditor();
   return (
-    <EditorShell group="sail" label={`Automation: ${custom?.name ?? "…"}`}>
+    <EditorShell page="automations" label={`Automation: ${custom?.name ?? "…"}`}>
       {custom && request.data ? (
         <EditingControls className="space-y-8">
           <AutomationRequestReview
@@ -137,7 +131,9 @@ export function AutomationRequestPage() {
             request={request.data}
             onDone={back}
             onCancel={back}
-            onEdit={() => void navigate({ to: "/settings/sail/custom/$customId", params: { customId }, search: {} })}
+            onEdit={() =>
+              void navigate({ to: "/settings/automations/custom/$customId", params: { customId }, search: {} })
+            }
             onRefused={() => void request.refetch()}
           />
         </EditingControls>
@@ -156,20 +152,20 @@ export function AutomationRequestPage() {
   );
 }
 
-/** Route component for `/settings/sail/runs/$automation`: the Runs tab, filtered by the search params. */
+/** Route component for `/settings/automations/runs/$automation`: the Runs tab, filtered by the search params. */
 export function SailRunsPage() {
-  const { automation } = useParams({ from: "/_app/settings/sail/runs/$automation" });
-  const search = useSearch({ from: "/_app/settings/sail/runs/$automation" });
+  const { automation } = useParams({ from: "/_app/settings/automations/runs/$automation" });
+  const search = useSearch({ from: "/_app/settings/automations/runs/$automation" });
   const navigate = useNavigate();
   return (
-    <SailTabPage tab="runs">
+    <SailRunsTab>
       <RunHistory
         key={automation}
         automation={automation}
         search={search}
         onSearch={(next) =>
           void navigate({
-            to: "/settings/sail/runs/$automation",
+            to: "/settings/automations/runs/$automation",
             params: { automation },
             search: next,
             replace: true,
@@ -179,7 +175,7 @@ export function SailRunsPage() {
         }
         onAutomation={(next) =>
           void navigate({
-            to: "/settings/sail/runs/$automation",
+            to: "/settings/automations/runs/$automation",
             params: { automation: next },
             search: { ...search },
             replace: true,
@@ -187,27 +183,27 @@ export function SailRunsPage() {
           })
         }
       />
-    </SailTabPage>
+    </SailRunsTab>
   );
 }
 
-/** Route component for `/settings/sail/custom/import`, `?recipe=` for one of the recipes. */
+/** Route component for `/settings/automations/custom/import`, `?recipe=` for one of the recipes. */
 export function CustomAutomationImportPage() {
   const leaveEditor = useLeaveEditor();
   const navigate = useNavigate();
-  const recipeId = useSearch({ from: "/_app/settings/sail/custom/import", select: (search) => search.recipe });
+  const recipeId = useSearch({ from: "/_app/settings/automations/custom/import", select: (search) => search.recipe });
   const recipe = AUTOMATION_RECIPES.find((r) => r.id === recipeId);
   return (
-    <EditorShell group="sail" label={recipe ? `Recipe: ${recipe.title}` : "Import automation"}>
+    <EditorShell page="automations" label={recipe ? `Recipe: ${recipe.title}` : "Import automation"}>
       <EditingControls className="space-y-8">
         <CustomAutomationImportForm
           examples={AUTOMATION_EXAMPLES}
           initial={recipe?.bundle}
-          onCancel={() => leaveEditor("sail")}
+          onCancel={leaveEditor}
           // Straight to the new automation: it comes in off, with its tools still to check.
           onDone={(customId) =>
             void navigate({
-              to: "/settings/sail/custom/$customId",
+              to: "/settings/automations/custom/$customId",
               params: { customId },
               search: {},
               replace: true,
@@ -220,10 +216,13 @@ export function CustomAutomationImportPage() {
   );
 }
 
-/** Route component for `/settings/project/recurring/$ruleId?project=`. */
+/** Route component for `/settings/automations/recurring/$ruleId?project=`. */
 export function RuleEditorPage() {
-  const { ruleId } = useParams({ from: "/_app/settings/project/recurring/$ruleId" });
-  const projectId = useSearch({ from: "/_app/settings/project/recurring/$ruleId", select: (search) => search.project });
+  const { ruleId } = useParams({ from: "/_app/settings/automations/recurring/$ruleId" });
+  const projectId = useSearch({
+    from: "/_app/settings/automations/recurring/$ruleId",
+    select: (search) => search.project,
+  });
   const board = useBoard();
   const project = board.data?.projects.find((p) => p.id === projectId);
   if (!projectId || !project) {
@@ -236,7 +235,7 @@ export function RuleEditorPage() {
           ? board.error.message
           : "Loading project...";
     return (
-      <EditorShell group="sail" label="Recurring task">
+      <EditorShell page="automations" label="Recurring task">
         <EditorMessage back={{ to: RECURRING_LIST, label: "Back to recurring tasks" }}>{message}</EditorMessage>
       </EditorShell>
     );
@@ -247,12 +246,11 @@ export function RuleEditorPage() {
 function RuleEditor({ projectId, ruleId }: { projectId: string; ruleId: string }) {
   const rules = useRecurringRules(projectId);
   const clock = useBoardClock();
-  const leaveEditor = useLeaveEditor();
-  const back = () => leaveEditor("project");
+  const back = useLeaveEditor();
   const isNew = ruleId === NEW;
   const rule = isNew ? null : rules.data?.find((r) => r.id === ruleId);
   return (
-    <EditorShell group="sail" label={isNew ? "New recurring task" : `Recurring task: ${rule?.name ?? "…"}`}>
+    <EditorShell page="automations" label={isNew ? "New recurring task" : `Recurring task: ${rule?.name ?? "…"}`}>
       {isNew || rule ? (
         <EditingControls className="space-y-8">
           <RuleEditorForm

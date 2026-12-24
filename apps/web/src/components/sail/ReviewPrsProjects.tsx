@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Input } from "~/components/ui/input";
 import { cn } from "~/lib/utils";
 import { useSailOverview, useSailProjectScopes, useSailScope } from "~/state/queries";
+import { staysOnText } from "./automationList.logic";
 import { entryFor } from "./sail.logic";
 import { ProjectTable, type ProjectTableColumn, type ProjectTableSwitchColumn } from "./ProjectTable";
 import {
@@ -12,6 +13,7 @@ import {
   approveOn,
   approveRowWrite,
   boardPeople,
+  boardSourceOn,
   hasOwnPeople,
   peopleBoardWrite,
   peopleIn,
@@ -208,6 +210,10 @@ export function ReviewPrsProjects({
   const waiting = (overview.data?.needsYou ?? []).flatMap((n) => (n.kind === "pr_approval" ? [n.author] : []));
   const roster = peopleRoster(scopes, waiting);
 
+  const staysOn = staysOnText(
+    (overview.data?.elsewhere ?? []).filter((e) => e.automation === automation.key),
+    automation.title,
+  );
   const sourceColumn = (key: ReviewSource, label: string): ProjectTableSwitchColumn => ({
     key,
     label,
@@ -215,6 +221,8 @@ export function ReviewPrsProjects({
     onToggle: (id, on) => save(sourceRowWrites(scopes, id, key, on)),
     onHeader: (on) => save(sourceHeaderWrites(scopes, key, on, everywhereMode)),
     headerLoss: (on) => sourceHeaderLoss(scopes, shown, key, on),
+    // With the other source still on, the click doesn't switch the automation off here either.
+    staysOn: boardSourceOn(scopes, key === "ownPrs" ? "otherPrs" : "ownPrs") ? null : staysOn,
   });
   const columns: ProjectTableColumn[] = [
     sourceColumn("ownPrs", "Your PRs"),

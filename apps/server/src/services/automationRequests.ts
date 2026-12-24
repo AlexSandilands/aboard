@@ -2,9 +2,11 @@ import { createHash } from "node:crypto";
 import {
   ANY_MACHINE,
   awaitsFirstYes,
+  customAutomationId,
   customAutomationKey,
   customBlockedReason,
   effectiveVariables,
+  isOnMode,
   missingVariables,
   type AutomationApproval,
   type AutomationRequest,
@@ -20,7 +22,9 @@ import type { CustomAutomationsService } from "./customAutomations.ts";
 import type { NotificationsService } from "./notifications.ts";
 import { currentRequester } from "./requester.ts";
 import type { SailService } from "./sail.ts";
+import { SAIL_LAST_PLACES_KEY } from "./sailKeys.ts";
 import type { SkillsService } from "./skills.ts";
+import { addPlaces, switchHistory, type LastPlaces } from "./switchHistory.ts";
 import type { SettingsService } from "./types.ts";
 
 // What agents ask for on a cloud board's custom automations, and the owner's yes to it
@@ -49,9 +53,24 @@ export interface AutomationRequestsService {
   approve(id: string, version: string): CustomAutomation;
   /** Takes a proposed change away, and an automation nobody said yes to with it. */
   dismiss(id: string): void;
+  /** Marks read what this board told the owner of requests answered since, on another board of the server. */
+  settle(): void;
+  /**
+   * What the automation has to do with this board's own projects and epics, apart from a switch for every board's: "on"
+   * in one, in "preview" in one, "asked" for in one or last on there (what a yes would go back to, archived since or
+   * not), or nothing.
+   */
+  concerns(custom: CustomAutomation): "on" | "preview" | "asked" | null;
+  /**
+   * Notes for every board the projects and epics of this one an automation was last on in, when it wasn't on for every
+   * project. One deleted, or this board archived, takes its switch along, and all that is left to go back to would be
+   * where it was on, or only previewed, before that. Run inside each write, before a later one can take the switch away.
+   */
+  notePlaces(): void;
 }
 
-const notificationKey = (id: string): string => `automation_request:${id}:`;
+const KEY_PREFIX = "automation_request:";
+const notificationKey = (id: string): string => `${KEY_PREFIX}${id}:`;
 
 /** Why the connector can't take the yes to one that brings a skill. */
 export const skillOnPage = (skill: string): string =>
@@ -73,41 +92,82 @@ export function createAutomationRequestsService(
     settings: SettingsService;
     notifications: NotificationsService;
     skills: Pick<SkillsService, "keepFromAutomation">;
+    /** The other boards here that run: the automations are theirs too (ADR 0050), their projects aren't in this one. */
+    others?: () => Array<{ name: string; requests: Pick<AutomationRequestsService, "concerns"> }>;
   },
 ): AutomationRequestsService {
   const { repos } = core;
   const { customAutomations, sail } = deps;
 
-  /** The epics the automation's switches count for, by id: one archived, or any for a schedule, has no say. */
-  const epicsFor = ({ trigger }: Pick<CustomDefinition, "trigger">, ids: readonly (string | null)[]) =>
-    trigger.kind === "schedule"
-      ? []
-      : ids.flatMap((id) => {
-          const epic = id === null ? undefined : repos.tasks.get(id);
-          return epic?.kind === "epic" && epic.archivedAt === null ? [epic] : [];
-        });
+  const history = switchHistory(repos);
+  const { isOpen, epicsFor, counts } = history;
+
+  /** What `notePlaces` keeps, by key; nothing for one last on for every project, or never on. */
+  const lastPlaces = (): Record<string, LastPlaces> =>
+    (repos.settings.get(SAIL_LAST_PLACES_KEY) as Record<string, LastPlaces> | undefined) ?? {};
 
   /**
-   * Of switches that have all been on, the ones it was last on by. A row remembers that for good, so one that went off
-   * before or with the switch above it only says what came earlier: on in one project, then everywhere, then off was
-   * last on everywhere. One that went off after the switch above it was on by itself since.
+   * The switches one that was on before goes back to, as far as this board can tell: every board's, or some of its own.
+   * None when it was last on where this board can't see: in a project deleted since, or in another board's.
    */
-  const lastOnBy = (rows: readonly SailSetting[]): SailSetting[] => {
-    // Not when the row last changed: an edit of its settings leaves the switch as it was.
-    const wentOff = (row: SailSetting): string => row.lastOnAt ?? row.updatedAt;
-    const isAbove = (above: SailSetting, row: SailSetting): boolean =>
-      above.scopeKind === "board"
-        ? row.scopeKind !== "board"
-        : above.scopeKind === "project" &&
-          row.scopeKind === "epic" &&
-          repos.tasks.get(row.scopeId ?? "")?.projectId === above.scopeId;
-    return rows.filter((row) =>
-      rows.every(
-        (other) =>
-          !(isAbove(other, row) && wentOff(other) >= wentOff(row)) &&
-          !(isAbove(row, other) && wentOff(other) > wentOff(row)),
-      ),
-    );
+  const backTo = (custom: CustomAutomation): SailSetting[] => {
+    const key = customAutomationKey(custom.id);
+    const rows = repos.sailSettings.all().filter((s) => s.automation === key);
+    const everyBoards = rows.filter((s) => s.scopeKind === "board" && s.mode === "preview");
+    const previewed = rows.filter((s) => s.scopeKind !== "board" && s.mode === "preview" && counts(custom, s));
+    const last = lastPlaces()[key];
+    const candidates = last ? rows.filter((s) => last.places.includes(s.scopeId ?? "")) : rows;
+    return [everyBoards, previewed].find((on) => on.length > 0) ?? history.lastOn(custom, candidates)?.by ?? [];
+  };
+
+  const notePlaces: AutomationRequestsService["notePlaces"] = () => {
+    const rows = repos.sailSettings.all().filter((s) => customAutomationId(s.automation) !== null);
+    if (rows.length === 0) return;
+    const noted = new Map(Object.entries(lastPlaces()));
+    let changed = false;
+    for (const key of new Set(rows.map((s) => s.automation))) {
+      const its = rows.filter((s) => s.automation === key);
+      const everyBoards = its.find((s) => s.scopeKind === "board")?.mode;
+      if (everyBoards === "on" || (everyBoards === "preview" && noted.get(key)?.mode === "preview")) {
+        changed = noted.delete(key) || changed;
+      }
+      if (everyBoards === "on") continue;
+      const was = noted.get(key);
+      // With places noted, only a switch that is on now can add one: an older one that is off was left out, or replaced.
+      const isNews = ({ scopeKind, scopeId, mode, lastOnMode }: SailSetting): boolean =>
+        scopeKind !== "board" &&
+        (!was || isOnMode(mode)) &&
+        lastOnMode !== null &&
+        !(was?.mode === "on" && lastOnMode === "preview") &&
+        !(was?.mode === lastOnMode && was.places.includes(scopeId!));
+      // This is read in every write, so it looks up no more than those it may have to note.
+      if (!its.some(isNews)) continue;
+      const custom = repos.sailCustom.get(customAutomationId(key)!);
+      if (!custom) continue;
+      const last = history.lastOn(custom, its);
+      if (!last || last.by.some((s) => s.scopeKind === "board")) continue;
+      const news = last.by.filter((s) => isNews(s) && (!was || counts(custom, s)));
+      if (news.length === 0) continue;
+      // An epic on by itself after its project replaces it, and the other way round: the wider one isn't gone back to.
+      const beside = was && { ...was, places: was.places.filter((id) => !news.some((s) => history.isAround(id, s))) };
+      noted.set(key, addPlaces(beside, { mode: last.mode, places: news.map((s) => s.scopeId!) }));
+      changed = true;
+    }
+    if (!changed) return;
+    const kept = [...noted].filter(([key]) => repos.sailCustom.get(customAutomationId(key)!));
+    core.write((fx) => {
+      repos.settings.set(SAIL_LAST_PLACES_KEY, Object.fromEntries(kept));
+      fx.sail();
+    });
+  };
+
+  const concerns: AutomationRequestsService["concerns"] = (custom) => {
+    const own = sail.ownOn().get(customAutomationKey(custom.id));
+    if (own) return own.preview ? "preview" : "on";
+    const asked = awaitsFirstYes(custom)
+      ? custom.proposal!.projectIds.some((id) => repos.projects.get(id))
+      : backTo(custom).some((s) => s.scopeKind !== "board");
+    return asked ? "asked" : null;
   };
 
   /**
@@ -115,22 +175,13 @@ export function createAutomationRequestsService(
    * where it was, and none left of either is nowhere, never everywhere instead.
    */
   const scopeOf = (custom: CustomAutomation): { projectIds: string[]; epicIds: string[] } | null => {
-    const known = (ids: readonly (string | null)[]) =>
-      ids.filter((id): id is string => !!id && !!repos.projects.get(id));
+    const known = (ids: readonly (string | null)[]) => ids.filter((id): id is string => !!id && isOpen(id));
     if (custom.proposal && custom.proposal.definition === null) {
       const { projectIds } = custom.proposal;
       return projectIds.length === 0 ? null : { projectIds: known(projectIds), epicIds: [] };
     }
-    const rows = repos.sailSettings.all().filter((s) => s.automation === customAutomationKey(custom.id));
-    if (rows.some((s) => s.scopeKind === "board" && s.mode === "preview")) return null;
-    const previewed = rows.filter((s) => s.scopeKind !== "board" && s.mode === "preview");
-    // Really on before counts over only previewed before: a new one starts in Preview, so it has been that somewhere.
-    const were = [
-      previewed,
-      lastOnBy(rows.filter((s) => s.lastOnMode === "on")),
-      lastOnBy(rows.filter((s) => s.lastOnMode === "preview")),
-    ].find((found) => found.length > 0);
-    if (!were || were.some((s) => s.scopeKind === "board")) return null;
+    const were = backTo(custom);
+    if (were.some((s) => s.scopeKind === "board")) return null;
     const ids = (kind: "project" | "epic") => were.filter((s) => s.scopeKind === kind).map((s) => s.scopeId);
     return { projectIds: known(ids("project")), epicIds: epicsFor(custom, ids("epic")).map((epic) => epic.id) };
   };
@@ -156,17 +207,28 @@ export function createAutomationRequestsService(
       .sort((a, b) => `${a.scopeKind}${a.scopeId}`.localeCompare(`${b.scopeKind}${b.scopeId}`));
     const proposal = custom.proposal ?? null;
     const change = proposal?.definition ?? null;
-    const on = rows.some((s) => s.mode === "on");
-    if (!change && on) return null;
+    // By `ownOn`, as every other place that says whether it is on: an archived project's switch is on and runs nothing.
+    const everyBoards = rows.find((s) => s.scopeKind === "board")?.mode;
+    const own = sail.ownOn().get(key);
+    const on = everyBoards === "on" || own?.preview === false;
+    const others = (deps.others?.() ?? []).map(({ name, requests }) => ({ name, has: requests.concerns(custom) }));
+    const here = concerns(custom);
+    // On in another board's projects, what this board's own go back to is still for a yes given here.
+    if (!change && (on || (here === null && others.some((o) => o.has === "on")))) return null;
     const current = definitionOf(custom);
     const next = change ? definitionOf(change) : current;
 
+    // A yes is given where its projects are shown. What is in Preview everywhere, or was last on there, is every board's
+    // alike.
+    const elsewhere =
+      change || everyBoards === "preview" || here !== null
+        ? undefined
+        : others.find((o) => o.has === "asked" || o.has === "preview");
+
     const all = repos.projects.list();
-    const chosen = change ? null : scopeOf(custom);
+    const chosen = change ? null : elsewhere ? { projectIds: [], epicIds: [] } : scopeOf(custom);
     const lost = chosen !== null && chosen.projectIds.length === 0 && chosen.epicIds.length === 0;
-    const everywhere = change
-      ? rows.some((s) => s.scopeKind === "board" && (s.mode === "on" || s.mode === "preview"))
-      : chosen === null;
+    const everywhere = change ? everyBoards !== undefined && isOnMode(everyBoards) : chosen === null;
     const off = new Set(rows.filter((s) => s.scopeKind === "project" && s.mode === "off").map((s) => s.scopeId));
     const enabled = new Set(
       rows
@@ -191,21 +253,24 @@ export function createAutomationRequestsService(
 
     const board = deps.settings.get().automationVariables;
     const lacking = projects.filter((p) => missingVariables(next.action, effectiveVariables(board, p)).length > 0);
-    const live = change !== null && rows.some((s) => s.mode === "on" || s.mode === "preview");
+    const running = others.filter((o) => o.has === "on" || o.has === "preview");
+    const live = change !== null && (everywhere || own !== undefined || running.length > 0);
     const switches = !change || live;
     const blocked = switches ? customBlockedReason(next.action) : null;
     const unset = [
       ...new Set(lacking.flatMap((p) => missingVariables(next.action, effectiveVariables(board, p)))),
     ].join(", ");
-    const refusal = lost
-      ? proposal
-        ? "The projects it was asked for are gone"
-        : "Where it was on is gone: switch it on where you want it on the Sail page"
-      : blocked
-        ? blocked
-        : switches && lacking.length > 0 && (!everywhere || lacking.length === projects.length)
-          ? `It reads variables with no value (${unset}) in ${lacking.map((p) => p.title).join(", ")}: set them in Settings, Sail first`
-          : null;
+    const refusal = elsewhere
+      ? `It is for projects of the board "${elsewhere.name}": say yes to it there`
+      : lost
+        ? proposal
+          ? "The projects it was asked for are archived or gone"
+          : "Where it was on is archived or gone: switch it on where you want it in Settings → Automations"
+        : blocked
+          ? blocked
+          : switches && lacking.length > 0 && (!everywhere || lacking.length === projects.length)
+            ? `It reads variables with no value (${unset}) in ${lacking.map((p) => p.title).join(", ")}: set them in Settings → Agent controls first`
+            : null;
     const where = projects.map((p) => {
       const machine = machineIn(custom, next, p);
       const epics = epicsOf(p.id);
@@ -218,6 +283,7 @@ export function createAutomationRequestsService(
         ...(epics.length > 0 ? { epics } : {}),
       };
     });
+    const boards = (everywhere ? others : change ? running : []).map((o) => o.name);
     const version = createHash("sha256")
       .update(
         JSON.stringify([
@@ -228,6 +294,7 @@ export function createAutomationRequestsService(
           rows.map((s) => [s.scopeKind, s.scopeId, s.mode, s.config]),
           everywhere,
           where.map((p) => [p.id, p.machineId, p.epics ?? null]),
+          boards,
           lacking.map((p) => p.id),
         ]),
       )
@@ -240,6 +307,7 @@ export function createAutomationRequestsService(
       next,
       everywhere,
       projects: where,
+      boards,
       live,
       refusal,
       skips: lacking.map((p) => p.title),
@@ -251,6 +319,9 @@ export function createAutomationRequestsService(
   };
 
   return {
+    concerns,
+    notePlaces,
+
     propose(input, { inputs = {}, slots = {}, projectIds, machineId } = {}) {
       const by = currentRequester() ?? { kind: "board" as const, id: null, name: null };
       return core.write(() => {
@@ -348,6 +419,17 @@ export function createAutomationRequestsService(
         else if (custom.proposal) customAutomations.setProposal(id, { proposal: null });
         deps.notifications.resolve({ keyPrefix: notificationKey(id) });
       });
+    },
+
+    settle() {
+      const waiting = new Set(repos.sailCustom.all().flatMap((c) => (c.proposal ? [c.id] : [])));
+      const answered = new Set(
+        repos.notifications.unreadKeys(KEY_PREFIX).flatMap((key) => {
+          const id = key.slice(KEY_PREFIX.length).split(":")[0]!;
+          return waiting.has(id) ? [] : [id];
+        }),
+      );
+      for (const id of answered) deps.notifications.resolve({ keyPrefix: notificationKey(id) });
     },
   };
 }

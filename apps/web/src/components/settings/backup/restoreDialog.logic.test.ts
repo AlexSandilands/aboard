@@ -1,6 +1,6 @@
 import type { BackupDiffTask, MovedAway } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
-import { movedAwayBoards, movedAwayNote, movedAwayWarning } from "./restoreDialog.logic";
+import { movedAwayBoards, movedAwayNote, movedAwayWarning, replacedLine } from "./restoreDialog.logic";
 
 const moved = (board: string, toNumber = 57): MovedAway => ({
   taskId: `t-${toNumber}`,
@@ -23,6 +23,15 @@ const task = (movedAway: MovedAway | null): BackupDiffTask => ({
   projectOnBoard: false,
   change: "missing",
   movedAway,
+});
+
+describe("what a restore of the whole board replaces", () => {
+  it("is all it has when it is the only board, and nothing it shares when there are others", () => {
+    expect(replacedLine(false, " (3 tasks; the board has 4)")).toMatch(
+      /template, automation and setting on this board with the backup's \(3 tasks; the board has 4\)\./,
+    );
+    expect(replacedLine(true, "")).toMatch(/Settings, automations and skills stay as they are/);
+  });
 });
 
 describe("tasks that moved to another board since the backup", () => {

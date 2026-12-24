@@ -495,7 +495,7 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
     if (listed?.worksHere === false) {
       throw new AppError(
         "CONFLICT",
-        `${machine.name} doesn't work for this board. Switch it on for this board in its card under Fleet to give it tasks.`,
+        `${machine.name} doesn't work for this board. Switch it on for this board on its card in Settings → Cortex to give it tasks.`,
       );
     }
     // What the user must do comes first: approving the task, as a hand-over says (holds.place checks it again).
@@ -515,7 +515,7 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
     if (wait?.reason === "not-set-up") {
       throw new AppError(
         "CONFLICT",
-        `${wait.detail}: choose its folder there under Settings › Fleet › ${machine.name} › Projects`,
+        `${wait.detail}: choose its folder there under Settings › Cortex › ${machine.name} › Projects`,
       );
     }
     // A project made by machine and folder has no repository, so the check above doesn't see it: what the machine said

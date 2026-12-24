@@ -40,7 +40,7 @@ Every way needs these too, and the server names whatever is missing when it does
 | `ABOARD_COOKIE_SECRET` | At least 32 random characters: `openssl rand -base64 32`. `.railway/railway.ts` makes one for you        |
 | `ABOARD_PROXY`         | What serves the https: `tailscale`, or `caddy`, which also fits [other proxies](#another-proxy). Not needed on Railway |
 
-**Settings → Server → Devices** says which way the server uses. To change it, change the variables and start the
+**Settings → Sign-in & devices** says which way the server uses. To change it, change the variables and start the
 server again.
 
 ### Passkeys
@@ -55,7 +55,7 @@ The first one is added with a link only the server's machine can make. Once the 
 
 It prints a link. Open it on the device that is to keep the passkey, within 30 minutes; it works once. Your device asks
 you to unlock it, and you are signed in. Add more passkeys (your phone, a second laptop, a security key) in
-**Settings → Server → Devices**, under **Passkeys**, so that losing one device doesn't lock you out.
+**Settings → Sign-in & devices**, under **Passkeys**, so that losing one device doesn't lock you out.
 
 If you lose every passkey, run the same command again: whoever can run commands on the server's machine is its owner.
 
@@ -287,14 +287,14 @@ Once the server is up, point the desktop app at it. The app shows one Cortex, an
 3. The app opens the server's default board, and this computer joins the server as one of its machines by itself. Pick
    another board from the tray menu.
 
-- The app is a device of its own under **Settings → Server → Devices**, named after your computer. Signing out in the
+- The app is a device of its own under **Settings → Sign-in & devices**, named after your computer. Signing out in the
   app, or revoking it there, signs it out.
 - When the server can't be reached, the app says so, with **Try again** and **Choose where the server runs**.
 
 ### Its time zone
 
 The first time you open the board, it takes your browser's time zone and says so once. Your automations' schedules,
-Orchestrate's checks, recurring tasks, muted pop-ups, the board's own daily limits and the days in Stats go by it. Change it under **Settings → Board → Time zone**.
+Orchestrate's checks, recurring tasks, muted pop-ups, the board's own daily limits and the days in Stats go by it. Change it under **Settings → Cortex → Time zone**.
 
 - It stays the same when you travel. Times then show with the zone's name, such as "Mondays at 09:00 (Europe/London)",
   and the setting offers the zone your browser is in, with **Use it**.
@@ -307,7 +307,7 @@ On a computer that runs the server's tasks, agents need no credential: they use 
 their calls on ([connecting agents](connect-agents.md)). An agent anywhere else gets a credential of its own, which you
 can take back.
 
-1. In **Settings → Server → Devices**, click **Add agent** and give it a name, such as "Claude Code on my laptop".
+1. In **Settings → Sign-in & devices**, click **Add agent** and give it a name, such as "Claude Code on my laptop".
 2. Pick the agent app and copy what the window shows: a command to run, or lines for Codex's config file. It is shown this once.
 3. Start the agent right away. The window says **Connected** once it has reached the server. A credential nobody uses within
    10 minutes stops working; after its first use it lasts until you revoke it.
@@ -319,7 +319,7 @@ An assistant you talk to, such as Claude or ChatGPT, connects by signing in inst
 
 ## Your devices
 
-**Settings → Server → Devices** lists every browser and agent that can use the server, and when each was last there.
+**Settings → Sign-in & devices** lists every browser and agent that can use the server, and when each was last there.
 Machines are in the [Fleet](fleet.md): **Remove from every board** there takes a machine's access away.
 
 - **Revoke** takes one's access away at once.
@@ -337,13 +337,13 @@ A computer of yours can connect to the server and hold tasks for it. The server 
 The computer that runs the desktop app joins by itself once the app signs in to the server
 ([In the desktop app](#in-the-desktop-app)). On any other:
 
-1. Open the server's address, sign in, and click **Add machine** in **Settings → Server → Fleet**.
+1. Open the server's address, sign in, and click **Add machine** in **Settings → Cortex**.
 2. On the machine, run the two commands it shows. The first installs the runner, the second connects it with a code that
    works once, for ten minutes. [More about it](fleet.md#a-machine-that-connects-by-itself), and what to do with
    [a machine you wiped](fleet.md#a-machine-you-wiped-or-reinstalled).
-3. In **Settings → Agents → Providers**, switch on the agents your machines should use, such as Claude Code. Until one is
+3. In **Settings → Providers**, switch on the agents your machines should use, such as Claude Code. Until one is
    on, Sail starts nothing.
-4. In **Settings → Server → Fleet**, set up your projects on the machine and sign its agents in
+4. In **Settings → Cortex**, set up your projects on the machine and sign its agents in
    ([how](fleet.md#projects)).
 
 With several boards on the server, a machine you connect once works for all of them
@@ -352,7 +352,7 @@ With several boards on the server, a machine you connect once works for all of t
 ## Choosing where a task runs
 
 Every task on the server needs one of your machines. Pick it under **Run on** in the task, for all of an epic's tasks
-under **Run on** in the epic, or for a whole project under **Settings → Projects → General → Runs on**. The
+under **Run on** in the epic, or for a whole project under **Settings → Projects → Runs on**. The
 task's own choice wins, then its epic's, then its project's. An agent can set it too, when you tell it which machine.
 
 Choose **Any machine** when you don't mind which one runs it. As the task starts, the server picks a machine that is
@@ -373,7 +373,7 @@ slots, then the least busy one. It skips a machine whose processor or memory is 
 
 Turn on **Start planned tasks** in Sail's settings and flag a task for Sail, and it starts on its machine by itself, once
 you have [approved it](#approving-tasks).
-**Tasks at once**, on the machine's card in **Settings → Server → Fleet**, is how many Sail runs there
+**Tasks at once**, on the machine's card in **Settings → Cortex**, is how many Sail runs there
 together: ten on a big desktop, say, and two on a small server. Tasks past that stay on the server until there is room.
 
 ## GitHub
@@ -382,12 +382,12 @@ A server in the cloud reads pull requests and merges them through a GitHub App o
 never uses your password or a token of yours.
 
 On your own computer you don't need an app: until you connect one, the board uses the GitHub CLI (`gh`) you're signed in
-with there, and the token `gh` keeps for you. **Settings → Integrations → GitHub** says **Using gh as** and your account.
+with there, and the token `gh` keeps for you. **Settings → Source control & issues → GitHub** says **Using gh as** and your account.
 If `gh` is missing or signed out, it shows the command to run. What the board merges or posts then shows as you. To have it
 show as an app instead, click **Connect an app** and follow the same steps; the desktop app opens them in your browser.
 Disconnect the app and the board goes back to `gh`.
 
-1. Open **Settings → Integrations → GitHub** and click **Connect GitHub**, then **Continue to GitHub**. GitHub asks you to confirm a new private app on
+1. Open **Settings → Source control & issues → GitHub** and click **Connect GitHub**, then **Continue to GitHub**. GitHub asks you to confirm a new private app on
    your account, with the permissions the board uses: pull requests, code, checks, Actions and issues.
 2. GitHub then asks where to install it. Choose the repositories your projects are in, or all of them.
 3. You're back in Settings, which lists each project's repository. **Not installed** means the app can't reach it: click
@@ -430,7 +430,7 @@ A command or script you switch on here runs on your machine as you, with no seco
 
 Ask an agent for an automation and it saves one on the server, switched off. It runs nothing until you say yes:
 
-1. Open **Settings → Sail**. It is under **Needs you**, with who wrote it.
+1. Open **Settings → Automations**. It is under **Needs you**, with who wrote it.
 2. Click **Review** and read all of it: when it runs, its whole script or prompt, and on which machine.
 3. Click **Switch on**. If it was changed while you were reading, you are asked to read it again.
 
@@ -462,7 +462,7 @@ Tasks that were on the server before it had approvals count as approved.
 
 ### Trusting a machine
 
-Each machine's row in **Settings → Server → Fleet** has a **Trust** setting for the tasks its agents add:
+Each machine's row in **Settings → Cortex** has a **Trust** setting for the tasks its agents add:
 
 - **Ask**, the default: they wait for your approval, as above.
 - **Trusted**: they are approved, but land in **Backlog**. Nothing starts until you move one to **Planned** and it is
@@ -472,7 +472,7 @@ Each machine's row in **Settings → Server → Fleet** has a **Trust** setting 
   when you told it to. You are asked before you give a machine full trust.
 
 The computer the server runs on, when you sign in as `local`, is always trusted: its agents act for you. Trust belongs to
-the machine's credential, not its name: revoking the credential in **Settings → Server → Devices**, or joining the machine again,
+the machine's credential, not its name: revoking the credential in **Settings → Sign-in & devices**, or joining the machine again,
 puts it back to Ask, as does removing it from the Fleet. Lowering a machine's trust, or revoking its credential, sends the tasks its trust approved back to
 waiting for you if they haven't started.
 
@@ -480,7 +480,7 @@ waiting for you if they haven't started.
 
 There are two, and you can have both. A **bucket** has the whole server, to within seconds, and an empty server starts again
 from it. A **GitHub repository** has a board as files with a history, every hour, to bring back one task or all of them.
-**Settings → Board → Data** shows how both are doing, and warns when you have neither.
+**Settings → Backups** shows how both are doing, and warns when you have neither.
 
 ### The bucket
 
@@ -503,7 +503,7 @@ aren't in it: keep the cookie secret somewhere safe too.
 
 ### Backing up to GitHub
 
-1. Open **Settings → Board → Data** and click **Connect…** beside GitHub.
+1. Open **Settings → Backups** and click **Connect…** beside GitHub.
 2. Click **New repository on GitHub** and make a **private** one, then paste its address. A repository another board or server
    backs up to works too: each has its own folder in it.
 3. Copy the key the dialog shows, click **Add a deploy key on GitHub**, paste it and tick **Allow write access**.
@@ -549,7 +549,7 @@ docker compose up -d
 
 The board it replaces stays on the volume as `replaced.sqlite`. Delete it once you are sure.
 
-That is the first board. Every other has a folder of its own, which **Settings → Server → Boards** shows: put it in place of `/data` in
+That is the first board. Every other has a folder of its own, which **Settings → Boards** shows: put it in place of `/data` in
 both commands, as in `-o /data/boards/k3f9x2ab/earlier.sqlite /data/boards/k3f9x2ab/data.sqlite` and
 `cd /data/boards/k3f9x2ab`.
 
@@ -561,11 +561,11 @@ On Railway, go back to a day instead: pick a backup in the service's **Backups**
 change. There are only backups to pick from if the **Daily** schedule was on.
 
 With a backup on Railway, or an earlier `server.sqlite`, the devices are those of that time too: one you revoked since then is
-let in again. Look through the list under **Settings → Server → Devices** and revoke it once more.
+let in again. Look through the list under **Settings → Sign-in & devices** and revoke it once more.
 
 ## Moving your server
 
-To put your server somewhere else, with every board, device and machine, open **Settings › Server › Move server**
+To put your server somewhere else, with every board, device and machine, open **Settings › Cortex › Move server**
 on it and choose **Move…**. It goes to either:
 
 - **A machine that has joined it**, running the background service. Nothing to install: its runner starts the server

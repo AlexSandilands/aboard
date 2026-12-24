@@ -24,7 +24,7 @@ export function CheckoutT3Line({ machine, view }: { machine: Machine; view: Mach
   if (!line) return null;
   const act = () => {
     if (line.action === "connect") {
-      // The card's T3 Code part, brought into view: on the Fleet page this is, from a project's settings too.
+      // The card's T3 Code part, brought into view: on the Cortex page this is, from a project's settings too.
       useMachineFocus.getState().focus(machine.id);
       openSettings("server.fleet.list");
     } else if (line.action) {

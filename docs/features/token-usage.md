@@ -142,7 +142,7 @@ the `~`. The panel's and the stats page's footnotes say where the prices came fr
 `integrations/usage/modelPrices.ts` fetches `model_prices_and_context_window.json` from BerriAI/litellm on
 raw.githubusercontent.com, falling back to the same file through `api.github.com` (`Accept:
 application/vnd.github.raw+json`), with a 10-second timeout. It checks hourly whether the list is a day old and
-fetches then, only while the pollers run; Settings › Integrations › Model prices has Refresh now
+fetches then, only while the pollers run; Settings › Models › Model prices has Refresh now
 (`POST /api/model-prices/refresh`), at most once a minute, and a failed fetch waits at least a minute before the next.
 Calls in flight are shared. `GET /api/model-prices` gives the status.
 

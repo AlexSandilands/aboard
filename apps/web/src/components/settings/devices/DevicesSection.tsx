@@ -18,7 +18,7 @@ import { AddCredentialDialog } from "./AddCredentialDialog";
 import { deviceGroups, deviceView, isWaiting, revokeQuestion } from "./devices.logic";
 import { PasskeysPart, SignInPart } from "./SignInPart";
 
-// Settings › Server › Devices: what holds a credential for the server, but its machines, which the Fleet lists.
+// Settings › Sign-in & devices: what holds a credential for the server, but its machines, which the Fleet lists.
 
 /** The name as a field, saved with Enter or on leaving it. Escape leaves it as it was. */
 function RenameField({ device, onDone }: { device: ListedDevice; onDone: () => void }) {
@@ -268,7 +268,7 @@ function SignInSection({ session }: { session: ReturnType<typeof useSessionInfo>
   );
 }
 
-/** Settings › Server › Devices (docs/features/cortex.md#the-devices-page). */
+/** Settings › Sign-in & devices (docs/features/cortex.md#the-devices-page). */
 export function DevicesSection() {
   const devices = useDevices();
   const session = useSessionInfo();

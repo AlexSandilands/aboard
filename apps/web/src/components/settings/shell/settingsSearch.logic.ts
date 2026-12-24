@@ -2,7 +2,7 @@
 // something in the entry; the entry ranks by its worst-matching word, so "quiet hours" finds the setting of that
 // name above one that merely mentions them.
 import type { SettingsAskEntry } from "@repo/contracts";
-import { settingsLocation, type SettingsIndexEntry } from "./settingsIndex.logic";
+import { isPageEntry, settingsLocation, type SettingsIndexEntry } from "./settingsIndex.logic";
 
 /** Best (lowest) first. */
 const RANK = {
@@ -29,13 +29,14 @@ function wordRank(entry: SettingsIndexEntry, word: string): number | null {
   const title = titleRank(normalize(entry.title), word);
   if (title !== null) return title;
   if (entry.keywords.some((keyword) => normalize(keyword).includes(word))) return RANK.keyword;
-  if (normalize(`${entry.groupLabel} ${entry.sectionLabel}`).includes(word)) return RANK.location;
+  if (normalize(`${entry.groupLabel} ${entry.pageLabel} ${entry.sectionLabel}`).includes(word)) return RANK.location;
   return normalize(entry.description).includes(word) ? RANK.description : null;
 }
 
 /**
  * The entries matching `query`, best first; ties keep page order. An empty query matches nothing: the caller shows
- * the list instead. A sub-section's own entry sorts after a row of the same rank, so a row isn't buried under it.
+ * the list instead. A page's or section's own entry sorts after a row of the same rank, so a row isn't buried under it;
+ * a page whose name matches comes first ("backup" finds Backups).
  */
 export function searchSettings(
   entries: ReadonlyArray<SettingsIndexEntry>,
@@ -57,11 +58,14 @@ export function searchSettings(
     if (words.length > 1) rank = Math.min(rank, titleRank(normalize(entry.title), words.join(" ")) ?? rank);
     matches.push({ entry, rank, order });
   });
-  matches.sort((a, b) => a.rank - b.rank || kindOrder(a.entry) - kindOrder(b.entry) || a.order - b.order);
+  matches.sort((a, b) => a.rank - b.rank || kindOrder(a) - kindOrder(b) || a.order - b.order);
   return matches.slice(0, limit).map((match) => match.entry);
 }
 
-const kindOrder = (entry: SettingsIndexEntry) => (entry.kind === "section" ? 1 : 0);
+function kindOrder({ entry, rank }: { entry: SettingsIndexEntry; rank: number }): number {
+  if (entry.kind !== "section") return 1;
+  return isPageEntry(entry) && rank <= RANK.titleContains ? 0 : 2;
+}
 
 /** What `/` and Ctrl/Cmd+F do on the settings page: focus the search box instead of the browser's own. */
 export function isSearchShortcut(event: {

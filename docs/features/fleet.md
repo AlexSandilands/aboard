@@ -384,7 +384,7 @@ has no install command, unless `brandEnv("RELEASE_URL")` names a folder or serve
 
 ### The Fleet page
 
-Settings → Server → Fleet (`components/settings/fleet/`) is `GET /api/fleet` drawn as one card: this computer's
+Settings → Cortex (`components/settings/fleet/`) is `GET /api/fleet` drawn as one card: this computer's
 row in the desktop app (`ThisComputerRow.tsx`, **Use this computer**), an offer to move the server to an always-on
 machine when one has joined ([server moves](server-moves.md)), then a row per machine. The list is refetched on
 `fleet.changed`, which the server publishes on every change to a machine or its connection, so nothing on the page
@@ -401,7 +401,7 @@ polls.
   trusted; then **Share session history with every board**: [transcripts](#sessions-usage-and-transcripts)) and
   **Machine** (the machine it may replace, Note, Version, Identity with name and prefix, and **Remove from every
   board…**, which doesn't offer to uninstall this computer's own runner: its service runs the server).
-  Settings › Projects › General has the same row per machine, **Folder on <machine>**.
+  Settings › Projects has the same row per machine, **Folder on <machine>**.
 - **A row opens by itself** when the machine needs the user: unreachable, needs updating, a login missing or an update
   that failed. Once the user opens or closes a row, that choice holds until the page is left.
 - **Add machine** is the [join-code window](#joining-with-a-code). With no machine yet the list says agents run on the
@@ -462,7 +462,7 @@ couldn't save what the board's welcome said in memory, and warns). The runner lo
 `connect stop` ends it and forgets the credential.
 
 **A script** can make the credential itself (`POST /api/devices {"kind":"runner","name":"…"}`, or **Make a credential by
-hand** on the [Devices page](cortex.md#the-devices-page)) and pipe its `token` into `connect <address>`. The machine has
+hand** on the [Sign-in & devices page](cortex.md#the-devices-page)) and pipe its `token` into `connect <address>`. The machine has
 to join within [10 minutes](cortex.md#devices), or the credential ends. It is refused as an argument, which every user of
 the computer can read.
 
@@ -767,7 +767,7 @@ A machine runs three kinds of work, and each needs different things there. The c
 (`ReadinessPart.tsx`) checks them up front, so the first launch isn't where a missing piece shows: one verdict
 (`readinessVerdict`, from the providers switched on and the projects there) with **Check now**, then only what needs
 the user, each with the command that fixes it, and every check behind **Show all checks**. Each provider on the
-Agents page is one verdict too, with what the machine found (path, version, MCP, models) behind **Details**.
+Providers page is one verdict too, with what the machine found (path, version, MCP, models) behind **Details**.
 
 | Kind            | Unlocked by                                                                         |
 | --------------- | ----------------------------------------------------------------------------------- |
@@ -990,7 +990,7 @@ which the card and the panel show as `On <machine>` (the panel's chip and the ca
   `holds.place`, logged `handed_over`), with nothing sent: no prepare, confirm or copy behind it. It is refused for an
   epic, a manual or archived task, a task its owner hasn't [approved](cortex.md#approval), a machine that doesn't work
   for this board, isn't connected or needs an update, and a project with no folder there ("choose its folder there under
-  Settings › Fleet › engine › Projects"). Two hand-overs of one task at once are refused (`handingOver`).
+  Settings › Cortex › engine › Projects"). Two hand-overs of one task at once are refused (`handingOver`).
 
 ### Tasks on a machine of Cortex
 
@@ -1270,7 +1270,7 @@ task goes, instead of the user naming one
   picked it and whose choice Any machine was.
 
 Work without a task (Orchestrate, custom automations, other people's pull requests) follows a project's Any machine too,
-and can be set to it on the Sail page: each run picks a machine with the same rule as it is recorded
+and can be set to it on the Automations page: each run picks a machine with the same rule as it is recorded
 ([work without a task](cortex.md#work-without-a-task), ADR 0044).
 
 ### A machine's note and its limit
@@ -1569,7 +1569,7 @@ each machine report (`fleet.changed`): a project a report still lists and the bo
 at most every ten minutes per machine and project.
 
 **A hand-over** needs it: Cortex refuses a project with a repository and no folder there ("App isn't set up on engine:
-choose its folder there under Settings › Fleet › engine › Projects"). A project with no repository needs no folder.
+choose its folder there under Settings › Cortex › engine › Projects"). A project with no repository needs no folder.
 
 **Versions.** A runner says `checkouts` among its capabilities. An older version's runner inside a board server
 ([gone](#a-board-that-was-also-a-runner)) doesn't, clones a project the first time into its data dir, and refuses
@@ -1626,7 +1626,7 @@ repository's [verify step](#the-verify-step) as that proposal found it, and the 
 `project.checklist` ([jobs without a task](#jobs-without-a-task), behind the `checklistProposals` capability) on a
 connected machine where the project is set up and an agent is signed in (`operationMachine`, the machine just set up
 first). Cortex writes the prompt (`checklistPrompt` in `integrations/projectChecklist.ts`) and resolves the
-`projectChecklist` operation's model (Settings → Agents → Models → Board tools, light tier by default); the machine
+`projectChecklist` operation's model (Settings → Models → Board tools, light tier by default); the machine
 (`fleet/runner/checklistOperation.ts`, on `runAgentOperation`) takes the stack fingerprint of its checkout and runs its own
 CLI there, read-only, isolated and under the untrusted lockdown, since a repository's files are text anyone with commit
 access wrote, with a $0.25 budget and four minutes (the operation six). It answers the agent's rows unjudged, the
@@ -2209,7 +2209,7 @@ be read: Cortex has no sessions of its own, so it answers `NOT_FOUND` saying the
 **Share session history** lets the owner keep a machine's sessions to itself. There are two switches, both on by
 default, and a read is refused while either is off:
 
-- **The board's**, on each machine's row under Fleet. It is the machine's for every board (`machines.share_sessions`
+- **The board's**, on each machine's row on the Cortex page. It is the machine's for every board (`machines.share_sessions`
   in the server's database, `Machine.shareSessions`, set with `PATCH /api/fleet/:id`). Cortex sends it to the machine
   with its settings (`shareSessions` in `PUT /fleet/settings`), which keeps its own copy (`sessions_shared` in
   `runner_state`, so it holds across a restart). Whoever runs Cortex sets it, so it doesn't keep a machine's sessions
@@ -2226,7 +2226,7 @@ Off, both sides refuse:
 
 | Switch off        | Refused by                                                        | Says                                                                                     | `details`                         |
 | ----------------- | ----------------------------------------------------------------- | ---------------------------------------------------------------------------------------- | --------------------------------- |
-| The board's       | Cortex before it asks; the machine's copy when asked              | `notSharingSessions`: "<machine> doesn't share its session history: … under Fleet …"     | `{ sessions: "not-shared" }`      |
+| The board's       | Cortex before it asks; the machine's copy when asked              | `notSharingSessions`: "<machine> doesn't share its session history: … in Settings → Cortex."     | `{ sessions: "not-shared" }`      |
 | The machine's own | Cortex, once the machine's status said so; the machine when asked | `keptOnMachine`: "<machine> doesn't share its session history: its owner switched … off" | `{ sessions: "kept-on-machine" }` |
 
 The machine checks its own switch first, then its copy of the board's. Its refusal carries `details`, so Cortex says it
@@ -2280,13 +2280,14 @@ released once a log read ends without error or more pages with the machine on th
 (`workPlaces.release`).
 
 **Limits per machine.** Max concurrent, the daily run and spend caps and quiet hours are each machine's
-(`SailLimits`, `machines.sail_limits_json`; none set means the board's own), by the machine's clock. The machine's
-**Limits** tab in Settings › Server › Fleet is the one place they are edited, with **Use <default board>'s limits for every board** (a reset takes the default board's Sail limits, whichever board the page is on) once it
-has its own (`GET /api/sail/fleet`); Settings → Sail → Limits & safety keeps the board's and links there. Cortex holds its runs to them (`machineAgentHold`,
+(`SailLimits`, `machines.sail_limits_json`; none set means those in Settings → Agent controls, which are
+[every board's](sail.md#several-boards)), by the machine's clock. The machine's
+**Limits** tab in Settings › Cortex is the one place they are edited, with **Use Agent controls' limits** once it
+has its own (`GET /api/sail/fleet`). Cortex holds its runs to them (`machineAgentHold`,
 [tasks on a machine](#tasks-on-a-machine-of-cortex)). Dry run, the agent defaults and worktree retention are shared.
 
 **Pause Sail** is part of the config. `pauseDelivered` is false while a machine hasn't taken Cortex's current pause
-state (null until it has answered since Cortex started); the Sail page's status line and the header's Resume button
+state (null until it has answered since Cortex started); the Automations page's status line and the header's Resume button
 name such machines.
 
 **Worktrees** of the runs on a machine are cleaned up after the retention (`sail/cleanup.ts`), those of a finished
@@ -2318,7 +2319,7 @@ Otherwise the run goes headless and its detail's first line says why, above what
 | Ran headless on engine: T3 Code isn't running there.                                                                                                       | Not found, or not answering                               |
 | Ran headless on engine: its T3 Code connection can only read, so it can't start threads.                                                                   | A read-only pairing                                       |
 | Ran headless on engine: its T3 Code refused the connection (…).                                                                                            | A token T3 refuses                                        |
-| Ran headless on engine: its T3 Code has no project for App; add it under Settings › Fleet, in its Projects.                                                | The project isn't in T3 Code there                        |
+| Ran headless on engine: its T3 Code has no project for App; add it under Settings › Cortex, in its Projects.                                                | The project isn't in T3 Code there                        |
 | Ran headless on engine: none of its CLIs has an MCP server for … on it, which an agent in a T3 Code thread needs to read its task; add one to use T3 Code. | No CLI there is registered with the runner's MCP endpoint |
 
 A T3 Code-only automation runs headless on a machine rather than fail, since the user may not run T3 Code there at all
@@ -2366,7 +2367,7 @@ link is on the board when the dialog's call returns. A refusal comes back as the
 
 #### Connecting it from the board
 
-A runner's T3 Code token is set from Cortex: Settings → Fleet has a **T3 Code on the machine** part in each machine's
+A runner's T3 Code token is set from Cortex: Settings → Cortex has a **T3 Code on the machine** part in each machine's
 card, with a badge for the state `/fleet/status` reports, a sentence saying what to do, and a field for a pairing link
 (or token) made in T3 Code's environment for that machine under Settings → Connections. While the field shows, an info
 hover by the part's title gives the steps: the desktop app's environment for the machine (often an SSH one, with no T3
@@ -2430,7 +2431,7 @@ doubled. On Cortex they are `GET`/`POST /api/fleet/:id/projects/:projectId/t3` (
 
 **A launch** on the runner asks the same matcher first, in the same order (`createT3Integration`'s `findProject`), so
 a thread goes where the card says even before anyone opens it. With none it is refused with where to add it ("App
-isn't a project in T3 Code here yet; add it under Settings › Fleet, in this machine's Projects", or "was removed; add it
+isn't a project in T3 Code here yet; add it under Settings › Cortex, in this machine's Projects", or "was removed; add it
 again" for a stored one), which Cortex shows as "On engine: …". The sentence names no machine: Cortex may call it
 something else.
 
@@ -2552,8 +2553,8 @@ wait reason `not-for-board`) and finishes what it holds for it. With only one bo
 the switch or the board's own limits in, so neither applies until another board runs again, when both are back as they
 were (`alone()` in `boards/boardMachines.ts`).
 
-**Limits.** The machine's limits are for all its boards together (`machines.sail_limits_json`; null follows the
-default board's Sail limits). A board can set its own under them (`machine_boards.sail_limits_json`,
+**Limits.** The machine's limits are for all its boards together (`machines.sail_limits_json`; null follows Settings →
+Agent controls, the same for every board). A board can set its own under them (`machine_boards.sail_limits_json`,
 `SailLimitsOverride`): tasks at once and the daily caps can only be lower and still count towards the machine's, and
 its own quiet hours replace the machine's (`boardLimitsOn`). Both are edited in the table on the machine's card. When the
 machine is full, boards take turns: while another board has work waiting for it, a board takes no more than its share

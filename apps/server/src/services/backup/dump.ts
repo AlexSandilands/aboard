@@ -10,6 +10,7 @@ import {
 } from "@repo/contracts";
 import { readTransaction, schemaVersion, type Db } from "../../db/database.ts";
 import { EXPORTED_SETTINGS } from "../settings.ts";
+import { SHARED_EXPORTED } from "./shared.ts";
 
 /**
  * Columns left out of a dump. A link's snapshot is a cache the GitHub and T3 pollers rewrite on every poll; dumping
@@ -45,118 +46,135 @@ const rowsOf = (db: Db, table: string, sql: string): BackupRow[] => {
   );
 };
 
-/** Reads the whole board in one transaction, so the dump is a consistent snapshot. */
-export function dumpBoard(db: Db): BoardDump {
-  return readTransaction(db, () => {
-    const settings = rowsOf(db, "settings", "SELECT * FROM settings ORDER BY key").filter((r) =>
-      EXPORTED_SETTINGS.has(String(r.key)),
-    );
-    const projects = rowsOf(db, "projects", "SELECT * FROM projects ORDER BY id");
-    const labelColors = rowsOf(db, "label_colors", "SELECT * FROM label_colors ORDER BY label");
-    const counters = rowsOf(db, "counters", "SELECT * FROM counters ORDER BY name");
-    const templates = rowsOf(db, "task_templates", "SELECT * FROM task_templates ORDER BY id");
-    const relations = rowsOf(db, "task_relations", "SELECT * FROM task_relations ORDER BY blocker_id, blocked_id");
-    const sail = rowsOf(db, "sail_settings", "SELECT * FROM sail_settings ORDER BY scope_kind, scope_id, automation");
-    const recurring = rowsOf(db, "sail_recurring", "SELECT * FROM sail_recurring ORDER BY project_id, created_at, id");
-    const custom = rowsOf(db, "sail_custom", "SELECT * FROM sail_custom ORDER BY created_at, id");
-    const skills = rowsOf(db, "skills", "SELECT * FROM skills ORDER BY name");
-    const suggestions = rowsOf(db, "suggestions", "SELECT * FROM suggestions ORDER BY created_at, id");
-    const transfers = rowsOf(db, "task_transfers", "SELECT * FROM task_transfers ORDER BY at, transfer_id");
-    const applied = rowsOf(db, "applied_transfers", "SELECT * FROM applied_transfers ORDER BY applied_at, transfer_id");
-    const projectMoves = rowsOf(db, "project_moves", "SELECT * FROM project_moves ORDER BY at, id");
-    const movedTasks = rowsOf(db, "moved_tasks", "SELECT * FROM moved_tasks ORDER BY number_prefix, number");
-    const tasks = rowsOf(db, "tasks", "SELECT * FROM tasks ORDER BY number");
-    const events = rowsOf(db, "logbook_entries", "SELECT * FROM logbook_entries ORDER BY id");
-    const usage = rowsOf(
-      db,
-      "session_usage",
-      "SELECT * FROM session_usage ORDER BY harness, session_id, source_file, day, model",
-    );
-    const cursors = rowsOf(
-      db,
-      "session_usage_cursor",
-      "SELECT * FROM session_usage_cursor ORDER BY harness, session_id, source_file",
-    );
-    const threads = rowsOf(
-      db,
-      "session_usage_thread",
-      "SELECT * FROM session_usage_thread ORDER BY thread_id, harness, session_id",
-    );
+/**
+ * Reads the whole board in one transaction, so the dump is a consistent snapshot. `server` is its server's database, when
+ * that has what every board shares (ADR 0050): a dump carries it as a board of one's own does, so it can be restored alone.
+ */
+export function dumpBoard(db: Db, server: Db = db): BoardDump {
+  const read = () => readTransaction(db, () => dumpRows(db, server));
+  return server === db ? read() : readTransaction(server, read);
+}
 
-    const bundles = new Map<string, TaskBundle>(
-      tasks.map((task) => [
-        String(task.id),
-        {
-          task,
-          plan_phases: [],
-          plan_steps: [],
-          task_links: [],
-          task_attachments: [],
-          task_labels: [],
-          task_reviews: [],
-          review_findings: [],
-          attention_dismissals: [],
-        },
-      ]),
-    );
-    const counts: Record<string, number> = {
-      settings: settings.length,
-      projects: projects.length,
-      label_colors: labelColors.length,
-      counters: counters.length,
-      task_templates: templates.length,
-      task_relations: relations.length,
-      sail_settings: sail.length,
-      sail_recurring: recurring.length,
-      sail_custom: custom.length,
-      skills: skills.length,
-      suggestions: suggestions.length,
-      task_transfers: transfers.length,
-      applied_transfers: applied.length,
-      project_moves: projectMoves.length,
-      moved_tasks: movedTasks.length,
-      tasks: tasks.length,
-      logbook_entries: events.length,
-      session_usage: usage.length,
-      session_usage_cursor: cursors.length,
-      session_usage_thread: threads.length,
-    };
-    for (const table of TASK_BUNDLE_TABLES) {
-      const rows = rowsOf(db, table, TASK_ROWS_SQL[table]);
-      counts[table] = rows.length;
-      for (const row of rows) bundles.get(String(row.task_id))![table].push(row);
-    }
+function dumpRows(db: Db, server: Db): BoardDump {
+  const settingsIn = (from: Db) => rowsOf(from, "settings", "SELECT * FROM settings");
+  const settings = (
+    server === db
+      ? settingsIn(db)
+      : [
+          ...settingsIn(db).filter((r) => !SHARED_EXPORTED.has(String(r.key))),
+          ...settingsIn(server).filter((r) => SHARED_EXPORTED.has(String(r.key))),
+        ]
+  )
+    .filter((r) => EXPORTED_SETTINGS.has(String(r.key)))
+    .sort((a, b) => (String(a.key) < String(b.key) ? -1 : 1));
+  const projects = rowsOf(db, "projects", "SELECT * FROM projects ORDER BY id");
+  const labelColors = rowsOf(db, "label_colors", "SELECT * FROM label_colors ORDER BY label");
+  const counters = rowsOf(db, "counters", "SELECT * FROM counters ORDER BY name");
+  const templates = rowsOf(db, "task_templates", "SELECT * FROM task_templates ORDER BY id");
+  const relations = rowsOf(db, "task_relations", "SELECT * FROM task_relations ORDER BY blocker_id, blocked_id");
+  const sailIn = (from: Db, where = "") =>
+    rowsOf(from, "sail_settings", `SELECT * FROM sail_settings ${where} ORDER BY scope_kind, scope_id, automation`);
+  // In the order one table has them: board rows sort before those of epics and projects.
+  const sail = server === db ? sailIn(db) : [...sailIn(server), ...sailIn(db, "WHERE scope_kind <> 'board'")];
+  const recurring = rowsOf(db, "sail_recurring", "SELECT * FROM sail_recurring ORDER BY project_id, created_at, id");
+  const custom = rowsOf(server, "sail_custom", "SELECT * FROM sail_custom ORDER BY created_at, id");
+  const skills = rowsOf(server, "skills", "SELECT * FROM skills ORDER BY name");
+  const suggestions = rowsOf(db, "suggestions", "SELECT * FROM suggestions ORDER BY created_at, id");
+  const transfers = rowsOf(db, "task_transfers", "SELECT * FROM task_transfers ORDER BY at, transfer_id");
+  const applied = rowsOf(db, "applied_transfers", "SELECT * FROM applied_transfers ORDER BY applied_at, transfer_id");
+  const projectMoves = rowsOf(db, "project_moves", "SELECT * FROM project_moves ORDER BY at, id");
+  const movedTasks = rowsOf(db, "moved_tasks", "SELECT * FROM moved_tasks ORDER BY number_prefix, number");
+  const tasks = rowsOf(db, "tasks", "SELECT * FROM tasks ORDER BY number");
+  const events = rowsOf(db, "logbook_entries", "SELECT * FROM logbook_entries ORDER BY id");
+  const usage = rowsOf(
+    db,
+    "session_usage",
+    "SELECT * FROM session_usage ORDER BY harness, session_id, source_file, day, model",
+  );
+  const cursors = rowsOf(
+    db,
+    "session_usage_cursor",
+    "SELECT * FROM session_usage_cursor ORDER BY harness, session_id, source_file",
+  );
+  const threads = rowsOf(
+    db,
+    "session_usage_thread",
+    "SELECT * FROM session_usage_thread ORDER BY thread_id, harness, session_id",
+  );
 
-    return {
-      manifest: {
-        format: BACKUP_FORMAT_VERSION,
-        app: BRAND.id,
-        appVersion: BRAND.version,
-        schemaVersion: schemaVersion(db),
-        counts: Object.fromEntries(Object.entries(counts).sort(([a], [b]) => a.localeCompare(b))),
+  const bundles = new Map<string, TaskBundle>(
+    tasks.map((task) => [
+      String(task.id),
+      {
+        task,
+        plan_phases: [],
+        plan_steps: [],
+        task_links: [],
+        task_attachments: [],
+        task_labels: [],
+        task_reviews: [],
+        review_findings: [],
+        attention_dismissals: [],
       },
-      settings,
-      projects,
-      label_colors: labelColors,
-      counters,
-      task_templates: templates,
-      task_relations: relations,
-      sail_settings: sail,
-      sail_recurring: recurring,
-      sail_custom: custom,
-      skills,
-      suggestions,
-      task_transfers: transfers,
-      applied_transfers: applied,
-      project_moves: projectMoves,
-      moved_tasks: movedTasks,
-      tasks: [...bundles.values()],
-      logbook_entries: events,
-      session_usage: usage,
-      session_usage_cursor: cursors,
-      session_usage_thread: threads,
-    };
-  });
+    ]),
+  );
+  const counts: Record<string, number> = {
+    settings: settings.length,
+    projects: projects.length,
+    label_colors: labelColors.length,
+    counters: counters.length,
+    task_templates: templates.length,
+    task_relations: relations.length,
+    sail_settings: sail.length,
+    sail_recurring: recurring.length,
+    sail_custom: custom.length,
+    skills: skills.length,
+    suggestions: suggestions.length,
+    task_transfers: transfers.length,
+    applied_transfers: applied.length,
+    project_moves: projectMoves.length,
+    moved_tasks: movedTasks.length,
+    tasks: tasks.length,
+    logbook_entries: events.length,
+    session_usage: usage.length,
+    session_usage_cursor: cursors.length,
+    session_usage_thread: threads.length,
+  };
+  for (const table of TASK_BUNDLE_TABLES) {
+    const rows = rowsOf(db, table, TASK_ROWS_SQL[table]);
+    counts[table] = rows.length;
+    for (const row of rows) bundles.get(String(row.task_id))![table].push(row);
+  }
+
+  return {
+    manifest: {
+      format: BACKUP_FORMAT_VERSION,
+      app: BRAND.id,
+      appVersion: BRAND.version,
+      schemaVersion: schemaVersion(db),
+      counts: Object.fromEntries(Object.entries(counts).sort(([a], [b]) => a.localeCompare(b))),
+    },
+    settings,
+    projects,
+    label_colors: labelColors,
+    counters,
+    task_templates: templates,
+    task_relations: relations,
+    sail_settings: sail,
+    sail_recurring: recurring,
+    sail_custom: custom,
+    skills,
+    suggestions,
+    task_transfers: transfers,
+    applied_transfers: applied,
+    project_moves: projectMoves,
+    moved_tasks: movedTasks,
+    tasks: [...bundles.values()],
+    logbook_entries: events,
+    session_usage: usage,
+    session_usage_cursor: cursors,
+    session_usage_thread: threads,
+  };
 }
 
 /**

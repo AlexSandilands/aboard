@@ -4,22 +4,23 @@ import { useCallback } from "react";
 import { useSettingsNav } from "~/state/ui";
 import {
   automationOfTarget,
-  sailTabOf,
   editorListSection,
+  FIRST_SETTINGS_PAGE,
+  isRunsTarget,
+  pageOfPath,
   parseSettingsTarget,
   providerOfTarget,
-  type SettingsGroupId,
 } from "./settingsNav.logic";
-import { scopeSearch } from "./settingsScope.logic";
+import { isScopedPage, scopeSearch } from "./settingsScope.logic";
 
 /** History state for opening an editor sub-page from its list, so leaving it can step back instead. */
 export const FROM_SETTINGS_LIST = { settingsEditorFromList: true } as const;
 
 /**
- * Opens Settings at a target: a group (`"sail"`), a section (`"project.overrides"`) or a row
- * (`"sail.limits.quiet-hours"`). `project` picks the project (`?project=`; null is All projects): the one the
- * Projects page shows, the one a board row it overrides opens on there, or the run history's filter. Without it the
- * Projects page keeps the one it showed, like T3's `retainSettingsScope`; a Providers target
+ * Opens Settings at a target: a page (`"tasks"`), a section (`"project.overrides"`) or a row
+ * (`"sail.limits.quiet-hours"`), on whichever page shows it. `project` picks the project (`?project=`; null is All
+ * projects): the one the Projects page shows, the one a board row it overrides opens on there, or the run history's
+ * filter. Without it the Projects page keeps the one it showed, like T3's `retainSettingsScope`; a Providers target
  * (`"agents.providers.codex.cli-path"`) picks the provider. The anchor goes in the URL hash
  * and is scrolled to once it renders, which the router can't do for content still loading. `highlight` flashes it
  * once it is in view.
@@ -28,49 +29,37 @@ export function useOpenSettings() {
   const navigate = useNavigate();
   const router = useRouter();
   return useCallback(
-    (target = "board", options: { project?: string | null; replace?: boolean; highlight?: boolean } = {}) => {
-      const parsed = parseSettingsTarget(target, options.project) ?? { group: "board" as const, anchor: null };
-      // Only the Projects page has a project. Opened from elsewhere it asks for one unless told which; a move within
+    (
+      target: string = FIRST_SETTINGS_PAGE,
+      options: { project?: string | null; replace?: boolean; highlight?: boolean } = {},
+    ) => {
+      const { page, anchor } = parseSettingsTarget(target, options.project) ?? {
+        page: FIRST_SETTINGS_PAGE,
+        anchor: null,
+      };
+      // Only the Projects page has a project. Opened from elsewhere it shows the first unless told which; a move within
       // it keeps the one it shows. (The run history's `?project=` is its own filter, not this.)
       const current =
-        parsed.group === "project" && router.state.location.pathname.startsWith("/settings/project")
+        isScopedPage(page) && pageOfPath(router.state.location.pathname) === page
           ? (router.state.location.search as { project?: string }).project
           : undefined;
       const scope = scopeSearch(options.project === undefined ? current : options.project);
-      useSettingsNav.getState().requestScroll(parsed.anchor ?? parsed.group, options.highlight);
-      // The Sail page's Runs and Limits tabs have paths of their own.
-      if (parsed.group === "sail" && sailTabOf(parsed.anchor) !== "automations") {
-        const hash = parsed.anchor ?? "";
-        if (sailTabOf(parsed.anchor) === "runs") {
-          void navigate({
-            to: "/settings/sail/runs/$automation",
-            params: { automation: SAIL_ALL_RUNS },
-            search: scope,
-            hash,
-            hashScrollIntoView: false,
-            replace: options.replace,
-          });
-        } else {
-          void navigate({
-            to: "/settings/sail/limits",
-            search: scope,
-            hash,
-            hashScrollIntoView: false,
-            replace: options.replace,
-          });
-        }
+      useSettingsNav.getState().requestScroll(anchor ?? page, options.highlight);
+      const at = { hash: anchor ?? "", hashScrollIntoView: false, replace: options.replace };
+      // The Automations page's Runs tab has a path of its own.
+      if (isRunsTarget(anchor)) {
+        const params = { automation: SAIL_ALL_RUNS };
+        void navigate({ to: "/settings/automations/runs/$automation", params, search: scope, ...at });
         return;
       }
-      const automation = automationOfTarget(parsed.anchor);
+      const automation = automationOfTarget(anchor);
       // A provider's section or row selects that provider on the Providers page.
-      const provider = providerOfTarget(parsed.anchor);
+      const provider = providerOfTarget(anchor);
       void navigate({
-        to: "/settings/$group",
-        params: { group: parsed.group },
+        to: "/settings/$page",
+        params: { page },
         search: { ...scope, ...(provider ? { provider } : automation ? { automation } : {}) },
-        hash: parsed.anchor ?? "",
-        hashScrollIntoView: false,
-        replace: options.replace,
+        ...at,
       });
     },
     [navigate, router],
@@ -85,18 +74,16 @@ export function useOpenSettings() {
 export function useLeaveEditor() {
   const router = useRouter();
   const openSettings = useOpenSettings();
-  return useCallback(
-    (group: SettingsGroupId) => {
-      const section = editorListSection(group);
-      if (router.state.location.state.settingsEditorFromList && router.history.canGoBack()) {
-        useSettingsNav.getState().requestScroll(section);
-        router.history.back();
-        return;
-      }
-      openSettings(section);
-    },
-    [router, openSettings],
-  );
+  return useCallback(() => {
+    const { pathname, state } = router.state.location;
+    const section = editorListSection(pathname);
+    if (section && state.settingsEditorFromList && router.history.canGoBack()) {
+      useSettingsNav.getState().requestScroll(section);
+      router.history.back();
+      return;
+    }
+    openSettings(section ?? undefined);
+  }, [router, openSettings]);
 }
 
 /**

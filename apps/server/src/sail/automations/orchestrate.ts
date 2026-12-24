@@ -363,7 +363,7 @@ export const orchestrate = defineAutomation({
       help: "Where a new agent session it starts on a task runs. Its own look-over always runs headless.",
       info:
         "Orchestrate starts a session on a task that has stalled with no agent on it. Auto is T3 Code when it's " +
-        "connected, else headless, on the provider and model Settings → Agents gives task runs. The session's " +
+        "connected, else headless, on the provider and model Settings → Models gives task runs. The session's " +
         "budget and timeout are the board's defaults for agent runs.",
     })),
   ],

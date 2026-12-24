@@ -195,7 +195,7 @@ export function AutomationField({
         changed || companionSet || alwaysReset ? (
           <SettingResetButton
             label={field.label}
-            to={defaults ? fieldValueText(field, defaults.value) : projectId ? "the board's value" : "default"}
+            to={defaults ? fieldValueText(field, defaults.value) : projectId ? "the value for all projects" : "default"}
             onClick={reset}
           />
         ) : undefined

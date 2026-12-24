@@ -1,24 +1,23 @@
-import { transaction, type Db } from "../db/database.ts";
+import { openTransaction, transaction } from "../db/database.ts";
 import { createBoardsRepo, type BoardsRepo } from "../db/repos/boards.ts";
-import { createConnectorAccessRepo, type ConnectorAccessRepo } from "../db/repos/connectorAccess.ts";
+import { createConnectorAccessRepo } from "../db/repos/connectorAccess.ts";
 import { createPasskeysRepo } from "../db/repos/passkeys.ts";
-import { createDevicesRepo, type DevicesRepo } from "../db/repos/devices.ts";
+import { createDevicesRepo } from "../db/repos/devices.ts";
 import { createProjectMovesRepo, type ProjectMovesRepo } from "../db/repos/projectMoves.ts";
+import { createSailCustomRepo } from "../db/repos/sailCustom.ts";
+import { createSailSettingsRepo } from "../db/repos/sailSettings.ts";
 import { createSecretsRepo } from "../db/repos/secrets.ts";
 import { createServerMovesRepo, type ServerMovesRepo } from "../db/repos/serverMoves.ts";
 import { createServerMachinesRepo, type ServerMachinesRepo } from "../db/repos/serverMachines.ts";
-import { createSettingsRepo, type SettingsRepo } from "../db/repos/settings.ts";
+import { createSettingsRepo } from "../db/repos/settings.ts";
+import { createSkillsRepo } from "../db/repos/skills.ts";
 import { createSql } from "../db/repos/sql.ts";
 import { openServerDatabase } from "../db/serverDatabase.ts";
 import type { ServerData } from "../services/core.ts";
 
 /** The server's own database (ADR 0033): its boards, the devices that may use them, and the settings they share. */
 export interface ServerStore extends ServerData {
-  db: Db;
   boards: BoardsRepo;
-  devices: DevicesRepo;
-  connectors: ConnectorAccessRepo;
-  settings: SettingsRepo;
   /** The machines connected to the server, which work for all of its boards (ADR 0038). */
   machines: ServerMachinesRepo;
   /** Moves of a project between two boards here (ADR 0040). */
@@ -34,6 +33,9 @@ export function openServerStore(path: string): ServerStore {
   const db = openServerDatabase(path);
   const sql = createSql(db);
   const hooks: Array<() => void> = [];
+  const written = () => {
+    for (const hook of hooks) hook();
+  };
   return {
     db,
     boards: createBoardsRepo(sql),
@@ -41,14 +43,27 @@ export function openServerStore(path: string): ServerStore {
     connectors: createConnectorAccessRepo(sql),
     passkeys: createPasskeysRepo(sql),
     settings: createSettingsRepo(sql),
+    sailSettings: createSailSettingsRepo(sql),
+    sailCustom: createSailCustomRepo(sql),
+    skills: createSkillsRepo(sql),
     secrets: createSecretsRepo(sql),
     machines: createServerMachinesRepo(sql),
     projectMoves: createProjectMovesRepo(sql),
     serverMoves: createServerMovesRepo(sql),
     write(fn) {
       const result = transaction(db, fn);
-      for (const hook of hooks) hook();
+      written();
       return result;
+    },
+    open() {
+      const open = openTransaction(db);
+      return {
+        ...open,
+        commit() {
+          open.commit();
+          written();
+        },
+      };
     },
     onWrite: (hook) => void hooks.push(hook),
     close: () => db.close(),

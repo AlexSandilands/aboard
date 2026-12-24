@@ -19,7 +19,7 @@ describe("restoredProjectScope", () => {
   });
 
   it("only restores on the board, not on another page", () => {
-    expect(restoredProjectScope("/settings/board", {}, ["a"])).toBeUndefined();
+    expect(restoredProjectScope("/settings/general", {}, ["a"])).toBeUndefined();
   });
 
   it("writes the ids as the URL would, without blanks or repeats", () => {
@@ -39,7 +39,7 @@ describe("scopeToRemember", () => {
   });
 
   it("leaves what is remembered alone off the board and under the in-progress filter", () => {
-    expect(scopeToRemember("/settings/project", { project: "a" })).toBeNull();
+    expect(scopeToRemember("/settings/projects", { project: "a" })).toBeNull();
     expect(scopeToRemember("/", { inprogress: true })).toBeNull();
   });
 });
@@ -47,7 +47,7 @@ describe("scopeToRemember", () => {
 describe("createBoardRestorer", () => {
   it("restores the first bare board, even when the app started on another page", () => {
     const restore = createBoardRestorer(() => ["a"]);
-    expect(restore("/settings/board", {})).toBeUndefined();
+    expect(restore("/settings/general", {})).toBeUndefined();
     expect(restore("/", {})).toBe("a");
   });
 

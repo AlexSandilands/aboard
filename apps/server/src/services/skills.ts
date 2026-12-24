@@ -52,6 +52,8 @@ export interface SkillsService {
   keepFromAutomation(skill: BundleSkill, automationId: string): KeptSkill;
   /** The automation was deleted: the skills it brought stay, now the user's. */
   forgetAutomation(automationId: string): void;
+  /** Forgets the machines' choices for skills that are gone: another board deleted them. */
+  forgetGone(): void;
   /** The choices made for a machine; a skill without one goes there as the board has it. */
   choices(machineId: string): MachineSkillChoice[];
   /** Sets what the machine gets of a skill: the board's text (`default`), none, or its own. */
@@ -118,7 +120,7 @@ export function createSkillsService(core: Core): SkillsService {
     return { name: skill.name, body, files: skill.files };
   };
 
-  const choicesOf = (machineId: string) => new Map(repos.skills.choices(machineId).map((c) => [c.name, c]));
+  const choicesOf = (machineId: string) => new Map(repos.skillChoices.of(machineId).map((c) => [c.name, c]));
 
   /** The text kept for `name`: its frontmatter names it, which may make it longer than the board keeps or sends. */
   const textFor = (body: string, name: string): string => {
@@ -203,6 +205,7 @@ export function createSkillsService(core: Core): SkillsService {
       const skill = owned(name);
       core.write((fx) => {
         repos.skills.delete(skill.name);
+        repos.skillChoices.forget(skill.name);
         fx.skills();
       });
     },
@@ -251,7 +254,13 @@ export function createSkillsService(core: Core): SkillsService {
       });
     },
 
-    choices: (machineId) => repos.skills.choices(machineId),
+    forgetGone() {
+      const held = new Set(list().map((s) => s.name));
+      const gone = repos.skillChoices.names().filter((name) => !held.has(name));
+      if (gone.length > 0) core.write(() => gone.forEach((name) => repos.skillChoices.forget(name)));
+    },
+
+    choices: (machineId) => repos.skillChoices.of(machineId),
 
     setChoice(machineId, name, input) {
       const choice = SetMachineSkillInput.parse(input);
@@ -259,9 +268,9 @@ export function createSkillsService(core: Core): SkillsService {
       // A machine that is gone can't have a choice: its row would outlive it.
       if (!repos.fleet.get(machineId)) throw new AppError("NOT_FOUND", `No machine ${machineId}`);
       return core.write((fx) => {
-        if (choice.mode === "default") repos.skills.clearChoice(machineId, skill.name);
+        if (choice.mode === "default") repos.skillChoices.clear(machineId, skill.name);
         else {
-          repos.skills.setChoice(machineId, {
+          repos.skillChoices.set(machineId, {
             name: skill.name,
             mode: choice.mode,
             body: choice.mode === "override" ? textFor(choice.body, skill.name) : null,
@@ -269,7 +278,7 @@ export function createSkillsService(core: Core): SkillsService {
           });
         }
         fx.skills();
-        return repos.skills.choices(machineId);
+        return repos.skillChoices.of(machineId);
       });
     },
 

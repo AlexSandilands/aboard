@@ -7,7 +7,7 @@ import {
   redirect,
   type ParsedLocation,
 } from "@tanstack/react-router";
-import { BoardFilterParams, type TaskDetail } from "@repo/contracts";
+import { BoardFilterParams, SAIL_ALL_RUNS, type TaskDetail } from "@repo/contracts";
 import { z } from "zod";
 import { resolveTaskNumber } from "./components/board/taskNumberLink.logic.ts";
 import { RunHistorySearch } from "./components/sail/runHistory.logic.ts";
@@ -22,7 +22,6 @@ import {
 } from "./lib/boardMotion.ts";
 import { api } from "./lib/api.ts";
 import { panelTransitionType } from "./lib/boardMotion.logic.ts";
-import { SailLimitsPage } from "./components/sail/SailPage.tsx";
 import {
   SailRunsPage,
   AutomationRequestPage,
@@ -31,13 +30,14 @@ import {
   RuleEditorPage,
   TemplateEditorPage,
 } from "./components/settings/pages/EditorPages.tsx";
-import { SettingsGroupPage } from "./components/settings/pages/SettingsGroupPage.tsx";
+import { SettingsPage } from "./components/settings/pages/SettingsPage.tsx";
 import { SettingsShell } from "./components/settings/shell/SettingsShell.tsx";
 import {
   automationOfTarget,
-  isSettingsGroup,
+  FIRST_SETTINGS_PAGE,
+  movedSettingsPath,
   providerOfTarget,
-  redirectSettingsTarget,
+  settingsRedirect,
 } from "./components/settings/shell/settingsNav.logic.ts";
 import { SocialFeedPage } from "./components/social/SocialFeedPage.tsx";
 import { StatsPage } from "./components/stats/StatsPage.tsx";
@@ -80,37 +80,19 @@ export const boardRoute = createRoute({
 });
 
 /**
- * `?project=` on every settings route: the project the Projects page shows (none is All projects, which asks for
- * one), the run history's project filter, and on an old link from when every page had the picker, the project whose
+ * `?project=` on every settings route: the project the Projects page shows (the first without one),
+ * the run history's project filter, and on an old link from when every page had the picker, the project whose
  * row it meant.
  */
 const SettingsProjectSearch = z.object({ project: z.string().min(1).optional().catch(undefined) });
 /** The settings pages' search: the project, the provider the Providers page edits, or the automation Sail shows. */
-const SettingsGroupSearch = SettingsProjectSearch.extend({
+const SettingsPageSearch = SettingsProjectSearch.extend({
   provider: z.string().optional(),
   automation: z.string().optional(),
   /** `FIRST_RUN_FROM` from the desktop's first run (BoardFilesSection). */
   from: z.string().optional(),
 });
 
-/**
- * Where an old settings link goes once its target has moved: a group page with the target as its hash, and the
- * provider or automation it selects.
- */
-function movedSettingsRedirect(moved: string, search: { provider?: string; project?: string }) {
-  const group = moved.split(".")[0]!;
-  // The project goes along: an old link into a project's settings lands on its row on the Projects page.
-  const scope = search.project ? { project: search.project } : {};
-  const selected = search.provider ?? providerOfTarget(moved);
-  const automation = automationOfTarget(moved);
-  return redirect({
-    to: "/settings/$group",
-    params: { group },
-    search: { ...scope, ...(selected ? { provider: selected } : automation ? { automation } : {}) },
-    hash: moved,
-    replace: true,
-  });
-}
 // `recipe`: one of AUTOMATION_RECIPES, opened like a file someone shared.
 const ImportSearch = z.object({ recipe: z.string().optional() });
 
@@ -125,32 +107,59 @@ const settingsIndexRoute = createRoute({
   getParentRoute: () => settingsRoute,
   path: "/",
   beforeLoad: () => {
-    throw redirect({ to: "/settings/$group", params: { group: "board" }, replace: true });
+    throw redirect({ to: "/settings/$page", params: { page: FIRST_SETTINGS_PAGE }, replace: true });
   },
 });
 
-export const settingsGroupRoute = createRoute({
+export const settingsPageRoute = createRoute({
   getParentRoute: () => settingsRoute,
-  path: "$group",
-  validateSearch: (search) => SettingsGroupSearch.parse(search),
-  beforeLoad: ({ params, location }) => {
-    const hash = decodeURIComponent(location.hash.replace(/^#/, ""));
-    const project = (location.search as { project?: string }).project;
-    if (!isSettingsGroup(params.group)) {
-      // The old Providers and Models pages are sections of Agents now; anything else goes to the first page.
-      const moved = redirectSettingsTarget(hash || params.group, project);
-      const group = moved.split(".")[0]!;
-      if (!isSettingsGroup(group))
-        throw redirect({ to: "/settings/$group", params: { group: "board" }, replace: true });
-      throw movedSettingsRedirect(moved, location.search);
+  path: "$page",
+  validateSearch: (search) => SettingsPageSearch.parse(search),
+  // A link from before a setting moved (`/settings/board#board.desktop`, `/settings/integrations#integrations.fleet`)
+  // goes to the page it is on now, with the setting as its hash and the provider or automation it selects.
+  beforeLoad: ({ params, search, location }) => {
+    const { project } = search;
+    const now = settingsRedirect(params.page, decodeURIComponent(location.hash.replace(/^#/, "")), project);
+    if (!now) return;
+    const { page, anchor } = now;
+    if (now.runs) {
+      throw redirect({
+        to: "/settings/automations/runs/$automation",
+        params: { automation: SAIL_ALL_RUNS },
+        search: project ? { project } : {},
+        hash: anchor ?? "",
+        replace: true,
+      });
     }
-    // An old link into Integrations (`#integrations.claude-code.cli-path`) goes to where that setting is now, and one
-    // to a row a project overrides, in that project's scope, to the Projects page.
-    const moved = hash ? redirectSettingsTarget(hash, project) : hash;
-    if (moved !== hash) throw movedSettingsRedirect(moved, { project });
+    const provider = search.provider ?? providerOfTarget(anchor);
+    const automation = search.automation ?? automationOfTarget(anchor);
+    throw redirect({
+      to: "/settings/$page",
+      params: { page },
+      search: {
+        ...(project ? { project } : {}),
+        ...(provider ? { provider } : automation ? { automation } : {}),
+        ...(search.from ? { from: search.from } : {}),
+      },
+      hash: anchor ?? "",
+      replace: true,
+    });
   },
-  component: SettingsGroupPage,
+  component: SettingsPage,
 });
+
+/** The sub-pages' addresses from when Sail and Projects were pages with others under them, wherever they are now. */
+const movedPathRoutes = (["sail", "project"] as const).map((old) =>
+  createRoute({
+    getParentRoute: () => settingsRoute,
+    path: `${old}/$`,
+    beforeLoad: ({ params, search, location }) => {
+      // oxlint-disable-next-line no-underscore-dangle -- the router's name for what `$` matched
+      const path: string = `/settings/${movedSettingsPath(`${old}/${params._splat ?? ""}`)}`;
+      throw redirect({ to: path, search, hash: location.hash, replace: true });
+    },
+  }),
+);
 
 // The agents' social network's feed, reached only from the hidden section in Settings (docs/features/social.md).
 const socialRoute = createRoute({ getParentRoute: () => appRoute, path: "/social", component: SocialFeedPage });
@@ -178,42 +187,35 @@ export const templateEditorRoute = createRoute({
 // A static path wins over `$customId`, so "import" never reads as an automation's id.
 export const customAutomationImportRoute = createRoute({
   getParentRoute: () => settingsRoute,
-  path: "sail/custom/import",
+  path: "automations/custom/import",
   validateSearch: (search) => ImportSearch.parse(search),
   component: CustomAutomationImportPage,
 });
 
 export const customAutomationEditorRoute = createRoute({
   getParentRoute: () => settingsRoute,
-  path: "sail/custom/$customId",
+  path: "automations/custom/$customId",
   component: CustomAutomationEditorPage,
 });
 
 export const automationRequestRoute = createRoute({
   getParentRoute: () => settingsRoute,
-  path: "sail/custom/$customId/review",
+  path: "automations/custom/$customId/review",
   component: AutomationRequestPage,
 });
 
-// The Sail page's Runs tab: an automation's run history, or every automation's with `all`; the filters are
+// The Automations page's Runs tab: an automation's run history, or every automation's with `all`; the filters are
 // search params.
 export const sailRunsRoute = createRoute({
   getParentRoute: () => settingsRoute,
-  path: "sail/runs/$automation",
+  path: "automations/runs/$automation",
   validateSearch: (search) => RunHistorySearch.parse(search),
   component: SailRunsPage,
 });
 
-// The Sail page's Limits & safety tab. A static path, so it wins over `$group`-style reads of "limits".
-export const sailLimitsRoute = createRoute({
-  getParentRoute: () => settingsRoute,
-  path: "sail/limits",
-  component: SailLimitsPage,
-});
-
 export const ruleEditorRoute = createRoute({
   getParentRoute: () => settingsRoute,
-  path: "project/recurring/$ruleId",
+  path: "automations/recurring/$ruleId",
   validateSearch: (search) => SettingsProjectSearch.parse(search),
   component: RuleEditorPage,
 });
@@ -252,14 +254,14 @@ export const router = createRouter({
       statsRoute,
       settingsRoute.addChildren([
         settingsIndexRoute,
-        settingsGroupRoute,
+        settingsPageRoute,
         templateEditorRoute,
         customAutomationImportRoute,
         customAutomationEditorRoute,
         automationRequestRoute,
         sailRunsRoute,
-        sailLimitsRoute,
         ruleEditorRoute,
+        ...movedPathRoutes,
       ]),
     ]),
     ...devRoutes,

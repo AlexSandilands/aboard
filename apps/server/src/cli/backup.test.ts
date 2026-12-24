@@ -6,7 +6,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
-import { BOARDS_PATH, BRAND, brandEnv, SERVICE_SWITCHES_FILE, type BoardSnapshot, type Health } from "@repo/contracts";
+import {
+  BOARDS_PATH,
+  BRAND,
+  brandEnv,
+  SERVICE_SWITCHES_FILE,
+  type AppSettings,
+  type BoardSnapshot,
+  type Health,
+} from "@repo/contracts";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { isEntry, runBackupCommand } from "./backup.ts";
 import { openDatabase } from "../db/database.ts";
@@ -14,7 +22,7 @@ import { startServer } from "../server.ts";
 import { writeServerFile } from "../serverFile.ts";
 import { withoutProcesses } from "../test/harness.ts";
 import { LOCAL_SIGN_IN, serverConfig } from "../test/serverConfig.ts";
-import { boardsServer } from "../test/boards.ts";
+import { boardsServer, stopServers } from "../test/boards.ts";
 import { releasedRunner } from "../test/releasedRunner.ts";
 
 // `pnpm backup`, in this process and once as one, beside a cloud server on the same data dir.
@@ -25,7 +33,11 @@ let home: string;
 beforeEach(() => {
   home = mkdtempSync(join(tmpdir(), "backup-cli-test-"));
 });
-afterEach(() => rmSync(home, { recursive: true, force: true, maxRetries: 5 }));
+afterEach(async () => {
+  // Windows removes no folder with a database open in it.
+  await stopServers();
+  rmSync(home, { recursive: true, force: true, maxRetries: 5 });
+});
 
 function backup(...args: string[]): Promise<{ code: number | null; out: string }> {
   // No SIGN_IN: a cloud host's sign-in is the server's business, and the command serves nothing.
@@ -273,7 +285,7 @@ it("restores a task of a cloud server only while it is stopped, and says so", { 
     expect(refused.code).toBe(1);
     expect(refused.out).toContain("Stop it, then restore the task");
     // No route takes a dump file now (m9): the running server restores from Settings.
-    expect(refused.out).toContain("Settings → Board → Data → Restore");
+    expect(refused.out).toContain("Settings → Backups → Restore");
     expect(refused.out).not.toContain("credential");
     expect(asked).toEqual(["/api/health"]);
   } finally {
@@ -320,6 +332,76 @@ it("is about the first board, running or not, unless it is told another", { time
   // Bringing the whole board back is what makes it again.
   expect((await backup("import", dump, "--board", "Personal")).out).toContain("Restored 1 task(s)");
 });
+
+it(
+  "exports what the boards share with each, and an import replaces it only on a server with no other board",
+  { timeout: 120_000 },
+  async () => {
+    const config = { homeDir: home, dbPath: join(home, "data.sqlite"), signIn: LOCAL_SIGN_IN };
+    const days = async (s: Awaited<ReturnType<typeof boardsServer>>, value?: number) =>
+      (
+        await s.json<AppSettings>(
+          "/api/settings",
+          value === undefined ? {} : { method: "PATCH", json: { trashRetentionDays: value } },
+        )
+      ).trashRetentionDays;
+    const dump = join(home, "dump.json");
+    const first = await boardsServer(config);
+    await days(first, 3);
+    expect((await backup("export", "--file", dump)).code).toBe(0);
+    await days(first, 30);
+    await first.stop();
+    const alone = await backup("import", dump, "--force");
+    expect(alone.out).toContain("Restored 0 task(s)");
+    expect(alone.out).not.toContain("stay as they are");
+    const kept = /kept as (.*before-restore.*)$/m.exec(alone.out)![1]!;
+    const copy = openDatabase(kept);
+    expect(copy.prepare("SELECT value_json FROM settings WHERE key = 'trashRetentionDays'").get()).toEqual({
+      value_json: "30",
+    });
+    copy.close();
+
+    const second = await boardsServer(config);
+    expect(await days(second)).toBe(3);
+    await days(second, 14);
+    await second.add("Personal");
+    await second.stop();
+    expect((await backup("import", dump, "--force")).out).toContain(
+      "The settings, automations and skills stay as they are",
+    );
+    expect(await days(await boardsServer(config))).toBe(14);
+  },
+);
+
+it(
+  "brings the settings back over a database that can't be read, and keeps those from before in one of their own",
+  { timeout: 120_000 },
+  async () => {
+    const config = { homeDir: home, dbPath: join(home, "data.sqlite"), signIn: LOCAL_SIGN_IN };
+    const setDays = (s: Awaited<ReturnType<typeof boardsServer>>, days: number) =>
+      s.json("/api/settings", { method: "PATCH", json: { trashRetentionDays: days } });
+    const dump = join(home, "dump.json");
+    const first = await boardsServer(config);
+    await setDays(first, 3);
+    expect((await backup("export", "--file", dump)).code).toBe(0);
+    await setDays(first, 90);
+    await first.stop();
+    for (const end of ["-wal", "-shm"]) rmSync(`${config.dbPath}${end}`, { force: true });
+    writeFileSync(config.dbPath, "not a database, but long enough to be read as the header of one: ".repeat(20));
+
+    // Named as Cortex's own: a folder with a database nobody can read isn't known for one otherwise.
+    const done = await backupWith({ [brandEnv("CORTEX_HOME")]: home }, "import", dump, "--force");
+    expect(done).toMatchObject({ code: 0, out: expect.stringContaining("Restored 0 task(s)") });
+    const apart = /settings, automations and skills from before were kept as (.*)$/m.exec(done.out)![1]!;
+    const copy = openDatabase(apart);
+    expect(copy.prepare("SELECT value_json FROM settings WHERE key = 'trashRetentionDays'").get()).toEqual({
+      value_json: "90",
+    });
+    copy.close();
+    const again = await boardsServer(config);
+    expect((await again.json<AppSettings>("/api/settings")).trashRetentionDays).toBe(3);
+  },
+);
 
 it("runs as the program only when node was started on it, and an argument that is no file is not it", () => {
   const self = fileURLToPath(new URL("./backup.ts", import.meta.url));

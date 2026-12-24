@@ -52,9 +52,10 @@ export const TABLE_RULES: Readonly<Record<string, TableRule>> = {
   session_usage_thread: "moves",
 
   label_colors: "copied",
-  sail_custom: "copied",
-  // The skills of the custom automations that go along, unless the other board has one of that name already.
-  skills: "copied",
+
+  // The server's, for every board (ADR 0050): the board's own tables of them are a runner's, and those an older version left.
+  sail_custom: "stays",
+  skills: "stays",
 
   // Held tasks are taken back before a move, so none of the project's is in these.
   task_holds: "stays",

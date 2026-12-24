@@ -33,7 +33,7 @@ const openTaskOf = (services: Services, rule: RecurringRule): TaskSummary | null
 
 /**
  * Makes a task from a template on a schedule, per project, with no agent: weekly dependency bumps, an audit, a
- * docs check. The rules are in `sail_recurring` (edited in Settings → Sail → Recurring tasks, every
+ * docs check. The rules are in `sail_recurring` (edited in Settings → Automations → Recurring tasks, every
  * project's or one picked there); a rule that is enabled runs, as the automation has no switch of its own.
  *
  * Each slot has its own dedupe key. A rule that was due while the board was off gets one task for the latest slot,

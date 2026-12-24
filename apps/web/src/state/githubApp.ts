@@ -5,7 +5,7 @@ import { api } from "~/lib/api";
 import { queryKeys } from "./queries";
 
 /*
- * How the server reaches GitHub (Settings › Integrations › GitHub, docs/features/cortex.md#github). No event says that
+ * How the server reaches GitHub (Settings › Source control & issues › GitHub, docs/features/cortex.md#github). No event says that
  * its app was connected or installed, or that `gh` was signed in: GitHub sends the browser back to Settings, so the
  * status is read when the page opens. From the desktop app that is another window, and `gh` signs in at a terminal, so it
  * is read again each time the user comes back to this one.

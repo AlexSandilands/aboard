@@ -439,7 +439,7 @@ export function withBoards(server: McpServer, ctx: AppContext, request: Request)
       title: "List boards",
       description:
         "Lists the boards on this server by name and id, with the default one, the archived ones (read-only) and how many " +
-        "tasks each has. Each board has its own projects, settings and task numbers. You need it only when a result asks " +
+        "tasks each has. Each board has its own projects and task numbers. You need it only when a result asks " +
         "you to pass board, or the user names a board. Boards are made, archived and deleted by the user, in Settings.",
       inputSchema: {},
       annotations: { readOnlyHint: true },
@@ -488,7 +488,7 @@ export function withBoards(server: McpServer, ctx: AppContext, request: Request)
 
 /** Appended to the instructions for a connection that reaches several boards. */
 export const boardsInstructions = (ctx: AppContext): string =>
-  `\n- This server has several boards: ${boardNames(ctx.server!.boards)}. Each has its own projects, settings and task ` +
+  `\n- This server has several boards: ${boardNames(ctx.server!.boards)}. Each has its own projects and task ` +
   "numbers, so #12 can be a different task on each. You have one connection for all of them, and each call goes to the " +
   "board that has the task, folder, repository or project it names: keep passing workspacePath (or repository), and a " +
   "task's uuid where you have it. A result ends with the board it is from; check it after you create something. A call " +

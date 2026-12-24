@@ -243,7 +243,7 @@ export const SailField = z.discriminatedUnion("kind", [
   z.object({ ...FieldBase, kind: z.literal("time") }),
   /**
    * Which model a run starts on (a ModelChoice): inherit (the board's setting for the operation, then the task's), a
-   * tier, a custom model from Settings → Agents → Models, or a model typed for one provider. The UI lists them live, greying
+   * tier, a custom model from Settings → Models, or a model typed for one provider. The UI lists them live, greying
    * out the providers that can't run `operation`.
    */
   z.object({
@@ -294,7 +294,7 @@ export function splitFieldsByTier<F extends Pick<SailField, "tier">>(
 }
 
 /**
- * Where an automation is listed in Settings → Sail: shipping work, pull requests, upkeep of the board, or the
+ * Where an automation is listed in Settings → Automations: shipping work, pull requests, upkeep of the board, or the
  * user's own (custom automations, and anything that doesn't say).
  */
 export const AutomationGroup = z.enum(["ship", "prs", "upkeep", "yours"]);
@@ -397,7 +397,7 @@ export const ranWhere = (runner: string | null | undefined): string =>
 
 /**
  * What every agent automation runs with unless it overrides it (docs/features/sail.md#agent-defaults). The model
- * isn't here: it comes from Settings → Agents → Operations, per kind of run.
+ * isn't here: it comes from Settings → Models → Operations, per kind of run.
  */
 export const SailAgentDefaults = z.object({
   runner: RunnerChoice,
@@ -605,7 +605,7 @@ export const SailHintAction = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("flag_tasks"), label: z.string(), taskIds: z.array(z.string()).min(1) }),
   /** Hands an agent the failures to look into: copies this prompt. */
   z.object({ kind: z.literal("ask_agent"), label: z.string(), prompt: z.string() }),
-  /** Opens Limits & safety. */
+  /** Opens Agent controls. */
   z.object({ kind: z.literal("open_limits"), label: z.string() }),
 ]);
 export type SailHintAction = z.infer<typeof SailHintAction>;
@@ -690,6 +690,16 @@ export const SailAutomationPart = z.object({
 });
 export type SailAutomationPart = z.infer<typeof SailAutomationPart>;
 
+/** Another board of the server where projects or epics have an automation on with a switch of their own. */
+export const SailElsewhere = z.object({
+  automation: z.string(),
+  /** The board's name. */
+  board: z.string(),
+  /** It is only in Preview there. */
+  preview: z.boolean(),
+});
+export type SailElsewhere = z.infer<typeof SailElsewhere>;
+
 export const SailOverview = z.object({
   paused: z.boolean(),
   engine: SailEngineSettings,
@@ -707,6 +717,11 @@ export const SailOverview = z.object({
   autoPaused: z.array(SailAutoPause),
   /** Tuning hints not dismissed, for Needs you and each automation's detail. */
   hints: z.array(SailHint),
+  /**
+   * Where the server's other boards that run have an automation on by a project's or an epic's own switch, which the one
+   * for every project doesn't change and this board doesn't show.
+   */
+  elsewhere: z.array(SailElsewhere).default([]),
   /** Each automation's latest real run that has finished, for its row in the list; none for one that never ran. */
   lastRuns: z.array(z.object({ automation: z.string(), status: SailRunStatus, at: z.string() })),
   /** Each automation's dry runs ("would …") over the last 7 days, for its Preview hint; none for one with none. */

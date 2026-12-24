@@ -50,7 +50,7 @@ export function useThisComputerInstanceId(): string | null {
 }
 
 /**
- * Use this computer, on a Cortex's Fleet page in the desktop app: makes a join code here and hands it to the app, which
+ * Use this computer, on a Cortex's Cortex page in the desktop app: makes a join code here and hands it to the app, which
  * asks in a dialog of its own before this computer's runner joins (docs/features/desktop.md#use-this-computer).
  */
 export function ThisComputerRow({ data }: { data: FleetResponse }) {

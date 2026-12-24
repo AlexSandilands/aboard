@@ -18,6 +18,7 @@ import {
   providerRow,
   providerSubtitle,
   selectedProvider,
+  hasProviderOn,
   shownProviders,
   t3Dot,
   versionOf,
@@ -139,6 +140,13 @@ describe("the Add provider dialog", () => {
   it("offers only the offered providers not added yet, in the registry's order", () => {
     expect(addableProviders([])).toEqual(["t3-code", "claude-code", "codex", "antigravity"]);
     expect(addableProviders([on("codex"), on("t3-code", false)])).toEqual(["claude-code", "antigravity"]);
+  });
+
+  it("tells whether a provider is on, not only added", () => {
+    expect(hasProviderOn([on("codex", false), on("t3-code")])).toBe(true);
+    expect(hasProviderOn([on("codex", false), on("t3-code", false)])).toBe(false);
+    expect(hasProviderOn([on("copilot-cli")])).toBe(false);
+    expect(hasProviderOn([])).toBe(false);
   });
 
   it("never lists or selects a stored provider the board doesn't offer", () => {
@@ -288,7 +296,7 @@ describe("askStatus", () => {
   it("refuses with no machine connected, and points at the Fleet", () => {
     expect(askStatus(settings([on("claude-code")]), null)).toMatchObject({
       unavailable: "Ask runs on one of your machines, and none is connected.",
-      setUp: { entryId: "server.fleet", label: "Open Fleet" },
+      setUp: { entryId: "server.fleet", label: "Open Cortex" },
     });
   });
 

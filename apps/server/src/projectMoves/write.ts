@@ -138,29 +138,8 @@ export function loadInto(
     repo_pr_reviews: rows.rows.repo_pr_reviews.map((r) => ({ ...toProject(r), task_id: inTasks(r.task_id) })),
     lost_holds: rows.rows.lost_holds.filter((h) => fleet.has(String(h.machine_id))),
   };
-  // A custom automation the project only had through the board's switch keeps working for it, in Preview.
-  if (ownProject) {
-    const own = new Set(
-      shaped.sail_settings.filter((s) => s.scope_kind === "project").map((s) => String(s.automation)),
-    );
-    for (const custom of rows.customAutomations) {
-      const automation = `${CUSTOM_AUTOMATION_PREFIX}${String(custom.id)}`;
-      if (own.has(automation)) continue;
-      shaped.sail_settings.push({
-        scope_kind: "project",
-        scope_id: projectId,
-        automation,
-        mode: "preview",
-        config_json: "{}",
-        updated_at: at,
-      });
-    }
-  }
-
   insert(db, "label_colors", plan.labelColors, { ignore: true });
   insert(db, "task_templates", plan.templates, { ignore: true });
-  insert(db, "sail_custom", plan.automations, { ignore: true });
-  insert(db, "skills", plan.skills, { ignore: true });
   // Rows a board keeps once whatever brings them (a dedupe key, a pull request, a session read twice): the other board
   // already has them, from its own run or read, and the move adds nothing to its count.
   const once = new Set<MovedTable>([

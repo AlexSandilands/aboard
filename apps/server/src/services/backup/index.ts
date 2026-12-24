@@ -22,15 +22,16 @@ import { syncEpicStatus } from "../tasks.ts";
 import { dumpBoard } from "./dump.ts";
 import { copyAttachmentFiles } from "./files.ts";
 import type { NotificationsService } from "../notifications.ts";
+import type { SharedService } from "../shared.ts";
 import {
   assertCloudDump,
   assertOwnRows,
   broughtBy,
-  insertRows,
   restoreBoardLive,
   upgradeDump,
   type LiveRestoreResult,
 } from "./restore.ts";
+import { insertRows } from "./rows.ts";
 import { createTransferService, type TransferService } from "./transfers.ts";
 
 export interface RestoreTaskResult {
@@ -96,6 +97,9 @@ export function createBackupService(
      * own pointer is taken to be right.
      */
     whereIs?: (ref: string) => MovedAwayNow | null;
+    shared: () => SharedService;
+    /** Whether the server has no other board, so a restore replaces what they would share too (ADR 0050). */
+    onlyBoard?: () => boolean;
   },
 ): BackupService {
   const { db, repos } = core;
@@ -141,10 +145,10 @@ export function createBackupService(
   };
   return {
     ...createTransferService(core, { attachmentsDir, ...deps }),
-    dump: () => dumpBoard(db),
+    dump: () => dumpBoard(db, core.server.db),
     diff(dump) {
       const backup = upgradeDump(dump);
-      const board = dumpBoard(db);
+      const board = dumpBoard(db, core.server.db);
       const onBoard = new Map(board.tasks.map((b) => [String(b.task.id), bundleKey(b)]));
       const movedAway = new Map(
         [...pointersById(db).keys()].flatMap((id) => {
@@ -193,8 +197,11 @@ export function createBackupService(
     },
     restoreBoard(dump, { attachmentsFrom }) {
       if (deps.byRepository) assertCloudDump(dump);
-      const result = restoreBoardLive(db, dump, core.now());
+      const server = core.server.db === db ? null : { db: core.server.db, alone: deps.onlyBoard?.() ?? false };
+      const result = restoreBoardLive(db, dump, core.now(), server);
       deps.approvals.restored();
+      // It may have switches of an automation that was deleted since, or that never was on this server.
+      deps.shared().catchUp();
       copyAttachmentFiles(
         dump.tasks.flatMap((b) => b.task_attachments),
         attachmentsFrom,

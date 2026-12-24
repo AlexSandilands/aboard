@@ -1,4 +1,4 @@
-// Settings → Agents → Models: the tiers and custom models down the left, like the providers above them, and the
+// Settings → Models: the tiers and custom models down the left, like the providers above them, and the
 // selected one's settings on the right: its description (and a custom model's name and labels), then one row per
 // provider with the model it runs there, and which CLI headless runs prefer. A provider is a row, so six fit as well
 // as two.
@@ -409,7 +409,7 @@ function ModelRows({
             }
             status={
               provider === "t3" && !providers.t3Ready ? (
-                <span>Connect T3 Code on a machine under Fleet to pick its models.</span>
+                <span>Connect T3 Code on a machine in Settings → Cortex to pick its models.</span>
               ) : null
             }
             control={

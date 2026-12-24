@@ -61,7 +61,7 @@ export const WORK_WAIT_REASONS = [
 export const WorkWaitReason = z.enum(WORK_WAIT_REASONS);
 export type WorkWaitReason = z.infer<typeof WorkWaitReason>;
 
-/** What the Sail page says where no machine is chosen. */
+/** What the Automations page says where no machine is chosen. */
 export const CHOOSE_A_MACHINE = "Choose a machine";
 
 /** What it says of a project no machine can be chosen for: the General project, or one added without its address. */

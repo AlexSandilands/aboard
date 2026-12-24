@@ -11,7 +11,7 @@ import { api } from "~/lib/api";
 import { queryKeys } from "./queries";
 
 /*
- * The board's skills (Settings › Agents › Skills, docs/features/mcp.md#the-boards-skills): the list Cortex holds, and
+ * The board's skills (Settings › Skills, docs/features/mcp.md#the-boards-skills): the list Cortex holds, and
  * how each machine stands with it. A change publishes `skills.changed`, and a sync starting or ending `fleet.changed`;
  * useBoardEvents refetches these on them, so the mutations here only put in what they answer.
  */

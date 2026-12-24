@@ -35,7 +35,7 @@ export interface RunToolsMinter {
 
 /** One headless job handed to the executor. */
 export interface HeadlessRunJob {
-  /** The provider's CLI path from Settings → Agents → Providers; null looks it up on PATH. */
+  /** The provider's CLI path from Settings → Providers; null looks it up on PATH. */
   cli: string | null;
   cwd: string;
   /** Folders outside `cwd` the run may read (e.g. a task's screenshot folders). */

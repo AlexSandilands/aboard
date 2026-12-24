@@ -27,7 +27,8 @@ import { Spinner } from "~/components/ui/spinner";
 import { Toggle, ToggleGroup } from "~/components/ui/toggle-group";
 import { api } from "~/lib/api";
 import { formatRelativeTimeLabel } from "~/lib/timestampFormat";
-import { movedAwayBoards, movedAwayNote, movedAwayWarning } from "./restoreDialog.logic";
+import { useBoards } from "~/state/boards";
+import { movedAwayBoards, movedAwayNote, movedAwayWarning, replacedLine } from "./restoreDialog.logic";
 
 type Tab = "tasks" | "board";
 
@@ -243,6 +244,7 @@ function TasksTab({ diff, loading, source }: { diff: BackupDiff | undefined; loa
 function BoardTab({ diff, source, onDone }: { diff: BackupDiff | undefined; source: Source; onDone: () => void }) {
   const [typed, setTyped] = useState("");
   const [otherMachine, setOtherMachine] = useState<RestoreBoardInput["otherMachine"]>(undefined);
+  const boards = useBoards();
   const restore = useMutation({
     mutationFn: () =>
       api<RestoreBoardResult>("/api/backup/restore-board", {
@@ -275,9 +277,10 @@ function BoardTab({ diff, source, onDone }: { diff: BackupDiff | undefined; sour
   return (
     <div className="flex flex-col gap-3">
       <p>
-        Replaces every project, task, plan, label, template, automation and setting on this board with the backup's
-        {diff ? ` (${diff.counts.backup} tasks; the board has ${diff.counts.board})` : ""}. This machine's own setup
-        (the backup folder, the T3 token, Sail's pause) stays.
+        {replacedLine(
+          (boards.data?.boards.length ?? 1) > 1,
+          diff ? ` (${diff.counts.backup} tasks; the board has ${diff.counts.board})` : "",
+        )}
       </p>
       <p className="text-muted-foreground">
         The board as it is now is first copied beside the database as{" "}

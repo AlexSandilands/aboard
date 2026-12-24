@@ -29,10 +29,10 @@ labels.json          label colour overrides
 templates.json       task templates (absent in backups taken before templates existed)
 relations.json       blocks / blocked-by pairs
 counters.json
-sail.json       Sail switches and config per scope (optional: older dumps have none, or `autopilot.json`)
+sail.json       Sail switches and config per scope, those for every project included (optional: older dumps have none, or `autopilot.json`)
 recurring.json       recurring-task rules (optional: absent before Recurring tasks)
 custom-automations.json  custom Sail automations (optional: absent before them)
-skills.json          the board's own skills, the user's and those automations brought (optional: absent before them)
+skills.json          the skills, the user's and those automations brought (optional: absent before them)
 suggestions.json     suggested changes to prompts and skills, open and decided (optional: absent before them)
 transfers.json       tasks this board moved in from other machines (optional: absent before moving tasks)
 applied-transfers.json  other boards' moves of this board's tasks that it has acted on (optional, likewise)
@@ -43,6 +43,10 @@ attachments/<task id>/<id>.png   the task's pasted images (see attachments.md)
 events/2026-10.json          the Logbook for the month the events happened
 ```
 
+- **What every board shares** ([boards](boards.md#what-the-boards-share)) is in each board's dump, read from
+  `server.sqlite` (`services/backup/shared.ts`): the shared settings of `settings.json`, the switches for every project,
+  the custom automations and the skills. So any one board's backup can be restored by itself. Restoring it
+  [replaces them only on a server with no other board](#what-a-restore-does-to-shared-settings).
 - Tasks go in the folder for the month they were **created**, so old folders stop changing. Events live
   apart from tasks, by month, so a long-running task's file doesn't grow with every step update.
 - Every file is deterministic: rows sorted by key or plan order, one row per line, trailing newline. The same
@@ -123,6 +127,17 @@ The single-file form (`export --file`) is the same `BoardDump` as one JSON docum
 4. Runs the remaining migrations, so a dump taken today still restores after future migrations ship.
 5. Moves the old database aside as `<db>.before-restore-<time>` and swaps the new one in.
 
+#### What a restore does to shared settings
+
+A restore is of one board, and must not change the others. So the settings, Sail's switches for every project, the custom
+automations and the skills are replaced by the backup's only when the server has no other board, archived ones counted
+(`server.alone`); with one they stay as they are, and the Restore dialog says which it will be (`replacedLine`). When they
+are replaced, the copy of the board from before (`.before-restore-<time>`) gets the ones it replaced (`keepShared`), so it has
+all of what the restore took. When `pnpm backup import` replaced a database that can't be read, they go into a board
+database of their own beside it (`.before-restore-<time>-settings`), and the backup's are still put in. The T3 token and Pause Sail aren't in a backup and always stay. `pnpm backup import`
+follows the same rule through `server.sqlite` in the data dir (`openShared`), which a data dir that never ran a version
+with shared settings doesn't have yet: there the board's own rows are the settings until the server starts.
+
 [Cortex](cortex.md#projects-by-repository) first refuses a board whose projects have folders or share a repository
 (`assertCloudDump`), here and when restoring from Settings, since it finds its projects by repository.
 
@@ -164,7 +179,7 @@ Pasted images are copied next to the JSON and copied back by a restore; see [att
 
 ### Restoring from Settings
 
-Settings → Board → Data → **Restore…** (`RestoreDialog.tsx`) restores from the git backup while the server runs.
+Settings → Backups → **Restore…** (`RestoreDialog.tsx`) restores from the git backup while the server runs.
 
 - **Reading a commit.** `GET /api/backup/history?machine=` lists the last 100 commits that touched a machine's
   folder (this machine's by default: the folder of its name, else one this board owns), wherever that backup was
@@ -182,7 +197,8 @@ Settings → Board → Data → **Restore…** (`RestoreDialog.tsx`) restores fr
 - **Whole board.** `POST /api/backup/restore-board` needs `confirm: "RESTORE"`. `restoreBoardLive` (`restore.ts`)
   upgrades the dump, copies the open database to `<db>.before-restore-<time>` with `VACUUM INTO`, then wipes and
   loads every table the dump holds in one transaction, with the checks `restoreBoard` makes, and keeps the
-  machine-only settings. Foreign keys are off around that transaction, so wiping a task doesn't cascade into
+  machine-only settings. The [shared settings](#what-a-restore-does-to-shared-settings) are replaced in the same step or
+  not at all. Foreign keys are off around that transaction, so wiping a task doesn't cascade into
   tables the dump doesn't hold: a task that comes back keeps its notifications and Sail runs, and rows left
   pointing at nothing are deleted, as the cascade would have. The service then publishes `board.reset`, and open
   boards refetch everything ([live-sync](live-sync.md)). The restore is synchronous from the VACUUM to the
@@ -198,7 +214,7 @@ Settings → Board → Data → **Restore…** (`RestoreDialog.tsx`) restores fr
 
 ### Scheduled git backup
 
-Settings → Board → Data → Backup connects a GitHub repository with a deploy key, sets the interval and names the
+Settings → Backups connects a GitHub repository with a deploy key, sets the interval and names the
 board's folder in the repo (the machine name); the clone is in the data dir (`<the board's folder>/backup`), so there is
 no folder to choose. How it signs in is in [Cortex](cortex.md#backup-to-a-github-repository).
 `apps/server/src/integrations/backup/backup.ts` checks every minute whether a run is due (and once shortly after startup).
@@ -331,7 +347,7 @@ A backup from before the move still holds the project's tasks:
 
 ### Moving tasks between machines
 
-Settings → Board → Data → **Move tasks…** (`MoveTasksDialog.tsx`) brings tasks from another machine's latest backup
+Settings → Backups → **Move tasks…** (`MoveTasksDialog.tsx`) brings tasks from another machine's latest backup
 (HEAD of the clone, as of its last pull) onto this board, moved or copied. It is for switching which board you work
 from; running tasks on another machine is #12.
 
@@ -457,7 +473,7 @@ together: rows without their cursors would be read again and counted twice. See 
 | `apps/server/src/serverFile.ts`                                             | `server.json` in the data dir, so the CLI can tell a server is up                                                              |
 | `apps/server/src/db/database.ts`                                            | `migrate(db, upTo)` and `schemaVersion`                                                                                        |
 | `apps/server/src/integrations/backup/cloudBackup.ts`, `deployKey.ts`               | Signing in with a deploy key ([Cortex](cortex.md#backup-to-a-github-repository))                                               |
-| `apps/web/src/components/settings/backup/CloudBackupSection.tsx`, `backupRows.tsx` | The Settings → Board → Data → Backup section: the repository, interval, Back up now, Restore and Move tasks                    |
+| `apps/web/src/components/settings/backup/CloudBackupSection.tsx`, `backupRows.tsx` | The Settings → Backups section: the repository, interval, Back up now, Restore and Move tasks                    |
 | `apps/web/src/components/settings/backup/RestoreDialog.tsx`                        | The Restore dialog: machine and commit, tasks or the whole board                                                               |
 | `apps/web/src/components/settings/projects/MoveTasksDialog.tsx`                      | Moving or copying tasks from another machine; its rules in `moveTasks.logic.ts`                                                |
 | `apps/web/src/components/settings/backup/CloudBackupDialog.tsx`                    | Connecting a repository with a deploy key; `cloudBackup.logic.ts`                                                              |

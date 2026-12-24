@@ -80,5 +80,10 @@ export function createSailCustomRepo(sql: Sql) {
     delete(id: string): void {
       sql.run("DELETE FROM sail_custom WHERE id = ?", id);
     },
+    /** Those pinned to the machine `from` are pinned to `to` from now on. */
+    giveMachine(from: string, to: string): void {
+      sql.run("UPDATE sail_custom SET machine_id = ? WHERE machine_id = ?", to, from);
+    },
   };
 }
+export type SailCustomRepo = ReturnType<typeof createSailCustomRepo>;

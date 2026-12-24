@@ -36,12 +36,12 @@ export function heldT3Entry(
       return off(`T3 Code isn't running on ${name}`);
     case "not-connected":
     case "error":
-      return off(`T3 Code on ${name} isn't connected; connect it under Settings › Fleet › ${name}`);
+      return off(`T3 Code on ${name} isn't connected; connect it under Settings › Cortex › ${name}`);
     default:
       // A runner too old to report its T3 Code: it may still start the thread.
       return { enabled: true, reason: null };
   }
-  const where = `Settings › Fleet › ${name} › Projects`;
+  const where = `Settings › Cortex › ${name} › Projects`;
   switch (project?.state) {
     case "not-in-t3":
       return off(`${projectTitle} isn't a project in T3 Code on ${name} yet; add it under ${where}`);

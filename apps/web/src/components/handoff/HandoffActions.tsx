@@ -349,7 +349,7 @@ export function HandoffMenu({
 }
 
 /**
- * "Ask an agent" on Settings → Sail: hands a prompt the board built (see automationPrompts.ts) to the user's own
+ * "Ask an agent" on Settings → Automations: hands a prompt the board built (see automationPrompts.ts) to the user's own
  * agent, as a prompt to paste. There is no chat box: the agent already has the board's MCP tools, and what it makes lands as a draft to review.
  */
 export function AskAgentMenu({

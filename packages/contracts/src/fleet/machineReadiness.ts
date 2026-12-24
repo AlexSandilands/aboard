@@ -70,7 +70,7 @@ export type ProvidersInUseSettings = Pick<
 >;
 
 /**
- * The providers worth checking on a machine: added and on in Settings → Agents → Providers, and used by something that
+ * The providers worth checking on a machine: added and on in Settings → Providers, and used by something that
  * would run there. That is a hand-off the menus show (its own target, or a custom hand-off's), or a run an automation
  * starts (or the board reviewer), resolved as resolveOperationModel would for a task on each tier and each custom
  * model a label picks, since a task's own model is what `inherit` comes down to. T3 Code counts for a T3 hand-off, or

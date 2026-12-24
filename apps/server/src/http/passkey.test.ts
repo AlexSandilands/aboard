@@ -328,7 +328,7 @@ describe("the owner's passkeys in Settings", () => {
     const { owner } = await withPasskey();
     const asked = await owner.request(PASSKEY_NEW_OPTIONS_PATH, {
       method: "POST",
-      json: { returnTo: "/settings/integrations" },
+      json: { returnTo: "/settings/source-control" },
     });
     const options = (await asked.json()) as PublicKeyCredentialCreationOptionsJSON;
     // The device isn't offered to make one it has already.
@@ -336,7 +336,7 @@ describe("the owner's passkeys in Settings", () => {
     const response = softAuthenticator().create(options, ORIGIN);
     const added = await owner.request(PASSKEY_NEW_PATH, form({ response: JSON.stringify(response), name: "Phone" }));
     expect(added.status).toBe(303);
-    expect(added.headers.get("location")).toBe(`${ORIGIN}/settings/integrations`);
+    expect(added.headers.get("location")).toBe(`${ORIGIN}/settings/source-control`);
     const list = (await (await owner.request(PASSKEYS_PATH)).json()) as PasskeyList;
     expect(list.passkeys.map((p) => p.name)).toEqual(["Test key", "Phone"]);
     // Added, not signed in with: this browser was signed in already.

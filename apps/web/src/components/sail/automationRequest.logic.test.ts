@@ -17,6 +17,7 @@ const request = (over: Partial<AutomationRequest> = {}): AutomationRequest => ({
   next: nightly,
   everywhere: false,
   projects: [{ id: "p", title: "Alpha", machineId: "m", machineName: "engine" }],
+  boards: [],
   live: false,
   refusal: null,
   skips: [],
@@ -33,6 +34,18 @@ describe("requestPlaces", () => {
       heading: "In one project:",
       rows: [{ id: "p", title: "Alpha", where: "on engine", tone: "info" }],
       note: null,
+    });
+  });
+
+  it("names the other boards it runs on", () => {
+    const boards = ["Side", "Home"];
+    expect(requestPlaces(request({ everywhere: true, boards }))).toMatchObject({
+      heading: "In every project, ones you add later too:",
+      note: 'It runs in projects of the boards "Side", "Home" too.',
+    });
+    expect(requestPlaces(request({ kind: "change", live: true, projects: [], boards: ["Side"] }))).toMatchObject({
+      heading: "In no project of this board.",
+      note: 'It runs in projects of the board "Side".',
     });
   });
 
@@ -65,6 +78,14 @@ describe("requestPlaces", () => {
       "A task that is set to a machine has it run there instead. Without a machine it waits until you choose one. " +
         "Skips Beta, for want of a variable's value.",
     );
+  });
+
+  it("says when it was on nowhere that is left", () => {
+    expect(requestPlaces(request({ projects: [], refusal: "Where it was on is archived or gone" }))).toEqual({
+      heading: "In no project of this board.",
+      rows: [],
+      note: null,
+    });
   });
 
   it("says a change to one that is off leaves it off", () => {

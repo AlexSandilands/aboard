@@ -3,7 +3,7 @@ import { boardSearchAt, isAppModalPath, showsBoard } from "./appModal.logic";
 
 describe("isAppModalPath", () => {
   it("is true for Settings, its pages and editors, and Stats", () => {
-    for (const path of ["/settings", "/settings/board", "/settings/tasks/templates/new", "/stats"])
+    for (const path of ["/settings", "/settings/general", "/settings/tasks/templates/new", "/stats"])
       expect(isAppModalPath(path)).toBe(true);
   });
 
@@ -16,7 +16,7 @@ describe("isAppModalPath", () => {
 describe("showsBoard", () => {
   it("is true on the board and behind a window, and false on a page of its own", () => {
     expect(showsBoard("/")).toBe(true);
-    expect(showsBoard("/settings/agents")).toBe(true);
+    expect(showsBoard("/settings/providers")).toBe(true);
     expect(showsBoard("/stats")).toBe(true);
     expect(showsBoard("/social")).toBe(false);
   });
@@ -31,7 +31,7 @@ describe("boardSearchAt", () => {
   });
 
   it("keeps the board as it was left behind a window, whatever the window's own search says", () => {
-    expect(boardSearchAt("/settings/project", url, kept)).toBe(kept);
+    expect(boardSearchAt("/settings/projects", url, kept)).toBe(kept);
     expect(boardSearchAt("/stats", url, kept)).toBe(kept);
   });
 });

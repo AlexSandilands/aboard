@@ -65,7 +65,7 @@ export function registerBoardRoutes(
   );
   app.post(
     BOARDS_PATH,
-    handle(async (c) => c.json(await boards.create(await parseBody(c, CreateBoardInput), boardId), 201)),
+    handle(async (c) => c.json(await boards.create(await parseBody(c, CreateBoardInput)), 201)),
   );
   app.patch(
     `${BOARDS_PATH}/:id`,

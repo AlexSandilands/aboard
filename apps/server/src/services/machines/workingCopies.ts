@@ -246,7 +246,7 @@ export function createWorkingCopiesService(
         const machine = deps.services().settings.get().machineName;
         throw new AppError(
           "CONFLICT",
-          `${carried.project.title} isn't set up on ${machine}: choose its folder under Settings › Fleet`,
+          `${carried.project.title} isn't set up on ${machine}: choose its folder under Settings › Cortex`,
         );
       }
       return { ...carried.task, projectId: project.id };
