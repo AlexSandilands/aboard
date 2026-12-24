@@ -49,15 +49,20 @@ export function sharedIsSet(store: Pick<Server, "db">): boolean {
 
 /**
  * Adds what a board brought to a server that has its settings already: the custom automations and the skills whose names
- * aren't taken, with the automations switched off, on that board's projects and epics too.
+ * aren't taken, with the automations switched off, on that board's projects and epics too. `added` has the ids of those
+ * the boards brought with it added before it, and gets its own: boards of one server bring the same ones, and each has
+ * switches of its own for them.
  */
-export function addShared(store: Server, board: Db): void {
+export function addShared(store: Server, board: Db, added: Set<string>): void {
   const sql = createSql(board);
   const switches = createSailSettingsRepo(sql);
   store.write(() => {
     for (const custom of createSailCustomRepo(sql).all()) {
-      if (store.sailCustom.get(custom.id) || store.sailCustom.byName(custom.name)) continue;
-      store.sailCustom.insert(custom);
+      if (!added.has(custom.id)) {
+        if (store.sailCustom.get(custom.id) || store.sailCustom.byName(custom.name)) continue;
+        store.sailCustom.insert(custom);
+        added.add(custom.id);
+      }
       const key = customAutomationKey(custom.id);
       transaction(board, () => {
         for (const row of switches.all()) {

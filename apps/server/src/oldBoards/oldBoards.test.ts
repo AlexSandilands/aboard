@@ -1922,6 +1922,43 @@ describe("the settings of boards brought in", { timeout: PROCESS_TEST_TIMEOUT },
     };
     expect(await imported(write)).toMatchObject({ switches: ["board custom:Nightly-3 on"], paused: true });
   });
+
+  it("add an automation that several of them have switched off on each, beside what this server had", async () => {
+    const old = await oldFolder();
+    withSettings(old.dir);
+    const first = await cortexOn(old.dir);
+    await bring(first);
+    // Every board of a server has the same automations, so each board in its file brings them.
+    const side = first.host.moving.contextOf(first.host.list().find((b) => b.name === "Side")!.id)!;
+    const one = side.services.projects.list().find((p) => p.title === "One")!;
+    const epic = side.services.tasks.create({ projectId: one.id, title: "Checkout", kind: "epic" });
+    side.services.sail.setScope("project", one.id, "custom:Nightly-3", { mode: "on" });
+    side.services.sail.setScope("epic", epic.id, "custom:Nightly-3", { mode: "preview" }, one.id);
+    const file = await (await ownerBrowser(first)).request(`${BOARD_FILES_PATH}/export`);
+    expect(file.status).toBe(200);
+    const work = mkdtempSync(join(tmpdir(), `${BRAND.id}-file-`));
+    try {
+      const path = join(work, "all.boards");
+      writeFileSync(path, Buffer.from(await file.arrayBuffer()));
+      const cloud = await cortexOn(join(work, "none"));
+      cloud.host.moving.contextOf(cloud.host.defaultId())!.services.settings.update({ trashRetentionDays: 90 });
+      const owner = await ownerBrowser(cloud);
+      expect((await importFile(owner, path)).status).toBe(200);
+      const switches = () =>
+        cloud.host
+          .list()
+          .map((b) => `${b.name}: ${seen(cloud.host.moving.contextOf(b.id)!).switches.join(", ")}`)
+          .toSorted();
+      const brought = switches().filter((line) => line.includes("Nightly-3"));
+      expect(brought).toHaveLength(2);
+      expect(brought.find((line) => line.startsWith("Side"))).toContain(
+        "epic custom:Nightly-3 off, project custom:Nightly-3 off",
+      );
+      expect(brought.join()).not.toMatch(/ (on|preview)\b/);
+    } finally {
+      rmSync(work, { recursive: true, force: true });
+    }
+  });
 });
 
 async function importFile(browser: Awaited<ReturnType<typeof ownerBrowser>>, path: string): Promise<Response> {

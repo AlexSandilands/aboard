@@ -674,11 +674,12 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
         .toSorted((a, b) => Number(a.archivedAt !== null) - Number(b.archivedAt !== null));
       const untouchedId = untouchedStarter()?.id ?? null;
       let first = untouchedId !== null && (untouchedId === starter || !sharedIsSet(store));
+      const added = new Set<string>();
       for (const record of brought) {
         const db = openDatabase(boardConfig(config, record).dbPath);
         try {
           if (first) takeShared(store, db);
-          else addShared(store, db);
+          else addShared(store, db, added);
           first = false;
         } finally {
           db.close();
