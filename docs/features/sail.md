@@ -20,7 +20,7 @@ isn't Inherit wins: epic over project over board. With nothing set anywhere, an 
 is on, but every run it makes is a dry run.
 
 The board is the top scope, so Inherit there would only fall back to that default, which is the same as Off. The
-board's switch therefore offers **Off**, **Preview** and **On** only (`BOARD_MODES`); no row reads as Off, and picking
+board's switch therefore offers **Off**, **Preview** and **On** only; no row reads as Off, and picking
 Off saves `inherit`, which drops the row unless it still holds config or a last on-mode. The server accepts every mode
 at every scope. Projects and epics offer Inherit / Off / Preview / On.
 
@@ -140,8 +140,8 @@ which have no Preview.
 - **Elsewhere.** The merge gate counts Review PRs in Preview as on, so a merge still
   waits for its review: that review doesn't come until it is turned on, which holds merges back rather than letting a
   PR through unreviewed.
-- **New automations save in Preview.** Creating or importing one writes a board row in Preview
-  (`customAutomations` insert), with `last_on_mode` Preview.
+- **New automations are created in Preview.** Creating or importing one writes a board row in Preview
+  (`customAutomations` insert), with `last_on_mode` Preview. **Save and turn on** in the editor puts it On after that.
 - **The last on-mode.** `sail_settings.last_on_mode` (migration 043, which also widens the mode CHECK) keeps the
   last of On or Preview a scope was set to, through Off and Inherit; the row stays while it holds one. Such a row, at
   Inherit with no config, isn't an epic's own setting (`epicsWithOwnSetting`), so the epic still follows its project. Scope entries
@@ -181,15 +181,16 @@ go ahead. Schedules go by the board's [time zone](cortex.md#time-zone).
 #### Agent defaults
 
 `agentDefaults` (`SailAgentDefaults` in contracts) is the runner, timeout and T3 access every agent
-automation runs with: Settings → Agent controls → Defaults for agent runs. An automation's config only
+automation runs with: Settings → Agent controls (**Where agents run**, and **Time limit** and **T3 Code access** under
+**Advanced**). An automation's config only
 overrides it. The service lays it over the automation's own defaults (`agentDefaultsFor` in
 `sail/runnerOptions.ts`, used by `resolve`, the scope entries and the overview's `defaults`), key by key, for
 the keys the automation has a default for and whose value its schema accepts: Orchestrate's runner is only the one
 the sessions it starts run on ([Task sessions](#task-sessions)), and it has no T3 access,
 and Review PRs, which takes only Auto or Headless, keeps its own runner when the board's is T3 Code. So a key comes
 from the most specific scope that sets it, else the board's agent default, else the automation's built-in default
-(`readRunnerOptions(config, board)` falls back the same way). The model isn't one of them: each kind of run has its
-model in Settings → Models → Operations ([Models](#models)), and an automation's Model field defaults to Inherit. A run with no
+(`readRunnerOptions(config, board)` falls back the same way). The model isn't one of them: it is set on each automation's page ([Models](#models)), and a custom automation's
+Model field defaults to Inherit. A run with no
 task (Improve automations, a scheduled custom automation) and a custom agent given extra tools are always headless, whatever
 the board's runner, so a board default of T3 Code can't make them fail.
 
@@ -327,9 +328,10 @@ leave them out.
 
 ### Run history
 
-The Run history page (`/settings/automations/runs/$automation`, `RunHistory`) lists every run of one automation, newest
-first, or of all of them with `all`: the Runs tab of Settings → Automations. An automation's detail and a custom
-automation's editor link to its own. It is for reading what scheduled agents did, since their runs have no task panel, and for clearing out old runs.
+The Runs window (`RunsWindow`, mounted once in the app frame and opened by `useRunsWindow`; `RunHistory` is its content) lists every run of one automation, newest
+first, or of all of them with `all`: **Runs** in the status strip of Settings → Automations. An automation's detail and a custom
+automation's editor open its own. The page it was (`/settings/automations/runs/$automation`) opens the window over
+Automations, with the link's filters (`OpenRunsWindow`), and a link in it that goes elsewhere closes it. It is for reading what scheduled agents did, since their runs have no task panel, and for clearing out old runs.
 
 - **Plain names.** Every run shows its automation's name, never its key: `automationTitleOf` (contracts,
   `sailRunHistory.ts`) takes the catalogue's title, then `RETIRED_AUTOMATION_TITLES` for automations the board
@@ -3012,6 +3014,9 @@ each with what it needs from the provider and a default that is a tier or inheri
 | Ask (`ask`)                                     | light    | structured output, no tools                                                                                      |
 | Project checklists (`projectChecklist`)         | light    | structured output, untrusted lockdown                                                                            |
 
+`launch`, `ask` and `projectChecklist` have no setting: they always go by their default. The others are set where they are used,
+an automation's on its own page.
+
 **Which choice applies** (`resolveOperationChoice`), most specific first; `inherit` defers to the next:
 
 1. The task's own choice: its reviewer override, then the project's (`reviewModel`; the two reviewer operations
@@ -3079,12 +3084,11 @@ returns structured output, takes the untrusted lockdown and serves run tools. Cl
 [note](#lockdown-notes); so does Antigravity, over ACP.
 
 <a id="provider-settings"></a>**Provider settings.** `AppSettings.providers` (`ProviderSettings` in contracts) lists the added
-providers in the user's order, each with `enabled` and an optional `cliPath`. Settings → Providers (`CloudProvidersSection`) has what
-is board-wide: a switch per offered provider, **Show in hand-off menus**, where T3 Code links open and **Your own MCP
-servers**. Under them, **On each machine** (`MachineProvidersSection`) has a card per machine with what its last report
-said: each switched-on provider's CLI (found, version, path), the board's MCP server in it and the command to add it, its
-models and the user's own MCP servers there ([Plan limits](plan-limits.md#each-machines-report) says how the reports are
-read and kept). A CLI's path is set per machine: `PUT /api/fleet/:id/cli-path` keeps it in `fleet.cli_paths_json`, and
+providers in the user's order, each with `enabled` and an optional `cliPath`. Settings → Providers (`ProvidersSection`) is a split card with
+the offered providers on the left, each with its switch, its status and version, and the picked one on the right: its CLI on each
+machine (found, version, sign-in, path) or T3 Code's pairing, its [board access](mcp.md#board-access) (`BoardAccess`), and
+**Show in hand-off menus** with, for T3 Code, where links open and whether agents may start threads. What each says comes from
+the machines' last reports ([Plan limits](plan-limits.md#each-machines-report) says how they are read and kept). A CLI's path is set per machine: `PUT /api/fleet/:id/cli-path` keeps it in `fleet.cli_paths_json`, and
 each machine is sent its own `cliPaths` beside the board's other settings (`MACHINE_SETTING_KEYS`), whose `providers`
 go as `{id, enabled}` only, so one machine's path never lands on another. A CLI the board never set a path for on a
 machine keeps the machine's own.
@@ -3111,7 +3115,7 @@ Every fallback (another provider, no model for it, a deleted custom model) goes 
 `Model: …` line naming the model, what picked it and the provider. The run records what it ran on in
 `SailRun.model` (`sail_runs.model_json`: `{provider, model, effort, source}`). A **T3** launch passes the
 tier or custom model the run's operation resolved to on to `launchTaskThread` (`modelChoice`), whatever picked it, so
-the board's model for new sessions (`launch`) never replaces it; there it is checked against T3's providers
+the default for new sessions (`launch`) never replaces it; there it is checked against T3's providers
 (`resolveSuggestion`). A model typed for a CLI provider, or the light fallback, has no T3 model: the launch gets
 `defaultModel` and T3's default runs. The run records `{provider: "t3-code", model}` with the T3 model it asked for
 (null when T3 couldn't use it, or there was none).
@@ -3180,14 +3184,14 @@ How Sail looks on the board (the lane pill, the epic button, the header pause bu
 task panel's Sail section) is in [board-layout.md](board-layout.md#sail-on-the-board). The settings are in
 `components/sail/`:
 
-**Settings → Automations** is two tabs (`SailTabs` in `SailPage.tsx`), **Automations** and **Runs**, and **Agent controls** is
-a page of its own:
+**Settings → Automations** and **Agent controls** are Sail's pages:
 
-- **Automations** (`/settings/automations`, section `sail.automations`, `SailAutomationsTab`):
+- **Automations** (`/settings/automations`, section `sail.automations`, `SailAutomations` in `SailPage.tsx`):
   - **The status strip**: Running, Paused or Nothing is on; today's agent runs and spend (`overview.today`,
     `todaySummary`) and the limits in one line (`limitsSummary`, both in `packages/contracts/src/sail/sailSentence.ts`);
-    **Pause Sail** (`sail.automations.pause-sail`) and a link to Agent controls (**Limits**).
-  - **Needs you** (`sail.automations.needs-you`, hidden when empty), from `overview.needsYou` (`SailNeed`,
+    **Runs** (`sail.runs`), **Pause Sail** (`sail.automations.pause-sail`) and a link to Agent controls.
+  - **Needs you** (`sail.automations.needs-you`, `NeedsYouCard`, hidden when empty) is folded to one line with a count and what
+    there is (`needsYouLine`), and stays as the user left it in this browser (`useNeedsYouFold`); a link to it opens it. From `overview.needsYou` (`SailNeed`,
     built by the service's `overview()`): failed runs whose flag still stands on their task (one per task, the latest;
     **Retry** when `canRetryRun`, **Dismiss**), other people's PRs Review PRs found clean that only the user can
     approve (kind `pr_approval`, oldest first, **Open PR**), automations and changes agents proposed (kind
@@ -3197,11 +3201,11 @@ a page of its own:
     under its `group` heading (`AUTOMATION_GROUPS`: Ship work, Pull requests, Upkeep, then Yours for custom
     automations, which have no group of their own). A row has an icon, the name with the row's full width (no marker
     beside it: the switch says On or Off), a subline (`rowSubline`, from each project's scope and `overview.lastRuns`),
-    and its switch for all projects, those of every board (the row of the board scope; on saves the mode `restoreMode`
-    gives); that switch, and the detail header's **Switch on** (`useBoardMode`), turn it on as Everywhere, so the rows
+    and its switch for all projects, those of every board (the row of the board scope), which goes straight to On; that switch
+    and the detail header's (`useBoardMode`) turn it on as Everywhere, so the rows
     Only in… left go too and a later off is off everywhere (while it is already on or in Preview, only that row changes). The subline says where it is on and how its last
     run went ("every project · ✓ 2m"), led by what the switch can't show, as a coloured word: **Paused** (amber) "in
-    storefront", **Preview** (amber), **Last run failed** (red) "· 3m ago". A project's own setting beats it,
+    storefront", **Preview** (amber, as its switch is: a click on that switches it off), **Last run failed** (red) "· 3m ago". A project's own setting beats it,
     so off for all projects with some set On themselves it does run there: the switch is then **mixed** (`switchState`, a
     centred thumb on a tinted track) and the subline reads "On in 5 projects". Switching off a mixed automation, or one
     that is on while projects or epics set their own On (`whereOwnOn`), asks first (`SwitchOffDialog`): **Off
@@ -3219,7 +3223,7 @@ a page of its own:
     **+ Add automation** opens [the Add gallery](#the-add-gallery), and **Ask an agent** beside it is
     [the hand-off](#ask-an-agent). `?automation=<key>` picks a row; with none, the first is shown.
   - **The detail**: a header with the status line (`statusLine`, "Preview · …" in Preview, "On in 5 projects · Off for
-    the rest" when mixed, agreeing with the list switch) and **Switch on/off** (Switch off when mixed),
+    the rest" when mixed, agreeing with the list switch) and its switch,
     plus **Export** and **Delete** for a custom automation; in Preview, a notice with how often it would have run this
     week (`previewHint`), **See them** (its run history) and **Turn on**; **What it does**, one sentence read from its
     effective config (`automationSentence`; a custom automation's from its trigger and action) with **All runs**, and
@@ -3232,7 +3236,7 @@ a page of its own:
     differs from that (a dot marks one; when the table is collapsed, "N differ" counts them). The rows are the project's
     effective state. The header shows what they add up to, so on, off or the middle position (`columnState`, the
     list's tint): a click on on or middle switches the column off (`whereOffEverywhere`, which also clears epics set
-    On), a click on off turns it on for every project (`whereOnEverywhere`, in the mode `restoreMode` gives), and when
+    On), a click on off turns it on for every project (`whereOnEverywhere`), and when
     that would drop switches a person set, or leave the automation on in another board's projects (`staysOn`), it asks
     first (`headerLoss`, `HeaderClearDialog`). "New projects: on." under
     the table says what the stored value for all projects gives, which a mixed header can't. Epics are not in the table: they
@@ -3250,8 +3254,9 @@ a page of its own:
     field without a tier is advanced. Every row has one short description line, the rest behind an info button
     (`InfoHover`), as docs/reference/style.md asks. A custom automation's trigger and action are edited in its editor (**Edit**,
     `/settings/automations/custom/<id>`).
-  - **Quick setup as the empty state**: while nothing is on at any scope (`isOffEverywhere` for every row), the tab shows
-    [Quick setup](#quick-setup) above Needs you.
+  - **Turn on all…** (`TurnOnBar`, above the list) says how many are on and in Preview and opens
+    [the window](#turning-several-on); with nothing on at any scope (`isOffEverywhere` for every row), `TurnOnFirst` offers the
+    two sets in its place.
   - At phone width the card shows one side at a time: the list, then the detail with an **All automations** link back.
 
 #### Advanced overrides
@@ -3259,9 +3264,10 @@ a page of its own:
 Every automation's Advanced section uses one pattern (`ModelLine`, `AgentDefaultsLine` and `AutomationField` in
 `AutomationsSplit.tsx` and `AutomationRows.tsx`, with the helpers in `automationList.logic.ts`):
 
-- **Closed**: one short line on where the value comes from, a "Now: …" status and **Override** on the right. The model
-  comes from Models → Operations; runner, timeout and T3 access from Agent controls'
-  [agent defaults](#agent-defaults).
+- **Closed**: one short line on where the value comes from, a "Now: …" status and **Override** on the right. Runner, timeout and T3
+  access come from Agent controls' [agent defaults](#agent-defaults), a custom automation's model from the task or the Light
+  tier. A built-in automation's model is a row of its own under **Settings** (`OwnModelRow`), saved as the board's model for
+  that [operation](#models).
 - **A field's reset** (`SettingResetButton`, ↶) shows by its label only while the value differs from its default
   (`fieldChanged`; the default is `fieldDefault`: the board's agent default for those three keys, Inherit for the model,
   else the automation's own), and resets that field alone. Its tooltip names the default ("Reset to 60 min",
@@ -3283,7 +3289,6 @@ The **Merge ready PRs** detail (`MergeTargets.tsx`) follows the same rule: what 
 
 `AddAutomationDialog` (`components/sail/`), opened by **+ Add automation**, is one place to start anything:
 
-- **Quick setup**, a row with **Choose…** that opens [the card](#quick-setup) inside the dialog.
 - **Quickest: ask your agent**, with the [Ask an agent](#ask-an-agent) menu.
 - **Recipes** (`AUTOMATION_RECIPES`, `automationExamples.ts`): ready-made custom automations as bundles. A card opens the
   import page with `?recipe=<id>`, where the bundle is read like a shared file and saves in Preview. They are plain
@@ -3293,30 +3298,25 @@ The **Merge ready PRs** detail (`MergeTargets.tsx`) follows the same rule: what 
 
 Built-ins that are switched off stay in the main list, dimmed, so the gallery doesn't repeat them.
 
-#### Quick setup
+#### Turning several on
 
-`QUICK_SETUP_PRESETS` (`packages/contracts/src/quickSetup.ts`) names three one-off presets: **Notify** (Remind
-me about stuck tasks, Unblock dependents, Auto-archive Done), **Assist** (Review PRs, Fix PRs, stuck-task
-reminders, Auto-archive) and **Hands-off** (Start planned tasks, Orchestrate, Review PRs, Fix PRs, Merge ready PRs,
-stuck-task reminders, Auto-archive). Quick setup writes only each automation's mode: Merge ready PRs' Into main setting, like every other config, is left as it is.
+`TurnOnWindow` (`components/sail/TurnOn.tsx`) lists every automation that isn't On for all projects, those in Preview included
+(`notLive`), under the list's groups. One that is `blocked` says why and can't be ticked. **Everything**, **Hands-off** and
+**Assist** tick a set at once (`pickedKeys`); the two sets are `AUTOMATION_SETS` in
+`packages/contracts/src/sail/automationSets.ts`. A set is only what gets ticked: nothing stores it, and Merge ready PRs' Into
+main setting, like every other config, is left as it is.
 
-`quickSetupChanges(level, state)` is pure and drives both the list the card shows and the writes it makes
-(`quickSetupWrites`): each preset automation that is off or inherits at the **board** scope is switched on there; one
-already On or in Preview is listed as "already on" and left alone; one with `blocked` is listed and skipped. A project
-that switches one Off for itself is named in the row ("Stays off in …"), since the board write doesn't override it.
-Automations that start an agent or act on GitHub start in **Preview** while "Start agent automations in Preview"
-(on by default) is on; the rest start On.
-
-Apply (`useApplyQuickSetup`) sends the writes one after another through the board scope's `PUT`, since the server has
-no batch; a refused write is reported in one toast and doesn't stop the others. **Nothing stores the level**: the writes
-are ordinary board switches, and the next Quick setup reads what is on then.
+**Turn on N** and **Start in Preview instead** write the ticked ones' modes (`turnOnWrites`, pure and tested): On goes over
+Preview, for all projects and for a project or epic in Preview by itself; what a project switched off stays off; and Preview
+takes nothing that is live back to Preview. `useTurnOnAutomations` sends the writes one after another through each scope's `PUT`,
+since the server has no batch; a refused write is reported in one toast and doesn't stop the others.
 
 #### Ask an agent
 
 There is no chat box. `AskAgentMenu` (`handoff/HandoffActions.tsx`) hands a prompt to the user's own agent as **Copy
 prompt**: a thread starts in a machine's T3 Code for a task that runs there, and these prompts have none. It sits
 beside **Add automation** (`createAutomationPrompt`), as **Ask an agent to change this** in each automation's detail
-header (`changeAutomationPrompt`) and as **Ask an agent to fix** on a failed run in Needs you and the Runs tab
+header (`changeAutomationPrompt`) and as **Ask an agent to fix** on a failed run in Needs you and the Runs window
 (`fixRunPrompt`), all in `packages/contracts/src/sail/automationPrompts.ts`.
 
 The prompts name the `aboard-automations` skill and `draft_automation`. A custom automation's prompt carries its id and
@@ -3326,10 +3326,10 @@ run's summary, error, exit code and the last lines of its output, and `retry_sai
 task. They all say what the agent writes isn't active until the user says yes to it on the board. A session in a CLI harness isn't offered: those
 launchers are task- and planning-specific.
 
-- **Runs** (`/settings/automations/runs/$automation`): the [run history](#run-history) of every automation (`all`) or
-  one.
-- **Agent controls** (`/settings/agent-controls`, `SailLimits`): **Limits** (agent runs at once) and the defaults for agent runs ([agent defaults](#agent-defaults), with a link to
-  Models → Operations for the models). A number that is out of range is put back with a toast.
+- **Agent controls** (`/settings/agent-controls`, `SailLimits`): **Agents at once on each machine** (`maxConcurrent`), with a
+  line naming a machine that has its own number (`ownNumberText`), **Where agents run**, and **Advanced**, closed, with the
+  **Time limit** and **T3 Code access** ([agent defaults](#agent-defaults)). A number that is out of range is put back with a
+  toast.
 
 Links from before the feature was called Sail (`/settings/autopilot`, `#autopilot.…`) don't redirect
 ([ADR 0024](../decisions/0024-sail-fleet-logbook.md)). 
@@ -3448,9 +3448,10 @@ while the key is set at that scope) removes the key so it inherits.
 | `packages/contracts/src/sail/customAutomations.ts`                                                                                           | Custom triggers, filters and actions, placeholders, the shell environment, the definition check                                                                                                          |
 | `apps/server/src/sail/custom.ts`, `services/customAutomations.ts`                                                                       | Custom automations as catalogue entries, and their service                                                                                                                                               |
 | `apps/server/src/integrations/shellCommand.ts`, `scriptRunner.ts`, `captureProcess.ts`                                                  | Running a shell or script action, and the spawn they share                                                                                                                                               |
-| `packages/contracts/src/quickSetup.ts`                                                                                                  | Quick setup's presets and `quickSetupChanges`                                                                                                                                                            |
+| `packages/contracts/src/sail/automationSets.ts` | The sets of automations the Turn on window ticks at once |
 | `packages/contracts/src/sail/automationPrompts.ts`                                                                                           | The Ask an agent prompts: create, change this, fix this run                                                                                                                                              |
-| `apps/web/src/components/sail/AddAutomationDialog.tsx`, `QuickSetup.tsx`, `AskAgentButtons.tsx`                                         | The Add gallery, the Quick setup card, and the change and fix menus                                                                                                                                      |
+| `apps/web/src/components/sail/AddAutomationDialog.tsx`, `AskAgentButtons.tsx` | The Add gallery, and the change and fix menus |
+| `apps/web/src/components/sail/TurnOn.tsx`, `turnOn.logic.ts`, `NeedsYouCard.tsx`, `RunsWindow.tsx` | Turning several on, the folded Needs you, and the run history's window |
 | `packages/contracts/src/sail/automationSdk.ts`                                                                                               | What a script can read, and the snippets the editor's panel shows                                                                                                                                        |
 | `apps/server/src/integrations/git/gitRemote.ts`                                                                                             | `remoteRepo`, `repoWebUrl` and the cached repository URL per folder                                                                                                                                      |
 | `apps/server/src/db/variablesToInputs.ts`, `db/migrations/112_no_budgets_or_quiet_hours.sql` | Turning variables into inputs, and what goes with the budgets, caps, quiet hours and Preview everything |

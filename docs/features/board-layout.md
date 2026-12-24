@@ -664,12 +664,10 @@ within the window (`SettingsScroller`'s `fit`):
 - **Source control & issues** (`trackers/SourceControlCard.tsx`): GitHub and each [issue tracker](ticket-systems.md), with one
   **Add issue tracker** at the end of the list. A link to GitHub or a tracker opens it (`pickedSource`).
 
-- **Providers** (`agents.providers`, `agents/CloudProvidersSection.tsx`): a switch per offered provider, with its
-  blurb and, once on, what it can't be held to (`providerNotes`): the agents the machines use for the board's tasks.
-  The CLIs, their paths and logins are each machine's: the paths under **On each machine** below, the logins on the Cortex page. The board's provider
-  editors (Add provider, a CLI path, the MCP entry and skill rows, Re-check) went with the board role and aren't on
-  Cortex: a machine's CLIs are set under **On each machine**. An `agents.providers.<id>.<row>` target still sets
-  `?provider=<id>`, which nothing reads now.
+- **Providers** (`agents.providers`, `agents/ProvidersSection.tsx`, `providersPage.logic.ts`): the offered providers on the left
+  (`agents.providers.<id>`), each with its switch and how it stands, and the picked one on the right (`?provider=<id>`): each
+  machine's CLI or T3 Code's pairing, its board access (`agents/BoardAccess.tsx`, [MCP](mcp.md#board-access)) and what it does in
+  the app. What it can't be held to (`providerNotes`) is under its machines. **Rescan** asks every connected machine again.
 - **Models** (`agents.models`, `agents/ModelsSection.tsx`): the tiers, then the custom models, on the left
   (`agents.models.tiers.<tier>`, `agents.models.custom.<id>`), each with its description or the models it runs
   (`modelSummary`); **Add model** adds a custom model. On the right: the description (and a custom model's name and
@@ -677,22 +675,21 @@ within the window (`SettingsScroller`'s `fit`):
   in `agents/T3TierPicker.tsx`, which adds a **Default model** row), and **Preferred provider**, the CLI headless runs
   on the tier try first (`ModelTierSetting.provider`), left out with fewer than two CLIs. The pickers list no scanned
   models on Cortex, which can't ask the CLIs ([agent sessions](agent-sessions.md#choosing-a-clis-model)), so a model is
-  typed. Which item a target names and what the list says is `agents/agents.logic.ts`.
-- **Custom hand-offs** (`agents.handoffs`, `agents/CustomHandoffsSection.tsx`): the same split card with a wider
-  list (`wideList`): the user's saved prompts in menu order on the left (`agents.handoffs.<id>`), each with what it
-  starts, a summary and a "No dialog" or "Dialog" pill, dragged by its grip to reorder; the selected one's editor on
-  the right (name, what it starts, the prompt with placeholder chips that insert at the caret, where it runs, whether
+  typed. **Used by** (`usedByTier`) links what runs on the tier to where that is picked. Which item a target names and what the list says is `agents/agents.logic.ts`.
+- **Custom hand-offs** (`agents.handoffs`, `agents/CustomHandoffsSection.tsx`): the same split card: the user's saved prompts in
+  menu order on the left (`agents.handoffs.<id>`), each with the tile of what it starts, which it is dragged by to reorder, and
+  whether it opens the dialog; the selected one's settings on
+  the right (name, what it starts, the prompt's gist with **Edit** for a code editor with placeholder chips, where it runs, whether
   it skips the dialog, its model and the projects it shows on; **Delete** asks first, with `ConfirmDialog`). With none there is an empty state with **Add
   hand-off**. Every edit saves as it is made: text on blur, the rest at once, each built on the list still saving
   (`createHandoffEdits` in `customHandoffs.logic.ts`, tested). What they do is in
   [agent-handoff.md](agent-handoff.md#custom-hand-offs).
-- **Operations** (`agents.operations`, `agents/OperationsSection.tsx`): the board's model for each operation in
-  `OPERATIONS`, in cards for Review, Sail and Board tools (`OPERATION_GROUPS`, `operations.logic.ts`), a row each
-  (`agents.operations.<op>`), whose one line is what it resolves to, with what the operation is behind its ⓘ. The picker offers **Default** (nothing saved: the operation's default), the task's own
-  model where that differs from the default (saved as `inherit`), the tiers, the custom models and any provider's
-  model. The line under it is the resolver run in the browser (`resolvesTo`): what runs it now and why, the resolver's
-  notes, or why nothing can. With no CLI provider added and switched on (`activeProviderIds`) nothing can run, so the
-  rows are dimmed and inert under one notice instead of each carrying the same reason.
+- **Skills** (`agents.skills`, `agents/SkillsSection.tsx`, `skills.logic.ts`): the skills by source on the left, each source with a
+  tile of its own colour, and each skill with its switch; the picked one's text (**Instructions**, in the code editor, read-only
+  for a built-in one), **Duplicate**, **Used by**, and each machine's copy on the right ([MCP](mcp.md#the-boards-skills)).
+
+There is no page of every operation's model. Each is set beside what it is for, and an old link to one
+(`agents.operations.<op>`) goes there (`MOVED`).
 
 Suggestions are the last section of Skills, whose entry in the sidebar counts the open ones.
 
@@ -702,13 +699,12 @@ General has one section that only exists in the desktop app: **Desktop app** (`b
 (read-only on a pacman install). `SettingsSearch` leaves it out of the results in a browser (`DESKTOP_ONLY_SECTIONS`). How
 updates work: [desktop](desktop.md#updates) and [Insiders](desktop.md#insiders).
 
-**Automations** is two tabs (`SailTabs`): **Automations** (`sail.automations`: a status strip, Needs you, and every
-automation on the same split card, `?automation=` picking one) and **Runs** (`sail.runs`, the run history, with a path of
-its own, `/settings/automations/runs/<automation>`). A target on Runs navigates to that path (`isRunsTarget`), which
-counts as the page, not an editor (`isEditorPath`), so Esc leaves Settings from it. The
+**Automations** (`sail.automations`) is a status strip, Needs you, and every
+automation on the same split card, `?automation=` picking one. The run history (`sail.runs`) is a window over whatever is open:
+a target on it opens the window (`isRunsTarget`), and so does its old address, `/settings/automations/runs/<automation>`. The
 split card takes `detailOpen` there: under 48rem it shows the list or the detail, not both, and the detail has an
-**All automations** link back (`SplitBack`). What the tabs and **Agent controls** (`sail.limits`) hold is in
-[sail.md](sail.md#the-ui).
+**All automations** link back (`SplitBack`). What it and **Agent controls** (`sail.limits`) hold is in
+[sail.md](sail.md#the-ui). A section that starts closed (`FoldedSettingsSection`) opens for a link to it or to a row it `holds`.
 
 **Cortex** is one page for Cortex and its machines, as a map or a list ([Fleet](fleet.md#the-cortex-page)), with the time
 zone and Move server among Cortex's own settings. Move server, Sign-in &
@@ -717,7 +713,7 @@ one. Every other page of an archived board is read-only (`EditingControls`).
 
 The models of the reviewer, the backup reviewer and issue import are set beside what they are for (`OpModelRow`): on Tasks,
 in **Planning and review** with the planning skill and the [local review](local-review.md#the-loop) settings, and on Source control &
-issues, in **Importing issues** (`IssueImportSection`). Operations still lists them too, and links to one open the page it is for (`rows` in `SETTINGS_GROUPS`). The editors are sub-routes: `automations/custom/<id>` and
+issues, in **Importing issues** (`IssueImportSection`). A built-in automation's is on its own page (`OwnModelRow`). The editors are sub-routes: `automations/custom/<id>` and
 `automations/recurring/<id>`, with `new` for one not saved yet. Leaving a rule's editor returns to the Recurring tasks
 automation (`editorListSection`). Its `?project=` is the rule's project.
 
@@ -1015,7 +1011,7 @@ Both live in zustand stores in `apps/web/src/state/ui.ts`, persisted in localSto
 | `apps/web/src/components/settings/shell/settingsNavigation.ts`                                                                                                             | `useOpenSettings`, `useLeaveWindow`                                                                                                                                                                  |
 | `apps/web/src/components/settings/pages/`                                                                                                                            | The settings pages, the Projects page and the editor sub-pages                                                                                                                                           |
 | `apps/web/src/components/settings/integrations.logic.ts`                                                                                                             | GitHub's status dots (tested)                                                                                                                                                                        |
-| `apps/web/src/components/settings/agents/` | What the Agents pages show: the split card, Providers (a switch per provider, `CloudProvidersSection`), Models (tiers, custom models), Custom hand-offs, Skills and Operations; `agents.logic.ts` is tested |
+| `apps/web/src/components/settings/agents/` | What the Agents pages show: the split card, Providers with their board access, Models (tiers, custom models), Skills and Custom hand-offs; the `*.logic.ts` are tested |
 | `apps/web/src/components/settings/providers.logic.ts`                                                                                                                | The providers list's edits and notes, and what the board's own MCP choice offers (tested)                                                                                                            |
 | `apps/web/src/components/settings/pages/ProjectSettingsPage.tsx`                                                                                                     | The Projects page: the list with the archived projects, and the picked one's settings                                                                                    |
-| `apps/web/src/components/models/`                                                                                                                                    | The shared model picker and its adapters (`ModelChoicePicker`, `CliModelPicker`, `T3ModelPicker`); options, search, disabled reasons, effort and the Operations list in `*.logic.ts` (tested)        |
+| `apps/web/src/components/models/`                                                                                                                                    | The shared model picker and its adapters (`ModelChoicePicker`, `CliModelPicker`, `T3ModelPicker`); options, search, disabled reasons, effort and what an operation resolves to in `*.logic.ts` (tested)        |

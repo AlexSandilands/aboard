@@ -260,7 +260,7 @@ describe("what a target selects", () => {
     expect(automationOfTarget("sail.limits.runner")).toBeNull();
   });
 
-  it("knows a target on the Runs tab", () => {
+  it("knows a target in the run history", () => {
     expect(isRunsTarget("sail.runs")).toBe(true);
     expect(isRunsTarget("sail.runs.delete")).toBe(true);
     expect(isRunsTarget("sail.runsx")).toBe(false);
@@ -285,7 +285,7 @@ describe("settingsRedirect", () => {
     expect(settingsRedirect("nothing", "")).toEqual({ page: FIRST_SETTINGS_PAGE, anchor: null, runs: false });
   });
 
-  it("opens the Runs tab for its bookmarks, which the Automations page doesn't show", () => {
+  it("opens the run history for its bookmarks, which the Automations page doesn't show", () => {
     const runs = { page: "automations", anchor: "sail.runs", runs: true };
     expect(settingsRedirect("sail", "sail.runs")).toEqual(runs);
     expect(settingsRedirect("sail", "sail.runs", "p1")).toEqual(runs);
@@ -393,7 +393,7 @@ describe("settings paths", () => {
     expect(sectionOf("sail.automations.recurring")?.id).toBe("sail.automations");
   });
 
-  it("counts the Runs tab as a page, not an editor", () => {
+  it("counts the run history as a page, not an editor", () => {
     expect(isEditorPath("/settings/automations")).toBe(false);
     expect(isEditorPath("/settings/automations/runs/all")).toBe(false);
     expect(isEditorPath("/settings/automations/custom/new")).toBe(true);

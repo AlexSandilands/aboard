@@ -270,7 +270,6 @@ There are two kinds of database: each board's `data.sqlite`, below, and the serv
 | `counters`        | `task_number`, the high-water mark for task numbers, and `machine_task_number:<prefix>`, the same for each connected machine's prefixed numbers |
 | `sail_settings` | A Sail automation's mode and config for one project or epic; the row for every project is the server's ([sail](features/sail.md))               |
 | `sail_recurring` | Recurring-task rules: project, the task's title, details and labels, schedule, flag, the cursor and the last task made ([sail](features/sail.md)) |
-| `machine_skills` | Each machine's choice for a skill: off or its own text ([MCP](features/mcp.md#the-boards-skills)). Not part of a backup |
 | `sail_runs`  | What Sail did or would do: automation, task, dedupe key, status, whether it started an agent, runner details, the machine it was sent to and ran on, cost, error, needs attention |
 | `sail_auto_pauses` | An automation paused in one project after failing there several times in a row, until the user resumes it |
 | `repo_pr_reviews` | What Sail last did on each other person's pull request it reviews that no task links to. Not part of a backup |

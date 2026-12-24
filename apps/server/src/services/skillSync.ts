@@ -16,7 +16,7 @@ import { promptHash } from "./suggestions.ts";
 // The machine's side of the board's skills (docs/features/mcp.md#the-boards-skills): Cortex sends the whole list a
 // machine should have (`skills.sync`), and a run the skill its automation names; this writes them into each agent
 // app's global skill folder. Only a copy that is still as the board last wrote it is ever rewritten or taken away, so
-// one the user changed on the machine stays theirs until Overwrite, and the app's other skills are never touched.
+// one the user changed on the machine stays theirs until Cortex says to write over it, and the app's other skills are never touched.
 
 /**
  * In the board's own settings here: what the board installed where. Each board of the server keeps its own, so one
@@ -31,7 +31,7 @@ interface Installed {
   files: string[];
   /**
    * The folder was there before the board's first copy (one the user made, adopted because its text was the same, or
-   * written over with Overwrite): taking the skill away only forgets it, so a skill the board never made isn't deleted.
+   * written over): taking the skill away only forgets it, so a skill the board never made isn't deleted.
    */
   adopted?: boolean;
 }

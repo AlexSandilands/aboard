@@ -607,7 +607,7 @@ function notificationRow(target: string): string {
   return by ? `board.notifications.group-${by}` : "board.notifications";
 }
 
-/** Whether a target is on the Automations page's Runs tab, which has a path of its own. */
+/** Whether a target is in the run history, a window opened from the Automations page. */
 export const isRunsTarget = (target: string | null | undefined): boolean => !!target && isUnder(target, "sail.runs");
 
 /** Rows of the Automations page that aren't automations. */
@@ -661,7 +661,7 @@ export function parseSettingsTarget(
 
 /**
  * Where `/settings/<address>#<hash>` is now, or null when it is right as it is: an address from before a setting moved,
- * or one whose setting another page shows. `runs` is the Automations page's Runs tab, which has a path of its own.
+ * or one whose setting another page shows. `runs` is the run history, which has an address of its own.
  */
 export function settingsRedirect(
   address: string,

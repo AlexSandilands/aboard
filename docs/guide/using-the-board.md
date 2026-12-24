@@ -254,9 +254,9 @@ task's hand-off menu, under **Custom hand-offs**.
 Each one has:
 
 - **Name in the menu**, and **Starts**: a T3 Code thread or a Claude Code, Codex or Antigravity session.
-- **Prompt**: what the agent is told. `{{task}}` becomes the task's number, title, board link and how to read it;
+- **Prompt**: what the agent is told, behind **Edit**. `{{task}}` becomes the task's number, title, board link and how to read it;
   `{{task.number}}`, `{{task.title}}`, `{{task.branch}}` and `{{boardUrl}}` fill in the same way. The chips under the
-  field insert them. Leave `{{task}}` out and the task's reference goes at the top anyway.
+  editor insert them. Leave `{{task}}` out and the task's reference goes at the top anyway.
 - **Runs in**: a new worktree, the task's own worktree (a new one when the task has none yet) or the project's
   checkout.
 - **Start without the dialog**: off, a click opens the usual dialog with the prompt, model and workspace filled in, to
@@ -266,7 +266,7 @@ Each one has:
   CLI's own models. A warning says when the model has nothing set for what the hand-off starts.
 - **Show on**: every project, or only the ones you tick.
 
-Drag a hand-off by its grip to change the menu's order. **Delete** asks before removing one. Until you have any, the
+Drag a hand-off by its icon to change the menu's order. **Delete** asks before removing one. Until you have any, the
 menu's **Custom hand-offs** entry links to their settings instead. A hand-off is only offered where what it starts is: with the
 provider switched on, and able to start on the task's machine. Epics don't offer them.
 

@@ -1676,7 +1676,7 @@ repository's [verify step](#the-verify-step) as that proposal found it, and the 
 `project.checklist` ([jobs without a task](#jobs-without-a-task), behind the `checklistProposals` capability) on a
 connected machine where the project is set up and an agent is signed in (`operationMachine`, the machine just set up
 first). Cortex writes the prompt (`checklistPrompt` in `integrations/projectChecklist.ts`) and resolves the
-`projectChecklist` operation's model (Settings → Models → Board tools, light tier by default); the machine
+`projectChecklist` operation's model (the light tier; it has no setting); the machine
 (`fleet/runner/checklistOperation.ts`, on `runAgentOperation`) takes the stack fingerprint of its checkout and runs its own
 CLI there, read-only, isolated and under the untrusted lockdown, since a repository's files are text anyone with commit
 access wrote, with a $0.25 budget and four minutes (the operation six). It answers the agent's rows unjudged, the

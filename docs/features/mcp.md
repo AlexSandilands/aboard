@@ -576,8 +576,10 @@ Cortex holds the skills every machine's agents get, one set for [every board](bo
   is pointed at it. Brought again, the automation's own skill (by `automation_id`, under either name) is replaced in
   place. Deleting the automation leaves the skill, the owner's now.
 
-Those two live in the `skills` table of `server.sqlite`. Each machine can have a skill **off** or give it **its own text** (`machine_skills`, kept with each board; the skill's own text,
-the default, is no row). The service checks a name and the text once its frontmatter names it (64 characters, 100,000;
+Those two live in the `skills` table of `server.sqlite`. One switch has a skill on every machine or on none (`skillsOff`, a
+shared setting with the names of those off; `PUT /api/skill-library/<name>/switch`), and a skill has one text everywhere. A custom
+automation whose agent names one that is off is blocked, saying so (`offReason`); a prompt that carries a chosen skill's text
+(below) carries it all the same. **Duplicate** in Settings makes a copy the owner can change. The service checks a name and the text once its frontmatter names it (64 characters, 100,000;
 no name Windows keeps for a device, such as `con` or `nul`, for the skill or a file beside it, as every machine writes
 them: `windowsReservedName`) and holds at most `SKILLS_SYNC_MAX` (200) skills, built-ins included, what one sync sends. A stored row a machine
 couldn't take anyway (from a restore, say) is left out of what is sent, and logged, so it never fails every machine's
@@ -587,30 +589,32 @@ sync.
 (those of the providers switched on, `skillHarnesses`), as the task-less job `skills.sync` (behind the machine
 capability `skills`, [fleet.md](fleet.md)). It does so when the machine connects (not again within half an hour,
 unless the last sync failed or what the machine should have changed since: Cortex keeps a hash of what each machine was
-last sent), half a second after a skill, a machine's choice or the providers change, and from **Sync now**. The machine
+last sent), half a second after a skill, its switch or the providers change, and from **Sync now**. The machine
 (`services/skillSync.ts`) installs each skill as `<harness folder>/skills/<name>/SKILL.md` (and the files beside it),
 and answers per agent app what is installed, what **differs** and what it took away, with the skills it has that the
 board didn't put there. Cortex keeps the last answer per machine in memory (`GET /api/skill-sync`), which the Fleet
 card ("Skills: up to date", "Skills: 2 differ") and Settings show.
 
 - The machine records, per board and agent app, the hash of what it wrote (line endings ignored, kept in that board's
-  settings, `skillInstalls`) and only rewrites a file that still has it. A copy changed by hand **differs** and is left
-  alone until the owner chooses Overwrite for it, which only the sync it asked for does, even when that one fails. A
+  settings, `skillInstalls`) and only rewrites a file that still has it. A copy changed by hand **differs**. A built-in skill's is written over
+  at the next sync, as Cortex names every built-in in `overwrite`. Any other is left alone until the owner chooses: **Use the
+  server's** writes over it, which only the sync it asked for does, even when that one fails, and **Keep that version** reads the
+  copy from the machine and makes it the skill for every machine (`POST /api/skill-sync/<machine>/skills/<name>/keep`). A
   copy that matches the board's text already is adopted.
-- A skill the board no longer sends (deleted, switched off there, or its agent app switched off) is taken away if
+- A skill the board no longer sends (deleted, switched off, or its agent app switched off) is taken away if
   the board wrote it and it is unchanged; a changed one is kept and becomes the user's. A folder that was there before
-  the board's first copy (adopted, or written over with Overwrite) is only forgotten, never deleted (`adopted`). Other skill folders are never
+  the board's first copy (adopted, or written over) is only forgotten, never deleted (`adopted`). Other skill folders are never
   touched, and one board's sync never takes away another's. A sync takes away before it installs: on a Mac's or
   Windows' disk `Deploy/` and `deploy/` are one folder, so a skill renamed by case alone would otherwise be installed
   and then deleted as the old name.
 - The harness folder is the one the harness reads: `CLAUDE_CONFIG_DIR`, `COPILOT_HOME` or `CODEX_HOME` when set, else
   `~/.claude`, `~/.copilot` or `~/.codex`; Antigravity's is always `~/.gemini/config` (`harnessHomesFrom`).
 
-**Runs.** A Sail run of an automation whose agent names a skill carries that machine's copy of it
+**Runs.** A Sail run of an automation whose agent names a skill carries it
 (`carriedSkills` in `remoteWork.ts`), and the machine installs it before the agent starts, never over a changed copy.
 A skill the board doesn't hold is the machine's own, and nothing is carried. The prompts Sail writes on Cortex for Review PRs, Fix
 PRs, other people's PRs and Start planned carry the chosen skill's text instead (`heldSkillText` in
-`sail/automations/skillText.ts`, `services.skills.instructions`), as the run's machine has it, and a local review's
+`sail/automations/skillText.ts`, `services.skills.instructions`), and a local review's
 brief does the same (`briefSkillFor`); only a skill the board doesn't hold is named with its path on the machine. **Export** puts the board's copy in the
 file; for a skill it doesn't hold, the share dialog asks which machine to read it from (`skill.read`), or exports
 without it. `GET /api/skills`, which the skill pickers read, lists the board's skills and each machine's own as it

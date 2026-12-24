@@ -197,8 +197,8 @@ export const automationRequestRoute = createRoute({
   component: AutomationRequestPage,
 });
 
-// The Automations page's Runs tab: an automation's run history, or every automation's with `all`; the filters are
-// search params.
+// The run history's address, which opens its window over Automations: an automation's runs, or every automation's with
+// `all`; the filters are search params.
 export const sailRunsRoute = createRoute({
   getParentRoute: () => settingsRoute,
   path: "automations/runs/$automation",
