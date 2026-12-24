@@ -454,6 +454,90 @@ describe("what an agent asks for on an automation, on a server with several boar
       await everywhere();
     });
 
+    it("when every project had it before that one did by itself, whatever becomes of that one", async () => {
+      const { s, main, side, at, id, set, request } = await onInTool();
+      const nowhere = { everywhere: false, projects: [], boards: [], refusal: GONE };
+      const everyProject = async (mode: "on" | "preview") => {
+        await later();
+        set(main, null, mode);
+        await later();
+        set(main, null, "off");
+        await later();
+      };
+      set(side, at.id, "inherit");
+      await everyProject("on");
+      expect(request(main)).toMatchObject({ everywhere: true, refusal: null });
+      set(side, at.id, "on");
+      set(side, at.id, "off");
+      expect(request(main)).toMatchObject({ everywhere: false, refusal: THERE });
+      await s.host.archive(side);
+      expect(request(main)).toMatchObject(nowhere);
+      await s.host.restore(side);
+      expect(request(main)).toMatchObject({ everywhere: false, refusal: THERE });
+
+      // Every project's again once they all had it since, and Tool's when its own switch outlasts theirs.
+      await everyProject("on");
+      for (const board of [main, side]) expect(request(board)).toMatchObject({ everywhere: true, refusal: null });
+      set(side, at.id, "on");
+      await everyProject("on");
+      servicesOf(s, side).projects.delete(at.id);
+      for (const board of [main, side]) expect(request(board)).toMatchObject(nowhere);
+
+      // Only previewed everywhere since: a yes then would switch on more than was on.
+      await everyProject("preview");
+      for (const board of [main, side]) expect(request(board)).toMatchObject(nowhere);
+      const again = await s.restart();
+      expect(servicesOf(again, main).automationRequests.get(id)).toMatchObject(nowhere);
+    });
+
+    it("when that was before the server kept where, as it starts on this version", async () => {
+      const { s, main, side, at, id, set, request } = await onInTool();
+      set(side, at.id, "inherit");
+      set(main, null, "on");
+      set(main, null, "off");
+      await later();
+      set(side, at.id, "on");
+      set(side, at.id, "off");
+      expect(request(main)).toMatchObject({ refusal: THERE });
+      const { store } = s.host;
+      store.write(() => store.settings.delete("sailLastOnApart"));
+      const again = await s.restart();
+      servicesOf(again, side).projects.delete(at.id);
+      for (const board of [main, side]) {
+        const there = servicesOf(again, board).automationRequests.get(id);
+        expect(there).toMatchObject({ everywhere: false, projects: [], refusal: GONE });
+      }
+    });
+
+    it("to that project after it went from On to Preview, though every project had it before", async () => {
+      const { main, side, at, set, request } = await onInTool();
+      set(side, at.id, "inherit");
+      set(main, null, "on");
+      set(main, null, "off");
+      await later();
+      for (const mode of ["on", "preview", "off"] as const) set(side, at.id, mode);
+      expect(request(side)).toMatchObject({ everywhere: false, projects: [{ title: "Tool" }], refusal: null });
+      expect(request(main)).toMatchObject({ everywhere: false, projects: [], refusal: THERE });
+    });
+
+    it("after that project's board is restored alone on another server, from a backup", async () => {
+      const { s, main, side, at, id, set, request } = await onInTool();
+      set(side, at.id, "inherit");
+      const site = project(s, main, "Site");
+      set(main, null, "on");
+      set(main, null, "off");
+      await later();
+      set(main, site.id, "on");
+      set(main, site.id, "off");
+      servicesOf(s, main).projects.delete(site.id);
+      expect(request(main)).toMatchObject({ everywhere: false, projects: [], refusal: GONE });
+      const dump = servicesOf(s, main).backup.dump();
+      const other = await boardsServer({ role: "cortex", signIn: LOCAL_SIGN_IN });
+      const services = servicesOf(other, other.host.defaultId());
+      services.backup.restoreBoard(dump, { attachmentsFrom: null });
+      expect(services.automationRequests.get(id)).toMatchObject({ everywhere: false, projects: [], refusal: GONE });
+    });
+
     it("to the open project it was on in, not to one in Preview that is archived", async () => {
       const { s, side, at, set, request } = await onInTool();
       const other = project(s, side, "Other");

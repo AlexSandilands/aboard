@@ -22,7 +22,7 @@ two boards drifted apart from the day the second was made. The new Settings page
 
 | Whose | What |
 | --- | --- |
-| Every board's | Every key of `AppSettings` not listed below; Sail's engine, limits, Pause Sail, Improve prompts and dismissed hints; its switches for every project; the custom automations; the skills |
+| Every board's | Every key of `AppSettings` not listed below; Sail's engine, limits, Pause Sail, Improve prompts, dismissed hints and which automations were last on in some projects alone; its switches for every project; the custom automations; the skills |
 | The board's | Projects, tasks, saved views, General, label colours, templates, recurring tasks, suggestions; a project's and an epic's own Sail switches; the backup settings and the machine's name (until the Backups page is rebuilt); instance ids and other bookkeeping |
 
 `services/settingOwners.ts` lists every key with its owner. A key of `AppSettings` missing there doesn't compile, and a
@@ -59,7 +59,7 @@ test reads the source for any other key that is missing.
   board's place, as a board of the released app does at the app's first run, or when that board is still untouched and
   nobody has set anything here yet.
   Otherwise it only adds the automations and skills whose names are free, the automations switched off on its own
-  projects too, so what the owner set is never replaced behind their back. Bringing boards in, an archived one alone
+  projects and epics too (on those of every board that brought the same one), so what the owner set is never replaced behind their back. Bringing boards in, an archived one alone
   too, pauses Sail for every board.
 
 ### Copies

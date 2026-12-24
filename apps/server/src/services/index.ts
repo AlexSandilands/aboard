@@ -621,6 +621,14 @@ export function createServices(deps: ServiceDeps): Services {
   if (shared?.others) {
     tellOwnSwitches(core, sail, () => shared.sharedChanged({ ...noSharedChange(), sail: true }));
   }
+  // A runner's automations are its board's, which is where a yes is given.
+  if (role !== "runner") {
+    core.beforeCommit(() => automationRequests.noteApart());
+    // A project moved here or away and a restored backup are written past `core.write`.
+    core.bus.subscribe((event) => {
+      if (event.type === "board.reset" && !shared?.readOnly()) automationRequests.noteApart();
+    });
+  }
   // Trust lowered while this board was archived, or a sweep cut short, is put right as it opens (M40). An archived
   // board can't be written: it opens anew when it is restored, and is checked then.
   if (!shared?.readOnly()) approvals.recheckTrust();

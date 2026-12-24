@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import {
   ANY_MACHINE,
   awaitsFirstYes,
+  customAutomationId,
   customAutomationKey,
   customBlockedReason,
   effectiveVariables,
@@ -13,6 +14,7 @@ import {
   type CustomDefinition,
   type DraftAutomationInput,
   type Project,
+  type SailOnMode,
   type SailSetting,
 } from "@repo/contracts";
 import { AppError } from "../errors.ts";
@@ -21,6 +23,7 @@ import type { CustomAutomationsService } from "./customAutomations.ts";
 import type { NotificationsService } from "./notifications.ts";
 import { currentRequester } from "./requester.ts";
 import type { SailService } from "./sail.ts";
+import { SAIL_LAST_ON_APART_KEY } from "./sailKeys.ts";
 import type { SkillsService } from "./skills.ts";
 import type { SettingsService } from "./types.ts";
 
@@ -58,9 +61,17 @@ export interface AutomationRequestsService {
    * not), or nothing.
    */
   concerns(custom: CustomAutomation): "on" | "preview" | "asked" | null;
+  /**
+   * Notes for every board which automations were last on in projects or epics of this one alone. A project deleted, or
+   * this board archived, takes that with it, and all that is left to go back to would be an older time when every project
+   * had it. Run inside each write, before any that comes later can take the switch away.
+   */
+  noteApart(): void;
 }
 
 const KEY_PREFIX = "automation_request:";
+/** Really on before counts over only previewed before: a new one starts in Preview, so it has been that somewhere. */
+const ON_MODES: readonly SailOnMode[] = ["on", "preview"];
 const notificationKey = (id: string): string => `${KEY_PREFIX}${id}:`;
 
 /** Why the connector can't take the yes to one that brings a skill. */
@@ -141,27 +152,59 @@ export function createAutomationRequestsService(
     );
   };
 
+  const lastOnIn = (custom: CustomAutomation, rows: readonly SailSetting[], mode: SailOnMode): SailSetting[] =>
+    lastOnBy(
+      custom,
+      rows.filter((s) => s.lastOnMode === mode),
+    );
+
+  /** What `noteApart` keeps: the automations last on in projects or epics alone, on whichever board, and the mode. */
+  const lastOnApart = (): Record<string, SailOnMode> =>
+    (repos.settings.get(SAIL_LAST_ON_APART_KEY) as Record<string, SailOnMode> | undefined) ?? {};
+
   /**
    * The switches one that was on before goes back to, as far as this board can tell: every board's, or some of its own.
-   * None when it was only on where this board can't see: in a project deleted since, or in another board's.
+   * None when it was last on where this board can't see: in a project deleted since, or in another board's.
    */
   const backTo = (custom: CustomAutomation): SailSetting[] => {
-    const rows = repos.sailSettings.all().filter((s) => s.automation === customAutomationKey(custom.id));
+    const key = customAutomationKey(custom.id);
+    const rows = repos.sailSettings.all().filter((s) => s.automation === key);
     const everyBoards = rows.filter((s) => s.scopeKind === "board" && s.mode === "preview");
     const previewed = rows.filter((s) => s.scopeKind !== "board" && s.mode === "preview" && counts(custom, s));
-    // Really on before counts over only previewed before: a new one starts in Preview, so it has been that somewhere.
-    return (
-      [
-        everyBoards,
-        previewed,
-        ...(["on", "preview"] as const).map((mode) =>
-          lastOnBy(
-            custom,
-            rows.filter((s) => s.lastOnMode === mode),
-          ),
-        ),
-      ].find((found) => found.length > 0) ?? []
+    const apart = Object.hasOwn(lastOnApart(), key);
+    const before = ON_MODES.map((mode) =>
+      lastOnIn(custom, rows, mode).filter((s) => !(apart && s.scopeKind === "board")),
     );
+    return [everyBoards, previewed, ...before].find((found) => found.length > 0) ?? [];
+  };
+
+  const noteApart: AutomationRequestsService["noteApart"] = () => {
+    const rows = repos.sailSettings.all().filter((s) => customAutomationId(s.automation) !== null);
+    if (rows.length === 0) return;
+    const noted = new Map(Object.entries(lastOnApart()));
+    let changed = false;
+    // This is read in every write, so it looks up no more than those it may have to note.
+    for (const key of new Set(rows.map((s) => s.automation))) {
+      const its = rows.filter((s) => s.automation === key);
+      const everyBoards = its.find((s) => s.scopeKind === "board")?.mode;
+      if (everyBoards === "on" || (everyBoards === "preview" && noted.get(key) === "preview")) {
+        changed = noted.delete(key) || changed;
+      }
+      if (everyBoards === "on" || noted.get(key) === "on") continue;
+      if (!its.some((s) => s.scopeKind !== "board" && s.lastOnMode !== null)) continue;
+      const custom = repos.sailCustom.get(customAutomationId(key)!);
+      if (!custom) continue;
+      const last = ON_MODES.map((mode) => ({ mode, by: lastOnIn(custom, its, mode) })).find(({ by }) => by.length > 0);
+      if (!last || last.by.some((s) => s.scopeKind === "board") || noted.get(key) === last.mode) continue;
+      noted.set(key, last.mode);
+      changed = true;
+    }
+    if (!changed) return;
+    const kept = [...noted].filter(([key]) => repos.sailCustom.get(customAutomationId(key)!));
+    core.write((fx) => {
+      repos.settings.set(SAIL_LAST_ON_APART_KEY, Object.fromEntries(kept));
+      fx.sail();
+    });
   };
 
   const concerns: AutomationRequestsService["concerns"] = (custom) => {
@@ -323,6 +366,7 @@ export function createAutomationRequestsService(
 
   return {
     concerns,
+    noteApart,
 
     propose(input, { inputs = {}, slots = {}, projectIds, machineId } = {}) {
       const by = currentRequester() ?? { kind: "board" as const, id: null, name: null };

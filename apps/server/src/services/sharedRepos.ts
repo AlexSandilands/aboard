@@ -4,7 +4,13 @@ import type { SailCustomRepo } from "../db/repos/sailCustom.ts";
 import type { SailSettingsRepo } from "../db/repos/sailSettings.ts";
 import type { SettingsRepo } from "../db/repos/settings.ts";
 import type { SkillsRepo } from "../db/repos/skills.ts";
-import { SAIL_DISMISSED_HINTS_KEY, SAIL_ENGINE_KEY, SAIL_IMPROVE_KEY, SAIL_PAUSED_KEY } from "./sailKeys.ts";
+import {
+  SAIL_DISMISSED_HINTS_KEY,
+  SAIL_ENGINE_KEY,
+  SAIL_IMPROVE_KEY,
+  SAIL_LAST_ON_APART_KEY,
+  SAIL_PAUSED_KEY,
+} from "./sailKeys.ts";
 import { isServersSetting, isUsersSetting } from "./settingOwners.ts";
 
 // One set of settings for every board of a server (ADR 0050): the settings of `SHARED_SETTINGS`, Sail's switches for
@@ -77,6 +83,8 @@ const SAILS_SETTINGS: ReadonlySet<string> = new Set([
   SAIL_PAUSED_KEY,
   SAIL_IMPROVE_KEY,
   SAIL_DISMISSED_HINTS_KEY,
+  // Where a yes to a custom automation would switch it on.
+  SAIL_LAST_ON_APART_KEY,
   // Which projects a custom automation still needs a variable in shows on its row.
   "automationVariables",
 ]);
