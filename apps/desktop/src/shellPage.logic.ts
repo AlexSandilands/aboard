@@ -275,7 +275,7 @@ function oldBoardsExportContent(page: Extract<ShellPage, { kind: "old-boards-exp
     case "written":
       return {
         title: "The old boards are in a file",
-        text: `Import it on your server, in ${BOARDS_SETTINGS_PLACE} › Import a board file. Keep it private.`,
+        text: `Import it on your server, in ${BOARDS_SETTINGS_PLACE} › Add from a file. Keep it private.`,
         detail: page.lines,
         buttons: [{ action: "show-old-boards-file", label: "Show the file", primary: true }, back],
       };

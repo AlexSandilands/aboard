@@ -31,6 +31,7 @@ import {
   boardFileBodyBytes,
   parseBoardFileHeader,
   type BoardDump,
+  type BoardFileBoard,
   type BoardFileSource,
   type MoveImage,
   type OldMachine,
@@ -39,6 +40,7 @@ import {
 import { AppError } from "../errors.ts";
 import { sha256 } from "./build.ts";
 import { parseDump } from "../services/backup/files.ts";
+import { sailOnInDump } from "../services/sailOn.ts";
 
 // The board file (docs/features/board-moves.md#board-files): one header line of JSON, then each board's dump and
 // its images, every piece with its length and SHA-256 in the header (`BoardFileHeader` in contracts). Written as a
@@ -114,6 +116,7 @@ function prepared(
   }
   // One board's dump at a time, written to `spool` and let go: the file is streamed from there.
   const dumps: SpooledDump[] = [];
+  const inside: Array<Pick<BoardFileBoard, "counts" | "sail">> = [];
   const images: Array<readonly MoveImage[]> = [];
   for (const [index, board] of boards.entries()) {
     const content = "load" in board ? board.load() : board;
@@ -132,6 +135,13 @@ function prepared(
     writeFileSync(path, bytes, { mode: 0o600 });
     dumps.push({ path, bytes: bytes.length, sha256: sha256(bytes) });
     images.push(content.images);
+    inside.push({
+      counts: {
+        tasks: content.dump.tasks.filter((b) => b.task.deleted_at == null).length,
+        projects: content.dump.projects.length,
+      },
+      sail: sailOnInDump(content.dump),
+    });
   }
   const header: BoardFileHeader = {
     format: BOARD_FILE_FORMAT,
@@ -150,6 +160,7 @@ function prepared(
       name: b.name.slice(0, 60),
       color: b.color,
       archived: b.archived,
+      ...inside[i]!,
       dump: { bytes: dumps[i]!.bytes, sha256: dumps[i]!.sha256 },
       images: [...images[i]!],
       folders: [...b.folders],
@@ -326,7 +337,7 @@ export async function readBoardFile(
         throw damaged("it is cut short. Copy or download it again.");
       throw new AppError(
         "VALIDATION",
-        `This isn't a board file: export one from ${BRAND.name}'s ${BOARDS_SETTINGS_PLACE} › Export`,
+        `This isn't a board file: download one from a board's menu in ${BRAND.name}'s ${BOARDS_SETTINGS_PLACE}`,
       );
     }
     let header: BoardFileHeader;

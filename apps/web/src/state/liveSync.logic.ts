@@ -35,6 +35,8 @@ export const EVENT_REFETCHES: Partial<Record<EventType, ReadonlyArray<QueryKey>>
     queryKeys.sail,
     queryKeys.recurring,
     queryKeys.customAutomations,
+    // What an open window that adds boards says they do to Sail.
+    queryKeys.boardFiles,
   ],
   "notifications.changed": [queryKeys.notifications],
   "integrations.changed": [queryKeys.integrations],
@@ -46,7 +48,8 @@ export const EVENT_REFETCHES: Partial<Record<EventType, ReadonlyArray<QueryKey>>
   "skills.changed": [queryKeys.skillLibrary, [...queryKeys.fleet, "skills"], ["skills"]],
   // An automation's line, and what an agent asks for on one, name the other boards whose projects have it on themselves,
   // those that aren't archived.
-  "boards.changed": [queryKeys.boards, queryKeys.sail, queryKeys.customAutomations],
+  // Boards that come or go bring their switches or take them along.
+  "boards.changed": [queryKeys.boards, queryKeys.sail, queryKeys.customAutomations, queryKeys.boardFiles],
   // What a machine is ready for goes by the providers in use.
   "providers.changed": [queryKeys.agentModels, queryKeys.machineProviders, queryKeys.fleet],
   // Written in another window, or on another board of the server: most settings are one for all of them.

@@ -116,8 +116,18 @@ describe("parseSettingsTarget", () => {
     expect(parseSettingsTarget("integrations.fleet")).toEqual({ page: "cortex", anchor: "server.fleet" });
     expect(redirectSettingsTarget("integrations.devices.add")).toBe("server.devices.add");
     expect(redirectSettingsTarget("integrations.boards.files")).toBe("server.boards.files");
+    expect(redirectSettingsTarget("integrations.boards.import")).toBe("server.boards.files");
     expect(redirectSettingsTarget("integrations.server.move")).toBe("server.moves.move");
     expect(redirectSettingsTarget("integrations.github.app")).toBe("integrations.github.app");
+  });
+
+  it("sends the rows of board files and of the old boards to where those are now", () => {
+    expect(parseSettingsTarget("server.boards.old-bring")).toEqual({ page: "boards", anchor: "server.boards.old" });
+    expect(redirectSettingsTarget("server.boards.old-brought")).toBe("server.boards.old");
+    expect(redirectSettingsTarget("server.boards.import")).toBe("server.boards.files");
+    expect(redirectSettingsTarget("server.boards.export")).toBe("server.boards.list");
+    for (const id of ["old", "files", "list", "new"])
+      expect(redirectSettingsTarget(`server.boards.${id}`)).toBe(`server.boards.${id}`);
   });
 
   it("sends the model settings that moved to where they are now", () => {
