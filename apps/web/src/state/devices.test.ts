@@ -2,7 +2,7 @@ import type { DeviceList, ListedDevice } from "@repo/contracts";
 import { QueryClient } from "@tanstack/react-query";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { pinBoard } from "~/lib/boardAddress";
-import { changeDevice, devicesKey, makeCredential } from "./devices";
+import { changeDevice, devicesKey, makeCredential, setCanManage } from "./devices";
 
 // A write first learns the page's board when the address doesn't name one: this page is on "main".
 pinBoard("main");
@@ -91,4 +91,38 @@ it("keeps the device, and says why, when revoking it fails", async () => {
   answer(500, { error: { code: "INTERNAL", message: "It broke" } });
   await expect(changeDevice(client, "a", { method: "DELETE" })).rejects.toThrow("It broke");
   expect(listed()).toEqual(["a", "b"]);
+});
+
+it("shows a new permission at once, and keeps it when the server took it", async () => {
+  let shown: boolean | undefined;
+  const row = () => client.getQueryData<DeviceList>(devicesKey)!.devices[0]!;
+  fetched.mockImplementationOnce(async () => {
+    shown = row().canManage;
+    return new Response("{}", { status: 200, headers: { "content-type": "application/json" } });
+  });
+  await setCanManage(client, { id: "a", canManage: true });
+  expect([shown, row().canManage]).toEqual([true, true]);
+});
+
+it("puts the permission and the ask back when the change fails and the list can't be read either", async () => {
+  const askedAt = "2026-12-15T12:01:00.000Z";
+  const list = client.getQueryData<DeviceList>(devicesKey)!;
+  const devices = [
+    { ...device("a"), canManage: true },
+    { ...device("b"), askedAt },
+  ];
+  client.setQueryData<DeviceList>(devicesKey, { ...list, devices });
+  const broke = { error: { code: "INTERNAL", message: "It broke" } };
+  answer(500, broke);
+  answer(500, broke);
+  await expect(setCanManage(client, { id: "a", canManage: false })).rejects.toThrow("It broke");
+  await expect(setCanManage(client, { id: "b", canManage: true })).rejects.toThrow("It broke");
+  const read = {
+    queryKey: devicesKey,
+    queryFn: () => Promise.reject(new Error("no server")),
+    staleTime: 0,
+    retry: false,
+  };
+  await expect(client.fetchQuery(read)).rejects.toThrow("no server");
+  expect(client.getQueryData<DeviceList>(devicesKey)?.devices).toEqual(devices);
 });

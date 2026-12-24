@@ -83,17 +83,37 @@ export function useRevokeDevice() {
   });
 }
 
-/** The switch: whether a device can manage Cortex. It shows the change at once, and goes back when it is refused. */
+/**
+ * Shows the change at once. A write that fails puts back what was shown before it, itself: the list may not be readable
+ * either, and would go on saying that a device lost a permission it still has.
+ */
+export async function setCanManage(
+  client: QueryClient,
+  { id, canManage }: { id: string; canManage: boolean },
+): Promise<void> {
+  await client.cancelQueries({ queryKey: devicesKey });
+  const before = client.getQueryData<DeviceList>(devicesKey)?.devices.find((d) => d.id === id);
+  const show = (shown: Pick<ListedDevice, "canManage" | "askedAt">) =>
+    patchList(client, (devices) => devices.map((d) => (d.id === id ? { ...d, ...shown } : d)));
+  show({ canManage, askedAt: null });
+  try {
+    await api<unknown>(canManagePath(id), { method: "PUT", body: { canManage } });
+  } catch (error) {
+    if (before) show({ canManage: before.canManage, askedAt: before.askedAt });
+    throw error;
+  }
+}
+
+/** The switch: whether a device can manage Cortex. */
 export function useSetCanManage() {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: async ({ id, canManage }: { id: string; canManage: boolean }) => {
-      await client.cancelQueries({ queryKey: devicesKey });
-      patchList(client, (devices) => devices.map((d) => (d.id === id ? { ...d, canManage, askedAt: null } : d)));
-      await api<unknown>(canManagePath(id), { method: "PUT", body: { canManage } });
-    },
+    // One after another: a second change would else take the first one's unconfirmed value for what to put back.
+    scope: { id: "can-manage" },
+    mutationFn: (change: { id: string; canManage: boolean }) => setCanManage(client, change),
     onError: failed("Couldn't change who can manage Cortex"),
-    onSettled: () => settled(client),
+    // Not waited for, as the next change is held back until this one is done.
+    onSettled: () => void settled(client),
   });
 }
 
