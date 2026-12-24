@@ -1,6 +1,13 @@
 // Pure helpers for the settings page: its pages under their headings, the sections each shows, where old targets
 // moved, and the provider or automation a target picks.
-import { PROVIDERS, SAIL_RECURRING, ProviderId, type SessionInfo } from "@repo/contracts";
+import {
+  NOTIFICATION_KIND_SWITCH,
+  NotificationKind,
+  PROVIDERS,
+  SAIL_RECURRING,
+  ProviderId,
+  type SessionInfo,
+} from "@repo/contracts";
 import { keybindingGroups } from "../keybindings.logic";
 
 /** Every settings page: its address is `/settings/<id>`. */
@@ -68,11 +75,15 @@ export const SETTINGS_GROUPS: ReadonlyArray<SettingsGroupDef> = [
         id: "general",
         label: "General",
         sections: [
+          section(
+            "board.view",
+            "Board",
+            ["cards", "lanes"],
+            ["board.appearance.scroll-to-task", "board.appearance.pinned-lane-height"],
+          ),
           section("board.notifications", "Notifications", ["pop-ups", "alerts"]),
           section("board.desktop", "Desktop app", [
             "cortex",
-            "board on screen",
-            "switch board",
             "updates",
             "update",
             "version",
@@ -109,9 +120,10 @@ export const SETTINGS_GROUPS: ReadonlyArray<SettingsGroupDef> = [
         id: "projects",
         label: "Projects",
         sections: [
-          // The project picked at the top of the page: itself, and the few settings it sets over the board's.
-          section("project.general", "Project details", ["name", "icon", "folder", "workspace"]),
-          section("project.checks", "Checks on each machine", [
+          // The project picked in the list: itself, and the few settings it sets over the board's.
+          section("project.general", "Project", ["name", "icon", "folder", "workspace", "runs on"]),
+          section("project.checks", "Checks", [
+            "machine",
             "checklist",
             "prerequisites",
             "pnpm",
@@ -120,14 +132,14 @@ export const SETTINGS_GROUPS: ReadonlyArray<SettingsGroupDef> = [
             "propose",
             "verify",
           ]),
-          section("project.overrides", "This project's overrides", [
+          section("project.overrides", "Planning and review per project", [
             "per project",
             "override",
             "planning skill",
             "review skill",
             "reviewer model",
           ]),
-          section("project.danger-zone", "Danger zone", ["archive", "move", "board", "delete"]),
+          section("project.danger-zone", "Archive or delete", ["archive", "move", "board", "delete"]),
           section("board.data.archived-projects", "Archived projects", ["restore", "unarchive"]),
         ],
       },
@@ -135,8 +147,12 @@ export const SETTINGS_GROUPS: ReadonlyArray<SettingsGroupDef> = [
         id: "tasks",
         label: "Tasks",
         sections: [
-          section("tasks.review", "Review", ["local review", "rounds", "board reviewer", "skill"]),
-          section("tasks.planning", "Planning", ["plan tasks", "planning skill", "bulk planning"]),
+          section(
+            "tasks.review",
+            "Planning and review",
+            ["local review", "rounds", "backup reviewer", "board reviewer", "skill", "plan tasks", "bulk planning"],
+            ["tasks.planning.skill", "agents.operations.reviewer", "agents.operations.boardReviewer"],
+          ),
           section(
             "board.data.recently-deleted",
             "Recently deleted",
@@ -156,12 +172,18 @@ export const SETTINGS_GROUPS: ReadonlyArray<SettingsGroupDef> = [
             "github app",
             "connect github",
           ]),
-          section("integrations.tickets", "Ticket systems", ["jira", "linear", "issue keys", "presets"]),
+          section("integrations.tickets", "Issue trackers", [
+            "ticket systems",
+            "jira",
+            "linear",
+            "issue keys",
+            "presets",
+          ]),
           section(
             "tasks.new-tasks.issue-import",
-            "Issue import",
-            ["new tasks", "tickets", "github issues"],
-            ["tasks.new-tasks.import-enabled"],
+            "Importing issues",
+            ["issue import", "new tasks", "tickets", "github issues"],
+            ["tasks.new-tasks.import-enabled", "agents.operations.issueImport"],
           ),
         ],
       },
@@ -454,9 +476,18 @@ const MOVED: ReadonlyArray<[from: string, to: string]> = [
   ["integrations", "source-control"],
   ["server", "cortex"],
   ["project", "projects"],
+  // Switches that are gone, from when Appearance had the board's.
+  ["board.appearance.priority-lane", "board.view"],
+  ["board.appearance.side-nav", "board.view"],
+  ["board.appearance.sail-countdown", "board.view"],
+  ["board.desktop.board", "board.desktop"],
+  ["board.desktop.release-notes", "board.desktop.version"],
   // Sections whose parts went to different pages.
   ["board.data", "board.data.backup"],
   ["tasks.new-tasks", "tasks"],
+  // Planning was a section of its own on Tasks, and the ticket systems a card.
+  ["tasks.planning", "tasks.planning.skill"],
+  ["integrations.tickets.status", "integrations.tickets"],
   // Providers and Models as pages of their own, before Agents gathered them.
   ["providers.*", "agents.providers.*"],
   ["models.*", "agents.models.*"],
@@ -532,6 +563,14 @@ function providerRow(target: string): string {
   return PROVIDERS[provider.data].cli ? `agents.providers.${id}.cli-path` : `agents.providers.${id}`;
 }
 
+/** The switch a kind of notification follows, for a link from when each kind had its own. */
+function notificationRow(target: string): string {
+  const kind = NotificationKind.safeParse(/^board\.notifications\.kind-(.+)$/.exec(target)?.[1]);
+  if (!kind.success) return target;
+  const by = NOTIFICATION_KIND_SWITCH[kind.data];
+  return by ? `board.notifications.group-${by}` : "board.notifications";
+}
+
 /** Whether a target is on the Automations page's Runs tab, which has a path of its own. */
 export const isRunsTarget = (target: string | null | undefined): boolean => !!target && isUnder(target, "sail.runs");
 
@@ -562,7 +601,7 @@ const PROJECT_OVERRIDE_ROWS: ReadonlyArray<[string, string]> = [
  */
 export function redirectSettingsTarget(target: string, project?: string | null): string {
   if (isSettingsPage(target)) return target;
-  const now = providerRow(moved(target));
+  const now = notificationRow(providerRow(moved(target)));
   if (!project) return now;
   return PROJECT_OVERRIDE_ROWS.find(([row]) => row === now)?.[1] ?? now;
 }

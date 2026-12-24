@@ -1221,7 +1221,13 @@ project's. No machine owns a task before it starts; the pick only says where it 
   machine on the board, it isn't: the card says it once. The first and second machines to join (or come in from the
   server's list) publish the board's planned cards and their detail (`task.upserted`, `task.detail_changed`), an
   archived lane's left out, so open pages and panels follow, as removing one does. Its sidebar row is the badge alone, and the panel's flags
-  strip leaves it to the Run on chip (`stripFlags`). Nothing ever picks a machine for the user.
+  strip leaves it to the Run on chip (`stripFlags`).
+- **The only machine needs no choosing.** With one machine connected, it is the choice of every project with a repository that has none, or whose
+  machine has left (`followOnlyMachine` in `services/projects.ts`). It is saved as the project's own `runOn`, when the machine joins, when a project is made
+  when a project comes back with a task restored from a backup, and when a board opens or is restored (`placeProjects` in `boards/boardMachines.ts`), and the owner's approvals go with it. So a second machine moves nothing: projects stay on the
+  first until the user changes **Runs on**, which Settings shows from two machines on, and one made after that starts with no machine. When one of two
+  leaves, its projects go to the one that is left. A project on Any machine, one keyed by a folder on a machine and a task set to
+  **No machine** stay as they are. Between several machines nothing picks one for the user.
 - **A chosen machine is the only one that may run it.** There is no fallback to another. To let Cortex pick, the user
   chooses [Any machine](#any-machine) instead, for the task, its epic or its project.
 - **Which automations run.** Start planned, Review PRs, Fix PRs, Merge ready PRs and Task sessions act on tasks a
@@ -1774,8 +1780,8 @@ may be out of date (`stale`). Propose again clears it. Nothing proposes checks a
 `GET /api/fleet/:id/projects` gives each project's rows on that machine as `checks` (null while the checklist is
 off or has no accepted check, or the folder isn't set up there).
 
-**Where it shows.** Settings › Projects › **Checks on each machine** (`ProjectChecklistSection.tsx`, for a project with
-a repository): Propose checks (Propose again once there is a list) and the on/off switch, the agent's run and which
+**Where it shows.** Settings › Projects › **Checks** (`ProjectChecklistSection.tsx`, for a project with
+a repository or a folder on a machine). Until there is a check it is one row, with Write my own and Suggest checks. After that: Propose checks (Propose again once there is a list) and the on/off switch, the agent's run and which
 machine's checkout it read when ("Proposed by an agent from engine's checkout 3 hours ago"), and the out-of-date
 callout, then the checks, drafts dashed with Accept / Edit / Discard, accepted ones with a badge per machine, then the
 verify step: the committed one, why the file isn't one, or the suggestion with Copy file, the path to commit it at and
@@ -2792,7 +2798,7 @@ switch on. For an agent without a real one, set a stand-in script as the provide
 | `apps/server/src/fleet/cortex/projectChecks.ts`                                       | On Cortex: running each project's checks on its machines, the schedule, judging, `stale`                                                           |
 | `apps/server/src/integrations/git/stackFingerprint.ts`                                          | What a checklist was made from: lockfiles, version files, CI workflows                                                                             |
 | `apps/web/src/components/settings/projects/ProjectChecklistSection.tsx`, `projectChecklist.logic.ts` | Project settings' checklist editor, and what of a project's checks needs the user                                                       |
-| `apps/web/src/components/settings/projects/ProjectMachineFolderRows.tsx` | A project's folder on each machine, with the Set up dialog (`SetUpCheckoutDialog.tsx`) and its T3 Code line (`CheckoutT3Line.tsx`) |
+| `apps/web/src/components/settings/projects/ProjectMachineFolderRow.tsx` | A project's folder on each machine, with the Set up dialog (`SetUpCheckoutDialog.tsx`) and its T3 Code line (`CheckoutT3Line.tsx`) |
 | `apps/web/src/components/handoff/machineT3.logic.ts`, `useHeldT3Entry.ts`                   | The hand-off's T3 Code entry for a task on a machine: on, or off with why                                                                          |
 | `apps/server/src/mcp/runnerTools.ts`                                                        | The tools on a runner: every call passed on to Cortex, what is refused, `PASS_THROUGH_INSTRUCTIONS`                                                |
 | `packages/contracts/src/fleet/machineJobs.ts`, `machineProjectJobs.ts`, `machineOperations.ts`    | Jobs, task-less operations, the settings and transcript requests                                                                                   |

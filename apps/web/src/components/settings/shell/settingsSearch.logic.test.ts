@@ -53,13 +53,13 @@ describe("searchSettings", () => {
   });
 
   it("finds generated rows: notification kinds and model tiers", () => {
-    expect(ids("checks failing")).toContain("board.notifications.kind-pr_checks_failing");
+    expect(ids("checks failing")).toContain("board.notifications.group-pull_requests");
     expect(ids("deep")).toContain("agents.models.tiers.deep");
   });
 
   it("returns a sub-section after a row of the same rank", () => {
-    // Both "Review skill" (a row) and the sub-section "Review" match; the exact title wins first.
-    expect(ids("review")[0]).toBe("tasks.review");
+    // Both "Review skill" (a row) and the sub-section "Planning and review" match; the exact title wins first.
+    expect(ids("planning and review")[0]).toBe("tasks.review");
     const found = ids("review skill");
     expect(found.indexOf("tasks.review.skill")).toBeLessThan(found.indexOf("tasks.review"));
   });

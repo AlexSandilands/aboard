@@ -24,7 +24,7 @@ import { AppError, needsRunner, notFound } from "../errors.ts";
 import { GIT_LOCATION_VARS } from "../integrations/childEnv.ts";
 import { canonicalPath } from "../sail/worktrees.ts";
 import { approveDefaultMachine } from "./approvals.ts";
-import type { Core } from "./core.ts";
+import type { Core, Effects } from "./core.ts";
 import { isOwner } from "./requester.ts";
 import type { ProjectRef, ProjectsService } from "./types.ts";
 
@@ -322,6 +322,29 @@ export function createProjectsService(
     const project = repos.projects.get(id);
     if (!project) throw notFound("Project", id);
     return project;
+  };
+
+  /**
+   * Where a project runs: its own choice, or with none (or one that has left the board) the only connected machine.
+   * Saved as the project's choice, so a second machine joining moves nothing (fleet.md#choosing-the-machine). A
+   * project with no repository has nothing to clone there, and one keyed by a folder has its machine.
+   */
+  const runOnOf = (project: Project): string | null => {
+    const chosen = project.runOn ?? null;
+    if (!repos.inCloud || !project.repository || project.onMachine || chosen === ANY_MACHINE) return chosen;
+    const machines = repos.fleet.all();
+    if (chosen && machines.some((m) => m.id === chosen)) return chosen;
+    return machines.length === 1 ? machines[0]!.id : chosen;
+  };
+  /**
+   * A project's tasks not started yet follow its machine: their cards say when they have none to start on, and the
+   * machine is part of what the owner approved (approvals.ts), which `approve` carries over.
+   */
+  const machineChanged = (fx: Effects, id: string, before: string | null, approve: boolean): void => {
+    for (const status of ["backlog", "planned"] as const) {
+      for (const task of repos.tasks.list({ projectId: id, status, includeArchived: true })) fx.task(task.id);
+    }
+    if (approve) approveDefaultMachine(repos, id, before);
   };
 
   // Projects being moved to another board (ADR 0040), with why: nothing else changes them or their tasks meanwhile.
@@ -797,10 +820,29 @@ export function createProjectsService(
           createdAt: now,
           updatedAt: now,
         };
+        project.runOn = runOnOf(project);
         repos.projects.insert(project);
         keepKeyFolder(null, project);
         fx.project(project.id);
         return project;
+      });
+    },
+
+    followOnlyMachine() {
+      const placed = repos.projects
+        .list(true)
+        // One on its way to another board is that board's to place.
+        .filter((project) => !locked.has(project.id))
+        .map((project) => ({ project, runOn: runOnOf(project) }))
+        .filter(({ project, runOn }) => runOn !== (project.runOn ?? null));
+      if (placed.length === 0) return;
+      core.write((fx) => {
+        for (const { project, runOn } of placed) {
+          repos.projects.update({ ...project, runOn, updatedAt: nowIso() });
+          fx.project(project.id);
+          // The owner connected or removed the machine that decided it, so their yes stands.
+          machineChanged(fx, project.id, project.runOn ?? null, true);
+        }
       });
     },
 
@@ -864,6 +906,7 @@ export function createProjectsService(
             checkout: hooks.checkout ?? unknownCheckout,
           });
         }
+        next.runOn = runOnOf(next);
         if (input.collapsed !== undefined) next.collapsed = input.collapsed;
         if (input.archived !== undefined)
           next.archivedAt = input.archived ? (current.archivedAt ?? next.updatedAt) : null;
@@ -874,13 +917,8 @@ export function createProjectsService(
         // Automations page and machines' configs are refreshed now, not at the next Sail change.
         const onMachineOf = (p: Project) => (p.onMachine ? `${p.onMachine.machineId}\n${p.onMachine.folder}` : null);
         if (onMachineOf(next) !== onMachineOf(current) || next.repository !== current.repository) fx.sail();
-        // Its tasks not started yet follow the default: their cards say when they have no machine to start on, and the
-        // machine is part of what the owner approved (approvals.ts).
-        if (repos.inCloud && next.runOn !== current.runOn) {
-          for (const status of ["backlog", "planned"] as const) {
-            for (const task of repos.tasks.list({ projectId: id, status, includeArchived: true })) fx.task(task.id);
-          }
-          if (isOwner()) approveDefaultMachine(repos, id, current.runOn ?? null);
+        if (repos.inCloud && next.runOn !== (current.runOn ?? null)) {
+          machineChanged(fx, id, current.runOn ?? null, isOwner());
         }
         // Clients drop an archived lane's tasks; unarchiving must send them back.
         if (current.archivedAt && !next.archivedAt) {

@@ -233,6 +233,45 @@ describe("a machine of a server with several boards", { timeout: 30_000 }, () =>
     await until(async () => expect(await listed(`/b/${side}`)).toMatchObject({ online: false }));
   });
 
+  it("runs every board's projects while it is the only one, and those of a board that opens then", async () => {
+    const server = await start({});
+    const side = (await server.boards!.create({ name: "Side", color: 3 })).id;
+    const boards = () => [server.ctx, boardCtx(server, side)];
+    const make = (title: string) =>
+      boards().map(({ services }) => services.projects.create({ title, repository: `github.com/acme/${title}` }).id);
+    const runOn = (ids: string[]) => boards().map(({ services }, i) => services.projects.get(ids[i]!).runOn);
+    const connect = (name: string) =>
+      asOwner(() =>
+        server.ctx.services.fleet.add({
+          instanceId: randomUUID(),
+          name,
+          routes: [{ kind: "socket", deviceId: name }],
+        }),
+      ).id;
+
+    const app = make("app");
+    expect(runOn(app)).toEqual([null, null]);
+    const engine = connect("engine");
+    expect(runOn(app)).toEqual([engine, engine]);
+
+    // A second moves nothing, and nothing is chosen for a project made or a board opened with two to choose from.
+    const studio = connect("studio");
+    const later = make("later");
+    expect(runOn(app)).toEqual([engine, engine]);
+    expect(runOn(later)).toEqual([null, null]);
+    await server.boards!.archive(side);
+    await server.boards!.restore(side);
+    expect(runOn(later)).toEqual([null, null]);
+
+    // Back to one, which left while a board was archived: that board follows as it opens.
+    await server.boards!.archive(side);
+    asOwner(() => server.ctx.services.fleet.remove(engine));
+    expect(server.ctx.services.projects.get(later[0]!).runOn).toBe(studio);
+    await server.boards!.restore(side);
+    expect(runOn(app)).toEqual([studio, studio]);
+    expect(runOn(later)).toEqual([studio, studio]);
+  });
+
   it("is removed from every board when one removes it, which gives its tasks back there too", async () => {
     const server = await start({});
     const home = server.boards!.defaultId();

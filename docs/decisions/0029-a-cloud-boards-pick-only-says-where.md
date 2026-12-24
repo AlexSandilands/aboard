@@ -2,6 +2,8 @@
 
 Status: Accepted, amended by [0039](0039-any-machine-cortex-picks-and-a-machine-asks-before-it-starts.md): a task can be set
 to run on Any machine, and the board picks one when it starts, and by [0042](0042-runners-pass-every-call-through-to-cortex.md) (#405): starting records the machine and hands no copy over.
+The only connected machine is
+every project's choice without anyone making it, and stays it when a second joins (see [fleet.md](../features/fleet.md#choosing-a-machine-on-cortex)).
 Since #401 every server is a Cortex, so this holds on all of them and [0023](0023-picking-a-machine-hands-the-task-over.md) is retired
 
 Amends [0023](0023-picking-a-machine-hands-the-task-over.md) for a [cloud server](0025-cortex-cloud-server.md). A board on a

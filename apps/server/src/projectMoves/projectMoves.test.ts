@@ -1031,6 +1031,51 @@ describe("a moved folder project", () => {
   );
 });
 
+describe("a machine that joins while a project moves", () => {
+  for (const ends of ["moved", "stays"] as const) {
+    it(
+      `runs the project where it is once the move ends, when it ${ends}`,
+      async () => {
+        // Called while the project is locked, its images copied and its rows not yet read.
+        let whileLocked = () => {};
+        const s = await cortexHere({
+          ...quiet,
+          projectMoveCrash: (at: MovePoint) => {
+            if (at === "images") whileLocked();
+          },
+        });
+        const main = s.host.defaultId();
+        const personal = (await s.add("Personal")).id;
+        const A = ctxOf(s, main);
+        const project = A.services.projects.create({ title: "App", repository: "github.com/acme/app" });
+        const task = A.services.tasks.create({
+          projectId: project.id,
+          title: "Ship",
+          plan: { phases: [{ title: "Do", steps: [{ title: "Step" }] }] },
+        });
+        let engine = "";
+        whileLocked = () => {
+          engine = A.services.fleet.add({
+            instanceId: randomUUID(),
+            name: "engine",
+            routes: [{ kind: "socket", deviceId: "engine" }],
+          }).id;
+          expect(A.services.projects.get(project.id).runOn).toBeNull();
+          if (ends === "stays") throw new Error("The disk is full");
+        };
+        const res = await move(s, main, { projectId: project.id, to: { board: personal } });
+        expect(res.ok).toBe(ends === "moved");
+        expect(engine).not.toBe("");
+        const { services } = ctxOf(s, ends === "moved" ? personal : main);
+        expect(services.projects.get(project.id).runOn).toBe(engine);
+        expect(services.tasks.summary(task.id).projectId).toBe(project.id);
+        expect(services.projects.lockedForMove(project.id)).toBeNull();
+      },
+      TIMEOUT.timeout,
+    );
+  }
+});
+
 describe("a moved project's folder on machines", () => {
   /** One machine, laptop, that has the project's folder set up for the board it leaves. */
   const withMachine = (s: BoardsServer, from: string, to: string, projectId: string) => {

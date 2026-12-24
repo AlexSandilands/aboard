@@ -163,7 +163,7 @@ export function ProjectReviewerRow({ project }: { project: Project }) {
     <SettingsRow
       id="project.overrides.reviewer"
       title="Reviewer model"
-      info={`${OPERATION_DESCRIPTIONS.reviewer} For this project it is also the board reviewer's model, which needs a provider that can return structured output. A task can still pick its own.`}
+      info={`${OPERATION_DESCRIPTIONS.reviewer} For this project it is also the backup reviewer's model, which needs a provider that can return structured output. A task can still pick its own.`}
       override={
         project.reviewModel
           ? { label: "reviewer model", onReset: () => updateProject.mutate({ id: project.id, reviewModel: null }) }
@@ -171,14 +171,16 @@ export function ProjectReviewerRow({ project }: { project: Project }) {
       }
       status={
         // Neither can run: one line, not each reason naming its role and the same page.
-        !reviewer.ok && !board.ok ? (
+        !project.reviewModel && reviewer.ok && board.ok ? (
+          "What Tasks says, unless you pick one here."
+        ) : !reviewer.ok && !board.ok ? (
           <span>
             Needs a provider: <SettingsLink to="agents.providers">Providers</SettingsLink>
           </span>
         ) : (
           <>
-            <span className="block">Reviewer subagent: {line(reviewer)}</span>
-            <span className="block">Board reviewer: {line(board)}</span>
+            <span className="block">Reviewer: {line(reviewer)}</span>
+            <span className="block">Backup reviewer: {line(board)}</span>
           </>
         )
       }
@@ -186,7 +188,7 @@ export function ProjectReviewerRow({ project }: { project: Project }) {
         <ModelChoicePicker
           op="reviewer"
           value={project.reviewModel}
-          inherit={{ label: "Board's setting", detail: inheritDetail("reviewer", {}, settings) }}
+          inherit={{ label: "Default", detail: inheritDetail("reviewer", {}, settings) }}
           ariaLabel={`Reviewer model for ${project.title}`}
           size="sm"
           className={CONTROL_PICKER}

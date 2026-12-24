@@ -12,6 +12,7 @@ import type { createTestHarness } from "../../test/harness.ts";
 import { asOwner } from "../../test/signIn.ts";
 import { AppError } from "../../errors.ts";
 import { defineOperation, type MachineOperation } from "../runner/operations.ts";
+import { leaveUnplaced } from "../../test/unplaced.ts";
 
 // A project's folder on a machine, end to end (ADR 0019): the board's Projects view and Set up, the runner's checks
 // and record, and the hand-over that needs it.
@@ -334,6 +335,7 @@ describe("choosing a machine for a project's tasks", () => {
   it("refuses a machine the project isn't set up on, for a task and for the project, until it is", async () => {
     const { board, machine, project, task, projects } = await choose();
     const s = board.services;
+    leaveUnplaced(s, project.id);
     expect(() => s.tasks.setRunOn(task.id, machine.id, "user")).toThrow("App isn't set up on engine: set it up first");
     expect(() => s.projects.update(project.id, { runOn: machine.id })).toThrow(
       "App isn't set up on engine: set it up first",
@@ -429,6 +431,7 @@ describe("the board's map of each project's folder on each machine", () => {
     await board.integrations.fleet.refresh(machine.id);
     expect(board.services.projectFolders.get(machine.id, project.id)).toMatchObject({ state: "missing" });
 
+    leaveUnplaced(board.services, project.id);
     notHeardFrom(pair);
     expect(projects.state(machine.id, project.id)).toBe("missing");
     expect(() => board.services.projects.update(project.id, { runOn: machine.id })).toThrow(

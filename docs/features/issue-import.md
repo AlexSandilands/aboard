@@ -56,7 +56,7 @@ and sends the run there as a task-less job; the machine runs its own CLI and ans
   issue's own title, its body cut to 4000 characters and its GitHub labels, and the import still succeeds.
 - **Ticket.** Only the model can read it, through the user's own MCP server for its system, on the provider chosen for
   the user's own MCP servers: the system's own **Provider**, else the board-wide choice, else the only provider switched
-  on ([Your own MCP servers](sail.md#your-own-mcp-servers)), on the system's **Import machine** (`import.ticket`,
+  on ([Your own MCP servers](sail.md#your-own-mcp-servers)), on the system's import machine (`import.ticket`,
   [On a machine](#on-a-machine)). The board never installs a server anywhere: the user
   sets it up in that CLI. Before the run, the machine reads that CLI's own list of servers (`listUserMcpServers`:
   `claude mcp list`, `codex mcp list --json`, agy's `mcp_config.json`), and an import whose tools name a server it
@@ -74,7 +74,7 @@ and sends the run there as a task-less job; the machine runs its own CLI and ans
   for every system: it names the system and the key, says to read only, and puts the system's `importInstructions`
   (how to read its tickets, what an epic is, how to find its children) in a fenced configuration block, written by the
   user and not by anyone who can edit tickets. If the system lists no import tools, the import fails before running
-  with "Add import tools to <system> in Settings → Source control & issues → Ticket systems". If the model has no tool that works,
+  with "Add the tools it may use to <system> in Settings → Source control & issues". If the model has no tool that works,
   or can't read the ticket, it fails and says why.
   A ticket run also sets `MCP_CONNECTION_NONBLOCKING=false` in the CLI's environment (`importEnv`). `claude -p`
   connects MCP servers in the background, and `--tools ""` also drops `ToolSearch`, which is what would wait for a
@@ -111,7 +111,7 @@ ticket still counts what it spent. The machine side is `fleet/runner/importOpera
 operation has (`operationCandidates`: connected, works for the board, the import's own provider signed in, has the
 capability):
 
-- A ticket whose system names an **Import machine** runs there only: the system's MCP servers are set up on it. While it
+- A ticket whose system names a machine (**Read them on**) runs there only: the system's MCP servers are set up on it. While it
   can't take the job, the import waits. Once that machine is removed, the import fails saying to pick another.
 - Otherwise any connected machine that can; one whose CLI for the provider has every server the import tools name, as
   it last reported its MCP servers (the `userMcp` part of [its report](plan-limits.md#each-machines-report)), goes
@@ -213,7 +213,7 @@ the write-looking ones by the same list.
 Claude Code's allow rules take a glob only after a literal `mcp__<server>__` prefix (a `*` in the server
 part is skipped), so "any read-only tool on any server" can't be written, and the board doesn't guess tool names for a
 tracker it knows nothing about. The run is allowed only the system's **import tools** (`importTools`, rules like
-`mcp__atlassian__getJiraIssue`, as custom automations take them), set per system under **Settings → Source control & issues → Ticket systems**. The presets leave them empty, because the server's name is the user's.
+`mcp__atlassian__getJiraIssue`, as custom automations take them), set per system under **Settings → Source control & issues**, in the tracker's **Tools it may use**. The presets leave them empty, because the server's name is the user's.
 
 `dontAsk` denies what nothing allows, but it does allow whatever the user's own settings already allow, and a
 blanket rule such as `mcp__atlassian` there would let an injected request create or comment on a ticket. So
@@ -288,7 +288,7 @@ lock a run down to read untrusted input: Claude Code, Antigravity, or Codex with
 needs the user's own MCP servers (`IMPORT_TICKET_NEEDS`, `userMcp`), so it runs only on the provider chosen for them,
 and a model typed for Issue import on another provider refuses it. With no such provider, a GitHub issue imports
 as written (the log says why) and a ticket import fails with the reason. A tier runs its model for that provider at
-its effort; a tier with none leaves `--model` off, so the CLI's own default runs. It is set under Settings → Models → Operations, whose line says which model it resolves to. It was `issueImportModel` (default `haiku`) before 041_operation_models, which moved a saved one
+its effort; a tier with none leaves `--model` off, so the CLI's own default runs. It is set under Settings → Source control & issues → Importing issues, whose line says which model it resolves to. It was `issueImportModel` (default `haiku`) before 041_operation_models, which moved a saved one
 over as that model on Claude Code; an install that never saved one now runs the light tier.
 
 ## Decisions

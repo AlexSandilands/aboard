@@ -18,8 +18,8 @@ import {
   ModelProfile,
   type ModelTiers,
   type ModelTierSetting,
-  type NotificationKind,
   type NotificationSettings,
+  type NotificationSwitch,
   readOperationModels,
   PROVIDERS,
   ProviderSetting,
@@ -288,12 +288,12 @@ function offeredProviderList(next: readonly ProviderSetting[], current: readonly
 
 /** Notification settings as stored: only what the user set. */
 interface StoredNotificationSettings {
-  kinds?: Partial<Record<NotificationKind, boolean>>;
+  switches?: Partial<Record<NotificationSwitch, boolean>>;
 }
 
-/** The stored notification settings over the defaults, so a kind added later follows its default. */
+/** The stored notification settings over the defaults, so a switch added later follows its default. */
 const mergeNotificationSettings = (stored: StoredNotificationSettings | undefined): NotificationSettings => ({
-  kinds: { ...DEFAULT_NOTIFICATION_SETTINGS.kinds, ...stored?.kinds },
+  switches: { ...DEFAULT_NOTIFICATION_SETTINGS.switches, ...stored?.switches },
 });
 
 /**
@@ -488,11 +488,11 @@ export function createSettingsService(
         if (input.socialNetwork !== undefined) repos.settings.set("socialNetwork", input.socialNetwork);
         if (input.trashRetentionDays !== undefined) repos.settings.set("trashRetentionDays", input.trashRetentionDays);
         if (input.notifications !== undefined) {
-          // Only the switches the user set are stored, not the merged record: a kind that isn't there follows the
+          // Only the switches the user set are stored, not the merged record: one that isn't there follows the
           // default, so changing a default later reaches everyone who never touched that switch.
           const stored = repos.settings.all().get("notifications") as StoredNotificationSettings | undefined;
           repos.settings.set("notifications", {
-            kinds: { ...stored?.kinds, ...input.notifications.kinds },
+            switches: { ...stored?.switches, ...input.notifications.switches },
           } satisfies StoredNotificationSettings);
         }
       };

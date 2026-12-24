@@ -383,7 +383,6 @@ function BoardContent({ board, projectFilter }: { board: BoardSnapshot; projectF
   useBoardFlip(board);
   const queryClient = useQueryClient();
   const filters = useBoardFilters();
-  const priorityLane = useBoardView((s) => s.showPriorityLane);
   const pinPriorityLane = useBoardView((s) => s.pinPriorityLane);
   const showArchived = filters.archived;
   const archivedQuery = useArchivedTasks(showArchived);
@@ -421,13 +420,13 @@ function BoardContent({ board, projectFilter }: { board: BoardSnapshot; projectF
           labels: filters.labels,
           epicId: filters.epicId,
           inProgressOnly: filters.inProgress,
-          priorityLane,
+          priorityLane: true,
           taskFilters: filters,
         },
         archivedTasks,
         columnSorts,
       ),
-    [board, projectFilter, filters, priorityLane, archivedTasks, columnSorts],
+    [board, projectFilter, filters, archivedTasks, columnSorts],
   );
   // Keep unchanged lanes referentially stable across rebuilds so memoized lanes skip rendering.
   const [stableLanes, setStableLanes] = useState({ built: builtLanes, lanes: builtLanes });

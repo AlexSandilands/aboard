@@ -37,9 +37,10 @@ describe("migrateBoardView", () => {
     });
   });
 
-  it("keeps a v2 view, with the lane countdown under its new name", () => {
-    const view = { showPriorityLane: false, collapsedColumns: { done: false }, cellOverrides: {} };
-    expect(migrateBoardView({ ...view, showAutopilotTimer: false }, 2)).toEqual({ ...view, showSailTimer: false });
-    expect(migrateBoardView(view, 2)).toEqual(view);
+  it("drops the priority lane and Sail countdown switches of versions 2 and 3, on or off", () => {
+    const view = { pinPriorityLane: false, collapsedColumns: { done: false }, cellOverrides: {} };
+    expect(migrateBoardView({ ...view, showPriorityLane: false, showAutopilotTimer: false }, 2)).toEqual(view);
+    expect(migrateBoardView({ ...view, showPriorityLane: false, showSailTimer: false }, 3)).toEqual(view);
+    expect(migrateBoardView(view, 3)).toEqual(view);
   });
 });

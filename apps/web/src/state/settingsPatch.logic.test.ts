@@ -16,7 +16,7 @@ const baseSettings = (): AppSettings =>
       standard: { description: "Everyday", t3: null },
       deep: { description: null, t3: null },
     },
-    notifications: { kinds: { thread_waiting: true, pr_checks_failing: true } },
+    notifications: { switches: { needs_you: true, pull_requests: true } },
     keybindings: { "board.search": "mod+k" },
     machineName: "laptop",
     machineNameIsDefault: true,
@@ -49,13 +49,13 @@ describe("applySettingsPatch", () => {
     const next = applySettingsPatch(baseSettings(), {
       handoffMenus: { codex: false },
       modelTiers: { light: { description: "Cheap", t3: null } },
-      notifications: { kinds: { pr_checks_failing: false } },
+      notifications: { switches: { pull_requests: false } },
     });
     expect(next.handoffMenus).toEqual({ "claude-code": true, codex: false });
     expect(next.modelTiers.light.description).toBe("Cheap");
     expect(next.modelTiers.standard.description).toBe("Everyday");
     expect(next.notifications).toEqual({
-      kinds: { thread_waiting: true, pr_checks_failing: false },
+      switches: { needs_you: true, pull_requests: false },
     });
   });
 

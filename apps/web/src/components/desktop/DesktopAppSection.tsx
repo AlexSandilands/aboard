@@ -7,7 +7,7 @@ import { SettingsRow, SettingsSection } from "~/components/settings/shell/settin
 import { useNow } from "~/hooks/useNow";
 import { useDialogs } from "~/state/ui";
 import { updateStatusView } from "./desktopUpdate.logic";
-import { DesktopBoardRows } from "./DesktopBoardRows";
+import { CortexRow } from "./DesktopCortexRow";
 import { useDesktopBoards, type DesktopBoardsControl } from "./useDesktopBoards";
 import { useDesktopUpdate, type DesktopUpdate } from "./useDesktopUpdate";
 import { useReleaseNotes, type ReleaseNotes } from "./useReleaseNotes";
@@ -17,7 +17,7 @@ export function DesktopAppSection() {
   const update = useDesktopUpdate();
   // Null in a shell from before release notes, which then has no rows for them.
   const notes = useReleaseNotes();
-  // Null in a shell from before Cortex, which then has no board rows.
+  // Null in a shell from before Cortex, which then has no row for it.
   const boards = useDesktopBoards();
   if (!update) return null;
   return <DesktopAppRows update={update} notes={notes} boards={boards} />;
@@ -47,7 +47,7 @@ function DesktopAppRows({
   };
   return (
     <SettingsSection id="board.desktop.settings" title="Desktop app">
-      {boards ? <DesktopBoardRows control={boards} /> : null}
+      {boards ? <CortexRow control={boards} /> : null}
       <SettingsRow
         id="board.desktop.version"
         title={
@@ -93,7 +93,12 @@ function DesktopAppRows({
         }
         control={
           <>
-            {state.status === "ready" ? (
+            {notes ? (
+              <Button size="sm" variant="ghost" onClick={() => openReleaseNotes({ mode: "history" })}>
+                <ScrollTextIcon />
+                Release notes
+              </Button>
+            ) : state.status === "ready" ? (
               <Button size="sm" variant="ghost" onClick={update.openReleaseNotes}>
                 Release notes
               </Button>
@@ -146,31 +151,18 @@ function DesktopAppRows({
         />
       ) : null}
       {notes ? (
-        <>
-          <SettingsRow
-            id="board.desktop.release-notes"
-            title="Release notes"
-            description="What each version brought, newest first, from the project's GitHub releases."
-            control={
-              <Button size="sm" variant="outline" onClick={() => openReleaseNotes({ mode: "history" })}>
-                <ScrollTextIcon />
-                View
-              </Button>
-            }
-          />
-          <SettingsRow
-            id="board.desktop.show-release-notes"
-            title="Show release notes after updating"
-            description="Opens them on the first launch of a new version, with everything since the version you last saw."
-            control={
-              <Switch
-                aria-label="Show release notes after updating"
-                checked={notes.whatsNew.showReleaseNotes}
-                onCheckedChange={notes.setShowReleaseNotes}
-              />
-            }
-          />
-        </>
+        <SettingsRow
+          id="board.desktop.show-release-notes"
+          title="Show release notes after updating"
+          description="Opens them on the first launch of a new version, with everything since the version you last saw."
+          control={
+            <Switch
+              aria-label="Show release notes after updating"
+              checked={notes.whatsNew.showReleaseNotes}
+              onCheckedChange={notes.setShowReleaseNotes}
+            />
+          }
+        />
       ) : null}
     </SettingsSection>
   );

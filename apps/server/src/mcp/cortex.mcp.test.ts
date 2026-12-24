@@ -214,11 +214,11 @@ describe("MCP on a cloud server", () => {
 
     it("sets the machine the user named, and says what it waits for", async () => {
       const bridge = addMachine("bridge");
+      const engine = addMachine("engine");
       const created = await call("create_task", { repository, title: "First", phases, machine: "Bridge" });
       expect(runOnOf("#1")).toBe(bridge.id);
       expect(created.text).not.toContain("No machine");
       expect(created.text).toContain("Waiting for bridge: bridge is offline");
-      const engine = addMachine("engine");
       await call("update_task", { task: "#1", machine: "engine" });
       expect(runOnOf("#1")).toBe(engine.id);
       expect((await call("update_task", { task: "#1", machine: null })).text).toContain("No machine: ");

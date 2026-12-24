@@ -4,7 +4,8 @@ Board tasks: #247 (epic), #248.
 
 A ticket system is an issue tracker the user configured: Jira, Linear, an in-house tracker. The board knows none of
 them itself. Each system says what its keys and URLs look like, where a key's page is, and how an import reads one of
-its tickets. Ticket keys and URLs become `ticket` links, and a ticket can be pasted as a new task's title to import it
+its tickets. Settings calls them
+**Issue trackers**. Ticket keys and URLs become `ticket` links, and a ticket can be pasted as a new task's title to import it
 ([issue import](issue-import.md)). GitHub issues stay built in, as `issue` links.
 
 ## How it works
@@ -28,13 +29,13 @@ its tickets. Ticket keys and URLs become `ticket` links, and a ticket can be pas
 
 `mcpProvider` is the system's own pick of which provider runs its imports, for a tracker whose server the user set up
 in a different CLI from the rest ([Your own MCP servers](sail.md#your-own-mcp-servers)). The editor shows it as
-**Provider**, with "Board's choice" for absent, and warns when the provider that would run the import doesn't list a
+**Read issues with** under Advanced, with "Board's choice" for absent, and **Tools it may use** warns when the provider that would run the import doesn't list a
 server the import tools name.
 
 `importMachine` is where its imports run: Cortex has no CLI, so a ticket is read by an agent on one of the user's
 machines, through the MCP servers set up there ([On a machine](issue-import.md#on-a-machine)). The editor shows it as
-**Import machine**, a `MachinePicker` with "Any connected machine" for absent; **Import tools** and **Import
-instructions** end by naming it ("on engine", "on any connected machine"). On Any, a machine whose CLI has the servers
+**Read them on** under Advanced, a `MachinePicker` with "Any machine" for absent, only while there is a choice: more than one machine, or a
+chosen one that has left. On Any, a machine whose CLI has the servers
 the import tools name goes first. A ticket of a system whose machine is offline waits for it; one whose machine was
 removed fails, saying to pick another.
 
@@ -42,8 +43,28 @@ The schema refuses a pattern that doesn't compile, a URL pattern without a group
 on `http(s)`, and two systems with one id. The settings service stores blank optional fields as absent (an empty
 key pattern would match anywhere) and skips a stored system that no longer parses rather than failing reads.
 
-`ticketPresets.ts` holds Jira and Linear as example data, like `automationExamples.ts`: **Add → From the Jira preset**
-copies one into the list for the user to adjust. The board treats a system made from a preset like any other.
+`ticketPresets.ts` holds Jira and Linear as example data, like `automationExamples.ts`: **Add issue tracker → Jira**
+copies one into the list (**Another one** adds a blank one) for the user to adjust. The board treats a system made from a preset like any other.
+
+### Project keys
+
+Nobody has to write a regular expression: the editor asks for the **Project keys** and the **Address of an issue**
+(`linkTemplate`), and writes both patterns from them (`ticketPatterns.logic.ts`). `SHOP, PAY` with
+`https://acme.atlassian.net/browse/{key}` becomes `(?:SHOP|PAY)-\d+` and that address with the key in a group. No keys
+means any project's, leaving out the standards the presets leave out. The patterns themselves are under **Advanced**.
+
+- **Read back, not stored.** The keys field shows what the key pattern stands for (`keysOf`). The list says it too
+  ("SHOP-123, PAY-123", "Any project key").
+- **A pattern written by hand is never replaced.** A key pattern that isn't just keys reads as "Custom": the field is off. A URL
+  pattern is written again only when it is what the editor or a preset writes, for whatever keys: that is told from the URL
+  pattern and the address, so editing the key pattern under **Advanced** doesn't cut it off. A key pattern edited to other keys
+  puts those in the URL pattern too.
+- **A preset's example address** (`your-site`) names nobody's site, so until it is changed the URL pattern stays the preset's,
+  which takes any site, with the keys put in. So does a tracker with no address whose URL pattern is a preset's.
+- **What follows `{key}` in the address counts**, so `…?id={key}&project=shop` and `…&project=pay` are two trackers. Only a
+  path's last slash is left out. More may follow the address, but only as a new part of it (`/title`, `?…`, `&…`, `#…`), so
+  `project=shop` doesn't take `project=shop.eu`.
+- An existing tracker changes only when one of its fields is edited, and links on tasks never do.
 
 ### Classifying a link
 
@@ -83,7 +104,7 @@ URL was set, the old import tools that are valid rules, and `autoLink` off. The 
 
 An install that never listed Jira tools used to have the board guess them (`get_jira_issue` and the like, on every
 connected server). That guessing is gone: such a system starts with no import tools, and its imports fail with "Add
-import tools to Jira in Settings" until the user lists them once ([issue import](issue-import.md#which-tools-are-allowed)).
+the tools it may use to Jira in Settings → Source control & issues" until the user lists them once ([issue import](issue-import.md#which-tools-are-allowed)).
 
 A backup taken before 036 still restores: the restore loads its `jiraBaseUrl` and `issueImportJiraTools`
 (`RETIRED_EXPORTED_SETTINGS`) with the rest, and the migration converts them as the dump is upgraded.
@@ -119,5 +140,5 @@ A backup taken before 036 still restores: the restore loads its `jiraBaseUrl` an
 | `apps/server/src/db/codeMigrations.ts`                   | Jira settings into a system                                  |
 | `apps/server/src/services/settings.ts`                   | Normalizing, export, retired keys                            |
 | `apps/server/src/services/links.ts`                      | Classification and de-duplication on add                     |
-| `apps/web/src/components/settings/TicketSystemsSection.tsx` | The settings editor (`ticketSystems.logic.ts`)            |
+| `apps/web/src/components/settings/trackers/` | GitHub and the trackers in one split card (`ticketSystems.logic.ts`, `ticketPatterns.logic.ts`, both tested)            |
 | `apps/web/src/components/task/LinksSection.tsx`          | Ticket rows and the add-link preview                         |

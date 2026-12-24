@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { SETTINGS_PAGE_IDS } from "./settingsNav.logic";
 import {
+  filterProjects,
   filterScopeOptions,
   isScopedPage,
   overridingProjects,
@@ -8,6 +9,7 @@ import {
   scopeProject,
   scopeProjects,
   scopeSearch,
+  shortRepository,
   usesScopeSearch,
 } from "./settingsScope.logic";
 
@@ -42,6 +44,27 @@ describe("usesScopeSearch", () => {
   it("switches to a search box past six projects", () => {
     expect(usesScopeSearch(6)).toBe(false);
     expect(usesScopeSearch(7)).toBe(true);
+  });
+});
+
+describe("filterProjects", () => {
+  const projects = [
+    { title: "Storefront", repository: "github.com/acme/web" },
+    { title: "Notes", repository: null },
+  ];
+  it("matches a name or a repository, ignoring case and spaces", () => {
+    const found = (query: string) => filterProjects(projects, query).map((p) => p.title);
+    expect(found(" STORE ")).toEqual(["Storefront"]);
+    expect(found("acme/")).toEqual(["Storefront"]);
+    expect(found("null")).toEqual([]);
+    expect(found("")).toEqual(["Storefront", "Notes"]);
+  });
+});
+
+describe("shortRepository", () => {
+  it("leaves out GitHub's host, and no other", () => {
+    expect(shortRepository("github.com/acme/web")).toBe("acme/web");
+    expect(shortRepository("gitlab.com/acme/web")).toBe("gitlab.com/acme/web");
   });
 });
 

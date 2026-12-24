@@ -66,6 +66,7 @@ describe("where a task runs", () => {
 
   it("keeps a project's default, which a machine the board doesn't have can't be", () => {
     const { s, project, engine } = setup();
+    s.fleet.add({ instanceId: randomUUID(), name: "studio", routes });
     expect(s.projects.update(project.id, { runOn: engine.id }).runOn).toBe(engine.id);
     expect(s.projects.update(project.id, { runOn: RUN_HERE }).runOn).toBeNull();
     expect(codeOf(() => s.projects.update(project.id, { runOn: "nope" }))).toBe("VALIDATION");

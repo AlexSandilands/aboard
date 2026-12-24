@@ -6,17 +6,18 @@ import { SettingsRow } from "~/components/settings/shell/settingsLayout";
 import { asSentence, CHECKOUT_BADGES, checkoutLine } from "~/components/settings/fleet/fleet.logic";
 import { CheckoutT3Line } from "~/components/settings/fleet/CheckoutT3Line";
 import { SetUpCheckoutDialog } from "~/components/settings/fleet/SetUpCheckoutDialog";
-import { machineUsable, runsOnMachines } from "~/components/task/runOn.logic";
-import { useDismissMachineClone, useFleet, useMachineProjects } from "~/state/fleet";
-
-const NO_MACHINES: Machine[] = [];
+import { useDismissMachineClone, useMachineProjects } from "~/state/fleet";
 
 /** "As devbox last said, Dec 3": the folder comes from the board's map while the machine can't be asked. */
 const lastSaid = (name: string, seenAt: string) =>
   `As ${name} last said, ${new Date(seenAt).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}`;
 
-/** The project's folder on one machine, from that machine's Projects view; nothing until the machine can say. */
-function MachineFolderRow({ project, machine }: { project: Project; machine: Machine }) {
+/**
+ * The project's folder on one machine (docs/features/fleet.md#projects-on-a-machine), from that machine's Projects view,
+ * with Set up, and a clone there while it runs or when it failed. Nothing until the machine can say. Only for a project
+ * a machine can run (runsOnMachines) that isn't itself a folder on one.
+ */
+export function MachineFolderRow({ project, machine, title }: { project: Project; machine: Machine; title: string }) {
   const projects = useMachineProjects(machine.id);
   const dismiss = useDismissMachineClone();
   const [open, setOpen] = useState(false);
@@ -42,7 +43,7 @@ function MachineFolderRow({ project, machine }: { project: Project; machine: Mac
   return (
     <SettingsRow
       id={`project.general.machine-folder.${machine.id}`}
-      title={`Folder on ${machine.name}`}
+      title={title}
       description={
         <span className="flex min-w-0 flex-col gap-1">
           <span className="flex flex-wrap items-center gap-1.5">
@@ -81,22 +82,5 @@ function MachineFolderRow({ project, machine }: { project: Project; machine: Mac
     >
       {open ? <SetUpCheckoutDialog machine={machine} view={view} onClose={() => setOpen(false)} /> : null}
     </SettingsRow>
-  );
-}
-
-/**
- * Project settings: the project's folder on each connected machine (docs/features/fleet.md#projects-on-a-machine),
- * with Set up, and a clone there while it runs or when it failed. Only for a project a machine can run (runsOnMachines).
- */
-export function ProjectMachineFolderRows({ project }: { project: Project }) {
-  const machines = useFleet().data?.machines ?? NO_MACHINES;
-  // A folder on a machine is chosen in its own row (ProjectOnMachineRow), not set up on each machine.
-  if (!runsOnMachines(project) || project.onMachine) return null;
-  return (
-    <>
-      {machines.filter(machineUsable).map((machine) => (
-        <MachineFolderRow key={machine.id} project={project} machine={machine} />
-      ))}
-    </>
   );
 }
