@@ -20,6 +20,7 @@ import { CSS } from "@dnd-kit/utilities";
 import { ChevronDownIcon, FileTextIcon, GripVerticalIcon, PlusIcon } from "lucide-react";
 import { useRef, useState } from "react";
 import { HandoffTargetIcon } from "~/components/handoff/CustomHandoffMenu";
+import { EditingControls } from "~/components/layout/OfflineBanner";
 import { ModelChoicePicker } from "~/components/models/ModelChoicePicker";
 import { InsertChips, type Inserter } from "~/components/sail/InsertChips";
 import type { InsertChip } from "~/components/sail/insertChips.logic";
@@ -42,6 +43,7 @@ import { Menu, MenuCheckboxItem, MenuPopup, MenuSeparator, MenuTrigger } from "~
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "~/components/ui/select";
 import { Switch } from "~/components/ui/switch";
 import { cn } from "~/lib/utils";
+import { useReadOnly } from "~/state/connection";
 import { useUpdateSettings } from "~/state/mutations";
 import { useBoard } from "~/state/queries";
 import { useSettingsNav } from "~/state/ui";
@@ -156,25 +158,29 @@ export function CustomHandoffsSection({ settings }: { settings: HandoffsSettings
                   </DndContext>
                 </SplitList>
               ) : null}
-              <SplitListAction
-                icon={<PlusIcon className="size-4 shrink-0" />}
-                label={full ? `Add hand-off (${CUSTOM_HANDOFFS_MAX} at most)` : "Add hand-off"}
-                disabled={full}
-                onClick={add}
-              />
+              <EditingControls className="shrink-0">
+                <SplitListAction
+                  icon={<PlusIcon className="size-4 shrink-0" />}
+                  label={full ? `Add hand-off (${CUSTOM_HANDOFFS_MAX} at most)` : "Add hand-off"}
+                  disabled={full}
+                  onClick={add}
+                />
+              </EditingControls>
             </div>
           }
         >
           {selected ? (
-            // Keyed per hand-off, so a field left mid-edit doesn't carry its draft into the next one's field.
-            <HandoffEditor
-              key={selected.id}
-              handoff={selected}
-              settings={settings}
-              projects={projects}
-              save={(patch) => save({ kind: "change", id: selected.id, patch })}
-              remove={() => save({ kind: "remove", id: selected.id })}
-            />
+            <EditingControls>
+              {/* Keyed per hand-off, so a field left mid-edit doesn't carry its draft into the next one's field. */}
+              <HandoffEditor
+                key={selected.id}
+                handoff={selected}
+                settings={settings}
+                projects={projects}
+                save={(patch) => save({ kind: "change", id: selected.id, patch })}
+                remove={() => save({ kind: "remove", id: selected.id })}
+              />
+            </EditingControls>
           ) : (
             <SettingsNote>Save a prompt you send often, and start it from any task's hand-off menu.</SettingsNote>
           )}
@@ -218,6 +224,7 @@ function HandoffRow({
 }) {
   const { setNodeRef, setActivatorNodeRef, transform, transition, isDragging, attributes, listeners } = useSortable({
     id: handoff.id,
+    disabled: useReadOnly(),
   });
   return (
     <div
@@ -233,17 +240,19 @@ function HandoffRow({
         selected={selected}
         onSelect={onSelect}
         trailing={
-          <button
-            type="button"
-            ref={setActivatorNodeRef}
-            aria-label={`Reorder ${handoff.name}`}
-            title={`${handoffTargetLabel(handoff.target)}. Drag to reorder.`}
-            className="-me-1.5 flex h-9 w-6 shrink-0 cursor-grab touch-none items-center justify-center rounded-md text-muted-foreground/60 outline-none hover:text-foreground focus-visible:text-foreground focus-visible:ring-2 focus-visible:ring-ring active:cursor-grabbing"
-            {...attributes}
-            {...listeners}
-          >
-            <GripVerticalIcon aria-hidden className="size-3.5" />
-          </button>
+          <EditingControls>
+            <button
+              type="button"
+              ref={setActivatorNodeRef}
+              aria-label={`Reorder ${handoff.name}`}
+              title={`${handoffTargetLabel(handoff.target)}. Drag to reorder.`}
+              className="-me-1.5 flex h-9 w-6 shrink-0 cursor-grab touch-none items-center justify-center rounded-md text-muted-foreground/60 outline-none hover:text-foreground focus-visible:text-foreground focus-visible:ring-2 focus-visible:ring-ring active:cursor-grabbing"
+              {...attributes}
+              {...listeners}
+            >
+              <GripVerticalIcon aria-hidden className="size-3.5" />
+            </button>
+          </EditingControls>
         }
       />
     </div>

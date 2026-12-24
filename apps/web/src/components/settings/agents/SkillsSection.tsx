@@ -19,6 +19,7 @@ import {
   RefreshCwIcon,
 } from "lucide-react";
 import { useRef, useState } from "react";
+import { EditingControls } from "~/components/layout/OfflineBanner";
 import { SailIcon } from "~/components/sail/SailIcon";
 import { ScriptEditor } from "~/components/sail/ScriptEditor";
 import { ConfirmDialog } from "~/components/task/ConfirmDialog";
@@ -39,6 +40,7 @@ import { Textarea } from "~/components/ui/textarea";
 import { toastManager } from "~/components/ui/toast";
 import { formatRelativeTimeLabel } from "~/lib/timestampFormat";
 import { cn } from "~/lib/utils";
+import { useReadOnly } from "~/state/connection";
 import { useCustomAutomations } from "~/state/customAutomations";
 import { useFleet } from "~/state/fleet";
 import { useBoard, useSailOverview, useSailScope, useSettings } from "~/state/queries";
@@ -139,7 +141,14 @@ export function SkillsSection() {
   return (
     <>
       <section id="agents.skills" className="scroll-mt-4 space-y-2.5">
-        <SettingsSectionHeader title="Skills" headerAction={<SyncButton syncs={syncs} />} />
+        <SettingsSectionHeader
+          title="Skills"
+          headerAction={
+            <EditingControls>
+              <SyncButton syncs={syncs} />
+            </EditingControls>
+          }
+        />
         <SplitCard
           list={
             <SplitList label="Skills">
@@ -166,23 +175,27 @@ export function SkillsSection() {
                         selected={selected?.name === skill.name}
                         onSelect={() => setPicked(skill.name)}
                         trailing={
-                          <Switch
-                            size="sm"
-                            aria-label={`${skill.name} on`}
-                            checked={skill.on}
-                            onCheckedChange={(on) => flip.mutate({ name: skill.name, on })}
-                          />
+                          <EditingControls>
+                            <Switch
+                              size="sm"
+                              aria-label={`${skill.name} on`}
+                              checked={skill.on}
+                              onCheckedChange={(on) => flip.mutate({ name: skill.name, on })}
+                            />
+                          </EditingControls>
                         }
                       />
                     );
                   })}
                 </SplitListGroup>
               ))}
-              <SplitListAction
-                icon={<PlusIcon className="size-4" />}
-                label="Add skill"
-                onClick={() => setAdding(true)}
-              />
+              <EditingControls className="shrink-0">
+                <SplitListAction
+                  icon={<PlusIcon className="size-4" />}
+                  label="Add skill"
+                  onClick={() => setAdding(true)}
+                />
+              </EditingControls>
             </SplitList>
           }
         >
@@ -294,6 +307,8 @@ function SkillDetail({
   const [open, setOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const builtin = skill.source === "builtin";
+  // The text can be read on a board that takes no edits, so its button isn't among the controls held back.
+  const locked = useReadOnly() || builtin;
   const lines = skill.body.trimEnd().split("\n").length;
   const duplicate = () => {
     const name = duplicateName(skill.name, skills);
@@ -313,7 +328,7 @@ function SkillDetail({
         title={skill.name}
         subtitle={skill.on ? LOOK[skill.source].line : "Off: taken away from every machine at the next sync."}
         actions={
-          <>
+          <EditingControls>
             <Button size="xs" variant="outline" disabled={add.isPending} onClick={duplicate}>
               <CopyPlusIcon />
               Duplicate
@@ -323,7 +338,7 @@ function SkillDetail({
                 Delete
               </Button>
             )}
-          </>
+          </EditingControls>
         }
       />
       {skill.description ? (
@@ -340,7 +355,7 @@ function SkillDetail({
           control={
             <Button size="sm" variant="outline" onClick={() => setOpen(true)}>
               <FileTextIcon />
-              {builtin ? "View" : "Edit"}
+              {locked ? "View" : "Edit"}
             </Button>
           }
         />
@@ -409,7 +424,7 @@ function MachineSkillRow({ sync, skill }: { sync: MachineSkillSync; skill: Board
       }
       control={
         line.changed ? (
-          <>
+          <EditingControls>
             <Button
               size="xs"
               variant="outline"
@@ -428,7 +443,7 @@ function MachineSkillRow({ sync, skill }: { sync: MachineSkillSync; skill: Board
                 Keep that version
               </Button>
             )}
-          </>
+          </EditingControls>
         ) : null
       }
     />
@@ -450,6 +465,8 @@ function SkillTextDialog({
   // What the user typed; null shows the skill as it is, a change made elsewhere meanwhile too.
   const [draft, setDraft] = useState<string | null>(null);
   const builtin = skill.source === "builtin";
+  // The window is in a portal, outside the page's EditingControls.
+  const readOnly = useReadOnly();
   const text = draft ?? skill.body;
   const show = (next: boolean) => {
     if (!next) setDraft(null);
@@ -466,26 +483,28 @@ function SkillTextDialog({
           <DialogDescription>
             {builtin
               ? "Read only: it comes with the app, and each update replaces it."
-              : "Saved to the server, then sent to every machine."}
+              : readOnly
+                ? "Read only: nothing on this board can be changed right now."
+                : "Saved to the server, then sent to every machine."}
           </DialogDescription>
         </DialogHeader>
         <DialogPanel>
           <ScriptEditor
             language="markdown"
-            readOnly={builtin}
+            readOnly={builtin || readOnly}
             label={`${skill.name} instructions`}
             value={text}
             onChange={setDraft}
           />
         </DialogPanel>
         <DialogFooter>
-          <DialogClose render={<Button variant="ghost" />}>{builtin ? "Close" : "Cancel"}</DialogClose>
+          <DialogClose render={<Button variant="ghost" />}>{builtin || readOnly ? "Close" : "Cancel"}</DialogClose>
           {builtin ? (
-            <Button variant="outline" onClick={onDuplicate}>
+            <Button variant="outline" disabled={readOnly} onClick={onDuplicate}>
               <CopyPlusIcon />
               Duplicate to edit
             </Button>
-          ) : (
+          ) : readOnly ? null : (
             <Button
               disabled={text === skill.body || !text.trim() || update.isPending}
               onClick={() => update.mutate({ name: skill.name, body: text }, { onSuccess: () => show(false) })}

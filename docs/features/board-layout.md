@@ -709,7 +709,8 @@ split card takes `detailOpen` there: under 48rem it shows the list or the detail
 **Cortex** is one page for Cortex and its machines, as a map or a list ([Fleet](fleet.md#the-cortex-page)), with the time
 zone and Move server among Cortex's own settings. Move server, Sign-in &
 devices and Boards are the server's, so they work on an archived board; the machines don't, so no join code is made from
-one. Every other page of an archived board is read-only (`EditingControls`).
+one. Every other page of an archived board is read-only (`EditingControls`). A page that is a list with a detail holds back
+only its controls, so every item can still be picked and read.
 
 The models of the reviewer, the backup reviewer and issue import are set beside what they are for (`OpModelRow`): on Tasks,
 in **Planning and review** with the planning skill and the [local review](local-review.md#the-loop) settings, and on Source control &

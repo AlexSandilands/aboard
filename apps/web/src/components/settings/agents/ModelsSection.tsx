@@ -19,6 +19,7 @@ import { ArrowDownIcon, ArrowUpIcon, ChevronDownIcon, PlusIcon, RefreshCwIcon, X
 import { Fragment, useRef, useState } from "react";
 import { selectionLabel } from "~/components/handoff/handoff.logic";
 import { ComposerControl } from "~/components/handoff/T3LaunchPickers";
+import { EditingControls } from "~/components/layout/OfflineBanner";
 import { CliModelPicker } from "~/components/models/ModelChoicePicker";
 import { PickerIcon } from "~/components/models/PickerIcon";
 import { Button } from "~/components/ui/button";
@@ -155,18 +156,20 @@ export function ModelsSection({ settings }: { settings: ModelsSettings }) {
           title="Models"
           headerAction={
             anyCli ? (
-              <Button
-                size="xs"
-                variant="ghost-muted"
-                className="-me-2"
-                disabled={rescan.isPending}
-                aria-busy={rescan.isPending}
-                onClick={() => rescan.mutate({ parts: ["models"] })}
-                title="Ask every connected machine which models its CLIs offer"
-              >
-                <RefreshCwIcon className={cn(rescan.isPending && "animate-spin")} />
-                <span className="hidden sm:inline">{rescan.isPending ? "Rescanning…" : "Rescan models"}</span>
-              </Button>
+              <EditingControls>
+                <Button
+                  size="xs"
+                  variant="ghost-muted"
+                  className="-me-2"
+                  disabled={rescan.isPending}
+                  aria-busy={rescan.isPending}
+                  onClick={() => rescan.mutate({ parts: ["models"] })}
+                  title="Ask every connected machine which models its CLIs offer"
+                >
+                  <RefreshCwIcon className={cn(rescan.isPending && "animate-spin")} />
+                  <span className="hidden sm:inline">{rescan.isPending ? "Rescanning…" : "Rescan models"}</span>
+                </Button>
+              </EditingControls>
             ) : null
           }
         />
@@ -204,28 +207,32 @@ export function ModelsSection({ settings }: { settings: ModelsSettings }) {
                     />
                   );
                 })}
-                <SplitListAction
-                  icon={<PlusIcon className="size-4 shrink-0" />}
-                  label="Add model"
-                  disabled={profiles.length >= MODEL_PROFILES_MAX}
-                  onClick={addProfile}
-                />
+                <EditingControls className="shrink-0">
+                  <SplitListAction
+                    icon={<PlusIcon className="size-4 shrink-0" />}
+                    label="Add model"
+                    disabled={profiles.length >= MODEL_PROFILES_MAX}
+                    onClick={addProfile}
+                  />
+                </EditingControls>
               </SplitListGroup>
             </SplitList>
           }
         >
-          {selected.kind === "tier" ? (
-            // Keyed per item, so a field left mid-edit doesn't carry its draft into the next item's field.
-            <TierDetail key={selected.tier} tier={selected.tier} settings={settings} providers={providers} />
-          ) : (
-            <CustomDetail
-              key={selected.id}
-              profile={profiles.find((p) => p.id === selected.id)!}
-              profiles={profiles}
-              providers={providers}
-              save={saveProfile}
-            />
-          )}
+          <EditingControls>
+            {selected.kind === "tier" ? (
+              // Keyed per item, so a field left mid-edit doesn't carry its draft into the next item's field.
+              <TierDetail key={selected.tier} tier={selected.tier} settings={settings} providers={providers} />
+            ) : (
+              <CustomDetail
+                key={selected.id}
+                profile={profiles.find((p) => p.id === selected.id)!}
+                profiles={profiles}
+                providers={providers}
+                save={saveProfile}
+              />
+            )}
+          </EditingControls>
         </SplitCard>
       </section>
     </SettingsSubsection>

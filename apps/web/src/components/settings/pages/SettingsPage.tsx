@@ -143,34 +143,26 @@ function pageContent(page: ContentPage): ReactNode {
           </EditingControls>
         </div>
       );
+    // The next four are a list and what is picked in it: that can be read on a board that takes no edits, so each holds
+    // back its own controls.
     case "providers":
-      return (
-        <EditingControls className="space-y-8">
-          <WithSettings>{() => <Providers />}</WithSettings>
-        </EditingControls>
-      );
+      return <WithSettings>{() => <Providers />}</WithSettings>;
     case "models":
-      return (
-        <EditingControls className="space-y-8">
-          <WithSettings>{() => <Models />}</WithSettings>
-        </EditingControls>
-      );
+      return <WithSettings>{() => <Models />}</WithSettings>;
     case "skills":
       return (
-        <EditingControls className="space-y-8">
+        <div className="space-y-8">
           <SkillsSection />
-          <SettingsSubsection id="tasks.suggestions">
-            <SuggestionsSection />
-          </SettingsSubsection>
+          <EditingControls className="space-y-8">
+            <SettingsSubsection id="tasks.suggestions">
+              <SuggestionsSection />
+            </SettingsSubsection>
+          </EditingControls>
           <SkillSnippetSection />
-        </EditingControls>
+        </div>
       );
     case "handoffs":
-      return (
-        <EditingControls className="space-y-8">
-          <WithSettings>{() => <Handoffs />}</WithSettings>
-        </EditingControls>
-      );
+      return <WithSettings>{() => <Handoffs />}</WithSettings>;
     case "automations":
       // Mostly for reading: its parts switch off their own controls.
       return <SailAutomations />;

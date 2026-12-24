@@ -3,6 +3,7 @@
 import { type AppSettings, OFFERED_PROVIDERS, PARTS_ON_CONNECT, type ProviderId, PROVIDERS } from "@repo/contracts";
 import { RefreshCwIcon } from "lucide-react";
 import { useState } from "react";
+import { EditingControls } from "~/components/layout/OfflineBanner";
 import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "~/components/ui/select";
@@ -89,7 +90,9 @@ export function ProvidersSection({ settings }: { settings: ProvidersSettings }) 
       <SettingsSectionHeader
         title="Providers"
         headerAction={
-          <RescanButton machineIds={machines.filter((m) => m.connection === "connected").map((m) => m.id)} />
+          <EditingControls>
+            <RescanButton machineIds={machines.filter((m) => m.connection === "connected").map((m) => m.id)} />
+          </EditingControls>
         }
       />
       <SplitCard
@@ -110,16 +113,18 @@ export function ProvidersSection({ settings }: { settings: ProvidersSettings }) 
                   selected={picked === id}
                   onSelect={() => setPicked(id)}
                   trailing={
-                    <Switch
-                      size="sm"
-                      aria-label={`${PROVIDERS[id].label} on`}
-                      checked={on(id)}
-                      onCheckedChange={(enabled) => {
-                        setPicked(id);
-                        // Cortex then connects it to the board on each machine that has it, or takes that out again.
-                        update.mutate((current) => patchProvider(withProvider(current, id), id, { enabled }));
-                      }}
-                    />
+                    <EditingControls>
+                      <Switch
+                        size="sm"
+                        aria-label={`${PROVIDERS[id].label} on`}
+                        checked={on(id)}
+                        onCheckedChange={(enabled) => {
+                          setPicked(id);
+                          // Cortex then connects it to the board on each machine that has it, or takes that out again.
+                          update.mutate((current) => patchProvider(withProvider(current, id), id, { enabled }));
+                        }}
+                      />
+                    </EditingControls>
                   }
                 />
               );
@@ -127,15 +132,17 @@ export function ProvidersSection({ settings }: { settings: ProvidersSettings }) 
           </SplitList>
         }
       >
-        <ProviderDetail
-          key={picked}
-          id={picked}
-          on={on(picked)}
-          list={standings(picked)}
-          loading={fleet.isPending ? "Asking the machines…" : (fleet.error?.message ?? null)}
-          needsUpdate={(machineId) => access?.find((a) => a.machineId === machineId)?.needsUpdate ?? false}
-          settings={settings}
-        />
+        <EditingControls>
+          <ProviderDetail
+            key={picked}
+            id={picked}
+            on={on(picked)}
+            list={standings(picked)}
+            loading={fleet.isPending ? "Asking the machines…" : (fleet.error?.message ?? null)}
+            needsUpdate={(machineId) => access?.find((a) => a.machineId === machineId)?.needsUpdate ?? false}
+            settings={settings}
+          />
+        </EditingControls>
       </SplitCard>
     </section>
   );
