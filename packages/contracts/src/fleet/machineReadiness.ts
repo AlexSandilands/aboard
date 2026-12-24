@@ -21,7 +21,13 @@ import type {
 import { MACHINE_PUSH_CHECKING } from "./fleet.ts";
 import type { ModelChoice } from "../providers/modelProfiles.ts";
 import { MODEL_TIERS } from "../providers/modelTiers.ts";
-import { OPERATIONS, resolveOperationModel, type OperationId, type OperationNeed } from "../operations.ts";
+import {
+  OPERATIONS,
+  resolveOperationModel,
+  type OperationContext,
+  type OperationId,
+  type OperationNeed,
+} from "../operations.ts";
 import { OFFERED_HARNESSES, OFFERED_PROVIDERS, PROVIDERS, type ProviderId } from "../providers/providers.ts";
 import type { AppSettings } from "../schemas.ts";
 
@@ -54,6 +60,8 @@ export interface AutomationInUse {
   choice: ModelChoice | null;
   /** What its runs ask beyond the operation's needs (a custom automation's tools). */
   needs?: readonly OperationNeed[];
+  /** The provider picked for the user's own MCP servers its tools name, else what the machines' CLIs have of them. */
+  mcp?: Pick<OperationContext, "mcpProvider" | "userMcp">;
   /** Where its runs go: `t3` and `auto` may start T3 Code threads. Null for one with no runner choice. */
   runner: RunnerChoice | null;
 }
@@ -104,7 +112,7 @@ export function configuredProviders(
     for (const task of OPERATIONS[run.operation].taskScoped ? tasks : [null]) {
       const resolved = resolveOperationModel(
         run.operation,
-        { task, automation: [run.choice], ...(run.needs ? { needs: run.needs } : {}) },
+        { task, automation: [run.choice], ...(run.needs ? { needs: run.needs } : {}), ...run.mcp },
         settings,
       );
       if (resolved.ok) used.add(resolved.provider);

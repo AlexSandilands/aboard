@@ -970,7 +970,7 @@ describe("migrations", () => {
       if (providers !== null)
         old.prepare("INSERT INTO settings (key, value_json) VALUES ('providers', ?)").run(providers);
       old.close();
-      return openDatabase(path);
+      return openDatabase(path, { migrateTo: "067_mcp_provider" });
     };
     const mcpProvider = (db: DatabaseSync) =>
       (

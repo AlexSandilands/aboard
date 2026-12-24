@@ -1,4 +1,10 @@
-import { EMPTY_MODEL_TIERS, type MachineProviders, type ProviderSetting, type ProviderStatus } from "@repo/contracts";
+import {
+  type AgentHarness,
+  EMPTY_MODEL_TIERS,
+  type MachineProviders,
+  type ProviderSetting,
+  type ProviderStatus,
+} from "@repo/contracts";
 import { describe, expect, it } from "vitest";
 import {
   activeHarnesses,
@@ -7,8 +13,7 @@ import {
   askStatus,
   addableProviders,
   mcpProviderItems,
-  mcpProviderState,
-  serversMissing,
+  mcpProviderSelect,
   offeredHandoffTargets,
   cliDot,
   detectionLabel,
@@ -217,30 +222,28 @@ describe("the provider for the user's own MCP servers", () => {
     expect(mcpProviderItems({ providers }).map((item) => item.value)).toEqual(["claude-code"]);
   });
 
-  it("says what runs them now, and warns when nothing does", () => {
-    expect(mcpProviderState({ providers: switchedOn("codex"), mcpProvider: null })).toMatchObject({
-      provider: "codex",
-      detail: "Codex, the only provider switched on.",
-      tone: "success",
-    });
-    expect(mcpProviderState({ providers: switchedOn("codex", "claude-code"), mcpProvider: null })).toMatchObject({
-      provider: null,
-      tone: "warning",
-      detail: expect.stringContaining("refuse until you choose one"),
-    });
-    expect(
-      mcpProviderState({ providers: switchedOn("codex", "claude-code"), mcpProvider: "claude-code" }),
-    ).toMatchObject({ provider: "claude-code", tone: "success" });
-    expect(mcpProviderState({ providers: switchedOn("codex"), mcpProvider: "antigravity" })).toMatchObject({
-      tone: "warning",
-      detail: "Antigravity isn't switched on, so they refuse.",
-    });
+  const jira = (lists: Partial<Record<AgentHarness, string[] | null>>) => ({ servers: ["jira"], lists });
+
+  it("starts with Automatic, and keeps a picked provider that was switched off", () => {
+    const { items } = mcpProviderSelect({ providers: switchedOn("codex") }, "claude-code", jira({}));
+    expect(items.map((item) => item.label)).toEqual(["Automatic", "Codex", "Claude Code (off)"]);
   });
 
-  it("names the servers a provider doesn't list, and none when its list is unknown", () => {
-    const rules = ["mcp__jira__get_issue", "mcp__jira", "mcp__linear__x", "WebFetch"];
-    expect(serversMissing(rules, ["jira"])).toEqual(["linear"]);
-    expect(serversMissing(rules, null)).toEqual([]);
+  it("warns when the picked provider lacks a server, or on Automatic when every provider does", () => {
+    const providers = switchedOn("claude-code", "codex");
+    const warning = (picked: AgentHarness | null, lists: Parameters<typeof jira>[0]) =>
+      mcpProviderSelect({ providers }, picked, jira(lists)).warning;
+    expect(warning(null, { codex: ["jira"], "claude-code": [] })).toBeNull();
+    expect(warning(null, { codex: [], "claude-code": [] })).toBe(
+      'No provider has "jira" (looked in Claude Code, Codex): set it up in one of them.',
+    );
+    expect(warning("codex", { codex: [], "claude-code": ["jira"] })).toBe(
+      '"jira" isn\'t installed in Codex: set it up there, or choose Automatic.',
+    );
+    // A list that couldn't be read warns of nothing, and nor do tools that name no server.
+    expect(warning(null, { codex: null, "claude-code": [] })).toBeNull();
+    expect(warning("codex", {})).toBeNull();
+    expect(mcpProviderSelect({ providers }, "codex", { servers: [], lists: { codex: [] } }).warning).toBeNull();
   });
 });
 

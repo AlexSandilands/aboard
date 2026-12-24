@@ -21,8 +21,11 @@ import {
   resolveOperationModel,
   runModelRecord,
   runNeeds,
+  userMcpProviders,
   userMcpServers,
+  mcpServersIn,
   type RunShape,
+  type UserMcp,
   type T3ModelBinding,
   type AgentHarness,
   type AppSettings,
@@ -107,7 +110,7 @@ const runContext = (
   // its provider may not be able to do what this one needs.
   taskOverride: needsHeadless(request) ? null : taskChoiceModel(taskOperationChoice(task, request.operation)),
   automation: [options.modelChoice, request.modelChoice],
-  ...(request.mcpProvider ? { mcpProvider: { provider: request.mcpProvider, set: "on this automation" } } : {}),
+  ...(request.mcpProvider ? { mcpProvider: { provider: request.mcpProvider, where: "set on this automation" } } : {}),
 });
 
 /**
@@ -122,6 +125,7 @@ export function headlessRun(
   settings: OperationSettings,
   needs: RunShape,
   driverFor: (harness: AgentHarness) => HeadlessDriver = headlessDriverFor,
+  userMcp?: UserMcp,
 ): { driver: HeadlessDriver; resolved: ResolvedModel; note: string } {
   // A newer board may send a machine a shape this version doesn't have.
   const shape: string | undefined = request.shape;
@@ -133,7 +137,7 @@ export function headlessRun(
   }
   const resolved = resolveOperationModel(
     request.operation,
-    { ...runContext(request, options, task), needs: runNeeds(needs) },
+    { ...runContext(request, options, task), needs: runNeeds(needs), userMcp },
     settings,
   );
   if (!resolved.ok) throw new Error(resolved.reason);
@@ -708,28 +712,35 @@ export function createSailRunner(deps: {
     link: (harness: AgentHarness, sessionId: string) => void,
   ): Promise<{ outcome: AgentOutcome; sessionId: string | null }> => {
     const access = request.access ?? "edit";
-    const plan = headlessRun(
-      request,
-      options,
-      task,
-      settings,
-      {
-        access,
-        outputSchema: request.outputSchema,
-        untrusted: request.untrustedInput,
-        tools: request.tools,
-        runTools: Boolean(request.runTools),
-      },
-      (harness) => executor.driverFor(harness),
-    );
+    const shape: RunShape = {
+      access,
+      outputSchema: request.outputSchema,
+      untrusted: request.untrustedInput,
+      tools: request.tools,
+      runTools: Boolean(request.runTools),
+    };
+    // The user's own servers, as each provider's CLI lists them from the run's own folder, since a Claude Code run there
+    // also loads the project's (its `.mcp.json`).
+    const servers = userMcpServers(request.tools ?? [], BRAND.id);
+    const lists: Partial<Record<AgentHarness, string[] | null>> = {};
+    if (servers.length > 0 && deps.userMcpServers) {
+      const { explicit } = resolveOperationChoice(request.operation, runContext(request, options, task), settings);
+      const only = request.mcpProvider ?? explicit?.provider;
+      // In the order they are picked in, so none is asked past the first that has them.
+      for (const provider of only ? [only] : userMcpProviders(settings, runNeeds(shape))) {
+        lists[provider] = await deps.userMcpServers(provider, where.cwd);
+        if (mcpServersIn(lists[provider], servers) === "all") break;
+      }
+    }
+    const plan = headlessRun(request, options, task, settings, shape, (harness) => executor.driverFor(harness), {
+      servers,
+      lists,
+    });
     const { driver, resolved } = plan;
-    // The board never installs a server: one the tools name that the provider doesn't list refuses here, with the
-    // reason, rather than as the CLI's own config error. A list it couldn't read refuses nothing. Listed from the run's
-    // own folder, since a Claude Code run there also loads the project's servers (its `.mcp.json`).
-    const named = userMcpServers(request.tools ?? [], BRAND.id);
-    const installed =
-      named.length > 0 && deps.userMcpServers ? await deps.userMcpServers(driver.harness, where.cwd) : null;
-    const missing = installed ? named.filter((server) => !installed.includes(server)) : [];
+    // The board never installs a server: one the tools name that the provider picked doesn't list refuses here, with
+    // the reason, rather than as the CLI's own config error. A list it couldn't read refuses nothing.
+    const installed = lists[driver.harness];
+    const missing = installed ? servers.filter((server) => !installed.includes(server)) : [];
     if (missing.length > 0) throw new Error(notInstalled(missing[0]!, driver.harness));
     const preset = driver.capabilities.presetSessionId ? newSessionId() : null;
     let sessionId: string | null = preset;

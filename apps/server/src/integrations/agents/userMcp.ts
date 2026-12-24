@@ -157,7 +157,7 @@ export async function otherBoardsIn(
 
 /** Why a run can't use a server: it isn't set up in the provider that runs them. */
 export const notInstalled = (server: string, provider: AgentHarness): string =>
-  `The MCP server "${server}" isn't installed in ${AGENT_HARNESSES[provider].label}. Set it up there yourself (${BRAND.name} never installs one), or choose the provider that has it in Settings → Providers.`;
+  `The MCP server "${server}" isn't installed in ${AGENT_HARNESSES[provider].label}. Set it up there yourself (${BRAND.name} never installs one), or pick the provider that has it.`;
 
 /**
  * Whether Codex's `config.toml` registers the server `name` as a command (a stdio server): a `[mcp_servers.<name>]`

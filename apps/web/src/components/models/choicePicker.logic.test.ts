@@ -108,24 +108,25 @@ describe("choicePickerModel", () => {
       "Codex can't confine its file reads, so text anyone can write (a pull request, an issue, a repository's files) could make it copy a local file into what it returns, such as a review the board posts.",
     );
     expect(pr.tabs.find((t) => t.id === "claude-code")!.warning).toBeNull();
-    // For issue import, a ticket runs on the provider chosen for the user's own MCP servers, and the note says so.
-    const withMcp = (over: Partial<ChoicePickerInput>) =>
-      input({ ...over, settings: { ...input().settings, mcpProvider: "claude-code" } });
-    expect(choicePickerModel(withMcp({ op: "issueImport" })).tabs.find((t) => t.id === "codex")!.warning).toMatch(
-      /A ticket import runs on Claude Code instead, the provider for your own MCP servers/,
+    // Issue import's note is about GitHub issues; a tracker's are read where its MCP server is.
+    expect(choicePickerModel(input({ op: "issueImport" })).tabs.find((t) => t.id === "codex")!.warning).toMatch(
+      /An issue from your own tracker is read by the provider that has its MCP server\.$/,
     );
-    // A run that uses them greys out every other provider, with the reason.
-    const slot = choicePickerModel(withMcp({ op: "customTask", needs: ["userMcp"] }));
-    expect(slot.tabs.find((t) => t.id === "codex")!.disabledReason).toBe(
-      "It uses your own MCP servers, which run on Claude Code (set in Settings → Providers).",
+    // A run that uses the user's own MCP servers greys out a provider that lacks one, and none that hasn't said.
+    const slot = choicePickerModel(
+      input({
+        op: "customTask",
+        needs: ["userMcp"],
+        userMcp: { servers: ["jira"], lists: { codex: ["github"], "claude-code": null } },
+      }),
     );
-    expect(slot.tabs.find((t) => t.id === "claude-code")!.disabledReason).toBeNull();
-    // The automation's own choice wins.
-    const own = choicePickerModel(withMcp({ op: "customTask", needs: ["userMcp"], mcpProvider: "codex" }));
-    expect(own.tabs.find((t) => t.id === "codex")!.disabledReason).toBeNull();
-    expect(own.tabs.find((t) => t.id === "claude-code")!.disabledReason).toMatch(
-      /run on Codex \(set on this automation\)/,
-    );
+    const reason = (model: typeof slot, id: string) => model.tabs.find((t) => t.id === id)!.disabledReason;
+    expect(reason(slot, "codex")).toBe(`Codex doesn't have "jira", which its tools name.`);
+    expect(reason(slot, "claude-code")).toBeNull();
+    // The automation's own choice greys out every other.
+    const own = choicePickerModel(input({ op: "customTask", needs: ["userMcp"], mcpProvider: "codex" }));
+    expect(reason(own, "codex")).toBeNull();
+    expect(reason(own, "claude-code")).toMatch(/run on Codex \(set on this automation\)/);
     // The deep tier prefers Codex, so it runs there, with the note.
     expect(pr.rows.find((r) => r.key === "tier:deep")?.detail).toMatch(/^Codex · .*, with a note$/);
     // The user's own task diff: Codex runs the board reviewer without one.

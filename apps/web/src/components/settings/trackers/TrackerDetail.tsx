@@ -1,4 +1,4 @@
-import { AgentHarness, mcpProviderOf, PROVIDERS, type AppSettings, type TicketSystem } from "@repo/contracts";
+import { type AppSettings, type TicketSystem } from "@repo/contracts";
 import { FileTextIcon, Trash2Icon } from "lucide-react";
 import { useState } from "react";
 import { EditingControls } from "~/components/layout/OfflineBanner";
@@ -16,20 +16,17 @@ import {
   DialogPopup,
   DialogTitle,
 } from "~/components/ui/dialog";
-import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "~/components/ui/select";
 import { Switch } from "~/components/ui/switch";
 import { useFleet } from "~/state/fleet";
-import { useUserMcpServers } from "~/state/queries";
+import { useUserMcp } from "~/state/queries";
 import { DetailBody, DetailHeader, DetailSection, SplitBack } from "../agents/SplitCard";
 import { parseToolList } from "../issueImport.logic";
-import { mcpProviderItems, serversMissing } from "../providers.logic";
+import { McpProviderSelect } from "../McpProviderSelect";
+import { mcpProviderSelect } from "../providers.logic";
 import { BlurInput } from "../shell/BlurInput";
 import { SettingsRow, StatusDot } from "../shell/settingsLayout";
 import { changeAddress, changeKeyPattern, changeKeys, keysOf, readKeys } from "../ticketPatterns.logic";
 import { Advanced, SourceTile } from "./marks";
-
-/** The provider select's value for "follow the board's choice". */
-const BOARD = "board";
 
 /**
  * One issue tracker (docs/features/ticket-systems.md): its project keys and an issue's address, which write its
@@ -43,7 +40,7 @@ export function TrackerDetail({
   onRemove,
 }: {
   system: TicketSystem;
-  settings: Pick<AppSettings, "providers" | "mcpProvider">;
+  settings: Pick<AppSettings, "providers">;
   onBack: () => void;
   onPatch: (change: Partial<Omit<TicketSystem, "id">>) => void;
   onRemove: () => void;
@@ -55,18 +52,7 @@ export function TrackerDetail({
   // With one machine there is nothing to pick, unless what was picked is another that has left.
   const picksMachine = machines.length > 1 || (system.importMachine ?? machines[0]?.id) !== machines[0]?.id;
 
-  const board = mcpProviderOf({}, settings)?.provider;
-  const items = [
-    { value: BOARD, label: board ? `Board's choice (${PROVIDERS[board].label})` : "Board's choice" },
-    ...mcpProviderItems(settings),
-  ];
-  if (system.mcpProvider && !items.some((item) => item.value === system.mcpProvider)) {
-    items.push({ value: system.mcpProvider, label: `${PROVIDERS[system.mcpProvider].label} (off)` });
-  }
-  // The provider whose MCP servers read this tracker's issues, and the servers its tools name that it doesn't list.
-  const runsOn = system.mcpProvider ?? board;
-  const listed = useUserMcpServers(system.importTools.length > 0 ? (runsOn ?? null) : null).data?.servers;
-  const missing = serversMissing(system.importTools, listed);
+  const { items, warning } = mcpProviderSelect(settings, system.mcpProvider ?? null, useUserMcp(system.importTools));
 
   // Keyed by the stored value, so a field shows what was saved once the settings come back.
   const pattern = (field: "keyPattern" | "urlPattern", label: string) => (
@@ -173,12 +159,10 @@ export function TrackerDetail({
             title="Tools it may use"
             description="From your MCP server, with commas between. Reading only: anything that looks like a write is refused."
             status={
-              missing.length > 0 && runsOn ? (
+              warning ? (
                 <span className="flex items-start gap-1.5">
                   <StatusDot tone="warning" label="Not installed" className="mt-1" />
-                  <span>
-                    {`${missing.map((s) => `"${s}"`).join(", ")} ${missing.length === 1 ? "isn't" : "aren't"} installed in ${PROVIDERS[runsOn].label}: set ${missing.length === 1 ? "it" : "them"} up there, or pick the provider that has ${missing.length === 1 ? "it" : "them"} under Advanced.`}
-                  </span>
+                  <span>{warning}</span>
                 </span>
               ) : null
             }
@@ -223,27 +207,14 @@ export function TrackerDetail({
         />
         <SettingsRow
           title="Read issues with"
-          description="The provider that has the MCP server. Set the server up in that provider's CLI."
+          description="Automatic uses whichever provider has the MCP server."
           control={
-            <Select
+            <McpProviderSelect
               items={items}
-              value={system.mcpProvider ?? BOARD}
-              onValueChange={(value) => {
-                const parsed = AgentHarness.safeParse(value);
-                onPatch({ mcpProvider: parsed.success ? parsed.data : undefined });
-              }}
-            >
-              <SelectTrigger size="sm" className="sm:w-72" aria-label={`${system.name} provider`}>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectPopup>
-                {items.map((item) => (
-                  <SelectItem key={item.value} value={item.value}>
-                    {item.label}
-                  </SelectItem>
-                ))}
-              </SelectPopup>
-            </Select>
+              value={system.mcpProvider ?? null}
+              onChange={(provider) => onPatch({ mcpProvider: provider ?? undefined })}
+              label={`${system.name} provider`}
+            />
           }
         />
         {picksMachine ? (

@@ -1,9 +1,13 @@
 import {
+  BRAND,
   MOVED_TASKS_PATH,
   type MovedAwayNow,
   SESSION_PATH,
   type SessionInfo,
   type AgentHarness,
+  OFFERED_HARNESSES,
+  type UserMcp,
+  userMcpServers,
   type AgentModels,
   type AppSettings,
   type OperationId,
@@ -375,13 +379,13 @@ export function useOperationSettings(op: OperationId | null): OperationSettings 
       modelTiers: settings.modelTiers,
       modelProfiles: settings.modelProfiles,
       operationModels: op && settings.operationModels[op] ? { [op]: settings.operationModels[op] } : {},
-      mcpProvider: settings.mcpProvider,
     }),
     [op],
   );
   return useSettingsSelect(select);
 }
 
+const selectProviders = (settings: AppSettings) => settings.providers;
 const selectTimeZone = (settings: AppSettings) => settings.timeZone;
 
 /** The clock the board's schedules go by, and whether its zone has to be named (docs/features/cortex.md#time-zone). */
@@ -425,16 +429,27 @@ export function useAgentModels(enabled: boolean) {
 }
 
 /**
- * The MCP servers the user set up in a provider's CLI on any connected machine, as they list them (`servers: null` when
- * none can say), for the warnings that a server a ticket system or automation names isn't there. Off with no provider.
+ * The user's own MCP servers tool rules name, and what each provider switched on lists of its own on any connected
+ * machine (null when none can say): which provider a ticket system or automation runs on, and the warning that none has
+ * a server it names. Asks nothing for rules that name none.
  */
-export function useUserMcpServers(provider: AgentHarness | null) {
-  return useQuery({
-    queryKey: queryKeys.userMcpServers(provider ?? ""),
-    queryFn: ({ signal }) => api<{ servers: string[] | null }>(`/api/providers/${provider}/mcp-servers`, { signal }),
-    enabled: provider !== null,
-    staleTime: 60_000,
+export function useUserMcp(rules: readonly string[]): UserMcp {
+  const providers = useSettingsSelect(selectProviders) ?? [];
+  const servers = userMcpServers(rules, BRAND.id);
+  const harnesses = OFFERED_HARNESSES.filter((id) => providers.some((p) => p.id === id && p.enabled));
+  const listed = useQueries({
+    queries: harnesses.map((provider) => ({
+      queryKey: queryKeys.userMcpServers(provider),
+      queryFn: ({ signal }: { signal: AbortSignal }) =>
+        api<{ servers: string[] | null }>(`/api/providers/${provider}/mcp-servers`, { signal }),
+      enabled: servers.length > 0,
+      staleTime: 60_000,
+    })),
   });
+  return {
+    servers,
+    lists: Object.fromEntries(harnesses.map((provider, i) => [provider, listed[i]?.data?.servers ?? null])),
+  };
 }
 
 /**

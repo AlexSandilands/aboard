@@ -24,7 +24,6 @@ const USERS: Readonly<
   reviewMaxRounds: "shared",
   headlessReviewEnabled: "shared",
   providers: "shared",
-  mcpProvider: "shared",
   handoffMenus: "shared",
   customHandoffs: "shared",
   issueImportEnabled: "shared",

@@ -1,7 +1,5 @@
 import {
-  AgentHarness,
-  mcpProviderOf,
-  PROVIDERS,
+  type AgentHarness,
   taskLabel,
   CUSTOM_COMMAND_MAX,
   CUSTOM_MINUTES_MAX,
@@ -31,7 +29,7 @@ import {
   SquareTerminalIcon,
 } from "lucide-react";
 import { useRef, useState, type ReactNode } from "react";
-import { inheritDetail } from "~/components/models/choicePicker.logic";
+import { inheritDetail, mcpContext } from "~/components/models/choicePicker.logic";
 import { ModelChoicePicker } from "~/components/models/ModelChoicePicker";
 import { WEEKDAYS } from "~/components/recurring/recurring.logic";
 import { SettingsGroup, SettingsRow } from "~/components/settings/shell/settingsLayout";
@@ -43,9 +41,9 @@ import { Switch } from "~/components/ui/switch";
 import { Textarea } from "~/components/ui/textarea";
 import { Toggle, ToggleGroup } from "~/components/ui/toggle-group";
 import { cn } from "~/lib/utils";
-import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "~/components/ui/select";
-import { useSettings, useSettingsSelect, useUserMcpServers } from "~/state/queries";
-import { mcpProviderItems, serversMissing } from "~/components/settings/providers.logic";
+import { useSettings, useSettingsSelect, useUserMcp } from "~/state/queries";
+import { McpProviderSelect } from "~/components/settings/McpProviderSelect";
+import { mcpProviderSelect } from "~/components/settings/providers.logic";
 import {
   BUILDER_STEPS,
   formProjects,
@@ -617,6 +615,7 @@ function AgentDetails({ form, patch, setForm, projects }: StepProps) {
                 isSchedule={isSchedule}
                 needs={formAgentNeeds(form)}
                 mcpProvider={form.mcpProvider}
+                tools={formToolRules(form)}
                 onChange={(model) => patch({ model })}
               />
             </Field>
@@ -755,66 +754,30 @@ function AgentDetails({ form, patch, setForm, projects }: StepProps) {
   );
 }
 
-/** The select's value for "follow the board's choice". */
-const BOARD_MCP = "board";
-
 /**
- * Which provider's MCP servers the agent's tools name (ADR 0022): the board's choice unless this automation picks
- * another, with a warning when that provider doesn't list a server the tools name.
+ * Which provider's MCP servers the agent's tools name (ADR 0022): the one that has them unless this automation picks
+ * one, with a warning when a server it names isn't there.
  */
 function McpProviderField({ form, onChange }: { form: CustomForm; onChange: (provider: AgentHarness | null) => void }) {
-  const settings = useSettingsSelect((s) => ({ providers: s.providers, mcpProvider: s.mcpProvider }));
-  const board = settings ? mcpProviderOf({}, settings)?.provider : undefined;
-  const runsOn = form.mcpProvider ?? board ?? null;
-  const listed = useUserMcpServers(runsOn).data?.servers;
-  const missing = serversMissing(formToolRules(form), listed);
-  const items = [
-    { value: BOARD_MCP, label: board ? `Board's choice (${PROVIDERS[board].label})` : "Board's choice" },
-    ...(settings ? mcpProviderItems(settings) : []),
-  ];
-  if (form.mcpProvider && !items.some((item) => item.value === form.mcpProvider)) {
-    items.push({ value: form.mcpProvider, label: `${PROVIDERS[form.mcpProvider].label} (off)` });
-  }
+  const providers = useSettingsSelect((s) => s.providers) ?? [];
+  const { items, warning } = mcpProviderSelect({ providers }, form.mcpProvider, useUserMcp(formToolRules(form)));
   return (
     <>
       <Field
         label="Provider for your MCP servers"
-        hint="Its tools name a server of yours, so the agent runs on this provider. Set the server up in its CLI."
-        info="The board never installs a server. Set it up yourself in that provider's CLI; the board's choice is in Settings → Providers."
+        hint="Automatic uses whichever provider has the server its tools name."
+        info="The board never installs a server. Set it up yourself in that provider's CLI."
       >
-        <Select
+        <McpProviderSelect
           items={items}
-          value={form.mcpProvider ?? BOARD_MCP}
-          onValueChange={(value) => {
-            const parsed = AgentHarness.safeParse(value);
-            onChange(parsed.success ? parsed.data : null);
-          }}
-        >
-          <SelectTrigger size="sm" className="sm:w-72" aria-label="Provider for your MCP servers">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectPopup>
-            {items.map((item) => (
-              <SelectItem key={item.value} value={item.value}>
-                {item.label}
-              </SelectItem>
-            ))}
-          </SelectPopup>
-        </Select>
+          value={form.mcpProvider}
+          onChange={onChange}
+          label="Provider for your MCP servers"
+        />
       </Field>
-      {missing.length > 0 && runsOn ? (
+      {warning ? (
         <Alert variant="warning">
-          <AlertDescription>
-            {missing.map((server) => `"${server}"`).join(", ")} {missing.length === 1 ? "isn't" : "aren't"} installed in{" "}
-            {PROVIDERS[runsOn].label}: set {missing.length === 1 ? "it" : "them"} up there, or pick the provider that
-            has {missing.length === 1 ? "it" : "them"}.
-          </AlertDescription>
-        </Alert>
-      ) : !runsOn ? (
-        <Alert variant="warning">
-          <AlertDescription>
-            No provider runs your own MCP servers yet: choose one here or in Settings → Providers, or its runs refuse.
-          </AlertDescription>
+          <AlertDescription>{warning}</AlertDescription>
         </Alert>
       ) : null}
     </>
@@ -1210,17 +1173,21 @@ function ActionModelPicker({
   isSchedule,
   needs,
   mcpProvider,
+  tools,
   onChange,
 }: {
   value: ModelChoice;
   isSchedule: boolean;
-  /** The provider the action chose for its own MCP servers, over the board's. */
+  /** The provider the action picked for its own MCP servers. */
   mcpProvider: AgentHarness | null;
+  /** The rules its tools and slots hold, which may name the user's own MCP servers. */
+  tools: readonly string[];
   /** What its runs ask beyond the operation (a schema, tools, untrusted items), so providers that can't grey out. */
   needs: readonly OperationNeed[];
   onChange: (model: ModelChoice) => void;
 }) {
   const settings = useSettings().data;
+  const userMcp = useUserMcp(tools);
   if (!settings) return null;
   const op = isSchedule ? "customDetached" : "customTask";
   return (
@@ -1228,14 +1195,11 @@ function ActionModelPicker({
       op={op}
       needs={needs}
       mcpProvider={mcpProvider}
+      userMcp={userMcp}
       value={value}
       inherit={{
         label: "Inherit",
-        detail: inheritDetail(
-          op,
-          { needs, ...(mcpProvider ? { mcpProvider: { provider: mcpProvider, set: "on this automation" } } : {}) },
-          settings,
-        ),
+        detail: inheritDetail(op, { needs, ...mcpContext({ mcpProvider, userMcp }) }, settings),
       }}
       ariaLabel="Model"
       size="sm"

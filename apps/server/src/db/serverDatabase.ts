@@ -362,6 +362,8 @@ const MIGRATIONS: readonly string[] = [
   ALTER TABLE devices ADD COLUMN session_mark TEXT;
   UPDATE devices SET can_manage = 1 WHERE kind = 'browser';
   `,
+  // What a board's own migration (115) does: the provider for the user's own MCP servers is picked where they are used.
+  `DELETE FROM settings WHERE key = 'mcpProvider';`,
 ];
 
 /** The schema this version writes: a copy from a newer one can't be read (a server move, ADR 0043). */

@@ -419,12 +419,6 @@ const WRITTEN: ReadonlyArray<Draft> = [
     ["epic", "orchestrator", "subagent", "worktree", "permission"],
   ),
   draft(
-    "agents.providers.own-mcp",
-    "Your own MCP servers",
-    "The provider whose MCP servers ticket imports and automations with such tools run through. The board never installs one: set it up in that CLI on each machine.",
-    ["mcp", "mcp server", "ticket import", "jira", "tool slot", "own servers", "which provider"],
-  ),
-  draft(
     "agents.providers.machines",
     "Providers on each machine",
     "What each machine has of the providers switched on: each CLI's version and path, the board's MCP server in it, its models and your own MCP servers, as the machine last said. Rescan asks again.",

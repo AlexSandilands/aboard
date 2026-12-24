@@ -188,7 +188,7 @@ function wire(
         machineWorkWait(services!, integrations.fleet, machineId, projectId, needsAgent),
       runsOn: ({ automation, projectId, taskId }, needsAgent) =>
         taskId
-          ? taskWorkMachine(services!, integrations.fleet, taskId, needsAgent, overrides.now?.())
+          ? taskWorkMachine(services!, integrations.fleet, taskId, needsAgent, overrides.now?.(), automation)
           : workMachine(services!, integrations.fleet, { automation, projectId }, needsAgent, overrides.now?.()),
     },
     stoppable: {

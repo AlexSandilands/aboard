@@ -1,0 +1,90 @@
+import { randomUUID } from "node:crypto";
+import { customAutomationKey, type AgentHarness } from "@repo/contracts";
+import { describe, expect, it } from "vitest";
+import { createTestHarness } from "../../test/harness.ts";
+import { automationMcp } from "./userMcp.ts";
+import { pickForWork, type WorkFleet } from "./workWait.ts";
+
+// Which machine and provider run a custom automation whose tools name the user's own MCP servers (ADR 0022).
+
+const READY: WorkFleet = { waitFor: () => null, can: () => true, reading: () => null };
+
+function setup(mcpProvider?: AgentHarness) {
+  const { services: s } = createTestHarness();
+  s.settings.update({
+    providers: [
+      { id: "claude-code", enabled: true, cliPath: null },
+      { id: "codex", enabled: true, cliPath: null },
+    ],
+  });
+  const project = s.projects.create({ title: "App", repository: "github.com/acme/app" });
+  const custom = s.customAutomations.create({
+    name: "Triage",
+    trigger: { kind: "schedule", schedule: { kind: "weekly", days: [1], time: "09:00" } },
+    action: {
+      kind: "agent",
+      prompt: "Triage the new defects",
+      allowedTools: ["mcp__linear__list_issues"],
+      ...(mcpProvider ? { mcpProvider } : {}),
+    },
+  });
+  const machine = (name: string, lists?: Partial<Record<AgentHarness, string[]>>) => {
+    const { id } = s.fleet.add({ instanceId: randomUUID(), name, routes: [{ kind: "socket", deviceId: name }] });
+    if (lists) s.fleet.storeReport(id, { userMcp: { ok: true, value: lists, readAt: new Date().toISOString() } });
+    return id;
+  };
+  const automation = customAutomationKey(custom.id);
+  const pick = (fleet = READY, needsAgent = true) =>
+    pickForWork(s, fleet, project.id, needsAgent, new Date(), automation).machineId;
+  return { s, automation, machine, pick };
+}
+
+describe("an automation whose tools name one of the user's MCP servers", () => {
+  it("goes to the machine that has the server, on Any machine", () => {
+    const { machine, pick } = setup();
+    machine("alpha", { "claude-code": ["github"], codex: [] });
+    machine("beta");
+    const has = machine("gamma", { "claude-code": [], codex: ["linear"] });
+    expect(pick()).toBe(has);
+  });
+
+  it("prefers one that hasn't said to one that lacks it, but still runs where it is lacking", () => {
+    const { machine, pick } = setup();
+    const lacks = machine("alpha", { "claude-code": ["github"], codex: [] });
+    // Its project's own files may name the server, which no machine lists.
+    expect(pick()).toBe(lacks);
+    const unsaid = machine("beta");
+    expect(pick()).toBe(unsaid);
+  });
+
+  it("looks only in the provider the automation picked", () => {
+    const { machine, pick } = setup("codex");
+    machine("alpha", { "claude-code": ["linear"], codex: [] });
+    const has = machine("beta", { "claude-code": [], codex: ["linear"] });
+    expect(pick()).toBe(has);
+  });
+
+  it("goes to another machine while the one that has it can't take it", () => {
+    const { machine, pick } = setup();
+    const has = machine("alpha", { "claude-code": ["linear"], codex: [] });
+    const other = machine("beta", { "claude-code": [], codex: [] });
+    const away: WorkFleet = {
+      ...READY,
+      waitFor: (id) => (id === has ? { reason: "offline", detail: "alpha is offline" } : null),
+    };
+    expect(pick(away)).toBe(other);
+  });
+
+  it("says which provider has it on any machine, for the checks of what each machine needs", () => {
+    const { s, automation, machine } = setup();
+    machine("alpha", { "claude-code": [], codex: [] });
+    machine("beta", { codex: ["linear"] });
+    expect(automationMcp(s, automation)).toEqual({
+      // Beta hasn't said what Claude Code has there.
+      userMcp: { servers: ["linear"], lists: { "claude-code": null, codex: ["linear"] } },
+    });
+    expect(automationMcp(s, "review-prs")).toEqual({});
+    const picked = setup("codex");
+    expect(automationMcp(picked.s, picked.automation)).toMatchObject({ mcpProvider: { provider: "codex" } });
+  });
+});

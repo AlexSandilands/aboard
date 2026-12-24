@@ -628,8 +628,8 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
       handingOver: (taskId) => fleetSync.handingOver(taskId),
       pick: (taskId, roomOf) => pickFor(deps.services(), fleet, taskId, new Date(), roomOf),
       workMachine: (work, needsAgent) => workMachine(deps.services(), fleet, work, needsAgent, overrides.now?.()),
-      taskWorkMachine: (taskId, needsAgent) =>
-        taskWorkMachine(deps.services(), fleet, taskId, needsAgent, overrides.now?.()),
+      taskWorkMachine: (taskId, needsAgent, automation) =>
+        taskWorkMachine(deps.services(), fleet, taskId, needsAgent, overrides.now?.(), automation),
       onMachine: (machineId, projectId, needsAgent) =>
         namedWorkMachine(deps.services(), fleet, machineId, projectId, needsAgent),
     });

@@ -8,9 +8,8 @@ import {
   ProviderId,
   providerOffered,
   type AppSettings,
-  mcpProviderOf,
-  BRAND,
-  userMcpServers,
+  mcpServersIn,
+  type UserMcp,
   HandoffTarget,
   type MachineProviders,
   type OperationSettings,
@@ -280,7 +279,7 @@ export function askStatus(
   };
 }
 
-/** What the board-wide choice for the user's own MCP servers offers: each provider switched on, by label. */
+/** The providers that can be picked for the user's own MCP servers: each one switched on, by label. */
 export function mcpProviderItems(settings: Pick<AppSettings, "providers">): { value: AgentHarness; label: string }[] {
   return OFFERED_HARNESSES.filter((id) => settings.providers.some((p) => p.id === id && p.enabled)).map((id) => ({
     value: id,
@@ -288,42 +287,39 @@ export function mcpProviderItems(settings: Pick<AppSettings, "providers">): { va
   }));
 }
 
-/**
- * What runs the user's own MCP servers now, in words, and whether that needs the user: unset with one provider on is
- * that one; unset with several is nobody, so ticket imports and automations with such tools refuse until one is chosen.
- * A choice that isn't switched on refuses too.
- */
-export function mcpProviderState(settings: Pick<AppSettings, "providers" | "mcpProvider">): {
-  provider: AgentHarness | null;
-  detail: string;
-  tone: IntegrationTone;
-} {
-  const on = mcpProviderItems(settings).map((item) => item.value);
-  const choice = mcpProviderOf({}, settings);
-  if (!choice) {
-    return {
-      provider: null,
-      detail:
-        on.length === 0
-          ? "No provider is switched on."
-          : "Not chosen: ticket imports and automations that use your own MCP servers refuse until you choose one.",
-      tone: on.length === 0 ? "muted" : "warning",
-    };
-  }
-  const label = PROVIDERS[choice.provider].label;
-  if (!on.includes(choice.provider)) {
-    return { provider: choice.provider, detail: `${label} isn't switched on, so they refuse.`, tone: "warning" };
-  }
-  return {
-    provider: choice.provider,
-    detail: choice.from === "only" ? `${label}, the only provider switched on.` : `${label}.`,
-    tone: "success",
-  };
-}
+/** The provider select's value for "whichever has the server". */
+export const AUTOMATIC = "automatic";
 
 /**
- * The servers tool rules name that a provider's CLI doesn't list, for the warning under a ticket system or an
- * automation. None when the list is unknown (null), so a check that couldn't run never warns.
+ * The provider select of a ticket system or an automation whose tools name the user's own MCP servers: Automatic first,
+ * which takes the one that has them (ADR 0022), and what is wrong with the choice, if anything. A list that couldn't be
+ * read warns of nothing.
  */
-export const serversMissing = (rules: readonly string[], installed: readonly string[] | null | undefined): string[] =>
-  installed ? userMcpServers(rules, BRAND.id).filter((server) => !installed.includes(server)) : [];
+export function mcpProviderSelect(
+  settings: Pick<AppSettings, "providers">,
+  picked: AgentHarness | null,
+  userMcp: UserMcp,
+): { items: { value: string; label: string }[]; warning: string | null } {
+  const on = mcpProviderItems(settings);
+  const items: { value: string; label: string }[] = [{ value: AUTOMATIC, label: "Automatic" }, ...on];
+  if (picked && !on.some((item) => item.value === picked)) {
+    items.push({ value: picked, label: `${PROVIDERS[picked].label} (off)` });
+  }
+  const { servers, lists } = userMcp;
+  const looked = picked ? [picked] : on.map((item) => item.value);
+  const lacking = looked.filter((id) => mcpServersIn(lists[id], servers) === "lacks");
+  if (servers.length === 0 || looked.length === 0 || lacking.length < looked.length) return { items, warning: null };
+  if (picked) {
+    const missing = servers.filter((server) => !lists[picked]?.includes(server));
+    const one = missing.length === 1;
+    return {
+      items,
+      warning: `${missing.map((s) => `"${s}"`).join(", ")} ${one ? "isn't" : "aren't"} installed in ${PROVIDERS[picked].label}: set ${one ? "it" : "them"} up there, or choose Automatic.`,
+    };
+  }
+  const one = servers.length === 1;
+  return {
+    items,
+    warning: `No provider has ${servers.map((s) => `"${s}"`).join(", ")} (looked in ${looked.map((id) => PROVIDERS[id].label).join(", ")}): set ${one ? "it" : "them"} up in one of them.`,
+  };
+}

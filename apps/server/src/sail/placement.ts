@@ -135,7 +135,7 @@ export function cloudPlacement(
     /** Where a run of an automation's work in a project goes now: named, or picked on Any machine. */
     workMachine: (work: { automation: string; projectId: string }, needsAgent: boolean) => WorkMachine;
     /** Where a run of an automation set off by a task no machine holds goes now. */
-    taskWorkMachine: (taskId: string, needsAgent: boolean) => WorkMachine;
+    taskWorkMachine: (taskId: string, needsAgent: boolean, automation: string) => WorkMachine;
     /** Whether a run of work in a project can go to this machine now: Improve automations' run for its own runs. */
     onMachine?: (machineId: string, projectId: string, needsAgent: boolean) => WorkMachine;
     /** The machine for a task on Any machine now (fleet/cortex/picking.ts). */
@@ -169,7 +169,7 @@ export function cloudPlacement(
       if (!custom && (HANDS_OVER.has(automation.key) || !automation.needsAgent)) return undefined;
       // On a machine, the run follows the task there, carrying it (ADR 0042).
       if (s.holds.get(candidate.taskId)) return undefined;
-      return deps.taskWorkMachine(candidate.taskId, automation.needsAgent).machine;
+      return deps.taskWorkMachine(candidate.taskId, automation.needsAgent, automation.key).machine;
     }
     if (!custom && automation.key !== SAIL_ORCHESTRATE && automation.key !== SAIL_REVIEW_PRS) return undefined;
     if (!candidate.projectId) return null;

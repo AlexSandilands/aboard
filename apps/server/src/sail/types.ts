@@ -285,7 +285,7 @@ export interface RunnerRequest {
   /** The action's own choice of model (a custom automation's), below the automation's Model setting. */
   modelChoice?: ModelChoice | null;
   /**
-   * The provider the action chose for the user's own MCP servers its tools name, over the board's (mcpProviderOf). Only
+   * The provider the action chose for the user's own MCP servers its tools name, over the one that has them (mcpProviderOf). Only
    * read when the run's tools name one.
    */
   mcpProvider?: AgentHarness | undefined;
