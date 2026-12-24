@@ -954,7 +954,7 @@ Both live in zustand stores in `apps/web/src/state/ui.ts`, persisted in localSto
   a size reads as Medium, and a stored sort a column doesn't offer reads as its default). The filters aren't here: they are the board's URL params ([saved-views.md](saved-views.md)). It is at
   version 4: `migrateBoardView` drops the filters older versions stored and version 0's per-lane `expandedDone`, which
   has no per-column equivalent, and renames version 1's `idea` collapse keys to `backlog`; version 4 drops the switches that are gone
-  (the priority lane, the side nav on hover and the Sail countdown, which are on for everyone).
+  (the priority lane and the Sail countdown, which are on for everyone).
 - `appearance` holds the sidebar banner, `scrollToTask`, and the contrast, glass, panel animation and font prefs
   ([appearance.md](appearance.md); the theme itself has its own keys there).
 - `task-panel` holds pinned actions and the section layout. Read the layout through `useSectionLayout`,

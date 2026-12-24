@@ -207,61 +207,61 @@ export function TrackerDetail({
             }
           />
         </DetailSection>
-        <Advanced summary={picksMachine ? "Patterns, provider, machine" : "Patterns, provider"}>
+      </EditingControls>
+      <Advanced summary={picksMachine ? "Patterns, provider, machine" : "Patterns, provider"}>
+        <SettingsRow
+          title="Key pattern"
+          description="A regular expression for a whole key. Project keys above writes it for you."
+          control={pattern("keyPattern", "key pattern")}
+        />
+        <SettingsRow
+          title="URL pattern"
+          description="A regular expression for an issue's address, with the key in its first group."
+          control={pattern("urlPattern", "URL pattern")}
+        />
+        <SettingsRow
+          title="Read issues with"
+          description="The provider that has the MCP server. Set the server up in that provider's CLI."
+          control={
+            <Select
+              items={items}
+              value={system.mcpProvider ?? BOARD}
+              onValueChange={(value) => {
+                const parsed = AgentHarness.safeParse(value);
+                onPatch({ mcpProvider: parsed.success ? parsed.data : undefined });
+              }}
+            >
+              <SelectTrigger size="sm" className="sm:w-72" aria-label={`${system.name} provider`}>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectPopup>
+                {items.map((item) => (
+                  <SelectItem key={item.value} value={item.value}>
+                    {item.label}
+                  </SelectItem>
+                ))}
+              </SelectPopup>
+            </Select>
+          }
+        />
+        {picksMachine ? (
           <SettingsRow
-            title="Key pattern"
-            description="A regular expression for a whole key. Project keys above writes it for you."
-            control={pattern("keyPattern", "key pattern")}
-          />
-          <SettingsRow
-            title="URL pattern"
-            description="A regular expression for an issue's address, with the key in its first group."
-            control={pattern("urlPattern", "URL pattern")}
-          />
-          <SettingsRow
-            title="Read issues with"
-            description="The provider that has the MCP server. Set the server up in that provider's CLI."
+            title="Read them on"
+            description="Any machine whose provider has the MCP server, unless you pick one. An issue waits while that machine is offline."
             control={
-              <Select
-                items={items}
-                value={system.mcpProvider ?? BOARD}
-                onValueChange={(value) => {
-                  const parsed = AgentHarness.safeParse(value);
-                  onPatch({ mcpProvider: parsed.success ? parsed.data : undefined });
+              <MachinePicker
+                value={system.importMachine ?? null}
+                onChange={(id) => {
+                  if (id !== (system.importMachine ?? null)) onPatch({ importMachine: id ?? undefined });
                 }}
-              >
-                <SelectTrigger size="sm" className="sm:w-72" aria-label={`${system.name} provider`}>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectPopup>
-                  {items.map((item) => (
-                    <SelectItem key={item.value} value={item.value}>
-                      {item.label}
-                    </SelectItem>
-                  ))}
-                </SelectPopup>
-              </Select>
+                anyLabel="Any machine"
+                label={`${system.name} import machine`}
+                className="sm:w-72"
+              />
             }
           />
-          {picksMachine ? (
-            <SettingsRow
-              title="Read them on"
-              description="Any machine whose provider has the MCP server, unless you pick one. An issue waits while that machine is offline."
-              control={
-                <MachinePicker
-                  value={system.importMachine ?? null}
-                  onChange={(id) => {
-                    if (id !== (system.importMachine ?? null)) onPatch({ importMachine: id ?? undefined });
-                  }}
-                  anyLabel="Any machine"
-                  label={`${system.name} import machine`}
-                  className="sm:w-72"
-                />
-              }
-            />
-          ) : null}
-        </Advanced>
-      </EditingControls>
+        ) : null}
+      </Advanced>
       <Instructions
         key={system.importInstructions}
         system={system}

@@ -44,14 +44,14 @@ In the desktop app, a pop-up appears when you're not looking at the board; click
 forward and opens the task. The taskbar button shows the unread count (a red circle, `9+` past nine), and the
 tray icon gets a red dot while anything is unread.
 
-In a browser, allow them first: **Settings → General → Notifications → Pop-ups on this device** has the button, or says how to
-allow them when the browser blocks them. Pop-ups then come from one tab, and only while you're not looking at the board. The tab's icon shows the count too.
+In a browser, allow them first: switch on **Settings → General → Notifications → Pop-ups in this browser** and say yes when the
+browser asks. If the browser blocks them, the row says how to allow them. Pop-ups then come from one tab, and only while you're not looking at the board. The tab's icon shows the count too.
 
 ## Settings
 
 **Settings → General → Notifications** has six switches:
 
-- **Pop-ups on this device** is this browser's or desktop app's own. Off, it only stops the pop-ups here; the bell still lists
+- **Pop-ups in this browser** (**Pop-ups on this computer** in the desktop app) is for this device only. Off, it only stops the pop-ups here; the bell still lists
   everything.
 - **An agent needs you**: a thread or session waits for you, an agent asks you to look, a review needs you, or an agent suggests a change
   or an automation.

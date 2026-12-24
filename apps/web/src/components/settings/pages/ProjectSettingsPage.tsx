@@ -138,21 +138,20 @@ export function ProjectSettingsPage() {
           >
             {project ? (
               // Keyed so per-project drafts (the name field, the folder browser) start fresh on a switch.
-              <EditingControls key={project.id}>
-                <ProjectDetail
-                  project={project}
-                  general={project.id === board.data.generalProjectId}
-                  busy={updateProject.isPending || deleteProject.isPending}
-                  onBack={back}
-                  onArchive={() => archive(project)}
-                  onDelete={() => remove(project)}
-                  onMove={
-                    boards && canMoveProject(boards, project.id === board.data.generalProjectId)
-                      ? (target) => setMoving({ project, board: target })
-                      : null
-                  }
-                />
-              </EditingControls>
+              <ProjectDetail
+                key={project.id}
+                project={project}
+                general={project.id === board.data.generalProjectId}
+                busy={updateProject.isPending || deleteProject.isPending}
+                onBack={back}
+                onArchive={() => archive(project)}
+                onDelete={() => remove(project)}
+                onMove={
+                  boards && canMoveProject(boards, project.id === board.data.generalProjectId)
+                    ? (target) => setMoving({ project, board: target })
+                    : null
+                }
+              />
             ) : (
               <SettingsNote>No projects yet.</SettingsNote>
             )}
@@ -336,145 +335,147 @@ function ProjectDetail({
   return (
     <DetailBody>
       <SplitBack label="All projects" onBack={onBack} />
-      <DetailHeader
-        icon={<ProjectTile project={project} large />}
-        title={project.title}
-        subtitle={`${about} · ${taskWords(tasks)}`}
-      />
-      <SettingsSubsection id="project.general">
-        <DetailSection title="Project">
-          <SettingsRow
-            id="project.general.name"
-            title="Name"
-            control={
-              <BlurInput
-                aria-label="Project name"
-                size="sm"
-                className="sm:w-56"
-                value={project.title}
-                onSave={(next) => {
-                  const title = next.trim();
-                  if (!title) return false;
-                  if (title !== project.title) updateProject.mutate({ id: project.id, title });
-                }}
-              />
-            }
-          />
-          <SettingsRow
-            id="project.general.icon"
-            title="Icon"
-            description={project.icon ? undefined : "Automatic, from the name."}
-            control={
-              <>
-                {project.icon ? (
-                  <Button
-                    size="sm"
-                    variant="ghost-muted"
-                    onClick={() => updateProject.mutate({ id: project.id, icon: null })}
-                  >
-                    Reset
-                  </Button>
-                ) : null}
-                <Button size="sm" variant="outline" onClick={() => setPickingIcon(true)}>
-                  <ProjectFavicon title={project.title} icon={project.icon} className="size-4" />
-                  Change
-                </Button>
-              </>
-            }
-          />
-          {project.onMachine || (!project.repository && !general) ? (
-            <ProjectOnMachineRow
-              key={project.onMachine ? `${project.onMachine.machineId}:${project.onMachine.folder}` : "none"}
-              project={project}
-              onMachine={project.onMachine ?? null}
-              onMove={onMove}
-            />
-          ) : null}
-          {general ? null : <ProjectRepositoryRow key={project.repository} project={project} />}
-          {/* One machine: its folder is all there is to say about where it runs. */}
-          {placed && joined.length === 1 && machines[0] ? (
-            <MachineFolderRow project={project} machine={machines[0]} title="Folder" />
-          ) : null}
-        </DetailSection>
-        {placed && joined.length > 1 ? (
-          <DetailSection title="Where it runs">
-            <ProjectRunOnRow project={project} />
-            {machines.map((machine) => (
-              <MachineFolderRow key={machine.id} project={project} machine={machine} title={machine.name} />
-            ))}
-          </DetailSection>
-        ) : null}
-      </SettingsSubsection>
-      {settings ? (
-        <SettingsSubsection id="project.overrides">
-          <DetailSection
-            title="Planning and review"
-            info="Every project uses what Tasks says until you pick something else here."
-          >
-            <ProjectPlanSkillRow project={project} settings={settings} />
-            <ProjectReviewSkillRow project={project} settings={settings} />
-            <ProjectReviewerRow project={project} />
-          </DetailSection>
-        </SettingsSubsection>
-      ) : null}
-      <ProjectChecklistSection project={project} />
-      {general ? null : (
-        <SettingsSubsection id="project.danger-zone">
-          <DetailSection title="Archive or delete">
+      <EditingControls>
+        <DetailHeader
+          icon={<ProjectTile project={project} large />}
+          title={project.title}
+          subtitle={`${about} · ${taskWords(tasks)}`}
+        />
+        <SettingsSubsection id="project.general">
+          <DetailSection title="Project">
             <SettingsRow
-              id="project.danger-zone.archive"
-              title="Finished with this project?"
-              description={`Archiving hides it and keeps everything. Deleting removes it and its ${taskWords(tasks)} for good.`}
-            >
-              <div className="flex flex-wrap items-center gap-2 pt-3">
-                <Button size="sm" variant="outline" disabled={busy} onClick={onArchive}>
-                  Archive
-                </Button>
-                {onMove ? (
-                  <Button id="project.danger-zone.move" size="sm" variant="outline" onClick={() => onMove()}>
-                    Move to another board…
-                  </Button>
-                ) : null}
-                <Button
-                  id="project.danger-zone.delete"
+              id="project.general.name"
+              title="Name"
+              control={
+                <BlurInput
+                  aria-label="Project name"
                   size="sm"
-                  variant="destructive-outline"
-                  className="ms-auto"
-                  disabled={busy}
-                  onClick={() => setDeleting(true)}
-                >
-                  Delete…
-                </Button>
-              </div>
-            </SettingsRow>
+                  className="sm:w-56"
+                  value={project.title}
+                  onSave={(next) => {
+                    const title = next.trim();
+                    if (!title) return false;
+                    if (title !== project.title) updateProject.mutate({ id: project.id, title });
+                  }}
+                />
+              }
+            />
+            <SettingsRow
+              id="project.general.icon"
+              title="Icon"
+              description={project.icon ? undefined : "Automatic, from the name."}
+              control={
+                <>
+                  {project.icon ? (
+                    <Button
+                      size="sm"
+                      variant="ghost-muted"
+                      onClick={() => updateProject.mutate({ id: project.id, icon: null })}
+                    >
+                      Reset
+                    </Button>
+                  ) : null}
+                  <Button size="sm" variant="outline" onClick={() => setPickingIcon(true)}>
+                    <ProjectFavicon title={project.title} icon={project.icon} className="size-4" />
+                    Change
+                  </Button>
+                </>
+              }
+            />
+            {project.onMachine || (!project.repository && !general) ? (
+              <ProjectOnMachineRow
+                key={project.onMachine ? `${project.onMachine.machineId}:${project.onMachine.folder}` : "none"}
+                project={project}
+                onMachine={project.onMachine ?? null}
+                onMove={onMove}
+              />
+            ) : null}
+            {general ? null : <ProjectRepositoryRow key={project.repository} project={project} />}
+            {/* One machine: its folder is all there is to say about where it runs. */}
+            {placed && joined.length === 1 && machines[0] ? (
+              <MachineFolderRow project={project} machine={machines[0]} title="Folder" />
+            ) : null}
           </DetailSection>
+          {placed && joined.length > 1 ? (
+            <DetailSection title="Where it runs">
+              <ProjectRunOnRow project={project} />
+              {machines.map((machine) => (
+                <MachineFolderRow key={machine.id} project={project} machine={machine} title={machine.name} />
+              ))}
+            </DetailSection>
+          ) : null}
         </SettingsSubsection>
-      )}
-      {pickingIcon ? (
-        <Suspense fallback={null}>
-          <ProjectIconPickerDialog
-            projectId={project.id}
-            onMachine={project.onMachine}
-            title={project.title}
-            value={project.icon}
-            open={pickingIcon}
-            onOpenChange={setPickingIcon}
-            onSave={(icon) => updateProject.mutate({ id: project.id, icon })}
-          />
-        </Suspense>
-      ) : null}
-      <ConfirmDialog
-        open={deleting}
-        onOpenChange={setDeleting}
-        title={`Delete ${project.title}?`}
-        description={
-          tasks === 0
-            ? "The project will be deleted. This can't be undone."
-            : `The project and its ${taskWords(tasks)} will be deleted, including plans, links and Logbook. This can't be undone.`
-        }
-        confirmLabel="Delete project"
-        onConfirm={onDelete}
-      />
+        {settings ? (
+          <SettingsSubsection id="project.overrides">
+            <DetailSection
+              title="Planning and review"
+              info="Every project uses what Tasks says until you pick something else here."
+            >
+              <ProjectPlanSkillRow project={project} settings={settings} />
+              <ProjectReviewSkillRow project={project} settings={settings} />
+              <ProjectReviewerRow project={project} />
+            </DetailSection>
+          </SettingsSubsection>
+        ) : null}
+        <ProjectChecklistSection project={project} />
+        {general ? null : (
+          <SettingsSubsection id="project.danger-zone">
+            <DetailSection title="Archive or delete">
+              <SettingsRow
+                id="project.danger-zone.archive"
+                title="Finished with this project?"
+                description={`Archiving hides it and keeps everything. Deleting removes it and its ${taskWords(tasks)} for good.`}
+              >
+                <div className="flex flex-wrap items-center gap-2 pt-3">
+                  <Button size="sm" variant="outline" disabled={busy} onClick={onArchive}>
+                    Archive
+                  </Button>
+                  {onMove ? (
+                    <Button id="project.danger-zone.move" size="sm" variant="outline" onClick={() => onMove()}>
+                      Move to another board…
+                    </Button>
+                  ) : null}
+                  <Button
+                    id="project.danger-zone.delete"
+                    size="sm"
+                    variant="destructive-outline"
+                    className="ms-auto"
+                    disabled={busy}
+                    onClick={() => setDeleting(true)}
+                  >
+                    Delete…
+                  </Button>
+                </div>
+              </SettingsRow>
+            </DetailSection>
+          </SettingsSubsection>
+        )}
+        {pickingIcon ? (
+          <Suspense fallback={null}>
+            <ProjectIconPickerDialog
+              projectId={project.id}
+              onMachine={project.onMachine}
+              title={project.title}
+              value={project.icon}
+              open={pickingIcon}
+              onOpenChange={setPickingIcon}
+              onSave={(icon) => updateProject.mutate({ id: project.id, icon })}
+            />
+          </Suspense>
+        ) : null}
+        <ConfirmDialog
+          open={deleting}
+          onOpenChange={setDeleting}
+          title={`Delete ${project.title}?`}
+          description={
+            tasks === 0
+              ? "The project will be deleted. This can't be undone."
+              : `The project and its ${taskWords(tasks)} will be deleted, including plans, links and Logbook. This can't be undone.`
+          }
+          confirmLabel="Delete project"
+          onConfirm={onDelete}
+        />
+      </EditingControls>
     </DetailBody>
   );
 }

@@ -1,5 +1,6 @@
 import { ChevronRightIcon, TicketIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
+import { EditingControls } from "~/components/layout/OfflineBanner";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "~/components/ui/collapsible";
 import { cn } from "~/lib/utils";
 
@@ -30,7 +31,7 @@ export function SourceTile({ kind, large = false }: { kind: "github" | "tracker"
   );
 }
 
-/** Rows few people need, folded away with a few words on what they are. */
+/** Rows few people need, folded away with a few words on what they are. It unfolds on a board that takes no edits too. */
 export function Advanced({ summary, children }: { summary: string; children: ReactNode }) {
   const [open, setOpen] = useState(false);
   return (
@@ -52,7 +53,9 @@ export function Advanced({ summary, children }: { summary: string; children: Rea
           <span className="min-w-0 truncate text-xs text-muted-foreground">{summary}</span>
         </CollapsibleTrigger>
         <CollapsiblePanel>
-          <div className="border-t border-border/50 [&>*+*]:border-t [&>*+*]:border-border/50">{children}</div>
+          <EditingControls className="border-t border-border/50 [&>*+*]:border-t [&>*+*]:border-border/50">
+            {children}
+          </EditingControls>
         </CollapsiblePanel>
       </Collapsible>
     </section>

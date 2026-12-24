@@ -117,7 +117,7 @@ The web app's `useBoardEvents` puts a created notification into the inbox query 
 `deliverNotification` (`apps/web/src/components/notifications/delivery.ts`), which asks `deliveryTarget`
 where a pop-up belongs:
 
-- Never when `popup` is false, with **Pop-ups on this device** off, or while this window has focus (the bell shows it).
+- Never when `popup` is false, with **Pop-ups in this browser** off, or while this window has focus (the bell shows it).
 - **Desktop app:** `window.desktopBridge.notify`. The shell validates it, shows an Electron `Notification`,
   and on click brings the window forward and sends it back, and the page opens the task and marks it read.
 - **Browser:** the Notification API, once the user allowed it in Settings, and only from one tab. Tabs elect
@@ -157,7 +157,7 @@ Only switches the user set are stored, so one they never touched follows its def
 `113_notification_switches` each kind had a switch of its own: a group is on if any of its kinds was. Links to a kind's
 row open its group's.
 
-**Pop-ups on this device** isn't one of them: it is kept in this browser or desktop app (`useNotificationPrefs`), is on
+**Pop-ups in this browser** (**on this computer** in the desktop app) isn't one of them: it is kept in this browser or desktop app (`useNotificationPrefs`), is on
 by default, and only stops this device's pop-ups. The bell and the badges go on as before. In a browser, switching it on asks
 for the permission pop-ups need; while the browser hasn't been asked, or blocks them, the row says so and what to do
 (`popupsView`).
@@ -196,7 +196,7 @@ attention** list and the `attentionOnly` filters show it, and the same write sen
 - **No pop-up while the window has focus.** The bell already shows it; a toast on top is noise.
 - **The page draws the Windows overlay.** The main process has no canvas or text rendering, and a bundled
   image per count can't cover `9+` and screen scaling cleanly. Costs a data URL over IPC, validated.
-- **A browser and the desktop app open at once both pop up.** They can't see each other; switch **Pop-ups on this device** off in one of them if that bothers you.
+- **A browser and the desktop app open at once both pop up.** They can't see each other; switch **Pop-ups in this browser** off in one of them if that bothers you.
 
 ## Alternatives considered
 
