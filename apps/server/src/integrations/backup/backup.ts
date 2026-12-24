@@ -92,13 +92,23 @@ export function createBackupClone({ dir, runGit, log }: { dir: string; runGit: R
   };
   const exists = () => existsSync(join(dir, ".git"));
 
+  /**
+   * Clears what a run that was killed with the server left, which would fail every run from then on: git's lock, a rebase
+   * under way, and folders half written. Runs are one at a time, and each writes every board whole.
+   */
+  const tidy = async () => {
+    const left = (name: string) => join(dir, ".git", name);
+    rmSync(left("index.lock"), { force: true });
+    if (existsSync(left("rebase-merge")) || existsSync(left("rebase-apply"))) await git("rebase", "--abort");
+    await git("reset", "--hard", "--quiet");
+    await git("clean", "-fdq");
+  };
+
   /** Clones `remote`, or points the clone there is at it. Refuses a repository that holds something else. */
   const prepare = async (remote: string) => {
     mkdirSync(dir, { recursive: true });
-    // Left by a git that was killed with the server, it would fail every run from then on. Runs are one at a time, and
-    // nothing else changes this clone's index.
-    rmSync(join(dir, ".git", "index.lock"), { force: true });
-    if (!exists()) {
+    if (exists()) await tidy();
+    else {
       // What a clone that was cut short left.
       for (const name of readdirSync(dir)) rmSync(join(dir, name), { recursive: true, force: true });
       await git("clone", "--", remote, ".");
@@ -157,12 +167,15 @@ export function createBackupClone({ dir, runGit, log }: { dir: string; runGit: R
    *
    * Our own commits go on top. When they can't, as another server took a folder of the same name first, they are set aside
    * on a branch of the clone and it starts from the remote's again: the run writes every board whole anyway.
+   *
+   * Commits that were pushed and have since been taken off GitHub aren't ours to put back, which is what the fork point tells.
    */
   const pull = async (): Promise<string | null> => {
     const fetched = await runGit(["fetch", "--quiet", "origin"], dir);
     if (fetched.code !== 0) return `git fetch: ${(fetched.stderr || fetched.stdout).trim()}`;
     if (!(await upstreamOf()) && !(await adoptRemoteBranch())) return null;
-    if ((await runGit([...(await identity()), "rebase", "--quiet", "@{u}"], dir)).code === 0) return null;
+    if ((await runGit([...(await identity()), "rebase", "--fork-point", "--quiet", "@{u}"], dir)).code === 0)
+      return null;
     await runGit(["rebase", "--abort"], dir);
     const kept = `unpushed-backups-${(await git("rev-parse", "--short", "HEAD")).trim()}`;
     await git("branch", "--force", kept, "HEAD");

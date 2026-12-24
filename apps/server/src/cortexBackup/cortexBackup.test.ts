@@ -199,6 +199,51 @@ describe("the backup of every board", { timeout: PROCESS_TEST_TIMEOUT }, () => {
     expect(two.warnings.join("\n")).toContain("unpushed-backups-");
   });
 
+  it("goes on after a run that was killed amid a rebase, with folders half written", async () => {
+    const b = await backupServer();
+    b.github.createRepository(REPO);
+    await b.connect();
+    const clone = join(b.s.config.homeDir, "git-backup");
+    const as = ["-c", "user.name=Kay", "-c", "user.email=kay@localhost"];
+    const commit = (text: string) => {
+      writeFileSync(join(clone, "README.md"), text);
+      git(clone, "add", "README.md");
+      git(clone, ...as, "commit", "--quiet", "-m", text);
+    };
+    // Two commits that can't go on top of each other: git stops halfway, on no branch.
+    commit("One");
+    git(clone, "branch", "other", "HEAD~1");
+    git(clone, "checkout", "--quiet", "other");
+    commit("Two");
+    git(clone, "checkout", "--quiet", "main");
+    expect(() => git(clone, ...as, "rebase", "--quiet", "other")).toThrow("rebase");
+    expect(existsSync(join(clone, ".git", "rebase-merge"))).toBe(true);
+    mkdirSync(join(clone, "trips"));
+    writeFileSync(join(clone, "trips", "half.json"), "{");
+
+    await b.s.add("Trips");
+    expect((await b.run()).status.lastError).toBeNull();
+    expect(b.folders()).toEqual(["main", "trips"]);
+    expect(b.files()).not.toContain("trips/half.json");
+    expect(b.warnings.join("\n")).not.toContain("unpushed-backups-");
+  });
+
+  it("doesn't put back a backup that was taken off GitHub", async () => {
+    const b = await backupServer();
+    b.github.createRepository(REPO);
+    const [main] = (await b.s.list()) as [ListedBoard];
+    addTask(b.s, main, "Stays");
+    await b.connect();
+    addTask(b.s, main, "Hides a password");
+    await b.run();
+    const secret = git(b.github.folderOf(REPO), "rev-parse", "main").trim();
+    git(b.github.folderOf(REPO), "update-ref", "refs/heads/main", "main~1");
+    addTask(b.s, main, "Later");
+    expect((await b.run()).status.lastError).toBeNull();
+    expect(b.log()).toHaveLength(2);
+    expect(git(b.github.folderOf(REPO), "rev-list", "main")).not.toContain(secret);
+  });
+
   it("backs up by itself soon after the start and then every hour", async () => {
     const time = clock();
     const b = await backupServer({ overrides: { now: time.now } });

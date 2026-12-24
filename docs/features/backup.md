@@ -192,11 +192,12 @@ board. A run:
 
 1. **Prepares the clone.** An empty folder is cloned from GitHub. A repository with tracked files but no backup of ours is
    refused, so Cortex never commits into someone else's; a README, licence, `.gitignore` or `.gitattributes` (what a host adds
-   to a new repo) doesn't count.
+   to a new repo) doesn't count. What a run that was killed left in the clone (git's lock, a rebase under way, half a
+   folder) is cleared first.
 2. **Pulls** what others pushed, with our commits rebased on top. Offline, the run still commits here, and the next one that
    gets through pushes it. Commits that can't go on top, as another server took a folder of the same name first, are kept on
    a branch of the clone, `unpushed-backups-<sha>`, and the clone starts from GitHub's again: the run writes every board whole
-   anyway.
+   anyway. A backup that was pushed and has since been taken off GitHub isn't pushed again.
 3. **Moves a flat backup** into a folder, in a commit of its own ([The repository](#the-repository)).
 4. **Writes every board** into its folder, one after the other, with the server answering in between.
 5. **Commits once**, only if something changed (`Back up: 2 tasks changed, 1 added`), and pushes.
