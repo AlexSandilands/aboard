@@ -678,7 +678,7 @@ const WRITTEN: ReadonlyArray<Draft> = [
   draft(
     "server.boards.new",
     "New board",
-    "Make another board with its own projects, tasks, settings and Sail, such as one for personal things.",
+    "Make another board with its own projects and tasks, such as one for personal things.",
     ["add", "create", "another", "second", "personal", "work", "separate"],
   ),
   draft(
@@ -690,7 +690,7 @@ const WRITTEN: ReadonlyArray<Draft> = [
   draft(
     "server.boards.old-bring",
     "Bring in the old boards",
-    "Builds every board of the old folder here with its history, Sail paused. The folder is only read.",
+    "Builds every board of the old folder here with its history, and pauses Sail. The folder is only read.",
     ["cortex", "migrate", "upgrade", "bring them in", "all boards", "history", "sail runs", "notifications"],
   ),
   draft(
@@ -714,7 +714,7 @@ const WRITTEN: ReadonlyArray<Draft> = [
   draft(
     "server.boards.import",
     "Import a board file",
-    "Upload a board file and build its boards here, with their history. Sail is paused on each.",
+    "Upload a board file and build its boards here, with their history. Sail pauses on every board.",
     ["import", "upload", "file", "boards file", "migrate", "restore", "transfer"],
   ),
   // Models › Model prices

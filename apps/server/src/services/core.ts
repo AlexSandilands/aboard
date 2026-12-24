@@ -9,17 +9,17 @@ import {
 import { generateKeyBetween } from "fractional-indexing";
 import { randomUUID } from "node:crypto";
 import type { EventBus } from "../bus.ts";
-import { nowIso, parseJson, transaction, type Db } from "../db/database.ts";
+import { nowIso, openTransaction, parseJson, transaction, type Db, type OpenTransaction } from "../db/database.ts";
 import type { ConnectorAccessRepo } from "../db/repos/connectorAccess.ts";
 import type { PasskeysRepo } from "../db/repos/passkeys.ts";
 import type { DevicesRepo } from "../db/repos/devices.ts";
 import type { Repos } from "../db/repos/index.ts";
 import type { SecretsRepo } from "../db/repos/secrets.ts";
-import type { SettingsRepo } from "../db/repos/settings.ts";
 import { AppError } from "../errors.ts";
 import { loadSailStatus } from "./sail.ts";
 import { endQuietNotice, unreadNotifications } from "./notifications.ts";
 import { storedProviderList } from "./settings.ts";
+import { noSharedChange, withShared, type SharedChange, type SharedRepos } from "./sharedRepos.ts";
 import { assembleSummaries } from "./summaries.ts";
 
 /** Change notes collected during a write; turned into BoardEvents after commit. */
@@ -45,6 +45,8 @@ export interface Effects {
   skills(): void;
   /** The added providers changed (publishes providers.changed). */
   providers(): void;
+  /** Something shown in Settings changed (publishes settings.changed). */
+  settings(): void;
   /** The board's time zone was set (publishes time_zone.changed). */
   timeZone(zone: string): void;
   /** Appends a logbook_entries row and marks the task's card changed. */
@@ -93,29 +95,39 @@ interface Pending {
   suggestions: boolean;
   skills: boolean;
   providers: boolean;
+  settings: boolean;
   timeZone: string | null;
+  /** Set once the write touches what every board shares: the server's own write, open beside this one, and what changed. */
+  shared: { open: OpenTransaction; change: SharedChange } | null;
 }
 
 /**
- * What a board shares with the others on its server (ADR 0033): the devices, and the settings of this process or computer
- * (`SERVER_SETTINGS` in boards/types.ts). A server with no list of boards (a runner, a test of one board) keeps them in
- * the board's own database.
+ * What a board shares with the others on its server (ADRs 0033, 0050): the devices, and one set of settings, with Sail's
+ * switches for every project, the custom automations and the skills (`SharedRepos`). A server with no list of boards (a
+ * runner, a test of one board) keeps them in the board's own database.
  */
-export interface ServerData {
+export interface ServerData extends SharedRepos {
+  /** The database they are in. */
+  db: Db;
   devices: DevicesRepo;
   /** What apps connected by signing in hold (ADR 0035). */
   connectors: ConnectorAccessRepo;
   /** The owner's passkeys, on a Cortex that signs in with them. */
   passkeys: PasskeysRepo;
-  settings: SettingsRepo;
   /** Credentials every board on the server shares, such as its GitHub App (ADR 0034). */
   secrets: SecretsRepo;
   /** Runs `fn` in a transaction of its own database, which an archived board may write to as well. */
   write: <T>(fn: () => T) => T;
+  /** Opens such a transaction for the caller to end. */
+  open: () => OpenTransaction;
 }
 
 export interface Core {
   db: Db;
+  /**
+   * The board's own tables, and in their place where they are the server's (services/sharedRepos.ts): a service needn't
+   * know which.
+   */
   repos: Repos;
   server: ServerData;
   bus: EventBus;
@@ -133,6 +145,9 @@ export interface Core {
   /**
    * Runs `fn` in a transaction and publishes the collected BoardEvents after it commits.
    * Nested calls join the outer write; nothing is published if the transaction throws.
+   *
+   * A write that touches what every board shares opens one on the server's database too. The two are separate files, so
+   * they can't commit as one: the server's commits right after the board's, and both roll back when `fn` throws.
    */
   write<T>(fn: (fx: Effects) => T): T;
   /**
@@ -160,8 +175,10 @@ export function createCore(deps: {
   server?: ServerData;
   /** Why this board can't be changed, or null: it is archived. */
   readOnly?: () => string | null;
+  /** Tells the server's other boards what a write of this one changed for all of them, once it has committed. */
+  sharedChanged?: (change: SharedChange) => void;
 }): Core {
-  const { db, repos, bus } = deps;
+  const { db, bus, server } = deps;
   const now = deps.now ?? (() => new Date());
   let lastStamp = 0;
   let pending: Pending | null = null;
@@ -169,6 +186,13 @@ export function createCore(deps: {
   const afterCommitHooks: Array<() => void> = [];
   let recording: string[] | null = null;
   let supplied: string[] | null = null;
+  const repos = server
+    ? withShared(deps.repos, server, () => {
+        // Outside a write nothing would tell the other boards, nor undo it with what it belongs to.
+        if (!pending) throw new Error("What every board shares is written inside core.write");
+        return (pending.shared ??= { open: server.open(), change: noSharedChange() }).change;
+      })
+    : deps.repos;
   /** The unread count last published, to tell whether deleting tasks changed it. */
   let lastUnread = unreadNotifications(repos, now());
 
@@ -198,6 +222,9 @@ export function createCore(deps: {
     },
     providers: () => {
       p.providers = true;
+    },
+    settings: () => {
+      p.settings = true;
     },
     timeZone: (zone) => {
       p.timeZone = zone;
@@ -305,6 +332,7 @@ export function createCore(deps: {
     if (p.sail) events.push({ type: "sail.changed", sail: loadSailStatus(repos) });
     if (p.suggestions) events.push({ type: "suggestions.changed", open: repos.suggestions.openCount() });
     if (p.skills) events.push({ type: "skills.changed" });
+    if (p.settings) events.push({ type: "settings.changed" });
     if (p.providers) {
       events.push({ type: "providers.changed", providers: storedProviderList(repos.settings.all().get("providers")) });
     }
@@ -342,7 +370,9 @@ export function createCore(deps: {
       suggestions: false,
       skills: false,
       providers: false,
+      settings: false,
       timeZone: null,
+      shared: null,
     };
     pending = p;
     let result: ReturnType<typeof fn>;
@@ -368,24 +398,34 @@ export function createCore(deps: {
         dropLapsedDismissals(p);
         return value;
       });
+      p.shared?.open.commit();
+    } catch (error) {
+      p.shared?.open.rollback();
+      throw error;
     } finally {
       pending = null;
     }
     flush(p);
     for (const hook of afterCommitHooks) hook();
+    if (p.shared) deps.sharedChanged?.(p.shared.change);
     return result;
   };
 
   return {
     db,
     repos,
-    server: deps.server ?? {
+    server: server ?? {
+      db,
+      sailSettings: repos.sailSettings,
+      sailCustom: repos.sailCustom,
+      skills: repos.skills,
       devices: repos.devices,
       connectors: repos.connectors,
       passkeys: repos.passkeys,
       settings: repos.settings,
       secrets: repos.secrets,
       write: (fn) => write(() => fn()),
+      open: () => openTransaction(db),
     },
     bus,
     t3Status: deps.t3Status,

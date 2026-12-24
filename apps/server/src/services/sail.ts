@@ -84,6 +84,7 @@ import type { Core, Effects } from "./core.ts";
 import {
   ADOPTED_PREFIX,
   ADOPTED_TASK_MARK,
+  SAIL_DISMISSED_HINTS_KEY,
   SAIL_ENGINE_KEY,
   SAIL_IMPROVE_KEY,
   SAIL_MACHINE_TOTALS_KEY,
@@ -93,8 +94,6 @@ import type { NotificationsService } from "./notifications.ts";
 import type { Services } from "./types.ts";
 
 export { SAIL_ENGINE_KEY, SAIL_PAUSED_KEY };
-/** The tuning hints the user dismissed, by id, newest last. Machine state like pause: not in backups. */
-export const SAIL_DISMISSED_HINTS_KEY = "sailDismissedHints";
 const DISMISSED_HINTS_MAX = 200;
 
 /** The engine settings stored, over the defaults; a value that no longer parses falls back to them. */
@@ -236,6 +235,13 @@ export interface SailService {
   setImprove(automation: string, improve: boolean): void;
   /** Pause Sail: no new runs start; runs already going finish. */
   setPaused(paused: boolean): SailStatus;
+  /**
+   * Another board of the server wrote these automations' switches for every project, each with its row as it was
+   * before (null for none): what that switched on here starts from now, as it does where it was written.
+   */
+  switchedElsewhere(switched: ReadonlyMap<string, SailSetting | null>): void;
+  /** Everything that is on goes on from now, rather than from what passed while Sail was paused or the board didn't run. */
+  startAfresh(): void;
   /**
    * Every automation as seen from a scope: its setting there and what it resolves to. An epic scope needs the
    * project it must be in (`projectId`); any other epic is not found.
@@ -695,10 +701,12 @@ export function createSailService(
    * Epics with a setting of their own for the automation (any mode, or config), that count as a scope. A row kept only
    * to remember its last on-mode (Inherit, no config) is no setting: the epic follows its project.
    */
-  const epicsWithOwnSetting = (automation: Pick<Automation, "key" | "epicScope">): string[] => {
+  const epicsWithOwnSetting = (
+    automation: Pick<Automation, "key" | "epicScope">,
+    all: readonly SailSetting[] = repos.sailSettings.all(),
+  ): string[] => {
     if (!epicScoped(automation)) return [];
-    return repos.sailSettings
-      .all()
+    return all
       .filter((s) => s.scopeKind === "epic" && s.automation === automation.key)
       .filter((s) => s.mode !== "inherit" || Object.keys(s.config).length > 0)
       .map((s) => repos.tasks.get(s.scopeId!))
@@ -710,8 +718,8 @@ export function createSailService(
   const epicStates = (
     automation: Automation,
     epicIds: Iterable<string>,
+    all: readonly SailSetting[] = repos.sailSettings.all(),
   ): Map<string, { on: boolean; live: boolean }> => {
-    const all = repos.sailSettings.all();
     const states = new Map<string, { on: boolean; live: boolean }>();
     for (const epicId of epicIds) {
       const epic = repos.tasks.get(epicId);
@@ -726,8 +734,11 @@ export function createSailService(
    * The projects an automation is on for (in Preview too), with the board's setting and any project's own taken into
    * account; with `live`, only those where it runs for real.
    */
-  const enabledProjects = (key: string, live = false): string[] => {
-    const all = repos.sailSettings.all();
+  const enabledProjects = (
+    key: string,
+    live = false,
+    all: readonly SailSetting[] = repos.sailSettings.all(),
+  ): string[] => {
     const always = find(key)?.alwaysOn === true;
     return repos.projects
       .list()
@@ -737,6 +748,49 @@ export function createSailService(
         return resolved.enabled && (!live || !resolved.preview);
       })
       .map((p) => p.id);
+  };
+
+  /**
+   * The automation's switches went from `before` to what they are now: what that switched on in this board starts from
+   * now, and what it switched off drops its Run now requests. `epicId` is the epic whose own switch was written.
+   */
+  const startWhereSwitchedOn = (
+    automation: Automation,
+    before: readonly SailSetting[],
+    epicId: string | null = null,
+  ): void => {
+    const { key } = automation;
+    const wasOn = new Set(enabledProjects(key, false, before));
+    const wasLive = new Set(enabledProjects(key, true, before));
+    // Epics with their own setting follow it rather than the project, so their switching on is tracked apart.
+    const hadOwn = new Set(epicsWithOwnSetting(automation, before));
+    const watched = new Set([...hadOwn, ...(epicId ? [epicId] : [])]);
+    const epicsWere = epicStates(automation, watched, before);
+    const enabledNow = new Set(enabledProjects(key));
+    // Run now requests where the automation just went off are dropped, not kept for when it's back on.
+    for (const projectId of wasOn) if (!enabledNow.has(projectId)) requests.delete(requestKey(key, projectId));
+    // Going from Preview to On starts it too: what Preview only recorded isn't caught up on.
+    const liveNow = new Set(enabledProjects(key, true));
+    const projects = [...enabledNow].filter((id) => !wasOn.has(id) || (liveNow.has(id) && !wasLive.has(id)));
+    if (projects.length > 0) deps.onEnabled?.(key, projects);
+    const gainedOwn = epicsWithOwnSetting(automation).filter((id) => !hadOwn.has(id));
+    if (gainedOwn.length > 0) deps.onEpicOwnSetting?.(key, gainedOwn);
+    const epics = [...epicStates(automation, watched)]
+      .filter(([id, now]) => {
+        const was = epicsWere.get(id);
+        return (now.on && !was?.on) || (now.live && !was?.live);
+      })
+      .map(([id]) => id);
+    if (epics.length > 0) deps.onEpicEnabled?.(key, epics);
+  };
+
+  /** Everything that is on in this board goes on from now, not from what passed while it stood still. */
+  const startAfresh = (): void => {
+    for (const a of deps.automations()) {
+      deps.onEnabled?.(a.key, enabledProjects(a.key));
+      const epics = [...epicStates(a, epicsWithOwnSetting(a))].filter(([, state]) => state.on).map(([id]) => id);
+      if (epics.length > 0) deps.onEpicEnabled?.(a.key, epics);
+    }
   };
 
   const logRun = (fx: Effects, run: SailRun) => {
@@ -1252,20 +1306,23 @@ export function createSailService(
       });
     },
     setPaused(paused) {
-      const wasPaused = loadSailStatus(repos).paused;
+      const lifted = loadSailStatus(repos).paused && !paused;
       core.write((fx) => {
         repos.settings.set(SAIL_PAUSED_KEY, paused);
         fx.sail();
+        if (lifted) startAfresh();
       });
-      if (wasPaused && !paused) {
-        for (const a of deps.automations()) {
-          deps.onEnabled?.(a.key, enabledProjects(a.key));
-          const epics = [...epicStates(a, epicsWithOwnSetting(a))].filter(([, state]) => state.on).map(([id]) => id);
-          if (epics.length > 0) deps.onEpicEnabled?.(a.key, epics);
-        }
-      }
       return loadSailStatus(repos);
     },
+    switchedElsewhere(switched) {
+      for (const [key, was] of switched) {
+        const automation = find(key);
+        if (!automation) continue;
+        const others = repos.sailSettings.all().filter((s) => s.scopeKind !== "board" || s.automation !== key);
+        startWhereSwitchedOn(automation, was ? [was, ...others] : others);
+      }
+    },
+    startAfresh: () => core.write(startAfresh),
     scope(kind, id, projectId) {
       return entries(kind, checkScope(kind, id, projectId), projectId);
     },
@@ -1311,12 +1368,7 @@ export function createSailService(
       if (!parsed.success) {
         throw new AppError("VALIDATION", `Invalid settings for ${automation.title}`, parsed.error.issues);
       }
-      const before = new Set(enabledProjects(key));
-      const liveBefore = new Set(enabledProjects(key, true));
-      // Epics with their own setting follow it rather than the project, so their switching on is tracked apart.
-      const ownBefore = new Set(epicsWithOwnSetting(automation));
-      const watched = new Set([...ownBefore, ...(kind === "epic" && scopeId ? [scopeId] : [])]);
-      const epicsBefore = epicStates(automation, watched);
+      const before = repos.sailSettings.all();
       core.write((fx) => {
         if (mode === "inherit" && Object.keys(config).length === 0 && lastOnMode === null) {
           repos.sailSettings.delete(kind, scopeId, key);
@@ -1333,25 +1385,8 @@ export function createSailService(
           });
         }
         fx.sail();
+        startWhereSwitchedOn(automation, before, kind === "epic" ? scopeId : null);
       });
-      const enabledNow = new Set(enabledProjects(key));
-      // Run now requests where the automation just went off are dropped, not kept for when it's back on.
-      for (const wasOn of before) if (!enabledNow.has(wasOn)) requests.delete(requestKey(key, wasOn));
-      // Going from Preview to On starts it too: what Preview only recorded isn't caught up on.
-      const liveNow = new Set(enabledProjects(key, true));
-      const started = [...enabledNow].filter(
-        (enabledId) => !before.has(enabledId) || (liveNow.has(enabledId) && !liveBefore.has(enabledId)),
-      );
-      if (started.length > 0) deps.onEnabled?.(key, started);
-      const gainedOwn = epicsWithOwnSetting(automation).filter((epicId) => !ownBefore.has(epicId));
-      if (gainedOwn.length > 0) deps.onEpicOwnSetting?.(key, gainedOwn);
-      const epicsStarted = [...epicStates(automation, watched)]
-        .filter(([epicId, now]) => {
-          const was = epicsBefore.get(epicId);
-          return (now.on && !was?.on) || (now.live && !was?.live);
-        })
-        .map(([epicId]) => epicId);
-      if (epicsStarted.length > 0) deps.onEpicEnabled?.(key, epicsStarted);
       return entries(kind, scopeId, projectId);
     },
     resolve: resolveAutomation,

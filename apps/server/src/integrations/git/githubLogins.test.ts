@@ -329,7 +329,7 @@ describe("changing the login while the server runs", () => {
       closedApp: () => none,
     });
     try {
-      await boards.create({ name: "Work", color: 200 }, boards.defaultId());
+      await boards.create({ name: "Work", color: 200 });
       const [one, other] = boards.contexts();
       const post = () =>
         (other!.integrations.runTools.gitHost("github.com") as GitHost).postReview(PR, {

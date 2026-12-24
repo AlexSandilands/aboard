@@ -304,11 +304,13 @@ export function createBoardBringing(
       made: (board) => writeBringing((made = [...made.filter((b) => b.id !== board.id), board])),
       unmade: (board) => writeBringing((made = made.filter((b) => b.id !== board.id))),
       commit: async (kept) => {
-        store.write(() => {
+        const tell = store.write(() => {
           done(kept);
           store.settings.delete(BRINGING_KEY);
           if (kept.starter) store.settings.set(STARTER_KEY, (starter = kept.starter));
+          return host.moving.shareSettings(kept.boards.map((b) => b.id));
         });
+        tell();
         for (const board of kept.boards) await host.moving.release(board.id);
       },
     }).catch((error: unknown) => {

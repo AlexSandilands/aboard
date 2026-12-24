@@ -73,7 +73,7 @@ describe("requests from an address without a board", () => {
     expect(urls()).toEqual([BOARDS_PATH, "/b/main/api/settings"]);
   });
 
-  it("make a new board only once the page knows its own, since the new one copies its settings", async () => {
+  it("make a new board only once the page knows its own", async () => {
     const { api } = await load();
     fetched.mockImplementation((url) => Promise.resolve(json(url === BOARDS_PATH ? list("main") : { ok: true })));
     await api(BOARDS_PATH, { body: { name: "Side", color: 3 } });

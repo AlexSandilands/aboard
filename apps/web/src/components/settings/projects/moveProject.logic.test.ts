@@ -47,9 +47,8 @@ const preview = (more: Partial<ProjectMovePreview> = {}): ProjectMovePreview => 
   sailFlagsOff: [],
   renumbered: [],
   existing: null,
-  copied: { labels: [], templates: [], automations: [] },
+  copied: { labels: [], templates: [] },
   switchedOff: { recurring: 0, switches: 0 },
-  fallbacks: [],
   takenBack: [],
   ...more,
 });
@@ -154,7 +153,7 @@ describe("the preview", () => {
             otherProject: "web",
           },
         ],
-        copied: { labels: ["ui"], templates: [], automations: ["Nightly"] },
+        copied: { labels: ["ui"], templates: ["Bug"] },
         switchedOff: { recurring: 2, switches: 0 },
         missingImages: 1,
       }),
@@ -170,7 +169,7 @@ describe("the preview", () => {
       },
       {
         title: "“Personal” is given what it doesn't have.",
-        items: ["Label colours: ui", "Automations, in Preview: Nightly"],
+        items: ["Label colours: ui", "Templates: Bug"],
       },
       {
         title: "Switched off there until you turn them on.",
@@ -181,8 +180,8 @@ describe("the preview", () => {
   });
 
   it("names a new board as the new board", () => {
-    const [note] = previewNotes(preview({ to: null, fallbacks: ["model: opus-custom"] }));
-    expect(note?.title).toBe("The new board doesn't have these, so its defaults are used.");
+    const [note] = previewNotes(preview({ to: null, copied: { labels: ["ui"], templates: [] } }));
+    expect(note?.title).toBe("The new board is given what it doesn't have.");
   });
 });
 

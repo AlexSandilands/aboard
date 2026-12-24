@@ -136,14 +136,17 @@ export function handoffModelLabel(model: ModelChoice, profiles: readonly Pick<Mo
   return model.model;
 }
 
-/** "All projects", "aboard only", "3 projects": where a hand-off is shown. Projects since deleted aren't counted. */
+/**
+ * "All projects", "aboard only", "3 projects": where a hand-off is shown on this board. Every board has it (ADR 0050), so
+ * it may be for another's projects, which aren't counted here, as those since deleted aren't.
+ */
 export function handoffProjectsLabel(
   projectIds: readonly string[] | null,
   projects: readonly Pick<Project, "id" | "title">[],
 ): string {
   if (!projectIds) return "All projects";
   const shown = projects.filter((p) => projectIds.includes(p.id));
-  if (shown.length === 0) return "No project";
+  if (shown.length === 0) return "No project of this board";
   return shown.length === 1 ? `${shown[0]!.title} only` : `${shown.length} projects`;
 }
 

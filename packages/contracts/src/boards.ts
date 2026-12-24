@@ -59,6 +59,10 @@ export function withBoardNote(prompt: string, board: BoardRef | null): string {
  * - `archived`: kept as it was, read-only, with nothing running.
  * - `failed`: it should run, but couldn't be opened; `error` says why.
  */
+/** Other boards in a sentence: `the board "Side"`, `the boards "Side", "Home"`. */
+export const boardsNamed = (names: readonly string[]): string =>
+  `the ${names.length === 1 ? "board" : "boards"} ${names.map((name) => `"${name}"`).join(", ")}`;
+
 export const BoardState = z.enum(["open", "archived", "failed"]);
 export type BoardState = z.infer<typeof BoardState>;
 
@@ -112,7 +116,7 @@ export const BoardList = z.object({
 });
 export type BoardList = z.infer<typeof BoardList>;
 
-/** `POST /api/boards`: a new board with the settings of the one whose address it was sent to. */
+/** `POST /api/boards` */
 export const CreateBoardInput = z.object({ name: BoardName, color: LabelHue });
 export type CreateBoardInput = z.infer<typeof CreateBoardInput>;
 

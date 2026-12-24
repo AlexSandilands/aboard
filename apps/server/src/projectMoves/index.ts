@@ -16,7 +16,6 @@ import {
   type RepositoryElsewhere,
 } from "@repo/contracts";
 import type { AppContext } from "../app.ts";
-import { copySettings } from "../boards/copySettings.ts";
 import type { BoardHost } from "../boards/host.ts";
 import { openDatabase, transaction, type Db } from "../db/database.ts";
 import { AppError } from "../errors.ts";
@@ -231,12 +230,8 @@ export function createProjectMoves(
     return refusals;
   };
 
-  /** A board as a new one starts: the settings of the board it is made from, and nothing else. */
-  const scratchBoard = (from: Db): Db => {
-    const db = openDatabase(":memory:");
-    copySettings(from, db);
-    return db;
-  };
+  /** A board as a new one starts, with nothing on it. */
+  const scratchBoard = (): Db => openDatabase(":memory:");
 
   const preview: ProjectMoves["preview"] = (fromBoard, input) => {
     const from = openBoard(fromBoard, "from");
@@ -246,11 +241,11 @@ export function createProjectMoves(
     let target: Db;
     let scratch = false;
     if (input.board === null) {
-      target = scratchBoard(from.ctx.db);
+      target = scratchBoard();
       scratch = true;
     } else if (input.board === fromBoard) {
       refusals.push({ kind: "same-board", message: "The project is on this board already.", items: [] });
-      target = scratchBoard(from.ctx.db);
+      target = scratchBoard();
       scratch = true;
     } else {
       try {
@@ -260,7 +255,7 @@ export function createProjectMoves(
       } catch (error) {
         if (!(error instanceof AppError)) throw error;
         refusals.push({ kind: "board", message: error.message, items: [] });
-        target = scratchBoard(from.ctx.db);
+        target = scratchBoard();
         scratch = true;
       }
     }
@@ -304,13 +299,11 @@ export function createProjectMoves(
         copied: {
           labels: plan.labelColors.map((r) => String(r.label)),
           templates: plan.templates.map((r) => String(r.name)),
-          automations: plan.automations.map((r) => String(r.name)),
         },
         switchedOff: {
           recurring: rows.rows.sail_recurring.filter((r) => r.enabled === 1).length,
           switches: switchesTurned(rows, input.into),
         },
-        fallbacks: plan.fallbacks,
         takenBack: held(from.ctx, rows).all,
       };
     } finally {
@@ -381,7 +374,7 @@ export function createProjectMoves(
       toId = input.to.board;
       openBoard(toId, "to");
     } else {
-      made = await host.create(input.to.newBoard, fromBoard);
+      made = await host.create(input.to.newBoard);
       toId = made.id;
     }
     const to = openBoard(toId, "to");

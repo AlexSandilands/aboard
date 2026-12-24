@@ -1,0 +1,447 @@
+import { brandEnv, customAutomationKey, type AppSettings, type BoardEvent } from "@repo/contracts";
+import { join } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import type { AppContext } from "../app.ts";
+import { openDatabase, transaction, type Db } from "../db/database.ts";
+import { createRepos } from "../db/repos/index.ts";
+import { boardsServer, stopServers, type BoardsServer } from "../test/boards.ts";
+import { asRequester } from "../services/requester.ts";
+import { asOwner } from "../test/signIn.ts";
+import { LOCAL_SIGN_IN } from "../test/serverConfig.ts";
+import { openServerStore } from "./store.ts";
+
+// One set of settings, automations and skills for every board of a server (ADR 0050).
+
+const TIMEOUT = { timeout: 60_000 };
+const SCRIPT = {
+  trigger: { kind: "status_change", to: "done" },
+  filters: { labels: [], excludeLabels: [] },
+  action: { kind: "shell", command: "true" },
+} as const;
+
+const contextOf = (s: BoardsServer, id: string) =>
+  s.host.readable().find((b) => b.id === id)!.ctx as AppContext & { db: Db };
+const servicesOf = (s: BoardsServer, id: string) => contextOf(s, id).services;
+/** The events a board's open pages get from now on. */
+const heardOn = (ctx: AppContext): BoardEvent["type"][] => {
+  const heard: BoardEvent["type"][] = [];
+  ctx.bus.subscribe((event) => heard.push(event.type));
+  return heard;
+};
+const automation = (s: BoardsServer, id: string, name: string, command = "true") =>
+  servicesOf(s, id).customAutomations.create({ name, ...SCRIPT, action: { kind: "shell", command } } as never);
+const project = (s: BoardsServer, id: string, title: string) =>
+  servicesOf(s, id).projects.create({ title, workspaceRoot: null } as never);
+
+/** A server with two boards, `main` and `side`. */
+async function twoBoards() {
+  const s = await boardsServer({ role: "cortex", signIn: LOCAL_SIGN_IN });
+  const side = (await s.add("Side")).id;
+  return { s, main: s.host.defaultId(), side };
+}
+
+afterEach(stopServers);
+
+describe("the settings of a server's boards", TIMEOUT, () => {
+  it("are changed on one board and seen on every other, an archived one too", async () => {
+    const { s, main, side } = await twoBoards();
+    const shelved = (await s.add("Shelved")).id;
+    await s.host.archive(shelved);
+    const [there, away] = [heardOn(contextOf(s, side)), heardOn(contextOf(s, shelved))];
+    await s.json(`/b/${main}/api/settings`, { method: "PATCH", json: { autoReview: true, t3Token: "secret" } });
+    for (const id of [main, side, shelved]) {
+      expect(await s.json<AppSettings>(`/b/${id}/api/settings`)).toMatchObject({ autoReview: true, t3TokenSet: true });
+    }
+    expect([there, away]).toEqual([["settings.changed"], ["settings.changed"]]);
+    // Its own pages can't change them: nothing on it can be written.
+    const refused = await s.request(`/b/${shelved}/api/settings`, { method: "PATCH", json: { autoReview: false } });
+    expect(refused.status).toBe(409);
+    expect(servicesOf(s, main).settings.get().autoReview).toBe(true);
+  });
+
+  it("change with the board's own in one go, or not at all", async () => {
+    const { s, main, side } = await twoBoards();
+    const view = { id: "a", name: "Mine", filters: {} };
+    const heard = heardOn(contextOf(s, side));
+    // The views, written after it, are refused for sharing a name.
+    expect(() =>
+      servicesOf(s, main).settings.update({ autoReview: true, savedViews: [view, { ...view, id: "b" }] }),
+    ).toThrow(/already exists/);
+    expect(servicesOf(s, main).settings.get().autoReview).toBe(false);
+    expect(heard).toEqual([]);
+    servicesOf(s, main).settings.update({ autoReview: true, savedViews: [view] });
+    expect(servicesOf(s, side).settings.get()).toMatchObject({ autoReview: true, savedViews: [] });
+  });
+
+  it("are the same after a restart", async () => {
+    const { s, main, side } = await twoBoards();
+    servicesOf(s, side).settings.update({
+      trashRetentionDays: 3,
+      savedViews: [{ id: "a", name: "Mine", filters: {} }],
+    });
+    const again = await s.restart();
+    expect(servicesOf(again, main).settings.get()).toMatchObject({ trashRetentionDays: 3, savedViews: [] });
+    expect(servicesOf(again, side).settings.get().savedViews).toHaveLength(1);
+  });
+
+  it("show the reviewed cards of every board again when the round limit changes", async () => {
+    const { s, main, side } = await twoBoards();
+    const at = project(s, side, "Tool");
+    const { tasks } = servicesOf(s, side);
+    const task = tasks.create({
+      projectId: at.id,
+      title: "Reviewed",
+      plan: { phases: [{ title: "Build", steps: [{ title: "Write it" }] }] },
+    });
+    const now = new Date().toISOString();
+    contextOf(s, side).db.exec(`INSERT INTO task_reviews
+      (id, task_id, round, cycle, status, trigger, opened_by, created_at, updated_at)
+      VALUES ('r', '${task.id}', 1, 1, 'submitted', 'move', 'user', '${now}', '${now}')`);
+    const heard = heardOn(contextOf(s, side));
+    servicesOf(s, main).settings.update({ reviewMaxRounds: 7 });
+    expect(heard).toContain("task.upserted");
+  });
+});
+
+describe("Sail on a server with several boards", TIMEOUT, () => {
+  it("switches an automation on for every board's projects, each from now", async () => {
+    const { s, main, side } = await twoBoards();
+    const at = project(s, side, "Tool");
+    const { id } = automation(s, main, "Notes");
+    const key = customAutomationKey(id);
+    const armed = () => servicesOf(s, side).customAutomations.get(id).armedProjects[at.id];
+    // A new one is in Preview everywhere, which starts it on the other board as well.
+    const first = armed();
+    expect(first).toBeDefined();
+    const heard = heardOn(contextOf(s, side));
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    servicesOf(s, main).sail.setScope("board", null, key, { mode: "on" });
+    expect(servicesOf(s, side).sail.modes()).toMatchObject([{ scopeKind: "board", automation: key, mode: "on" }]);
+    expect(armed()! > first!).toBe(true);
+    expect(heard).toContain("sail.changed");
+    // An edit of its settings alone holds nothing back.
+    const now = armed();
+    servicesOf(s, main).sail.setScope("board", null, key, { config: {} });
+    expect(armed()).toBe(now);
+  });
+
+  it("keeps a project's own switch over the one for every board", async () => {
+    const { s, main, side } = await twoBoards();
+    const at = project(s, side, "Tool");
+    servicesOf(s, side).sail.setScope("project", at.id, "start_planned", { mode: "off" });
+    servicesOf(s, main).sail.setScope("board", null, "start_planned", { mode: "on" });
+    const { sail } = servicesOf(s, side);
+    const onIn = (projectId: string) =>
+      sail.scope("project", projectId).find((e) => e.automation === "start_planned")!.enabled;
+    expect(onIn(at.id)).toBe(false);
+    expect(onIn(servicesOf(s, side).projects.findGeneral()!.id)).toBe(true);
+    // It is that board's alone.
+    expect(servicesOf(s, main).sail.modes()).toHaveLength(1);
+  });
+
+  it("pauses on every board, and starts them all afresh when that is lifted", async () => {
+    const { s, main, side } = await twoBoards();
+    const at = project(s, side, "Tool");
+    const { id } = automation(s, main, "Notes");
+    servicesOf(s, main).sail.setPaused(true);
+    expect(servicesOf(s, side).sail.status().paused).toBe(true);
+    const before = servicesOf(s, side).customAutomations.get(id).armedProjects[at.id]!;
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    servicesOf(s, side).sail.setPaused(false);
+    expect(servicesOf(s, main).sail.status().paused).toBe(false);
+    const { armedProjects } = servicesOf(s, main).customAutomations.get(id);
+    expect(armedProjects[at.id]! > before).toBe(true);
+    expect(armedProjects[servicesOf(s, main).projects.findGeneral()!.id]! > before).toBe(true);
+  });
+
+  it("clears a deleted automation's switches on every board, an archived one's once it is restored", async () => {
+    const { s, main, side } = await twoBoards();
+    const shelved = (await s.add("Shelved")).id;
+    const { id } = automation(s, main, "Notes");
+    const kept = automation(s, main, "Kept");
+    for (const board of [side, shelved]) {
+      const at = project(s, board, "Tool");
+      for (const custom of [id, kept.id]) {
+        servicesOf(s, board).sail.setScope("project", at.id, customAutomationKey(custom), { mode: "off" });
+      }
+    }
+    const left = (board: string) =>
+      createRepos(contextOf(s, board).db)
+        .sailSettings.all()
+        .map((row) => row.automation);
+    await s.host.archive(shelved);
+    servicesOf(s, main).customAutomations.delete(id);
+    expect(left(side)).toEqual([customAutomationKey(kept.id)]);
+    expect(left(shelved)).toHaveLength(2);
+    await s.host.restore(shelved);
+    expect(left(shelved)).toEqual([customAutomationKey(kept.id)]);
+  });
+
+  it("starts a board afresh that was archived when something was switched on", async () => {
+    const { s, main, side } = await twoBoards();
+    const at = project(s, side, "Tool");
+    await s.host.archive(side);
+    const { id } = automation(s, main, "Notes");
+    expect(servicesOf(s, main).customAutomations.get(id).armedProjects[at.id]).toBeUndefined();
+    await s.host.restore(side);
+    expect(servicesOf(s, side).customAutomations.get(id).armedProjects[at.id]).toBeDefined();
+  });
+
+  it("has a skill on every board, and drops a machine's choice of one that is deleted", async () => {
+    const { s, main, side } = await twoBoards();
+    const heard = heardOn(contextOf(s, side));
+    servicesOf(s, main).skills.add({ body: "---\nname: notes\ndescription: Take notes\n---\nTake notes." });
+    expect(servicesOf(s, side).skills.get("notes").source).toBe("user");
+    expect(heard).toEqual(["skills.changed"]);
+    servicesOf(s, side).skills.remove("notes");
+    expect(servicesOf(s, main).skills.find("notes")).toBeNull();
+  });
+});
+
+describe("what an agent asks for on an automation, on a server with several boards", TIMEOUT, () => {
+  const by = { kind: "client", id: null, name: "claude-code" } as const;
+  const draft = (over: object = {}) => ({ automation: { name: "Notes", ...SCRIPT, ...over } }) as never;
+  const unread = (s: BoardsServer, id: string) => servicesOf(s, id).notifications.list().unread;
+
+  it("is said yes to where its projects are", async () => {
+    const { s, main, side } = await twoBoards();
+    const at = project(s, side, "Tool");
+    const { automationId, projects } = asRequester(by, () =>
+      servicesOf(s, side).automationRequests.propose(draft(), { projectIds: [at.id] }),
+    );
+    expect(projects.map((p) => p.title)).toEqual(["Tool"]);
+    const there = servicesOf(s, main).automationRequests.get(automationId)!;
+    expect(there.refusal).toBe('It is for projects of the board "Side": say yes to it there');
+    expect(() => asOwner(() => servicesOf(s, main).automationRequests.approve(automationId, there.version))).toThrow(
+      /say yes to it there/,
+    );
+    const here = servicesOf(s, side).automationRequests.get(automationId)!;
+    asOwner(() => servicesOf(s, side).automationRequests.approve(automationId, here.version));
+    expect(servicesOf(s, side).sail.modes()).toMatchObject([{ scopeKind: "project", scopeId: at.id, mode: "on" }]);
+    // On there, so nothing waits here either.
+    expect(servicesOf(s, main).automationRequests.get(automationId)).toBeNull();
+  });
+
+  it("is answered on any board when it is for every project, and marked read where it was asked", async () => {
+    const { s, main, side } = await twoBoards();
+    const { automationId } = asRequester(by, () => servicesOf(s, side).automationRequests.propose(draft()));
+    expect(unread(s, side)).toBe(1);
+    const request = servicesOf(s, main).automationRequests.get(automationId)!;
+    expect(request).toMatchObject({ everywhere: true, boards: ["Side"], refusal: null });
+    asOwner(() => servicesOf(s, main).automationRequests.approve(automationId, request.version));
+    expect(unread(s, side)).toBe(0);
+    expect(servicesOf(s, side).sail.modes()).toMatchObject([{ scopeKind: "board", mode: "on" }]);
+  });
+
+  it("names the board a change to it takes effect on", async () => {
+    const { s, main, side } = await twoBoards();
+    const at = project(s, side, "Tool");
+    const { id } = servicesOf(s, side).customAutomations.create({
+      name: "Notes",
+      ...SCRIPT,
+      projectIds: [at.id],
+    } as never);
+    asRequester(by, () =>
+      servicesOf(s, side).automationRequests.propose({
+        ...(draft({ action: { kind: "shell", command: "false" } }) as object),
+        replaces: id,
+      } as never),
+    );
+    expect(servicesOf(s, main).automationRequests.get(id)).toMatchObject({
+      kind: "change",
+      live: true,
+      projects: [],
+      boards: ["Side"],
+    });
+  });
+
+  it("starts from now in every board's projects that get the last variable it needs", async () => {
+    const { s, main, side } = await twoBoards();
+    const at = project(s, side, "Tool");
+    const { id } = automation(s, main, "Notes", `echo $${brandEnv("VAR_CHANNEL")}`);
+    const armed = () => servicesOf(s, side).customAutomations.get(id).armedProjects[at.id]!;
+    const before = armed();
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    servicesOf(s, main).settings.update({ automationVariables: [{ name: "channel", value: "general" }] });
+    expect(armed() > before).toBe(true);
+  });
+});
+
+describe("a backup of a board, on a server that shares its settings", TIMEOUT, () => {
+  /** Settings, an automation on for every project and a skill, as every board has them. */
+  const have = (s: BoardsServer, id: string) => ({
+    days: servicesOf(s, id).settings.get().trashRetentionDays,
+    automations: servicesOf(s, id)
+      .customAutomations.list()
+      .map((custom) => custom.name),
+    skills: servicesOf(s, id)
+      .skills.list()
+      .flatMap((skill) => (skill.source === "user" ? [skill.name] : [])),
+    everywhere: servicesOf(s, id)
+      .sail.modes()
+      .filter((row) => row.scopeKind === "board").length,
+  });
+  const fill = (s: BoardsServer, id: string) => {
+    const custom = automation(s, id, "Notes");
+    servicesOf(s, id).sail.setScope("board", null, customAutomationKey(custom.id), { mode: "on" });
+    servicesOf(s, id).settings.update({ trashRetentionDays: 3 });
+    servicesOf(s, id).skills.add({ body: "---\nname: notes\ndescription: Take notes\n---\nTake notes." });
+    return custom.id;
+  };
+  const change = (s: BoardsServer, id: string, custom: string) => {
+    servicesOf(s, id).customAutomations.delete(custom);
+    servicesOf(s, id).skills.remove("notes");
+    servicesOf(s, id).settings.update({ trashRetentionDays: 30, t3Token: "newer" });
+    servicesOf(s, id).sail.setPaused(true);
+  };
+  const filled = { days: 3, automations: ["Notes"], skills: ["notes"], everywhere: 1 };
+  const changed = { days: 30, automations: [], skills: [], everywhere: 0 };
+
+  it("has them, and a restore of the only board brings them back, with a copy of what it replaced", async () => {
+    const s = await boardsServer({ role: "cortex", signIn: LOCAL_SIGN_IN });
+    const main = s.host.defaultId();
+    const custom = fill(s, main);
+    const dump = servicesOf(s, main).backup.dump();
+    change(s, main, custom);
+    expect(have(s, main)).toEqual(changed);
+    const heard = heardOn(contextOf(s, main));
+    const { safetyCopy } = servicesOf(s, main).backup.restoreBoard(dump, { attachmentsFrom: null });
+    expect(have(s, main)).toEqual(filled);
+    expect(heard).toContain("board.reset");
+    // What a backup never carries stays: a secret, and Pause Sail.
+    expect(servicesOf(s, main).settings.get().t3TokenSet).toBe(true);
+    expect(servicesOf(s, main).sail.status().paused).toBe(true);
+    const copy = openDatabase(safetyCopy!);
+    expect(createRepos(copy).settings.get("trashRetentionDays")).toBe(30);
+    expect(createRepos(copy).sailCustom.all()).toEqual([]);
+    copy.close();
+  });
+
+  it("has them, and a restore leaves them alone when the server has another board, an archived one too", async () => {
+    const { s, main, side } = await twoBoards();
+    const custom = fill(s, main);
+    const at = project(s, side, "Tool");
+    servicesOf(s, side).sail.setScope("project", at.id, customAutomationKey(custom), { mode: "off" });
+    const dump = servicesOf(s, side).backup.dump();
+    change(s, main, custom);
+    servicesOf(s, side).projects.update(at.id, { title: "Renamed" });
+    await s.host.archive(main);
+    servicesOf(s, side).backup.restoreBoard(dump, { attachmentsFrom: null });
+    expect(servicesOf(s, side).projects.get(at.id).title).toBe("Tool");
+    expect(have(s, side)).toEqual(changed);
+    expect(have(s, main)).toEqual(changed);
+    // The backup's switch of an automation that is gone goes too.
+    expect(servicesOf(s, side).sail.modes()).toEqual([]);
+  });
+
+  it("changes neither database when the restore fails", async () => {
+    const s = await boardsServer({ role: "cortex", signIn: LOCAL_SIGN_IN });
+    const main = s.host.defaultId();
+    const custom = fill(s, main);
+    const dump = servicesOf(s, main).backup.dump();
+    change(s, main, custom);
+    const broken = { ...dump, manifest: { ...dump.manifest, counts: { ...dump.manifest.counts, projects: 99 } } };
+    expect(() => servicesOf(s, main).backup.restoreBoard(broken, { attachmentsFrom: null })).toThrow(/projects/);
+    expect(have(s, main)).toEqual(changed);
+  });
+});
+
+describe("the first start with one set of settings", TIMEOUT, () => {
+  /** Two boards as a version before left them: each with settings of its own, and none in the server's database. */
+  async function fromBefore() {
+    const { s, main, side } = await twoBoards();
+    const at = project(s, side, "Tool");
+    await s.stop();
+    const store = openServerStore(join(s.config.homeDir, "server.sqlite"));
+    store.write(() => {
+      store.db.exec("DELETE FROM sail_custom; DELETE FROM sail_settings; DELETE FROM skills");
+      for (const key of ["settingsShared", "sailSwitches", "providers"]) store.settings.delete(key);
+    });
+    store.close();
+    const row = { lastOnMode: null, lastOnAt: null, config: {}, updatedAt: "2026-01-01T00:00:00.000Z" };
+    const custom = (id: string, name: string) => ({
+      id,
+      name,
+      ...SCRIPT,
+      filters: { ...SCRIPT.filters, epicTasks: false },
+      action: { ...SCRIPT.action, timeoutSeconds: 300, inputs: [] },
+      armedAt: "2026-01-01T00:00:00.000Z",
+      armedProjects: {},
+      createdAt: "2026-01-01T00:00:00.000Z",
+      updatedAt: "2026-01-01T00:00:00.000Z",
+    });
+    const write = (path: string, days: number, name: string, projectId: string | null) => {
+      const db = openDatabase(path);
+      const repos = createRepos(db);
+      transaction(db, () => {
+        repos.settings.set("trashRetentionDays", days);
+        repos.settings.set("sailPaused", name === "Side's");
+        repos.settings.delete("sailFollowed");
+        repos.sailCustom.insert(custom(name, name) as never);
+        repos.sailSettings.upsert({
+          ...row,
+          scopeKind: "board",
+          scopeId: null,
+          automation: `custom:${name}`,
+          mode: "on",
+        });
+        if (projectId)
+          for (const key of [`custom:${name}`, "start_planned"])
+            repos.sailSettings.upsert({
+              ...row,
+              scopeKind: "project",
+              scopeId: projectId,
+              automation: key,
+              mode: "on",
+            });
+        repos.skills.put({
+          name: name === "Side's" ? "side" : "main",
+          body: "x",
+          files: {},
+          source: "user",
+          automationId: null,
+          updatedAt: "2026-01-01T00:00:00.000Z",
+        });
+      });
+      db.close();
+    };
+    write(s.config.dbPath, 3, "Main's", null);
+    write(join(s.config.homeDir, "boards", side, "data.sqlite"), 9, "Side's", at.id);
+    return { config: s.config, main, side, at };
+  }
+
+  it("takes those of the first board for all of them, once", async () => {
+    const { config, main, side, at } = await fromBefore();
+    const s = await boardsServer(config);
+    for (const id of [main, side]) {
+      const { settings, customAutomations, sail, skills } = servicesOf(s, id);
+      expect(settings.get().trashRetentionDays).toBe(3);
+      expect(customAutomations.list().map((c) => c.name)).toEqual(["Main's"]);
+      expect(sail.status().paused).toBe(false);
+      expect(skills.list().flatMap((skill) => (skill.source === "user" ? [skill.name] : []))).toEqual(["main"]);
+    }
+    // Its projects' own switches stay, but for an automation nobody has now.
+    expect(servicesOf(s, side).sail.modes()).toMatchObject([
+      { scopeKind: "board", automation: "custom:Main's" },
+      { scopeKind: "project", scopeId: at.id, automation: "start_planned", mode: "on" },
+    ]);
+    // The first board goes on where it was, and the other starts from now.
+    expect(Object.keys(servicesOf(s, main).customAutomations.get("Main's").armedProjects)).toEqual(
+      servicesOf(s, side)
+        .projects.list()
+        .map((p) => p.id),
+    );
+    servicesOf(s, side).settings.update({ trashRetentionDays: 30 });
+    const again = await s.restart();
+    expect(servicesOf(again, main).settings.get().trashRetentionDays).toBe(30);
+  });
+
+  it("takes the next board's when the first can't be read", async () => {
+    const { config, side } = await fromBefore();
+    const { writeFileSync } = await import("node:fs");
+    writeFileSync(config.dbPath, "this is no database, whatever it is named");
+    const s = await boardsServer(config, { log: { warn: () => {}, error: () => {}, log: () => {} } as never });
+    expect(servicesOf(s, side).settings.get().trashRetentionDays).toBe(9);
+    expect(servicesOf(s, side).sail.status().paused).toBe(true);
+  });
+});

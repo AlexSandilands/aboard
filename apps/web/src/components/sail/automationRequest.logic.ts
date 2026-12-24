@@ -1,4 +1,5 @@
 import {
+  boardsNamed,
   CHOOSE_A_MACHINE,
   NO_REPOSITORY,
   requestProjectTitle,
@@ -15,7 +16,7 @@ export function requestPlaces(request: AutomationRequest): {
   rows: Array<{ id: string; title: string; where: string; tone: "info" | "warning" }>;
   note: string | null;
 } {
-  const { everywhere, projects, next, skips, live, kind } = request;
+  const { everywhere, projects, boards, next, skips, live, kind } = request;
   const rows = projects.map(({ id, title, epics, machineName, noRepository }) => ({
     id,
     title: requestProjectTitle({ title, ...(epics ? { epics } : {}) }),
@@ -25,12 +26,16 @@ export function requestPlaces(request: AutomationRequest): {
   const off = kind === "change" && !live;
   const heading = off
     ? "It is off, and stays off."
-    : everywhere
-      ? "In every project, ones you add later too:"
-      : rows.length === 1
-        ? "In one project:"
-        : `In ${rows.length} projects:`;
+    : // On in projects of other boards alone, which the note names.
+      rows.length === 0 && boards.length > 0
+      ? "In no project of this board."
+      : everywhere
+        ? "In every project, ones you add later too:"
+        : rows.length === 1
+          ? "In one project:"
+          : `In ${rows.length} projects:`;
   const notes = [
+    boards.length > 0 ? `It runs in projects of ${boardsNamed(boards)} too.` : null,
     next.trigger.kind === "schedule" || off ? null : "A task that is set to a machine has it run there instead.",
     !off && rows.some((r) => r.tone === "warning") ? "Without a machine it waits until you choose one." : null,
     skips.length > 0 && !request.refusal ? `Skips ${skips.join(", ")}, for want of a variable's value.` : null,

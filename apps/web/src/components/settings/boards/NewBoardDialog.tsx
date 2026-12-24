@@ -25,7 +25,6 @@ export function NewBoardDialog({ list, onClose }: { list: BoardList; onClose: ()
   const create = useCreateBoard();
   const nameId = useId();
   const problem = nameProblem(name, list.boards) ?? create.error?.message ?? null;
-  const from = list.boards.find(({ id }) => id === list.current)?.name;
   // The page is on its way to the new board once it is made.
   const busy = create.isPending || create.isSuccess;
   const ready = BoardName.safeParse(name).success && !nameProblem(name, list.boards) && !busy;
@@ -37,7 +36,7 @@ export function NewBoardDialog({ list, onClose }: { list: BoardList; onClose: ()
       <DialogPopup className="max-w-md">
         <DialogHeader>
           <DialogTitle>New board</DialogTitle>
-          <DialogDescription>Its own projects, tasks and settings.</DialogDescription>
+          <DialogDescription>Its own projects and tasks, with the settings your boards share.</DialogDescription>
         </DialogHeader>
         <DialogPanel className="flex flex-col gap-4 text-sm">
           <div className="flex min-w-0 flex-col gap-1">
@@ -74,7 +73,7 @@ export function NewBoardDialog({ list, onClose }: { list: BoardList; onClose: ()
             <span className="text-xs font-medium text-foreground/80">Colour</span>
             <HueSwatches hue={color} onPick={setColor} disabled={busy} />
           </div>
-          <Hint>Starts with {from ?? "this board"}&apos;s settings, with Sail and backup off.</Hint>
+          <Hint>Automations that are on for every project run on its projects too. Its backup is off.</Hint>
         </DialogPanel>
         <DialogFooter>
           <Button size="sm" variant="outline" disabled={busy} onClick={onClose}>

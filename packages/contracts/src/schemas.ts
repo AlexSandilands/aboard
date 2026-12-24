@@ -915,6 +915,8 @@ export const BoardEvent = z.discriminatedUnion("type", [
   z.object({ type: z.literal("machineProviders.changed"), machineId: z.string() }),
   /** One of the board's skills was added, changed or removed, or a machine's choice for one (Settings › Agents › Skills). */
   z.object({ type: z.literal("skills.changed") }),
+  /** Something shown in Settings changed, here or on another board of the server; clients read the settings again. */
+  z.object({ type: z.literal("settings.changed") }),
   /** A cloud board's time zone was set: its times show in it, in every window. */
   z.object({ type: z.literal("time_zone.changed"), timeZone: TimeZone }),
   /** The whole board was replaced (restored from a backup); clients refetch everything. */

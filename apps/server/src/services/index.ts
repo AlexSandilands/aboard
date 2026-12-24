@@ -72,6 +72,8 @@ import { createTaskSessionsService } from "./taskSessions.ts";
 import { taskRunsOn } from "./machines/runOn.ts";
 import { createReviewsService } from "./reviews.ts";
 import { createSettingsService } from "./settings.ts";
+import { createSharedService } from "./shared.ts";
+import type { SharedChange } from "./sharedRepos.ts";
 import { createSkillSyncService, type HarnessHomes } from "./skillSync.ts";
 import { createSkillsService } from "./skills.ts";
 import { createSocialService } from "./social.ts";
@@ -163,10 +165,16 @@ export interface ServiceDeps {
     boardId: string;
     /** Tells every board here of a new time zone. */
     zoneSet: (zone: string, moved: boolean) => void;
+    /** Tells the other boards here what this one changed for all of them (ADR 0050). */
+    sharedChanged: (change: SharedChange) => void;
     /** What this board is called until it is given a name; null for the computer's host name. */
     defaultMachineName: () => string | null;
     /** Why this board can't be changed, or null: it is archived. */
     readOnly: () => string | null;
+    /** The server's other boards that run. */
+    others?: () => Array<{ name: string; services: Services }>;
+    /** Whether the server has this board alone. */
+    onlyBoard?: () => boolean;
     /** The agents the other boards here have at work, which count against this one's limit too. */
     agentsElsewhere: () => number;
     /** What the other boards here have taken of a machine they share (ADR 0038). */
@@ -201,7 +209,9 @@ export function createServices(deps: ServiceDeps): Services {
   const core = createCore({
     ...deps,
     repos: createRepos(deps.db, { inCloud }),
-    ...(shared ? { server: shared, readOnly: shared.readOnly } : {}),
+    ...(shared
+      ? { server: shared, readOnly: shared.readOnly, sharedChanged: (change) => shared.sharedChanged(change) }
+      : {}),
   });
   const attachments = createAttachmentsService(core, deps.attachmentsDir, { agentPaths: !inCloud });
   const builtIn = deps.automations ?? AUTOMATIONS;
@@ -488,12 +498,32 @@ export function createServices(deps: ServiceDeps): Services {
     // A runner's own runs go to its board through the log; its board counts failures and pauses.
     ...(role === "runner" ? { runWritten: (run) => workingCopies.logRun(run), autoPause: false } : {}),
   });
+  const automationRequests = createAutomationRequestsService(core, {
+    inCloud,
+    customAutomations,
+    sail,
+    settings,
+    notifications,
+    skills,
+    ...(shared?.others
+      ? {
+          others: () => shared.others!().map(({ name, services }) => ({ name, requests: services.automationRequests })),
+        }
+      : {}),
+  });
   all = {
     projects,
     tasks: tasks.service,
     plans: plans.service,
     links: links.service,
     settings,
+    shared: createSharedService(core, {
+      sail,
+      customAutomations,
+      automationRequests,
+      skills,
+      readOnly: () => (shared?.readOnly() ?? null) !== null,
+    }),
     board: createBoardService(core),
     reviews,
     labels: labels.service,
@@ -509,6 +539,8 @@ export function createServices(deps: ServiceDeps): Services {
       notifications: () => notifications,
       byRepository: inCloud,
       approvals,
+      shared: () => all!.shared,
+      ...(shared?.onlyBoard ? { onlyBoard: shared.onlyBoard } : {}),
       ...(shared?.projectMoves
         ? { whereIs: (ref: string) => shared.projectMoves!().whereIs(shared.boardId, ref) }
         : {}),
@@ -563,14 +595,7 @@ export function createServices(deps: ServiceDeps): Services {
     sail,
     recurring,
     customAutomations,
-    automationRequests: createAutomationRequestsService(core, {
-      inCloud,
-      customAutomations,
-      sail,
-      settings,
-      notifications,
-      skills,
-    }),
+    automationRequests,
     suggestions: createSuggestionsService(core, {
       settings,
       projects,

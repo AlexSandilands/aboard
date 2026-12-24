@@ -96,7 +96,7 @@ async function seed(server: BoardsServer) {
   });
   ctx.services.attachments.upload({ taskId: task.id, filename: "shot.png", mime: "image/png", bytes: PNG });
   ctx.services.secrets.set("github-token", "a board's secret");
-  const second = await server.host.create({ name: "Side", color: 200 }, server.host.defaultId());
+  const second = await server.host.create({ name: "Side", color: 200 });
   const side = server.host.moving.contextOf(second.id)!;
   const other = side.services.projects.create({ title: "Notes" });
   side.services.tasks.create({ projectId: other.id, title: "On the second board", manual: true });
@@ -1008,7 +1008,7 @@ describe("moving the whole server to another Cortex", () => {
     const [old, fresh] = await Promise.all([cortex(), cortex()]);
     await seed(old.now());
     // A board archived before the move comes along archived, with no move's mark: a restore the page offers.
-    const shelved = await old.now().host.create({ name: "Shelved", color: 100 }, old.now().host.defaultId());
+    const shelved = await old.now().host.create({ name: "Shelved", color: 100 });
     await old.now().host.archive(shelved.id);
     const [atOld, atNew] = await Promise.all([ownerBrowser(old.now()), ownerBrowser(fresh.now())]);
     const started = await startMove(atOld, atNew, fresh.now().server.url);

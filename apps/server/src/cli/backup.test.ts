@@ -6,7 +6,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
-import { BOARDS_PATH, BRAND, brandEnv, SERVICE_SWITCHES_FILE, type BoardSnapshot, type Health } from "@repo/contracts";
+import {
+  BOARDS_PATH,
+  BRAND,
+  brandEnv,
+  SERVICE_SWITCHES_FILE,
+  type AppSettings,
+  type BoardSnapshot,
+  type Health,
+} from "@repo/contracts";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { isEntry, runBackupCommand } from "./backup.ts";
 import { openDatabase } from "../db/database.ts";
@@ -320,6 +328,46 @@ it("is about the first board, running or not, unless it is told another", { time
   // Bringing the whole board back is what makes it again.
   expect((await backup("import", dump, "--board", "Personal")).out).toContain("Restored 1 task(s)");
 });
+
+it(
+  "exports what the boards share with each, and an import replaces it only on a server with no other board",
+  { timeout: 120_000 },
+  async () => {
+    const config = { homeDir: home, dbPath: join(home, "data.sqlite"), signIn: LOCAL_SIGN_IN };
+    const days = async (s: Awaited<ReturnType<typeof boardsServer>>, value?: number) =>
+      (
+        await s.json<AppSettings>(
+          "/api/settings",
+          value === undefined ? {} : { method: "PATCH", json: { trashRetentionDays: value } },
+        )
+      ).trashRetentionDays;
+    const dump = join(home, "dump.json");
+    const first = await boardsServer(config);
+    await days(first, 3);
+    expect((await backup("export", "--file", dump)).code).toBe(0);
+    await days(first, 30);
+    await first.stop();
+    const alone = await backup("import", dump, "--force");
+    expect(alone.out).toContain("Restored 0 task(s)");
+    expect(alone.out).not.toContain("stay as they are");
+    const kept = /kept as (.*before-restore.*)$/m.exec(alone.out)![1]!;
+    const copy = openDatabase(kept);
+    expect(copy.prepare("SELECT value_json FROM settings WHERE key = 'trashRetentionDays'").get()).toEqual({
+      value_json: "30",
+    });
+    copy.close();
+
+    const second = await boardsServer(config);
+    expect(await days(second)).toBe(3);
+    await days(second, 14);
+    await second.add("Personal");
+    await second.stop();
+    expect((await backup("import", dump, "--force")).out).toContain(
+      "The settings, automations and skills stay as they are",
+    );
+    expect(await days(await boardsServer(config))).toBe(14);
+  },
+);
 
 it("runs as the program only when node was started on it, and an argument that is no file is not it", () => {
   const self = fileURLToPath(new URL("./backup.ts", import.meta.url));

@@ -41,7 +41,7 @@ async function setup({ pollers = false } = {}) {
   };
   ended.push(() => rmSync(config.homeDir, { recursive: true, force: true }));
   const host = open();
-  const add = (name: string) => host.create({ name, color: 200 }, host.defaultId());
+  const add = (name: string) => host.create({ name, color: 200 });
   const ctxOf = ({ id }: Pick<ListedBoard, "id">) => host.readable().find((board) => board.id === id)!.ctx;
   const paste = (board: ListedBoard) => {
     const { projects, tasks, attachments } = ctxOf(board).services;

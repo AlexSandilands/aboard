@@ -1,0 +1,114 @@
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { builtinSkills, customAutomationKey, SKILLS_SYNC_MAX } from "@repo/contracts";
+import { openDatabase, transaction, type Db } from "../db/database.ts";
+import { createSailCustomRepo } from "../db/repos/sailCustom.ts";
+import { createSailSettingsRepo } from "../db/repos/sailSettings.ts";
+import { createSettingsRepo } from "../db/repos/settings.ts";
+import { createSkillsRepo } from "../db/repos/skills.ts";
+import { createSql } from "../db/repos/sql.ts";
+import { messageOf, type Logger } from "../integrations/util.ts";
+import { replaceSharedRows, sharedRowsOf } from "../services/backup/shared.ts";
+import { SHARED_SETTINGS } from "../services/settingOwners.ts";
+import { switchesFollowed } from "../services/sharedRepos.ts";
+import { SERVER_DB_FILE } from "./onDisk.ts";
+import type { ServerStore } from "./store.ts";
+
+// How a board's own settings become the ones every board shares (ADR 0050): once, as a server from before there was one
+// set starts on this version, and as boards are brought in from another.
+
+/** In the server's settings: set once it has the settings every board shares. */
+const SHARED_KEY = "settingsShared";
+
+type Server = Pick<ServerStore, "db" | "settings" | "sailCustom" | "skills" | "write">;
+
+/**
+ * Makes the settings, Sail's switches for every project, the custom automations and the skills in `board`'s database
+ * those of every board, in place of the server's. That board carries on where it was; every other starts afresh with
+ * them, as it does with an automation another board switches on.
+ */
+export function takeShared(store: Server, board: Db): void {
+  store.write(() => {
+    replaceSharedRows(store.db, sharedRowsOf(board), SHARED_SETTINGS);
+    store.settings.set(SHARED_KEY, true);
+    const switches = switchesFollowed(createSettingsRepo(createSql(board)), store.settings);
+    switches.switched();
+    transaction(board, () => switches.note());
+  });
+}
+
+/**
+ * Adds what a board brought to a server that has its settings already: the custom automations and the skills whose names
+ * aren't taken, with the automations switched off, on that board's projects and epics too.
+ */
+export function addShared(store: Server, board: Db): void {
+  const sql = createSql(board);
+  const switches = createSailSettingsRepo(sql);
+  store.write(() => {
+    for (const custom of createSailCustomRepo(sql).all()) {
+      if (store.sailCustom.get(custom.id) || store.sailCustom.byName(custom.name)) continue;
+      store.sailCustom.insert(custom);
+      const key = customAutomationKey(custom.id);
+      transaction(board, () => {
+        for (const row of switches.all()) {
+          if (row.automation === key && row.scopeKind !== "board") switches.upsert({ ...row, mode: "off" });
+        }
+      });
+    }
+    const names = new Set([...builtinSkills(), ...store.skills.all()].map((skill) => skill.name.toLowerCase()));
+    for (const skill of createSkillsRepo(sql).all()) {
+      if (names.has(skill.name.toLowerCase()) || names.size >= SKILLS_SYNC_MAX) continue;
+      names.add(skill.name.toLowerCase());
+      const by = skill.automationId && store.sailCustom.get(skill.automationId) ? skill.automationId : null;
+      // Built-in ones have no row, and a row says when it was written.
+      const source = skill.source as "user" | "automation";
+      store.skills.put({ ...skill, source, automationId: by, updatedAt: skill.updatedAt! });
+    }
+  });
+}
+
+/**
+ * The once: a server that has no settings for every board yet takes those of the first of `boards` that can be read. The
+ * others' stay where they are, in their databases, and nothing reads them any more.
+ */
+export function cutOver(
+  store: Server,
+  boards: ReadonlyArray<{ name: string; dbPath: string }>,
+  log: Pick<Logger, "warn">,
+): void {
+  if (store.settings.get(SHARED_KEY) === true) return;
+  for (const { name, dbPath } of boards) {
+    // Opening a database makes one: a board whose file is missing has to stay without, and say so.
+    if (!existsSync(dbPath)) continue;
+    let db: Db | null = null;
+    try {
+      db = openDatabase(dbPath);
+      takeShared(store, db);
+      return;
+    } catch (error) {
+      log.warn(`[boards] couldn't take the settings of ${name} for every board: ${messageOf(error)}`);
+    } finally {
+      db?.close();
+    }
+  }
+  // None to take from: a server in memory, whose board begins with the defaults.
+  if (boards.length === 0) store.write(() => store.settings.set(SHARED_KEY, true));
+}
+
+/**
+ * The server's database in a data dir, for a command that runs beside the server: null when it has no settings for every
+ * board yet, which are the board's own until the server starts. The caller closes it.
+ */
+export function openShared(dataDir: string, options: { readOnly: boolean }): Db | null {
+  const path = join(dataDir, SERVER_DB_FILE);
+  if (!existsSync(path)) return null;
+  const db = new DatabaseSync(path, options);
+  try {
+    if (createSettingsRepo(createSql(db)).get(SHARED_KEY) === true) return db;
+  } catch {
+    // From before the server had settings.
+  }
+  db.close();
+  return null;
+}

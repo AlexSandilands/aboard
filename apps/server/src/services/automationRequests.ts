@@ -5,6 +5,7 @@ import {
   customAutomationKey,
   customBlockedReason,
   effectiveVariables,
+  isOnMode,
   missingVariables,
   type AutomationApproval,
   type AutomationRequest,
@@ -49,9 +50,17 @@ export interface AutomationRequestsService {
   approve(id: string, version: string): CustomAutomation;
   /** Takes a proposed change away, and an automation nobody said yes to with it. */
   dismiss(id: string): void;
+  /** Marks read what this board told the owner of requests answered since, on another board of the server. */
+  settle(): void;
+  /**
+   * What the automation has to do with this board's own projects and epics, apart from a switch for every board's: "on"
+   * in one, "asked" for in one or on there before (what a yes would go back to), or nothing.
+   */
+  concerns(custom: CustomAutomation): "on" | "asked" | null;
 }
 
-const notificationKey = (id: string): string => `automation_request:${id}:`;
+const KEY_PREFIX = "automation_request:";
+const notificationKey = (id: string): string => `${KEY_PREFIX}${id}:`;
 
 /** Why the connector can't take the yes to one that brings a skill. */
 export const skillOnPage = (skill: string): string =>
@@ -73,10 +82,21 @@ export function createAutomationRequestsService(
     settings: SettingsService;
     notifications: NotificationsService;
     skills: Pick<SkillsService, "keepFromAutomation">;
+    /** The other boards here that run: the automations are theirs too (ADR 0050), their projects aren't in this one. */
+    others?: () => Array<{ name: string; requests: Pick<AutomationRequestsService, "concerns"> }>;
   },
 ): AutomationRequestsService {
   const { repos } = core;
   const { customAutomations, sail } = deps;
+
+  const concerns: AutomationRequestsService["concerns"] = (custom) => {
+    const own = repos.sailSettings
+      .all()
+      .filter((s) => s.automation === customAutomationKey(custom.id) && s.scopeKind !== "board");
+    if (own.some((s) => isOnMode(s.mode))) return "on";
+    const asked = custom.proposal?.definition === null ? custom.proposal.projectIds : [];
+    return asked.some((id) => repos.projects.get(id)) || own.some((s) => s.lastOnMode) ? "asked" : null;
+  };
 
   /** The epics the automation's switches count for, by id: one archived, or any for a schedule, has no say. */
   const epicsFor = ({ trigger }: Pick<CustomDefinition, "trigger">, ids: readonly (string | null)[]) =>
@@ -157,7 +177,8 @@ export function createAutomationRequestsService(
     const proposal = custom.proposal ?? null;
     const change = proposal?.definition ?? null;
     const on = rows.some((s) => s.mode === "on");
-    if (!change && on) return null;
+    const others = (deps.others?.() ?? []).map(({ name, requests }) => ({ name, has: requests.concerns(custom) }));
+    if (!change && (on || others.some((o) => o.has === "on"))) return null;
     const current = definitionOf(custom);
     const next = change ? definitionOf(change) : current;
 
@@ -191,21 +212,28 @@ export function createAutomationRequestsService(
 
     const board = deps.settings.get().automationVariables;
     const lacking = projects.filter((p) => missingVariables(next.action, effectiveVariables(board, p)).length > 0);
-    const live = change !== null && rows.some((s) => s.mode === "on" || s.mode === "preview");
+    const live = change !== null && (rows.some((s) => isOnMode(s.mode)) || others.some((o) => o.has === "on"));
+    // A yes is given where its projects are shown. What is on everywhere, or was, is every board's alike.
+    const elsewhere =
+      change || concerns(custom) !== null || rows.some((s) => s.lastOnMode)
+        ? undefined
+        : others.find((o) => o.has === "asked");
     const switches = !change || live;
     const blocked = switches ? customBlockedReason(next.action) : null;
     const unset = [
       ...new Set(lacking.flatMap((p) => missingVariables(next.action, effectiveVariables(board, p)))),
     ].join(", ");
-    const refusal = lost
-      ? proposal
-        ? "The projects it was asked for are gone"
-        : "Where it was on is gone: switch it on where you want it on the Sail page"
-      : blocked
-        ? blocked
-        : switches && lacking.length > 0 && (!everywhere || lacking.length === projects.length)
-          ? `It reads variables with no value (${unset}) in ${lacking.map((p) => p.title).join(", ")}: set them in Settings, Sail first`
-          : null;
+    const refusal = elsewhere
+      ? `It is for projects of the board "${elsewhere.name}": say yes to it there`
+      : lost
+        ? proposal
+          ? "The projects it was asked for are gone"
+          : "Where it was on is gone: switch it on where you want it on the Sail page"
+        : blocked
+          ? blocked
+          : switches && lacking.length > 0 && (!everywhere || lacking.length === projects.length)
+            ? `It reads variables with no value (${unset}) in ${lacking.map((p) => p.title).join(", ")}: set them in Settings, Sail first`
+            : null;
     const where = projects.map((p) => {
       const machine = machineIn(custom, next, p);
       const epics = epicsOf(p.id);
@@ -218,6 +246,7 @@ export function createAutomationRequestsService(
         ...(epics.length > 0 ? { epics } : {}),
       };
     });
+    const boards = elsewhere ? [] : others.filter((o) => everywhere || (change && o.has === "on")).map((o) => o.name);
     const version = createHash("sha256")
       .update(
         JSON.stringify([
@@ -228,6 +257,7 @@ export function createAutomationRequestsService(
           rows.map((s) => [s.scopeKind, s.scopeId, s.mode, s.config]),
           everywhere,
           where.map((p) => [p.id, p.machineId, p.epics ?? null]),
+          boards,
           lacking.map((p) => p.id),
         ]),
       )
@@ -240,6 +270,7 @@ export function createAutomationRequestsService(
       next,
       everywhere,
       projects: where,
+      boards,
       live,
       refusal,
       skips: lacking.map((p) => p.title),
@@ -251,6 +282,8 @@ export function createAutomationRequestsService(
   };
 
   return {
+    concerns,
+
     propose(input, { inputs = {}, slots = {}, projectIds, machineId } = {}) {
       const by = currentRequester() ?? { kind: "board" as const, id: null, name: null };
       return core.write(() => {
@@ -348,6 +381,17 @@ export function createAutomationRequestsService(
         else if (custom.proposal) customAutomations.setProposal(id, { proposal: null });
         deps.notifications.resolve({ keyPrefix: notificationKey(id) });
       });
+    },
+
+    settle() {
+      const waiting = new Set(repos.sailCustom.all().flatMap((c) => (c.proposal ? [c.id] : [])));
+      const answered = new Set(
+        repos.notifications.unreadKeys(KEY_PREFIX).flatMap((key) => {
+          const id = key.slice(KEY_PREFIX.length).split(":")[0]!;
+          return waiting.has(id) ? [] : [id];
+        }),
+      );
+      for (const id of answered) deps.notifications.resolve({ keyPrefix: notificationKey(id) });
     },
   };
 }

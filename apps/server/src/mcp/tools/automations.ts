@@ -1,4 +1,5 @@
 import {
+  boardsNamed,
   AUTOMATION_DRAFT_NOTE_MAX,
   automationRequestPath,
   awaitsFirstYes,
@@ -89,6 +90,7 @@ const whereText = (request: AutomationRequest): string[] => {
   return [
     request.everywhere ? "Runs in every project, ones added later too:" : "Runs in:",
     ...(lines.length > 0 ? lines : ["- no project"]),
+    ...(request.boards.length > 0 ? [`- and in projects of ${boardsNamed(request.boards)}`] : []),
     ...(scheduled ? [] : ["A task that is set to a machine, or is on one, has it run there instead."]),
   ];
 };

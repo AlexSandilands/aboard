@@ -34,10 +34,6 @@ export interface MovePlan {
   tasksThere: string[];
   labelColors: Row[];
   templates: Row[];
-  automations: Row[];
-  /** Skills those automations brought, that the other board has none of that name. */
-  skills: Row[];
-  fallbacks: string[];
 }
 
 const get = (db: Db, sql: string, ...params: SQLInputValue[]) => db.prepare(sql).get(...params) as Row | undefined;
@@ -154,29 +150,6 @@ function movedFromOf(task: Row): MovedFrom | null {
   }
 }
 
-/** Custom models (`{"profile": id}`) the project or its tasks name that the other board has none of. */
-function missingProfiles(rows: ProjectRows, target: Db): string[] {
-  const used = new Set<string>();
-  const columns = [
-    rows.project.review_model_json,
-    ...rows.rows.tasks.flatMap((t) => [t.review_model_json, t.operation_models_json]),
-  ];
-  for (const value of columns) {
-    if (typeof value !== "string") continue;
-    for (const match of value.matchAll(/"profile":"([^"]+)"/g)) used.add(match[1]!);
-  }
-  if (used.size === 0) return [];
-  const stored = get(target, "SELECT value_json FROM settings WHERE key = 'modelProfiles'")?.value_json;
-  let theirs: Array<{ id?: unknown }> = [];
-  try {
-    theirs = typeof stored === "string" ? (JSON.parse(stored) as Array<{ id?: unknown }>) : [];
-  } catch {
-    // None to compare with.
-  }
-  const ids = new Set(theirs.map((p) => p.id));
-  return [...used].filter((id) => !ids.has(id)).map((id) => `The custom model ${id}`);
-}
-
 /** Plans the move of `rows` from `source` onto `target`. `into`: the project there the owner chose to put the tasks in. */
 export function planMove(
   source: Db,
@@ -202,9 +175,6 @@ export function planMove(
     ),
     labelColors: missing("label_colors", "label", rows.labelColors),
     templates: missing("task_templates", "id", rows.boardTemplates),
-    automations: missing("sail_custom", "id", rows.customAutomations),
-    skills: missing("skills", "name", rows.automationSkills),
-    fallbacks: missingProfiles(rows, target),
   };
 }
 

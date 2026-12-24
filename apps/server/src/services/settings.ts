@@ -435,6 +435,7 @@ export function createSettingsService(
     get,
     update(input) {
       const save = (fx: Effects) => {
+        fx.settings();
         const blankToNull = (v: string | null) => (v ? v : null);
         if (input.ticketSystems !== undefined) {
           repos.settings.set("ticketSystems", input.ticketSystems.map(normalizeTicketSystem));

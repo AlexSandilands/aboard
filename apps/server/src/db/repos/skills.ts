@@ -35,7 +35,7 @@ const toChoice = (r: ChoiceRow): MachineSkillChoice => ({
   updatedAt: r.updated_at,
 });
 
-/** Typed access to skills (the user's and automations') and machine_skills (what each machine gets of one). */
+/** Typed access to skills: the user's and automations'. */
 export function createSkillsRepo(sql: Sql) {
   return {
     /** By name. */
@@ -61,19 +61,25 @@ export function createSkillsRepo(sql: Sql) {
       );
     },
     delete(name: string): boolean {
-      sql.run("DELETE FROM machine_skills WHERE name = ?", name);
       return sql.run("DELETE FROM skills WHERE name = ?", name).changes > 0;
     },
     /** An automation is gone: the skills it brought stay, as the user's to keep or delete. */
     forgetAutomation(automationId: string): void {
       sql.run("UPDATE skills SET automation_id = NULL WHERE automation_id = ?", automationId);
     },
-    choices(machineId: string): MachineSkillChoice[] {
+  };
+}
+export type SkillsRepo = ReturnType<typeof createSkillsRepo>;
+
+/** Typed access to machine_skills: what each machine gets of a skill, where that isn't the skill as it is. */
+export function createSkillChoicesRepo(sql: Sql) {
+  return {
+    of(machineId: string): MachineSkillChoice[] {
       return sql
         .all<ChoiceRow>("SELECT * FROM machine_skills WHERE machine_id = ? ORDER BY name", machineId)
         .map(toChoice);
     },
-    setChoice(machineId: string, choice: MachineSkillChoice): void {
+    set(machineId: string, choice: MachineSkillChoice): void {
       sql.run(
         `INSERT INTO machine_skills (machine_id, name, mode, body, updated_at) VALUES (?, ?, ?, ?, ?)
          ON CONFLICT(machine_id, name) DO UPDATE SET mode = excluded.mode, body = excluded.body,
@@ -85,8 +91,16 @@ export function createSkillsRepo(sql: Sql) {
         choice.updatedAt,
       );
     },
-    clearChoice(machineId: string, name: string): boolean {
+    clear(machineId: string, name: string): boolean {
       return sql.run("DELETE FROM machine_skills WHERE machine_id = ? AND name = ?", machineId, name).changes > 0;
+    },
+    /** The skills some machine has a choice for. */
+    names(): string[] {
+      return sql.all<{ name: string }>("SELECT DISTINCT name FROM machine_skills").map((r) => r.name);
+    },
+    /** The skill is gone: no machine's choice for it outlives it. */
+    forget(name: string): void {
+      sql.run("DELETE FROM machine_skills WHERE name = ?", name);
     },
   };
 }

@@ -120,9 +120,6 @@ export function previewNotes(preview: ProjectMovePreview): PreviewNote[] {
       items: [
         ...(preview.copied.labels.length ? [`Label colours: ${preview.copied.labels.join(", ")}`] : []),
         ...(preview.copied.templates.length ? [`Templates: ${preview.copied.templates.join(", ")}`] : []),
-        ...(preview.copied.automations.length
-          ? [`Automations, in Preview: ${preview.copied.automations.join(", ")}`]
-          : []),
       ],
     },
     {
@@ -131,10 +128,6 @@ export function previewNotes(preview: ProjectMovePreview): PreviewNote[] {
         ...(preview.switchedOff.recurring ? [count(preview.switchedOff.recurring, "recurring task")] : []),
         ...(preview.switchedOff.switches ? [count(preview.switchedOff.switches, "Sail switch", "Sail switches")] : []),
       ],
-    },
-    {
-      title: `${Board} doesn't have these, so its defaults are used.`,
-      items: preview.fallbacks,
     },
   ];
   const shown = notes.filter((note) => note.items.length > 0);

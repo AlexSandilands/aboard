@@ -170,7 +170,7 @@ function Brought({ brought }: { brought: BroughtBoards }) {
           </li>
         ))}
       </ul>
-      <Hint>Sail is paused on each: turn it on in Automations once you have looked the board over.</Hint>
+      <Hint>Sail is paused on every board: turn it on in Automations once you have looked these over.</Hint>
       <Leftovers machines={brought.machines} worktrees={brought.worktrees} />
     </div>
   );
@@ -285,7 +285,7 @@ function OldBoardsSection() {
           description={
             data
               ? // A refusal has a box of its own below.
-                `${data.report.refusal ? "" : `${oldFolderSummary(data.report)} `}The folder is only read, and each board comes with Sail paused.${fromFirstRun ? STARTER_MAKES_WAY : ""}`
+                `${data.report.refusal ? "" : `${oldFolderSummary(data.report)} `}The folder is only read, and Sail pauses on every board.${fromFirstRun ? STARTER_MAKES_WAY : ""}`
               : row === "failed"
                 ? null
                 : "Reading its folder…"
@@ -501,7 +501,7 @@ function ImportRow() {
     <SettingsRow
       id="server.boards.import"
       title="Import a board file"
-      description={`A ${BOARD_FILE_EXTENSION} file from another Cortex or the board server you ran before. Sail starts paused.`}
+      description={`A ${BOARD_FILE_EXTENSION} file from another Cortex or the board server you ran before. Sail pauses on every board.`}
       control={
         <>
           <input

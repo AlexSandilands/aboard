@@ -6,6 +6,8 @@ import type { BoardBringing } from "../oldBoards/service.ts";
 import type { ProjectMoves } from "../projectMoves/index.ts";
 import type { ServerMoves } from "../serverMoves/index.ts";
 import type { ServerData } from "../services/core.ts";
+import type { SharedChange } from "../services/sharedRepos.ts";
+import type { Services } from "../services/types.ts";
 import type { AppSignInCodes } from "../services/access/appSignIn.ts";
 import type { FailureLimit } from "../services/access/failureLimit.ts";
 import type { SharedMachines } from "./boardMachines.ts";
@@ -42,7 +44,7 @@ export interface Boards {
   defaultId(): string;
   /** Whether the server has more boards that run than one, so that a board has to be named. */
   several(): boolean;
-  create(input: CreateBoardInput, from: string): Promise<ListedBoard>;
+  create(input: CreateBoardInput): Promise<ListedBoard>;
   update(id: string, input: UpdateBoardInput): ListedBoard;
   /** Makes it read-only and stops what it runs. CONFLICT for the last one, and while agents are at work for it. */
   archive(id: string): Promise<ListedBoard>;
@@ -84,6 +86,12 @@ export interface BoardScope extends ServerData {
   /** Why the latest changes to the list of boards aren't in a cloud server's bucket. */
   listCopyProblem: () => string | null;
   zoneSet: (zone: string, moved: boolean) => void;
+  /** The other boards that run. */
+  others: () => Array<{ name: string; services: Services }>;
+  /** Whether the server has no other board, an archived one included. */
+  onlyBoard: () => boolean;
+  /** This board changed something every board shares (ADR 0050): the others follow. */
+  sharedChanged: (change: SharedChange) => void;
   agentsElsewhere: () => number;
   /** What the other boards here have taken of a machine they share. */
   otherBoardsOn: (machineId: string, at: Date) => OthersOnMachine;

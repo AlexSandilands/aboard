@@ -97,7 +97,7 @@ describe("a server with one board", TIMEOUT, () => {
   it("knows which of its tools only read", async () => {
     for (const given of [LOCAL, { signIn: TEST_SIGN_IN }]) {
       const s = await boardsServer(given);
-      await s.host.create({ name: "Personal", color: 1 }, s.host.defaultId());
+      await s.host.create({ name: "Personal", color: 1 });
       const headers =
         given.signIn.provider.kind === "local"
           ? {}
@@ -322,7 +322,7 @@ describe("a server with several boards", TIMEOUT, () => {
 
   it("asks every board's guard for the caller's credential on a cloud server", async () => {
     const s = await boardsServer({ role: "cortex", signIn: TEST_SIGN_IN });
-    const { id } = await s.host.create({ name: "Personal", color: 1 }, s.host.defaultId());
+    const { id } = await s.host.create({ name: "Personal", color: 1 });
     const home = servicesOf(s, id);
     home.projects.create({ title: "Home", repository: "github.com/o/home" });
     const { token } = s.server.ctx.services.devices.add({ kind: "client", name: "laptop" });
@@ -343,7 +343,7 @@ describe("a server with several boards", TIMEOUT, () => {
 
   it("has the app the user talks to name the board of every change, since each board has a #1", async () => {
     const s = await boardsServer({ role: "cortex", signIn: TEST_SIGN_IN });
-    const { id } = await s.host.create({ name: "Personal", color: 1 }, s.host.defaultId());
+    const { id } = await s.host.create({ name: "Personal", color: 1 });
     const work = s.server.ctx.services;
     const home = servicesOf(s, id);
     const workTask = work.tasks.create({

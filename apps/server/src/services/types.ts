@@ -65,6 +65,7 @@ import type { BackupService } from "./backup/index.ts";
 import type { CustomAutomationsService } from "./customAutomations.ts";
 import type { AutomationRequestsService } from "./automationRequests.ts";
 import type { RecurringService } from "./recurring.ts";
+import type { SharedService } from "./shared.ts";
 import type { LogbookService } from "./logbook.ts";
 import type { StatsService } from "./stats.ts";
 import type { ActivityService } from "./activity.ts";
@@ -106,6 +107,8 @@ export interface Services {
   plans: PlansService;
   links: LinksService;
   settings: SettingsService;
+  /** Following what another board of the server changed for every board (ADR 0050). */
+  shared: SharedService;
   board: BoardService;
   reviews: ReviewsService;
   labels: LabelsService;

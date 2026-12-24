@@ -27,12 +27,14 @@ import { boardsOnDisk } from "../boards/onDisk.ts";
 import { folderKind, runnerEvidence } from "../boards/legacyFolder.ts";
 import { defaultHomeDir, loadConfig, type Config } from "../config.ts";
 import { createContext } from "../context.ts";
-import { openDatabase } from "../db/database.ts";
+import { openShared } from "../boards/takeShared.ts";
+import { openDatabase, type Db } from "../db/database.ts";
 import { AppError } from "../errors.ts";
 import { dumpBoard } from "../services/backup/dump.ts";
 import { dumpFileJson, readDump, writeDumpDir } from "../services/backup/files.ts";
 import { resolveDumpDir } from "../services/backup/repo.ts";
-import { assertCloudDump, restoreBoard } from "../services/backup/restore.ts";
+import { assertCloudDump, keepShared, restoreBoard, upgradeDump } from "../services/backup/restore.ts";
+import { replaceSharedRows, SHARED_EXPORTED, sharedRowsIn } from "../services/backup/shared.ts";
 import { runningServerUrl } from "../serverFile.ts";
 
 const USAGE = `Usage:
@@ -150,14 +152,17 @@ function requireDatabase({ config, name }: Target): void {
   throw new AppError("NOT_FOUND", `The database of the board "${name}" isn't there: ${config.dbPath}`);
 }
 
-function exportBoard(target: Target, options: { dir?: string; file?: string }): void {
+function exportBoard(dataDir: string, target: Target, options: { dir?: string; file?: string }): void {
   const { config } = target;
   requireDatabase(target);
   const db = openDatabase(config.dbPath);
+  let server: Db | null = null;
   let dump: BoardDump;
   try {
-    dump = dumpBoard(db);
+    server = openShared(dataDir, { readOnly: true });
+    dump = dumpBoard(db, server ?? db);
   } finally {
+    server?.close();
     db.close();
   }
   const tasks = `${dump.tasks.length} task(s)`;
@@ -203,6 +208,19 @@ async function importBoard(
     );
   }
   if (result.previousDb) console.log(`The previous database was kept as ${result.previousDb}`);
+  const server = openShared(dataDir, { readOnly: false });
+  if (!server) return;
+  // The settings, automations and skills are the server's: this board's replace them when it is the only one.
+  try {
+    if ((boardsOnDisk(dataDir) ?? []).length > 1) {
+      console.log("The settings, automations and skills stay as they are: the server's other boards share them");
+      return;
+    }
+    if (result.previousDb) keepShared(result.previousDb, server);
+    replaceSharedRows(server, sharedRowsIn(upgradeDump(dump)), SHARED_EXPORTED);
+  } finally {
+    server.close();
+  }
 }
 
 async function restoreTask(
@@ -265,7 +283,7 @@ async function main(argv: string[], env: NodeJS.ProcessEnv): Promise<void> {
   switch (command) {
     case "export":
       if (values.dir && values.file) throw new Error("Pass --dir or --file, not both");
-      return exportBoard(target, values);
+      return exportBoard(config.homeDir, target, values);
     case "import":
       if (!args[0]) throw new Error(USAGE);
       return importBoard(config.homeDir, target, args[0], values.machine, values.force);
