@@ -8,7 +8,7 @@ import {
   SAIL_DISMISSED_HINTS_KEY,
   SAIL_ENGINE_KEY,
   SAIL_IMPROVE_KEY,
-  SAIL_LAST_ON_APART_KEY,
+  SAIL_LAST_PLACES_KEY,
   SAIL_PAUSED_KEY,
 } from "./sailKeys.ts";
 import { isServersSetting, isUsersSetting } from "./settingOwners.ts";
@@ -84,7 +84,7 @@ const SAILS_SETTINGS: ReadonlySet<string> = new Set([
   SAIL_IMPROVE_KEY,
   SAIL_DISMISSED_HINTS_KEY,
   // Where a yes to a custom automation would switch it on.
-  SAIL_LAST_ON_APART_KEY,
+  SAIL_LAST_PLACES_KEY,
   // Which projects a custom automation still needs a variable in shows on its row.
   "automationVariables",
 ]);

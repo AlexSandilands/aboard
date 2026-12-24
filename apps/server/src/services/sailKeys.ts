@@ -8,10 +8,10 @@ export const SAIL_IMPROVE_KEY = "sailImprove";
 /** The tuning hints the user dismissed, by id, newest last. Like pause, not in backups. */
 export const SAIL_DISMISSED_HINTS_KEY = "sailDismissedHints";
 /**
- * The custom automations last on by the switches of some projects or epics, not everywhere: by key, the mode they were in
+ * The projects and epics each custom automation was last on in, when that wasn't every project
  * (services/automationRequests.ts). In backups, with the switches it says this of.
  */
-export const SAIL_LAST_ON_APART_KEY = "sailLastOnApart";
+export const SAIL_LAST_PLACES_KEY = "sailLastPlaces";
 /** On a runner with a store for each of several boards: the machine's limits for all of them, as the board sent them. */
 export const SAIL_MACHINE_TOTALS_KEY = "sailMachineTotals";
 

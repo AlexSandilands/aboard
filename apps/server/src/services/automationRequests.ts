@@ -23,7 +23,7 @@ import type { CustomAutomationsService } from "./customAutomations.ts";
 import type { NotificationsService } from "./notifications.ts";
 import { currentRequester } from "./requester.ts";
 import type { SailService } from "./sail.ts";
-import { SAIL_LAST_ON_APART_KEY } from "./sailKeys.ts";
+import { SAIL_LAST_PLACES_KEY } from "./sailKeys.ts";
 import type { SkillsService } from "./skills.ts";
 import type { SettingsService } from "./types.ts";
 
@@ -62,11 +62,18 @@ export interface AutomationRequestsService {
    */
   concerns(custom: CustomAutomation): "on" | "preview" | "asked" | null;
   /**
-   * Notes for every board which automations were last on in projects or epics of this one alone. A project deleted, or
-   * this board archived, takes that with it, and all that is left to go back to would be an older time when every project
-   * had it. Run inside each write, before any that comes later can take the switch away.
+   * Notes for every board the projects and epics of this one an automation was last on in, when it wasn't on for every
+   * project. One deleted, or this board archived, takes its switch along, and all that is left to go back to would be
+   * where it was on, or only previewed, before that. Run inside each write, before a later one can take the switch away.
    */
-  noteApart(): void;
+  notePlaces(): void;
+}
+
+/** Where an automation was last on when not for every project: projects and epics of any board, by id, gone or not. */
+interface LastPlaces {
+  /** On when it was really on in them, if only at first; Preview when it was never more. */
+  mode: SailOnMode;
+  places: string[];
 }
 
 const KEY_PREFIX = "automation_request:";
@@ -158,9 +165,9 @@ export function createAutomationRequestsService(
       rows.filter((s) => s.lastOnMode === mode),
     );
 
-  /** What `noteApart` keeps: the automations last on in projects or epics alone, on whichever board, and the mode. */
-  const lastOnApart = (): Record<string, SailOnMode> =>
-    (repos.settings.get(SAIL_LAST_ON_APART_KEY) as Record<string, SailOnMode> | undefined) ?? {};
+  /** What `notePlaces` keeps, by key; nothing for one last on for every project, or never on. */
+  const lastPlaces = (): Record<string, LastPlaces> =>
+    (repos.settings.get(SAIL_LAST_PLACES_KEY) as Record<string, LastPlaces> | undefined) ?? {};
 
   /**
    * The switches one that was on before goes back to, as far as this board can tell: every board's, or some of its own.
@@ -171,38 +178,45 @@ export function createAutomationRequestsService(
     const rows = repos.sailSettings.all().filter((s) => s.automation === key);
     const everyBoards = rows.filter((s) => s.scopeKind === "board" && s.mode === "preview");
     const previewed = rows.filter((s) => s.scopeKind !== "board" && s.mode === "preview" && counts(custom, s));
-    const apart = Object.hasOwn(lastOnApart(), key);
-    const before = ON_MODES.map((mode) =>
-      lastOnIn(custom, rows, mode).filter((s) => !(apart && s.scopeKind === "board")),
-    );
+    const last = lastPlaces()[key];
+    const candidates = last ? rows.filter((s) => last.places.includes(s.scopeId ?? "")) : rows;
+    const before = ON_MODES.map((mode) => lastOnIn(custom, candidates, mode));
     return [everyBoards, previewed, ...before].find((found) => found.length > 0) ?? [];
   };
 
-  const noteApart: AutomationRequestsService["noteApart"] = () => {
+  const notePlaces: AutomationRequestsService["notePlaces"] = () => {
     const rows = repos.sailSettings.all().filter((s) => customAutomationId(s.automation) !== null);
     if (rows.length === 0) return;
-    const noted = new Map(Object.entries(lastOnApart()));
+    const noted = new Map(Object.entries(lastPlaces()));
     let changed = false;
-    // This is read in every write, so it looks up no more than those it may have to note.
     for (const key of new Set(rows.map((s) => s.automation))) {
       const its = rows.filter((s) => s.automation === key);
       const everyBoards = its.find((s) => s.scopeKind === "board")?.mode;
-      if (everyBoards === "on" || (everyBoards === "preview" && noted.get(key) === "preview")) {
+      if (everyBoards === "on" || (everyBoards === "preview" && noted.get(key)?.mode === "preview")) {
         changed = noted.delete(key) || changed;
       }
-      if (everyBoards === "on" || noted.get(key) === "on") continue;
-      if (!its.some((s) => s.scopeKind !== "board" && s.lastOnMode !== null)) continue;
+      if (everyBoards === "on") continue;
+      const was = noted.get(key);
+      const isNews = ({ scopeKind, scopeId, lastOnMode }: SailSetting): boolean =>
+        scopeKind !== "board" &&
+        lastOnMode !== null &&
+        !(was?.mode === "on" && lastOnMode === "preview") &&
+        !(was?.mode === lastOnMode && was.places.includes(scopeId!));
+      // This is read in every write, so it looks up no more than those it may have to note.
+      if (!its.some(isNews)) continue;
       const custom = repos.sailCustom.get(customAutomationId(key)!);
       if (!custom) continue;
       const last = ON_MODES.map((mode) => ({ mode, by: lastOnIn(custom, its, mode) })).find(({ by }) => by.length > 0);
-      if (!last || last.by.some((s) => s.scopeKind === "board") || noted.get(key) === last.mode) continue;
-      noted.set(key, last.mode);
+      if (!last || last.by.some((s) => s.scopeKind === "board") || !last.by.some(isNews)) continue;
+      // Beside those of the other boards. Really on somewhere, where it was only previewed before doesn't count any more.
+      const places = new Set([...(was?.mode === last.mode ? was.places : []), ...last.by.map((s) => s.scopeId!)]);
+      noted.set(key, { mode: last.mode, places: [...places] });
       changed = true;
     }
     if (!changed) return;
     const kept = [...noted].filter(([key]) => repos.sailCustom.get(customAutomationId(key)!));
     core.write((fx) => {
-      repos.settings.set(SAIL_LAST_ON_APART_KEY, Object.fromEntries(kept));
+      repos.settings.set(SAIL_LAST_PLACES_KEY, Object.fromEntries(kept));
       fx.sail();
     });
   };
@@ -366,7 +380,7 @@ export function createAutomationRequestsService(
 
   return {
     concerns,
-    noteApart,
+    notePlaces,
 
     propose(input, { inputs = {}, slots = {}, projectIds, machineId } = {}) {
       const by = currentRequester() ?? { kind: "board" as const, id: null, name: null };
