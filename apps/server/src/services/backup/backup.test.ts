@@ -7,7 +7,6 @@ import { openDatabase, type Db } from "../../db/database.ts";
 import { AppError } from "../../errors.ts";
 import { dumpBeforeSail, SCHEMA_BEFORE_SAIL, seedBoardBeforeSail } from "../../test/boardBeforeSail.ts";
 import { createTestHarness } from "../../test/harness.ts";
-import { signInBrowser } from "../../test/signIn.ts";
 import { DISK_TEST_TIMEOUT } from "../../test/timeouts.ts";
 import { EXPORTED_SETTINGS, loadSettings } from "../settings.ts";
 import { promptHash } from "../suggestions.ts";
@@ -128,7 +127,7 @@ function seed() {
     candidate: { dedupeKey: "k", summary: "do it", taskId: a.id },
     dryRun: false,
   });
-  s.settings.update({ t3Token: "secret-value", backupDir: "/somewhere" });
+  s.settings.update({ t3Token: "secret-value" });
   s.settings.update({ keybindings: { back: { key: "q", when: "" } } });
   // Token usage and how far each file was read: kept, since the session files don't last.
   h.db.exec(`INSERT INTO session_usage (harness, session_id, source_file, day, model, source, task_id, purpose, input,
@@ -219,10 +218,6 @@ describe("settings export", () => {
     // A new setting fails here until it is added to one list or the other.
     const machineOnly = [
       "t3Token",
-      "backupEnabled",
-      "backupDir",
-      "backupRemote",
-      "backupIntervalMinutes",
       "machineName",
       "terminal",
       "terminalOpenIn",
@@ -801,41 +796,6 @@ describe("backups from before Sail had its name", { timeout: DISK_TEST_TIMEOUT }
     const { taskId } = s.backup.restoreTask(readDump(file), 4, { actor: "user", force: true });
     expect(taskId).toBe("plain");
     expect(s.tasks.summary("plain").title).toBe("Task 4");
-  });
-});
-
-describe("backup routes", () => {
-  it("refuses to restore without a backup repo, and a whole-board restore that isn't confirmed", async () => {
-    const h = seed();
-    const { request } = h;
-    expect((await request("/api/backup/history")).status).toBe(400);
-    expect((await request("/api/backup/diff?commit=HEAD")).status).toBe(400);
-    // It brings a backup's settings with it, so only the owner's browser restores a whole board.
-    const browser = await signInBrowser(h);
-    const unconfirmed = await browser.request("/api/backup/restore-board", {
-      method: "POST",
-      json: { confirm: "yes" },
-    });
-    expect(unconfirmed.status).toBe(400);
-    const tasks = await request("/api/backup/restore-tasks", { method: "POST", json: { numbers: [1] } });
-    expect(tasks.status).toBe(400);
-  });
-
-  it("serves the status and reports a run without a repository; restoring one task has no route (m9)", async () => {
-    const { s, a, request } = seed();
-    s.settings.update({ backupDir: "" });
-    expect(await (await request("/api/backup/status")).json()).toMatchObject({ lastRunAt: null, running: false });
-    const run = (await (await request("/api/backup/run", { method: "POST" })).json()) as { lastError: string };
-    // A server in the cloud backs up to a repository it clones itself, not to a folder of the user's.
-    expect(run.lastError).toMatch(/Connect a backup repository first/);
-
-    const dump = s.backup.dump();
-    s.tasks.update(a.id, { archived: true }, "user");
-    s.tasks.delete([a.id], {}, "user");
-    s.tasks.purge([a.id], "user");
-    // The CLI writes the database itself; over HTTP a non-owner credential could hand it a path on this computer.
-    const res = await request("/api/backup/restore-task", { method: "POST", json: { dump, number: a.number } });
-    expect(res.status).toBe(404);
   });
 });
 

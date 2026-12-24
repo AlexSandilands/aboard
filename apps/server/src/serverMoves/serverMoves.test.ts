@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
@@ -11,13 +12,15 @@ import {
   PASSKEY_NEW_OPTIONS_PATH,
   PASSKEY_NEW_PATH,
   SERVER_MOVES_PATH,
+  type Backups,
   type CurrentServerMove,
+  type DeployKey,
   type ServerMovePreview,
   type ServerMoveView,
   type StartedServerMove,
 } from "@repo/contracts";
 import type { PublicKeyCredentialCreationOptionsJSON } from "@simplewebauthn/server";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import type { BoardHost } from "../boards/host.ts";
 import type { IntegrationOverrides } from "../integrations/deps.ts";
 import { createConnectionFile } from "../fleet/runner/connectionFile.ts";
@@ -25,7 +28,9 @@ import { startServer, type RunningServer, type ServiceParts } from "../server.ts
 import { loadSignIn } from "../signInConfig.ts";
 import { boardsServer, stopServers, type BoardsServer } from "../test/boards.ts";
 import { TEST_SIGN_IN, withoutProcesses } from "../test/harness.ts";
-import { ownerBrowser } from "../test/moves.ts";
+import { createGithubSsh } from "../test/fakeGithubSsh.ts";
+import { testEnv } from "../test/gitEnv.ts";
+import { ownerBrowser, ownerBrowserAt } from "../test/moves.ts";
 import { softAuthenticator } from "../test/softAuthenticator.ts";
 import { createPasskeysService } from "../services/access/passkeys.ts";
 import { localCortexConfig, serverConfig } from "../test/serverConfig.ts";
@@ -211,6 +216,37 @@ describe("moving the whole server to another Cortex", () => {
     const current = await atOld.json<CurrentServerMove>(`${LOCAL_SERVER_MOVES_PATH}/current`);
     expect(current.movedTo?.address).toBe(now.server.url);
   }, 30_000);
+
+  it("takes the backup to GitHub along, which goes on from the new host alone", async () => {
+    const root = mkdtempSync(join(tmpdir(), `${BRAND.id}-move-backup-`));
+    onTestFinished(() => rmSync(root, { recursive: true, force: true }));
+    const github = createGithubSsh(root);
+    github.createRepository("kay/backup");
+    const onGithub = { backupSsh: github.ssh, backupFetch: github.fetch };
+    const [old, fresh] = await Promise.all([cortex(onGithub), cortex(onGithub)]);
+    await seed(old.now());
+    const [atOld, atNew] = await Promise.all([ownerBrowser(old.now()), ownerBrowser(fresh.now())]);
+    const post = { method: "POST", json: {} };
+    const key = await atOld.json<DeployKey>("/api/backup/key", { method: "POST", json: { repository: "kay/backup" } });
+    github.addKey("kay/backup", key.publicKey);
+    expect((await atOld.json<Backups>("/api/backup/connect", post)).status.lastError).toBeNull();
+
+    await startMove(atOld, atNew, fresh.now().server.url);
+    await until(atOld, "verifying");
+    await fresh.restarted();
+    expect((await atOld.request("/api/backup/run", post)).status).toBe(409);
+    const url = fresh.now().server.url;
+    const { request } = await ownerBrowserAt(url);
+    const { repository, status, boards } = (await (await request("/api/backup/run", post)).json()) as Backups;
+    expect({ repository, status, boards }).toMatchObject({
+      repository: { name: "kay/backup", keyReadable: true },
+      status: { lastError: null },
+      boards: 2,
+    });
+    const tree = ["ls-tree", "-d", "--name-only", "main"];
+    const folders = execFileSync("git", tree, { cwd: github.folderOf("kay/backup"), encoding: "utf8", env: testEnv() });
+    expect(folders.trim().split("\n")).toEqual(["main", "side"]);
+  }, 60_000);
 
   it("goes on from where it was when the Cortex that sends is restarted part way through the copy", async () => {
     // The first part of the copy is held, and never answered: the process that sent it is gone.

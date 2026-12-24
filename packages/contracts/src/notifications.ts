@@ -69,7 +69,11 @@ export const NOTIFICATION_KINDS: ReadonlyArray<{ kind: NotificationKind; label: 
     label: "Automations agents write",
     description: "An agent wrote an automation, or a change to one, for you to say yes to",
   },
-  { kind: "backup_notice", label: "Backup changes", description: "A change the git backup made to the backup repo" },
+  {
+    kind: "backup_notice",
+    label: "Backups",
+    description: "The backup to GitHub has failed for a day, or Cortex moved",
+  },
 ];
 
 /** The inbox filter's chips: related kinds share one, so the row stays short however many kinds there are. */

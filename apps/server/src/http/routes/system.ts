@@ -13,12 +13,11 @@ import {
 import type { Hono } from "hono";
 import { z } from "zod";
 import type { AppContext } from "../../app.ts";
-import { AppError } from "../../errors.ts";
 import { manualFix } from "../../sail/automations/fixPrs.ts";
 import { actorOf, handle, noContent, parseBody, parseQuery, idParam } from "../respond.ts";
 
 /** Board snapshot, links, settings, integrations and the folder picker. */
-export function registerSystemRoutes(app: Hono, { services, integrations, config }: AppContext): void {
+export function registerSystemRoutes(app: Hono, { services, integrations }: AppContext): void {
   app.get(
     "/api/board",
     handle((c) => c.json(services.board.snapshot())),
@@ -138,11 +137,7 @@ export function registerSystemRoutes(app: Hono, { services, integrations, config
   app.patch(
     "/api/settings",
     handle(async (c) => {
-      const input = await parseBody(c, UpdateSettingsInput);
-      if (config.role === "cortex" && (input.backupDir !== undefined || input.backupRemote !== undefined)) {
-        throw new AppError("VALIDATION", "A board in the cloud backs up to the repository its deploy key is for");
-      }
-      return c.json(services.settings.update(input));
+      return c.json(services.settings.update(await parseBody(c, UpdateSettingsInput)));
     }),
   );
 

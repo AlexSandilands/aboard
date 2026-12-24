@@ -1,4 +1,4 @@
-import type { Device } from "@repo/contracts";
+import type { Device, Requester } from "@repo/contracts";
 import type { Context } from "hono";
 
 // Whose credential a request came with, as Cortex's guard (publicGuard.ts) set it.
@@ -56,6 +56,12 @@ export const setCaller = (c: Context, caller: Caller): void => void callers.set(
 
 /** The device whose credential the guard accepted for this request; null for one that needed none. */
 export const deviceOf = (c: Context): Device | null => callers.get(c)?.device ?? null;
+
+/** Who asks, for what only the owner at a browser does. */
+export const ownerAsking = (c: Context): Requester => {
+  const device = deviceOf(c);
+  return { kind: "owner", id: device?.id ?? null, name: device?.name ?? null };
+};
 
 /** Where the request came from, through the proxy; null where that can't be told. */
 export const clientAddressOf = (c: Context): string | null => callers.get(c)?.address ?? null;

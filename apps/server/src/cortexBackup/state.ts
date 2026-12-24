@@ -1,0 +1,45 @@
+import { z } from "zod";
+import type { ServerStore } from "../boards/store.ts";
+
+// What Cortex keeps of its backup between runs, in the settings of `server.sqlite`, so it comes along when the server
+// moves. Its key is beside it, in the server's secrets.
+
+/** The clone's folder in the data dir. */
+export const CLONE_FOLDER = "git-backup";
+/** In the clone, where git doesn't see it: what this computer is called in the backups it saves. */
+export const SAVED_BY_FILE = ".git/saved-by";
+
+const BACKUP_KEY = "backup";
+
+const BackupState = z.object({
+  /** `owner/name` on GitHub; null while none is connected. */
+  repository: z.string().nullable().default(null),
+  lastSuccessAt: z.string().nullable().default(null),
+  /** The first run that failed since, and what the latest one said. */
+  failing: z.object({ since: z.string(), error: z.string() }).nullable().default(null),
+  /** The boards the last run couldn't read, by id. */
+  unread: z.record(z.string(), z.object({ since: z.string(), error: z.string() })).default({}),
+  /** Each board's folder in the repository, by id. The folder's own manifest says whose it is; this says which of two. */
+  folders: z.record(z.string(), z.string()).default({}),
+  /** The boards made from a folder of a repository, by `owner/name/folder`. */
+  broughtBack: z.record(z.string(), z.string()).default({}),
+  /** The board whose own backup became this one, as the server was updated (takeOver.ts). */
+  takenFrom: z.string().nullable().default(null),
+});
+export type BackupState = z.infer<typeof BackupState>;
+
+/** Null while there never was one. */
+export const readBackupState = (store: Pick<ServerStore, "settings">): BackupState | null =>
+  BackupState.safeParse(store.settings.get(BACKUP_KEY)).data ?? null;
+
+/** Changes what is kept as it is now: a run that ends doesn't undo what the owner did meanwhile. */
+export function patchBackupState(
+  store: Pick<ServerStore, "settings" | "write">,
+  patch: Partial<BackupState>,
+): BackupState {
+  return store.write(() => {
+    const next = BackupState.parse({ ...readBackupState(store), ...patch });
+    store.settings.set(BACKUP_KEY, next);
+    return next;
+  });
+}

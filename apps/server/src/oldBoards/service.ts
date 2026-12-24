@@ -41,7 +41,15 @@ import { joinAddressOf } from "../http/addresses.ts";
 import type { RunGit } from "../integrations/backup/backup.ts";
 import { logInfo, messageOf, type Logger } from "../integrations/util.ts";
 import { dumpMigrationExtras } from "../services/backup/dump.ts";
-import { bringBoards, folderMachineOf, placeFolders, undoMade, type BringDeps, type WaitingFolder } from "./bring.ts";
+import {
+  bringBoards,
+  folderMachineOf,
+  placeFolders,
+  undoMade,
+  type BoardToBring,
+  type BringDeps,
+  type WaitingFolder,
+} from "./bring.ts";
 import { boardFileStream, readBoardFile, type FileBoard } from "./file.ts";
 import {
   hasOldData,
@@ -123,6 +131,16 @@ export interface BoardBringing {
   part(id: string, index: number, bytes: Uint8Array): BoardUpload;
   /** Reads an uploaded file and builds its boards here. */
   importUpload(id: string, by: Requester): Promise<BroughtBoards>;
+  /**
+   * Builds boards of the backup repository here (cortexBackup/restore.ts), all of them or none, and returns them in the
+   * same order. The starter board makes way for them while it is untouched. `done` gets their ids in the write that makes
+   * them stay.
+   */
+  bringSaved(
+    boards: readonly BoardToBring[],
+    by: Requester,
+    done: (ids: string[]) => void,
+  ): Promise<Array<{ id: string; name: string }>>;
   /** Sets folders that waited for their runner, and forgets old uploads. */
   sweep(): Promise<void>;
   /** At the start: takes off the list again the boards of a bring or import a stop cut short, so it is all or nothing. */
@@ -714,6 +732,25 @@ export function createBoardBringing(
       writeFileSync(join(dir, "got", String(index)), "");
       return { id, parts: meta.parts, missing: missingOf(dir, meta.parts) };
     },
+
+    bringSaved: (boards, by, done) =>
+      inTurn(async () => {
+        const { boards: built } = await journaled(
+          (journal) =>
+            bringBoards(host, boards, {
+              by,
+              now,
+              log,
+              runners: [],
+              from: "cortex",
+              replaceStarter: true,
+              ...journal,
+              ...testCrash,
+            }),
+          (kept) => done(kept.boards.map((b) => b.id)),
+        );
+        return built.map(({ id, name }) => ({ id, name }));
+      }),
 
     importUpload: (id, by) => {
       importing.add(id);

@@ -129,20 +129,7 @@ export const CLOUD_STANDS = {
   sailPlaces: HERE,
   sailPlace: HERE,
   bringImage: HERE,
-  backupStatus: HERE,
-  runBackup: HERE,
-  backupMachines: HERE,
-  backupHistory: HERE,
-  backupDiff: HERE,
-  restoreBackupTasks: HERE,
-  restoreBackupBoard: HERE,
-  backupMachineTasks: HERE,
-  importBackupTasks: HERE,
-  cloudBackups: HERE,
-  backupDeployKey: HERE,
-  checkBackupDeployKey: HERE,
-  connectCloudBackup: HERE,
-  disconnectCloudBackup: HERE,
+  bucketStatus: HERE,
 } as const satisfies Stands;
 
 type PartlyKey = {
@@ -325,7 +312,7 @@ export function withoutComputer(overrides: IntegrationOverrides, { gh }: { gh: b
     sailRunner: { start: agent },
     runGit: projectGit,
     sailGit: projectGit,
-    // Its clone of the backup repository is the server's own, in the data dir (cloudBackup.ts).
+    // Its clone of the backup repository is the server's own, in the data dir (cortexBackup/).
     backupGit: overrides.runGit ?? defaultRunGit,
     runShell: rejecting("Running a shell command"),
     runScript: rejecting("Running a script"),

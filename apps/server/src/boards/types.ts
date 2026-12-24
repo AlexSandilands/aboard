@@ -1,5 +1,6 @@
 import type { BoardRef, CreateBoardInput, DeviceMachine, ListedBoard, UpdateBoardInput } from "@repo/contracts";
 import type { AppContext } from "../app.ts";
+import type { CortexBackup } from "../cortexBackup/index.ts";
 import type { SharedGitLogins } from "../integrations/index.ts";
 import type { PriceListState } from "../integrations/usage/modelPrices.ts";
 import type { BoardBringing } from "../oldBoards/service.ts";
@@ -80,8 +81,6 @@ export interface BoardScope extends ServerData {
   boards: Boards;
   /** The machine name it goes by until it is given one: the first board's with its own name. Null for the first. */
   defaultMachineName: () => string | null;
-  /** Where the other boards here are backed up to, for one that has no backup yet. */
-  otherBackupRemote: () => string | null;
   readOnly: () => string | null;
   /** Why the latest changes to the list of boards aren't in a cloud server's bucket. */
   listCopyProblem: () => string | null;
@@ -109,6 +108,8 @@ export interface BoardScope extends ServerData {
   serverMoves: () => ServerMoves | null;
   /** A Cortex's: the old board server's folder and board files. */
   bringing: () => BoardBringing | null;
+  /** A Cortex's: the backup of every board to one GitHub repository. */
+  backup: () => CortexBackup | null;
   /** Something was done on it: kept to the minute, for the Boards page. */
   used(): void;
   /** A Cortex's: the instance id of this computer's runner inside it (ADR 0041), when it has one. */

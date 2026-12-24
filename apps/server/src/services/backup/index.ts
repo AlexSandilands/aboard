@@ -32,7 +32,6 @@ import {
   type LiveRestoreResult,
 } from "./restore.ts";
 import { insertRows } from "./rows.ts";
-import { createTransferService, type TransferService } from "./transfers.ts";
 
 export interface RestoreTaskResult {
   taskId: string;
@@ -57,7 +56,7 @@ const bundleKey = (bundle: TaskBundle) =>
     ...TASK_BUNDLE_TABLES.map((table) => bundle[table].map(sortedRow).join("\n")),
   ].join("\n\n");
 
-export interface BackupService extends TransferService {
+export interface BackupService {
   /** The whole board as a dump (see files.ts for writing it out). */
   dump(): BoardDump;
   /**
@@ -144,7 +143,6 @@ export function createBackupService(
     fx.project(projectId);
   };
   return {
-    ...createTransferService(core, { attachmentsDir, ...deps }),
     dump: () => dumpBoard(db, core.server.db),
     diff(dump) {
       const backup = upgradeDump(dump);

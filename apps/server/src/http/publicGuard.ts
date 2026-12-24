@@ -78,10 +78,8 @@ const isRunnerPath = (path: string) => path.startsWith("/fleet/") || path === SE
 const OWNERS_WRITES = [
   /^\/api\/(?:settings|sail|suggestions|skill-sync|skill-library|fleet)(?:\/|$)/,
   /^\/api\/projects\/[^/]+(?:\/(?!recurring$).*)?$/,
-  // It brings a backup's settings with it.
-  /^\/api\/backup\/restore-board$/,
-  // Where the board is copied to, all of it.
-  /^\/api\/backup\/cloud(?:\/|$)/,
+  // Where every board is copied to, whole, and what is put back of it.
+  /^\/api\/backup(?:\/|$)/,
   // The PR row's Merge, which needs no auto-merge flag because it is the owner's own click. An agent merges through
   // merge_task_pr, which holds it to the flag (github-prs.md#merge_task_pr).
   /^\/api\/links\/[^/]+\/merge$/,

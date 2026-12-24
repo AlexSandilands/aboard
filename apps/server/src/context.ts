@@ -137,8 +137,6 @@ function wire(
           config.dbPath === ":memory:"
             ? join(tmpdir(), "repos-test", instanceId)
             : join(dirname(config.dbPath), "repos"),
-        backupDefaultDir:
-          config.dbPath === ":memory:" ? join(tmpdir(), "backup-test") : join(dirname(config.dbPath), "backup"),
       }),
       bus,
       services: () => {
