@@ -7,7 +7,7 @@ import { insertIntoTextarea, type Inserter } from "./InsertChips";
 const ScriptEditorImpl = lazy(() => import("./ScriptEditorImpl"));
 
 /**
- * A code editor for a script: monospace, line numbers and highlighting for its language. Until the editor has loaded
+ * A code editor for a script, or for plain text: monospace, line numbers and highlighting for its language. Until the editor has loaded
  * (and if it never does) the same value is editable in a plain text area. `inserter` is set to what puts text at the
  * cursor; `header` and `footer` sit inside its frame, above and below the code.
  */
@@ -21,7 +21,8 @@ export function ScriptEditor({
   header,
   footer,
 }: {
-  language: CustomScriptLanguage;
+  /** "text" for prose, such as instructions to an agent. */
+  language: CustomScriptLanguage | "text";
   value: string;
   onChange: (value: string) => void;
   /** The accessible name. */

@@ -21,6 +21,19 @@ export function githubDot(status: GithubStatus | undefined, now = Date.now()): I
   return dot.tone === "success" ? { ...dot, label: `Using ${gitHostDefinition(status.gh.kind).cli.name}` } : dot;
 }
 
+/** How the server reaches GitHub, in a few words: GitHub's line in the list. */
+export function githubLine(status: GithubStatus | undefined): string {
+  if (!status) return "Checking…";
+  const { app, gh } = status;
+  if (app.state === "connected") {
+    const count = app.repositories.length;
+    return `${count} ${count === 1 ? "repository" : "repositories"}, as ${app.app.name}`;
+  }
+  const account = gh?.accounts.find((a) => a.authenticated);
+  if (account) return `As ${account.login}, through gh`;
+  return gh?.authenticated ? "Through gh" : "Not connected";
+}
+
 /**
  * The rows of this computer's `gh` while it is the login in use: one for each host it is signed in to, else what it
  * takes to get there. The first is where a search for `gh` leads.

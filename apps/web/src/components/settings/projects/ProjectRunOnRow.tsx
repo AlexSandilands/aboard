@@ -3,7 +3,7 @@ import { Menu, MenuPopup, MenuTrigger } from "~/components/ui/menu";
 import { SelectButton } from "~/components/ui/select";
 import { SETTINGS_TEXT_WIDTH, SettingsRow } from "~/components/settings/shell/settingsLayout";
 import { RunOnItems, useMachineWaits } from "~/components/task/RunOn";
-import { machineUsable, runOnOptions, runsOnMachines, type RunOnOption } from "~/components/task/runOn.logic";
+import { machineUsable, runOnOptions, type RunOnOption } from "~/components/task/runOn.logic";
 import { useRunOnSetUp } from "~/components/task/RunOnSetUp";
 import { useFleet, useProjectCheckouts } from "~/state/fleet";
 import { useUpdateProject } from "~/state/mutations";
@@ -13,8 +13,8 @@ const NO_MACHINES: Machine[] = [];
 
 /**
  * Project settings › Runs on: the machine its tasks run on unless a task picks another
- * (docs/features/fleet.md#choosing-the-machine). Only once a machine is connected and the project has a
- * folder, a repository a machine can clone. Machines sit under Ready, Needs setting up and Can't be reached, as in the
+ * (docs/features/fleet.md#choosing-the-machine). Shown only with more than one machine to choose from, for a
+ * project a machine can clone. Machines sit under Ready, Needs setting up and Can't be reached, as in the
  * task's own menu; one under Needs setting up opens Set up, and is chosen once its folder is set.
  */
 export function ProjectRunOnRow({ project }: { project: Project }) {
@@ -37,23 +37,6 @@ export function ProjectRunOnRow({ project }: { project: Project }) {
     current: options.find((o) => o.value === value)?.label ?? "No machine",
     apply: choose,
   });
-  // A folder on a machine is worked on there only: nothing to choose (cortex.md#projects-by-machine-and-folder).
-  if (project.onMachine) {
-    const name = machines.find((m) => m.id === project.onMachine!.machineId)?.name;
-    return (
-      <SettingsRow
-        id="project.general.run-on"
-        title="Runs on"
-        description={
-          name
-            ? `${name}, where its folder is. Its tasks and its automations run there only.`
-            : "Nowhere until its folder is on a machine of this board."
-        }
-      />
-    );
-  }
-  // As the task's own picker: only once a machine could take the project's tasks (canChooseRunOn).
-  if (machines.length === 0 || !runsOnMachines(project)) return null;
   const onPick = (option: RunOnOption) => {
     const next = option.value ?? HERE;
     // Picked again, the current machine still cancels a choice waiting for a clone here.

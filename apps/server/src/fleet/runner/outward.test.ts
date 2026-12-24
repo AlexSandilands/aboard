@@ -5,6 +5,7 @@ import { connect, createServer as createTcpServer, type AddressInfo, type Socket
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+  RUN_HERE,
   BRAND,
   CONNECTION_PATH,
   DEVICES_PATH,
@@ -44,6 +45,7 @@ import { createConnectionFile } from "./connectionFile.ts";
 import { createOutward } from "./outward.ts";
 import { bytesOf, decodeFrame, encodeFrame, keepAlive } from "../shared/socket.ts";
 import { ownerBrowserAt } from "../../test/moves.ts";
+import { leaveUnplaced } from "../../test/unplaced.ts";
 
 // Real servers on real sockets: a machine that connects to its board by itself (ADR 0027).
 
@@ -954,6 +956,7 @@ describe("a machine of a board in the cloud", { timeout: 30_000 }, () => {
       asOwner(() => cortex.ctx.integrations.startCustomHandoff(task.id, "shape", {}, "user")),
     ).rejects.toThrow("On engine: T3 Code is not running");
     // One in Backlog that is set to run there is handed over by the launch; one that stays has nowhere to run.
+    leaveUnplaced(cortex.ctx.services, project.id);
     const chosen = asOwner(() => tasks.create({ projectId: project.id, title: "Chosen" }));
     await expect(cortex.ctx.integrations.t3LaunchOptions(chosen.id)).rejects.toMatchObject({ code: "NEEDS_RUNNER" });
     asOwner(() => tasks.setRunOn(chosen.id, machine.id, "user"));
@@ -1098,6 +1101,7 @@ describe("a task of a board in the cloud and the machine it runs on", { timeout:
     await until(() => expect([has("bridge", onEngine), has("engine", onEngine)]).toEqual([false, true]));
 
     // Without a machine it waits on the board, flagged, until its project gets a default.
+    leaveUnplaced(services, project.id);
     const nobody = planned("For nobody yet", null);
     await passes();
     expect(holder(nobody)).toBeNull();
@@ -1108,13 +1112,21 @@ describe("a task of a board in the cloud and the machine it runs on", { timeout:
     await until(() => expect(holder(nobody)).toBe("engine"));
   });
 
+  it("goes to the only machine with nobody choosing one", async () => {
+    const { services, planned, holder, integrations } = await cloudWith(["engine"], [], [], true);
+    const id = planned("For nobody yet", null);
+    expect(services.tasks.summary(id).attention).toEqual([]);
+    integrations.sailPass();
+    await until(() => expect(holder(id)).toBe("engine"));
+  });
+
   // U1: with one machine, "Choose a machine" was said in Needs attention as well as on the card.
-  it("leaves a task with no machine out of Needs attention when the board has one machine", async () => {
+  it("leaves a task kept off machines out of Needs attention when the board has one machine", async () => {
     const { services, planned, passes, holder } = await cloudWith(["engine"], [], [], true);
-    const nobody = planned("For nobody yet", null);
+    const kept = planned("Stays here", RUN_HERE);
     await passes();
-    expect(holder(nobody)).toBeNull();
-    expect(services.tasks.summary(nobody).attention).toEqual([]);
+    expect(holder(kept)).toBeNull();
+    expect(services.tasks.summary(kept).attention).toEqual([]);
   });
 
   it("fixes a stuck pull request of a task on no machine on the machine it would run on", async () => {
@@ -1301,6 +1313,7 @@ describe("a task of a board in the cloud and the machine it runs on", { timeout:
 
   it("is handed over by a session started on it in Planned", async () => {
     const { services, integrations, project, machines } = await cloudWith(["engine"]);
+    leaveUnplaced(services, project.id);
     const plan = {
       phases: [{ title: "Build", steps: [{ title: "Write it" }] }],
     };

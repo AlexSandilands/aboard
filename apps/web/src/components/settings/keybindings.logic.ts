@@ -66,40 +66,16 @@ export function whenSummary(when: string): string {
   return when.trim() === "" ? "Always" : when;
 }
 
-/**
- * True when every word of `query` is found in the binding's title, group, key (as the board writes it and as it is
- * shown), condition or command name. An empty query matches all.
- */
-export function matchesKeybindingQuery(binding: ResolvedKeybinding, query: string, shortcutLabel: string): boolean {
-  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
-  if (words.length === 0) return true;
-  const def = DEFAULT_KEYBINDINGS[binding.command];
-  const haystack = [def.title, def.group, binding.command, binding.key, shortcutLabel, whenSummary(binding.when)]
-    .join("\n")
-    .toLowerCase();
-  return words.every((word) => haystack.includes(word));
-}
-
 export interface KeybindingSection extends KeybindingGroup {
   bindings: ResolvedKeybinding[];
 }
 
-/** The bindings matching `query`, under their registry group in registry order. A group with none left is dropped. */
-export function keybindingSections(
-  bindings: readonly ResolvedKeybinding[],
-  query: string,
-  shortcutLabel: (shortcut: string) => string,
-): KeybindingSection[] {
-  return keybindingGroups()
-    .map((group) => ({
-      ...group,
-      bindings: bindings.filter(
-        (binding) =>
-          DEFAULT_KEYBINDINGS[binding.command].group === group.label &&
-          matchesKeybindingQuery(binding, query, shortcutLabel(binding.key)),
-      ),
-    }))
-    .filter((section) => section.bindings.length > 0);
+/** The bindings under their registry group, in registry order. */
+export function keybindingSections(bindings: readonly ResolvedKeybinding[]): KeybindingSection[] {
+  return keybindingGroups().map((group) => ({
+    ...group,
+    bindings: bindings.filter((binding) => DEFAULT_KEYBINDINGS[binding.command].group === group.label),
+  }));
 }
 
 /** The overrides without this command. */

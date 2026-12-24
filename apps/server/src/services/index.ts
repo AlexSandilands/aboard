@@ -505,6 +505,7 @@ export function createServices(deps: ServiceDeps): Services {
       notifications: () => notifications,
       byRepository: inCloud,
       approvals,
+      projects,
       shared: () => all!.shared,
       ...(shared?.onlyBoard ? { onlyBoard: shared.onlyBoard } : {}),
       ...(shared?.projectMoves

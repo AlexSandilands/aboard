@@ -1,6 +1,6 @@
 // The settings index: every page, section and row of Settings with the words people search for it by, and where it
 // lives. Settings search matches over it, and the settings "Ask" puts it in its prompt, so it stays plain data. Pages
-// and sections come from `SETTINGS_GROUPS` and the rows that are generated (notification kinds, model tiers) from
+// and sections come from `SETTINGS_GROUPS` and the rows that are generated (notification switches, model tiers) from
 // their contracts; the rest are listed here by hand, which `settingsIndex.logic.test.ts` checks against
 // the ids the components render, so a row added without an entry fails a test.
 import {
@@ -11,10 +11,11 @@ import {
   DEFAULT_KEYBINDINGS,
   KeybindingCommand,
   MODEL_TIERS,
-  NOTIFICATION_KINDS,
+  NOTIFICATION_SWITCHES,
   OFFERED_PROVIDERS,
   OPERATIONS,
   PROVIDERS,
+  type NotificationSwitch,
 } from "@repo/contracts";
 import { OPERATION_DESCRIPTIONS, OPERATION_GROUPS, operationTarget } from "~/components/models/operations.logic";
 import { keybindingSectionId } from "../keybindings.logic";
@@ -169,12 +170,6 @@ const WRITTEN: ReadonlyArray<Draft> = [
     "firefly",
   ]),
   draft(
-    "board.appearance.priority-lane",
-    "Priority lane",
-    "Gathers the tasks marked as priority, from every project, in a lane above the projects. Off, they stay in their own lanes.",
-    ["star", "urgent", "pinned", "top", "hide"],
-  ),
-  draft(
     "board.appearance.pinned-lane-height",
     "Pinned lane height",
     "The most of the window the priority lane takes while it is pinned and the board is scrolled. It scrolls inside itself past that.",
@@ -186,18 +181,12 @@ const WRITTEN: ReadonlyArray<Draft> = [
     "Opening a task from search, a link or a notification slides the board to its card. Off, only the panel opens.",
     ["jump", "find", "locate", "animation", "motion", "position"],
   ),
-  draft(
-    "board.appearance.side-nav",
-    "Open the task's side nav on hover",
-    "Pointing at the strip of section icons beside a task opens it into a named list. Off, each icon has a tooltip. The strip itself is switched off in Customize sections.",
-    ["sections", "jump", "navigation", "icons", "sidebar", "task panel", "tooltip", "menu"],
-  ),
   // General › Notifications
   draft(
     "board.notifications.popups",
     "Pop-ups",
-    "An alert when something needs you and the board isn't in front of you. The inbox behind the bell keeps all of them.",
-    ["notifications", "alerts", "permission", "desktop"],
+    "Alerts on this device when the board isn't in front of you. Everything is behind the bell either way.",
+    ["notifications", "alerts", "permission", "desktop", "browser", "allow", "blocked"],
   ),
   // Cortex › Time zone
   draft(
@@ -208,12 +197,6 @@ const WRITTEN: ReadonlyArray<Draft> = [
   ),
   // General › Desktop app (only in the desktop shell)
   draft(
-    "board.desktop.board",
-    "Board on screen",
-    "The board the desktop app shows, from this computer or from Cortex. The tray has the same list.",
-    ["switch board", "cortex", "cloud", "this computer", "local", "boards", "which board"],
-  ),
-  draft(
     "board.desktop.cortex",
     "Cortex",
     "The address of your Cortex, the board in the cloud, and signing the desktop app in to it through your browser.",
@@ -223,7 +206,17 @@ const WRITTEN: ReadonlyArray<Draft> = [
     "board.desktop.version",
     "Version",
     "The desktop app's version, and its updates from the project's GitHub releases: check now, restart to update, release notes.",
-    ["update", "updates", "upgrade", "check for updates", "restart to update", "release notes", "download"],
+    [
+      "update",
+      "updates",
+      "upgrade",
+      "check for updates",
+      "restart to update",
+      "release notes",
+      "changelog",
+      "what's new",
+      "download",
+    ],
   ),
   draft(
     "board.desktop.auto-check",
@@ -236,12 +229,6 @@ const WRITTEN: ReadonlyArray<Draft> = [
     "Get Insiders updates",
     "Also takes pre-releases of the desktop app, to try a version before everyone else gets it.",
     ["insiders", "pre-release", "prerelease", "beta", "rc", "release candidate", "early access", "channel"],
-  ),
-  draft(
-    "board.desktop.release-notes",
-    "Release notes",
-    "What each version of the desktop app brought, newest first, from the project's GitHub releases.",
-    ["release notes", "changelog", "what's new", "whats new", "history", "versions"],
   ),
   draft(
     "board.desktop.show-release-notes",
@@ -312,7 +299,7 @@ const WRITTEN: ReadonlyArray<Draft> = [
   draft(
     "board.data.archived-projects",
     "Archived projects",
-    "Archiving a project hides its lane; it can be restored here.",
+    "Archiving a project hides its lane. They are listed under your projects, each with Restore.",
     ["restore", "unarchive", "hidden", "lane"],
   ),
   draft("board.data.recently-deleted", "Recently deleted", "Deleted tasks wait here, restorable, until they expire.", [
@@ -332,24 +319,23 @@ const WRITTEN: ReadonlyArray<Draft> = [
   // Source control & issues › Issue import
   draft(
     "tasks.new-tasks.issue-import",
-    "Issue import",
+    "Importing issues",
     "Paste a ticket key or URL, or a GitHub issue or milestone URL, as a new task's title and an agent fills it in.",
     ["ticket", "github issue", "milestone", "import", "claude"],
   ),
   draft(
     "tasks.new-tasks.import-enabled",
     "Fill in imported tasks",
-    "An agent on one of your machines fills in a pasted ticket's or GitHub issue's title, description and labels.",
+    "Paste an issue's address as a new task, and an agent on one of your machines writes its title, description and labels.",
     ["issue import", "ticket", "github issue", "machine", "autofill"],
   ),
-  // Tasks › Planning
+  // Tasks › Planning and review
   draft(
     "tasks.planning.skill",
     "Planning skill",
     "What a session started with Plan tasks… follows to plan the picked tasks with you. A project can pick one of its own under Projects.",
     ["plan tasks", "bulk planning", "planner", "prompt", "skill"],
   ),
-  // Tasks › Review
   draft(
     "tasks.review.before-pr",
     "Review before the PR",
@@ -370,9 +356,9 @@ const WRITTEN: ReadonlyArray<Draft> = [
   ),
   draft(
     "tasks.review.board-reviewer",
-    "Board reviewer",
-    "When no agent reviews a round, the board runs an agent headless and read-only to review it, on the machine the task runs on.",
-    ["local review", "headless", "claude", "codex", "fallback", "automatic"],
+    "Backup reviewer",
+    "If no agent reviews a round, one is started just for that, read-only, on the machine the task runs on.",
+    ["board reviewer", "local review", "headless", "claude", "codex", "fallback", "automatic"],
   ),
   // Automations
   draft(
@@ -463,7 +449,7 @@ const WRITTEN: ReadonlyArray<Draft> = [
     "The AGENTS.md snippet to copy for an agent that reads no skills.",
     ["agents.md", "snippet", "copy", "instructions"],
   ),
-  // Source control & issues › GitHub, Ticket systems
+  // Source control & issues › GitHub, Issue trackers
   draft(
     "integrations.github.gh",
     "GitHub CLI (gh)",
@@ -478,15 +464,27 @@ const WRITTEN: ReadonlyArray<Draft> = [
   ),
   draft(
     "integrations.github.poll-prs",
-    "Poll PR status",
-    "Refresh state, checks and reviews of GitHub PR links every 2 minutes.",
-    ["pull requests", "refresh", "checks", "enterprise", "polling"],
+    "Keep pull requests up to date",
+    "Checks the state, checks and reviews of linked pull requests every 2 minutes.",
+    ["poll pr status", "pull requests", "refresh", "checks", "enterprise", "polling"],
   ),
   draft(
-    "integrations.tickets.status",
-    "Ticket systems",
-    "The issue trackers whose keys and URLs become links, and whose tickets can be imported as tasks.",
-    ["jira", "linear", "issue key", "ticket", "link template", "key pattern", "import tools", "preset"],
+    "integrations.tickets",
+    "Issue trackers",
+    "The trackers whose keys and addresses become links, and whose issues can be imported as tasks.",
+    [
+      "project keys",
+      "url pattern",
+      "import instructions",
+      "jira",
+      "linear",
+      "issue key",
+      "ticket",
+      "link template",
+      "key pattern",
+      "import tools",
+      "preset",
+    ],
   ),
   // Cortex › Machines
   draft("server.fleet.add", "Add machine", "Join a computer to the server with a code.", [
@@ -645,7 +643,7 @@ const WRITTEN: ReadonlyArray<Draft> = [
   draft(
     "project.general.run-on",
     "Runs on",
-    "Where this project's tasks run unless a task picks another machine. Tasks that have started stay where they are.",
+    "With more than one machine connected: where this project's tasks run unless a task picks another. Tasks that have started stay where they are.",
     ["machine", "remote", "runner", "default machine", "where it runs"],
   ),
   draft(
@@ -675,13 +673,13 @@ const WRITTEN: ReadonlyArray<Draft> = [
   draft(
     "project.overrides.reviewer",
     "Project's reviewer model",
-    "The model that reviews this project's tasks, for the reviewer subagent and the board reviewer, instead of the board's.",
+    "The model that reviews this project's tasks, for the reviewer and the backup reviewer, instead of the one under Tasks.",
     ["model", "reviewer", "board reviewer", "per project", "override"],
   ),
   draft(
     "project.danger-zone.archive",
     "Archive project",
-    "Hides the lane and its tasks. Restore it any time under Archived projects.",
+    "Hides the lane and its tasks. Restore it any time under Archived, below your projects.",
     ["hide", "remove", "restore"],
   ),
   draft(
@@ -697,11 +695,20 @@ const WRITTEN: ReadonlyArray<Draft> = [
   ]),
 ];
 
-/** Rows made from lists in the contracts, so a new notification kind or model tier is found without an entry here. */
+/** What people call the things each switch covers. */
+const NOTIFICATION_WORDS: Record<NotificationSwitch, ReadonlyArray<string>> = {
+  needs_you: ["notification", "thread waiting", "session waiting", "review needs you", "suggested changes", "request"],
+  pull_requests: ["notification", "pr", "checks failing", "changes requested", "ready for approval", "ci"],
+  sail_trouble: ["notification", "sail failed", "failed run", "gave up"],
+  quiet: ["notification", "stale", "stuck", "24 h", "reminder", "in progress"],
+  news: ["notification", "unblocked", "blocker finished", "sail updates"],
+};
+
+/** Rows made from lists in the contracts, so a new notification switch or model tier is found without an entry here. */
 function generated(): Draft[] {
   return [
-    ...NOTIFICATION_KINDS.map(({ kind, label, description }) =>
-      draft(`board.notifications.kind-${kind}`, label, description, ["pop-up", "notification", "alert"]),
+    ...NOTIFICATION_SWITCHES.map(({ id, label, description }) =>
+      draft(`board.notifications.group-${id}`, label, description, NOTIFICATION_WORDS[id]),
     ),
     ...KeybindingCommand.options.map((command) =>
       draft(
@@ -805,12 +812,6 @@ function generated(): Draft[] {
       "Orchestrate",
       "Every few minutes, an agent looks over the project's work: nudges stalled threads, retries failed runs, merges ready tasks flagged for auto-merge, and flags what needs you.",
       ["automation", "sail", "switch", "babysit", "next check", "run now", "run history", "handover"],
-    ),
-    draft(
-      "board.appearance.sail-countdown",
-      "Sail countdown on lanes",
-      "The lane's Sail pill counts down to Orchestrate's next check (Sail · 12m) while it is on in the project.",
-      ["sail", "timer", "next run", "pill", "clock", "orchestrate"],
     ),
   ];
 }

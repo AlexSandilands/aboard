@@ -360,7 +360,9 @@ slots, then the least busy one. It skips a machine whose processor or memory is 
 **Any machine**, and the hand-off window shows which machine it would go to now. Once it goes, the chip says
 **Going to devbox** and why, and the task's Logbook keeps each pick. Once it has started, the task stays where it is.
 
-- **Choose a machine** on a task means it has none and its project has no default. It stays in Planned until you pick one.
+- With one machine connected there is nothing to choose: projects run there, and stay there when you connect a second one.
+- **Choose a machine** on a task means it has none and its project has no default, because none is connected or there are several. It stays in
+  Planned until you pick one.
 - **Waiting for laptop** means the machine can't take the task now, and the task says why. It may be offline, need an
   update, lack the project or have no agent that works there, or no provider may be switched on. The task starts there
   once that is sorted. It never goes to another machine by itself.
@@ -414,7 +416,7 @@ The server runs no agent, command or script itself. [Sail](sail.md) works on you
   another there for Orchestrate in a project, and for a custom automation that runs on a schedule.
 - **Any machine** works here too, for the project or on the automation's page: each run goes to whichever machine has room
   then, and the page shows which one that would be now. Each run in the history names the machine it ran on.
-- **Choose a machine** means the project has none, and nothing runs until you pick one. A project without a repository,
+- **Choose a machine** means the project has none, and nothing runs until you pick one. With one machine connected, that one is used. A project without a repository,
   such as General, can't have one.
 - **Waiting for laptop** means the machine is off or can't take the work. It is done once when the machine is back, however many
   times it was missed, and no other machine does it meanwhile. On Any machine, it waits only until any machine can take it.

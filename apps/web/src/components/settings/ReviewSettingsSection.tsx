@@ -1,62 +1,27 @@
-import { reviewSkillName, type AppSettings, type Project, type ReviewSkillRef } from "@repo/contracts";
+import { reviewSkillName, type AppSettings, type Project } from "@repo/contracts";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "~/components/ui/select";
 import { Switch } from "~/components/ui/switch";
-import { skillKey, skillOptions, type SkillOption } from "~/components/review/review.logic";
+import { skillOptions } from "~/components/review/review.logic";
 import { useUpdateProject, useUpdateSettings } from "~/state/mutations";
 import { useOverridingProjects, useSkills } from "~/state/queries";
 import { HeadlessReviewerRows } from "./HeadlessReviewerRows";
-import { OperationModelLink } from "./OperationModelLink";
+import { OpModelRow } from "./OpModelRow";
+import { PlanSkillRow } from "./PlanSkillRows";
+import { ReviewSkillSelect } from "./ReviewSkillSelect";
 import { OverriddenInProjects } from "./shell/SettingsScope";
 import { SettingsLink, SettingsRow, SettingsSection } from "./shell/settingsLayout";
 
 const ROUND_LIMITS = [1, 2, 3, 4, 5].map((n) => ({ value: String(n), label: `${n} round${n === 1 ? "" : "s"}` }));
 
-/** A select over skills: the built-in one plus the board's and its machines' (`/api/skills`), by name. */
-export function ReviewSkillSelect({
-  options,
-  value,
-  onChange,
-  ariaLabel,
-  className = "sm:w-56",
-}: {
-  options: SkillOption[];
-  value: ReviewSkillRef | null;
-  onChange: (skill: ReviewSkillRef | null) => void;
-  ariaLabel: string;
-  /** The trigger's width classes; the default suits a row on its own page. */
-  className?: string;
-}) {
-  return (
-    <Select
-      items={options.map((o) => ({ value: o.value, label: o.label }))}
-      value={skillKey(value)}
-      onValueChange={(key) => {
-        const option = options.find((o) => o.value === key);
-        if (option) onChange(option.skill);
-      }}
-    >
-      <SelectTrigger size="sm" className={className} aria-label={ariaLabel}>
-        <SelectValue />
-      </SelectTrigger>
-      <SelectPopup>
-        {options.map((o) => (
-          <SelectItem key={o.value} value={o.value}>
-            <span className="truncate">{o.label}</span>
-            {o.detail ? <span className="ms-2 shrink-0 text-xs text-muted-foreground">{o.detail}</span> : null}
-          </SelectItem>
-        ))}
-      </SelectPopup>
-    </Select>
-  );
-}
-
-/** Local review settings, board-wide. A project can pick its own review skill under Projects. */
+/** How tasks are planned and reviewed, board-wide. A project can pick its own skills and reviewer under Projects. */
 export function ReviewSettingsSection({ settings }: { settings: AppSettings }) {
   const updateSettings = useUpdateSettings();
   const skills = useSkills(null).data ?? [];
   const overriding = useOverridingProjects("reviewSkill");
+  const overridingModel = useOverridingProjects("reviewModel");
   return (
-    <SettingsSection id="tasks.review.settings" title="Local review">
+    <SettingsSection id="tasks.review.settings" title="Planning and review">
+      <PlanSkillRow settings={settings} />
       <SettingsRow
         id="tasks.review.before-pr"
         title="Review before the PR"
@@ -96,6 +61,15 @@ export function ReviewSettingsSection({ settings }: { settings: AppSettings }) {
           />
         }
       />
+      <OpModelRow
+        op="reviewer"
+        title="Reviewer model"
+        status={
+          overridingModel.length > 0 ? (
+            <OverriddenInProjects projects={overridingModel} target="project.overrides.reviewer" />
+          ) : null
+        }
+      />
       <SettingsRow
         id="tasks.review.rounds"
         title="Rounds"
@@ -121,7 +95,6 @@ export function ReviewSettingsSection({ settings }: { settings: AppSettings }) {
           </Select>
         }
       />
-      <OperationModelLink ops={["reviewer", "boardReviewer"]} settings={settings} />
       <HeadlessReviewerRows settings={settings} />
     </SettingsSection>
   );
@@ -145,7 +118,7 @@ export function ProjectReviewSkillRow({ project, settings }: { project: Project;
         <ReviewSkillSelect
           ariaLabel={`Review skill for ${project.title}`}
           options={skillOptions(skills, project.reviewSkill, {
-            inheritLabel: `Board's (${reviewSkillName(settings.reviewSkill)})`,
+            inheritLabel: `Default (${reviewSkillName(settings.reviewSkill)})`,
           })}
           value={project.reviewSkill}
           onChange={(reviewSkill) => updateProject.mutate({ id: project.id, reviewSkill })}

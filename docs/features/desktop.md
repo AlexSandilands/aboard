@@ -213,7 +213,8 @@ The window is frameless with Windows' native controls painted over the page (`ti
 ### Boards on a Cortex
 
 The app shows one board at a time, of the one [Cortex](cortex.md) it runs or was given: this computer's, or one
-elsewhere. The choice is in the tray, in a submenu named after the board on screen, and in Settings › General › Desktop app › **Board on screen**. Both list Cortex's boards from its `GET /api/boards` (`readBoards` in `boardServers.ts`),
+elsewhere. The choice is in the tray, in a submenu named after the board on screen (Settings had it too, until the board switcher
+in the sidebar did the same). It lists Cortex's boards from its `GET /api/boards` (`readBoards` in `boardServers.ts`),
 archived ones left out but for the one on screen. When it can't list them a line says why: Not connected (no address
 yet), Not signed in (in the tray, **Sign in to the server…**), or Can't be reached. **Look again** reads the list again,
 and the app reads it every two minutes by itself.
@@ -496,7 +497,7 @@ home; `--desktop` waits a few seconds and reports the log if the shell exits at 
 | `apps/desktop/src/cortexSignIn.ts`                                            | Signing in to Cortex through the browser: the loopback listener and the exchange                                                                                               |
 | `apps/desktop/src/shellPage.logic.ts`                                         | The app's own pages and their actions                                                                                                                                          |
 | `apps/desktop/src/thisComputer.ts`                                            | Use this computer: this computer's runner, the native dialog, the join                                                                                                         |
-| `apps/web/src/components/desktop/DesktopBoardRows.tsx`, `useDesktopBoards.ts` | Settings' Board on screen and Cortex rows                                                                                                                                      |
+| `apps/web/src/components/desktop/DesktopCortexRow.tsx`, `useDesktopBoards.ts` | Settings' Cortex row                                                                                                                                      |
 | `apps/web/src/components/settings/fleet/thisComputer.tsx`                  | The Use this computer line                                                                                                                                              |
 | `apps/desktop/src/updater.ts`                                                 | `Updater`: checks, downloads, installs; the update state                                                                                                                       |
 | `apps/desktop/src/releases.ts`                                                | `ReleaseFeed`: the published releases from the GitHub API, once per run                                                                                                        |

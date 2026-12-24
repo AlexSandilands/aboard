@@ -4,6 +4,7 @@ import { asRequester } from "../../services/requester.ts";
 import { createBoardAndRunner } from "../../test/boardAndRunner.ts";
 import { asOwner } from "../../test/signIn.ts";
 import type { ProcessAnswer } from "./detachedSessions.ts";
+import { leaveUnplaced } from "../../test/unplaced.ts";
 
 // CLI sessions on a cloud board's task (docs/features/agent-sessions.md#started-by-a-cloud-board): the board has no
 // terminal, so the machine with the task starts the CLI by itself, detached in tmux, and the user attaches there.
@@ -163,6 +164,7 @@ describe("a CLI session on a cloud board's task", () => {
     await expect(
       asRequester(agent, () => board.integrations.startSession(task.id, input(), "agent")),
     ).rejects.toMatchObject({ code: "NEEDS_APPROVAL" });
+    leaveUnplaced(board.services, project.id);
     const nowhere = asOwner(() => board.services.tasks.create({ projectId: project.id, title: "Nowhere" }));
     await expect(asOwner(() => board.integrations.startSession(nowhere.id, input(), "user"))).rejects.toMatchObject({
       code: "NEEDS_RUNNER",

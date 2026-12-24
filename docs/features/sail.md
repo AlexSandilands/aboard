@@ -3325,8 +3325,7 @@ launchers are task- and planning-specific.
   Models → Operations for the models). A number that is out of range is put back with a toast.
 
 Links from before the feature was called Sail (`/settings/autopilot`, `#autopilot.…`) don't redirect
-([ADR 0024](../decisions/0024-sail-fleet-logbook.md)). Orchestrate's **Countdown on lanes** (`showSailTimer`, a per-browser display preference) is
-**Sail countdown on lanes** in Settings → Appearance.
+([ADR 0024](../decisions/0024-sail-fleet-logbook.md)). 
 
 The fields are a form generated from the automation's `fields`: a switch, number, text, 24-hour time or select per
 field, and for `skill` the review skill picker (built-in skill plus skills found on disk; a skill is stored as a

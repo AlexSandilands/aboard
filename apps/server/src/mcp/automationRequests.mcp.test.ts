@@ -15,6 +15,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { asRequester } from "../services/requester.ts";
 import { createTestHarness } from "../test/harness.ts";
 import { asOwner, signInBrowser } from "../test/signIn.ts";
+import { leaveUnplaced } from "../test/unplaced.ts";
 
 type Harness = ReturnType<typeof createTestHarness>;
 type Call = (name: string, args?: Record<string, unknown>) => Promise<{ isError: boolean; text: string }>;
@@ -266,6 +267,7 @@ describe("automations agents write on a cloud board", () => {
   });
 
   it("switches one for every project on though one has no machine, and says that one waits", async () => {
+    leaveUnplaced(h.services, beta);
     await agent.call("draft_automation", { automation: nightly });
     const said = await connector.call("approve_automation", { automation: nightly.name, version: await version() });
     expect(said.text).toContain("- Alpha: on engine");

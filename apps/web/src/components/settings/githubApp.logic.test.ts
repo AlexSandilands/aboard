@@ -4,6 +4,7 @@ import {
   disconnectEffect,
   ghRows,
   githubDot,
+  githubLine,
   githubOutcome,
   githubOutcomeNote,
   githubRepositoryRow,
@@ -47,6 +48,18 @@ const gh = (patch: Partial<GitHostStatus> = {}): GitHostStatus => ({
 });
 const missing = gh({ available: false, version: null, authenticated: false, accounts: [] });
 const signedOut = gh({ authenticated: false, accounts: [] });
+
+describe("GitHub's line in the list", () => {
+  it("says how the server reaches it", () => {
+    const none = { state: "none" } as const;
+    expect(githubLine(undefined)).toBe("Checking…");
+    expect(githubLine({ app: connected([repo("ok")]), gh: gh() })).toBe("1 repository, as Board (acme)");
+    expect(githubLine({ app: connected([repo("ok"), repo("ok")]), gh: null })).toBe("2 repositories, as Board (acme)");
+    expect(githubLine({ app: none, gh: gh() })).toBe("As octo, through gh");
+    expect(githubLine({ app: none, gh: gh({ accounts: [] }) })).toBe("Through gh");
+    for (const off of [missing, signedOut, null]) expect(githubLine({ app: none, gh: off })).toBe("Not connected");
+  });
+});
 
 describe("this computer's gh in Settings", () => {
   it("is ready with no app connected", () => {
