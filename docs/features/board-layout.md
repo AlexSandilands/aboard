@@ -47,8 +47,7 @@ stand-in `PRIORITY_PROJECT` and whose row id is `PRIORITY_ROW_ID`, "priority"). 
   are looking at. The card filters (search, needs attention, has PR, labels, the epic filter, in progress only, and the
   status, tier, Sail, blocked and priority filters) apply
   to its cards like any other. A lane with no cards isn't built.
-- **Off.** Settings → Appearance → **Priority lane** (`showPriorityLane` in `board-view`, on by default).
-  Off, priority tasks sit in their own lanes as any task.
+
 - **Cards** name their project in a small chip. Order is by project (the board's order), then position.
   The cells count in the column headers like any lane's.
 - **Setting it.** The star on a card (shown on hover, filled while set), **Mark as priority** in the panel's More menu,
@@ -70,8 +69,7 @@ stand-in `PRIORITY_PROJECT` and whose row id is `PRIORITY_ROW_ID`, "priority"). 
   and its cards are `compact` (`BoardCell` → `SortableTaskCard` → `TaskCardContent`): one line with the number, the
   project's icon, the title, the Sail badge, the first PR chip, and the blocked and attention icons. It then folds
   up one pixel per pixel scrolled (`stuckHeight` in `stuck.logic.ts`) down to its settled height: `pinnedLaneHeight`
-  (Small 20vh, Medium 30vh by default, Large 45vh; Settings → Appearance → **Pinned lane height**, disabled
-  while the lane is off), or its one-line cards if they take less. So its bottom stays on the first project's header
+  (Small 20vh, Medium 30vh by default, Large 45vh; Settings → General → **Pinned lane height**), or its one-line cards if they take less. So its bottom stays on the first project's header
   and nothing jumps as it sticks, folds, unfolds or unsticks. A spacer after the lane takes up the height it gave up,
   set together with the lane's own height with nothing measured in between: if the lanes under it moved even for one
   layout, the browser's scroll anchoring would scroll the board to follow them (the lane, its marker and the spacer
@@ -294,8 +292,7 @@ names appear to their left.
   (`sectionIsEmpty`) is dimmed.
 - **Opening.** CSS only: `:hover` (after 150 ms, so passing over it does nothing) or `:focus-visible` inside it. Not any
   focus: a clicked entry keeps focus, and the list must still close when the pointer leaves. Touch has no hover, so a tap on
-  an icon just jumps. With **Open the task's side nav on hover** off ([appearance](appearance.md#contrast-glass-panel-animations-and-fonts))
-  the strip stays shut and each icon has a tooltip.
+  an icon just jumps. 
 - **Jumping.** A jump opens a collapsed section first, then scrolls its own column to it and tints it for a moment
   (`.section-flash`); under reduced motion it neither glides nor tints. The section is open for this visit only
   (`openedForVisit` in the task-panel store, not persisted), since saved collapse choices apply to every task. It
@@ -524,9 +521,7 @@ kept live by `sail.changed`) and none of them shown while the catalogue has no a
     The rest of the automations follow under an "Automations" label.
   - **The pill's countdown.** While Orchestrate is on in the project the pill reads `Sail · 12m`
     (`pillTimerAt`, `formatPillCountdown`): only when a slot would run, so not while paused, while any run is going,
-    with nothing to look at (`useProjectHasOrchestrateWork`, from the snapshot with the server's rule). One display preference, `showSailTimer` in
-    `useBoardView` (default on), is switched in Settings → Appearance (**Sail countdown on lanes**,
-    `board.appearance.sail-countdown`).
+    with nothing to look at (`useProjectHasOrchestrateWork`, from the snapshot with the server's rule). 
 - **The epic's Sail button** (`SailEpicButton`), a small circle at the end of the epic band's header and
   in the epic panel's top bar. It has the pill's four states and the same sweep (it wears `.sail-pill`, so
   reduced motion is respected), animates while a run on one of the epic's tasks is going (`epicId` on the active
@@ -660,7 +655,13 @@ Providers or Cortex instead (`pageInstead`).
 
 Lists are on split cards (`agents/SplitCard.tsx`: a list on the left and the
 selected item's settings on the right, side by side from a 48rem container and stacked below it), so tiers, custom
-models and hand-offs are each a row in a list, however many there are:
+models and hand-offs are each a row in a list, however many there are. With `detailOpen` a narrow page shows the list or
+the detail, not both (`SplitBack` leads back, and `useSplitScroll` finds the list where it was); with `panes` the two scroll by themselves
+within the window (`SettingsScroller`'s `fit`):
+
+- **Projects** ([below](#the-project-scope)) has both.
+- **Source control & issues** (`trackers/SourceControlCard.tsx`): GitHub and each [issue tracker](ticket-systems.md), with one
+  **Add issue tracker** at the end of the list. A link to GitHub or a tracker opens it (`pickedSource`).
 
 - **Providers** (`agents.providers`, `agents/CloudProvidersSection.tsx`): a switch per offered provider, with its
   blurb and, once on, what it can't be held to (`providerNotes`): the agents the machines use for the board's tasks.
@@ -713,10 +714,9 @@ zone and Move server among Cortex's own settings. Move server, Sign-in &
 devices and Boards are the server's, so they work on an archived board; the machines don't, so no join code is made from
 one. Every other page of an archived board is read-only (`EditingControls`).
 
-The reviewer and issue-import models live only under Operations: Source control & issues' Issue
-import section has the switch (`IssueImportSection`), and Tasks' Review section has the
-[local review](local-review.md#the-loop) settings, with a line per reviewer saying what it runs on and linking to its
-row there (`OperationModelLink`). The editors are sub-routes: `automations/custom/<id>` and
+The models of the reviewer, the backup reviewer and issue import are set beside what they are for (`OpModelRow`): on Tasks,
+in **Planning and review** with the planning skill and the [local review](local-review.md#the-loop) settings, and on Source control &
+issues, in **Importing issues** (`IssueImportSection`). Operations still lists them too, and links to one open the page it is for (`rows` in `SETTINGS_GROUPS`). The editors are sub-routes: `automations/custom/<id>` and
 `automations/recurring/<id>`, with `new` for one not saved yet. Leaving a rule's editor returns to the Recurring tasks
 automation (`editorListSection`). Its `?project=` is the rule's project.
 
@@ -731,26 +731,26 @@ the run history go to theirs (`movedSettingsPath`). Targets and URLs from when S
 
 #### The project scope
 
-Only the **Projects** page has a project scope, after T3 Code's (`SettingsScope.tsx`, ported from its
-`SettingsScopeSentence.tsx`; only the project axis, the board has no environments): **Settings for [a project ▾]** at its
-top (`SCOPED_PAGES` in `settingsScope.logic.ts`; `SettingsScroller` renders it there, not on editors). The picker (`ProjectPicker`) is a menu up to six projects and a
-combobox with a search box past that. The scope is `?project=`, which `settingsRoute` validates for every settings
+Only the **Projects** page has a project scope, after T3 Code's (`SettingsScope.tsx`; only the project axis, the board has no environments): the
+project picked in its list (`SCOPED_PAGES` in `settingsScope.logic.ts`). The list has a filter from nine projects
+(`PROJECT_FILTER_FROM`), by name and repository. The scope is `?project=`, which `settingsRoute` validates for every settings
 route: `useOpenSettings` keeps the current one only for a move within the Projects page. Without one, or with an unknown
 or archived id, the page shows the first project (`pageProject`), so it never opens empty; a project's gear or
 right-click in the sidebar opens it at that project. The board behind the
 window reads its own search from `boardReturn`, so the settings `?project=` never reaches it. The run history's
 **Project** filter is the runs route's own `?project=`: nothing carries it to or from other pages.
 
-The page shows the project itself (name, icon, the machine and folder of a project keyed by them, repository, Run on and
-the project's folder on each machine), its checks on each machine, **This project's overrides** (`project.overrides`) and
-Danger zone, then the archived projects. Archiving or deleting it clears the scope. The overrides are the project fields that beat the board's, each row with an **Overridden for this
+On the left are the projects, **Add project**, and the archived ones folded away under them. On the right is the picked one: itself (name,
+icon, the machine and folder of a project keyed by them, repository, and its folder on the only machine), **Where it runs** (Runs on, and its
+folder on each machine) once more than one machine has joined, **Planning and review** (`project.overrides`), its checks on each machine, and
+**Archive or delete**, one row with Archive, Move to another board… and Delete…. Archiving or deleting it clears the scope. The overrides are the project fields that beat the board's, each row with an **Overridden for this
 project** badge and a reset to the board's while one is set (`override` on `SettingsRow`):
 
 | Row                                             | Project field                                         | The board's row                |
 | ----------------------------------------------- | ----------------------------------------------------- | ------------------------------ |
 | Planning skill (`project.overrides.plan-skill`) | `planSkill`, the project's folder skills listed first | Tasks › Planning skill         |
 | Review skill (`project.overrides.review-skill`) | `reviewSkill`                                         | Tasks › Review skill           |
-| Reviewer model (`project.overrides.reviewer`)   | `reviewModel`, both reviewers' resolves-to lines      | Models › Operations › Reviewer |
+| Reviewer model (`project.overrides.reviewer`)   | `reviewModel`, both reviewers' resolves-to lines, once set      | Tasks › Reviewer model |
 
 Every other page shows only the values for every project. A row some projects override has an **Overridden in N
 projects** line (`OverriddenInProjects`, fed by `useOverridingProjects(field)`, a board `select` so it re-renders only
@@ -923,16 +923,15 @@ Code's keybindings: a command, a key and a `when`, and when several match a key 
 - **Conflicts.** `keybindingConflicts` flags two commands on the same key whose `when`s can both be true
   (`whenOverlaps` tries every assignment of the flags the two use). The flags are treated as independent, so
   `overlayOpen` and `paletteOpen` are not known to imply each other; it may flag a pair that can't really collide.
-- **Editor.** Settings → Keybindings (`KeybindingsSection`), laid out like T3 Code's keybindings page. A search box
-  on top filters by title, group, key, condition or command name (`keybindingSections`; every word must match, and
-  a settings link to a row clears it). Below it is one sub-section per `group` of the registry, taken from
+- **Editor.** Settings → Keybindings (`KeybindingsSection`), laid out like T3 Code's keybindings page. There
+is one sub-section per `group` of the registry, taken from
   `keybindingGroups()` (the settings nav builds its sections from the same list), so a command in a new group
   needs no layout work. A row is the title, a small `When` line under it (`Always`, or the expression in mono) that
   opens the editor (a field that saves on blur; the helper on what can be written is one info hover in it, and a parse
   error shows there and on the row until the value changes), and on the right the key as chips, which is the button
   that records the next key combination (Esc records too; clicking away cancels). A conflict note and a warning
   when a bare character would run the command while typing in a field (`triggersWhileTyping`) sit under the title.
-  Reset shows only on a row that differs from the default, and Reset all beside the search box once anything does
+  Reset shows only on a row that differs from the default, and Reset all at the top once anything does
   (`keybindings.logic.ts` keeps the stored map free of values equal to the default; saves are built from the cache,
   which every settings write patches at once and an earlier reply can't rewind ([live-sync](live-sync.md#mutations)),
   so edits in a row don't lose each other). Sub-sections have ids `keybindings.<group>` and rows
@@ -949,12 +948,13 @@ To add a command: add it to `KeybindingCommand` and `DEFAULT_KEYBINDINGS`, run i
 Both live in zustand stores in `apps/web/src/state/ui.ts`, persisted in localStorage under
 `storageKey(...)`:
 
-- `board-view` holds the column collapse state, which epic bands are folded, the priority lane switch and its
-  pinning, and the column sorts (`collapsedEpics`, `showPriorityLane`, `pinPriorityLane`, `pinnedLaneHeight` and
+- `board-view` holds the column collapse state, which epic bands are folded, the priority lane's
+  pinning, and the column sorts (`collapsedEpics`, `pinPriorityLane`, `pinnedLaneHeight` and
   `columnSorts`, added without a version bump: a stored view without them takes the default, a stored height that isn't
   a size reads as Medium, and a stored sort a column doesn't offer reads as its default). The filters aren't here: they are the board's URL params ([saved-views.md](saved-views.md)). It is at
-  version 2: `migrateBoardView` drops the filters older versions stored and version 0's per-lane `expandedDone`, which
-  has no per-column equivalent, and renames version 1's `idea` collapse keys to `backlog`.
+  version 4: `migrateBoardView` drops the filters older versions stored and version 0's per-lane `expandedDone`, which
+  has no per-column equivalent, and renames version 1's `idea` collapse keys to `backlog`; version 4 drops the switches that are gone
+  (the priority lane, the side nav on hover and the Sail countdown, which are on for everyone).
 - `appearance` holds the sidebar banner, `scrollToTask`, and the contrast, glass, panel animation and font prefs
   ([appearance.md](appearance.md); the theme itself has its own keys there).
 - `task-panel` holds pinned actions and the section layout. Read the layout through `useSectionLayout`,
@@ -1006,7 +1006,7 @@ Both live in zustand stores in `apps/web/src/state/ui.ts`, persisted in localSto
 | `apps/web/src/components/layout/AppRouteModal.tsx`, `appModal.logic.ts`                                                                                              | The floating route window (Settings, Stats), `closeAppWindow`; which paths are windows and where the board reads its search                                                                          |
 | `packages/contracts/src/keybindings.ts`                                                                                                                              | The shortcut registry, `when` parser and evaluator, overrides schema, conflicts (tested)                                                                                                             |
 | `apps/web/src/components/layout/keyboard.logic.ts`, `useKeybindings.ts`                                                                                              | Matching key events, recording and formatting shortcuts (tested), the resolved bindings hook                                                                                                         |
-| `apps/web/src/components/settings/KeybindingsSection.tsx`, `keybindings.logic.ts`                                                                                    | Settings → Keybindings: the page, grouping, search and the override edits (tested)                                                                                                                   |
+| `apps/web/src/components/settings/KeybindingsSection.tsx`, `keybindings.logic.ts`                                                                                    | Settings → Keybindings: the page, grouping and the override edits (tested)                                                                                                                   |
 | `apps/web/src/components/settings/shell/settingsNav.logic.ts`                                                                                                              | The settings pages under their headings, their sections, targets, where old ones moved, which pages a setup has (tested)                                                                                                                                 |
 | `apps/web/src/components/settings/shell/SettingsShell.tsx`                                                                                                                 | The `/settings` route: the window, its rail (the settings list), header and `SettingsScroller`                                                                                                       |
 | `apps/web/src/components/settings/shell/SettingsSearch.tsx`, `settingsIndex.logic.ts`, `settingsSearch.logic.ts`                                                           | Settings search: the box and results, the index of every setting, matching and ranking (tested)                                                                                                      |
@@ -1016,5 +1016,5 @@ Both live in zustand stores in `apps/web/src/state/ui.ts`, persisted in localSto
 | `apps/web/src/components/settings/integrations.logic.ts`                                                                                                             | GitHub's status dots (tested)                                                                                                                                                                        |
 | `apps/web/src/components/settings/agents/` | What the Agents pages show: the split card, Providers (a switch per provider, `CloudProvidersSection`), Models (tiers, custom models), Custom hand-offs, Skills and Operations; `agents.logic.ts` is tested |
 | `apps/web/src/components/settings/providers.logic.ts`                                                                                                                | The providers list's edits and notes, and what the board's own MCP choice offers (tested)                                                                                                            |
-| `apps/web/src/components/settings/pages/ProjectSettingsPage.tsx`                                                                                                     | The Projects page: the project itself, its checklist, its overrides (the reviewer model among them), Danger zone and the archived projects                                                                                    |
+| `apps/web/src/components/settings/pages/ProjectSettingsPage.tsx`                                                                                                     | The Projects page: the list with the archived projects, and the picked one's settings                                                                                    |
 | `apps/web/src/components/models/`                                                                                                                                    | The shared model picker and its adapters (`ModelChoicePicker`, `CliModelPicker`, `T3ModelPicker`); options, search, disabled reasons, effort and the Operations list in `*.logic.ts` (tested)        |

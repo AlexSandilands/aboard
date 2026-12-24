@@ -10,7 +10,7 @@ The board tells you when something needs you, so you don't have to keep it open.
   asked. It is the same thread that was announced above, and a second notice for it.
 - An In Progress task has been **quiet for 24 hours** (no activity by anyone but Sail). Manual tasks, which are
   yours, are left alone.
-- A task's **last blocker finished**, so it is ready to pick up (off until you switch it on).
+- A task's **last blocker finished**, so it is ready to pick up (off until you switch on **Other news**).
 - A linked pull request's **checks start failing**, or a reviewer **requests changes**.
 - A **local review needs you**: its loop ended Stuck, Review failed or Needs review. A round that only asks the agent to fix things isn't announced.
 - A **Sail run fails** or gives up.
@@ -44,15 +44,21 @@ In the desktop app, a pop-up appears when you're not looking at the board; click
 forward and opens the task. The taskbar button shows the unread count (a red circle, `9+` past nine), and the
 tray icon gets a red dot while anything is unread.
 
-In a browser, open **Settings → General → Notifications** and choose **Allow in this browser**. Pop-ups then come from
-one tab, and only while you're not looking at the board. The tab's icon shows the count too.
+In a browser, allow them first: **Settings → General → Notifications → Pop-ups on this device** has the button, or says how to
+allow them when the browser blocks them. Pop-ups then come from one tab, and only while you're not looking at the board. The tab's icon shows the count too.
 
 ## Settings
 
-**Settings → General → Notifications** has a switch for each type, including the three reminders: **A thread has waited on
-me for 30 min**, **In Progress work is quiet for 24 h** and **A task's last blocker finished**. They used to be the
-Sail automations *Remind me about stuck tasks* and *Unblock dependents*; they need no agent and no Sail
-switch, work in every project, and aren't held back by Pause Sail. Everything is on except **Sail updates**
-and **A task's last blocker finished**, which are news rather than something that needs you. When you
-upgraded, each reminder started on only if its automation was on somewhere, so nothing new started talking to you. A type that is off isn't recorded at all,
-in the inbox or as a pop-up.
+**Settings → General → Notifications** has six switches:
+
+- **Pop-ups on this device** is this browser's or desktop app's own. Off, it only stops the pop-ups here; the bell still lists
+  everything.
+- **An agent needs you**: a thread or session waits for you, an agent asks you to look, a review needs you, or an agent suggests a change
+  or an automation.
+- **Pull requests**: checks fail, changes are requested, or one is ready for your approval.
+- **Sail ran into trouble**: a run failed or gave up.
+- **Work has gone quiet**: an In Progress task had no activity for 24 hours.
+- **Other news**: Sail's updates, and a task whose last blocker finished. It starts off, as none of it needs you.
+
+The last five are the same on every device. What is off isn't recorded at all, in the inbox or as a pop-up. Each kind of notification
+used to have a switch of its own: a group is on if you had any of its kinds on. News about your backups is always shown.

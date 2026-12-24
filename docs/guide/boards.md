@@ -77,7 +77,7 @@ back, such as from a backup, and click **Try again**.
 To split a board, say into a personal board and a work board, move a project with all of its tasks to another board of
 the same server:
 
-1. Open the project's settings (right-click it in the sidebar) and find **Danger zone → Move to another board**. Only the
+1. Open the project's settings (right-click it in the sidebar) and find **Archive or delete → Move to another board…**. Only the
    owner sees it, and General can't move.
 2. Pick a board, or **New board…** with a name and a colour.
 3. Check what it says will happen:

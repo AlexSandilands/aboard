@@ -454,7 +454,7 @@ describe("issue import", () => {
     const noTool = await none.run(none.create("PROJ-7").id);
     expect(noTool.import).toMatchObject({
       status: "failed",
-      error: "Add import tools to Jira in Settings → Source control & issues → Ticket systems",
+      error: "Add the tools it may use to Jira in Settings → Source control & issues",
     });
     expect(none.jobs).toEqual([]);
     expect(none.listed).toEqual([]);
@@ -691,7 +691,7 @@ describe("issue import", () => {
     expect((await run(create("PROJ-8").id)).import).toMatchObject({
       status: "failed",
       error:
-        "The machine chosen to import its tickets isn't one of your machines any more: pick another in Settings → Source control & issues → Ticket systems",
+        "The machine chosen to import its tickets isn't one of your machines any more: pick another in Settings → Source control & issues",
     });
   });
 
@@ -860,7 +860,7 @@ describe("importing an epic", () => {
     const done = await run(create("PROJ-7").id);
     expect(done).toMatchObject({ kind: "task", title: "One-page checkout", import: { status: "done" } });
     expect(notes(done)[0]).toContain("none of its child issues could be listed");
-    expect(notes(done)[0]).toContain("import tools");
+    expect(notes(done)[0]).toContain("tools its tracker may use");
     expect(jobs).toHaveLength(1);
   });
 

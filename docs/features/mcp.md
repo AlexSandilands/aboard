@@ -192,7 +192,8 @@ machine the user named, and never picks one.
   project, its default machine. Ready is the board's own check ([Waiting for a machine](fleet.md#waiting-for-a-machine))
   and says nothing of free slots.
 - `add_to_backlog`, `create_task`, `update_task`, `set_plan` and `get_task` say when a task that hasn't
-  started has no machine and no default: ask the user, with the connected machines named, and whether the board should
+  started has no machine and no default (which takes no machine connected, or several, as [the only one](fleet.md#choosing-a-machine-on-cortex)
+  needs no choosing): ask the user, with the connected machines named, and whether the board should
   pick. Otherwise they say which machine it runs on, or "Waiting for <machine>" with the reason. On Any machine they say
   so, why no machine can take it now if none can, and once it is picked, which machine and why. The Logbook says each
   pick (`machine_picked` in `eventText`; `machine_go_ahead` and `machine_pick_lost` are still read, from boards whose

@@ -238,7 +238,8 @@ their number, like `#E7`.
 
 ## Choosing where a task runs
 
-Every task needs one of your machines. Pick it under **Run on** in the task, for all of an epic's tasks under **Its tasks
+Every task needs one of your machines. With one connected, your projects run there and there is nothing to choose; they stay
+there when you connect a second. From then on, pick it under **Run on** in the task, for all of an epic's tasks under **Its tasks
 run on** in the epic, or for a whole project under **Settings → Projects → Runs on**. The task's own choice
 wins, then its epic's, then its project's. **Any machine** lets the board pick one with room as the task starts, and
 **No machine** keeps the task on the board until you choose. [Choosing where a task runs](hosting.md#choosing-where-a-task-runs)

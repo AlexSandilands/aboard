@@ -13,7 +13,7 @@ A project doesn't move to another server: only the whole server moves ([Moving t
 
 ### From the settings
 
-Settings › Projects › the project › Danger zone › **Move to another board** opens the dialog. The row is there only for
+Settings › Projects › the project › Archive or delete › **Move to another board…** opens the dialog. The button is there only for
 someone who may manage boards (`BoardList.canManage`), and never for General. The command palette finds it through the
 settings index.
 
