@@ -112,9 +112,7 @@ describe("settings Ask", () => {
     failed.services.settings.update({ modelTiers: { light: { description: null, t3: null } } });
     expect(await ask(failed)).toMatchObject({
       ok: false,
-      error: expect.stringContaining(
-        "(the Light tier, unless you chose another) a Claude Code model in Settings → Models",
-      ),
+      error: expect.stringContaining("give the Light tier, which Ask uses, a Claude Code model in Settings → Models"),
     });
 
     const slow = setup(() => Promise.reject(new Error("Claude Code didn't finish within 60 seconds")));

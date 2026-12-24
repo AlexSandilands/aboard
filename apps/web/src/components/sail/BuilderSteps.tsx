@@ -609,7 +609,14 @@ function AgentDetails({ form, patch, setForm, projects }: StepProps) {
       <MoreOptions form={form}>
         <Block>
           <div className="grid gap-4 sm:grid-cols-2">
-            <Field label="Model" hint="Inherit takes the board's model for custom automations.">
+            <Field
+              label="Model"
+              hint={
+                isSchedule
+                  ? "Inherit takes the Light tier, as a scheduled agent has no task."
+                  : "Inherit takes the task's own model, or the Light tier without one."
+              }
+            >
               <ActionModelPicker
                 value={form.model}
                 isSchedule={isSchedule}
@@ -1167,7 +1174,7 @@ function PreviewBlock({ children }: { children: string }) {
   );
 }
 
-/** The action's model: inherit (the board's model for the operation, then the task's), a tier, or any model. */
+/** The action's model: inherit (the task's own, or the Light tier without a task), a tier, or any model. */
 function ActionModelPicker({
   value,
   isSchedule,
