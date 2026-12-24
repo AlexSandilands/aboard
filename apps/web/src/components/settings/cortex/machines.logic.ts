@@ -227,6 +227,16 @@ export function problemFix(
 const isUpdating = (machine: Machine) =>
   machine.update?.state === "downloading" || machine.update?.state === "restarting";
 
+/** How long a machine may be away to restart on its new version before it counts as offline. */
+const RESTART_MS = 5 * 60_000;
+
+/** Not connected because it is updating: it restarts for that, and is back in a minute or so. */
+const isRestarting = (machine: Machine) =>
+  machine.connection === "unreachable" &&
+  isUpdating(machine) &&
+  machine.lastSeenAt !== null &&
+  Date.now() - Date.parse(machine.lastSeenAt) < RESTART_MS;
+
 /** Connected, but it hasn't said what it has yet. */
 export const isUnread = (machine: Machine) => machine.connection === "connected" && machine.logins === null;
 
@@ -258,7 +268,7 @@ export const countProblems = (machine: Machine, problems: readonly MachineProble
 export function standing(machine: Machine, problems: readonly MachineProblem[]): Pick<MachineView, "state" | "line"> {
   switch (machine.connection) {
     case "unreachable":
-      return { state: "offline", line: "Offline" };
+      return isRestarting(machine) ? { state: "connecting", line: "Updating…" } : { state: "offline", line: "Offline" };
     case "connecting":
       return { state: "connecting", line: "Connecting…" };
     case "needs-update":
@@ -307,14 +317,17 @@ export function statusSummary(
     hasProjects: boolean;
     /** Whether any provider is switched on. */
     providersOn: boolean;
+    /** How many of its projects' own checks fail there. */
+    failingChecks: number;
   },
 ): StatusSummary {
-  const { version, lastSeen, providersInUse, hasProjects, providersOn } = context;
+  const { version, lastSeen, providersInUse, hasProjects, providersOn, failingChecks } = context;
   switch (machine.connection) {
     case "unreachable":
+      if (isRestarting(machine)) return updating(version);
       return {
         title: "Offline",
-        line: `${lastSeen ? `Last seen ${lastSeen}. ` : ""}It connects again by itself once it's on and online.`,
+        line: `${lastSeen ? `Last seen ${lastSeen}. ` : ""}${machine.error ? `${asSentence(machine.error)} ` : ""}It connects again by itself once it's on and online.`,
         action: "try",
       };
     case "connecting":
@@ -334,7 +347,8 @@ export function statusSummary(
       return {
         title: "Too old to work with Cortex",
         line: `${runs} It finishes the tasks it holds, and gets no new ones until it's updated.${how ? ` ${how}` : ""}`,
-        action: how ? "none" : "update",
+        // An update that waits or failed has its own row, with its own button.
+        action: how || machine.update ? "none" : "update",
       };
     }
     case "connected":
@@ -364,7 +378,10 @@ export function statusSummary(
     return { title: "Nothing to run yet", line: "No provider is on, so no agent starts here.", action: "checks" };
   return {
     title: running > 0 ? `${agents(running)} running` : "Ready for work",
-    line: "Everything it needs is set up.",
+    line:
+      failingChecks > 0
+        ? `${plural(failingChecks, "project check")} ${failingChecks === 1 ? "fails" : "fail"} here: see Projects, below.`
+        : "Everything it needs is set up.",
     action: "checks",
   };
 }
@@ -390,13 +407,17 @@ export interface UpdateRowView {
   action: { label: string; now: boolean } | null;
 }
 
-/** The row about a connected machine's version, or null while there is nothing to say of it. */
+/**
+ * The row about a machine's version, or null while there is nothing to say of it. One too old to work with Cortex has it
+ * only for an update that waits or failed: its first row says the rest.
+ */
 export function updateRow(
   machine: Machine,
   version: string,
   problems: readonly MachineProblem[],
 ): UpdateRowView | null {
-  if (machine.connection !== "connected") return null;
+  const tooOld = machine.connection === "needs-update" && machine.versionState !== "newer" && !updateHow(machine);
+  if (machine.connection !== "connected" && !tooOld) return null;
   const mine = machine.version ?? "an older version";
   const from = `${mine} → ${version}`;
   const running = machine.runsInFlight ?? 0;
@@ -411,7 +432,7 @@ export function updateRow(
     case "downloading":
     case "restarting": {
       // Said by the first row already, unless that says something is wrong.
-      if (problems.length === 0) return null;
+      if (tooOld || problems.length === 0) return null;
       const { title, line } = updating(version);
       return { state: "updating", title, line, action: null };
     }
@@ -425,6 +446,7 @@ export function updateRow(
     case undefined:
     case "idle":
   }
+  if (tooOld) return null;
   if (machine.versionState === "newer")
     return {
       state: "ahead",
@@ -441,6 +463,16 @@ export function updateRow(
     line: `${from}. ${running ? "Waits for its agents to finish." : "It restarts by itself."}`,
     action: { label: "Update", now: false },
   };
+}
+
+/**
+ * The machine this one may be a new install of, to ask the user about; null for none. Two computers in contact that share
+ * a name are left alone.
+ */
+export function reinstalledOf(machine: Machine, machines: readonly Machine[]): Machine["replaces"] {
+  const old = machine.replaces;
+  if (!old || machine.connection !== "connected") return null;
+  return old.refusal && machines.find((m) => m.id === old.id)?.connection === "connected" ? null : old;
 }
 
 // --- What passed ---

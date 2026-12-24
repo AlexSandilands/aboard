@@ -15,6 +15,7 @@ import {
   problemFix,
   signedInLine,
   standing,
+  reinstalledOf,
   statusSummary,
   updateRow,
 } from "./machines.logic";
@@ -67,13 +68,14 @@ const machine = (over: Partial<Machine> = {}): Machine => ({
 
 const IN_USE = ["claude-code", "codex"] as const;
 const problemsOf = (m: Machine, hasProjects = true) => machineProblems(m, machineReadiness(m, IN_USE), hasProjects);
-const summary = (m: Machine, hasProjects = true, providersOn = true) =>
+const summary = (m: Machine, hasProjects = true, providersOn = true, failingChecks = 0) =>
   statusSummary(m, problemsOf(m, hasProjects), {
     version: "1.5.0",
     lastSeen: "3 hours ago",
     providersInUse: IN_USE,
     hasProjects,
     providersOn,
+    failingChecks,
   });
 const codex = (state: "missing" | "logged-out"): Partial<Machine> => ({
   logins: [
@@ -170,6 +172,32 @@ describe("the status card's first row", () => {
     expect(summary(machine(), true, false).title).toBe("Nothing to run yet");
   });
 
+  it("doesn't call everything set up while its projects' own checks fail", () => {
+    expect(summary(machine(), true, true, 1).line).toBe("1 project check fails here: see Projects, below.");
+    expect(summary(machine({ runsInFlight: 1 }), true, true, 2).line).toBe(
+      "2 project checks fail here: see Projects, below.",
+    );
+  });
+
+  it("says why a machine can't be reached, when that is known", () => {
+    expect(summary(machine({ connection: "unreachable", error: "Another machine answers there" })).line).toBe(
+      "Last seen 3 hours ago. Another machine answers there. It connects again by itself once it's on and online.",
+    );
+  });
+
+  it("takes a machine that is away to restart for its update as updating, for a while", () => {
+    const away = (minutes: number) =>
+      machine({
+        connection: "unreachable",
+        update: { state: "restarting", error: null, targetVersion: "1.5.0" },
+        lastSeenAt: new Date(Date.now() - minutes * 60_000).toISOString(),
+      });
+    expect(summary(away(1))).toMatchObject({ title: "Updating to 1.5.0…", action: "none" });
+    expect(standing(away(1), [])).toEqual({ state: "connecting", line: "Updating…" });
+    expect(summary(away(10)).title).toBe("Offline");
+    expect(standing(away(10), []).state).toBe("offline");
+  });
+
   it("says what to do about one that isn't connected", () => {
     expect(summary(machine({ connection: "unreachable" }))).toEqual({
       title: "Offline",
@@ -229,10 +257,44 @@ describe("the row about its version", () => {
     expect(row({ versionState: "newer" })).toMatchObject({ state: "ahead", action: null });
   });
 
+  it("shows a failed or waiting update of a machine too old to work with Cortex, with one button for it", () => {
+    const old = { connection: "needs-update", versionState: "older" } as const;
+    expect(row(old)).toBeNull();
+    expect(row({ ...old, update: update("downloading") })).toBeNull();
+    const failed = { ...old, update: update("failed", "no room left") };
+    expect(row(failed)).toMatchObject({
+      state: "failed",
+      line: "Still on 1.4.2. no room left.",
+      action: { label: "Try again", now: false },
+    });
+    const waiting = { ...old, update: update("waiting"), runsInFlight: 1 };
+    expect(row(waiting)).toMatchObject({ state: "waiting", action: { label: "Update now", now: true } });
+    for (const over of [failed, waiting]) expect(summary(machine(over)).action).toBe("none");
+  });
+
   it("agrees with the line under the name when an update failed", () => {
     const failed = machine({ update: update("failed") });
     expect(standing(failed, []).state).toBe("attention");
     expect(summary(failed).title).toBe("1 thing to fix");
+  });
+});
+
+describe("a machine that may be a new install of another", () => {
+  const old = machine({ id: "m0", name: "engine", connection: "connected" });
+  const fresh = (refusal: string | null) =>
+    machine({ id: "m2", name: "engine 2", replaces: { id: "m0", name: "engine", refusal } });
+
+  it("isn't asked about while both are in contact: they are two computers", () => {
+    const m = fresh("engine was still in contact.");
+    expect(reinstalledOf(m, [old, m])).toBeNull();
+    expect(reinstalledOf(m, [{ ...old, connection: "unreachable" }, m])).toEqual(m.replaces);
+  });
+
+  it("is asked about once the old one is gone, and not while it is away itself", () => {
+    const m = fresh(null);
+    expect(reinstalledOf(m, [{ ...old, connection: "unreachable" }, m])).toEqual(m.replaces);
+    expect(reinstalledOf({ ...m, connection: "unreachable" }, [old, m])).toBeNull();
+    expect(reinstalledOf(machine(), [])).toBeNull();
   });
 });
 

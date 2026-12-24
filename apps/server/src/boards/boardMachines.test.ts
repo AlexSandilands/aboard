@@ -624,6 +624,13 @@ describe("a machine of a server with several boards", { timeout: 30_000 }, () =>
     expect(config.engine).toMatchObject({ maxConcurrent: 3 });
     expect(config.machineTotals).toMatchObject({ maxConcurrent: 3, dailyRunCap: 20 });
 
+    // Only those: what wasn't set for it still follows Agent controls.
+    main.services.sail.updateEngine({ dailySpendCapUsd: 12, dailyRunCap: 50, maxConcurrent: 4 });
+    expect(other.services.sail.machineLimits(machine.id)).toMatchObject({
+      own: true,
+      limits: { maxConcurrent: 3, dailyRunCap: 20, dailySpendCapUsd: 12 },
+    });
+
     // Without a number of its own it follows Agent controls again, and what is changed there.
     expect(main.services.sail.setMachineLimits(machine.id, { reset: true }).own).toBe(false);
     main.services.sail.updateEngine({ maxConcurrent: 5 });

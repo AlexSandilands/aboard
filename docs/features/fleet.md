@@ -427,7 +427,7 @@ match dim. The funnel, off at first, takes them off it instead.
   version when there is something to say of it ([updates](#updates)), and whether it may be a new install of a machine that
   is gone ([replacing](#replacing-a-machine)).
 - **Settings**: Name; Note; **Takes new work** ([one switch for every board](#a-machine-for-several-boards)); **Agents at
-  once**, once there are two machines ([limits](#sail-on-the-machine)); **Tasks its agents create**, which is its
+  once**, once there are two machines or it has a number of its own ([limits](#sail-on-the-machine)); **Tasks its agents create**, which is its
   [trust](cortex.md#machine-trust), except on this computer's own runner; and **Share session history**
   ([transcripts](#sessions-usage-and-transcripts)).
 - **On this machine**: a line each for what is set elsewhere, its Providers and its [projects](#projects-on-a-machine), and
@@ -1778,7 +1778,7 @@ machine's checkout it read when ("Proposed by an agent from engine's checkout 3 
 callout, then the checks, drafts dashed with Accept / Edit / Discard, accepted ones with a badge per machine, then the
 verify step: the committed one, why the file isn't one, or the suggestion with Copy file, the path to commit it at and
 the line saying it gates keeping a review verdict after a base merge. On [the Cortex page](#the-cortex-page), a machine's
-Projects line says how many are set up and how many checks fail (`projectNeeds`), and leads to the project's settings.
+Projects line says how many are set up and how many checks fail (`countFailingChecks`), which its status says too, and leads to the project's settings.
 
 ### Work on the machine
 
@@ -2314,11 +2314,11 @@ released once a log read ends without error or more pages with the machine on th
 (`sailSync.settled`), and then only work with no taskless run of it still queued or running there
 (`workPlaces.release`).
 
-**Limits per machine.** Max concurrent, the daily run and spend caps and quiet hours are each machine's
-(`SailLimits`, `machines.sail_limits_json`; none set means those in Settings → Agent controls, which are
-[every board's](sail.md#several-boards)), by the machine's clock. **Agents at
+**Limits per machine.** Max concurrent, the daily run and spend caps and quiet hours are each machine's (`SailLimits`), by
+the machine's clock. Only those set for it are its own (`OwnSailLimits`, `machines.sail_limits_json`): the rest are the
+ones in Settings → Agent controls, which are [every board's](sail.md#several-boards), and follow what is changed there. **Agents at
 once** in a machine's settings changes its number for that machine only, and its reset goes back to Agent controls'
-(`GET /api/sail/fleet`). A machine's own caps and quiet hours, set by an older version, still hold, and the page doesn't
+(`GET /api/sail/fleet`). A machine's own caps and quiet hours, set by an older version, still hold until that reset, and the page doesn't
 show them. Cortex holds its runs to them (`machineAgentHold`,
 [tasks on a machine](#tasks-on-a-machine-of-cortex)). Dry run, the agent defaults and worktree retention are shared.
 

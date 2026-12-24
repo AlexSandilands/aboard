@@ -151,7 +151,8 @@ function Machines({
     const first = machines.find((m) => matches(m, search.query, search.filter));
     if (!first) return;
     select(first.id);
-    setFlyingTo({ id: first.id });
+    if (map) setFlyingTo({ id: first.id });
+    else setOpened(true);
   };
   const tools = { machines, search, onSearch };
   const detail = (back?: ReactNode) => (

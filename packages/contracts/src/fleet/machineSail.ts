@@ -11,8 +11,8 @@ import { MachineConnection } from "./fleet.ts";
 export const FLEET_SAIL_PATH = "/fleet/sail";
 
 /**
- * `PUT /api/sail/fleet/:id/limits`: a machine's limits, partially. `reset` drops them, and the machine goes
- * back to the board's own.
+ * `PUT /api/sail/fleet/:id/limits`: a machine's limits, partially. Only what is sent becomes its own. `reset` drops
+ * them all, and the machine goes back to the board's.
  */
 export const UpdateSailLimitsInput = SailLimits.extend({
   quietHours: SailLimits.shape.quietHours.partial(),

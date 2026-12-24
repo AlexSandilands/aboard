@@ -112,6 +112,9 @@ describe("Sail on a machine", () => {
     await link(false);
     board.services.sail.setPaused(true);
     expect(board.integrations.sailSync.machines()).toMatchObject([{ pauseDelivered: false, ownLimits: true }]);
+    // Its own number only: the other limits still come from the board's.
+    board.services.sail.updateEngine({ dailyRunCap: 7 });
+    expect(board.services.sail.machineLimits(machine.id).limits).toMatchObject({ maxConcurrent: 3, dailyRunCap: 7 });
 
     await link(true);
     await sync();

@@ -10,7 +10,7 @@ import {
   customAutomationKey,
   effectiveVariables,
   epicArmKey,
-  type SailLimits,
+  type OwnSailLimits,
   type MachineProjectState,
   type NotifyInput,
   type ServerRole,
@@ -463,7 +463,7 @@ export function createServices(deps: ServiceDeps): Services {
           sharedLimits: {
             ready: () => sharedMachines.ready(),
             of: (machineId: string) => sharedMachines.limitsOf(machineId),
-            setTotals: (machineId: string, limits: SailLimits | null) => sharedMachines.setTotals(machineId, limits),
+            setTotals: (machineId: string, limits: OwnSailLimits | null) => sharedMachines.setTotals(machineId, limits),
           },
         }
       : {}),

@@ -19,7 +19,7 @@ import {
 import { useSailMachines, useUpdateMachineLimits } from "~/state/sailFleet";
 import { DetailBody, DetailHeader, DetailSection } from "../agents/SplitCard";
 import { confirmsTrust, plural, removeMachineText, t3Line, TRUST_LEVELS } from "../fleet/fleet.logic";
-import { projectNeeds } from "../projects/projectChecklist.logic";
+import { countFailingChecks } from "../projects/projectChecklist.logic";
 import { BlurInput } from "../shell/BlurInput";
 import { useOpenSettings } from "../shell/settingsNavigation";
 import {
@@ -137,7 +137,7 @@ function MachineSettings({ machine, several }: { machine: Machine; several: bool
           />
         }
       />
-      {several ? <AgentsAtOnce machineId={machine.id} /> : null}
+      <AgentsAtOnce machineId={machine.id} several={several} />
       {machine.trust === "self" ? null : <TasksItCreates machine={machine} trust={machine.trust} />}
       <SettingsRow
         title="Share session history"
@@ -163,11 +163,14 @@ function MachineSettings({ machine, several }: { machine: Machine; several: bool
   );
 }
 
-/** How many agents it runs at once: Agent controls' number, unless it has one of its own. */
-function AgentsAtOnce({ machineId }: { machineId: string }) {
+/**
+ * How many agents it runs at once: Agent controls' number, unless it has one of its own. The only machine has no need of
+ * one, but shows one it still has, so it can be reset.
+ */
+function AgentsAtOnce({ machineId, several }: { machineId: string; several: boolean }) {
   const machine = useSailMachines().data?.find((m) => m.id === machineId);
   const save = useUpdateMachineLimits(machineId);
-  if (!machine) return null;
+  if (!machine || (!several && !machine.ownLimits)) return null;
   const { ownLimits: own, limits } = machine;
   return (
     <SettingsRow
@@ -283,7 +286,7 @@ function OnThisMachine({
       />
       <Elsewhere
         title="Projects"
-        line={foldersLine(projects, projectNeeds(projects?.projects ?? []).length)}
+        line={foldersLine(projects, countFailingChecks(projects?.projects ?? []))}
         onOpen={() => openSettings("projects")}
       />
       {usesT3 && t3.connect && t3.badge ? (

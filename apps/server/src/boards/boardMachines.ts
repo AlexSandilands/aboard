@@ -1,4 +1,10 @@
-import { FLEET_FENCES_PATH, type FenceFloors, type PairedBoard, type SailLimits } from "@repo/contracts";
+import {
+  FLEET_FENCES_PATH,
+  type FenceFloors,
+  type OwnSailLimits,
+  type PairedBoard,
+  type SailLimits,
+} from "@repo/contracts";
 import type { AppContext } from "../app.ts";
 import type { MachineRecord } from "../db/repos/fleet.ts";
 import { AppError } from "../errors.ts";
@@ -59,12 +65,13 @@ export interface SharedMachines {
   /** Takes new work, for every board (ADR 0038). */
   takesWork(machineId: string): boolean;
   /**
-   * The machine's Sail limits, for every board together; null when it isn't on the list. `totals` is null while the
-   * machine has none of its own and the default board doesn't run: the board then goes by its own engine's.
+   * The machine's Sail limits, for every board together; null when it isn't on the list. `set` are those set for it,
+   * null for none; the rest are `defaults`, the default board's, null while that doesn't run: the board then goes by its
+   * own engine's.
    */
-  limitsOf(machineId: string): { totals: SailLimits | null; ownTotals: boolean } | null;
-  /** Sets the machine's limits for every board; null goes back to the default board's. */
-  setTotals(machineId: string, limits: SailLimits | null): void;
+  limitsOf(machineId: string): { set: OwnSailLimits | null; defaults: SailLimits | null } | null;
+  /** Sets the limits that are the machine's own, for every board; null goes back to the default board's for all. */
+  setTotals(machineId: string, limits: OwnSailLimits | null): void;
   /**
    * Before a board is deleted: every machine that can be reached removes its store of it. Throws CONFLICT, with the
    * machine's reason, when one refuses (work going on, a worktree with changes that aren't committed), and the board
@@ -348,7 +355,7 @@ export function createSharedMachines(deps: SharedMachinesDeps): SharedMachines {
             for (let n = 2; taken.has(name.toLowerCase()); n++)
               name = `${machine.name.slice(0, 80 - ` ${n}`.length)} ${n}`;
             repo.put({ ...sharedFieldsOf(machine), name, prefix: machine.prefix, knownAs: board.ctx.instanceId });
-            if (limits.own) repo.setSailLimits(machine.id, limits.limits);
+            if (limits.set) repo.setSailLimits(machine.id, limits.set);
           }
         }
         store.settings.set(TAKEN_IN_KEY, true);
@@ -364,8 +371,7 @@ export function createSharedMachines(deps: SharedMachinesDeps): SharedMachines {
 
     limitsOf(machineId) {
       if (!repo.get(machineId)) return null;
-      const own = repo.sailLimits(machineId);
-      return { totals: own ?? deps.defaultLimits(), ownTotals: own !== null };
+      return { set: repo.sailLimits(machineId), defaults: deps.defaultLimits() };
     },
     setTotals(machineId, limits) {
       if (!repo.get(machineId)) return;

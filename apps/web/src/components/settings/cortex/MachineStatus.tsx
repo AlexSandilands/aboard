@@ -11,7 +11,9 @@ import {
   useCheckMachine,
   useCheckMachineReadiness,
   useDismissMachineFix,
+  useFleet,
   useMachineFixes,
+  useMachineProjects,
   useRequestMachineUpdate,
   useRunMachineProjectChecks,
   useStartMachineFix,
@@ -20,6 +22,7 @@ import { useHasRepositories, useSettingsSelect } from "~/state/queries";
 import { DetailSection } from "../agents/SplitCard";
 import { fixFor, fixStatus } from "../fleet/fixes.logic";
 import { mayReplace, ReplaceMachineCallout } from "../fleet/ReplaceMachine";
+import { countFailingChecks } from "../projects/projectChecklist.logic";
 import { useOpenSettings } from "../shell/settingsNavigation";
 import { CommandSnippet, SettingsRow } from "../shell/settingsLayout";
 import { STATUS_DOT } from "./look";
@@ -28,6 +31,7 @@ import {
   type MachineProblem,
   passedChecks,
   problemFix,
+  reinstalledOf,
   standing,
   statusSummary,
   updateRow,
@@ -35,6 +39,7 @@ import {
 import { anyProviderOn } from "./useCortex";
 
 const NO_FIXES: readonly MachineFixProgress[] = [];
+const NO_MACHINES: readonly Machine[] = [];
 
 export function MachineStatus({
   machine,
@@ -55,6 +60,7 @@ export function MachineStatus({
   const checkProjects = useRunMachineProjectChecks();
   const update = useRequestMachineUpdate();
   const hasProjects = useHasRepositories();
+  const failingChecks = countFailingChecks(useMachineProjects(machine.id).data?.projects ?? []);
   const providersOn = useSettingsSelect(anyProviderOn) ?? true;
   const connected = machine.connection === "connected";
   const fixes = useMachineFixes(machine.id, connected && machine.fixes !== null).data?.fixes ?? NO_FIXES;
@@ -72,6 +78,7 @@ export function MachineStatus({
     providersInUse,
     hasProjects,
     providersOn,
+    failingChecks,
   });
   const { state } = standing(machine, problems);
   const passed = passedChecks(view);
@@ -289,8 +296,8 @@ function Problem({
 function Reinstalled({ machine }: { machine: Machine }) {
   const [asking, setAsking] = useState(false);
   const readOnly = useReadOnly();
-  if (machine.connection !== "connected" || !mayReplace(machine)) return null;
-  const old = machine.replaces;
+  const old = reinstalledOf(machine, useFleet().data?.machines ?? NO_MACHINES);
+  if (!old || !mayReplace(machine)) return null;
   return (
     <SettingsRow
       title={`Is this the old ${old.name}?`}

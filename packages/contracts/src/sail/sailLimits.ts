@@ -13,6 +13,10 @@ export const SailLimits = SailEngineSettings.pick({
 });
 export type SailLimits = z.infer<typeof SailLimits>;
 
+/** The limits set for one machine: only these are its own, and the rest follow Agent controls. */
+export const OwnSailLimits = SailLimits.partial();
+export type OwnSailLimits = z.infer<typeof OwnSailLimits>;
+
 export const SAIL_LIMIT_KEYS = ["maxConcurrent", "dailyRunCap", "dailySpendCapUsd", "quietHours"] as const;
 
 /** The limits in a full set of engine settings. */

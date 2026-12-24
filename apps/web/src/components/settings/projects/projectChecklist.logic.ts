@@ -11,7 +11,6 @@ import {
   type ProjectCheckRow,
   type ProjectChecklist,
   type ProjectChecklistView,
-  type ReadinessRow,
   type SetProjectChecklistInput,
 } from "@repo/contracts";
 
@@ -143,32 +142,9 @@ export function checksBadge(checks: MachineProjectChecks): {
   return { tone: "success", label: total === 1 ? "1 check passes" : `${total} checks pass` };
 }
 
-const ROW_WORDS: Record<ProjectCheckRow["state"], string> = {
-  ok: "Passes",
-  missing: "Missing",
-  failing: "Failing",
-  unknown: "Not checked",
-};
-
-/**
- * The checks of every project set up on the machine that need the user, as rows of its status card: named
- * with their project, each with its fix to run there.
- */
-export function projectNeeds(projects: readonly MachineProjectView[]): ReadinessRow[] {
-  return projects.flatMap((project) =>
-    (project.checks?.rows ?? []).filter(bad).map((row): ReadinessRow => ({
-      id: `project:${project.projectId}:${row.id}`,
-      group: "cli",
-      name: row.label,
-      state: row.state,
-      words: `${ROW_WORDS[row.state]} · ${project.title}`,
-      detail: row.detail,
-      fix: row.fix ? { command: row.fix, where: "machine" } : null,
-      // Copy-only: the board has no fix of its own to run for a project's check.
-      fixId: null,
-    })),
-  );
-}
+/** How many checks fail on the machine, of every project set up there. */
+export const countFailingChecks = (projects: readonly MachineProjectView[]): number =>
+  projects.reduce((n, project) => n + (project.checks?.rows ?? []).filter(bad).length, 0);
 
 /** Who proposed the checklist and when, in a line; null when no agent has. `ago` reads a time ("3 hours ago"). */
 export function proposedLine(checklist: ProjectChecklist | null, ago: (iso: string) => string): string | null {

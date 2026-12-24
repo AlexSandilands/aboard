@@ -1,4 +1,4 @@
-import { MachineKind, SailLimits, MachineLogin, MachineRoute } from "@repo/contracts";
+import { MachineKind, OwnSailLimits, MachineLogin, MachineRoute } from "@repo/contracts";
 import { z } from "zod";
 import { parseJson } from "../database.ts";
 import type { Sql } from "./sql.ts";
@@ -146,12 +146,12 @@ export function createFleetRepo(sql: Sql) {
     update(machine: MachineRecord): void {
       sql.update("fleet", { ...rowOf(machine) });
     },
-    /** The machine's own Sail limits; null while it goes by the board's (or for one a later version shaped). */
-    sailLimits(id: string): SailLimits | null {
+    /** The Sail limits set for the machine; null while it goes by the board's (or for one a later version shaped). */
+    sailLimits(id: string): OwnSailLimits | null {
       const row = sql.get<{ v: string | null }>("SELECT sail_limits_json AS v FROM fleet WHERE id = ?", id);
-      return SailLimits.safeParse(parseJson(row?.v ?? null)).data ?? null;
+      return OwnSailLimits.safeParse(parseJson(row?.v ?? null)).data ?? null;
     },
-    setSailLimits(id: string, limits: SailLimits | null): void {
+    setSailLimits(id: string, limits: OwnSailLimits | null): void {
       sql.run(
         "UPDATE fleet SET sail_limits_json = ? WHERE id = ?",
         limits === null ? null : JSON.stringify(limits),
