@@ -192,7 +192,7 @@ older version offers **Update**. **Rescan** on a card asks that machine again; *
 one.
 
 Editing a custom automation or a recurring rule opens it as a page of its own; the top bar shows where
-you are (**Settings / Automations / Recurring: Dependency bumps**), and **Esc** or **Cancel** goes back to the list.
+you are (**Sail / Automations / Recurring task: Dependency bumps**), and **Esc** or **Cancel** goes back to the list.
 
 ## Skills
 
