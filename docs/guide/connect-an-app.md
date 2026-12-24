@@ -12,7 +12,8 @@ its own instead: see [Connecting an agent](hosting.md#connecting-an-agent).
 1. In the app, add a custom connector or remote MCP server with your server's address and `/mcp`:
    `https://<your server>/mcp`. That reaches every board on the server. For one board alone, use
    `https://<your server>/b/<id>/mcp`, where `<id>` is the part after `/b/` in that board's address.
-2. The app opens your server's sign-in page. Sign in as you do on the board, with your passkey.
+2. The app opens your server's sign-in page. Sign in as you do on the board, with your passkey. Use a
+   browser that [can manage Cortex](hosting.md#who-can-manage-cortex): another one says it can't let the app in.
 3. A page asks whether to let the app in. It shows the name the app gave itself, which the server can't check, and the
    address it will send you back to. If either is not what you expect, click **Cancel**.
 4. Click **Allow**. You are sent back to the app, which is now connected.
@@ -59,6 +60,6 @@ Everything the app does is in the Logbook under the name it gave itself when you
 
 ## Disconnect it
 
-In **Settings → Sign-in & devices**, the app is listed under Agents as a connected app, with where it sends you
-back to and when it was last used. **Revoke** asks whether to disconnect it, and once you do, its next call is refused.
+In **Settings → Sign-in & devices**, the app is listed under **Connected apps**, with where it signed in
+from and when it was last used. **Disconnect…** in its **⋯** menu asks first, and once you say yes, its next call is refused.
 To connect it again, sign in from the app again.

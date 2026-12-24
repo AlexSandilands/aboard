@@ -127,10 +127,10 @@ the rest. Nothing names the owner by address, so `OWNER_EMAIL` isn't read.
   on the server's computer is the owner, as with the [localhost guard](../decisions/0003-localhost-guard.md), so the same
   command is the way back in when every passkey is lost. While there is none, the server says so at every start, and the
   passkey page names the command. The address comes from `server.json`, which the running server writes.
-- **More passkeys** are added signed in, from **Add a passkey** on [the Sign-in & devices page](#the-devices-page), which goes
+- **More passkeys** are added signed in, from **Add passkey** on [the Sign-in & devices page](#the-devices-page), which goes
   to the same page with no code. Each passkey is listed there with when it was added and last used; it is renamed and
-  revoked there (`/api/passkeys`, owner only). The last one can't be revoked: nobody could sign in without a setup link.
-  Revoking a passkey signs no browser out; **Sign out others** on the Sign-in & devices page does.
+  removed there (`/api/passkeys`, for a device that [can manage Cortex](#who-can-manage-cortex), as adding one is). The last one can't be removed: nobody could sign in without a setup link.
+  Removing a passkey signs no browser out; **Sign out everywhere else…** on the Sign-in & devices page does.
 
 A passkey has to be made at the address it is used at, which is why there is no "register from this computer" way: behind
 a proxy the browser never reaches the server from loopback, and a passkey made at `127.0.0.1` would be no use at the
@@ -217,21 +217,24 @@ Each credential belongs to one device and is revoked by itself. The server keeps
 
 | Kind        | Who holds it                                                                           | How it is sent                                            | What it opens                                                                                                                                                            |
 | ----------- | -------------------------------------------------------------------------------------- | --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `browser`   | A browser the owner signed in with                                                     | The cookie                                                | The board, and the owner's devices                                                                                                                                       |
+| `browser`   | A browser the owner signed in with                                                     | The cookie                                                | The board, and the server's own settings and devices where it [can manage Cortex](#who-can-manage-cortex)                                                                                                                                       |
 | `client`    | An app or an agent                                                                     | `Authorization: Bearer`                                   | The board: REST, `/events` and `/mcp`, but not [what a start is made of](#what-only-the-owner-changes)                                                                   |
 | `connector` | The assistant the owner talks to, an app [connected by signing in](#connecting-an-app) | `Authorization: Bearer`: an access key that renews itself | `/mcp` alone, with [its own tools](#what-the-app-is-offered): `approve_task`, which passes on the owner's spoken yes ([Approval](#approval)), and `stop_task` among them |
 | `runner`    | A machine                                                                              | `Authorization: Bearer`                                   | `GET /fleet/connect`, where [the machine connects](#machines), and nothing else of the board                                                                             |
 
 | Route                               | What it does                                                                                                                      |
 | ----------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| `GET /api/session`                  | Whose credential this is, and whether it is the owner's browser. Any kind may ask                                                 |
-| `GET /api/devices`                  | The devices, each machine's place in the Fleet, and which is this browser                                                         |
+| `GET /api/session`                  | Whose credential this is, whether it is the owner's browser, and whether it can manage Cortex. Any kind may ask                                                 |
+| `GET /api/devices`                  | The devices, each machine's place in the Fleet, which is this browser, and whether another can manage Cortex (`othersManage`)                                                         |
 | `POST /api/devices` `{kind, name}`  | Adds a `client`, a `connector` or a `runner`. The answer is the only place its token is ever shown                                |
 | `PATCH /api/devices/:id` `{name}`   | Renames it                                                                                                                        |
 | `DELETE /api/devices/:id`           | Revokes it: its next request gets a 401, its live updates end before anything more is sent, and a machine's connection is dropped |
+| `PUT /api/devices/:id/can-manage` `{canManage}` | Gives or takes [the permission](#who-can-manage-cortex) |
+| `DELETE /api/devices/:id/ask` | Not now: ends its ask |
+| `POST`, `DELETE /api/session/ask` | This device asks to manage Cortex, or takes that back |
 | `POST /api/devices/sign-out-others` | Revokes every `browser` but the one asking                                                                                        |
 
-`/api/devices` is for a signed-in browser only. A program's credential gets a 403, a connected app's included, and no
+`/api/devices` is for a signed-in browser that can manage Cortex only. A program's credential gets a 403, a connected app's included, and no
 MCP tool reaches it: an agent could otherwise be talked into adding a device by something it read.
 
 **An unused credential ends after 10 minutes** (`UNUSED_CREDENTIAL_MS` in `services/access/devices.ts`), so one that was copied
@@ -250,31 +253,32 @@ lasts until it is revoked. A browser's 90 days are separate and stay.
 
 **Settings → Sign-in & devices** is there wherever anyone needs a credential: where people sign in, and on a Cortex with
 [`local` sign-in](#local-sign-in) that other computers reach (`BIND=private`), as the agents there need one. `/api/session` says which (`signIn`,
-`network`). On one that only its own computer reaches there is nothing to list, and the page's address opens Cortex. It starts with **Sign-in**, one row, which says how the owner signs in
-(`signIn` in `/api/session`), with the `SIGN_IN` variable that changes it behind its info; with `passkey`, then
-**Passkeys** ([above](#passkeys)). Then the groups:
+`network`). On one that only its own computer reaches there is nothing to list, and the page's address opens Cortex. A device that
+[can't manage Cortex](#who-can-manage-cortex) doesn't have the page. Its three parts, each with a line saying what it is:
 
-| Group                            | Kinds                                    | A row says                                            | It can be        |
-| -------------------------------- | ---------------------------------------- | ----------------------------------------------------- | ---------------- |
-| Browsers and apps                | `browser`                                | Last used, signed in until; **This browser**          | Renamed, revoked |
-| Agents                           | `client`, `connector`                    | Last used, added; **Not used yet** with the time left | Renamed, revoked |
-| Machine credentials not used yet | `runner` that no machine has joined with | **Not joined yet** under the credential's own name    | Revoked          |
+| Part                    | What is in it                                                                                                                                                                                                      | A row's menu                                                   |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------- |
+| Your passkeys, or Sign-in | With `passkey`, [the passkeys](#passkeys) and when each was last used. Otherwise one row that names the provider and the account (`signInAt`, `signInAs`), with where to change it behind its info                 | Rename, Remove                                                 |
+| Where you're signed in  | `browser` devices, this one first (**You're here**), then by last use. **Can't manage** marks one without the permission. One that asks is on top, in a row of its own, and not among the others until it is answered | Rename, **Can manage Cortex**, Sign out                        |
+| Connected apps          | `client` and `connector` devices: **Can approve tasks**, and for an app that signed in, where from, as its name is its own word. An unused key says **Not used yet** and counts down                                 | Rename, Disconnect                                             |
 
+A credential for a machine that no machine has joined with shows in a part of its own while it waits.
+
+- **A long list** shows five, and **Show N more** the rest.
 - **A joined machine isn't on this page**: it, its credential and its state are on [the Cortex page](fleet.md#the-cortex-page), whose
-  **Remove…** revokes the credential. The group of machine credentials shows only while one waits.
-- **Revoking asks first** and says what it does. For this browser it is the sidebar's sign-out.
-- **Sign out others…** signs out every other browser and leaves agents and machines alone.
-- **Add agent** shows the credential once, in a command or config lines for each offered agent app (`mcpWithCredential` in
+  **Remove…** revokes the credential.
+- **Signing out and disconnecting ask first** and say what they do. For this browser it is the sidebar's sign-out.
+- **Sign out everywhere else…** signs out every other browser and leaves connected apps and machines alone.
+- **Add…** shows the credential once, in a command or config lines for each offered agent app (`mcpWithCredential` in
   `packages/contracts/src/providers/providers.ts`, each tried against a real server) under the name `cortex` (`CLOUD_MCP_NAME`). The window counts down, says **Connected** at
   the first use, and offers a new one when the time is up. A machine joins with the Fleet's [code window](fleet.md#joining-with-a-code),
   which links to making a credential by hand for a script.
 - **The credential is in that window's state and nowhere else**: `makeCredential` (`state/devices.ts`) goes round TanStack Query's
   mutations, which keep what they returned.
-- **No event announces a device**, so the list is read when the page opens, after each change, when the Fleet changes, and every 3 seconds while a
-  credential waits for its first use. One that was revoked elsewhere just leaves the list.
-- It doesn't add a `connector`: an app [connects by signing in](#connecting-an-app). An app's row is tagged **Can approve
-  tasks** and says **Connected app, name not checked** and where it returns to (`app.returnsTo` in `GET /api/devices`);
-  revoking it asks **Disconnect <name>?**.
+- **The list is read** when the page opens, on `devices.changed`, when the Fleet changes, and every 3 seconds while a
+  credential waits for its first use, which announces nothing.
+- It doesn't add a `connector`: an app [connects by signing in](#connecting-an-app).
+- **Icons** come from the device's kind and name, as the server keeps no more of a browser than the name it gave it.
 
 A machine gets its credential by [joining with a code](fleet.md#joining-with-a-code), or by hand from the page for a script.
 
@@ -364,7 +368,8 @@ It is a connector of its own, separate from Kaylee: neither reaches the other.
 The desktop app shows one Cortex's boards: this computer's, or one elsewhere
 ([Desktop](desktop.md#boards-on-a-cortex)). This computer's lets it in by [`local` sign-in](#local-sign-in); one
 elsewhere it signs in to through the owner's browser, where the passkey works, and gets a `browser` device of its own, as only that kind may
-approve tasks and change what only the owner changes
+approve tasks and change what only the owner changes. It starts without the permission to
+[manage Cortex](#who-can-manage-cortex), whichever browser said yes
 ([ADR 0036](../decisions/0036-the-desktop-app-signs-in-through-the-browser.md)).
 
 | Route                                         | What it does                                                                                                                                                                                                                       |
@@ -377,8 +382,10 @@ approve tasks and change what only the owner changes
   `Content-Security-Policy` allows no other form target.
 - **A code without the secret is worth nothing**, and a wrong secret spends it. Wrong tries count with the server's
   failed sign-ins: ten in a minute from one address, and it is refused.
-- **The device** is named `<app> app on <computer>`, lasts 90 days like any browser's, and is revoked under Devices.
-  The app's **Sign out** revokes it here too.
+- **The device** is named `<app> app on <computer>`, lasts 90 days like any browser's, and is signed out on the Sign-in & devices page.
+  The app's **Sign out** does that too. With its code the app may send its runner's instance id (`runner`), which
+  [the machine's page](fleet.md#the-cortex-page) matches to show **Can manage Cortex** there. It is the app's own word and
+  gives nothing: the row names the device it changes.
 - The codes are kept in memory for the whole server, so a restart ends a sign-in that is under way.
 
 #### What only the owner changes
@@ -388,7 +395,55 @@ settings, the project's repository and checks, a machine's folders. So only a si
 credential gets a 403 for a write to `/api/settings`, `/api/sail`, `/api/suggestions`, `/api/skill-sync`, `/api/skill-library`,
 `/api/fleet`, `/api/projects/:id` and what is under it (recurring tasks apart: what they make waits for approval), and
 `/api/backup/restore-board`, which brings a backup's settings along (`OWNERS_WRITES` in `publicGuard.ts`). Reading them is
-open. A test lists every other route that writes, so a new one has to be put on one side or the other.
+open. Of these, the server's own settings and Sail's automations also take a device that
+[can manage Cortex](#who-can-manage-cortex). A test lists every other route that writes, so a new one has to be put on one side or the other.
+
+#### Who can manage Cortex
+
+One permission on a `browser` device (`devices.can_manage`), for the whole server
+([ADR 0051](../decisions/0051-one-permission-says-which-devices-manage-cortex.md)). A new device doesn't have it until one that
+does allows it. It covers the Server pages of Settings, Sail's automations and Agent controls:
+
+| Any of the owner's devices | Only one that can manage Cortex |
+| --- | --- |
+| Every board, approving tasks, starting agents, merging | Adding, changing and removing machines, and join codes |
+| App settings, Projects, Tasks, Source control & issues, Agents | Devices, passkeys, connecting an app |
+| Pausing and resuming Sail, retrying and dismissing a run | Boards, moving a project to another one, backups, restoring, moving Cortex |
+| | Sail's automations, yes to a drafted one included, Agent controls, recurring rules |
+
+- **Where it is checked.** The guard asks `needsManage` (`http/managePaths.ts`) at each request, from the row, so taking it
+  away works at the next one, and `parseBody` asks again once a body is here. Whole path families are closed and what is
+  open in them is listed by name. Routes that need
+  no credential ask for themselves: adding a passkey, connecting an app, and letting a server move here.
+  `publicGuard.test.ts` lists every route that writes by who may use it, and fails for one in no list. The check stands
+  beside the one for the owner: what is open to every device of theirs is still refused to a program.
+- **The next browser to sign in gets it when no signed-in device has it** (`managed()` in `services/access/devices.ts`): the first
+  one after setup, and after the last one ran out or signed out. A setup link gives it too. A device whose cookie is from
+  another sign-in setup (a new secret, owner or address) doesn't count, since its cookie opens nothing: not here, not as
+  another one that can manage (`othersManage` in `/api/devices`), and an ask of its own isn't shown. The desktop app never
+  gets it that way: a browser that may lack it says yes to the app, and nobody signs in anew.
+- **Signing in again in the same browser** keeps its name and permission, while it has its old cookie.
+- **The last one can't be switched off.** It can sign out, and its window and the signed-out page say who gets it next.
+- **From a shell** on Cortex's computer, `<id>-server sign-in devices` lists the devices and `sign-in allow <id>` gives one
+  the permission (`cli/signIn.ts`); in the image it is `node /app/entrypoint.mjs sign-in …`. It writes the
+  database and announces nothing, so it says to reload the page.
+- **With `local` sign-in** a page on this computer always has it.
+- **Asking.** `POST /api/session/ask` puts a time on the device's row (`asked_at`), so asking twice is one ask, and signing
+  out ends it. Devices that can manage read the open ones as `asks` in `/api/session`, and show them in
+  [the bell and as a pop-up](notifications.md#asks-to-manage-cortex) and on top of Where you're signed in, with **Allow** and
+  **Not now**. An ask answered on one goes from all of them.
+- **`devices.changed`** goes to every board's live updates when a device is added, renamed, signed out, asks or is
+  allowed. The web app then reads `/api/session` again, so the Server pages open or close by themselves.
+- **In the web app** (`useManageState` and what is made from it in `state/queries.ts`), which only hides what the server refuses: the
+  Server group is one page with **Ask to manage Cortex** (`cortex/AskPage.tsx`; `PAGE_NEEDS`), and Automations, Agent
+  controls and the automation editors are read-only (`EditingControls needsManage`) under a line saying why
+  (`shell/ManageNotice.tsx`). Where nobody can manage any more, the page says to sign out and in again, or in the
+  desktop app to sign in with a browser. All of it stays off until `/api/session` has said that this device can. When that
+  can't be read, the page or the line says it couldn't check, with **Try again** (`ManageUnread`); a later read that
+  fails keeps the last answer.
+
+What it doesn't do: a device without it can start agents, and one that runs on Cortex's own computer reaches what that
+computer's user can.
 
 #### The guard
 
@@ -934,7 +989,7 @@ levels in words (Wait for me, Go to Backlog, Can start by themselves) (`PUT /api
 requester of a call the machine passes on (`machineTrust.requester`). Joining again makes a new credential, which starts
 at Ask. Lowering the level, or revoking the credential, cancels the trust approvals of that machine's tasks that haven't
 started (`approvals.trustWithdrawn`, an `approval_cancelled` entry with the reason `trust` or `revoked`), on every board,
-whichever way the credential goes: revoked under Devices, the machine removed from the Fleet, joined again or replaced
+whichever way the credential goes: revoked on the Sign-in & devices page, the machine removed from the Fleet, joined again or replaced
 (the Fleet integration's `revoked`).
 Raising it approves nothing already waiting. The sweep after a change of level (`approvals.recheckTrust`) compares each
 trust approval with the lowest its credential has been since the approval: the level now, or a lowering the server's
@@ -1346,6 +1401,7 @@ notice says what happens (`remoteNotice` in `folderRemote.logic.ts`):
 | `packages/contracts/src/fleet/machineService.ts`                                                  | `localCortexEnv`: this computer's Cortex, with `local` sign-in and its runner          |
 | `apps/server/src/signInConfig.ts`                                                           | The sign-in variables and what is refused                                              |
 | `apps/server/src/http/publicGuard.ts`                                                       | The guard, `ownerOnly`, `asInternal`                                                   |
+| `apps/server/src/http/managePaths.ts` | What only a device that can manage Cortex may do |
 | `apps/server/src/http/caller.ts`                                                            | `deviceOf`: whose credential a request came with                                       |
 | `apps/server/src/http/routes/fleetConnect.ts`                                               | Where a machine connects                                                               |
 | `apps/server/src/bucketConfig.ts`                                                           | The bucket's variables and its folders, for the image and the server                   |

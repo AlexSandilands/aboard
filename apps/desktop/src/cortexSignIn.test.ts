@@ -15,6 +15,7 @@ async function start(cortex: SignInDeps["fetch"], waitMs?: number) {
   const signIn = await signInThroughBrowser({
     cortexUrl: CORTEX,
     computer: "bridge",
+    runner: "3f0e",
     appName: "Aboard",
     openBrowser: (url) => (opened = url),
     fetch: cortex,
@@ -33,7 +34,7 @@ describe("signing in through the browser", () => {
     const cortex = vi.fn<SignInDeps["fetch"]>(async () => Response.json(session));
     const { signIn, url, query } = await start(cortex);
     expect(url.origin + url.pathname).toBe(`${CORTEX}${APP_SIGN_IN_PATH}`);
-    expect(query).toMatchObject({ computer: "bridge" });
+    expect(query).toMatchObject({ computer: "bridge", runner: "3f0e" });
     expect(Number(query.port)).toBeGreaterThan(0);
 
     const page = await back(query.port!, { state: query.state!, code: "the-code" });

@@ -19,7 +19,7 @@ import { AppError } from "../../errors.ts";
 import type { BoardBringing } from "../../oldBoards/service.ts";
 import { deviceOf } from "../caller.ts";
 import { ownerOnlyTo } from "../publicGuard.ts";
-import { errorResponse, handle, noContent, parseBody, parseQuery } from "../respond.ts";
+import { bodyBytes, errorResponse, handle, noContent, parseBody, parseQuery } from "../respond.ts";
 
 // Cortex's routes for bringing boards in (docs/features/board-moves.md#migrating-into-cortex): the old board
 // server's folder on its computer, and board files out and in. Only the owner at a browser uses them: a file holds every
@@ -100,13 +100,7 @@ export function registerOldBoardRoutes(app: Hono, ctx: AppContext): void {
       onError: (c) => errorResponse(c, new AppError("VALIDATION", "That part is too large")),
     }),
     handle(async (c) =>
-      c.json(
-        bringing().part(
-          c.req.param("id") ?? "",
-          Number(c.req.param("index")),
-          new Uint8Array(await c.req.arrayBuffer()),
-        ),
-      ),
+      c.json(bringing().part(c.req.param("id") ?? "", Number(c.req.param("index")), await bodyBytes(c))),
     ),
   );
   app.post(

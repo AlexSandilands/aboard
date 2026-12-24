@@ -84,7 +84,7 @@ import { operationTarget } from "~/components/models/operations.logic";
 import { useSeveralBoards } from "~/state/boards";
 import { useDeleteCustomAutomation } from "~/state/customAutomations";
 import { useReadOnly } from "~/state/connection";
-import { useBoardClock, useSailOverview, useSailProjectScopes, useBoard } from "~/state/queries";
+import { useBoardClock, useCantManage, useSailOverview, useSailProjectScopes, useBoard } from "~/state/queries";
 import { useSettings } from "~/state/queries";
 import { useSetImprove, useSetSailScope } from "~/state/mutations";
 import { AutomationField, type AutomationItem, type ConfigUpdate } from "./AutomationRows";
@@ -351,7 +351,7 @@ export function AutomationsSplit({
             ))}
             <div className="flex items-center gap-1 pe-2 sm:pe-3">
               <div className="min-w-0 flex-1">
-                <EditingControls>
+                <EditingControls needsManage>
                   <SplitListAction
                     icon={<PlusIcon className="size-4 shrink-0" />}
                     label="Add automation"
@@ -424,7 +424,7 @@ function ListRow({
         // Recurring tasks has no switch: each of its rules has its own, in the detail.
         trailing={
           automation.alwaysOn ? null : (
-            <EditingControls>
+            <EditingControls needsManage>
               <Switch
                 size="sm"
                 aria-label={
@@ -492,7 +492,8 @@ function AutomationDetail({
   const { automation, entry, reach, custom, lastRun, previewRuns, onConfig } = item;
   const board = useBoardMode(item);
   const clock = useBoardClock();
-  const readOnly = useReadOnly();
+  const cantManage = useCantManage();
+  const readOnly = useReadOnly() || cantManage;
   const navigate = useNavigate();
   // A field drawn in another's row (`inRowOf`), or set in the Where it runs table, gets no row of its own.
   const { essential, advanced } = splitFieldsByTier(automation.fields.filter((f) => !f.inRowOf && !f.inWhereTable));
@@ -556,7 +557,7 @@ function AutomationDetail({
         actions={
           <>
             {switchless ? null : (
-              <EditingControls>
+              <EditingControls needsManage>
                 <Button
                   size="xs"
                   variant="ghost-muted"
@@ -656,7 +657,7 @@ function AutomationDetail({
             infoLabel="More about Mode"
             info="A project or epic that sets its own mode beats this one. Off: nothing runs. Preview: each time it would act, a run marked Preview is recorded instead; no agent starts and nothing on the board or on GitHub changes. A custom automation's check script is the exception: it runs for real. New, imported and drafted automations save in Preview."
             control={
-              <EditingControls>
+              <EditingControls needsManage>
                 <ModeSwitch
                   label={`${automation.title} in all projects`}
                   modes={BOARD_MODES}
@@ -670,7 +671,7 @@ function AutomationDetail({
           />
         )}
       </DetailSection>
-      <EditingControls className="space-y-5">
+      <EditingControls needsManage className="space-y-5">
         {switchless ? <RecurringRulesByProject /> : null}
         {switchless ? null : (
           <WhereItRuns automation={automation} everywhereMode={restoreMode(entry, lastRun !== undefined)} />
@@ -688,7 +689,7 @@ function AutomationDetail({
         </DetailSection>
       ) : null}
       {off ? null : <WeekSection automation={automation.key} />}
-      <EditingControls className="space-y-5">
+      <EditingControls needsManage className="space-y-5">
         {automation.key === SAIL_MERGE_EPIC_PRS ? (
           <MergeTargets automation={automation} entry={entry} rejected={rejected} onConfig={onConfig} />
         ) : essential.length > 0 ? (
@@ -942,7 +943,7 @@ function PreviewNotice({
         <AlertDescription>
           <p>{previewHint(count)}</p>
           <div className="mt-1.5 flex flex-wrap items-center gap-1">
-            <EditingControls>
+            <EditingControls needsManage>
               <Button size="xs" variant="warning-outline" disabled={disabled} onClick={onTurnOn}>
                 Turn on
               </Button>
@@ -989,7 +990,7 @@ function AdvancedSection({
             {changed > 0 ? <span className="shrink-0 text-info-foreground">· {changed} changed</span> : null}
           </span>
         </CollapsibleTrigger>
-        <EditingControls>
+        <EditingControls needsManage>
           <CollapsiblePanel className="border-t border-border/50 [&>div>*+*]:border-t [&>div>*+*]:border-border/50">
             <div>{children}</div>
           </CollapsiblePanel>
@@ -1006,7 +1007,7 @@ function CustomActions({ custom }: { custom: CustomAutomation }) {
   return (
     <>
       <ExportAutomationButton custom={custom} />
-      <EditingControls>
+      <EditingControls needsManage>
         <Button size="xs" variant="ghost-destructive" onClick={() => setDeleting(true)}>
           Delete
         </Button>
@@ -1066,7 +1067,7 @@ function OwnSettingsRow({
       title={project.title}
       description={`Sets its own ${label}, which apply there over those for all projects.`}
       control={
-        <EditingControls>
+        <EditingControls needsManage>
           <Button
             size="xs"
             variant="outline"

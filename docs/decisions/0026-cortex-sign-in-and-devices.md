@@ -1,8 +1,9 @@
 # 0026 A cloud server has one owner, who signs in with WorkOS, and a credential of its own for each device
 
 Status: Accepted, amended by [0031](0031-a-machine-joins-with-a-short-code.md) for the path a machine joins at,
-by [0033](0033-a-server-holds-several-boards.md) for where devices are kept, and by
-[0035](0035-any-mcp-app-connects-after-the-owners-sign-in.md) for a `connector` an app gets by signing in, whose access renews
+by [0033](0033-a-server-holds-several-boards.md) for where devices are kept, by
+[0035](0035-any-mcp-app-connects-after-the-owners-sign-in.md) for a `connector` an app gets by signing in, whose access
+renews, and by [0051](0051-one-permission-says-which-devices-manage-cortex.md) for which of the owner's devices manage Cortex
 
 Builds what [0025](0025-cortex-cloud-server.md) decided about people and credentials (#341). Amends
 [0003](0003-localhost-guard.md) for the cortex role only; a board and a runner keep it, and

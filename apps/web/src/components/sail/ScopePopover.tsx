@@ -7,7 +7,7 @@ import { ScrollArea } from "~/components/ui/scroll-area";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { useOpenSettings } from "~/components/settings/shell/settingsNavigation";
 import { useSetSailPaused } from "~/state/mutations";
-import { useSailOverview, useSailStatus } from "~/state/queries";
+import { useManageState, useSailOverview, useSailStatus } from "~/state/queries";
 import { epicActiveRuns, projectActiveRuns, scopeAutomations } from "./sail.logic";
 import { OrchestrateSection } from "./OrchestrateSection";
 import type { PopoverScope } from "./where.logic";
@@ -36,6 +36,7 @@ export function ScopePopover({
   error?: Error | null;
   children?: ReactNode;
 }) {
+  const manages = useManageState();
   const overview = useSailOverview();
   const status = useSailStatus();
   const runs = scope.kind === "project" ? projectActiveRuns(status, scope.id) : epicActiveRuns(status, scope.id);
@@ -72,6 +73,12 @@ export function ScopePopover({
         </Tooltip>
       </div>
       {paused ? <PausedNotice disabled={resume.isPending} onResume={() => resume.mutate(false)} /> : null}
+      {manages === "no" || manages === "unread" ? (
+        <p className="px-0.5 text-2xs text-muted-foreground">
+          Read only: {manages === "no" ? "this device can't" : "couldn't check whether this device can"} manage Cortex.
+          Pausing Sail works.
+        </p>
+      ) : null}
       {loading && loadError ? (
         <p role="alert" className="text-2xs text-destructive-foreground">
           Couldn't load Sail: {loadError.message}

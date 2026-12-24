@@ -94,7 +94,7 @@ import {
   type DesktopSetup,
 } from "./localServer.logic.ts";
 import { forgetMovedServer, movedServer, serviceRuns } from "./service.ts";
-import { createOwnRunner } from "./ownRunner.ts";
+import { createOwnRunner, triesJoiningAgain, type JoinTry } from "./ownRunner.ts";
 import {
   allowSubFrameNavigation,
   appUpdateRepo,
@@ -368,18 +368,21 @@ const runnerUrl = (): string | null => {
   return serverSetup === "elsewhere" ? server.url : `http://127.0.0.1:${runner.port}`;
 };
 
+/** This computer's runner's instance id; null before it first started. */
+function runnerInstanceId(): string | null {
+  try {
+    return readFileSync(join(runner.home, "instance-id"), "utf8").trim() || null;
+  } catch {
+    return null;
+  }
+}
+
 /** This computer's runner when the app shows a Cortex: inside this computer's Cortex, or the app's own (ownRunner.ts). */
 const ownRunner = createOwnRunner({
   url: runnerUrl,
   problem: () => localProblem,
   fetch: localFetch,
-  instanceId: () => {
-    try {
-      return readFileSync(join(runner.home, "instance-id"), "utf8").trim() || null;
-    } catch {
-      return null;
-    }
-  },
+  instanceId: runnerInstanceId,
   connect: (args) => runBundleCommand(bundle, ["connect", ...args], runnerEnv()),
   ownCortexUrl: localCortexUrl(process.env),
 });
@@ -741,6 +744,7 @@ async function startSignIn(): Promise<void> {
     attempt = await signInThroughBrowser({
       cortexUrl,
       computer: hostname(),
+      runner: runnerInstanceId(),
       appName: productName,
       openBrowser: (url) => void shell.openExternal(url),
       fetch: plainFetch,
@@ -957,10 +961,18 @@ async function exportOldBoards(): Promise<void> {
 }
 
 let joining: Promise<void> = Promise.resolve();
+/** Set while the app tries again by itself (`triesJoiningAgain`): usually until it is allowed to manage Cortex. */
+let joinWait: NodeJS.Timeout | null = null;
+/** Cortex has answered that this app can't manage it yet, and it hasn't joined or stopped trying since. */
+let awaitingYes = false;
+/** Why it last didn't join, as logged: said once, not at every try. */
+let joinProblem: string | null = null;
+/** How often it asks again. Usually it is allowed a moment after it signed in, on another device. */
+const JOIN_AGAIN_MS = 30 * 1000;
 
 /**
  * Joins this computer's runner to the Cortex elsewhere the app shows, with a code the app makes there with its own
- * session, as the first run promised. Once it has joined, or works for that Cortex already, nothing happens. Why it
+ * session, as the first run promised. An app that can't manage Cortex yet joins once it is allowed. Once it has joined, or works for that Cortex already, nothing happens. Why it
  * didn't is logged, and the Cortex page's Use this computer row shows where it stands.
  */
 function joinChosenCortex(): Promise<void> {
@@ -971,9 +983,23 @@ function joinChosenCortex(): Promise<void> {
 }
 
 async function joinOnce(): Promise<void> {
+  if (joinWait) clearTimeout(joinWait);
+  joinWait = null;
   const cortexUrl = prefs.cortexUrl;
   if (switchingSetup || chosenSetup() !== "elsewhere" || !cortexUrl || !server) return;
-  if ((await cortexSignedIn(cortexUrl, cortexFetch)) !== "yes") return;
+  /** Ends this try, and plans the next if there is one. */
+  const settle = (tried: JoinTry): void => {
+    awaitingYes ||= tried === "notAllowed";
+    if (triesJoiningAgain(tried, awaitingYes))
+      joinWait = setTimeout(() => void joinChosenCortex(), JOIN_AGAIN_MS).unref();
+    else awaitingYes = false;
+  };
+  const signedIn = await cortexSignedIn(cortexUrl, cortexFetch);
+  if (signedIn !== "yes") {
+    settle(signedIn === "no" ? "signedOut" : "unreachable");
+    return;
+  }
+  let tried: JoinTry = "failed";
   const problem = await ownRunner.joinCortex(cortexUrl, async () => {
     // A write with the session cookie must say where it came from (publicGuard.ts), as the page's own would.
     const response = await cortexFetch(`${cortexUrl}${JOIN_CODES_PATH}`, {
@@ -981,12 +1007,21 @@ async function joinOnce(): Promise<void> {
       headers: { origin: cortexUrl },
       signal: AbortSignal.timeout(8000),
     });
+    if (response.status === 403) {
+      tried = "notAllowed";
+      throw new Error("this app can't manage it yet");
+    }
     if (!response.ok) throw new Error(`it answered ${response.status}`);
     const made = NewJoinCode.safeParse(await response.json().catch(() => null));
     if (!made.success) throw new Error("its answer wasn't a code");
+    // From here on it is not tried again: each try would leave another code behind.
+    tried = "done";
     return made.data.code;
   });
-  if (problem) console.warn(`[${BRAND.id}] this computer's runner didn't join ${cortexUrl}: ${problem}`);
+  settle(problem === null ? "done" : tried);
+  const said = problem && `this computer's runner didn't join ${cortexUrl}: ${problem}`;
+  if (said && said !== joinProblem) console.warn(`[${BRAND.id}] ${said}`);
+  joinProblem = said;
 }
 
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));

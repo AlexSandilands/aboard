@@ -1,6 +1,6 @@
 import { CONNECTION_PATH, type OutwardStatus } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
-import { createOwnRunner } from "./ownRunner.ts";
+import { createOwnRunner, triesJoiningAgain } from "./ownRunner.ts";
 import { createThisComputer } from "./thisComputer.ts";
 
 const RUNNER = "http://127.0.0.1:4318";
@@ -154,5 +154,22 @@ describe("this computer's runner beside a Cortex", () => {
     expect(await computer.use("K7P4-9QXM")).toMatchObject({ outcome: "joined" });
     expect(ran).toEqual([[CORTEX, "K7P4-9QXM"]]);
     expect(asked[0]).toContain("remove the machine on Cortex");
+  });
+});
+
+describe("trying again to join the Cortex the app shows", () => {
+  it("goes on until it is allowed, also past a try that found no network or no runner", () => {
+    expect(triesJoiningAgain("notAllowed", false)).toBe(true);
+    for (const tried of ["notAllowed", "unreachable", "failed"] as const) {
+      expect([tried, triesJoiningAgain(tried, true)]).toEqual([tried, true]);
+    }
+  });
+
+  it("stops once it joined, tried to with a code, or is signed out, and repeats no failure while it waits for no yes", () => {
+    for (const waiting of [true, false]) {
+      expect(triesJoiningAgain("done", waiting)).toBe(false);
+      expect(triesJoiningAgain("signedOut", waiting)).toBe(false);
+    }
+    expect(triesJoiningAgain("failed", false)).toBe(false);
   });
 });

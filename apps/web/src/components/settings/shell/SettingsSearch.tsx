@@ -16,7 +16,8 @@ import { SettingsAskRow, type AskState } from "../SettingsAskRow";
 import { askMachine, askMachines, askStatus } from "../providers.logic";
 import { orderMachines } from "../agents/machineProviders.logic";
 import { useThisComputerInstanceId } from "../fleet/thisComputer";
-import { DESKTOP_ONLY_SECTIONS, isPageShown } from "./settingsNav.logic";
+import { isPageEntry } from "./settingsIndex.logic";
+import { DESKTOP_ONLY_SECTIONS, isTargetShown } from "./settingsNav.logic";
 import { useSettingsSetup } from "./useSettingsSetup";
 import { askEntries, initialActive, isSearchShortcut, moveResult, searchSettings } from "./settingsSearch.logic";
 
@@ -51,7 +52,10 @@ export function SettingsSearch({
   const [active, setActive] = useState(0);
   // Only what this setup has a page for: a result that opened another page would be a dead end.
   const setup = useSettingsSetup();
-  const entries = useMemo(() => ALL_ENTRIES.filter((entry) => isPageShown(entry.page, setup)), [setup]);
+  const entries = useMemo(
+    () => ALL_ENTRIES.filter((entry) => isTargetShown(entry.page, isPageEntry(entry), setup)),
+    [setup],
+  );
   const results = useMemo(() => searchSettings(entries, query), [entries, query]);
   const question = query.trim();
   const searching = question !== "";

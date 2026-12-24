@@ -16,6 +16,8 @@ import {
   useSetMachineTrust,
   useUpdateMachine,
 } from "~/state/fleet";
+import { useDevices, useSetCanManage } from "~/state/devices";
+import { formatRelativeTimeLabel } from "~/lib/timestampFormat";
 import { useSailMachines, useUpdateMachineLimits } from "~/state/sailFleet";
 import { DetailBody, DetailHeader, DetailSection } from "../agents/SplitCard";
 import { confirmsTrust, plural, removeMachineText, t3Line, TRUST_LEVELS } from "../fleet/fleet.logic";
@@ -74,7 +76,7 @@ export function MachineDetail({
           onConnectT3={() => onConnectT3(true)}
         />
         <EditingControls>
-          <MachineSettings machine={machine} several={several} />
+          <MachineSettings machine={machine} several={several} here={here} />
         </EditingControls>
         <OnThisMachine machine={machine} server={server} onConnectT3={() => onConnectT3(true)} />
         {/* This computer's own runner is part of the server: it would join again as the server next starts. */}
@@ -91,7 +93,7 @@ export function MachineDetail({
 
 // --- Its settings ---
 
-function MachineSettings({ machine, several }: { machine: Machine; several: boolean }) {
+function MachineSettings({ machine, several, here }: { machine: Machine; several: boolean; here: boolean }) {
   const update = useUpdateMachine();
   const save = (change: Omit<Parameters<typeof update.mutate>[0], "id">) =>
     update.mutate({ id: machine.id, ...change });
@@ -159,8 +161,45 @@ function MachineSettings({ machine, several }: { machine: Machine; several: bool
           />
         }
       />
+      <AppManages instanceId={machine.instanceId} here={here} />
     </DetailSection>
   );
+}
+
+/**
+ * "Can manage Cortex" (ADR 0051), for the desktop app on the machine: the app says which runner is beside it, and nothing
+ * checks that, so the row says it is the app's word and names the device it changes. One row an app, as two of its
+ * sign-ins can be from there. Nothing where no app is signed in.
+ */
+function AppManages({ instanceId, here }: { instanceId: string | null; here: boolean }) {
+  const { data } = useDevices();
+  const set = useSetCanManage();
+  if (!data || instanceId === null) return null;
+  return data.devices
+    .filter((device) => device.kind === "browser" && device.appOf === instanceId)
+    .map((device) => {
+      const current = device.id === data.current;
+      return (
+        <SettingsRow
+          key={device.id}
+          title="Can manage Cortex"
+          description={
+            current
+              ? "You're using it now. Turn it off from another device."
+              : `You can change these Server settings from the app ${here ? "here" : "on this computer"}. Its agents never can.`
+          }
+          status={`${device.name}, which says it runs here. Signed in ${formatRelativeTimeLabel(device.createdAt)}.`}
+          control={
+            <Switch
+              aria-label={`${device.name} can manage Cortex`}
+              checked={device.canManage}
+              disabled={current}
+              onCheckedChange={(canManage) => set.mutate({ id: device.id, canManage })}
+            />
+          }
+        />
+      );
+    });
 }
 
 /**

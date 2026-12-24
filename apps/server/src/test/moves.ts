@@ -37,14 +37,22 @@ export async function computer(overrides: IntegrationOverrides = {}): Promise<Bo
   return onFreePort((port) => boardsServer({ port }, overrides));
 }
 
-/** The owner's browser on Cortex: it keeps its cookie and follows nothing by itself. */
+/** The cookies of the owner's browser on each Cortex, by its data folder: a restart takes another port. */
+const cookiesOn = new Map<string, Map<string, string>>();
+
+/**
+ * The owner's browser on Cortex: it keeps its cookies and follows nothing by itself. Asked for again, it is the same
+ * browser signing in again, so it can manage Cortex as it could before (ADR 0051).
+ */
 export function ownerBrowser(server: BoardsServer) {
-  return ownerBrowserAt(server.server.url);
+  const { homeDir } = server.config;
+  const cookies = cookiesOn.get(homeDir) ?? new Map<string, string>();
+  cookiesOn.set(homeDir, cookies);
+  return ownerBrowserAt(server.server.url, cookies);
 }
 
 /** The owner's browser on the Cortex at `url`, signed in with the stand-in. `json` sends a body and reads the answer. */
-export async function ownerBrowserAt(url: string) {
-  const cookies = new Map<string, string>();
+export async function ownerBrowserAt(url: string, cookies = new Map<string, string>()) {
   const request = async (path: string, init: RequestInit & { json?: unknown } = {}) => {
     const { json, ...rest } = init;
     const headers = new Headers(rest.headers);

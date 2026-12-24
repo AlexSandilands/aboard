@@ -8,6 +8,7 @@ import { registerDeviceRoutes, sessionOf } from "../http/routes/devices.ts";
 import { createConnectorAccess } from "../services/access/connectorAccess.ts";
 import { createDevicesService } from "../services/access/devices.ts";
 import { createPasskeysService } from "../services/access/passkeys.ts";
+import { sessionMark } from "../signInConfig.ts";
 import type { BoardFetch, BoardHost } from "./host.ts";
 
 // The door of a server with boards (ADR 0033): it reads which board a request is for and hands it to that board's app,
@@ -109,7 +110,7 @@ export function createFront(host: BoardHost, withWeb: (app: Hono) => BoardFetch)
 export function createClosedApp(host: BoardHost, { id, why }: { id: string; why: string }): Hono {
   const { config } = host;
   const core = { server: host.store, now: () => new Date() };
-  const devices = createDevicesService(core);
+  const devices = createDevicesService(core, { sessionMark: config.signIn ? sessionMark(config.signIn) : null });
   const connectorAccess = createConnectorAccess(core, devices);
   const passkeys = createPasskeysService(core, { rpName: BRAND.name });
   const by: GuardedBy = {
@@ -126,7 +127,7 @@ export function createClosedApp(host: BoardHost, { id, why }: { id: string; why:
   registerBoardRoutes(app, { config, server: { boardId: id, boards: host } });
   app.get(
     SESSION_PATH,
-    handle((c) => c.json(sessionOf(c, config))),
+    handle((c) => c.json(sessionOf(c, config, devices))),
   );
   registerDeviceRoutes(app, {
     config,

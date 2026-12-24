@@ -1,5 +1,6 @@
 import type { SailAutomation } from "@repo/contracts";
 import { Skeleton } from "~/components/ui/skeleton";
+import { useCantManage } from "~/state/queries";
 import { ScopeRow } from "./ScopeRow";
 import { scopeState, scopeToggle, type PopoverScope } from "./where.logic";
 import { useWhere } from "./useWhere";
@@ -19,6 +20,7 @@ export function WhereRow({
   title: string;
 }) {
   const { input, description, apply } = useWhere(automation);
+  const cantManage = useCantManage();
   const state = input ? scopeState(input, scope) : null;
   // The board is still loading, or the scope was just archived or deleted: nothing true to show yet.
   if (!input || !description || state === null) {
@@ -38,7 +40,7 @@ export function WhereRow({
       preview={state === "preview"}
       where={description.sentence}
       blocked={automation.blocked}
-      disabled={apply.isPending}
+      disabled={apply.isPending || cantManage}
       onChange={(next) => {
         const writes = scopeToggle(input, scope, next);
         if (writes.length > 0) apply.mutate(writes);

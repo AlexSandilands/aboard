@@ -29,7 +29,7 @@ import {
   tokenRequest,
 } from "../test/connectApp.ts";
 import { createTestHarness } from "../test/harness.ts";
-import { signInBrowser, testBrowser } from "../test/signIn.ts";
+import { managingBrowser, signInBrowser, testBrowser } from "../test/signIn.ts";
 
 beforeEach(() => {
   vi.spyOn(console, "info").mockImplementation(() => {});
@@ -133,8 +133,8 @@ describe("connecting an app", () => {
     expect(confirmHtml).toContain("coding agent");
     const answer = answerOf(location);
     expect(answer).toMatchObject({ to: APP_CALLBACK, state: "app-state", iss: TEST_ORIGIN, error: null });
-    // Signing in to connect makes no browser device.
-    expect(h.services.devices.list().filter((d) => d.kind === "browser")).toEqual([]);
+    // Signing in to connect makes no browser device: there is only the one that was signed in to Cortex.
+    expect(h.services.devices.list().filter((d) => d.kind === "browser")).toHaveLength(1);
     expect(h.services.devices.list().filter((d) => d.kind === "connector")).toEqual([]);
 
     const res = await tokenRequest(h, {
@@ -307,7 +307,7 @@ describe("what is refused", () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     /** An app's connection, signed in for and at the confirm page; `answer` posts it with the cookies `cookies` has. */
     const atConfirm = async () => {
-      const browser = testBrowser(h);
+      const browser = await managingBrowser(h);
       const started = await browser.request(`${AUTHORIZE_PATH}?${authorizeQuery()}`);
       const standIn = new URL(started.headers.get("location")!, TEST_ORIGIN);
       const code = `owner.${standIn.searchParams.get("code_challenge")}`;
@@ -367,7 +367,7 @@ describe("what is refused", () => {
 
   it("a connecting cookie from before the server started again gives no answer (R5)", async () => {
     const h = cortex();
-    const browser = testBrowser(h);
+    const browser = await managingBrowser(h);
     const started = await browser.request(`${AUTHORIZE_PATH}?${authorizeQuery()}`);
     const standIn = new URL(started.headers.get("location")!, TEST_ORIGIN);
     const code = `owner.${standIn.searchParams.get("code_challenge")}`;
@@ -379,10 +379,10 @@ describe("what is refused", () => {
     // The same server, with its cookie secret, as a new process: what it remembered of answers given is gone.
     vi.resetModules();
     const { createTestHarness: freshHarness } = await import("../test/harness.ts");
-    const { testBrowser: freshBrowser } = await import("../test/signIn.ts");
+    const { signInBrowser: freshSignIn } = await import("../test/signIn.ts");
     const again = freshHarness({ role: "cortex", readClientMetadata: testMetadata });
-    const after = freshBrowser(again);
-    for (const [name, value] of browser.cookies) after.cookies.set(name, value);
+    const after = await freshSignIn(again);
+    for (const [name, value] of browser.cookies) if (name.endsWith("-connecting")) after.cookies.set(name, value);
     const res = await after.request(CONNECT_CONFIRM_PATH, {
       method: "POST",
       headers: { "content-type": "application/x-www-form-urlencoded" },
@@ -439,7 +439,7 @@ describe("renewing", () => {
   it("ends at once when the owner revokes it on the Sign-in & devices page", async () => {
     const h = cortex();
     const tokens = await connectApp(h);
-    const owner = await signInBrowser(h);
+    const owner = await managingBrowser(h);
     const listed = (await (await owner.request("/api/devices")).json()) as DeviceList;
     expect(listed.devices.find((d) => d.kind === "connector")).toMatchObject({
       name: "Test App",

@@ -1,7 +1,5 @@
 import type { ReactNode } from "react";
-import { Badge } from "~/components/ui/badge";
 import { cn } from "~/lib/utils";
-import type { BadgeTone } from "./fleet.logic";
 
 // The pieces an open machine on the Cortex page is made of, shared by its parts.
 
@@ -20,7 +18,3 @@ export function Callout({ tone, children }: { tone: keyof typeof CALLOUT_TONES; 
 export const Hint = ({ children }: { children: ReactNode }) => (
   <p className="text-xs text-muted-foreground">{children}</p>
 );
-
-export function ToneBadge({ tone, children }: { tone: BadgeTone; children: ReactNode }) {
-  return <Badge variant={tone}>{children}</Badge>;
-}

@@ -129,6 +129,9 @@ describe("parseDesktopNotification", () => {
   it("accepts a notification, with or without a task", () => {
     expect(parseDesktopNotification(ok)).toEqual(ok);
     expect(parseDesktopNotification({ ...ok, taskId: null })).toEqual({ ...ok, taskId: null });
+    const ask = { ...ok, taskId: null, settingsTarget: "server.devices" };
+    expect(parseDesktopNotification(ask)).toEqual(ask);
+    expect(parseDesktopNotification({ ...ask, settingsTarget: 1 })).toEqual({ ...ok, taskId: null });
   });
 
   it("cuts long text rather than losing the notification", () => {

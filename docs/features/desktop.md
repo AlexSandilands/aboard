@@ -31,7 +31,8 @@ versions before Cortex was the only server, reads as no choice, so the first run
   checked as Settings checks one (`checkCortexAddress`); this computer's own Cortex is refused, as that is the first
   choice. The app then starts the runner, and the usual sign-in page follows.
 - **The runner joins the Cortex by itself** (`ownRunner.ts`). Once signed in, the app makes a join code on that Cortex
-  with its own session (`POST /api/fleet/join-codes`, with the Cortex's Origin, which owner-only calls need) and runs
+  with its own session (`POST /api/fleet/join-codes`, with the Cortex's Origin, which owner-only calls need), and an app that can't
+  [manage Cortex](cortex.md#who-can-manage-cortex) yet tries again every half minute until it is allowed, past a try that finds no network too (`triesJoiningAgain`). With the code it runs
   `<id>-server connect <url> <code>` from its bundle (`runBundleCommand`) on the runner's home. It reads
   `GET /api/connection` first: already that Cortex's, nothing to do; still connected to this computer's own Cortex, it
   runs `connect stop` first; working for another remote Cortex, it leaves it alone and logs why, as a machine works for
@@ -255,7 +256,7 @@ reliable on Linux ([ADR 0036](../decisions/0036-the-desktop-app-signs-in-through
 
 While it waits the app shows its own page, Continue in your browser, with Open the browser again and Cancel; it
 gives up after ten minutes (The sign-in took too long). Cancelled in the browser, it says so. The session is a device
-of its own on Cortex ("<app> app on <computer>"), good for 90 days and revoked like any other under Devices; signing out
+of its own on Cortex ("<app> app on <computer>"), good for 90 days and signed out like any other on the Sign-in & devices page; signing out
 in the app revokes it there. Cortex's own sign-in pages never load in the app's window: `cortexAuthPage` catches them
 and shows the app's sign-in page instead.
 
@@ -265,7 +266,8 @@ Pages the app shows instead of a board (`shellPage.logic.ts`): the first run's W
 three radio cards of one short line each, This computer chosen and marked Recommended, with its diagram; with old
 boards, This computer's Bring in my old boards box and **Export the old boards to a file…** in the other two; wider
 than the other pages, which keep one narrow card) and its
-address page (which says "After sign-in, this computer will run tasks for this server.", since connecting joins this
+address page (which says "After sign-in, this computer will run tasks for this server. If another device manages it, allow this app there
+first.", since connecting joins this
 computer's runner to it), Starting the server, The server on this computer isn't running (**Start it again**, **Choose where the
 server runs**, **Open log folder**), Can't reach the server (**Try again**, **Choose where the server runs**, and the
 error), the old boards' export, and the sign-in pages above (Sign in to `<host>`). They say "the server", never Cortex,

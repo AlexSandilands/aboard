@@ -3,7 +3,7 @@ import type { Context, Hono, MiddlewareHandler } from "hono";
 import type { AppContext } from "../../app.ts";
 import type { BoardScope } from "../../boards/types.ts";
 import { AppError } from "../../errors.ts";
-import { fromPage, ownerAtBrowser } from "../caller.ts";
+import { canManage, fromPage } from "../caller.ts";
 import { forbidden } from "../guard.ts";
 import { ownerOnlyTo } from "../publicGuard.ts";
 import { errorResponse, handle, idParam, noContent, parseBody } from "../respond.ts";
@@ -45,8 +45,9 @@ export function boardsOwnerOnly(config: AppContext["config"]): MiddlewareHandler
 
 /**
  * The server's boards (docs/features/boards.md), the same at every board's address. Everybody who may use the server sees
- * them; only its owner changes them, so no agent's credential or tool does: on a cloud server the signed-in browser, on
- * a computer a page of this server, which a script on it can't pass for without meaning to.
+ * them; only its owner changes them, so no agent's credential or tool does: on a cloud server a signed-in browser that can
+ * manage Cortex (the guard's, ADR 0051), on a computer a page of this server, which a script on it can't pass for without
+ * meaning to.
  */
 export function registerBoardRoutes(
   app: Hono,
@@ -54,7 +55,7 @@ export function registerBoardRoutes(
 ): void {
   const { boards, boardId } = server;
   const cloud = config.role === "cortex";
-  const manages = (c: Context): boolean => (cloud ? ownerAtBrowser(c) : fromPage(c));
+  const manages = (c: Context): boolean => (cloud ? canManage(c) : fromPage(c));
   const owners = boardsOwnerOnly(config);
   app.use(`${BOARDS_PATH}/*`, async (c, next) =>
     c.req.method === "GET" || c.req.method === "HEAD" ? next() : owners(c, next),

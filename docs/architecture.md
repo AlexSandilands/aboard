@@ -153,6 +153,9 @@ which serve always sets there; only on that socket is serve's login header belie
   ([ADR 0027](decisions/0027-runners-connect-outward.md), [Fleet](features/fleet.md#a-machine-that-connects-by-itself)).
   A machine without one swaps a short code for it at `/fleet/join`
   ([ADR 0031](decisions/0031-a-machine-joins-with-a-short-code.md), [Fleet](features/fleet.md#joining-with-a-code)).
+- **Which of the owner's devices manage Cortex:** the machines, devices, boards, backups and Sail's automations take a
+  browser with that permission, asked at each request (`http/managePaths.ts`,
+  [who can manage Cortex](features/cortex.md#who-can-manage-cortex), [ADR 0051](decisions/0051-one-permission-says-which-devices-manage-cortex.md)).
 - **What only the owner's browser writes:** `OWNERS_WRITES` in `publicGuard.ts` covers settings, Sail, suggestions,
   skills, the Fleet routes, restoring a whole board, the cloud backup, the PR row's Merge
   (`POST /api/links/:id/merge`, which needs no auto-merge flag because it is the owner's own click), and every path under
@@ -215,7 +218,7 @@ comes with the work.
 
 `BoardEvent` (`packages/contracts/src/schemas.ts`) is `project.upserted`, `project.deleted`,
 `task.upserted` (a full `TaskSummary`), `task.deleted`, `task.detail_changed`, `integrations.changed`,
-`labels.colors_changed`, `sail.changed`, `notification.created`, `notifications.changed`, `suggestions.changed`, `settings.changed`, `providers.changed`, `skills.changed`, `time_zone.changed`, `board.reset`, `fleet.changed`, `machineProviders.changed` (what one machine said of its agent CLIs, models and plan limits) and `boards.changed`. Every `task.upserted` comes with a `task.detail_changed`.
+`labels.colors_changed`, `sail.changed`, `notification.created`, `notifications.changed`, `suggestions.changed`, `settings.changed`, `providers.changed`, `skills.changed`, `time_zone.changed`, `board.reset`, `fleet.changed`, `machineProviders.changed` (what one machine said of its agent CLIs, models and plan limits), `boards.changed` and `devices.changed` (who is signed in, asks to manage Cortex or can). Every `task.upserted` comes with a `task.detail_changed`.
 
 ## Data model
 
@@ -306,7 +309,7 @@ Of it, a board's backup has only what every board shares: the settings, automati
 | Table | Holds |
 | ----- | ----- |
 | `boards`, `deleted_boards` | The list of boards: name, colour, archive, which is the first, where one a server move archived went (`moved_json`); and boards deleted whose files or bucket copies are still to be removed ([Boards](features/boards.md)) |
-| `devices` | A credential per browser, app, agent and machine, as a SHA-256 hash, with its kind, name, last use, a machine's `instance_id` and `trust`, and the credential it `replaces` ([Cortex](features/cortex.md#devices), [ADR 0046](decisions/0046-machine-trust-is-a-property-of-its-credential.md)) |
+| `devices` | A credential per browser, app, agent and machine, as a SHA-256 hash, with its kind, name, last use, whether it can manage Cortex (`can_manage`) and since when it asks to (`asked_at`), a machine's `instance_id` and `trust`, and the credential it `replaces` ([Cortex](features/cortex.md#devices), [ADR 0046](decisions/0046-machine-trust-is-a-property-of-its-credential.md)) |
 | `trust_lowerings` | Each time the owner lowered a machine's trust, so an approval from before it stays withdrawn on every board |
 | `oauth_clients`, `oauth_codes`, `connector_grants`, `connector_tokens` | [Apps connected by signing in](features/cortex.md#connecting-an-app): the apps that registered, codes waiting to be traded, each connection's grant, and its keys, all keys and codes as SHA-256 hashes |
 | `passkeys`, `passkey_setup_codes` | The owner's passkeys, and the one-time links that add one ([sign-in](features/cortex.md#sign-in-and-devices)) |

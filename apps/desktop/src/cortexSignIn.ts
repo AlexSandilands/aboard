@@ -35,6 +35,8 @@ export interface SignInDeps {
   cortexUrl: string;
   /** What the session is named after: this computer's name. */
   computer: string;
+  /** This computer's runner's instance id, so Cortex can show the app on that machine's page; null while there is none. */
+  runner: string | null;
   appName: string;
   openBrowser(url: string): void;
   /** Reaches Cortex, outside the window: the app has no cookie yet. */
@@ -160,13 +162,13 @@ export async function signInThroughBrowser(deps: SignInDeps): Promise<BrowserSig
   const address = server.address();
   const port = typeof address === "object" && address ? address.port : 0;
   const timer = setTimeout(() => finish({ status: "expired" }), deps.waitMs ?? SIGN_IN_WAIT_MS);
-  const query: Record<keyof AppSignInRequest, string> = {
+  const query: Record<Exclude<keyof AppSignInRequest, "runner">, string> = {
     challenge,
     port: String(port),
     state,
     computer: deps.computer.slice(0, 60) || "this computer",
   };
-  const url = `${deps.cortexUrl}${APP_SIGN_IN_PATH}?${new URLSearchParams(query).toString()}`;
+  const url = `${deps.cortexUrl}${APP_SIGN_IN_PATH}?${new URLSearchParams({ ...query, ...(deps.runner ? { runner: deps.runner } : {}) }).toString()}`;
   deps.openBrowser(url);
   return { url, done, cancel: () => finish({ status: "cancelled" }) };
 }
