@@ -80,9 +80,7 @@ export function FoundBoardsDialog({ connecting, onClose }: { connecting: boolean
                     <BoardDot color={board.color} className="size-3" />
                     <span className="min-w-0 flex-1">
                       <span className="block truncate font-medium">{board.name}</span>
-                      <span className="block truncate text-xs text-muted-foreground tabular-nums">
-                        {savedLine(board, now)}
-                      </span>
+                      <span className="block text-xs text-muted-foreground tabular-nums">{savedLine(board, now)}</span>
                     </span>
                   </label>
                 </li>

@@ -85,12 +85,16 @@ describe("the status, on the owner's computer", () => {
   });
 
   it("names a board it had to leave out", () => {
-    const unread = [{ id: "a", name: "Home", since: "2026-12-23T12:00:00", error: "malformed" }];
+    const unread = [{ id: "a", name: "Home", since: "2026-12-23T12:00:00", error: "malformed", saved: true }];
     expect(now({ unread })).toMatchObject({
       tone: "warning",
       title: "Backed up 22 minutes ago",
       notes: ["Home hasn't been backed up since yesterday, as it can't be read. Its last backup is kept."],
       action: "run",
+    });
+    expect(now({ unread: [{ ...unread[0]!, saved: false }] })).toMatchObject({
+      line: "2 boards, with their settings and history. Changes are saved every hour.",
+      notes: ["Home isn't backed up, as it can't be read."],
     });
   });
 });
@@ -208,7 +212,7 @@ describe("boards found in the repository", () => {
       title: "This repository already has 1 board",
       description: "Bring it back here? It is added as a board, as it was last saved.",
     });
-    expect(foundWords(2, false).title).toBe("The backup has 2 boards that aren't here");
+    expect(foundWords(2, false).title).toBe("2 boards aren't here now");
   });
 });
 

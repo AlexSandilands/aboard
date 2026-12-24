@@ -286,7 +286,7 @@ bring back, while the server runs.
 | -------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
 | `GET /api/backup/boards`                           | The boards in the repository as of the last pull, and which of them are on Cortex              |
 | `GET …/history?folder=`                            | The last 200 commits that saved a board                                                        |
-| `GET …/diff?folder=&commit=`                       | The tasks of a backup that its board lacks, or has with other contents (events don't count)    |
+| `GET …/diff?folder=&commit=`                       | The tasks of a backup that its board lacks, or has with other contents; one in the trash counts as lacking (events don't count) |
 | `POST …/restore-tasks` (`folder`, `commit`, `numbers`) | Puts tasks back, each on its own: one failing doesn't stop the rest                        |
 | `POST …/restore-board` (`folder`, `commit`)        | Puts the whole board back, or adds it when it isn't on Cortex                                  |
 | `POST …/bring-back` (`folders`)                    | Adds boards that aren't on Cortex as they were last saved: all of them, or none                |

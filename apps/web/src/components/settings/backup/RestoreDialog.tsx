@@ -160,7 +160,7 @@ export function RestoreDialog({
               }}
             />
           </div>
-          {here ? (
+          {here && !readOnly ? (
             <ToggleGroup
               aria-label="What to restore"
               value={[tab]}

@@ -121,7 +121,7 @@ describe("the backup of every board", { timeout: PROCESS_TEST_TIMEOUT }, () => {
     const first = await b.run();
     expect(first.status.lastError).toBeNull();
     const unread = { id: broken.id, name: "Broken", since: time.now().toISOString() };
-    expect(first.unread).toEqual([{ ...unread, error: "database disk image is malformed" }]);
+    expect(first.unread).toEqual([{ ...unread, error: "database disk image is malformed", saved: true }]);
     expect(git(b.github.folderOf(REPO), "rev-parse", "main:broken")).toBe(before);
     expect(b.log()[0]).toBe("Back up: 1 added");
 

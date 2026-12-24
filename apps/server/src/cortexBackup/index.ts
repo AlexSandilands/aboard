@@ -239,7 +239,7 @@ export function createCortexBackup(
   };
 
   const view = (): Backups => {
-    const { repository, lastSuccessAt, failing, unread } = state();
+    const { repository, lastSuccessAt, failing, unread, folders } = state();
     const all = boards();
     return {
       bucket: bucketOf(host),
@@ -259,7 +259,7 @@ export function createCortexBackup(
         lastError: failing?.error ?? null,
         failingSince: failing?.since ?? null,
       },
-      unread: all.flatMap(({ id, name }) => (unread[id] ? [{ id, name, ...unread[id] }] : [])),
+      unread: all.flatMap(({ id, name }) => (unread[id] ? [{ id, name, ...unread[id], saved: id in folders }] : [])),
       boards: all.length,
     };
   };

@@ -147,6 +147,7 @@ export function createBackupService(
       const backup = upgradeDump(dump);
       const board = dumpBoard(db, core.server.db);
       const onBoard = new Map(board.tasks.map((b) => [String(b.task.id), bundleKey(b)]));
+      const inTrash = new Set(board.tasks.filter((b) => b.task.deleted_at != null).map((b) => String(b.task.id)));
       const movedAway = new Map(
         [...pointersById(db).keys()].flatMap((id) => {
           const pointer = livePointer(id);
@@ -165,6 +166,7 @@ export function createBackupService(
         const current = onBoard.get(id);
         if (current === bundleKey(bundle)) return [];
         const projectId = String(bundle.task.project_id);
+        const deletedSince = inTrash.has(id) && bundle.task.deleted_at == null;
         return [
           {
             number: taskNumberValue({
@@ -177,7 +179,7 @@ export function createBackupService(
             kind: String(bundle.task.kind ?? "task"),
             projectName: projectNames.get(projectId) ?? null,
             projectOnBoard: boardProjects.has(projectId),
-            change: current === undefined ? "missing" : "changed",
+            change: current === undefined || deletedSince ? "missing" : "changed",
             movedAway: current === undefined ? (movedAway.get(id) ?? null) : null,
           },
         ];

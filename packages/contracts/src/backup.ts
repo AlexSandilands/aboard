@@ -221,6 +221,8 @@ export const UnreadBoard = z.object({
   name: z.string(),
   since: z.string(),
   error: z.string(),
+  /** Whether an earlier backup has it. */
+  saved: z.boolean(),
 });
 export type UnreadBoard = z.infer<typeof UnreadBoard>;
 
@@ -399,7 +401,7 @@ export type BackupCommit = z.infer<typeof BackupCommit>;
 export const BackupTaskNumber = z.union([z.number().int().positive(), z.string().regex(/^[A-Z][A-Z0-9]{0,2}\d+$/)]);
 export type BackupTaskNumber = z.infer<typeof BackupTaskNumber>;
 
-/** A task in a backup that the board doesn't have (`missing`), or has with other contents (`changed`). */
+/** A task in a backup that the board doesn't have, or only in its trash (`missing`), or has with other contents (`changed`). */
 export const BackupDiffTask = z.object({
   /**
    * Its number in the backup, which a restore takes unless another task holds it by now: `42`, or `"E7"` for one a

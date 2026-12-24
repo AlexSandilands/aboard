@@ -956,6 +956,8 @@ describe("diff", () => {
     s.tasks.update(a.id, { title: "Feature, renamed" }, "user");
     s.tasks.update(b.id, { archived: true }, "user");
     s.tasks.delete([b.id], {}, "user");
+    // In the trash it is deleted already, as far as anyone looking for it is concerned.
+    expect(s.backup.diff(dump).counts).toMatchObject({ missing: 1, changed: 1, board: dump.tasks.length });
     s.tasks.purge([b.id], "user");
     const diff = s.backup.diff(dump);
     expect(diff.counts).toMatchObject({ missing: 1, changed: 1, board: dump.tasks.length - 1 });

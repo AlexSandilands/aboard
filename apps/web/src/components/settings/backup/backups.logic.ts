@@ -80,10 +80,12 @@ export function backupNow(
   { bucket, repository, status, unread, boards }: Backups,
   { place, now, locale }: { place: string; now: Date; locale?: string | undefined },
 ): BackupNow {
-  const what = `${plural(boards, "board")}, with ${boards === 1 ? "its" : "their"} settings and history.`;
-  const notes = unread.map(
-    ({ name, since }) =>
-      `${name} hasn't been backed up since ${sinceWords(since, now, locale)}, as it can't be read. Its last backup is kept.`,
+  const inIt = boards - unread.filter(({ saved }) => !saved).length;
+  const what = `${plural(inIt, "board")}, with ${inIt === 1 ? "its" : "their"} settings and history.`;
+  const notes = unread.map(({ name, since, saved }) =>
+    saved
+      ? `${name} hasn't been backed up since ${sinceWords(since, now, locale)}, as it can't be read. Its last backup is kept.`
+      : `${name} isn't backed up, as it can't be read.`,
   );
   const bucketError = bucket && bucketProblem(bucket);
   if (!repository) {
@@ -140,8 +142,9 @@ export function backupNow(
   };
 }
 
-/** `yesterday`, `22 minutes ago`, `21 December`: what follows "is from". */
-const dayWords = (iso: string, now: Date, locale?: string): string => agoWords(iso, now, locale).replace(/^on /, "");
+/** `yesterday`, `a moment ago`, `21 December`: what follows "is from". */
+const dayWords = (iso: string, now: Date, locale?: string): string =>
+  agoWords(iso, now, locale).replace(/^on /, "").replace("just now", "a moment ago");
 /** `14:05`, `yesterday`, `21 December`: what follows "since". */
 const sinceWords = (iso: string, now: Date, locale?: string): string =>
   new Date(iso).getTime() >= dayStart(now)
@@ -230,7 +233,7 @@ export function foundWords(count: number, connecting: boolean): { title: string;
   return {
     title: connecting
       ? `This repository already has ${plural(count, "board")}`
-      : `The backup has ${plural(count, "board")} that ${one ? "isn't" : "aren't"} here`,
+      : `${plural(count, "board")} ${one ? "isn't" : "aren't"} here now`,
     description: one
       ? "Bring it back here? It is added as a board, as it was last saved."
       : "Bring them back here? Each is added as a board, as it was last saved.",
