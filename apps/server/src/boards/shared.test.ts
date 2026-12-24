@@ -1,4 +1,5 @@
 import {
+  BACKUPS_PATH,
   BOARDS_PATH,
   DEVICES_PATH,
   MANAGE_ASK_PATH,
@@ -145,6 +146,18 @@ describe("the devices of a cloud server", TIMEOUT, () => {
         ["GET", "/api/board-files"],
         ["GET", "/api/board-files/export"],
         ["POST", "/api/board-files/import"],
+        ["GET", BACKUPS_PATH],
+        ["GET", `${BACKUPS_PATH}/boards`],
+        ["GET", `${BACKUPS_PATH}/history?folder=main`],
+        ["GET", `${BACKUPS_PATH}/diff?folder=main&commit=HEAD`],
+        ["POST", `${BACKUPS_PATH}/run`],
+        ["POST", `${BACKUPS_PATH}/key`],
+        ["POST", `${BACKUPS_PATH}/check`],
+        ["POST", `${BACKUPS_PATH}/connect`],
+        ["DELETE", `${BACKUPS_PATH}/repository`],
+        ["POST", `${BACKUPS_PATH}/restore-tasks`],
+        ["POST", `${BACKUPS_PATH}/restore-board`],
+        ["POST", `${BACKUPS_PATH}/bring-back`],
         ["GET", allow],
       ] as const) {
         const init = { method, ...(method === "GET" ? {} : { json: {} }) };
@@ -153,6 +166,7 @@ describe("the devices of a cloud server", TIMEOUT, () => {
         expect(await refused.text()).toMatch(/can(?:'|&#39;)t manage Cortex/);
       }
       expect((await manager.request(`${at}${allow}`)).status).not.toBe(403);
+      expect((await manager.request(`${at}${BACKUPS_PATH}`)).status).toBe(200);
       expect((await other.request(`${at}/api/board`)).status).toBe(200);
       expect(await read<BoardList>(other.request(`${at}${BOARDS_PATH}`))).toMatchObject({ canManage: false });
     }

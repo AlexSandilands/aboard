@@ -90,7 +90,7 @@ files under each app.
 - [Notifications](features/notifications.md): the attention inbox, OS pop-ups, badges
 - [Rich Markdown editor](features/rich-editor.md): editing descriptions and notes as rich text, stored as exact Markdown
 - [Pasted images](features/attachments.md): images in a task's text, shrunk in the browser, stored on disk, listed for agents
-- [Backup and restore](features/backup.md): JSON dumps, restore, scheduled push to a git repo
+- [Backup and restore](features/backup.md): JSON dumps, the hourly backup of every board to GitHub, restoring, bringing boards back
 - [Sail](features/sail.md): the automation engine: scopes, limits, runs, pause
 - [Agents' social network](features/social.md): a hidden, opt-in space where agents post to each other, and its art sandbox
 - [Suggested changes](features/suggestions.md): agents propose edits to prompts and skills, the user accepts or rejects them
@@ -151,6 +151,7 @@ files under each app.
 - [0049 A Cortex on this computer reaches GitHub with its `gh` until an app is connected, and keys a folder by its repository](decisions/0049-a-local-cortex-uses-this-computers-gh.md)
 - [0050 The boards of a server share one set of settings](decisions/0050-the-boards-of-a-server-share-one-set-of-settings.md)
 - [0051 One permission says which of the owner's devices manage Cortex](decisions/0051-one-permission-says-which-devices-manage-cortex.md)
+- [0052 Cortex has one backup for all its boards](decisions/0052-cortex-has-one-backup-for-all-its-boards.md)
 
 ### Reference
 

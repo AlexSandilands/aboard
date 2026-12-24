@@ -24,7 +24,8 @@ import { openDatabase, type Db } from "../db/database.ts";
 import type { BoardRecord, DeletedBoard } from "../db/repos/boards.ts";
 import { AppError, notFound } from "../errors.ts";
 import { machinesByDevice, serverMachines } from "../fleet/cortex/deviceMachines.ts";
-import { CLOUD_MACHINE_NAME } from "../integrations/backup/cloudBackup.ts";
+import { CLOUD_MACHINE_NAME, createCortexBackup, type CortexBackup } from "../cortexBackup/index.ts";
+import { takeOverBackups } from "../cortexBackup/takeOver.ts";
 import { defaultRunGit } from "../integrations/backup/backup.ts";
 import type { IntegrationOverrides } from "../integrations/deps.ts";
 import { createSharedGitLogins } from "../integrations/index.ts";
@@ -120,6 +121,8 @@ export interface BoardHost extends Boards {
   serverMoves: ServerMoves | null;
   /** A Cortex's: boards brought from the old board server's folder, and board files. */
   bringing: BoardBringing | null;
+  /** A Cortex's: the backup of every board to one GitHub repository. */
+  backup: CortexBackup | null;
 }
 
 /**
@@ -393,11 +396,6 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
       const ownName = named && !named.machineNameIsDefault ? named.machineName : null;
       return boardMachineName(ownName ?? CLOUD_MACHINE_NAME, record);
     },
-    otherBackupRemote: () =>
-      records()
-        .filter((record) => record.id !== id)
-        .map((record) => runtimes.get(record.id)?.ctx?.services.settings.get().backupRemote)
-        .find((remote) => remote) ?? null,
     db: store.db,
     devices: store.devices,
     connectors: store.connectors,
@@ -443,6 +441,7 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
     ownRunner: () => overrides?.cortexOwnRunner?.() ?? deps.ownRunner?.() ?? null,
     ownRunnerDevice: () => overrides?.cortexOwnRunnerDevice?.() ?? deps.ownRunnerDevice?.() ?? null,
     bringing: () => host.bringing,
+    backup: () => host.backup,
     used() {
       const now = Date.now();
       if (now - (usedAt.get(id) ?? 0) < USED_EVERY_MS || store.boards.get(id)?.archivedAt !== null) return;
@@ -492,6 +491,7 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
     if (!started || !runtime.ctx || runtime.stop || !record || held.has(runtime.id)) return;
     const { ctx } = runtime;
     const work = record.archivedAt === null ? startWork : startArchived;
+    if (record.archivedAt === null) host.backup?.opened(record.id);
     const begin = () => work(ctx, { pollers: config.pollers });
     // Its lines say which board they are about, once there is another.
     runtime.stop = record.first ? begin() : withLogPrefix(`[${record.name}]`, begin);
@@ -898,6 +898,7 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
     refuseWhileLeaving: (what) => refuseWhileLeaving(what),
     serverMoves: null,
     bringing: null,
+    backup: null,
     projectMoves: null as unknown as ProjectMoves,
     store,
     config,
@@ -1121,7 +1122,10 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
     start() {
       started = true;
       for (const runtime of runtimes.values()) start(runtime);
-      if (config.pollers) copies?.start();
+      if (config.pollers) {
+        copies?.start();
+        host.backup?.start();
+      }
       host.serverMoves?.start();
       const bringing = host.bringing;
       if (bringing) {
@@ -1136,6 +1140,7 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
     },
     close() {
       host.serverMoves?.close();
+      host.backup?.stop();
       clearInterval(sweepTimer);
       copies?.stop();
       mirror.flush();
@@ -1162,6 +1167,15 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
     ownRunner: () => overrides?.cortexOwnRunner?.() ?? deps.ownRunner?.() ?? null,
     ...(overrides?.bringCrash ? { crash: overrides.bringCrash } : {}),
   });
+  if (config.role === "cortex") {
+    host.backup = createCortexBackup(host, {
+      log,
+      now,
+      runGit: overrides?.backupGit ?? defaultRunGit,
+      ...(overrides?.backupSsh ? { ssh: overrides.backupSsh } : {}),
+      fetch: overrides?.backupFetch ?? fetch,
+    });
+  }
   host.projectMoves = createProjectMoves(host, {
     log,
     ...(overrides?.projectMoveCrash ? { crash: overrides.projectMoveCrash } : {}),
@@ -1226,6 +1240,14 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
       inMemory ? [] : records().map((b) => ({ name: b.name, dbPath: boardConfig(config, b).dbPath })),
       log,
     );
+    if (!inMemory && config.role === "cortex") {
+      const places = everyRecord().map((record) => {
+        const { dbPath, homeDir } = boardConfig(config, record);
+        return { id: record.id, first: record.first, name: record.name, dbPath, clone: join(homeDir, "backup") };
+      });
+      const cookieSecret = config.signIn?.cookieSecret ?? null;
+      takeOverBackups(store, places, { homeDir: config.homeDir, cookieSecret, now, log });
+    }
     for (const record of everyRecord()) runtimes.set(record.id, open(record));
     // No board left running happens only by a move of the server (ADR 0043): it starts, to show where they went, and with every
     // board that opens moved away, one that doesn't stays where it was.

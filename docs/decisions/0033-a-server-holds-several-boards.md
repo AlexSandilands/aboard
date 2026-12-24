@@ -1,6 +1,7 @@
 # 0033 A server holds several boards, each a database and folder of its own
 
-Status: Accepted. Amended by [0037](0037-a-board-moves-by-copy-and-the-old-one-goes-off-first.md): a board that moves
+Status: Accepted. Amended by [0052](0052-cortex-has-one-backup-for-all-its-boards.md) (one backup for all boards) and
+[0037](0037-a-board-moves-by-copy-and-the-old-one-goes-off-first.md): a board that moves
 away is archived even when it is the last that runs. Amended by [0038](0038-a-machine-works-for-every-board-of-one-server.md):
 a machine works for every board of one server. Amended by
 [0050](0050-the-boards-of-a-server-share-one-set-of-settings.md): settings, Sail, custom automations and skills are the

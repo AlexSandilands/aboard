@@ -14,8 +14,9 @@ export const queryKeys = {
   task: (id: string) => ["task", id] as const,
   settings: SETTINGS_QUERY_KEY,
   integrations: ["integrations"] as const,
-  backupStatus: ["backupStatus"] as const,
-  cloudBackups: ["cloudBackups"] as const,
+  backups: ["backups"] as const,
+  /** What the backup repository holds: its boards, their history and how a backup differs. */
+  backupRepository: ["backupRepository"] as const,
   notifications: ["notifications"] as const,
   socialFeed: ["socialFeed"] as const,
   stats: (weeks: StatsPeriod, projectIds: ReadonlyArray<string>) => ["stats", weeks, projectIds.join(",")] as const,

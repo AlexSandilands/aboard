@@ -180,11 +180,11 @@ describe("the boards of a server", TIMEOUT, () => {
     ]);
   });
 
-  it("makes a board with the settings and the Sail of every other, and a name and a backup of its own", async () => {
+  it("makes a board with the settings and the Sail of every other", async () => {
     const s = await boardsServer();
     await s.json("/api/settings", {
       method: "PATCH",
-      json: { autoReview: true, t3Token: "secret", backupEnabled: true, machineName: "desk" },
+      json: { autoReview: true, t3Token: "secret" },
     });
     await s.json("/api/sail/engine", { method: "PATCH", json: { maxConcurrent: 4 } });
     const services = () => s.host.contexts().map((ctx) => ctx.services);
@@ -194,10 +194,6 @@ describe("the boards of a server", TIMEOUT, () => {
     expect(await s.json<AppSettings>(`/b/${id}/api/settings`)).toMatchObject({
       autoReview: true,
       t3TokenSet: true,
-      // Its folder in the backup repo, beside the first board's.
-      machineName: "desk-personal",
-      machineNameIsDefault: true,
-      backupEnabled: false,
     });
     const { sail } = services()[1]!;
     expect(sail.engine()).toMatchObject({ maxConcurrent: 4 });

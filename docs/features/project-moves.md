@@ -167,7 +167,7 @@ machines the same way ([Fleet](fleet.md#projects-on-a-machine)).
 
 | Option                                       | Why not chosen                                               |
 | -------------------------------------------- | ------------------------------------------------------------ |
-| Through the git backup, as **Move tasks…**   | Renumbers everything and leaves archived copies; see the ADR |
+| Through the git backup, as moving tasks was  | Renumbers everything and leaves archived copies; see the ADR |
 | Going to the other board as soon as it moves | Hides the folder notes the owner may have to act on          |
 | A button on each lane                        | Noise on every lane for something done rarely                |
 

@@ -9,21 +9,20 @@ import { z } from "zod";
 /** Bumped when the layout of the dump (files, keys) changes, not when the schema does. */
 export const BACKUP_FORMAT_VERSION = 1;
 
-// The git backup repo holds one folder per machine, so several machines can share one repo:
+// The git backup repo holds one folder per board (docs/features/backup.md#the-repository):
 //
 //   backup.json        BackupRepoIndex: marks the repo as ours and versions this layout
-//   laptop/            one machine's dump, in the folder layout above (manifest.json, tasks/, ...)
-//   desktop/
+//   main/              one board's dump, in the folder layout above (manifest.json, tasks/, ...)
+//   personal/
 //
-// Each machine writes only its own folder, and backup.json holds nothing per machine, so two machines pushing to
-// the same repo never conflict. Whose folder is whose is in each folder's manifest (instanceId). A dump's own
-// layout didn't change, so it keeps BACKUP_FORMAT_VERSION; the repo layout has a version of its own. A flat repo
-// (a dump at the root, from before machine folders) is moved into this machine's folder by the next backup run.
+// Several servers can share one: each writes only its own boards' folders, and backup.json holds nothing of any, so two
+// that push to it conflict only when both give a new board the same free name before either has the other's. Whose folder is whose is in each folder's manifest (instanceId). A flat repo (a dump at
+// the root, from before folders) is moved into a folder by the next backup.
 
-/** Bumped when the repo layout (backup.json, the machine folders) changes. */
+/** Bumped when the repo layout (backup.json, the boards' folders) changes. */
 export const BACKUP_REPO_FORMAT_VERSION = 1;
 
-/** `backup.json` at the root of a git backup repo. Nothing in it is per machine: see the layout above. */
+/** `backup.json` at the root of a git backup repo. Nothing in it is of one board: see the layout above. */
 export const BackupRepoIndex = z.object({
   /** The product id, so the board never writes into another app's repo. */
   app: z.string(),
@@ -32,7 +31,7 @@ export const BackupRepoIndex = z.object({
 });
 export type BackupRepoIndex = z.infer<typeof BackupRepoIndex>;
 
-/** Longest machine name: it is a folder name in the repo. */
+/** Longest machine name: it can be a folder name in the repo. */
 export const MACHINE_NAME_MAX = 64;
 /**
  * Folders a flat dump has at its root, so a machine folder can't be mistaken for part of one (its files, and
@@ -43,7 +42,7 @@ const RESERVED_MACHINE_NAMES = new Set(["tasks", "events", "attachments"]);
 const WINDOWS_DEVICE_NAME = /^(con|prn|aux|nul|com[0-9]|lpt[0-9])(\..*)?$/i;
 
 /**
- * A machine's name, which is its folder in the backup repo: letters, digits, ".", "_" and "-", starting with a letter
+ * A machine's name, and what a folder in the backup repo can be called: letters, digits, ".", "_" and "-", starting with a letter
  * or digit (so it can't be ".git"), and none of the names below, so it is a valid folder name on every OS.
  */
 export const MachineName = z
@@ -69,19 +68,34 @@ export function machineNameFrom(hostname: string): string {
   return MachineName.safeParse(name).success ? name : "machine";
 }
 
-/**
- * The default machine name of a board beside the server's first one, whose name is `base`: each board is a machine of its
- * own to the backup repo, so `laptop` and `laptop-personal` can share one.
- */
-export function boardMachineName(base: string, board: { id: string; name: string }): string {
-  const named = board.name
+/** A board's name as part of a folder's: "Café & Co." is `cafe-co`, and one with no letter of ours is empty. */
+const slugOf = (name: string): string =>
+  name
     .normalize("NFKD")
     .replace(/\p{M}/gu, "")
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-|-$/g, "");
-  const ending = `-${named || board.id}`.slice(0, MACHINE_NAME_MAX / 2).replace(/-$/, "");
+
+/** The default machine name of a board beside the server's first one, whose name is `base`: `laptop-personal`. */
+export function boardMachineName(base: string, board: { id: string; name: string }): string {
+  const ending = `-${slugOf(board.name) || board.id}`.slice(0, MACHINE_NAME_MAX / 2).replace(/-$/, "");
   return machineNameFrom(`${base.slice(0, MACHINE_NAME_MAX - ending.length)}${ending}`);
+}
+
+/**
+ * What a new board's folder in the backup repo is called: its name, and with a number behind it when `taken` has that,
+ * ignoring case as Windows and macOS do.
+ */
+export function backupFolderName(board: { id: string; name: string }, taken: Iterable<string>): string {
+  const used = new Set([...taken].map((name) => name.toLowerCase()));
+  // Room for the number.
+  const slug = slugOf(board.name)
+    .slice(0, MACHINE_NAME_MAX - 6)
+    .replace(/-$/, "");
+  const base = [slug, `board-${slug}`].find((name) => slug && MachineName.safeParse(name).success) ?? board.id;
+  if (!used.has(base.toLowerCase())) return base;
+  for (let n = 2; ; n += 1) if (!used.has(`${base}-${n}`.toLowerCase())) return `${base}-${n}`;
 }
 
 /** One table row as stored: column name to value. */
@@ -98,12 +112,23 @@ export const BackupManifest = z.object({
   /** Rows per table, checked after a restore. */
   counts: z.record(z.string(), z.number().int().min(0)),
   /**
-   * The board that wrote this dump into a backup repo, which owns its machine folder. Absent from dumps taken by
-   * hand and from backups made before machine folders.
+   * The board that wrote this dump into a backup repo, which owns its folder. Absent from dumps taken by hand and from
+   * backups made before folders.
    */
   instanceId: z.string().optional(),
-  /** That machine's name when it wrote the dump. Absent like instanceId. */
+  /** The computer it was on (before one backup for every board, the folder's name). Absent like instanceId. */
   machineName: z.string().optional(),
+  /** What a list of the repo's boards shows of it. Absent from backups made before one backup for every board. */
+  board: z
+    .object({
+      name: z.string(),
+      color: z.number(),
+      archived: z.boolean(),
+      /** The tasks on it, without those in its trash. */
+      tasks: z.number().int().min(0),
+    })
+    .optional()
+    .catch(undefined),
 });
 export type BackupManifest = z.infer<typeof BackupManifest>;
 
@@ -156,9 +181,9 @@ export const BoardDump = z.object({
   skills: z.array(BackupRow).default([]),
   /** Suggested changes to prompts and skills. Dumps taken before them have none. */
   suggestions: z.array(BackupRow).default([]),
-  /** Tasks this board moved in from other machines (`transfers.json`, read by them). Dumps from before have none. */
+  /** Tasks this board took over from another machine's backup, while that could be done. Kept as they were. */
   task_transfers: z.array(BackupRow).default([]),
-  /** Other boards' moves of this board's tasks it has acted on. Dumps from before moves have none. */
+  /** Other boards' moves of this board's tasks it acted on, while they could be made. */
   applied_transfers: z.array(BackupRow).default([]),
   /** Projects this board sent to or took from another board of its server, and where each task that left went. Dumps from before project moves have none. */
   project_moves: z.array(BackupRow).default([]),
@@ -176,38 +201,30 @@ export const BoardDump = z.object({
 });
 export type BoardDump = z.infer<typeof BoardDump>;
 
-export const BACKUP_INTERVAL_MIN = 5;
-export const BACKUP_INTERVAL_MAX = 24 * 60;
-
-/** Scheduled backup to a git repo. Machine-specific, so these settings are never part of a dump. */
-export const BackupSettings = z.object({
-  backupEnabled: z.boolean(),
-  /** Local clone the dump is written to and committed in. */
-  backupDir: z.string().nullable(),
-  /** Remote to push to (and clone from when backupDir is empty); null keeps commits local. */
-  backupRemote: z.string().nullable(),
-  backupIntervalMinutes: z.number().int().min(BACKUP_INTERVAL_MIN).max(BACKUP_INTERVAL_MAX),
-  /** This machine's folder in the backup repo: the name set in Settings, else one made from the host name. */
-  machineName: z.string(),
-  /** Whether machineName is the host name's default (nothing set). */
-  machineNameIsDefault: z.boolean(),
-});
-export type BackupSettings = z.infer<typeof BackupSettings>;
-
-/** The last scheduled (or manual) backup run. Times are ISO strings; null means never. */
+/** How the backup to GitHub is doing. Times are ISO strings; null means never. */
 export const BackupStatus = z.object({
   running: z.boolean(),
+  /** When a run last ended, since the server started. */
   lastRunAt: z.string().nullable(),
-  /** When a commit was last made (runs with no changes don't commit). */
-  lastCommitAt: z.string().nullable(),
-  lastCommit: z.string().nullable(),
-  lastPushAt: z.string().nullable(),
-  /** When a run last ended with nothing wrong, whether or not there was anything new to push. */
+  /** When one last ended with nothing wrong, whether or not there was anything new to push. */
   lastSuccessAt: z.string().nullable(),
-  /** Set when the last run failed or could not push; cleared by the next clean run. */
+  /** Set when the last run failed or couldn't push; cleared by the next clean run. */
   lastError: z.string().nullable(),
+  /** The first run that failed since the last good one; null while all is well. */
+  failingSince: z.string().nullable(),
 });
 export type BackupStatus = z.infer<typeof BackupStatus>;
+
+/** A board a backup had to leave out: the others are backed up, and its last backup stays. */
+export const UnreadBoard = z.object({
+  id: z.string(),
+  name: z.string(),
+  since: z.string(),
+  error: z.string(),
+  /** Whether an earlier backup has it. */
+  saved: z.boolean(),
+});
+export type UnreadBoard = z.infer<typeof UnreadBoard>;
 
 /** How one of a cloud server's copies in its bucket is doing. Times are ISO strings; null means never. */
 const BucketCopy = z.object({
@@ -216,11 +233,17 @@ const BucketCopy = z.object({
   error: z.string().nullable(),
 });
 
-/** The bucket a cloud server copies itself to as it changes (docs/features/cortex.md#how-the-backups-are-doing). */
+/**
+ * The bucket a cloud server copies itself to as it changes (docs/features/cortex.md#how-the-backups-are-doing), with every
+ * board's images in one count.
+ */
 export const BucketStatus = z.object({
   name: z.string(),
   /** Litestream's copy. `lastCopiedAt` is when the last change got there, which is long ago on a quiet board. */
-  database: BucketCopy,
+  database: BucketCopy.extend({
+    /** How many boards aren't known to have a copy: their first is on its way, or they can't be opened to look. */
+    waiting: z.number().int(),
+  }),
   images: BucketCopy.extend({
     copied: z.number().int(),
     /** Not in the bucket yet. */
@@ -231,8 +254,8 @@ export const BucketStatus = z.object({
 });
 export type BucketStatus = z.infer<typeof BucketStatus>;
 
-// A cloud server's backup to a repository its owner makes on GitHub (docs/features/cortex.md#backup-to-a-github-repository).
-// It signs in with a deploy key it makes itself: the owner pastes the public half into the repository once.
+// Cortex's backup to a repository its owner makes on GitHub (docs/features/backup.md#connecting-a-repository). It signs in
+// with a deploy key it makes itself: the owner pastes the public half into the repository once.
 
 /** The GitHub repository in what someone pastes: any address of it, of a page in it, or `owner/name`. */
 export function githubRepositoryOf(text: string): GitHubRepository | null {
@@ -250,16 +273,41 @@ export function githubRepositoryOf(text: string): GitHubRepository | null {
     : null;
 }
 
-const CloudRepository = z
+const BackupRepository = z
   .string()
   .max(300)
   .refine((text) => githubRepositoryOf(text) !== null, "Paste the address of a repository on GitHub");
 
-/** How a cloud server's backups are doing, and under it what sets up the one to GitHub. DELETE disconnects it. */
-export const CLOUD_BACKUPS_PATH = "/api/backup/cloud";
+/** Why a backup to GitHub failed, in a sentence: what GitHub or the network said in words, else git's own. */
+export function backupFailure(error: string): string {
+  switch (deployKeyFailure(error)) {
+    case "key_missing":
+      return "GitHub refused the key: it was deleted there.";
+    case "read_only":
+      return "The key can't write to the repository.";
+    case "not_found":
+      return "GitHub doesn't open the repository to this key. It may have been deleted or renamed.";
+    case "error":
+      break;
+  }
+  if (
+    /could ?n.?t resolve host|could not resolve|unreachable|timed out|connection (?:refused|reset|closed)/i.test(error)
+  )
+    return "GitHub can't be reached.";
+  const said = error.trim();
+  return said
+    ? `${said.charAt(0).toUpperCase()}${said.slice(1)}${/[.!?]$/.test(said) ? "" : "."}`
+    : "It didn't say why.";
+}
 
-/** `POST /api/backup/cloud/key`: makes the key for a repository, or gives the one made for it and not used yet. */
-export const DeployKeyInput = z.object({ repository: CloudRepository });
+/**
+ * How Cortex's backups are doing (`Backups`), and under it everything that sets them up and restores from them. Only for
+ * who can manage Cortex.
+ */
+export const BACKUPS_PATH = "/api/backup";
+
+/** `POST /api/backup/key`: makes the key for a repository, or gives the one made for it and not used yet. */
+export const DeployKeyInput = z.object({ repository: BackupRepository });
 export type DeployKeyInput = z.infer<typeof DeployKeyInput>;
 
 export const DeployKey = z.object({
@@ -269,12 +317,10 @@ export const DeployKey = z.object({
   publicKey: z.string(),
   /** Where it is pasted. */
   keysUrl: z.string(),
-  /** What the repository's folder for this board is called unless the owner says otherwise. */
-  machineName: z.string(),
 });
 export type DeployKey = z.infer<typeof DeployKey>;
 
-/** `POST /api/backup/cloud/check`: whether the key made last opens its repository, and what that holds. */
+/** `POST /api/backup/check`: whether the key made last opens its repository, and what that holds. */
 export const DeployKeyCheck = z.object({
   /**
    * ready: the server can push. key_missing: GitHub doesn't know the key. read_only: it was added without write access.
@@ -285,12 +331,39 @@ export const DeployKeyCheck = z.object({
   message: z.string().nullable(),
   /** What the repository holds: nothing yet, a backup of ours, or something else the board won't write into. */
   content: z.enum(["empty", "backup", "other"]).nullable(),
-  /** The machine folders already in it. */
-  machines: z.array(z.lazy(() => BackupMachine)),
   /** Whether anybody can read the repository; null when GitHub couldn't be asked. */
   public: z.boolean().nullable(),
 });
 export type DeployKeyCheck = z.infer<typeof DeployKeyCheck>;
+
+/** What the owner of a repository that may not be private is told, and goes on with: that it is, or that nobody can tell. */
+export const OpenRepository = z.enum(["public", "unknown"]);
+export type OpenRepository = z.infer<typeof OpenRepository>;
+
+/**
+ * `POST /api/backup/connect`: backs up with the key made last from now on. Nothing goes to a repository that anybody can
+ * read, or that GitHub doesn't say is private, unless its owner was told so and goes on.
+ */
+export const ConnectBackupInput = z.object({
+  /** The key its owner was shown, which is for one repository: another one made since isn't what they agreed to. */
+  publicKey: z.string().min(1),
+  /** What they were told and go on with. */
+  evenIf: OpenRepository.nullable().default(null),
+});
+export type ConnectBackupInput = z.infer<typeof ConnectBackupInput>;
+
+/** `POST /api/backup/run`: backs up now. `evenIf` is the owner's answer to a backup that is `held`. */
+export const RunBackupInput = z.object({ evenIf: OpenRepository.nullable().default(null) });
+
+/** What the owner of a repository has to agree to before anything goes there; null when it is private. */
+export const openTo = (isPublic: boolean | null): OpenRepository | null =>
+  isPublic === null ? "unknown" : isPublic ? "public" : null;
+
+/** Whether what its owner agreed to covers how the repository turns out to be. */
+export const agreedTo = (evenIf: OpenRepository | null, isPublic: boolean | null): boolean => {
+  const open = openTo(isPublic);
+  return open === null || open === evenIf || evenIf === "public";
+};
 
 /** Sorts what GitHub says to a key that can't push into what its owner has to do. */
 export function deployKeyFailure(message: string): Exclude<DeployKeyCheck["status"], "ready"> {
@@ -300,15 +373,14 @@ export function deployKeyFailure(message: string): Exclude<DeployKeyCheck["statu
   return "error";
 }
 
-/** `POST /api/backup/cloud/connect`: backs up to the checked repository from now on, starting with one backup. */
-export const ConnectCloudBackupInput = z.object({ machineName: MachineName });
-export type ConnectCloudBackupInput = z.infer<typeof ConnectCloudBackupInput>;
-
-/** Both of a cloud server's backups (`GET /api/backup/cloud`). */
-export const CloudBackups = z.object({
+/**
+ * `GET /api/backup`: Cortex's backups. `POST /api/backup/connect` backs up to the checked repository from now on, starting
+ * with one backup, and `DELETE /api/backup/repository` stops it.
+ */
+export const Backups = z.object({
   /** Null without a bucket, which is set where the server is hosted. */
   bucket: BucketStatus.nullable(),
-  /** Null until a repository is connected. How the last backup went is in `GET /api/backup/status`. */
+  /** Null until a repository is connected. */
   repository: z
     .object({
       /** `owner/name`. */
@@ -318,27 +390,49 @@ export const CloudBackups = z.object({
       /** False when the key was sealed with another cookie secret: the backup stops until it is replaced. */
       keyReadable: z.boolean(),
       public: z.boolean().nullable(),
+      /**
+       * Why nothing is sent there: it became the backup of every board at the update, isn't known to be private, and its
+       * owner hasn't gone on with that yet (`RunBackupInput`). Null when backups go on.
+       */
+      held: OpenRepository.nullable(),
     })
     .nullable(),
-  /** The repository another board of this server is backed up to, which this one can be too; null when none is. */
-  otherBoardsRepository: z.string().nullable(),
+  status: BackupStatus,
+  /** The boards the last run couldn't read. */
+  unread: z.array(UnreadBoard),
+  /** How many boards are backed up: archived ones too. Without a repository, those the bucket copies. */
+  boards: z.number().int(),
+  /** How many the next backup saves for the first time. */
+  waiting: z.number().int(),
+  /**
+   * Whether the only board here is the empty one Cortex started with. Boards brought back can take its place, and their
+   * settings that of Cortex's own, which may be set by then (`BringBackInput.replaceStarter`).
+   */
+  starter: z.boolean(),
 });
-export type CloudBackups = z.infer<typeof CloudBackups>;
+export type Backups = z.infer<typeof Backups>;
 
-/** A machine folder in the backup repo (`GET /api/backup/machines`). */
-export const BackupMachine = z.object({
+/** A board in the backup repo, as it was last saved (`GET /api/backup/boards`). */
+export const BackedUpBoard = z.object({
   folder: z.string(),
-  /** The board that owns the folder; null for a backup made before machine folders. */
-  instanceId: z.string().nullable(),
-  machineName: z.string().nullable(),
-  /** Whether it is this board's folder. */
-  current: z.boolean(),
-  /** When a commit last touched the folder, as of the clone's last pull; null before its first commit. */
-  lastCommitAt: z.string().nullable(),
+  /** Its name when it was saved; a backup from before that was kept goes by its folder's. */
+  name: z.string(),
+  color: z.number(),
+  tasks: z.number().int(),
+  /** When a backup last changed it, as of the clone's last pull. */
+  savedAt: z.string().nullable(),
+  /** The computer that saved it. */
+  savedBy: z.string().nullable(),
+  /** The board on Cortex it is a backup of; null when that was deleted, is on another server or can't be opened. */
+  boardId: z.string().nullable(),
+  /** Whether it is archived, so read-only: the board here, or, for one that isn't, as it was saved and comes back. */
+  archived: z.boolean(),
+  /** The board on Cortex that was made from it, while that is here. */
+  broughtBackAs: z.string().nullable(),
 });
-export type BackupMachine = z.infer<typeof BackupMachine>;
+export type BackedUpBoard = z.infer<typeof BackedUpBoard>;
 
-/** A commit of the backup repo that touched a machine's folder (`GET /api/backup/history`). */
+/** A backup of one board: a commit that touched its folder (`GET /api/backup/history`). */
 export const BackupCommit = z.object({
   commit: z.string(),
   shortCommit: z.string(),
@@ -347,11 +441,19 @@ export const BackupCommit = z.object({
 });
 export type BackupCommit = z.infer<typeof BackupCommit>;
 
-/** A task in a backup that the board doesn't have (`missing`), or has with other contents (`changed`). */
+/** `GET /api/backup/history`: a board's backups, newest first, a page at a time (`before`: the last one of the page before). */
+export const BackupHistory = z.object({
+  commits: z.array(BackupCommit),
+  /** Whether there are earlier ones. */
+  more: z.boolean(),
+});
+export type BackupHistory = z.infer<typeof BackupHistory>;
+
 /** A task's number in a backup: `42`, or `"E7"` for one a connected machine numbered (see `taskNumberValue`). */
 export const BackupTaskNumber = z.union([z.number().int().positive(), z.string().regex(/^[A-Z][A-Z0-9]{0,2}\d+$/)]);
 export type BackupTaskNumber = z.infer<typeof BackupTaskNumber>;
 
+/** A task in a backup that the board doesn't have, or only in its trash (`missing`), or has with other contents (`changed`). */
 export const BackupDiffTask = z.object({
   /**
    * Its number in the backup, which a restore takes unless another task holds it by now: `42`, or `"E7"` for one a
@@ -377,30 +479,24 @@ export const BackupDiffTask = z.object({
 });
 export type BackupDiffTask = z.infer<typeof BackupDiffTask>;
 
-/** How a commit's backup of a machine differs from the board (`GET /api/backup/diff`). */
+/** Which backup of which board: a commit of the backup repo (default the latest) and a board's folder in it. */
+export const BackupSource = z.object({
+  folder: z.string().min(1),
+  commit: z.string().min(1).optional(),
+});
+export type BackupSource = z.infer<typeof BackupSource>;
+
+/** How a commit's backup of a board differs from that board now (`GET /api/backup/diff`). */
 export const BackupDiff = z.object({
   commit: z.string(),
-  folder: z.string(),
-  /** Whether the folder is another machine's, so restoring the whole board asks whether to take it over. */
-  otherMachine: z.boolean(),
   /** Tasks in the backup and on the board, missing ones and changed ones. */
   counts: z.object({ backup: z.number(), board: z.number(), missing: z.number(), changed: z.number() }),
   tasks: z.array(BackupDiffTask),
 });
 export type BackupDiff = z.infer<typeof BackupDiff>;
 
-/** Which backup to restore from: a commit of the backup repo (default HEAD) and a machine's folder (default ours). */
-export const BackupSource = z.object({
-  commit: z.string().min(1).optional(),
-  machine: z.string().min(1).optional(),
-});
-export type BackupSource = z.infer<typeof BackupSource>;
-
-export const RestoreTasksInput = BackupSource.extend({
-  numbers: z.array(BackupTaskNumber).min(1),
-  /** Replace tasks that are still on the board. */
-  force: z.boolean().optional(),
-});
+/** Replaces those tasks on the board the folder is a backup of, or brings them back to it. */
+export const RestoreTasksInput = BackupSource.extend({ numbers: z.array(BackupTaskNumber).min(1) });
 export type RestoreTasksInput = z.infer<typeof RestoreTasksInput>;
 
 export const RestoreTasksResult = z.object({
@@ -417,206 +513,28 @@ export const RestoreTasksResult = z.object({
 });
 export type RestoreTasksResult = z.infer<typeof RestoreTasksResult>;
 
-/** The word typed to confirm replacing the whole board. */
-export const RESTORE_CONFIRM_WORD = "RESTORE";
+/**
+ * Whether boards that come take the place of the untouched starter board, and their settings that of Cortex's: only when
+ * the window said so (`Backups.starter`). Otherwise they come beside it, and what is set in Cortex stays.
+ */
+const ReplaceStarter = z.object({ replaceStarter: z.boolean().default(false) });
 
-export const RestoreBoardInput = BackupSource.extend({
-  confirm: z.literal(RESTORE_CONFIRM_WORD),
-  /**
-   * Needed when the folder is another machine's: `take-over` makes it this machine's folder (new hardware, same
-   * board); `new-board` keeps backing up to this machine's own folder.
-   */
-  otherMachine: z.enum(["take-over", "new-board"]).optional(),
-});
+/** `POST /api/backup/restore-board`: the whole board as it was. One that isn't on Cortex is added as a board. */
+export const RestoreBoardInput = BackupSource.extend(ReplaceStarter.shape);
 export type RestoreBoardInput = z.infer<typeof RestoreBoardInput>;
 
 export const RestoreBoardResult = z.object({
-  counts: z.record(z.string(), z.number()),
-  /** The copy of the board as it was before the restore, beside the database; null for an in-memory one. */
+  board: z.object({ id: z.string(), name: z.string() }),
+  /** Whether it was added, rather than put in place of the board that is here. */
+  added: z.boolean(),
+  /** The copy of the board as it was before the restore, beside the database; null for one that was added. */
   safetyCopy: z.string().nullable(),
-  /** The machine folder this machine backs up to from now on, when it took one over. */
-  tookOver: z.string().nullable(),
 });
 export type RestoreBoardResult = z.infer<typeof RestoreBoardResult>;
 
-export const BackupRemoteCheck = z.object({
-  /**
-   * reachable: git can read it. auth_failed: git has no working sign-in for it. not_found: no such repo (GitHub also
-   * says this for a private repo the signed-in account can't see). error: anything else, such as being offline.
-   */
-  status: z.enum(["reachable", "auth_failed", "not_found", "error"]),
-  /** git's own message when it isn't reachable. */
-  message: z.string().nullable(),
-  /** What a reachable repo holds: nothing yet, a backup of ours, or something else the board won't write into. */
-  content: z.enum(["empty", "backup", "other"]).nullable(),
-  /** The machine folders already in a backup repo (their lastCommitAt is null: only the latest commit is read). */
-  machines: z.array(BackupMachine),
-});
-export type BackupRemoteCheck = z.infer<typeof BackupRemoteCheck>;
+/** `POST /api/backup/bring-back`: adds each as a board of its own, as it was last saved. All of them, or none. */
+export const BringBackInput = ReplaceStarter.extend({ folders: z.array(z.string().min(1)).min(1).max(100) });
+export type BringBackInput = z.infer<typeof BringBackInput>;
 
-// Moving tasks between machines (docs/features/backup.md#moving-tasks-between-machines). The board that takes a task
-// records a transfer; its backup writes it to its machine folder's transfers.json, and the machine the task came from
-// reads it there after its next pull and archives its copy (applyTransfer). Copies record nothing.
-
-/** One move of a task from one board to another: a row of `task_transfers`, in camelCase. */
-export const TaskTransfer = z.object({
-  transferId: z.string().min(1),
-  taskId: z.string().min(1),
-  /** The machine folder the task was taken from. */
-  from: z.string(),
-  /** The board that owned that folder, which archives its copy; null for a folder no board has claimed. */
-  fromInstanceId: z.string().nullable(),
-  fromNumber: z.number().int(),
-  /** The task's updatedAt in the backup it was taken from: a later one on the source means it changed since. */
-  sourceUpdatedAt: z.string(),
-  toMachine: z.string(),
-  toInstanceId: z.string(),
-  toNumber: z.number().int(),
-  at: z.string(),
-});
-export type TaskTransfer = z.infer<typeof TaskTransfer>;
-
-/** A transfer as a `task_transfers` row (what transfers.json holds). */
-export const transferRow = (t: TaskTransfer): BackupRow => ({
-  transfer_id: t.transferId,
-  task_id: t.taskId,
-  from_machine: t.from,
-  from_instance_id: t.fromInstanceId,
-  from_number: t.fromNumber,
-  source_updated_at: t.sourceUpdatedAt,
-  to_machine: t.toMachine,
-  to_instance_id: t.toInstanceId,
-  to_number: t.toNumber,
-  at: t.at,
-});
-
-/** A `task_transfers` row (from a database or another machine's transfers.json) as a transfer; null if malformed. */
-export function transferFromRow(row: BackupRow): TaskTransfer | null {
-  const parsed = TaskTransfer.safeParse({
-    transferId: row.transfer_id,
-    taskId: row.task_id,
-    from: row.from_machine,
-    fromInstanceId: row.from_instance_id ?? null,
-    fromNumber: row.from_number,
-    sourceUpdatedAt: row.source_updated_at,
-    toMachine: row.to_machine,
-    toInstanceId: row.to_instance_id,
-    toNumber: row.to_number,
-    at: row.at,
-  });
-  return parsed.success ? parsed.data : null;
-}
-
-export const TransferMode = z.enum(["move", "copy"]);
-export type TransferMode = z.infer<typeof TransferMode>;
-
-/** How a project in another machine's backup maps onto this board: how it was matched, or null for "you pick". */
-export const ImportProject = z.object({
-  /** The project's id in the backup. */
-  id: z.string(),
-  title: z.string(),
-  /** Its repo's origin, as that machine last saw it; null when it has none (or the backup is older). */
-  remote: z.string().nullable(),
-  /** The project here its tasks go into unless another is picked; null when none matched. */
-  matchId: z.string().nullable(),
-  matchedBy: z.enum(["id", "remote", "name"]).nullable(),
-});
-export type ImportProject = z.infer<typeof ImportProject>;
-
-/** A task in another machine's backup, offered for moving or copying here. */
-export const ImportTask = z.object({
-  taskId: z.string(),
-  /** Its number on that machine. */
-  number: z.number(),
-  title: z.string(),
-  status: z.string(),
-  kind: z.string(),
-  projectId: z.string(),
-  /** The epic it belongs to on that machine; null when it's in none. The epic may not be in the backup. */
-  epicId: z.string().nullable(),
-  archived: z.boolean(),
-  /**
-   * no: not here. here: on this board, so it can't come in again. archived: an archived copy is here (it was moved
-   * away, or archived by hand), which a move or copy replaces and unarchives.
-   */
-  onBoard: z.enum(["no", "here", "archived"]),
-  /** An agent session or Sail run was going on it at that machine's backup: it can be copied, not moved. */
-  busy: z.boolean(),
-  /** The machine that holds it on that board, which has to give it back there before it can move; null otherwise. */
-  heldBy: z.string().nullable().optional(),
-  /** Where it went when it was already moved off that machine: move it from there instead. Null otherwise. */
-  movedTo: z.object({ machine: z.string(), number: z.number() }).nullable(),
-});
-export type ImportTask = z.infer<typeof ImportTask>;
-
-/** `GET /api/backup/machines/:name/tasks`: another machine's latest backup, for moving or copying its tasks here. */
-export const MachineTasks = z.object({
-  folder: z.string(),
-  machineName: z.string().nullable(),
-  /** When a commit last touched the folder, as of the clone's last pull: how old what's offered is. */
-  lastCommitAt: z.string().nullable(),
-  commit: z.string(),
-  projects: z.array(ImportProject),
-  tasks: z.array(ImportTask),
-});
-export type MachineTasks = z.infer<typeof MachineTasks>;
-
-export const ImportTasksInput = z.object({
-  /** The other machine's folder (or its name). */
-  machine: z.string().min(1),
-  taskIds: z.array(z.string().min(1)).min(1),
-  mode: TransferMode,
-  /** Backup project id to the id of a project here, for projects that didn't match or should go elsewhere. */
-  projectMap: z.record(z.string(), z.string()).default({}),
-});
-export type ImportTasksInput = z.input<typeof ImportTasksInput>;
-
-export const ImportTaskResult = z.object({
-  taskId: z.string(),
-  /** Its number on the other machine. */
-  number: z.number(),
-  title: z.string(),
-  ok: z.boolean(),
-  /** Its number here, when it came in. */
-  boardNumber: z.number().nullable(),
-  error: z.string().nullable(),
-  /** Something worth saying about one that came in: a copy of a busy task, dropped links. */
-  warning: z.string().nullable(),
-});
-export type ImportTaskResult = z.infer<typeof ImportTaskResult>;
-
-export const ImportTasksResult = z.object({
-  mode: TransferMode,
-  results: z.array(ImportTaskResult),
-});
-export type ImportTasksResult = z.infer<typeof ImportTasksResult>;
-
-/**
- * `machine.json` in a machine's folder: what the board's tables don't hold about that machine, rewritten by each
- * backup run. Optional: older backups have none.
- */
-export const MachineInfo = z.object({
-  /** Each project's repo origin (normalizeRemote), by project id, for matching projects on another machine. */
-  remotes: z.record(z.string(), z.string()).default({}),
-  /** Tasks with an agent session or Sail run going at backup time, which another machine may copy, not move. */
-  busyTaskIds: z.array(z.string()).default([]),
-  /** Of those, the ones one of its machines holds, with that machine's name: it has to be taken back there first. */
-  heldBy: z.record(z.string(), z.string()).optional(),
-});
-export type MachineInfo = z.infer<typeof MachineInfo>;
-
-/**
- * A git remote reduced to host and path, so the SSH and HTTPS forms of one repo match:
- * `git@github.com:me/repo.git` and `https://github.com/me/repo` are both `github.com/me/repo`.
- */
-export function normalizeRemote(remote: string): string {
-  let s = remote.trim();
-  const scp = /^[^@/:]+@([^:/]+):(.*)$/.exec(s);
-  if (scp) s = `${scp[1]}/${scp[2]}`;
-  else s = s.replace(/^[a-z][a-z0-9+.-]*:\/\//i, "").replace(/^[^@/]*@/, "");
-  return s
-    .replace(/:\d+(?=\/)/, "")
-    .replace(/\.git\/?$/i, "")
-    .replace(/\/+$/, "")
-    .toLowerCase();
-}
+export const BringBackResult = z.object({ boards: z.array(z.object({ id: z.string(), name: z.string() })) });
+export type BringBackResult = z.infer<typeof BringBackResult>;

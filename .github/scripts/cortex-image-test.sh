@@ -260,7 +260,7 @@ for _ in $(seq 60); do
 done
 [ -n "$copy" ] || fail "the image isn't in the bucket"
 for _ in $(seq 60); do
-  database=$(api GET /api/backup/cloud | node -p 'JSON.stringify(JSON.parse(require("node:fs").readFileSync(0, "utf8")).bucket.database)')
+  database=$(api GET /api/backup | node -p 'JSON.stringify(JSON.parse(require("node:fs").readFileSync(0, "utf8")).bucket.database)')
   grep -qF '"lastCopiedAt":"' <<< "$database" && break
   sleep 0.5
 done
@@ -382,20 +382,29 @@ host_key=$(docker exec "$git_server" cat /etc/ssh/ssh_host_ed25519_key.pub) || f
 new_volume sixth
 start "${inside[@]}"
 healthy
-made=$(api POST /api/backup/cloud/key '{"repository":"kay/board-backup"}')
-found=$(api POST /api/backup/cloud/check '{}')
+api POST /api/boards '{"name":"Work","color":200}' > /dev/null
+made=$(api POST /api/backup/key '{"repository":"kay/board-backup"}')
+found=$(api POST /api/backup/check '{}')
 # GitHub's keys are pinned, so a server that only says it is GitHub gets nowhere.
 grep -qF "Host key verification failed" <<< "$found" || fail "it talked to a server that isn't GitHub: $found"
 docker exec "$server" sh -c 'mkdir -p /etc/ssh && echo "github.com $1" > /etc/ssh/ssh_known_hosts' sh "$host_key"
-found=$(api POST /api/backup/cloud/check '{}')
+found=$(api POST /api/backup/check '{}')
 [ "$(field status <<< "$found")" = key_missing ] || fail "a key nobody added should be missing: $found"
 docker exec "$git_server" sh -c 'echo "$1" >> /repos/.ssh/authorized_keys' sh "$(field publicKey <<< "$made")"
-found=$(api POST /api/backup/cloud/check '{}')
+found=$(api POST /api/backup/check '{}')
 [ "$(field status <<< "$found")" = ready ] || fail "the key should work: $found"
-backed_up=$(api POST /api/backup/cloud/connect '{"machineName":"cortex"}')
+# This git server doesn't say whether the repository is private, as GitHub's site would, so that has to be agreed to.
+agreed=$(node -p 'JSON.stringify({ publicKey: process.argv[1], evenIf: "unknown" })' "$(field publicKey <<< "$made")")
+backed_up=$(api POST /api/backup/connect "$agreed" | node -p 'JSON.stringify(JSON.parse(require("node:fs").readFileSync(0, "utf8")).status)')
 [ "$(field lastError <<< "$backed_up")" = null ] || fail "the backup failed: $backed_up"
 pushed=$(docker exec -u git "$git_server" git -C /repos/kay/board-backup.git ls-tree -r --name-only main)
-grep -q '^cortex/' <<< "$pushed" || fail "the repository has no backup: $pushed"
+for folder in main work; do
+  grep -qF "$folder/manifest.json" <<< "$pushed" || fail "the repository has no backup of the board $folder: $pushed"
+done
+commits=$(docker exec -u git "$git_server" git -C /repos/kay/board-backup.git rev-list --count main)
+[ "$commits" = 1 ] || fail "every board should be in one commit, not $commits"
+[ "$(api GET /api/backup/boards | node -p 'JSON.parse(require("node:fs").readFileSync(0, "utf8")).map((b) => b.name).sort().join()')" = "Main,Work" ] ||
+  fail "the backup doesn't list both boards"
 [ -z "$(docker exec "$server" sh -c 'ls /tmp')" ] || fail "something is left in the temp folder"
 stop
 

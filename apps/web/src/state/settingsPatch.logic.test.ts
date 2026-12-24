@@ -18,8 +18,6 @@ const baseSettings = (): AppSettings =>
     },
     notifications: { switches: { needs_you: true, pull_requests: true } },
     keybindings: { "board.search": "mod+k" },
-    backupDir: "/backups",
-    backupRemote: null,
     machineName: "laptop",
     machineNameIsDefault: true,
     t3TokenSet: false,
@@ -61,9 +59,8 @@ describe("applySettingsPatch", () => {
     });
   });
 
-  it("stores blank backup paths as none and never caches the token", () => {
-    const next = applySettingsPatch(baseSettings(), { backupDir: "", t3Token: "secret" });
-    expect(next.backupDir).toBeNull();
+  it("never caches the token", () => {
+    const next = applySettingsPatch(baseSettings(), { t3Token: "secret" });
     expect(next.t3TokenSet).toBe(true);
     expect(next).not.toHaveProperty("t3Token");
     expect(applySettingsPatch(next, { t3Token: null }).t3TokenSet).toBe(false);
