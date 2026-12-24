@@ -387,7 +387,9 @@ found=$(api POST /api/backup/check '{}')
 docker exec "$git_server" sh -c 'echo "$1" >> /repos/.ssh/authorized_keys' sh "$(field publicKey <<< "$made")"
 found=$(api POST /api/backup/check '{}')
 [ "$(field status <<< "$found")" = ready ] || fail "the key should work: $found"
-backed_up=$(api POST /api/backup/connect '{}' | node -p 'JSON.stringify(JSON.parse(require("node:fs").readFileSync(0, "utf8")).status)')
+# This git server doesn't say whether the repository is private, as GitHub's site would, so that has to be agreed to.
+agreed=$(node -p 'JSON.stringify({ publicKey: process.argv[1], evenIf: "unknown" })' "$(field publicKey <<< "$made")")
+backed_up=$(api POST /api/backup/connect "$agreed" | node -p 'JSON.stringify(JSON.parse(require("node:fs").readFileSync(0, "utf8")).status)')
 [ "$(field lastError <<< "$backed_up")" = null ] || fail "the backup failed: $backed_up"
 pushed=$(docker exec -u git "$git_server" git -C /repos/kay/board-backup.git ls-tree -r --name-only main)
 for folder in main work; do
