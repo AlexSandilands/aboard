@@ -196,7 +196,9 @@ Board task: #410. Owner only:
   whether or not the page still listens (`uploadParts`). One file is imported once
   while its boards are here (`boardFilesImported`). What came and is left to do is only in the import's answer, so the
   browser keeps it (`state/addedBoards.ts`): the window is on the Boards page again after its links led away, until
-  **Done**.
+  **Done**. Each import is kept under its own key and followed across tabs, so one tab's result or **Done** doesn't
+  touch another's. Where the browser can't store it, the window says to copy what is needed first, and has no **Open**,
+  which loads another page.
 
 The file is one header line of JSON (`BoardFileHeader`: format `boards`, version, id, where it came from, the computer
 and its runners, the machines and worktrees, and each board's name, pieces, counts and whether Sail is on for it; files

@@ -166,6 +166,6 @@ export const importBoardFile = (client: QueryClient) =>
       return api<BroughtBoards>(`${BOARD_FILES_PATH}/${upload.id}/import`, { method: "POST" });
     },
     // Here rather than in the window, which may be gone by the time the boards are built.
-    onSuccess: (brought, { file }) => useAddedBoards.getState().keep({ fileName: file.name, brought }),
+    onSuccess: (brought, { file }) => useAddedBoards.getState().keep(file.name, brought),
     onSettled: () => void client.invalidateQueries({ queryKey: queryKeys.boards }),
   });

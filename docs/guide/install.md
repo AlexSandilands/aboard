@@ -128,7 +128,7 @@ What comes after depends on how they came:
   nothing is left for you to do by hand. If something is, such as a machine to connect again, it stays until you click
   **Dismiss** in **What's left…**.
 - **From a file**, the result stays on the Boards page of the browser you added it in until you click **Done**, and
-  can't be shown again after that. Join your machines and save the work it lists first.
+  can't be shown again after that. If that browser can't save it, the window says so: copy what you need from it. Join your machines and save the work it lists first.
 
   That Cortex can't remove the old folder, which stays on the computer the file was written on. Keep it, or a copy of
   it, as it may be the only place with something the file doesn't have:

@@ -1,4 +1,4 @@
-import { BOARD_FILE_EXTENSION, type BoardFileHeader, type BroughtBoards } from "@repo/contracts";
+import { BOARD_FILE_EXTENSION, type BoardFileHeader } from "@repo/contracts";
 import { UploadIcon } from "lucide-react";
 import { useRef, useState } from "react";
 import { Button } from "~/components/ui/button";
@@ -12,7 +12,7 @@ import {
   DialogTitle,
 } from "~/components/ui/dialog";
 import { Spinner } from "~/components/ui/spinner";
-import { useAddedBoards } from "~/state/addedBoards";
+import { shownFirst, useAddedBoards, type AddedFromFile } from "~/state/addedBoards";
 import { useBringingSail, useImportBoardFile } from "~/state/boardFiles";
 import { useBoards } from "~/state/boards";
 import { Callout } from "../fleet/parts";
@@ -32,7 +32,8 @@ const boardsCount = (n: number) => (n === 1 ? "1 board" : `${n} boards`);
 export function AddFromFile() {
   const input = useRef<HTMLInputElement>(null);
   const [chosen, setChosen] = useState<Chosen | null>(null);
-  const { added, done } = useAddedBoards();
+  const added = useAddedBoards(shownFirst);
+  const done = useAddedBoards((s) => s.done);
   const choose = async (file: File) => {
     const refused = fileProblem(file);
     setChosen({ file, header: null, problem: refused });
@@ -62,23 +63,18 @@ export function AddFromFile() {
       <Button id="server.boards.files" size="xs" variant="outline" onClick={another}>
         <UploadIcon /> Add from a file…
       </Button>
-      {added ? (
-        <AddedWindow
-          {...added}
-          onDone={() => {
-            setChosen(null);
-            done();
-          }}
-        />
-      ) : chosen ? (
+      {/* The file first: another tab's result mustn't take the window of one that is being added. */}
+      {chosen ? (
         <FileWindow chosen={chosen} onAnother={another} onClose={() => setChosen(null)} />
+      ) : added ? (
+        <AddedWindow key={added.id} added={added} onDone={() => done(added.id)} />
       ) : null}
     </>
   );
 }
 
 /** What came and what it left to do. Only Done closes it: nothing else has it, and its links lead away and back. */
-function AddedWindow({ fileName, brought, onDone }: { fileName: string; brought: BroughtBoards; onDone: () => void }) {
+function AddedWindow({ added: { fileName, brought, saved }, onDone }: { added: AddedFromFile; onDone: () => void }) {
   const colors = new Map(useBoards().data?.boards.map(({ id, color }) => [id, color]));
   return (
     <Dialog open>
@@ -86,11 +82,19 @@ function AddedWindow({ fileName, brought, onDone }: { fileName: string; brought:
         <DialogHeader>
           <DialogTitle>Added {boardsCount(brought.boards.length)}</DialogTitle>
           <DialogDescription className="wrap-anywhere">
-            From {fileName}. This stays on the Boards page in this browser until you click Done.
+            From {fileName}.{saved ? " This stays on the Boards page in this browser until you click Done." : null}
           </DialogDescription>
         </DialogHeader>
         <DialogPanel className="flex flex-col gap-3 text-sm">
-          <BroughtList brought={brought} colors={colors} />
+          {saved ? null : (
+            <Callout tone="warning">
+              <p>
+                This browser couldn&apos;t save this list. Copy what you need from it before you click Done, reload or
+                open another board: it can&apos;t be shown again.
+              </p>
+            </Callout>
+          )}
+          <BroughtList brought={brought} colors={colors} opens={saved} />
         </DialogPanel>
         <DialogFooter>
           <Button size="sm" onClick={onDone}>
@@ -130,7 +134,8 @@ function FileWindow({
     setSent(file);
     setCancelled(false);
     setProgress(0);
-    adding.mutate({ file, onProgress: setProgress, signal: controller.signal });
+    // Added, what came has a window of its own.
+    adding.mutate({ file, onProgress: setProgress, signal: controller.signal }, { onSuccess: onClose });
   };
   const cancel = () => {
     if (!busy) return onClose();

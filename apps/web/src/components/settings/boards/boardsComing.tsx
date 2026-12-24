@@ -67,9 +67,12 @@ export const SailWillPause = () => (
 export function BroughtList({
   brought: { boards, machines, worktrees },
   colors,
+  opens = true,
 }: {
   brought: BroughtBoards;
   colors: ReadonlyMap<string, number>;
+  /** Whether each links to its board, which loads another page: not where this list would be lost by it. */
+  opens?: boolean;
 }) {
   const paused = useSailStatus()?.paused === true;
   return (
@@ -85,7 +88,7 @@ export function BroughtList({
             notes={[...combinedLines(board.projects), ...board.held, ...board.folders]}
             action={
               // Deleted here since, it has no page to open.
-              colors.has(board.id) ? (
+              opens && colors.has(board.id) ? (
                 <a
                   className="shrink-0 rounded-sm text-xs underline underline-offset-2 outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   href={board.path}
