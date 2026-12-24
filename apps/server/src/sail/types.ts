@@ -289,7 +289,7 @@ export interface RunnerRequest {
    * read when the run's tools name one.
    */
   mcpProvider?: AgentHarness | undefined;
-  /** The automation's config; the runner reads its RunnerOptions fields (runner choice, budget, timeout, access). */
+  /** The automation's config; the runner reads its RunnerOptions fields (runner choice, timeout, access). */
   options: AutomationConfig;
   /**
    * Set where the run was routed to this runner (a machine's runnerWork): `options.runner` already counts the task's

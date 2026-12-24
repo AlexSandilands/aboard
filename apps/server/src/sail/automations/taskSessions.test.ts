@@ -98,7 +98,7 @@ describe("Task sessions", () => {
     expect(sessions()).toHaveLength(1);
     const started = sessions()[0]!;
     expect(started.operation).toBe("taskRun");
-    // Only the runner choice: budget, timeout and model are the board's for task runs, not Orchestrate's own.
+    // Only the runner choice: timeout and model are the board's for task runs, not Orchestrate's own.
     expect(started.options).toEqual({ runner: "auto" });
     expect(started.label).toBe("Task sessions");
     expect(started.prompt).toContain(`Let's work on #${task.number} "Stalled"`);

@@ -366,7 +366,7 @@ describe("custom automations: triggers", () => {
       projectIds: [project.id],
       action: shell(),
     });
-    // The 13:00 slot's run, held until just after 14:00 (by quiet hours, say) before it was recorded.
+    // The 13:00 slot's run, held until just after 14:00 (by a full machine, say) before it was recorded.
     vi.setSystemTime(Date.UTC(2026, 9, 17, 14, 0, 10));
     const late = s.sail.record({
       automation: customAutomationKey(custom.id),

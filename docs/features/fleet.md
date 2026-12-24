@@ -2281,7 +2281,7 @@ released once a log read ends without error or more pages with the machine on th
 **A limit per machine.** How many agents run at once is each machine's
 (`SailLimits`, `machines.sail_limits_json`; none set means the one in Settings → Agent controls, which is
 [every board's](sail.md#several-boards)). The machine's
-**Limits** tab in Settings › Cortex is the one place it is edited, with **Use Agent controls' limits** once it
+**Limits** tab in Settings › Cortex is the one place it is edited, with **Use Agent controls' limit** once it
 has its own (`GET /api/sail/fleet`). Cortex holds its runs to it (`machineAgentsFull`,
 [tasks on a machine](#tasks-on-a-machine-of-cortex)). The agent defaults are shared.
 

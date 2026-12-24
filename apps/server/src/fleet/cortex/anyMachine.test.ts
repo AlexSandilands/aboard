@@ -264,7 +264,7 @@ describe("what a machine says of its free slots", () => {
       fleet.heartbeat("engine-device", load);
       return fleet.reading(engine.id)?.reading.freeSlots;
     };
-    // This board's store there is in its quiet hours; another board's has room.
+    // This board's store there has no slot free; another board's has room.
     expect(said({ ...LOAD, freeSlots: 3, byBoard: { [FIRST_STORE]: 0, k3f9x2ab: 3 } })).toBe(0);
     // No store of this board there yet: it says nothing for it, and the board's room decides.
     expect(said({ ...LOAD, freeSlots: 3, byBoard: { k3f9x2ab: 3 } })).toBeUndefined();

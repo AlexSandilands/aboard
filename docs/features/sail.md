@@ -1424,8 +1424,8 @@ picked for each look), which keeps its own limits ([Cortex](cortex.md#work-witho
   Orchestrate's looks, and a skipped slot runs no agent to tell the user, so the
   check asks them itself: `attention.request` as `ORCHESTRATE_ACTOR` ("… has been stuck for a day")
   (`escalateStuck`). One found a day quiet without such a look (Orchestrate just switched on, the first check after
-  an upgrade, or something new on it since, such as a new head) gets that look first. Not in Preview, nor while paused, auto-paused in the project or in quiet
-  hours: the check leaves those out. A task held on a machine is asked about like any other, since only Cortex runs
+  an upgrade, or something new on it since, such as a new head) gets that look first. Not in Preview, nor while paused or auto-paused in the project:
+  the check leaves those out. A task held on a machine is asked about like any other, since only Cortex runs
   Orchestrate (ADR 0042). The request makes the task wait on the user, so
   it drops out of the fingerprint; whoever clears it does so as themselves, which starts its quiet over.
 - **Run now.** The first run-now path in Sail. `POST /api/sail/orchestrate/:projectId/run`
@@ -1799,7 +1799,7 @@ projectId)` reads it from the newest real, succeeded, task-less run of the same 
   off Windows; `python`, then `py -3`, on it); `powershell` is `pwsh`, else Windows PowerShell; `sh` is `sh` on the
   PATH. The interpreter is looked up on the PATH before anything starts, so a missing one fails the run with
   "python not found on PATH" (and flags the task) rather than a spawn error. The context goes to stdin as JSON
-  (`customScriptContext`: `automation`, `project` with `id`, `name`, `path` and `repoUrl`, `inputs`, `vars`, `task` and `pr`, null when the
+  (`customScriptContext`: `automation`, `project` with `id`, `name`, `path` and `repoUrl`, `inputs`, `task` and `pr`, null when the
   trigger has none), with non-ASCII characters escaped so every runtime reads it the same. The result keeps `stdout`
   (the first `STDOUT_MAX` characters) and `stderr` apart for a caller that parses what the script printed; the run
   gets the interleaved tail and exit code as for a shell action. A `{{…}}` in a body that names a placeholder is
@@ -3362,7 +3362,7 @@ while the key is set at that scope) removes the key so it inherits.
 
 | File                                                                                                                                    | What it does                                                                                                                                                                                             |
 | --------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `packages/contracts/src/sail/sail.ts`                                                                                                        | Modes, scopes, runs, engine settings, field descriptors, `resolveSail`, `inQuietHours`                                                                                                                   |
+| `packages/contracts/src/sail/sail.ts`                                                                                                        | Modes, scopes, runs, engine settings, field descriptors, `resolveSail`                                                                                                                   |
 | `apps/server/src/db/migrations/010_autopilot.sql`                                                                                       | `sail_settings`, `sail_runs`, the scope clean-up triggers                                                                                                                                                |
 | `apps/server/src/db/migrations/013_task_autopilot.sql`                                                                                  | `tasks.sail`, the per-task flag                                                                                                                                                                          |
 | `apps/server/src/db/migrations/016_autopilot_recurring.sql`                                                                             | `sail_recurring`, the recurring-task rules                                                                                                                                                               |

@@ -855,8 +855,8 @@ redirect.
 - **Ways in.** The sidebar gear, Ctrl/Cmd+, (`settings.open`), the palette's "Settings: <page or section>"
   entries (sections only once a query is typed), a project's gear or right-click (project page), and the Sail
   popover (its settings cog).
-- **Editors.** `EditorFrame`'s parts are the page blocks of the custom automation and rule editors, inside
-  `EditorPage`. Cancel, Save and Esc all leave an editor for the section listing what it edits
+- **Editors.** `EditorFrame`'s parts are the page blocks of the custom automation and rule editors, on
+  the pages of `EditorPages.tsx`. Cancel, Save and Esc all leave an editor for the section listing what it edits
   (`editorListSection`, `useLeaveEditor`): opened from that list (the `settingsEditorFromList` history state), it
   steps back in history, so the browser's Back doesn't repeat the page; opened from a link or a reload, it opens the
   list as a new entry.

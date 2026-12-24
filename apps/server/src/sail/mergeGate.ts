@@ -69,8 +69,8 @@ export const headSeenSince = (link: PrLink, changes: PrChanges | undefined): num
   Date.parse(link.snapshot?.headSeenAt ?? changes?.newHead ?? link.createdAt);
 
 /**
- * Review PRs reviews the task's PR, in Preview too: a merge then waits for its review. In Preview (or under Preview
- * everything) that review never comes, which holds merges back rather than letting a PR through unreviewed.
+ * Review PRs reviews the task's PR, in Preview too: a merge then waits for its review. In Preview that review
+ * never comes, which holds merges back rather than letting a PR through unreviewed.
  */
 const reviewPrsOn = (services: Services, task: TaskSummary): boolean => {
   const automation = services.sail.automations().find((a) => a.key === SAIL_REVIEW_PRS);

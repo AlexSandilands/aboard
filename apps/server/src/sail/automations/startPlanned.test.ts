@@ -834,7 +834,7 @@ describe("start planned tasks: one attempt per entry into Planned", () => {
 
   it("keeps what the runner recorded on a failed start", async () => {
     const { task, pass, runs, turnOn } = setup({ behaviour: { fail: "no worktree today", headless: true } });
-    // The agent moves the task before it stops, as a headless run that hit its budget does.
+    // The agent moves the task before it stops, as a headless run that hit its time limit does.
     task("Flagged");
     turnOn();
     await pass();

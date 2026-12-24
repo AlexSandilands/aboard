@@ -349,7 +349,6 @@ export function loadSettings(repos: Repos): StoredSettings {
     customHandoffs: storedHandoffList(stored.get("customHandoffs")),
     notifications: mergeNotificationSettings(stored.get("notifications") as StoredNotificationSettings | undefined),
     keybindings: sanitizeKeybindingOverrides(stored.get("keybindings")),
-    // A hand-edited value that no longer parses prices nothing rather than failing every read.
     handoffMenus: { ...DEFAULT_HANDOFF_MENUS, ...(stored.get("handoffMenus") as StoredSettings["handoffMenus"]) },
   };
 }

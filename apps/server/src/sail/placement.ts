@@ -156,7 +156,7 @@ export function cloudPlacement(
   const resolve = (candidate: Candidate, automation: Automation): RunMachine | null | undefined => {
     const s = deps.services();
     const custom = customOf(s, automation.key) !== null;
-    // Recorded only, a failed check say, or a variable missing: nothing runs for it anywhere.
+    // Recorded only, a failed check say: nothing runs for it anywhere.
     if (candidate.startsNoAgent) return undefined;
     // Each machine reviews its own runs: the run waits for that machine, and goes nowhere else.
     if (automation.key === SAIL_IMPROVE) {

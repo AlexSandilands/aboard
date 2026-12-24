@@ -1068,7 +1068,7 @@ script really runs in it.
   an epic on by itself after its project takes the project's place. `services/switchHistory.ts` reads it from the switches.
   A switch left on in a project or epic that was archived counts up to then. Where it was last on, or is in Preview, in other boards' projects, the yes is given on each of
   those boards for its own.
-- **What couldn't work can't be switched on**: an empty tool slot, or a variable with no value in the projects it was asked for.
+- **What couldn't work can't be switched on**: an empty tool slot.
 - **A skill it brings** waits with the proposal, shown in full on the review page (`get_automation` names it), and the
   yes keeps it in the board's skills ([MCP](mcp.md#the-boards-skills)), where every machine gets it. Since every later
   session on every machine reads it, only the owner's yes on that page, where its text is, takes it: `approve_automation`

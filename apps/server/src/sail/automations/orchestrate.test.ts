@@ -32,15 +32,6 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-/**
- * The daily cap doesn't hold a slot after midnight (holdAt), so a test asserting it must not run in the last slot of
- * the day: pin the clock to midday.
- */
-const middayClock = () => {
-  vi.useFakeTimers({ toFake: ["Date"] });
-  vi.setSystemTime(new Date(2026, 9, 17, 12, 0));
-};
-
 function setup(opts: { agent?: (request: RunnerRequest) => Promise<RunnerResult> } = {}) {
   // Midday, so the next slot never straddles local midnight, which it does in the last half hour of a real day.
   vi.useFakeTimers({ toFake: ["Date"] });
@@ -556,7 +547,7 @@ describe("orchestratePrompt", () => {
 });
 
 describe("Orchestrate's Run now and state", () => {
-  // The next slot and the daily caps depend on the day: near local midnight the next slot falls on tomorrow.
+  // The next slot depends on the day: near local midnight it falls on tomorrow.
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date(2026, 9, 17, 12, 0));
@@ -646,7 +637,6 @@ describe("Orchestrate's Run now and state", () => {
   });
 
   it("reports the next slot, the latest run and what holds the next slot back", async () => {
-    middayClock();
     const { s, project, busyTask, pass, on } = setup();
     const now = new Date(2026, 9, 17, 13, 44);
     const state = () => orchestrateState(s, project.id, now);

@@ -50,7 +50,6 @@ const toProject = (r: ProjectRow): Project => ({
   reviewSkill: parseJson<ReviewSkillRef>(r.review_skill_json),
   reviewModel: overrideValue(parseModelChoice(parseJson(r.review_model_json))),
   planSkill: parseJson<PlanSkillRef>(r.plan_skill_json),
-  // A row that no longer parses (a cap lowered later) reads as no overrides rather than breaking the board.
   runOn: r.run_on,
   // A check that no longer keeps the rules is left out rather than the whole list (readChecklist).
   checklist: readChecklist(parseJson(r.checklist_json)),
