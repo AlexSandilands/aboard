@@ -18,7 +18,15 @@ import { CortexMap } from "./CortexMap";
 import { MachineTile, Orb, STATUS_DOT } from "./look";
 import { MachineDetail } from "./MachineDetail";
 import { MachineFilters, type MachineSearch, MachineSearchInput } from "./MachineSearch";
-import { CARDS_UP_TO, CORTEX, matches, pickedByTarget, type CortexHome, type MachineView } from "./machines.logic";
+import {
+  CARDS_UP_TO,
+  CORTEX,
+  isListTarget,
+  matches,
+  pickedByTarget,
+  type CortexHome,
+  type MachineView,
+} from "./machines.logic";
 import { useAddMachine } from "./useAddMachine";
 import { type CortexServer, useCortexHome, useCortexServer, useMachine, useMachineViews } from "./useCortex";
 
@@ -52,7 +60,7 @@ function useSelection() {
       setSelected(picked);
       setOpened(true);
       setConnectingT3(target.id.endsWith(".t3"));
-    }
+    } else if (isListTarget(target.id)) setOpened(false);
   }
   const select = useCallback((id: string) => {
     setSelected(id);

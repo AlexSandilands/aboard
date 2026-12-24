@@ -9,6 +9,7 @@ import {
   isThisComputer,
   machineProblems,
   machineView,
+  isListTarget,
   matches,
   passedChecks,
   pickedByTarget,
@@ -382,5 +383,12 @@ describe("a link to a part of the page", () => {
     expect(pickedByTarget("board.time-zone.zone")).toBe(CORTEX);
     expect(pickedByTarget("server.fleet")).toBeNull();
     expect(pickedByTarget("server.fleet.add")).toBeNull();
+  });
+
+  it("shows the list for Add machine and the page, not for one machine or the line above it", () => {
+    expect(["server.fleet", "server.fleet.add"].every(isListTarget)).toBe(true);
+    expect(isListTarget("server.fleet.machine.m2")).toBe(false);
+    expect(isListTarget("server.fleet.this-computer")).toBe(false);
+    expect(isListTarget("server.moves")).toBe(false);
   });
 });

@@ -273,7 +273,11 @@ function Problem({
     <SettingsRow
       title={<Wrong>{problem.title}</Wrong>}
       description={
-        fix.kind === "wait" ? fix.why : fix.kind === "command" ? `${problem.line} ${fix.lead}` : problem.line
+        fix.kind === "wait"
+          ? fix.why
+          : fix.kind === "command" && !running
+            ? `${problem.line} ${fix.lead}`
+            : problem.line
       }
       status={
         failed ? (

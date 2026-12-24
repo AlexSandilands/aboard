@@ -18,11 +18,12 @@ export const CORTEX_INSTRUCTIONS =
   'update_task(machine: "<name>" or "any"); never choose for them, even when only one is connected. The machine can ' +
   "change until the task starts.\n" +
   "- Nothing starts on a task here until the user has approved it. A task they create on the board is approved, and so " +
-  "is one made through the runner inside the board on their own computer. Each other machine has a trust level the " +
-  'user sets: on Ask, the default, its agents\' tasks say "Approval: needed" until the user turns Sail on for one, moves ' +
-  "it to Planned or starts a thread on it from its hand-off menu on the board, or tells their connector yes; on " +
-  "Trusted they are approved and land in Backlog, but nothing starts on one until the user moves it to Planned or " +
-  "starts it, which only they can do; on Full trust they are " +
+  "is one made through the runner inside the board on their own computer. The user sets what becomes of " +
+  "each other machine's tasks under \"Tasks its agents create\", in its settings on Settings' Cortex page: on Wait for " +
+  'me, the default, they say "Approval: needed" until the user turns Sail on for one, moves ' +
+  "it to Planned or starts a thread on it from its hand-off menu on the board, or tells their connector yes; on Go to " +
+  "Backlog they are approved and land in Backlog, but nothing starts on one until the user moves it to Planned or " +
+  "starts it, which only they can do; on Can start by themselves they are " +
   "approved and land where they would. Never turn Sail on for a task unless the user told you to. Create " +
   'tasks freely, and pass cameFrom: "email" for one made from an email. Until an approved task starts, a change to its ' +
   "title, description, plan, project or machine by anyone but the user (or the machine whose trust approved it) " +

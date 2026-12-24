@@ -613,3 +613,6 @@ export function pickedByTarget(target: string): string | null {
   if (/^(board\.time-zone|server\.moves)(\.|$)/.test(target)) return CORTEX;
   return /^server\.fleet\.machine\.([^.]+)/.exec(target)?.[1] ?? null;
 }
+
+/** Whether a link is to the list itself, which on a phone gives way to one machine's settings. */
+export const isListTarget = (target: string): boolean => target === "server.fleet" || target === "server.fleet.add";

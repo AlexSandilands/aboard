@@ -106,7 +106,7 @@ function MachineSettings({ machine, several }: { machine: Machine; several: bool
             size="sm"
             className={SETTINGS_TEXT_WIDTH}
             value={machine.name}
-            onSave={(name) => name.trim() && save({ name: name.trim() })}
+            onSave={(name) => (name.trim() ? save({ name: name.trim() }) : false)}
           />
         }
       />
@@ -207,8 +207,8 @@ function AgentsAtOnce({ machineId, several }: { machineId: string; several: bool
           value={String(limits.maxConcurrent)}
           onSave={(text) => {
             const n = Number(text);
-            if (Number.isInteger(n) && n >= 1 && n <= 10 && n !== limits.maxConcurrent)
-              save.mutate({ maxConcurrent: n });
+            if (!Number.isInteger(n) || n < 1 || n > 10 || n === limits.maxConcurrent) return false;
+            save.mutate({ maxConcurrent: n });
           }}
         />
       }
