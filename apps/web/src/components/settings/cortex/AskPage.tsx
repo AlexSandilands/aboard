@@ -1,0 +1,81 @@
+// Settings › Cortex on a device that can't manage it (ADR 0051): what that means, and one button to ask.
+import { SIGN_OUT_PATH, type SessionInfo } from "@repo/contracts";
+import { CheckIcon } from "lucide-react";
+import { Button } from "~/components/ui/button";
+import { useOffline } from "~/state/connection";
+import { useAskToManage } from "~/state/devices";
+import { SettingsGroup } from "../shell/settingsLayout";
+import { SettingsScroller, SettingsTopBar } from "../shell/SettingsShell";
+import { Orb } from "./look";
+import { useCortexHome } from "./useCortex";
+
+export function AskPage({ session }: { session: Pick<SessionInfo, "askedAt" | "managed"> }) {
+  const home = useCortexHome();
+  return (
+    <>
+      <SettingsTopBar page="cortex" />
+      <SettingsScroller>
+        <SettingsGroup>
+          <div className="flex flex-col items-center gap-5 px-6 py-14 text-center">
+            <Orb home={home.icon} size={72} />
+            {session.managed ? <Ask asked={session.askedAt !== null} /> : <NobodyManages />}
+          </div>
+        </SettingsGroup>
+      </SettingsScroller>
+    </>
+  );
+}
+
+function Ask({ asked }: { asked: boolean }) {
+  const ask = useAskToManage();
+  const busy = useOffline() || ask.isPending;
+  return (
+    <>
+      <div className="space-y-1.5">
+        <h2 className="text-base font-semibold">This device can&apos;t manage Cortex yet</h2>
+        <p className="max-w-md text-sm text-muted-foreground">
+          Your boards work as usual here. Machines, sign-in, boards and backups are changed from a device that can
+          manage Cortex.
+        </p>
+      </div>
+      {asked ? (
+        <div className="space-y-2">
+          <p role="status" className="flex items-center justify-center gap-2 text-sm font-medium">
+            <CheckIcon aria-hidden className="size-4 text-success-foreground" />
+            Asked
+          </p>
+          <p className="max-w-sm text-xs text-muted-foreground">
+            Your other devices show it now. Choose Allow on one that can manage Cortex, and this page opens by itself.
+          </p>
+          <Button size="sm" variant="ghost" disabled={busy} onClick={() => ask.mutate(false)}>
+            Cancel
+          </Button>
+        </div>
+      ) : (
+        <Button size="sm" disabled={busy} onClick={() => ask.mutate(true)}>
+          Ask to manage Cortex
+        </Button>
+      )}
+    </>
+  );
+}
+
+/** The last device that could signed out: there is nobody to ask, and the next to sign in gets it. */
+function NobodyManages() {
+  const offline = useOffline();
+  return (
+    <>
+      <div className="space-y-1.5">
+        <h2 className="text-base font-semibold">No device can manage Cortex now</h2>
+        <p className="max-w-md text-sm text-muted-foreground">
+          The next one to sign in can. To make it this one, sign out here and sign in again.
+        </p>
+      </div>
+      <form method="post" action={SIGN_OUT_PATH}>
+        <Button type="submit" size="sm" disabled={offline}>
+          Sign out
+        </Button>
+      </form>
+    </>
+  );
+}

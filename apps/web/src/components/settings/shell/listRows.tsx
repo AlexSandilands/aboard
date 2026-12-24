@@ -4,12 +4,22 @@ import { Button } from "~/components/ui/button";
 import { Menu, MenuPopup, MenuTrigger } from "~/components/ui/menu";
 import { cn } from "~/lib/utils";
 
-// Lists of things on a settings page (the server's boards): a row has one obvious button, and the rest in its menu.
+// Lists of things on a settings page (the server's boards, its devices): a row has one obvious button, and the rest in its menu.
 
 export const ListRows = ({ children, label }: { children: ReactNode; label: string }) => (
   <ul aria-label={label} className="m-0 flex list-none flex-col divide-y divide-border/50 p-0">
     {children}
   </ul>
+);
+
+/** A row's icon on its tile. */
+export const ListTile = ({ icon: Icon }: { icon: LucideIcon }) => (
+  <span
+    aria-hidden
+    className="inline-flex size-8 shrink-0 items-center justify-center rounded-lg bg-foreground/6 text-foreground/80 dark:bg-foreground/8"
+  >
+    <Icon className="size-4" />
+  </span>
 );
 
 export function ListRow({

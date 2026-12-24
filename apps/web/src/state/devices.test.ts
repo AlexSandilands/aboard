@@ -17,6 +17,9 @@ const device = (id: string): ListedDevice => ({
   app: null,
   machine: null,
   trust: null,
+  canManage: false,
+  askedAt: null,
+  appOf: null,
 });
 
 const fetched = vi.fn<typeof fetch>();
@@ -33,7 +36,12 @@ beforeEach(() => {
   // Node 24 has no sessionStorage of its own, and `api` looks there for the board's token.
   vi.stubGlobal("sessionStorage", { getItem: () => null, setItem });
   client = new QueryClient();
-  client.setQueryData<DeviceList>(devicesKey, { devices: [device("a"), device("b")], current: null });
+  client.setQueryData<DeviceList>(devicesKey, {
+    devices: [device("a"), device("b")],
+    current: null,
+    signInAs: null,
+    signInAt: null,
+  });
 });
 afterEach(() => {
   fetched.mockReset();

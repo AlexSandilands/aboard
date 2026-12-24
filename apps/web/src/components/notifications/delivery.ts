@@ -1,14 +1,14 @@
-import type { InboxNotification } from "@repo/contracts";
+import type { DesktopNotification } from "@repo/contracts";
 import { boardStorageKey } from "~/lib/boardAddress";
 import { desktopBridge } from "~/lib/desktopBridge";
 import { deliveryTarget, isDeliveringTab, reduceTabs, type TabMessage, type TabState } from "./notifications.logic";
 
-/** What a click on a popup opens: the task, and the notification is read. */
-export type OpenNotification = (n: Pick<InboxNotification, "id" | "taskId">) => void;
+/** What a click on a popup opens: the task, and the notification is read; or the part of Settings it is about. */
+export type OpenNotification = (n: Pick<DesktopNotification, "id" | "taskId" | "settingsTarget">) => void;
 
 let opener: OpenNotification | null = null;
 
-/** The window's way to open a task from a popup; set while the board is mounted. */
+/** The window's way to open what a popup is about; set while the board is mounted. */
 export function setNotificationOpener(next: OpenNotification | null): void {
   opener = next;
 }
@@ -69,7 +69,7 @@ export function startTabCoordination(): () => void {
 }
 
 /** Shows the OS popup for a new notification, where `deliveryTarget` says one belongs. */
-export function deliverNotification(notification: InboxNotification): void {
+export function deliverNotification({ id, title, body, taskId, settingsTarget }: DesktopNotification): void {
   const bridge = desktopBridge();
   const target = deliveryTarget({
     desktop: bridge !== null,
@@ -78,15 +78,14 @@ export function deliverNotification(notification: InboxNotification): void {
     permission: permission(),
   });
   if (target === "desktop") {
-    const { id, title, body, taskId } = notification;
-    bridge?.notify({ id, title, body, taskId });
+    bridge?.notify({ id, title, body, taskId, ...(settingsTarget ? { settingsTarget } : {}) });
   } else if (target === "browser") {
     // The tag lets the OS replace a popup it already shows for the same notification.
-    const popupNotification = new Notification(notification.title, { body: notification.body, tag: notification.id });
+    const popupNotification = new Notification(title, { body, tag: id });
     popupNotification.addEventListener("click", () => {
       window.focus();
       popupNotification.close();
-      opener?.(notification);
+      opener?.({ id, taskId, ...(settingsTarget ? { settingsTarget } : {}) });
     });
   }
 }

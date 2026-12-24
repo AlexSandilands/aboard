@@ -49,12 +49,18 @@ export const OFFLINE_MESSAGE = "This board is offline, so nothing was saved. Try
 /**
  * What `EditingControls` does with what it wraps: `hidden` only for a pure edit action (`hideWhenArchived`) on an
  * archived board, which never takes an edit again; otherwise it stays on screen, `disabled` while the board takes no
- * edits, so what only reads (a title, a status, a settings page) is still there.
+ * edits, so what only reads (a title, a status, a settings page) is still there. `needsManage` is for what only a device
+ * that can manage Cortex changes; not knowing yet whether this one can is no reason to switch it off.
  */
 export function editingControlsState(
-  board: { archived: boolean; offline: boolean },
-  { ofServer = false, hideWhenArchived = false }: { ofServer?: boolean; hideWhenArchived?: boolean } = {},
+  board: { archived: boolean; offline: boolean; canManage?: boolean | undefined },
+  {
+    ofServer = false,
+    hideWhenArchived = false,
+    needsManage = false,
+  }: { ofServer?: boolean; hideWhenArchived?: boolean; needsManage?: boolean } = {},
 ): "enabled" | "disabled" | "hidden" {
+  if (needsManage && board.canManage === false) return "disabled";
   if (ofServer) return board.offline ? "disabled" : "enabled";
   if (board.archived && hideWhenArchived) return "hidden";
   return board.archived || board.offline ? "disabled" : "enabled";

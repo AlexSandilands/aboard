@@ -4,6 +4,7 @@ import { Spinner } from "~/components/ui/spinner";
 import { cn } from "~/lib/utils";
 import { useConnection, useOffline } from "~/state/connection";
 import { editingControlsState } from "~/state/connection.logic";
+import { useCanManage } from "~/state/queries";
 
 /** Says that the board has lost its server, over the board and in the Settings window. Nothing while it is there. */
 export function OfflineBanner() {
@@ -37,6 +38,9 @@ export function OfflineBanner() {
  * `hideWhenArchived` is for a pure edit action (Add task, a lane's tools): an archived board, which never takes an edit
  * again, leaves it out rather than show it disabled (editingControlsState).
  *
+ * `needsManage` is for what only a device that can manage Cortex changes (ADR 0051): Sail's automations and Agent
+ * controls. Around several of them, say why beside them (`ManageNotice`). A menu's items take `useCantManage`.
+ *
  * It takes no part in the layout unless given a `className`: around several blocks, that spaces them as their parent does.
  */
 export function EditingControls({
@@ -44,15 +48,18 @@ export function EditingControls({
   className,
   ofServer = false,
   hideWhenArchived = false,
+  needsManage = false,
 }: {
   children: ReactNode;
   className?: string;
   ofServer?: boolean;
   hideWhenArchived?: boolean;
+  needsManage?: boolean;
 }) {
   const offline = useOffline();
   const archived = useConnection((s) => s.archived);
-  const state = editingControlsState({ archived, offline }, { ofServer, hideWhenArchived });
+  const canManage = useCanManage();
+  const state = editingControlsState({ archived, offline, canManage }, { ofServer, hideWhenArchived, needsManage });
   if (state === "hidden") return null;
   return (
     <fieldset

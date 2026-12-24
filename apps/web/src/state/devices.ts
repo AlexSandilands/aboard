@@ -1,10 +1,14 @@
 import {
   DEVICES_PATH,
+  MANAGE_ASK_PATH,
   SIGN_OUT_OTHERS_PATH,
+  canManagePath,
+  manageAskPath,
   type AddDeviceInput,
   type AddDeviceResult,
   type DeviceList,
   type ListedDevice,
+  type ManageAsk,
   type SignOutOthersResult,
 } from "@repo/contracts";
 import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
@@ -15,9 +19,9 @@ import { ApiError, api } from "~/lib/api";
 import { queryKeys } from "./queries";
 
 /*
- * Who may use the server (Settings › Sign-in & devices). No event says that a device was added, used or
- * revoked, so the list is read again when the page opens, after each change, and while a new credential waits for its
- * first use. It is under the Fleet's key, as a machine going on or offline changes it too.
+ * Who may use the server (Settings › Sign-in & devices), and which devices can manage Cortex (ADR 0051). No event says
+ * that a device was used, so the list is read again when the page opens, and while a new credential waits for its first
+ * use. It is under the Fleet's key, as a machine going on or offline changes it too.
  */
 
 const FOLLOW_MS = 3_000;
@@ -79,6 +83,61 @@ export function useRevokeDevice() {
   });
 }
 
+/** The switch: whether a device can manage Cortex. It shows the change at once, and goes back when it is refused. */
+export function useSetCanManage() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ id, canManage }: { id: string; canManage: boolean }) => {
+      await client.cancelQueries({ queryKey: devicesKey });
+      patchList(client, (devices) => devices.map((d) => (d.id === id ? { ...d, canManage, askedAt: null } : d)));
+      await api<unknown>(canManagePath(id), { method: "PUT", body: { canManage } });
+    },
+    onError: failed("Couldn't change who can manage Cortex"),
+    onSettled: () => settled(client),
+  });
+}
+
+/** What an answer to an ask, or an ask, changes: who asks, and the list that shows it. */
+const settled = (client: QueryClient) =>
+  Promise.all([
+    client.invalidateQueries({ queryKey: queryKeys.session }),
+    client.invalidateQueries({ queryKey: devicesKey }),
+  ]);
+
+/** Allow, or Not now: what a device that asks to manage Cortex is answered, by whichever of the others is first. */
+export function useAnswerAsk() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ ask, allow }: { ask: Pick<ManageAsk, "id" | "name">; allow: boolean }) => {
+      try {
+        if (allow) await api<unknown>(canManagePath(ask.id), { method: "PUT", body: { canManage: true } });
+        else await api<unknown>(manageAskPath(ask.id), { method: "DELETE" });
+        return "answered" as const;
+      } catch (error) {
+        // It signed out, or was signed out, while its ask was on screen.
+        if (error instanceof ApiError && error.code === "NOT_FOUND") return "gone" as const;
+        throw error;
+      }
+    },
+    onSuccess: (outcome, { ask, allow }) => {
+      if (outcome === "gone") toastManager.add({ type: "info", title: `${ask.name} isn't signed in any more` });
+      else if (allow) toastManager.add({ type: "success", title: `${ask.name} can manage Cortex` });
+    },
+    onError: failed("Couldn't answer it"),
+    onSettled: () => settled(client),
+  });
+}
+
+/** This device asks to manage Cortex, or takes that back. */
+export function useAskToManage() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (asking: boolean) => api<unknown>(MANAGE_ASK_PATH, { method: asking ? "POST" : "DELETE" }),
+    onError: failed("Couldn't reach your other devices"),
+    onSettled: () => settled(client),
+  });
+}
+
 /** Signs out every browser but this one. */
 export function useSignOutOthers() {
   const client = useQueryClient();
@@ -97,7 +156,10 @@ export async function makeCredential(client: QueryClient, input: AddDeviceInput)
   const made = await api<AddDeviceResult>(DEVICES_PATH, { method: "POST", body: input });
   // A read that set out before would come back without it, which looks like one that was revoked.
   await client.cancelQueries({ queryKey: devicesKey });
-  patchList(client, (devices) => [...devices, { ...made.device, machine: null, app: null, trust: null }]);
+  patchList(client, (devices) => [
+    ...devices,
+    { ...made.device, machine: null, app: null, trust: null, askedAt: null, appOf: null },
+  ]);
   void client.invalidateQueries({ queryKey: devicesKey });
   return made;
 }

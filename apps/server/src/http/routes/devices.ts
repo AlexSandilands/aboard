@@ -166,7 +166,13 @@ export function registerDeviceRoutes(
           appOf: apps.get(device.id) ?? null,
         };
       });
-      return c.json({ devices: listed, current: deviceOf(c)?.id ?? null } satisfies DeviceList);
+      const provider = config.signIn?.provider;
+      return c.json({
+        devices: listed,
+        current: deviceOf(c)?.id ?? null,
+        signInAs: config.signIn?.ownerEmail || null,
+        signInAt: provider?.kind === "oidc" ? new URL(provider.issuer).host : null,
+      } satisfies DeviceList);
     }),
   );
   app.post(

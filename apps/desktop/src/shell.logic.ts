@@ -106,12 +106,19 @@ const text = (value: unknown, max: number): string | null =>
 /** Validates a notification sent over IPC by the page; the shell shows only what it recognises. Long text is cut, not refused. */
 export function parseDesktopNotification(value: unknown): DesktopNotification | null {
   if (typeof value !== "object" || value === null) return null;
-  const { id, title, body, taskId } = value as Record<string, unknown>;
+  const { id, title, body, taskId, settingsTarget } = value as Record<string, unknown>;
   if (typeof title !== "string" || typeof body !== "string") return null;
   // Ids are ours and short; a long one is not from the board.
   const checked = { id: text(id, 100), taskId: taskId === null ? null : text(taskId, 100) };
   if (checked.id === null || (taskId !== null && checked.taskId === null)) return null;
-  return { id: checked.id, title: title.slice(0, 300), body: body.slice(0, 1000), taskId: checked.taskId };
+  const target = text(settingsTarget, 100);
+  return {
+    id: checked.id,
+    title: title.slice(0, 300),
+    body: body.slice(0, 1000),
+    taskId: checked.taskId,
+    ...(target === null ? {} : { settingsTarget: target }),
+  };
 }
 
 /** Validates a board the page asks to show; whether it is in the list is the server's to say. */

@@ -142,8 +142,16 @@ export const ListedDevice = Device.extend({
 });
 export type ListedDevice = z.infer<typeof ListedDevice>;
 
-/** `GET /api/devices`. `current` is the browser that asked; null when nobody signed in (`local` sign-in). */
-export const DeviceList = z.object({ devices: z.array(ListedDevice), current: z.string().nullable() });
+/**
+ * `GET /api/devices`. `current` is the browser that asked; null when nobody signed in (`local` sign-in). `signInAs` is the
+ * address the owner signs in with, and `signInAt` the OpenID Connect provider's host; null where there is none.
+ */
+export const DeviceList = z.object({
+  devices: z.array(ListedDevice),
+  current: z.string().nullable(),
+  signInAs: z.string().nullable().default(null),
+  signInAt: z.string().nullable().default(null),
+});
 export type DeviceList = z.infer<typeof DeviceList>;
 
 /** `POST /api/devices/sign-out-others`: how many browsers were signed out. The one that asked stays in. */

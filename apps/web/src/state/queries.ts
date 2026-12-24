@@ -25,6 +25,7 @@ import {
   type IntegrationsStatus,
   type PrFixInfo,
   type MergeWarning,
+  type ManageAsk,
   type NotificationList,
   type SkillInfo,
   type SocialFeed,
@@ -175,11 +176,28 @@ export function useLetInLocally(): boolean | undefined {
 /** What the server says of this browser's credential and how its owner signs in. */
 export function useSessionInfo() {
   return useQuery({
-    queryKey: ["session"],
+    queryKey: queryKeys.session,
     queryFn: ({ signal }) => api<SessionInfo>(SESSION_PATH, { signal }),
     staleTime: Infinity,
   });
 }
+
+/**
+ * Whether this device can manage Cortex (ADR 0051): change the Server pages, Sail's automations and Agent controls.
+ * Undefined until the server has answered. When that couldn't be read it is not a no: the server refuses what it must.
+ */
+export function useCanManage(): boolean | undefined {
+  const { data, isError } = useSessionInfo();
+  return data ? data.canManage : isError ? true : undefined;
+}
+
+const NO_ASKS: ManageAsk[] = [];
+
+/** The devices that ask to manage Cortex: only for one that can answer, and none for the others. */
+export const useManageAsks = (): readonly ManageAsk[] => useSessionInfo().data?.asks ?? NO_ASKS;
+
+/** Whether this device is known not to: what it can't change is then switched off. */
+export const useCantManage = (): boolean => useCanManage() === false;
 
 /** The whole board: projects, task summaries and T3 status. Kept live by useBoardEvents. */
 export function useBoard() {

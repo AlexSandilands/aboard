@@ -50,6 +50,8 @@ export const EVENT_REFETCHES: Partial<Record<EventType, ReadonlyArray<QueryKey>>
   // those that aren't archived.
   // Boards that come or go bring their switches or take them along.
   "boards.changed": [queryKeys.boards, queryKeys.sail, queryKeys.customAutomations, queryKeys.boardFiles],
+  // One signed in or out, was renamed, asks to manage Cortex or was answered: this one may be allowed now, or not any more.
+  "devices.changed": [queryKeys.session, [...queryKeys.fleet, "devices"], queryKeys.boards],
   // What a machine is ready for goes by the providers in use.
   "providers.changed": [queryKeys.agentModels, queryKeys.machineProviders, queryKeys.fleet],
   // Written in another window, or on another board of the server: most settings are one for all of them.

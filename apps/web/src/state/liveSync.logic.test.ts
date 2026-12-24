@@ -28,6 +28,14 @@ describe("RECONNECT_REFETCHES", () => {
     expect(queryClient.getQueryState(request)?.isInvalidated).toBe(true);
   });
 
+  it("reads who can manage Cortex again when a device is allowed, asks or signs out", () => {
+    const read = EVENT_REFETCHES["devices.changed"]!.map((key) => JSON.stringify(key));
+    for (const key of [queryKeys.session, [...queryKeys.fleet, "devices"], queryKeys.boards]) {
+      expect(read).toContain(JSON.stringify(key));
+      expect(covered(key)).toBe(true);
+    }
+  });
+
   it("covers the board, every task's detail and the boards list", () => {
     expect(covered(queryKeys.board)).toBe(true);
     expect(covered(queryKeys.task("t1"))).toBe(true);

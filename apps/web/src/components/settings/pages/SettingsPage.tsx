@@ -8,8 +8,9 @@ import { EditingControls } from "~/components/layout/OfflineBanner";
 import { NotificationsSection } from "~/components/notifications/NotificationsSection";
 import { VersionAndSocial } from "~/components/social/SocialSettings";
 import { desktopBridge } from "~/lib/desktopBridge";
-import { useSettings, useSettingsSelect } from "~/state/queries";
+import { useCanManage, useSessionInfo, useSettings, useSettingsSelect } from "~/state/queries";
 import { CloudProvidersSection, selectProvidersSettings } from "../agents/CloudProvidersSection";
+import { AskPage } from "../cortex/AskPage";
 import { CortexPage } from "../cortex/CortexPage";
 import { CustomHandoffsSection, selectHandoffsSettings } from "../agents/CustomHandoffsSection";
 import { ModelsSection, selectModelsSettings } from "../agents/ModelsSection";
@@ -25,6 +26,7 @@ import { BoardsSection } from "../boards/BoardsSection";
 import { DevicesSection } from "../devices/DevicesSection";
 import { PlanSkillSection } from "../PlanSkillSection";
 import { ReviewSettingsSection } from "../ReviewSettingsSection";
+import { ManageNotice } from "../shell/ManageNotice";
 import { SettingsScroller, SettingsTopBar } from "../shell/SettingsShell";
 import { SettingsSubsection } from "../shell/settingsLayout";
 import { SuggestionsSection } from "../SuggestionsSection";
@@ -49,13 +51,22 @@ function Page({ page }: { page: SettingsPageId }) {
   // Its top bar and scroller are around a dialog that outlives the project shown.
   if (page === "projects") return <ProjectSettingsPage />;
   // Its top bar has the Map and List switch.
-  if (page === "cortex") return <CortexPage />;
+  if (page === "cortex") return <CortexOrAsk />;
   return (
     <>
       <SettingsTopBar page={page} />
       <SettingsScroller>{pageContent(page)}</SettingsScroller>
     </>
   );
+}
+
+/** The Cortex page, which on a device that can't manage it only asks to (ADR 0051), until it is allowed. */
+function CortexOrAsk() {
+  const session = useSessionInfo().data;
+  const manages = useCanManage();
+  if (manages) return <CortexPage />;
+  // Nothing until it is known which: the page would read what this device is refused.
+  return session ? <AskPage session={session} /> : <SettingsTopBar page="cortex" />;
 }
 
 function pageContent(page: Exclude<SettingsPageId, "projects" | "cortex">): ReactNode {
@@ -151,11 +162,14 @@ function pageContent(page: Exclude<SettingsPageId, "projects" | "cortex">): Reac
       return <SailAutomationsTab />;
     case "agent-controls":
       return (
-        <EditingControls className="space-y-8">
-          <SettingsSubsection id="sail.limits">
-            <SailLimits />
-          </SettingsSubsection>
-        </EditingControls>
+        <>
+          <ManageNotice>Its agent controls can only be read here.</ManageNotice>
+          <EditingControls needsManage className="space-y-8">
+            <SettingsSubsection id="sail.limits">
+              <SailLimits />
+            </SettingsSubsection>
+          </EditingControls>
+        </>
       );
     case "devices":
       return (

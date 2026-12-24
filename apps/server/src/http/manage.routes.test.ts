@@ -5,6 +5,7 @@ import {
   DEVICES_PATH,
   MANAGE_ASK_PATH,
   SESSION_PATH,
+  SIGN_OUT_PATH,
   canManagePath,
   manageAskPath,
   type DeviceList,
@@ -14,7 +15,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { authorizeQuery, testMetadata } from "../test/connectApp.ts";
 import { createTestHarness } from "../test/harness.ts";
 import { OWN_COMPUTER } from "../test/serverConfig.ts";
-import { signInBrowser } from "../test/signIn.ts";
+import { STAND_IN_OWNER } from "../signInConfig.ts";
+import { signInBrowser, testBrowser } from "../test/signIn.ts";
 
 // Which of the owner's devices can manage Cortex, asked at every request (ADR 0051). Every route that writes is sorted in
 // `publicGuard.test.ts`; here is what the sorting can't show.
@@ -44,7 +46,9 @@ describe("a device that can't manage Cortex", () => {
     const res = await other.request(DEVICES_PATH);
     expect(res.status).toBe(403);
     expect(await res.text()).toContain("This device can't manage Cortex");
-    expect((await manager.request(DEVICES_PATH)).status).toBe(200);
+    const read = await manager.request(DEVICES_PATH);
+    expect(read.status).toBe(200);
+    expect(await read.json()).toMatchObject({ signInAs: STAND_IN_OWNER, signInAt: null });
     // Written oddly, a path is still that path.
     for (const path of [`${DEVICES_PATH}/`, "/api//devices", "/api/%64evices", "/API/devices", "/api/x/../devices"]) {
       expect([path, (await other.request(path)).status]).not.toEqual([path, 200]);
@@ -208,6 +212,19 @@ describe("the permission, over the API", () => {
     expect(again.status).toBe(302);
     expect(await session(other)).toMatchObject({ canManage: true, managed: true });
     expect(await session(await signInBrowser(h))).toMatchObject({ canManage: false });
+  });
+
+  it("says as the last that had it signs out that the next to sign in gets it", async () => {
+    const { h, manager } = await two();
+    const second = await signInBrowser(h);
+    expect(
+      (await manager.request(canManagePath(await idOf(second)), { method: "PUT", json: { canManage: true } })).ok,
+    ).toBe(true);
+    const signOut = async (b: Browser) => (await b.request(SIGN_OUT_PATH, { method: "POST" })).headers.get("location")!;
+    const said = async (path: string) => (await testBrowser(h).request(path)).text();
+    const line = "the next one to sign in can";
+    expect(await said(await signOut(manager))).not.toContain(line);
+    expect(await said(await signOut(second))).toContain(line);
   });
 
   it("is every page's on this computer with `local` sign-in, and an agent's of a program there", async () => {

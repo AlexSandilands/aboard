@@ -62,6 +62,20 @@ describe("editingControlsState", () => {
   });
 });
 
+describe("editingControlsState on a device that can't manage Cortex", () => {
+  const open = { archived: false, offline: false };
+  it("switches off what only one that can manage it changes, and nothing else", () => {
+    expect(editingControlsState({ ...open, canManage: false }, { needsManage: true })).toBe("disabled");
+    expect(editingControlsState({ ...open, canManage: false })).toBe("enabled");
+    expect(editingControlsState({ ...open, canManage: true }, { needsManage: true })).toBe("enabled");
+    // Not known yet, or it couldn't be read: the server refuses what it must.
+    expect(editingControlsState(open, { needsManage: true })).toBe("enabled");
+    expect(editingControlsState({ archived: true, offline: false, canManage: true }, { needsManage: true })).toBe(
+      "disabled",
+    );
+  });
+});
+
 describe("currentBoardTakesWrites", () => {
   const list = (state: string | null) =>
     ({

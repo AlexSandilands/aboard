@@ -961,10 +961,14 @@ async function exportOldBoards(): Promise<void> {
 }
 
 let joining: Promise<void> = Promise.resolve();
+/** Set while the app may not make a code yet, as no device that can manage Cortex has allowed it (ADR 0051). */
+let joinWait: NodeJS.Timeout | null = null;
+/** How often it asks again. Usually it is allowed a moment after it signed in, on another device. */
+const JOIN_AGAIN_MS = 30 * 1000;
 
 /**
  * Joins this computer's runner to the Cortex elsewhere the app shows, with a code the app makes there with its own
- * session, as the first run promised. Once it has joined, or works for that Cortex already, nothing happens. Why it
+ * session, as the first run promised. An app that can't manage Cortex yet joins once it is allowed. Once it has joined, or works for that Cortex already, nothing happens. Why it
  * didn't is logged, and the Cortex page's Use this computer row shows where it stands.
  */
 function joinChosenCortex(): Promise<void> {
@@ -975,6 +979,9 @@ function joinChosenCortex(): Promise<void> {
 }
 
 async function joinOnce(): Promise<void> {
+  const waited = joinWait !== null;
+  if (joinWait) clearTimeout(joinWait);
+  joinWait = null;
   const cortexUrl = prefs.cortexUrl;
   if (switchingSetup || chosenSetup() !== "elsewhere" || !cortexUrl || !server) return;
   if ((await cortexSignedIn(cortexUrl, cortexFetch)) !== "yes") return;
@@ -985,12 +992,18 @@ async function joinOnce(): Promise<void> {
       headers: { origin: cortexUrl },
       signal: AbortSignal.timeout(8000),
     });
+    if (response.status === 403) {
+      joinWait = setTimeout(() => void joinChosenCortex(), JOIN_AGAIN_MS).unref();
+      throw new Error("this app can't manage it yet");
+    }
     if (!response.ok) throw new Error(`it answered ${response.status}`);
     const made = NewJoinCode.safeParse(await response.json().catch(() => null));
     if (!made.success) throw new Error("its answer wasn't a code");
     return made.data.code;
   });
-  if (problem) console.warn(`[${BRAND.id}] this computer's runner didn't join ${cortexUrl}: ${problem}`);
+  // Said once, not at every try.
+  if (problem && !(waited && joinWait))
+    console.warn(`[${BRAND.id}] this computer's runner didn't join ${cortexUrl}: ${problem}`);
 }
 
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));

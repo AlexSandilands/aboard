@@ -1,5 +1,7 @@
 import {
   badgeText,
+  type DesktopNotification,
+  type ManageAsk,
   NOTIFICATION_GROUPS,
   NOTIFICATION_KIND_GROUP,
   type InboxNotification,
@@ -37,6 +39,29 @@ export function unreadDescription(count: number): string {
 
 /** What the bell's badge says: the count, "9+" past nine, nothing at zero. */
 export const bellText = badgeText;
+
+/** An ask to manage Cortex, once however often it is read: a device asks again only after it was answered. */
+const askKey = ({ id, askedAt }: ManageAsk): string => `${id} ${askedAt}`;
+
+/**
+ * The asks to pop up for, and those now known. `known` is null until the first read: what waited before this page opened
+ * is in the bell, as with notifications.
+ */
+export function newAsks(
+  known: ReadonlySet<string> | null,
+  asks: readonly ManageAsk[],
+): { fresh: ManageAsk[]; known: ReadonlySet<string> } {
+  return { fresh: known ? asks.filter((ask) => !known.has(askKey(ask))) : [], known: new Set(asks.map(askKey)) };
+}
+
+/** What an ask's pop-up says. A click opens where it is answered. */
+export const askPopup = (ask: ManageAsk): DesktopNotification => ({
+  id: `manage-ask ${askKey(ask)}`,
+  title: `${ask.name} asks to manage Cortex`,
+  body: "Only allow it if this is you.",
+  taskId: null,
+  settingsTarget: "server.devices",
+});
 
 export type DeliveryTarget = "desktop" | "browser";
 

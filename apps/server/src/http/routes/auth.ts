@@ -42,6 +42,9 @@ import { clientAddressOf, deviceOf, fromPage, isLocalOwner } from "../caller.ts"
 import { SIGNED_OUT_PATH } from "../publicGuard.ts";
 import { escapeHtml, page } from "../pages.ts";
 
+/** On the signed-out page's address after the last device that could manage Cortex signed out (ADR 0051). */
+const LAST_MANAGER = "last";
+
 const random = () => randomBytes(32).toString("base64url");
 
 const same = (a: string, b: string): boolean => {
@@ -346,11 +349,22 @@ export function registerAuthRoutes(
     if (device && isLocalOwner(device)) return c.redirect("/", 303);
     if (device) devices.revoke(device.id);
     clearSessionCookie(c);
-    return c.redirect(SIGNED_OUT_PATH, 303);
+    const last = device?.canManage === true && !devices.managed();
+    return c.redirect(last ? `${SIGNED_OUT_PATH}?${LAST_MANAGER}` : SIGNED_OUT_PATH, 303);
   });
 
   app.get(SIGNED_OUT_PATH, (c) =>
-    page(c, 200, "Signed out", "This browser can't open the board until you sign in again.", signInAgain("Sign in")),
+    page(
+      c,
+      200,
+      "Signed out",
+      `This browser can't open the board until you sign in again.${
+        c.req.query(LAST_MANAGER) === undefined
+          ? ""
+          : " It was the last device that can manage Cortex: the next one to sign in can."
+      }`,
+      signInAgain("Sign in"),
+    ),
   );
 
   registerAppSignIn(app, { origin, browserOf, devices, signIn, failures, appCodes });

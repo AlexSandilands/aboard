@@ -4,6 +4,8 @@ import { SETTINGS_QUERY_KEY } from "./settingsWrites";
 /** Every query's key. Kept apart from the hooks so the live-sync logic can be tested without React. */
 export const queryKeys = {
   board: ["board"] as const,
+  /** What the server says of this browser: who it is, and whether it can manage Cortex. */
+  session: ["session"] as const,
   archivedTasks: ["archivedTasks"] as const,
   movedTasks: ["movedTasks"] as const,
   oldBoards: ["oldBoards"] as const,

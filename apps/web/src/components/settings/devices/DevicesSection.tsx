@@ -1,238 +1,245 @@
 import { SIGN_OUT_PATH, type DeviceList, type ListedDevice, type SignInKind } from "@repo/contracts";
-import { PencilIcon, PlusIcon } from "lucide-react";
-import { useState } from "react";
-import { Button } from "~/components/ui/button";
-import { Input } from "~/components/ui/input";
-import { useNow } from "~/hooks/useNow";
-import { useDevices, useRenameDevice, useRevokeDevice, useSignOutOthers } from "~/state/devices";
-import { useSessionInfo } from "~/state/queries";
-import { Callout, ToneBadge } from "../fleet/parts";
 import {
-  SettingsGroup,
-  SettingsNote,
-  SettingsRow,
-  SettingsSection,
-  SettingsSectionHeader,
-} from "../shell/settingsLayout";
+  BotIcon,
+  GlobeIcon,
+  KeyRoundIcon,
+  MonitorIcon,
+  PlusIcon,
+  SmartphoneIcon,
+  TerminalIcon,
+  type LucideIcon,
+} from "lucide-react";
+import { useRef, useState } from "react";
+import { ConfirmDialog } from "~/components/task/ConfirmDialog";
+import { Badge } from "~/components/ui/badge";
+import { Button } from "~/components/ui/button";
+import { MenuCheckboxItem, MenuItem, MenuSeparator } from "~/components/ui/menu";
+import { useNow } from "~/hooks/useNow";
+import { useDevices, useRenameDevice, useRevokeDevice, useSetCanManage, useSignOutOthers } from "~/state/devices";
+import { useSessionInfo } from "~/state/queries";
+import { ListRow, ListRows, ListTile } from "../shell/listRows";
+import { SettingsNote, SettingsRow, SettingsSection } from "../shell/settingsLayout";
 import { AddCredentialDialog } from "./AddCredentialDialog";
-import { deviceGroups, deviceView, isWaiting, revokeQuestion } from "./devices.logic";
+import {
+  deviceGroups,
+  deviceIcon,
+  deviceView,
+  isWaiting,
+  revokeQuestion,
+  shortList,
+  signOutOthersQuestion,
+  type DeviceIcon,
+  type Question,
+} from "./devices.logic";
+import { ManageAskRow } from "./ManageAskRow";
+import { RenameDialog } from "./RenameDialog";
 import { PasskeysPart, SignInPart } from "./SignInPart";
 
-// Settings › Sign-in & devices: what holds a credential for the server, but its machines, which the Fleet lists.
+// Settings › Sign-in & devices: how the owner signs in, where they are signed in, and what they let in besides. The
+// machines are on the Cortex page.
 
-/** The name as a field, saved with Enter or on leaving it. Escape leaves it as it was. */
-function RenameField({ device, onDone }: { device: ListedDevice; onDone: () => void }) {
-  const rename = useRenameDevice();
-  const [name, setName] = useState(device.name);
-  const save = () => {
-    const next = name.trim();
-    if (next && next !== device.name) rename.mutate({ id: device.id, name: next });
-    onDone();
-  };
-  return (
-    <Input
-      size="sm"
-      autoFocus
-      autoComplete="off"
-      className="max-w-72"
-      aria-label={`New name for ${device.name}`}
-      maxLength={80}
-      value={name}
-      onFocus={(e) => e.currentTarget.select()}
-      onChange={(e) => setName(e.target.value)}
-      onBlur={save}
-      onKeyDown={(e) => {
-        if (e.key === "Enter") save();
-        if (e.key === "Escape") {
-          // Else it closes Settings too.
-          e.stopPropagation();
-          onDone();
-        }
-      }}
-    />
-  );
+/** The page's two windows, which outlive the row that opened them: a list read again can take the row away. */
+export interface DeviceWindows {
+  rename: (what: { name: string; save: (name: string) => void }) => void;
+  ask: (question: Question, run: () => void) => void;
 }
 
-function RevokeCallout({
-  device,
-  current,
-  onDone,
-}: {
-  device: ListedDevice;
-  current: string | null;
-  onDone: () => void;
-}) {
-  const revoke = useRevokeDevice();
-  const question = revokeQuestion(device, current);
-  return (
-    <Callout tone="error">
-      <p>
-        <strong className="font-semibold">{question.title}</strong> {question.text}
-      </p>
-      <div className="flex flex-wrap gap-2">
-        {device.id === current ? (
-          // As the sidebar's Sign out: it clears the cookie too, and answers with a page that says so.
-          <form method="post" action={SIGN_OUT_PATH}>
-            <Button type="submit" size="sm" variant="destructive">
-              {question.confirm}
-            </Button>
-          </form>
-        ) : (
-          <Button
-            size="sm"
-            variant="destructive"
-            disabled={revoke.isPending}
-            onClick={() => revoke.mutate(device.id, { onSuccess: onDone })}
-          >
-            {question.confirm}
-          </Button>
-        )}
-        <Button size="sm" variant="ghost" onClick={onDone}>
-          Cancel
-        </Button>
-      </div>
-    </Callout>
-  );
-}
-
-function DeviceRow({ device, current, now }: { device: ListedDevice; current: string | null; now: Date }) {
-  const [doing, setDoing] = useState<"rename" | "revoke" | null>(null);
-  const view = deviceView(device, current, now);
-  const done = () => setDoing(null);
-  return (
-    <li className="flex flex-col gap-2 py-1.5">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-        <div className="min-w-0 flex-1 basis-36">
-          {doing === "rename" ? (
-            <RenameField device={device} onDone={done} />
-          ) : (
-            <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-              <span className="flex min-w-0 items-center gap-2">
-                <span className="min-w-0 truncate text-sm font-medium" title={view.name}>
-                  {view.name}
-                </span>
-                <Button
-                  size="icon-micro"
-                  variant="ghost-muted"
-                  className="pointer-coarse:size-10"
-                  aria-label={`Rename ${view.name}`}
-                  onClick={() => setDoing("rename")}
-                >
-                  <PencilIcon className="size-3" />
-                </Button>
-              </span>
-              {view.badge ? <ToneBadge tone={view.badge.tone}>{view.badge.label}</ToneBadge> : null}
-            </span>
-          )}
-          <p className="text-xs text-muted-foreground tabular-nums">{view.facts.join(" · ")}</p>
-        </div>
-        <Button
-          size="sm"
-          variant="outline"
-          aria-label={`Revoke ${view.name}`}
-          aria-expanded={doing === "revoke"}
-          onClick={() => setDoing(doing === "revoke" ? null : "revoke")}
-        >
-          Revoke…
-        </Button>
-      </div>
-      {doing === "revoke" ? <RevokeCallout device={device} current={current} onDone={done} /> : null}
-    </li>
-  );
-}
-
-function DeviceRows({ devices, empty, ...row }: { devices: ListedDevice[]; empty: string } & RowProps) {
-  if (devices.length === 0) return <SettingsNote>{empty}</SettingsNote>;
-  return (
-    <ul className="flex flex-col px-3 py-1.5 sm:px-4">
-      {devices.map((device) => (
-        <DeviceRow key={device.id} device={device} {...row} />
-      ))}
-    </ul>
-  );
-}
+const ICONS: Record<DeviceIcon, LucideIcon> = {
+  app: MonitorIcon,
+  phone: SmartphoneIcon,
+  browser: GlobeIcon,
+  connected: BotIcon,
+  key: TerminalIcon,
+};
 
 interface RowProps {
   current: string | null;
   now: Date;
+  windows: DeviceWindows;
 }
 
-function BrowsersPart({ devices, ...row }: { devices: ListedDevice[] } & RowProps) {
-  const signOut = useSignOutOthers();
-  const [asking, setAsking] = useState(false);
-  const others = devices.filter((d) => d.id !== row.current).length;
+function DeviceRow({
+  device,
+  current,
+  now,
+  windows,
+  othersManage = true,
+}: { device: ListedDevice; othersManage?: boolean } & RowProps) {
+  const rename = useRenameDevice();
+  const revoke = useRevokeDevice();
+  const manage = useSetCanManage();
+  const signOut = useRef<HTMLFormElement>(null);
+  const view = deviceView(device, current, now);
+  const here = device.id === current;
+  const question = revokeQuestion(device, current, othersManage);
   return (
-    <section className="space-y-2.5">
-      <SettingsSectionHeader
-        title="Browsers and apps"
-        headerAction={
-          others > 0 ? (
-            <Button
-              id="server.devices.sign-out-others"
-              size="xs"
-              variant="outline"
-              aria-expanded={asking}
-              onClick={() => setAsking(!asking)}
-            >
-              Sign out others…
-            </Button>
-          ) : null
-        }
-      />
-      <SettingsGroup>
-        {asking && others > 0 ? (
-          <div className="px-3 py-3 sm:px-4">
-            <Callout tone="error">
-              <p>
-                <strong className="font-semibold">
-                  {others === 1 ? "Sign out the other browser?" : `Sign out the ${others} other browsers?`}
-                </strong>{" "}
-                Agents and machines stay connected.
-              </p>
-              <div className="flex flex-wrap gap-2">
-                <Button
-                  size="sm"
-                  variant="destructive"
-                  disabled={signOut.isPending}
-                  onClick={() => signOut.mutate(undefined, { onSuccess: () => setAsking(false) })}
-                >
-                  Sign out
-                </Button>
-                <Button size="sm" variant="ghost" onClick={() => setAsking(false)}>
-                  Cancel
-                </Button>
-              </div>
-            </Callout>
-          </div>
-        ) : null}
-        <DeviceRows devices={devices} empty="No browser is signed in." {...row} />
-      </SettingsGroup>
-    </section>
+    <ListRow
+      icon={<ListTile icon={ICONS[deviceIcon(device)]} />}
+      title={device.name}
+      tag={
+        view.tag ? (
+          <Badge variant={view.tag.tone} size="sm">
+            {view.tag.label}
+          </Badge>
+        ) : null
+      }
+      line={view.line}
+      // As the sidebar's Sign out: a form, which clears the cookie too and answers with a page that says so.
+      action={here ? <form ref={signOut} method="post" action={SIGN_OUT_PATH} hidden /> : null}
+      menu={
+        <>
+          <MenuItem
+            onClick={() =>
+              windows.rename({ name: device.name, save: (name) => rename.mutate({ id: device.id, name }) })
+            }
+          >
+            Rename…
+          </MenuItem>
+          {device.kind === "browser" ? (
+            <>
+              <MenuCheckboxItem
+                variant="switch"
+                checked={device.canManage}
+                // Not from here: this page would close on the one who switched it.
+                disabled={here}
+                closeOnClick={false}
+                onCheckedChange={(canManage) => manage.mutate({ id: device.id, canManage })}
+              >
+                Can manage Cortex
+              </MenuCheckboxItem>
+              <MenuSeparator />
+            </>
+          ) : null}
+          <MenuItem
+            variant="destructive"
+            onClick={() =>
+              windows.ask(question, () => (here ? signOut.current?.requestSubmit() : revoke.mutate(device.id)))
+            }
+          >
+            {question.confirm}…
+          </MenuItem>
+        </>
+      }
+    />
   );
 }
 
-function DeviceLists({ list, onAddAgent }: { list: DeviceList; onAddAgent: () => void }) {
+/** Where the owner is signed in, with the devices that ask to manage Cortex at the top. */
+function SignedInPart({ browsers, asking, ...row }: { browsers: ListedDevice[]; asking: ListedDevice[] } & RowProps) {
+  const signOut = useSignOutOthers();
+  const [all, setAll] = useState(false);
+  const { shown, more } = shortList(browsers, all);
+  const others = [...browsers, ...asking].filter((d) => d.id !== row.current).length;
+  const managing = browsers.filter((d) => d.canManage);
+  return (
+    <SettingsSection
+      id="server.devices.list"
+      title="Where you're signed in"
+      headerAction={
+        others > 0 ? (
+          <Button
+            id="server.devices.sign-out-others"
+            size="xs"
+            variant="outline"
+            disabled={signOut.isPending}
+            onClick={() => row.windows.ask(signOutOthersQuestion(others), () => signOut.mutate())}
+          >
+            Sign out everywhere else…
+          </Button>
+        ) : null
+      }
+    >
+      {asking.map((device) => (
+        <ManageAskRow
+          key={device.id}
+          ask={{ id: device.id, name: device.name, signedInAt: device.createdAt }}
+          icon={<ListTile icon={ICONS[deviceIcon(device)]} />}
+          className="first:rounded-t-xl sm:px-4"
+        />
+      ))}
+      <ListRows label="Where you're signed in">
+        {shown.map((device) => (
+          <DeviceRow
+            key={device.id}
+            device={device}
+            othersManage={managing.some((other) => other.id !== device.id)}
+            {...row}
+          />
+        ))}
+        {more > 0 ? (
+          <li>
+            <button
+              type="button"
+              aria-expanded={all}
+              onClick={() => setAll(!all)}
+              className="w-full cursor-pointer px-3 py-2.5 text-start text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring sm:px-4"
+            >
+              {all ? "Show fewer" : `Show ${more} more`}
+            </button>
+          </li>
+        ) : null}
+      </ListRows>
+      <SettingsNote>
+        The browsers and desktop apps you use Cortex in. A new one can&apos;t manage Cortex until you allow it.
+      </SettingsNote>
+    </SettingsSection>
+  );
+}
+
+function AppsPart({ apps, onAdd, ...row }: { apps: ListedDevice[]; onAdd: () => void } & RowProps) {
+  return (
+    <SettingsSection
+      title="Connected apps"
+      headerAction={
+        <Button id="server.devices.add" size="xs" variant="outline" onClick={onAdd}>
+          <PlusIcon /> Add…
+        </Button>
+      }
+    >
+      {apps.length > 0 ? (
+        <>
+          <ListRows label="Connected apps">
+            {apps.map((device) => (
+              <DeviceRow key={device.id} device={device} {...row} />
+            ))}
+          </ListRows>
+          <SettingsNote>
+            Assistants and scripts that use your boards for you. They can never manage Cortex.
+          </SettingsNote>
+        </>
+      ) : (
+        <SettingsRow
+          title={
+            <span className="flex items-center gap-2 font-normal text-muted-foreground">
+              <KeyRoundIcon aria-hidden className="size-4" />
+              No apps connected
+            </span>
+          }
+          description="An app like Claude connects by signing in. A script gets a key from Add."
+        />
+      )}
+    </SettingsSection>
+  );
+}
+
+function DeviceLists({ list, onAdd, windows }: { list: DeviceList; onAdd: () => void; windows: DeviceWindows }) {
   // Every second for a countdown; otherwise so "5m ago" doesn't stand still.
   const now = useNow(list.devices.some(isWaiting) ? 1_000 : 30_000);
-  const { browsers, agents, machines } = deviceGroups(list);
-  const row = { current: list.current, now };
+  const { browsers, asking, apps, machines } = deviceGroups(list);
+  const row = { current: list.current, now, windows };
   return (
     <>
-      <BrowsersPart devices={browsers} {...row} />
-      <SettingsSection
-        title="Agents"
-        headerAction={
-          <Button id="server.devices.add" size="xs" variant="outline" onClick={onAddAgent}>
-            <PlusIcon /> Add agent
-          </Button>
-        }
-      >
-        <DeviceRows devices={agents} empty="No agents yet." {...row} />
-      </SettingsSection>
-      {/* Made by hand for a script, from the Fleet's Add machine; a machine that joined is listed there. */}
+      {/* Nobody signs in with `local`, so there is nowhere to list. */}
+      {browsers.length + asking.length > 0 ? <SignedInPart browsers={browsers} asking={asking} {...row} /> : null}
+      <AppsPart apps={apps} onAdd={onAdd} {...row} />
+      {/* Made by hand for a script, from Add machine; a machine that joined is on the Cortex page. */}
       {machines.length > 0 ? (
         <SettingsSection title="Machine credentials not used yet">
-          <DeviceRows devices={machines} empty="" {...row} />
+          <ListRows label="Machine credentials not used yet">
+            {machines.map((device) => (
+              <DeviceRow key={device.id} device={device} {...row} />
+            ))}
+          </ListRows>
         </SettingsSection>
       ) : null}
     </>
@@ -240,46 +247,48 @@ function DeviceLists({ list, onAddAgent }: { list: DeviceList; onAddAgent: () =>
 }
 
 /** How the owner signs in: unknown is not "none", so a failed read says so rather than hide the section. */
-function SignInSection({ session }: { session: ReturnType<typeof useSessionInfo> }) {
+function HowPart({ list, windows }: { list: DeviceList | undefined; windows: DeviceWindows }) {
+  const session = useSessionInfo();
   const signIn: SignInKind | null | undefined = session.data ? session.data.signIn : undefined;
   if (signIn === null) return null;
+  if (signIn === "passkey") return <PasskeysPart windows={windows} />;
+  if (signIn) return <SignInPart kind={signIn} account={list} />;
   return (
-    <section className="space-y-2.5">
-      <SettingsSectionHeader title="Sign-in" />
-      <SettingsGroup>
-        {signIn ? (
-          <SignInPart kind={signIn} />
-        ) : session.error ? (
-          <SettingsRow
-            title="Couldn't read how you sign in"
-            description={session.error.message}
-            control={
-              <Button size="sm" variant="outline" disabled={session.isFetching} onClick={() => void session.refetch()}>
-                Try again
-              </Button>
-            }
-          />
-        ) : (
-          <SettingsNote>Loading...</SettingsNote>
-        )}
-      </SettingsGroup>
-      {signIn === "passkey" ? <PasskeysPart /> : null}
-    </section>
+    <SettingsSection id="server.devices.sign-in" title="Sign-in">
+      {session.error ? (
+        <SettingsRow
+          title="Couldn't read how you sign in"
+          description={session.error.message}
+          control={
+            <Button size="sm" variant="outline" disabled={session.isFetching} onClick={() => void session.refetch()}>
+              Try again
+            </Button>
+          }
+        />
+      ) : (
+        <SettingsNote>Loading...</SettingsNote>
+      )}
+    </SettingsSection>
   );
 }
 
 /** Settings › Sign-in & devices (docs/features/cortex.md#the-devices-page). */
 export function DevicesSection() {
   const devices = useDevices();
-  const session = useSessionInfo();
   const [adding, setAdding] = useState(false);
+  const [asking, setAsking] = useState<{ question: Question; run: () => void; open: boolean } | null>(null);
+  const [renaming, setRenaming] = useState<Parameters<DeviceWindows["rename"]>[0] | null>(null);
+  const [windows] = useState<DeviceWindows>(() => ({
+    rename: setRenaming,
+    ask: (question, run) => setAsking({ question, run, open: true }),
+  }));
   return (
-    <section id="server.devices.list" className="scroll-mt-4 space-y-6">
-      <SignInSection session={session} />
+    <div className="space-y-6">
+      <HowPart list={devices.data} windows={windows} />
       {devices.data ? (
-        <DeviceLists list={devices.data} onAddAgent={() => setAdding(true)} />
+        <DeviceLists list={devices.data} onAdd={() => setAdding(true)} windows={windows} />
       ) : (
-        <SettingsSection title="Devices">
+        <SettingsSection id="server.devices.list" title="Where you're signed in">
           {devices.error ? (
             <SettingsRow
               title="Couldn't load the devices"
@@ -301,6 +310,18 @@ export function DevicesSection() {
         </SettingsSection>
       )}
       {adding ? <AddCredentialDialog kind="client" onClose={() => setAdding(false)} /> : null}
-    </section>
+      {asking ? (
+        <ConfirmDialog
+          // Kept as it closes, so its words don't go before it does.
+          open={asking.open}
+          onOpenChange={(open) => setAsking((was) => was && { ...was, open })}
+          title={asking.question.title}
+          description={asking.question.text}
+          confirmLabel={asking.question.confirm}
+          onConfirm={asking.run}
+        />
+      ) : null}
+      {renaming ? <RenameDialog name={renaming.name} onSave={renaming.save} onClose={() => setRenaming(null)} /> : null}
+    </div>
   );
 }

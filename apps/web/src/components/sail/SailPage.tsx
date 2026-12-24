@@ -30,6 +30,7 @@ import {
   StatusDot,
 } from "~/components/settings/shell/settingsLayout";
 import { FROM_SETTINGS_LIST, useOpenSettings } from "~/components/settings/shell/settingsNavigation";
+import { ManageNotice } from "~/components/settings/shell/ManageNotice";
 import { SettingsScroller, SettingsTopBar } from "~/components/settings/shell/SettingsShell";
 import { Button } from "~/components/ui/button";
 import { formatRelativeTimeLabel } from "~/lib/timestampFormat";
@@ -38,7 +39,7 @@ import { useResumeAutoPause } from "~/state/sailRunHistory";
 import { useCustomAutomations, useDismissAutomationRequest } from "~/state/customAutomations";
 import { useSailMachines } from "~/state/sailFleet";
 import { useDismissSailRun, useRetrySailRun, useSetSailPaused } from "~/state/mutations";
-import { useSailOverview, useSailProjectScopes, useBoard } from "~/state/queries";
+import { useCantManage, useSailOverview, useSailProjectScopes, useBoard } from "~/state/queries";
 import { useBoardAutomations } from "./AutomationRows";
 import { automationReach, isOffEverywhere } from "./automationList.logic";
 import { AskToFix } from "./AskAgentButtons";
@@ -105,6 +106,7 @@ export function SailAutomationsTab() {
   const navigate = useNavigate();
   const overview = useSailOverview();
   const { message, items, pending = false, rejected = 0 } = useBoardAutomations();
+  const cantManage = useCantManage();
   const customs = useCustomAutomations().data;
   const projects = useBoard().data?.projects.filter((p) => p.archivedAt === null) ?? [];
   const scopes = useSailProjectScopes(projects.map((p) => p.id));
@@ -134,7 +136,10 @@ export function SailAutomationsTab() {
         {overview.data && !message ? (
           <>
             <StatusStrip overview={overview.data} anyOn={listed.some((i) => !isOffEverywhere(i.reach))} />
-            {nothingOn ? (
+            <ManageNotice>
+              Automations can only be read here. Pausing and resuming Sail, and retrying a run, still work.
+            </ManageNotice>
+            {nothingOn && !cantManage ? (
               // The empty state: nothing is on, so the first thing to offer is switching a sensible set on.
               <SettingsGroup className="px-3 py-3 sm:px-4">
                 <QuickSetup state={quickSetup} title="Enable Sail" />
@@ -342,7 +347,7 @@ function NeedsYou({
                     >
                       Review
                     </Button>
-                    <EditingControls>
+                    <EditingControls needsManage>
                       <Button
                         size="xs"
                         variant="ghost-muted"
@@ -410,7 +415,7 @@ function NeedsYou({
           }
           control={
             <>
-              <EditingControls>
+              <EditingControls needsManage>
                 <Button
                   size="xs"
                   variant="outline"
@@ -420,7 +425,7 @@ function NeedsYou({
                   {h.action.label}
                 </Button>
               </EditingControls>
-              <EditingControls>
+              <EditingControls needsManage>
                 <Button
                   size="xs"
                   variant="ghost-muted"

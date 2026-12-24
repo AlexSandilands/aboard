@@ -232,7 +232,9 @@ describe("the first run", () => {
   it("says that after sign-in this computer runs tasks for the server, for either place", () => {
     for (const cloud of [true, false]) {
       const page = { kind: "cortex-address", cloud, address: "", error: null, checking: false } as const;
-      expect(shellPageContent(page).text).toBe("After sign-in, this computer will run tasks for this server.");
+      expect(shellPageContent(page).text).toBe(
+        "After sign-in, this computer will run tasks for this server. If another device manages it, allow this app there first.",
+      );
     }
   });
 

@@ -1,10 +1,12 @@
-import type { InboxNotification, NotificationList } from "@repo/contracts";
+import type { InboxNotification, ManageAsk, NotificationList } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
 import {
+  askPopup,
   deliveryTarget,
   filterByGroup,
   isDeliveringTab,
   groupsPresent,
+  newAsks,
   reduceTabs,
   withCreated,
   type DeliveryContext,
@@ -111,5 +113,36 @@ describe("the delivering tab", () => {
   it("lets go when the delivering tab closes", () => {
     expect(reduceTabs({ current: "a" }, { type: "bye", tab: "a" })).toEqual({ current: null });
     expect(reduceTabs({ current: "a" }, { type: "bye", tab: "b" })).toEqual({ current: "a" });
+  });
+});
+
+describe("devices that ask to manage Cortex", () => {
+  const ask = (id: string, askedAt = "2026-12-15T12:00:00.000Z"): ManageAsk => ({
+    id,
+    name: "Safari on iPhone",
+    signedInAt: "2026-12-15T11:59:00.000Z",
+    askedAt,
+  });
+
+  it("pop up once each, and not for the ones already waiting when the page opened", () => {
+    const opened = newAsks(null, [ask("a")]);
+    expect(opened.fresh).toEqual([]);
+    const next = newAsks(opened.known, [ask("a"), ask("b")]);
+    expect(next.fresh.map((a) => a.id)).toEqual(["b"]);
+    expect(newAsks(next.known, [ask("a"), ask("b")]).fresh).toEqual([]);
+  });
+
+  it("pop up again when a device asks again after Not now", () => {
+    const asked = newAsks(new Set(), [ask("a")]);
+    const answered = newAsks(asked.known, []);
+    expect(newAsks(answered.known, [ask("a", "2026-12-15T13:00:00.000Z")]).fresh).toHaveLength(1);
+  });
+
+  it("say which device it is, and open where it is answered", () => {
+    expect(askPopup(ask("a"))).toMatchObject({
+      title: "Safari on iPhone asks to manage Cortex",
+      settingsTarget: "server.devices",
+      taskId: null,
+    });
   });
 });

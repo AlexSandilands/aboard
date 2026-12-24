@@ -133,6 +133,9 @@ describe("the devices of a cloud server", TIMEOUT, () => {
         ["POST", BOARDS_PATH],
         ["PATCH", `${BOARDS_PATH}/${id}`],
         ["DELETE", `${BOARDS_PATH}/${id}`],
+        // Moving a project can make a board for it.
+        ["POST", "/api/project-moves/preview"],
+        ["POST", "/api/project-moves"],
         ["GET", "/api/old-boards"],
         ["POST", "/api/old-boards/bring"],
         ["GET", "/api/server-moves"],

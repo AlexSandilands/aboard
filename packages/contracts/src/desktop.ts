@@ -14,8 +14,8 @@ export interface DesktopNotification {
   /** The task a click opens. */
   taskId: string | null;
   /**
-   * A settings target a click opens instead (`board.desktop`). Only the shell's own notifications (an update) set
-   * it; they aren't board notifications, so there is nothing to mark read.
+   * A settings target a click opens instead (`board.desktop`). Set by the shell's own notifications (an update) and by a
+   * device that asks to manage Cortex; they aren't board notifications, so there is nothing to mark read.
    */
   settingsTarget?: string;
 }

@@ -5,6 +5,7 @@ import {
   FIRST_SETTINGS_PAGE,
   isEditorPath,
   isPageShown,
+  isTargetShown,
   isRunsTarget,
   isSettingsPage,
   movedSettingsPath,
@@ -258,7 +259,7 @@ describe("settingsRedirect", () => {
 });
 
 describe("pages by setup", () => {
-  const all = { signsIn: true, hasProvider: true, hasSuggestions: false };
+  const all = { signsIn: true, hasProvider: true, hasSuggestions: false, manages: true };
   const shown = (setup: Parameters<typeof isPageShown>[1]) => SETTINGS_PAGE_IDS.filter((id) => isPageShown(id, setup));
 
   it("shows all sixteen where people sign in and a provider is on", () => {
@@ -270,6 +271,19 @@ describe("pages by setup", () => {
     const setup = { ...all, signsIn: false };
     expect(shown(setup)).toEqual(SETTINGS_PAGE_IDS.filter((id) => id !== "devices"));
     expect(pageInstead("devices", setup)).toBe("cortex");
+  });
+
+  it("leaves a device that can't manage Cortex one Server page, which has only the button that asks", () => {
+    const setup = { ...all, manages: false };
+    const server = ["devices", "boards", "backups"] as const;
+    expect(shown(setup)).toEqual(SETTINGS_PAGE_IDS.filter((id) => !(server as readonly string[]).includes(id)));
+    for (const id of server) expect(pageInstead(id, setup)).toBe("cortex");
+    expect(isTargetShown("cortex", true, setup)).toBe(true);
+    expect(isTargetShown("cortex", false, setup)).toBe(false);
+    // Sail can still be read there.
+    expect(isTargetShown("automations", false, setup)).toBe(true);
+    expect(isTargetShown("cortex", false, all)).toBe(true);
+    expect(isTargetShown("cortex", false, { ...all, manages: undefined })).toBe(false);
   });
 
   it("has Sign-in & devices with local sign-in too once other computers reach the server, as they need a credential", () => {
@@ -300,15 +314,16 @@ describe("pages by setup", () => {
   });
 
   it("lists no such page, and sends nobody away from one, while the setup is unknown", () => {
-    const setup = { signsIn: undefined, hasProvider: undefined, hasSuggestions: undefined };
-    expect(shown(setup)).toHaveLength(13);
-    for (const id of ["devices", "models", "skills"] as const) expect(pageInstead(id, setup)).toBeNull();
+    const setup = { signsIn: undefined, hasProvider: undefined, hasSuggestions: undefined, manages: undefined };
+    expect(shown(setup)).toHaveLength(11);
+    for (const id of ["devices", "boards", "backups", "models", "skills"] as const)
+      expect(pageInstead(id, setup)).toBeNull();
   });
 
   it("never opens a page that can be missing itself", () => {
-    const none = { signsIn: false, hasProvider: false, hasSuggestions: false };
+    const none = { signsIn: false, hasProvider: false, hasSuggestions: false, manages: false };
     const opened = SETTINGS_PAGE_IDS.map((id) => pageInstead(id, none)).filter((id) => id !== null);
-    expect(opened).toEqual(["providers", "providers", "cortex"]);
+    expect(opened).toEqual(["providers", "providers", "cortex", "cortex", "cortex"]);
     expect(opened.every((id) => isPageShown(id, none))).toBe(true);
   });
 });
