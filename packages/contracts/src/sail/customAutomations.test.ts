@@ -534,6 +534,11 @@ describe("where an action runs", () => {
     const check = { language: "python", body: "print(ctx['vars']['a'])", timeoutSeconds: 60 };
     const hourly = { kind: "schedule", schedule: { kind: "hourly", everyHours: 1 } };
     expect(problem({ kind: "agent", prompt: "Do {{item.key}}", check }, hourly)).toMatch(/The check script reads/);
+    expect(script("node", "const k = ctx[`vars`].key;")).toMatch(/The script reads variables/);
+    // Off what it parsed stdin into, it is no file, whatever the variable was called.
+    expect(script("node", 'const data = JSON.parse(readFileSync(0, "utf8"));\nrun(data.vars.env);')).toMatch(
+      /The script reads variables/,
+    );
     // A script's own names aren't variables.
     expect(script("node", "const vars = 1; vars.x; process.env." + brandEnv("VARIANT"))).toBeNull();
     expect(script("python", "print(vars(args), 'group_vars')")).toBeNull();
@@ -543,7 +548,7 @@ describe("where an action runs", () => {
   });
 
   it.each([
-    ["python", "data = json.load(sys.stdin)\nprint(data['vars']['key'])"],
+    ["python", "data = json.loads(raw)\nprint(data['vars']['key'])"],
     ["python", 'print(json.load(sys.stdin)["vars"].get("key"))'],
     ["python", "print(data.get('vars', {}).get('jira_key'))"],
     ["node", "const k = context.vars.key;"],

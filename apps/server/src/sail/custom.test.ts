@@ -11,6 +11,9 @@ import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { migrate, openDatabase } from "../db/database.ts";
+import { createSailCustomRepo } from "../db/repos/sailCustom.ts";
+import { createSql } from "../db/repos/sql.ts";
 import { InterpreterMissingError, type ScriptRequest, type ScriptResult } from "../integrations/scriptRunner.ts";
 import type { ShellRequest, ShellResult } from "../integrations/shellCommand.ts";
 import { taskWorkMachine, workMachine } from "../fleet/cortex/workWait.ts";
@@ -1780,6 +1783,70 @@ describe("custom automations: one an update switched off", () => {
     s.customAutomations.update(sync.id, { action: script("print(ctx['inputs'])") });
     s.sail.setScope("project", project.id, key, { mode: "on" });
     expect(s.customAutomations.get(sync.id).offBecause).toBeUndefined();
+  });
+
+  it.each([
+    ["node", "const k = ctx[`vars`].key;", "const k = ctx.inputs.key;"],
+    [
+      "node",
+      "const { config } = await load();\nrun(data.vars.env);",
+      "const { config } = await load();\nrun(data.inputs.env);",
+    ],
+    ["powershell", "$ctx | Select-Object -ExpandProperty vars", "$ctx.inputs.key"],
+    ["sh", "jq -r '{vars} | .[] | .key'", "jq -r '.inputs.key'"],
+  ])("stays off after the update until its script reads no variables, in %s: %s", async (language, before, after) => {
+    // As the update leaves it, from the script as it was.
+    const old = openDatabase(":memory:", { migrateTo: "110_no_templates.sql" });
+    const was = { kind: "script", language, body: before };
+    old.prepare("INSERT INTO settings (key, value_json) VALUES ('automationVariables', ?)").run(
+      JSON.stringify([
+        { name: "key", value: "BRD" },
+        { name: "env", value: "live" },
+      ]),
+    );
+    old
+      .prepare(
+        `INSERT INTO sail_custom (id, name, trigger_json, filters_json, action_json, armed_at, created_at, updated_at)
+         VALUES ('c1', 'Sync', '{"kind":"blocker_finished"}', '{}', ?, ?, ?, ?)`,
+      )
+      .run(JSON.stringify(was), "2026-12-01T09:00:00.000Z", "2026-12-01T09:00:00.000Z", "2026-12-01T09:00:00.000Z");
+    migrate(old);
+    const left = createSailCustomRepo(createSql(old)).get("c1")!;
+    old.close();
+
+    const { db, s, project, define, script } = await setup();
+    const { id } = define({ name: "Sync", trigger: { kind: "blocker_finished" }, action: script("print(1)") });
+    const key = customAutomationKey(id);
+    s.sail.setScope("board", null, key, { mode: "off" });
+    createSailCustomRepo(createSql(db)).update({ ...left, id });
+    const isOff = () => {
+      for (const mode of ["on", "preview"] as const) {
+        expect(() => s.sail.setScope("project", project.id, key, { mode })).toThrow("still seems to read them");
+      }
+      expect(s.customAutomations.get(id)).toMatchObject({ offUntilEdited: true, offBecause: left.offBecause });
+    };
+    /** Saved, or refused, as one that plainly reads them is: either way it isn't settled. */
+    const save = (input: Parameters<typeof s.customAutomations.update>[1]) => {
+      try {
+        s.customAutomations.update(id, input);
+      } catch (error) {
+        if (!String(error).includes("reads variables, which are gone")) throw error;
+      }
+    };
+    isOff();
+    save({ action: left.action });
+    isOff();
+    save({ name: "Sync again" });
+    isOff();
+    save({ action: { ...left.action, body: `${before}\n` } as typeof left.action });
+    isOff();
+    // One the user only said yes to doesn't settle it either, and saving it as it is then does.
+    const fixed = { ...left.action, body: after } as typeof left.action;
+    s.customAutomations.update(id, { action: fixed }, { notTheirs: true });
+    expect(s.customAutomations.get(id).offUntilEdited).toBe(true);
+    s.customAutomations.update(id, { action: fixed });
+    expect(s.customAutomations.get(id).goneVariables).toBeUndefined();
+    s.sail.setScope("project", project.id, key, { mode: "on" });
   });
 
   it("says why until it is edited, or switched on again", async () => {

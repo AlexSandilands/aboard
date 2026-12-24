@@ -21,6 +21,7 @@ interface CustomRow {
   approval_json: string | null;
   off_because: string | null;
   off_until_edited: number;
+  gone_variables_json: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -40,6 +41,7 @@ const toCustom = (r: CustomRow): CustomAutomation => ({
   ...(r.approval_json ? { approval: AutomationApproval.parse(JSON.parse(r.approval_json)) } : {}),
   ...(r.off_because ? { offBecause: r.off_because } : {}),
   ...(r.off_until_edited ? { offUntilEdited: true } : {}),
+  ...(r.gone_variables_json ? { goneVariables: JSON.parse(r.gone_variables_json) as string[] } : {}),
   createdAt: r.created_at,
   updatedAt: r.updated_at,
 });
@@ -57,6 +59,7 @@ const toRow = (c: CustomAutomation) => ({
   approval_json: c.approval ? JSON.stringify(c.approval) : null,
   off_because: c.offBecause ?? null,
   off_until_edited: c.offUntilEdited ? 1 : 0,
+  gone_variables_json: c.goneVariables ? JSON.stringify(c.goneVariables) : null,
   created_at: c.createdAt,
   updated_at: c.updatedAt,
 });

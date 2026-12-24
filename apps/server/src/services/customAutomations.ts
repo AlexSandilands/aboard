@@ -29,6 +29,7 @@ import {
   type TestScriptResult,
 } from "@repo/contracts";
 import { nowIso } from "../db/database.ts";
+import { stillReadsVariables } from "../db/variablesToInputs.ts";
 import { AppError, notFound } from "../errors.ts";
 import type { RepoUrls } from "../integrations/git/gitRemote.ts";
 import type { RunScript } from "../integrations/scriptRunner.ts";
@@ -72,7 +73,8 @@ export interface CustomAutomationsService {
   setProposal(id: string, patch: { proposal: null; approval?: AutomationApproval }): CustomAutomation;
   /**
    * A changed trigger or filters arm it again, so events before the change don't fire. It is the user's own save, which
-   * settles what an update left them to look at (`offBecause`), unless it is `notTheirs`: a change they only said yes to.
+   * settles what an update left them to look at (`offBecause`), unless its script may still read variables, or it is
+   * `notTheirs`: a change they only said yes to.
    */
   update(id: string, input: UpdateCustomAutomationInput, opts?: { notTheirs?: boolean }): CustomAutomation;
   /** Its switches go with it; its runs stay as history. */
@@ -400,7 +402,13 @@ export function createCustomAutomationsService(
           machineId: trigger.kind === "schedule" ? machineId : null,
           proposal: { ...rest, projectIds, definition: null },
           // Still the user's to look at: a correction may have kept the very value that is wrong.
-          ...(target?.offBecause ? { offBecause: target.offBecause, offUntilEdited: target.offUntilEdited } : {}),
+          ...(target?.offBecause
+            ? {
+                offBecause: target.offBecause,
+                offUntilEdited: target.offUntilEdited,
+                goneVariables: target.goneVariables,
+              }
+            : {}),
           createdAt: target?.createdAt ?? now,
           updatedAt: now,
         };
@@ -453,11 +461,14 @@ export function createCustomAutomationsService(
         const rearmed =
           JSON.stringify(def.trigger) !== JSON.stringify(current.trigger) ||
           JSON.stringify(def.filters) !== JSON.stringify(current.filters);
+        // Saved with a script that may still read variables, it would find nothing, so it stays off.
+        const unsettled =
+          notTheirs || (current.goneVariables != null && stillReadsVariables(def.action, current.goneVariables));
         const next: CustomAutomation = {
           ...current,
           ...def,
           ...(rearmed ? { armedAt: now, armedProjects: {} } : {}),
-          ...(notTheirs ? {} : { offBecause: null, offUntilEdited: false }),
+          ...(unsettled ? {} : { offBecause: null, offUntilEdited: false, goneVariables: null }),
           updatedAt: now,
         };
         repos.sailCustom.update(next);

@@ -126,6 +126,34 @@ describe("a variable an automation reads", () => {
     expect(because).toBeNull();
   });
 
+  it.each([
+    ["python", "data = json.load(sys.stdin)", `data["vars"]["NAME"]`],
+    ["python", "data = json.loads(sys.stdin.read())  # what it was sent", `data["vars"].get("NAME")`],
+    ["node", 'const data = JSON.parse(require("node:fs").readFileSync(0, "utf8"));', "data.vars.NAME"],
+    ["node", 'const data = JSON.parse(fs.readFileSync("/dev/stdin").toString());', `data["vars"].NAME`],
+    ["powershell", "$data = [Console]::In.ReadToEnd() | ConvertFrom-Json", "$data.vars.NAME"],
+  ])(
+    "is read as an input off any name for stdin's JSON, whatever it is called, in %s: %s %s",
+    (language, parse, get) => {
+      for (const name of ["jira_key", "env", "json", "local"]) {
+        const b = boardWith({ [name]: "SHOP" });
+        const body = (from: string) => `${parse}\n${get.replace("vars", from).replace("NAME", name)}`;
+        b.custom(script(language, body("vars")));
+        b.on("", "on");
+        const { action, because, modes } = b.read();
+        expect(action.body).toBe(body("inputs"));
+        expect(action.inputs).toMatchObject([{ name, value: "SHOP" }]);
+        expect({ because, modes }).toEqual({ because: null, modes: { board: "on" } });
+      }
+    },
+  );
+
+  it("is read as an input off ctx when it is called like a file's ending", () => {
+    const b = boardWith({ env: "live" });
+    b.custom(script("node", 'run(ctx.vars.env, ctx["vars"]["env"]);'));
+    expect(b.read().action).toMatchObject({ body: 'run(ctx.inputs.env, ctx["inputs"]["env"]);' });
+  });
+
   it("is read as an input in a command and in a check script", () => {
     const command = boardWith({ team: "core" });
     command.custom(shell(`./ping.sh "$${env("VAR_TEAM")}"`));
@@ -334,25 +362,32 @@ describe("text that only looks like a read", () => {
     }
   });
 
-  it("is left as it is where it may be a name of the script's own, and the automation is off to be looked at", () => {
-    const b = boardWith({ key: "BRD" });
-    const action = script("node", "const r = config.vars.region;");
+  it.each([
+    ["node", "const r = config.vars.region;"],
+    ["node", 'const ctx = JSON.parse(readFileSync(0, "utf8"));\nconst r = config.vars.region + ctx.inputs.x;'],
+    ["node", 'const r = config["vars"]["region"];'],
+    ["node", "const r = config.ctx.vars.region;"],
+    ["node", 'const c = JSON.parse(readFileSync("config.json", "utf8"));\nconst r = c.vars.region;'],
+    ["node", "const c = JSON.parse(readFileSync(0)).config;\nconst r = c.vars.region;"],
+    ["node", "let c = JSON.parse(readFileSync(0));\nc = load();\nconst r = c.vars.region;"],
+    ["node", "const c = JSON.parse(readFileSync(0));\nfor (const c of all) print(c.vars.region);"],
+    ["python", "r = config['vars'].get('region')"],
+    ["powershell", "$r = $config.vars.region"],
+    ["sh", "r=$(jq -r .vars.region config.json)"],
+  ])("is left as it is where it may be the script's own, and the automation is off, in %s: %s", (language, body) => {
+    // The same name as a variable of the board's tells nothing.
+    const b = boardWith({ region: "EU" });
+    const action = script(language, body);
     b.custom(action);
     b.on("", "on");
     expect(b.read()).toMatchObject({ action, modes: { board: "off" }, because: expect.stringContaining("its script") });
   });
 
-  it("doesn't hide a read beside it, by jq or off any name", () => {
-    const jq = boardWith({ key: "BRD" });
-    jq.custom(script("sh", "cat prod.vars.yml; k=$(jq -r '.vars.key')"));
-    expect(jq.read().action).toMatchObject({
-      body: "cat prod.vars.yml; k=$(jq -r '.inputs.key')",
-      inputs: [input("key", "Key", "BRD")],
-    });
+  it("doesn't hide a read beside it", () => {
     const node = boardWith({ key: "BRD" });
-    node.custom(script("node", "load('prod.vars.yml', context.vars.key)"));
+    node.custom(script("node", "load('prod.vars.yml', ctx.vars.key)"));
     expect(node.read().action).toMatchObject({
-      body: "load('prod.vars.yml', context.inputs.key)",
+      body: "load('prod.vars.yml', ctx.inputs.key)",
       inputs: [input("key", "Key", "BRD")],
     });
   });
@@ -376,9 +411,14 @@ describe("a read the update can't change", () => {
     const { action, because, modes } = b.read();
     expect(action).toEqual(script(language, body));
     expect(modes).toEqual({ board: "off" });
-    expect(because).toMatch(/its script reads them in a way the update couldn't change\. Give it inputs instead/);
+    expect(because).toMatch(
+      /its script reads them in a way the update couldn't change\. Give it inputs instead, or a `vars` of its own/,
+    );
     expect(because).toMatch(/`key` was `BRD`\.$/);
-    expect(b.db.prepare("SELECT off_until_edited FROM sail_custom").get()).toEqual({ off_until_edited: 1 });
+    expect(b.db.prepare("SELECT off_until_edited, gone_variables_json FROM sail_custom").get()).toEqual({
+      off_until_edited: 1,
+      gone_variables_json: '["key"]',
+    });
   });
 
   it("names every variable, with each project's value", () => {

@@ -1,10 +1,11 @@
-import { brandEnv } from "@repo/contracts";
+import { brandEnv, contextNames, type CustomAction, isOffContext } from "@repo/contracts";
 import type { Db } from "./database.ts";
 
 // Automation variables are gone: named values a custom automation read, set for every project with a project's own over
 // them. Each one an automation reads becomes an input of it, holding the value. An input has one value, so where a project
 // had another one, or none, the automation is switched off, and `off_because` says why, and what the values were, until the
-// user has seen to it. One that can't run right anywhere stays off until they have edited it (`off_until_edited`).
+// user has seen to it. One that can't run right anywhere stays off until they have edited it (`off_until_edited`), and one
+// whose script couldn't be changed until it reads none of them any more (`gone_variables_json`, stillReadsVariables).
 
 /** As CUSTOM_INPUTS_MAX and the other limits stored text is read back with: a row over one couldn't be read any more. */
 const INPUTS_MAX = 20;
@@ -33,7 +34,7 @@ const NAME = "[a-z][a-z0-9_]{0,39}";
 const IN_PROMPT = new RegExp(`(\\{\\{\\s*)vars\\.(${NAME})(\\s*\\}\\})`, "g");
 /** `<PREFIX>_VAR_<NAME>`; PowerShell's `$env:` names take any case. */
 const IN_ENV = new RegExp(`\\b${VAR_ENV}(${NAME})(?![A-Za-z0-9_])`, "gi");
-/** `ctx.vars.name`, and jq's `.vars.name`, where a method call is not a name. */
+/** `ctx.vars.name`, where a method call is not a name. */
 const AS_MEMBER = new RegExp(`(\\.)vars(\\??\\.)(${NAME})\\b(?!\\s*\\()`, "g");
 /** `ctx.vars["name"]` and `ctx["vars"]["name"]`. */
 const AS_INDEX = new RegExp(`(\\.|\\[\\s*["'])vars((?:["']\\s*\\])?(?:\\?\\.)?\\[\\s*["'])(${NAME})(["']\\s*\\])`, "g");
@@ -61,7 +62,7 @@ const STARTER_TEXT: ReadonlyArray<[RegExp, string]> = [
 const LEFT = [
   new RegExp(`${VAR_ENV.slice(0, -1)}(?![A-Z0-9])`, "i"),
   /\.vars\b(?!\s*\()/i,
-  /["']vars["']/i,
+  /["'`]vars["'`]/i,
   // `const { vars } = ctx`, or as a function's parameter.
   /\{(?:[^{}]|\{[^{}]*\})*\bvars\b(?:[^{}]|\{[^{}]*\})*\}\s*(?:=(?!=)|\)|,)/,
 ];
@@ -77,7 +78,7 @@ const mentionsThem = (script: string): boolean =>
 /** Reads `name`, and says whether it can do without: a read that needs one never ran where it had no value. */
 type Rename = (name: string, needed: boolean) => string;
 
-/** What a script is in and what the board has, to tell a read from a file's name or a word of the script's own. */
+/** What a script is in and what the board had, to tell what may be a read from a file's name. */
 interface Script {
   language: string;
   /** The names of the board's variables, every project's included. */
@@ -86,44 +87,65 @@ interface Script {
 
 /** `prod.vars.yml`: what follows is a file's ending, whatever comes before. */
 const FILE_END = /^(?:ya?ml|json5?|env|ini|toml|cfg|conf|txt|sh|bash|ps1|py|js|ts|tf|tfvars|local|example|enc)$/i;
-const usesJq = (script: string): boolean => /\bjq\b/.test(script);
 
 /**
- * Whether `vars` at `offset` is where a script reads variable `name`. It is off `ctx`, as the app had it. Off anything else
- * it is only for a variable there is: `config.vars.x` and `prod.vars.yml` are left as they are.
+ * The script with the names of files that have `.vars` in them taken out, for what is left to be looked through. One that
+ * ends as a variable is called stays: `data.vars.env`.
  */
-function isRead(script: string, offset: number, name: string, { language, known }: Script): boolean {
-  const before = script.slice(0, offset);
-  if (/\bctx\s*(?:\?\.?)?$/.test(before)) return true;
-  if (!known.has(name) || FILE_END.test(name)) return false;
-  // In a shell only jq reads with a dot, and nothing comes before it.
-  return language !== "sh" || (usesJq(script) && !/[\w)\]}/~-]$/.test(before));
+function withoutFiles(script: string, { language, known }: Script): string {
+  const contexts = contextNames(script);
+  const usesJq = /\bjq\b/.test(script);
+  return script.replace(/\.vars\b(?:\.([a-z_][\w-]*))?(?!\s*\()/gi, (all, name: string | undefined, offset: number) => {
+    const before = script.slice(0, offset);
+    if (isOffContext(before, contexts) || (name !== undefined && known.has(name.toLowerCase()))) return all;
+    if (name !== undefined && FILE_END.test(name)) return " ";
+    // In a shell only jq reads with a dot, and nothing comes before it.
+    return language === "sh" && (/[\w)\]}/~-]$/.test(before) || !usesJq) ? " " : all;
+  });
 }
 
-/** The script with the names of files that have `.vars` in them taken out, for what is left to be looked through. */
-const withoutFiles = (script: string, { language, known }: Script): string =>
-  script.replace(/\.vars\b(?:\.([a-z_][\w-]*))?(?!\s*\()/gi, (all, name: string | undefined, offset: number) => {
-    const before = script.slice(0, offset);
-    if (/\bctx\s*\??$/.test(before) || (name !== undefined && known.has(name.toLowerCase()))) return all;
-    if (name !== undefined && FILE_END.test(name)) return " ";
-    return language === "sh" && (/[\w)\]}/~-]$/.test(before) || !usesJq(script)) ? " " : all;
-  });
+/** Whether a script may read variables: more than there are, rather than fewer. */
+function mayRead(script: string, about: Script): boolean {
+  const looked = withoutFiles(script, about);
+  return LEFT.some((left) => left.test(looked)) || (about.known.size > 0 && mentionsThem(looked));
+}
 
-function rewriteScript(body: string, script: Script, rename: Rename): string {
+/** The command, script or check script of an action, "" for none. A command runs in a shell. */
+const scriptOf = (action: Action): { language: string; body: string } =>
+  action.kind === "shell"
+    ? { language: "sh", body: action.command }
+    : { language: "sh", body: "", ...(action.kind === "agent" ? action.check : action) };
+
+/**
+ * Whether an action the update couldn't convert still may read the variables there were, `gone`: looked at as the update
+ * did, so one saved as it was does.
+ */
+export function stillReadsVariables(action: CustomAction, gone: readonly string[]): boolean {
+  const { language, body } = scriptOf(action);
+  return mayRead(body, { language, known: new Set(gone) });
+}
+
+/**
+ * The script with its reads changed: by the environment, and off what is plainly its context (contextNames), whatever the
+ * variable is called. `config.vars.x` may be the script's own, also where the board has an `x`, so it stays as it is.
+ */
+function rewriteScript(body: string, rename: Rename): string {
+  const contexts = contextNames(body);
+  const isRead = (text: string, at: number) => isOffContext(text.slice(0, at), contexts);
   const starter = STARTER_TEXT.reduce((text, [was, is]) => text.replace(was, is), body);
   return starter
     .replace(IN_ENV, (_all, name: string) => brandEnv(`INPUT_${rename(name.toLowerCase(), true).toUpperCase()}`))
     .replace(AS_GET, (all, open: string, mid: string, name: string, end: string, at: number, text: string) =>
-      isRead(text, at, name, script) ? [open, "inputs", mid, rename(name, false), end].join("") : all,
+      isRead(text, at) ? [open, "inputs", mid, rename(name, false), end].join("") : all,
     )
     .replace(AS_INDEX, (all, open: string, mid: string, name: string, end: string, at: number, text: string) =>
-      isRead(text, at, name, script) ? [open, "inputs", mid, rename(name, !mid.includes("?.")), end].join("") : all,
+      isRead(text, at) ? [open, "inputs", mid, rename(name, !mid.includes("?.")), end].join("") : all,
     )
     .replace(AS_INDEX_MEMBER, (all, open: string, mid: string, name: string, at: number, text: string) =>
-      isRead(text, at, name, script) ? [open, "inputs", mid, rename(name, !mid.includes("?."))].join("") : all,
+      isRead(text, at) ? [open, "inputs", mid, rename(name, !mid.includes("?."))].join("") : all,
     )
     .replace(AS_MEMBER, (all, open: string, mid: string, name: string, at: number, text: string) =>
-      isRead(text, at, name, script) ? [open, "inputs", mid, rename(name, !mid.includes("?."))].join("") : all,
+      isRead(text, at) ? [open, "inputs", mid, rename(name, !mid.includes("?."))].join("") : all,
     );
 }
 
@@ -146,6 +168,8 @@ function convert(
   reads: Map<string, boolean>;
   names: Map<string, string>;
   unsafe: string | null;
+  /** It is unsafe for what its script may still read. */
+  left: boolean;
 } {
   const inputs = action.inputs ?? [];
   const taken = new Set(inputs.map((input) => input.name));
@@ -162,41 +186,31 @@ function convert(
     names.set(name, next);
     return next;
   };
-  // A command runs in a shell.
-  const language =
-    (action.kind === "agent" ? action.check?.language : action.kind === "script" ? action.language : null) ?? "sh";
-  const about: Script = { language, known };
   let next: Action;
-  let script = "";
   let tooLong: boolean;
   if (action.kind === "agent") {
     const prompt = rewritePrompt(action.prompt, rename);
-    const check = action.check
-      ? { ...action.check, body: rewriteScript(action.check.body, about, rename) }
-      : action.check;
-    script = check?.body ?? "";
-    tooLong = prompt.length > PROMPT_MAX || script.length > SCRIPT_MAX;
+    const check = action.check ? { ...action.check, body: rewriteScript(action.check.body, rename) } : action.check;
+    tooLong = prompt.length > PROMPT_MAX || (check?.body.length ?? 0) > SCRIPT_MAX;
     next = { ...action, prompt, ...(check === undefined ? {} : { check }) };
   } else if (action.kind === "script") {
-    script = rewriteScript(action.body, about, rename);
-    tooLong = script.length > SCRIPT_MAX;
-    next = { ...action, body: script };
+    next = { ...action, body: rewriteScript(action.body, rename) };
+    tooLong = next.body.length > SCRIPT_MAX;
   } else {
-    script = rewriteScript(action.command, about, rename);
-    tooLong = script.length > COMMAND_MAX;
-    next = { ...action, command: script };
+    next = { ...action, command: rewriteScript(action.command, rename) };
+    tooLong = next.command.length > COMMAND_MAX;
   }
   const which = action.kind === "agent" ? "check script" : action.kind === "script" ? "script" : "command";
-  const looked = withoutFiles(script, about);
-  const unsafe =
-    LEFT.some((left) => left.test(looked)) || (known.size > 0 && mentionsThem(looked))
-      ? `its ${which} reads them in a way the update couldn't change`
-      : tooLong
-        ? "it would be too long with the names changed"
-        : inputs.length + reads.size > INPUTS_MAX
-          ? `it would have more than ${INPUTS_MAX} inputs`
-          : null;
-  return { action: next, reads, names, unsafe };
+  const { language, body } = scriptOf(next);
+  const left = mayRead(body, { language, known });
+  const unsafe = left
+    ? `its ${which} reads them in a way the update couldn't change`
+    : tooLong
+      ? "it would be too long with the names changed"
+      : inputs.length + reads.size > INPUTS_MAX
+        ? `it would have more than ${INPUTS_MAX} inputs`
+        : null;
+  return { action: next, reads, names, unsafe, left };
 }
 
 /** A variable's value, or undefined: only one that was set, never what every object has (`constructor`). */
@@ -280,7 +294,9 @@ function whatIsWrong(unsafe: string | null, settled: Settled, of: "automation" |
   const say = (text: string) => [text, ...were].join(" ");
   const change = of === "change";
   if (unsafe !== null) {
-    const then = change ? "Ask for a version that reads inputs instead." : "Give it inputs instead, then switch it on.";
+    const then = change
+      ? "Ask for a version that reads inputs instead."
+      : "Give it inputs instead, or a `vars` of its own another name, then switch it on.";
     return say(`Variables are gone, and ${unsafe}. ${then}`);
   }
   const missing = [...several, ...none];
@@ -307,6 +323,7 @@ function whatIsWrong(unsafe: string | null, settled: Settled, of: "automation" |
 export function variablesToInputs(db: Db): void {
   db.exec("ALTER TABLE sail_custom ADD COLUMN off_because TEXT");
   db.exec("ALTER TABLE sail_custom ADD COLUMN off_until_edited INTEGER NOT NULL DEFAULT 0");
+  db.exec("ALTER TABLE sail_custom ADD COLUMN gone_variables_json TEXT");
   const setting = db.prepare("SELECT value_json FROM settings WHERE key = 'automationVariables'").get() as
     | { value_json: string }
     | undefined;
@@ -444,12 +461,14 @@ export function variablesToInputs(db: Db): void {
       if (wrong) proposal.blocked = wrong.replace(/\.$/, "");
     }
     db.prepare(
-      "UPDATE sail_custom SET action_json = ?, proposal_json = ?, off_because = ?, off_until_edited = ? WHERE id = ?",
+      `UPDATE sail_custom SET action_json = ?, proposal_json = ?, off_because = ?, off_until_edited = ?,
+         gone_variables_json = ? WHERE id = ?`,
     ).run(
       JSON.stringify(next),
       proposal ? JSON.stringify(proposal) : null,
       whatIsWrong(converted.unsafe, settled, "automation"),
       unusable ? 1 : 0,
+      converted.left ? JSON.stringify(everyName) : null,
       row.id,
     );
   }

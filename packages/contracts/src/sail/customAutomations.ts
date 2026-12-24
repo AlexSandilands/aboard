@@ -7,6 +7,7 @@ import { INHERIT, ModelChoice } from "../providers/modelProfiles.ts";
 import type { OperationNeed } from "../operations.ts";
 import { requestNeeds, type RequestShapeId } from "../requestShapes.ts";
 import { localStamp, nextDue, WeeklySchedule } from "./recurring.ts";
+import { contextNames, isOffContext } from "./scriptContext.ts";
 import { SkillBody, SkillName } from "../skillSync.ts";
 import { CustomToolRule, userMcpServers } from "../toolRules.ts";
 import { TaskStatus, type Project, type TaskLink, type TaskSummary } from "../schemas.ts";
@@ -301,6 +302,11 @@ export const CustomAutomation = z.object({
   offBecause: z.string().nullable().optional(),
   /** It can't be switched on before the user has edited it: its script still reads variables, or an input has no value. */
   offUntilEdited: z.boolean().optional(),
+  /**
+   * With `offUntilEdited`, for a script that may read variables in a way the update couldn't change: the names of those
+   * there were. Saving it doesn't settle it while the script may still read one.
+   */
+  goneVariables: z.array(z.string()).nullable().optional(),
   createdAt: z.string(),
   updatedAt: z.string(),
 });
@@ -965,12 +971,12 @@ export function checkCustomDefinition(def: Pick<CustomDefinition, "trigger" | "f
 
 /** How a script or command read an automation variable, back when there were any, as the app wrote it. */
 const READS_VARIABLES = new RegExp(
-  `\\b${brandEnv("VAR_")}|\\bctx\\s*(?:\\??\\.vars\\b(?!\\s*\\()|\\[\\s*["']vars["'])`,
+  `\\b${brandEnv("VAR_")}|\\bctx\\s*(?:\\??\\.vars\\b(?!\\s*\\()|\\[\\s*["'\`]vars["'\`])`,
   "i",
 );
 /** The same off what stdin was read into under another name: `data['vars']`, `data.get('vars')`, `const { vars } = data`. */
 const READS_BY_INDEX = [
-  /[\w$)\]]\s*(?:\?\.)?\[\s*["']vars["']\s*\]/i,
+  /[\w$)\]]\s*(?:\?\.)?\[\s*["'`]vars["'`]\s*\]/i,
   /\.get\(\s*["']vars["']/i,
   /\b(?:const|let|var)\s*\{[^{}]*\bvars\b[^{}]*\}\s*=/,
 ];
@@ -981,10 +987,14 @@ const READS_IN_JQ = /(?<![\w/)\]}.])\.vars(?:\.[a-z_]|\[)/;
 
 /**
  * Whether a script reads an automation variable, and would find nothing: "perhaps" when it may be a name of its own.
- * The update that converted stored ones (db/variablesToInputs.ts) leaves none of these behind.
+ * The update that converted stored ones (db/variablesToInputs.ts) leaves none of these behind that can be switched on.
  */
 function readsVariables(text: string, language: CustomScriptLanguage): "yes" | "perhaps" | null {
   if (READS_VARIABLES.test(text)) return "yes";
+  // Off what it parsed stdin into, whatever comes after: `data.vars.env` is no file.
+  const names = contextNames(text);
+  if ([...text.matchAll(/\.vars\b(?!\s*\()/gi)].some((read) => isOffContext(text.slice(0, read.index), names)))
+    return "yes";
   const asMember = language === "sh" ? /\bjq\b/.test(text) && READS_IN_JQ.test(text) : READS_AS_MEMBER.test(text);
   return asMember || READS_BY_INDEX.some((read) => read.test(text)) ? "perhaps" : null;
 }

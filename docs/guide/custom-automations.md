@@ -330,12 +330,14 @@ makes arrives switched off, under **Needs you**.
 Automations used to be able to read **variables**, values you set per project. When you upgraded, each variable an
 automation reads became one of its inputs, holding the value it had for all projects, or else the one its projects
 shared. In a project where the value was another one, or there was none, the automation was switched off. One whose
-script reads its variables in a way that couldn't be changed safely was switched off everywhere: change the script to
-read `inputs`, then switch it back on. The automation's page says what happened and what the other values were, until you
-edit it or switch it on, so note them down first if you want an automation for each value. Until then you can't switch it
-on by saying yes to your connector, nor on its review page: open it with **Edit**, check it and save it. One that was
-switched off everywhere has no value to run with, or a script that wouldn't work, so its switches wait for that too. A
-change an agent had already proposed can't be applied if it has the same problem: ask for a new version.
+script reads its variables in a way that couldn't be changed safely, or has a `vars` of its own that looks the same, was
+switched off everywhere: change the script to read `inputs`, or give its own `vars` another name, then switch it back
+on. Saving it as it was doesn't let you switch it on. The automation's page says what happened and what the other
+values were, until you edit it or switch it on, so note them down first if you want an automation for each value. Until
+then you can't switch it on by saying yes to your connector, nor on its review page: open it with **Edit**, check it and
+save it. One that was switched off everywhere has no value to run with, or a script that wouldn't work, so its switches
+wait for that too. A change an agent had already proposed can't be applied if it has the same problem: ask for a new
+version.
 
 ## Commands and scripts run on your machine
 

@@ -285,6 +285,7 @@ const MIGRATIONS: readonly string[] = [
   `
   ALTER TABLE sail_custom ADD COLUMN off_because TEXT;
   ALTER TABLE sail_custom ADD COLUMN off_until_edited INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE sail_custom ADD COLUMN gone_variables_json TEXT;
   DELETE FROM settings WHERE key = 'automationVariables';
   `,
   // What a board's own migration (112) does to the settings it kept: budgets, the daily caps, quiet hours, Preview
