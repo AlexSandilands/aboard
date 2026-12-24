@@ -130,9 +130,6 @@ function seed() {
   });
   s.settings.update({ t3Token: "secret-value", backupDir: "/somewhere" });
   s.settings.update({ keybindings: { back: { key: "q", when: "" } } });
-  // Automation variables: the board's are a setting, a project's a column.
-  s.settings.update({ automationVariables: [{ name: "jira_key", value: "BRD" }] });
-  s.projects.update(project.id, { variables: [{ name: "jira_key", value: "ALP" }] });
   // Token usage and how far each file was read: kept, since the session files don't last.
   h.db.exec(`INSERT INTO session_usage (harness, session_id, source_file, day, model, source, task_id, purpose, input,
       output, cache_read, cache_write_5m, cache_write_1h, requests, reported_cost_usd, updated_at) VALUES
@@ -343,14 +340,6 @@ describe("restore", { timeout: DISK_TEST_TIMEOUT }, () => {
         expect.arrayContaining([{ snapshot_json: null }]),
       );
       expect(restored.prepare("SELECT 1 FROM settings WHERE key = 't3Token'").get()).toBeUndefined();
-      expect(createRepos(restored).settings.all().get("automationVariables")).toEqual([
-        { name: "jira_key", value: "BRD" },
-      ]);
-      expect(
-        createRepos(restored)
-          .projects.list()
-          .find((p) => p.title === "Alpha")?.variables,
-      ).toEqual([{ name: "jira_key", value: "ALP" }]);
       // The two rows above, the first custom automation's Preview in Alpha (it was made Only in Alpha) and its On, and
       // the second's Preview (new ones save in Preview).
       expect(restored.prepare("SELECT count(*) AS n FROM sail_settings").get()).toEqual({ n: 5 });
@@ -572,7 +561,6 @@ describe("restore", { timeout: DISK_TEST_TIMEOUT }, () => {
       projects: dump.projects.map(
         ({
           plan_skill_json: _ps,
-          variables_json: _v,
           review_model_json: _rm,
           run_on: _ro,
           checklist_json: _cl,

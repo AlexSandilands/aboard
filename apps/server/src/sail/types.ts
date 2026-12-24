@@ -226,11 +226,6 @@ export interface Automation<C extends AutomationConfig = AutomationConfig> {
   /** `blocked` because this server is in the cloud and it starts an agent or a command: asking for it is NEEDS_RUNNER. */
   needsRunner?: boolean;
   /**
-   * Why it won't run in some of the projects it is on in (a custom automation naming a variable they have no value for),
-   * given those projects, or null. Shown on its row and under Needs you; its check skips them meanwhile.
-   */
-  needs?: (projects: readonly Project[]) => string | null;
-  /**
    * How a run of it that a board restart left going on a machine ends once the board reads the job's end again
    * (fleet.md#after-a-restart), and how one failed because its machine couldn't be reached is corrected once
    * it can be (fleet.md#a-machine-that-couldnt-be-reached): its `act`, which would have judged the answer,

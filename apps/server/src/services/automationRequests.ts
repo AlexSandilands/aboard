@@ -5,9 +5,7 @@ import {
   customAutomationId,
   customAutomationKey,
   customBlockedReason,
-  effectiveVariables,
   isOnMode,
-  missingVariables,
   type AutomationApproval,
   type AutomationRequest,
   type CustomAutomation,
@@ -251,26 +249,17 @@ export function createAutomationRequestsService(
       whole.has(projectId) ? [] : inEpics.filter((epic) => epic.projectId === projectId).map((epic) => epic.title);
     const projects = all.filter((p) => whole.has(p.id) || epicsOf(p.id).length > 0);
 
-    const board = deps.settings.get().automationVariables;
-    const lacking = projects.filter((p) => missingVariables(next.action, effectiveVariables(board, p)).length > 0);
     const running = others.filter((o) => o.has === "on" || o.has === "preview");
     const live = change !== null && (everywhere || own !== undefined || running.length > 0);
     const switches = !change || live;
     const blocked = switches ? customBlockedReason(next.action) : null;
-    const unset = [
-      ...new Set(lacking.flatMap((p) => missingVariables(next.action, effectiveVariables(board, p)))),
-    ].join(", ");
     const refusal = elsewhere
       ? `It is for projects of the board "${elsewhere.name}": say yes to it there`
       : lost
         ? proposal
           ? "The projects it was asked for are archived or gone"
           : "Where it was on is archived or gone: switch it on where you want it in Settings → Automations"
-        : blocked
-          ? blocked
-          : switches && lacking.length > 0 && (!everywhere || lacking.length === projects.length)
-            ? `It reads variables with no value (${unset}) in ${lacking.map((p) => p.title).join(", ")}: set them in Settings → Agent controls first`
-            : null;
+        : blocked;
     const where = projects.map((p) => {
       const machine = machineIn(custom, next, p);
       const epics = epicsOf(p.id);
@@ -295,7 +284,6 @@ export function createAutomationRequestsService(
           everywhere,
           where.map((p) => [p.id, p.machineId, p.epics ?? null]),
           boards,
-          lacking.map((p) => p.id),
         ]),
       )
       .digest("base64url");
@@ -310,7 +298,6 @@ export function createAutomationRequestsService(
       boards,
       live,
       refusal,
-      skips: lacking.map((p) => p.title),
       note: proposal?.note ?? "",
       skill: proposal?.skill ?? null,
       by: proposal?.by ?? null,

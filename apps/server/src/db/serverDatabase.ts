@@ -280,6 +280,12 @@ const MIGRATIONS: readonly string[] = [
     updated_at TEXT NOT NULL
   ) STRICT;
   `,
+  // Automation variables are gone. A board's own migration (111) makes inputs of them, before the server takes its
+  // automations; those here already have none (a server from between the two was never released).
+  `
+  ALTER TABLE sail_custom ADD COLUMN off_because TEXT;
+  DELETE FROM settings WHERE key = 'automationVariables';
+  `,
 ];
 
 /** The schema this version writes: a copy from a newer one can't be read (a server move, ADR 0043). */

@@ -14,11 +14,7 @@ import {
   customAutomationKey,
   customTaskMatches,
   customScriptContext,
-  describeMissingVariables,
-  effectiveVariables,
-  missingVariables,
   isUnapproved,
-  variablesNamedBy,
   customValues,
   prLinksOf,
   prOfTask,
@@ -34,7 +30,6 @@ import {
   ScheduledAgentAnswer,
   SCHEDULED_AGENT_OUTPUT_SCHEMA,
   type CheckFailure,
-  type AutomationVariable,
   type CheckItem,
   type CustomAutomation,
   type CustomScope,
@@ -200,8 +195,6 @@ export interface CustomAutomationDeps {
    * Any machine (ADR 0044); null while none can take it, so the check waits. Unset, it runs here.
    */
   checkOn?: (automation: string, projectId: string, needsAgent: boolean) => RunMachine | null;
-  /** The board's variables, which a project's own override. */
-  boardVariables: () => readonly AutomationVariable[];
 }
 
 /** The catalogue entry for a custom automation. */
@@ -212,14 +205,9 @@ export function customAutomation(custom: CustomAutomation, deps: CustomAutomatio
   // Where it runs is its switches: the engine hands the check only the projects they reach.
   const inScope = (ctx: CheckContext<Record<string, unknown>>) => ctx.projects;
 
-  // The variables the action names: a project with no value for one of them gets no run.
-  const named = variablesNamedBy(action);
-  const varsOf = (project: Project) => effectiveVariables(deps.boardVariables(), project);
-  const lacking = (project: Project): string[] => (named.length > 0 ? missingVariables(action, varsOf(project)) : []);
   const scopeOf = async (project: Project | null): Promise<CustomScope> =>
     project
       ? {
-          vars: varsOf(project),
           // In the cloud a project has no folder to read it from, only its address.
           repoUrl:
             !project.workspaceRoot && project.repository
@@ -424,30 +412,14 @@ export function customAutomation(custom: CustomAutomation, deps: CustomAutomatio
 
   const check = async (ctx: CheckContext<Record<string, unknown>>): Promise<Candidate[]> => {
     if (blocked) return [];
-    // A project missing a variable the action names gets no run; a dry run says so, once per project and names.
-    const needs: Candidate[] = [];
-    const scoped = inScope(ctx).filter(({ project, dryRun }) => {
-      const missing = lacking(project);
-      if (missing.length === 0) return true;
-      if (dryRun) {
-        const list = missing.map((name) => `\`${name}\``).join(", ");
-        needs.push({
-          dedupeKey: `needs:${project.id}:${missing.join(",")}`,
-          summary: `skip "${custom.name}" in ${project.title}: needs ${list}`,
-          projectId: project.id,
-          startsNoAgent: true,
-          preview: `Needs ${list} in ${project.title}: it runs there once ${missing.length === 1 ? "it has" : "they have"} a value, set in Settings → Agent controls → Variables, for this project or board-wide.`,
-        });
-      }
-      return false;
-    });
+    const scoped = inScope(ctx);
     const scopes = new Map(
       await Promise.all(scoped.map(async ({ project }) => [project.id, await scopeOf(project)] as const)),
     );
-    return [...needs, ...candidatesIn(ctx, scoped, scopes)];
+    return candidatesIn(ctx, scoped, scopes);
   };
 
-  /** The trigger's candidates in the projects that have every variable the action names. */
+  /** The trigger's candidates in the projects it is on in. */
   const candidatesIn = (
     ctx: CheckContext<Record<string, unknown>>,
     scoped: CheckContext<Record<string, unknown>>["projects"],
@@ -590,12 +562,6 @@ export function customAutomation(custom: CustomAutomation, deps: CustomAutomatio
     // A schedule has no task, so an epic has nothing to switch.
     epicScope: trigger.kind !== "schedule",
     blocked,
-    ...(named.length > 0
-      ? {
-          needs: (projects: readonly Project[]) =>
-            describeMissingVariables(projects.map((project) => ({ project: project.title, names: lacking(project) }))),
-        }
-      : {}),
     schema: isAgent ? AgentConfig : z.object({}),
     fields: isAgent
       ? runnerFields(

@@ -307,7 +307,6 @@ export const SETTINGS_GROUPS: ReadonlyArray<SettingsGroupDef> = [
             "preview everything",
             "caps",
             "concurrency",
-            "variables",
             "worktrees",
           ]),
         ],

@@ -22,7 +22,6 @@ import { useUpdateSailEngine } from "~/state/mutations";
 import { useSailOverview } from "~/state/queries";
 import { parseLimit } from "./sail.logic";
 import { TimeInput } from "./TimeInput";
-import { VariablesSection } from "./VariablesSection";
 
 // The row's description says what Auto means, so the select uses the short names.
 const RUNNER_OPTIONS = RUNNER_CHOICES.map(({ value, short }) => ({ value, label: short }));
@@ -32,7 +31,7 @@ const T3_ACCESS_OPTIONS: ReadonlyArray<{ value: SailAgentDefaults["t3Access"]; l
   ...T3_RUNTIME_MODES.map((m) => ({ value: m.value, label: m.label })),
 ];
 
-/** Settings → Agent controls: the engine's limits, then the variables custom automations read. */
+/** Settings → Agent controls: the engine's limits. */
 export function SailLimits() {
   const overview = useSailOverview();
   if (!overview.data) {
@@ -163,7 +162,6 @@ function EngineSections({ engine }: { engine: SailEngineSettings }) {
           }
         />
       </SettingsSection>
-      <VariablesSection />
     </>
   );
 }

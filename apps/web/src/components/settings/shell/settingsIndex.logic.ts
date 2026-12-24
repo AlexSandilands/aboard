@@ -479,18 +479,6 @@ const WRITTEN: ReadonlyArray<Draft> = [
     "How long a finished headless run's worktree is kept when its PR hasn't merged.",
     ["cleanup", "delete", "days", "git worktree", "disk"],
   ),
-  draft(
-    "sail.limits.variables",
-    "Variables",
-    "Values custom automations read in every project, which a project can override.",
-    ["vars", "parameters", "jira key", "project name", "custom automations"],
-  ),
-  draft(
-    "sail.limits.variables.list",
-    "Automation variables",
-    "Values custom automations read as {{vars.name}}, an environment variable or vars on stdin. An automation that needs one doesn't run in a project where it has no value. Not for secrets.",
-    ["vars", "parameters", "environment variable", "stdin", "{{vars", "project", "per project", "override"],
-  ),
   // Providers
   draft(
     "agents.providers.t3-code.open-links-in",
@@ -934,7 +922,6 @@ const CARD_IDS: ReadonlySet<string> = new Set([
   "agents.models.custom.list",
   "agents.skills.library",
   ...OPERATION_GROUPS.map((group) => `agents.operations.${group.id}`),
-  "sail.limits.variables",
 ]);
 
 /** Every page, section, card and row of Settings, in sidebar order. */

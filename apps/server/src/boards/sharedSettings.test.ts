@@ -1,4 +1,4 @@
-import { brandEnv, customAutomationKey, type AppSettings, type BoardEvent } from "@repo/contracts";
+import { customAutomationKey, type AppSettings, type BoardEvent } from "@repo/contracts";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { AppContext } from "../app.ts";
@@ -642,17 +642,6 @@ describe("what an agent asks for on an automation, on a server with several boar
       set(main, null, "preview");
       for (const board of [main, side]) expect(request(board)).toMatchObject({ everywhere: true, refusal: null });
     });
-  });
-
-  it("starts from now in every board's projects that get the last variable it needs", async () => {
-    const { s, main, side } = await twoBoards();
-    const at = project(s, side, "Tool");
-    const { id } = automation(s, main, "Notes", `echo $${brandEnv("VAR_CHANNEL")}`);
-    const armed = () => servicesOf(s, side).customAutomations.get(id).armedProjects[at.id]!;
-    const before = armed();
-    await new Promise((resolve) => setTimeout(resolve, 5));
-    servicesOf(s, main).settings.update({ automationVariables: [{ name: "channel", value: "general" }] });
-    expect(armed() > before).toBe(true);
   });
 });
 

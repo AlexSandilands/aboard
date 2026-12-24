@@ -18,7 +18,6 @@ import {
   ShieldCheckIcon,
   SlidersHorizontalIcon,
   SquareTerminalIcon,
-  VariableIcon,
 } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { SettingsGroup, SettingsSectionHeader } from "~/components/settings/shell/settingsLayout";
@@ -177,7 +176,6 @@ const RULE_LOOK: Record<string, { icon: LucideIcon; className: string }> = {
   "Exit code": { icon: CircleCheckIcon, className: "bg-success/12 text-success-foreground" },
   Output: { icon: SquareTerminalIcon, className: "bg-info/12 text-info-foreground" },
   "Values, not code": { icon: ShieldCheckIcon, className: "bg-warning/12 text-warning-foreground" },
-  Variables: { icon: VariableIcon, className: "bg-primary/12 text-primary" },
 };
 
 /** Everything in one side sheet: each value by stdin path or environment variable, the rules, and the examples. */

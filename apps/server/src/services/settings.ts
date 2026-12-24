@@ -85,7 +85,6 @@ const DEFAULTS: StoredSettings = {
   savedViews: [],
   keybindings: {},
   socialNetwork: false,
-  automationVariables: [],
   trashRetentionDays: DEFAULT_TRASH_RETENTION_DAYS,
   modelPriceOverrides: {},
   modelPriceFetch: true,
@@ -133,7 +132,6 @@ export const EXPORTED_SETTINGS: ReadonlySet<string> = new Set<string>([
     "notifications",
     "savedViews",
     "keybindings",
-    "automationVariables",
     "trashRetentionDays",
     "modelPriceOverrides",
     "modelPriceFetch",
@@ -144,7 +142,7 @@ export const EXPORTED_SETTINGS: ReadonlySet<string> = new Set<string>([
  * Settings older versions exported that a migration since converted (036_ticket_systems_settings turns the Jira ones
  * into a ticket system, 039_review_model renames headlessReviewModel, 040_providers_settings moves the CLI paths into
  * providers, 041_operation_models moves reviewModel and issueImportModel into operationModels,
- * 069_sail_fleet_logbook_values renames autopilotEngine). A restore loads them with an old backup so that migration sees them; they never reach a
+ * 069_sail_fleet_logbook_values renames autopilotEngine, 111_variables_to_inputs turns automationVariables into inputs). A restore loads them with an old backup so that migration sees them; they never reach a
  * database at the current schema.
  */
 export const RETIRED_EXPORTED_SETTINGS: ReadonlySet<string> = new Set([
@@ -157,6 +155,7 @@ export const RETIRED_EXPORTED_SETTINGS: ReadonlySet<string> = new Set([
   "reviewModel",
   "issueImportModel",
   "autopilotEngine",
+  "automationVariables",
 ]);
 
 /**
@@ -517,11 +516,6 @@ export function createSettingsService(
           repos.settings.set("modelPriceOverrides", input.modelPriceOverrides);
         }
         if (input.modelPriceFetch !== undefined) repos.settings.set("modelPriceFetch", input.modelPriceFetch);
-        if (input.automationVariables !== undefined) {
-          repos.settings.set("automationVariables", input.automationVariables);
-          // Which projects a custom automation still needs a variable in shows on its row.
-          fx.sail();
-        }
         if (input.notifications !== undefined) {
           const current = load().notifications;
           // Only the switches the user set are stored, not the merged record: a kind that isn't there follows the

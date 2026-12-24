@@ -158,7 +158,6 @@ describe("parseSettingsTarget", () => {
     // Without a project they are the board's rows, and other rows stay where they are.
     expect(redirectSettingsTarget("tasks.planning.skill")).toBe("tasks.planning.skill");
     expect(redirectSettingsTarget("tasks.review.rounds", "p1")).toBe("tasks.review.rounds");
-    expect(redirectSettingsTarget("sail.limits.variables.list", "p1")).toBe("sail.limits.variables.list");
   });
 
   it("rejects a target nothing knows", () => {

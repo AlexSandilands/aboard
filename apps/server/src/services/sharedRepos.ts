@@ -1,4 +1,4 @@
-import { customAutomationKey, isOnMode, type AutomationVariable, type SailSetting } from "@repo/contracts";
+import { customAutomationKey, isOnMode, type SailSetting } from "@repo/contracts";
 import type { Repos } from "../db/repos/index.ts";
 import type { SailCustomRepo } from "../db/repos/sailCustom.ts";
 import type { SailSettingsRepo } from "../db/repos/sailSettings.ts";
@@ -46,8 +46,6 @@ export interface SharedChange {
   switched: Map<string, SailSetting | null>;
   /** Pause Sail was lifted. */
   lifted: boolean;
-  /** The variables for every project, as they were before they changed. */
-  variablesWere: readonly AutomationVariable[] | null;
 }
 
 export const noSharedChange = (): SharedChange => ({
@@ -60,7 +58,6 @@ export const noSharedChange = (): SharedChange => ({
   prompts: false,
   switched: new Map(),
   lifted: false,
-  variablesWere: null,
 });
 
 /**
@@ -85,8 +82,6 @@ const SAILS_SETTINGS: ReadonlySet<string> = new Set([
   SAIL_DISMISSED_HINTS_KEY,
   // Where a yes to a custom automation would switch it on.
   SAIL_LAST_PLACES_KEY,
-  // Which projects a custom automation still needs a variable in shows on its row.
-  "automationVariables",
 ]);
 
 /**
@@ -109,10 +104,6 @@ export function withShared(own: Repos, server: SharedRepos, changing: () => Shar
     if (key === "reviewSkill" || key === "planSkill") change.prompts = true;
     if (key === SAIL_PAUSED_KEY && value !== true && server.settings.get(key) === true) {
       change.lifted = true;
-      switched();
-    }
-    if (key === "automationVariables") {
-      change.variablesWere ??= (server.settings.get(key) as AutomationVariable[] | undefined) ?? [];
       switched();
     }
   };

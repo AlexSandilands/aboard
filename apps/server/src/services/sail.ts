@@ -160,7 +160,6 @@ export const improvable = (a: Pick<Automation, "key" | "needsAgent">): boolean =
  */
 export const describeAutomation = (
   a: Automation,
-  needs: string | null = null,
   defaults: SailAutomation["defaults"] = a.defaults,
   improve = false,
 ): SailAutomation => ({
@@ -173,7 +172,6 @@ export const describeAutomation = (
   alwaysOn: a.alwaysOn ?? false,
   group: a.group ?? "yours",
   blocked: a.blocked ?? null,
-  needs,
   fields: a.fields,
   defaults,
   improve: improvable(a) ? improve : null,
@@ -547,6 +545,8 @@ export function createSailService(
     onEnabled?: (automation: string, projectIds: readonly string[]) => void;
     /** The same for epics with a setting of their own, when the automation turned on for their tasks. */
     onEpicEnabled?: (automation: string, epicIds: readonly string[]) => void;
+    /** The user switched an automation on, in any scope. */
+    onSwitchedOn?: (automation: string) => void;
     /**
      * These epics just got a setting of their own, so their tasks stop following the project's switch. Called before
      * onEpicEnabled, so an epic that was on through its project can carry over the project's state.
@@ -919,25 +919,6 @@ export function createSailService(
     return run;
   };
 
-  /** Which of the projects an automation is on in (or one of whose epics it is on in) won't run it, and why, or null. */
-  const needsOf = (automation: Automation): string | null => {
-    if (!automation.needs) return null;
-    const settings = repos.sailSettings.all();
-    const withEpicOn = new Set(
-      epicScoped(automation)
-        ? settings.flatMap((s) => {
-            if (s.scopeKind !== "epic" || !isOnMode(s.mode) || s.automation !== automation.key) return [];
-            const epic = repos.tasks.get(s.scopeId!);
-            return epic && countsAsScope(epic.id, epic.projectId) ? [epic.projectId] : [];
-          })
-        : [],
-    );
-    const on = repos.projects
-      .list()
-      .filter((p) => withEpicOn.has(p.id) || resolveSail(chainFor(settings, automation.key, p.id, null)).enabled);
-    return automation.needs(on);
-  };
-
   const runsOn = (run: SailRun, machineId: string): boolean =>
     run.machine?.id === machineId || run.sentTo?.id === machineId || repos.sailRuns.ranOn(run.id) === machineId;
 
@@ -1026,8 +1007,8 @@ export function createSailService(
     );
     // Nothing the user can set up unblocks one that needs a runner; its own row says why it is off.
     const setup = described.flatMap((a): SailNeed[] =>
-      !waiting.has(a.key) && !find(a.key)?.needsRunner && (a.blocked || a.needs)
-        ? [{ kind: "setup", automation: a.key, title: a.title, reason: (a.blocked ?? a.needs)! }]
+      !waiting.has(a.key) && !find(a.key)?.needsRunner && a.blocked
+        ? [{ kind: "setup", automation: a.key, title: a.title, reason: a.blocked }]
         : [],
     );
     // Other people's PRs Review PRs found clean that only the user can approve, while it still reviews them there: a row
@@ -1258,12 +1239,7 @@ export function createSailService(
         .automations()
         .filter((automation) => !automation.partOf)
         .map((automation) =>
-          describeAutomation(
-            automation,
-            needsOf(automation),
-            defaultsOf(automation, engine.agentDefaults),
-            optedIn.has(automation.key),
-          ),
+          describeAutomation(automation, defaultsOf(automation, engine.agentDefaults), optedIn.has(automation.key)),
         );
       const parts = deps
         .automations()
@@ -1421,6 +1397,7 @@ export function createSailService(
             updatedAt: core.stamp(),
           });
         }
+        if (isOnMode(mode) && mode !== own?.mode) deps.onSwitchedOn?.(key);
         fx.sail();
         startWhereSwitchedOn(automation, before, kind === "epic" ? scopeId : null);
       });

@@ -1,6 +1,6 @@
 // The project picker of the settings pages: "Settings for [a project ▾]" at the top of the Projects page, kept in the
 // URL as `?project=` (after T3 Code's settings scope, MIT, see NOTICE), and the same picker inside a section that lists
-// one project's things (Sail's variables and recurring tasks).
+// one project's things (its recurring tasks).
 import type { SettingsPageId } from "./settingsNav.logic";
 
 /** The pages that show the scope sentence: only Projects, which holds what a project sets for itself. */

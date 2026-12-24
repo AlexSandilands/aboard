@@ -16,7 +16,7 @@ export function requestPlaces(request: AutomationRequest): {
   rows: Array<{ id: string; title: string; where: string; tone: "info" | "warning" }>;
   note: string | null;
 } {
-  const { everywhere, projects, boards, next, skips, live, kind } = request;
+  const { everywhere, projects, boards, next, live, kind } = request;
   const rows = projects.map(({ id, title, epics, machineName, noRepository }) => ({
     id,
     title: requestProjectTitle({ title, ...(epics ? { epics } : {}) }),
@@ -42,7 +42,6 @@ export function requestPlaces(request: AutomationRequest): {
       ? null
       : "A task that is set to a machine has it run there instead.",
     !off && rows.some((r) => r.tone === "warning") ? "Without a machine it waits until you choose one." : null,
-    skips.length > 0 && !request.refusal ? `Skips ${skips.join(", ")}, for want of a variable's value.` : null,
   ].filter((n) => n !== null);
   return { heading, rows, note: notes.length > 0 ? notes.join(" ") : null };
 }

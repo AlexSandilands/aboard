@@ -324,8 +324,6 @@ export const SailAutomation = z.object({
   group: AutomationGroup.default("yours"),
   /** Why it can't be switched on yet ("Won't work until you fill in: Jira tools"), or null. */
   blocked: z.string().nullable().default(null),
-  /** Which projects it is on in won't run it for lack of a variable ("Needs `jira_key` in: billing"), or null. */
-  needs: z.string().nullable().default(null),
   fields: z.array(SailField),
   /** Every field's value when no scope sets it. */
   defaults: SailConfig,
@@ -630,8 +628,7 @@ export type SailHint = z.infer<typeof SailHint>;
 /**
  * Something in Sail only the user can sort out, for the Needs you list: a failed run still flagged on its task
  * (a task-less failure isn't flagged; its automation's row shows it),
- * an automation or a change an agent proposed, or an automation that can't run as set up (a tool slot or variable
- * missing).
+ * an automation or a change an agent proposed, or an automation that can't run as set up (a tool slot is empty).
  */
 export const SailNeed = z.discriminatedUnion("kind", [
   z.object({
@@ -655,7 +652,7 @@ export const SailNeed = z.discriminatedUnion("kind", [
     kind: z.literal("setup"),
     automation: z.string(),
     title: z.string(),
-    /** What is missing, as the automation's `blocked` or `needs` says it. */
+    /** What is missing, as the automation's `blocked` says it. */
     reason: z.string(),
   }),
   /**

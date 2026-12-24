@@ -57,7 +57,7 @@ const nightly = {
 const triage = {
   name: "Morning triage",
   trigger: { kind: "schedule", schedule: { kind: "weekly", days: [1], time: "08:00" } },
-  action: { kind: "agent", prompt: "Triage {{vars.jira_key}} for {{inputs.days}} days." },
+  action: { kind: "agent", prompt: "Triage {{project.name}} for {{inputs.days}} days." },
   inputs: [{ name: "days", label: "Days to look back", type: "number", default: "1" }],
   slots: [{ name: "jira", label: "Jira tools", description: "search issues" }],
 };
@@ -246,7 +246,7 @@ describe("automations agents write on a cloud board", () => {
     expect(custom().proposal).toBeUndefined();
   });
 
-  it("can't be switched on with an empty tool slot or without a variable it reads", async () => {
+  it("can't be switched on with an empty tool slot", async () => {
     await agent.call("draft_automation", { automation: triage, projects: ["Alpha"] });
     const yes = async () =>
       connector.call("approve_automation", { automation: triage.name, version: (await request(triage.name))!.version });
@@ -258,8 +258,6 @@ describe("automations agents write on a cloud board", () => {
       slots: { jira: ["mcp__jira__search"] },
       inputs: { days: "3" },
     });
-    expect((await yes()).text).toContain("variables with no value (jira_key) in Alpha");
-    asOwner(() => h.services.projects.update(alpha, { variables: [{ name: "jira_key", value: "ALP" }] }));
     expect((await yes()).isError).toBe(false);
     expect(custom(triage.name).action).toMatchObject({
       inputs: [{ name: "days", value: "3" }],

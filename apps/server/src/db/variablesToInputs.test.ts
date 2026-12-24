@@ -1,0 +1,321 @@
+import { afterEach, describe, expect, it } from "vitest";
+import { brandEnv, checkCustomDefinition, CustomAction, CustomTrigger } from "@repo/contracts";
+import { type Db, migrate, openDatabase } from "./database.ts";
+
+const AT = "2026-12-01T09:00:00.000Z";
+const dbs: Db[] = [];
+afterEach(() => {
+  for (const db of dbs.splice(0)) db.close();
+});
+
+type Values = Record<string, string>;
+const variables = (values: Values) => Object.entries(values).map(([name, value]) => ({ name, value }));
+const env = (name: string) => brandEnv(name);
+
+/** A board as it was before the migration, with a project for each of `projects` and its own variables. */
+function boardWith(board: Values, projects: Record<string, Values> = { Shop: {} }) {
+  const db = openDatabase(":memory:", { migrateTo: "110_no_templates.sql" });
+  dbs.push(db);
+  const insert = (table: string, row: Record<string, string | number | null>) => {
+    const keys = Object.keys(row);
+    db.prepare(`INSERT INTO ${table} (${keys.join(", ")}) VALUES (${keys.map(() => "?").join(", ")})`).run(
+      ...Object.values(row),
+    );
+  };
+  const times = { created_at: AT, updated_at: AT };
+  if (Object.keys(board).length > 0) {
+    insert("settings", { key: "automationVariables", value_json: JSON.stringify(variables(board)) });
+  }
+  for (const [title, values] of Object.entries(projects)) {
+    insert("projects", {
+      id: title.toLowerCase(),
+      title,
+      position: title,
+      variables_json: JSON.stringify(variables(values)),
+      ...times,
+    });
+  }
+  const on = (scope: string, mode: string, kind = "project") =>
+    insert("sail_settings", {
+      scope_kind: scope === "" ? "board" : kind,
+      scope_id: scope,
+      automation: "custom:c1",
+      mode,
+      config_json: "{}",
+      updated_at: AT,
+    });
+  const custom = (action: unknown, proposal: unknown = null) =>
+    insert("sail_custom", {
+      id: "c1",
+      name: "Sync",
+      trigger_json: JSON.stringify({ kind: "blocker_finished" }),
+      filters_json: "{}",
+      action_json: JSON.stringify(action),
+      proposal_json: proposal ? JSON.stringify(proposal) : null,
+      armed_at: AT,
+      ...times,
+    });
+  const read = () => {
+    migrate(db);
+    const row = db.prepare("SELECT action_json, proposal_json, off_because FROM sail_custom").get() as {
+      action_json: string;
+      proposal_json: string | null;
+      off_because: string | null;
+    };
+    const modes = Object.fromEntries(
+      (
+        db.prepare("SELECT scope_kind, scope_id, mode FROM sail_settings").all() as Array<{
+          scope_kind: string;
+          scope_id: string;
+          mode: string;
+        }>
+      ).map((s) => [s.scope_kind === "board" ? "board" : s.scope_id, s.mode]),
+    );
+    return {
+      action: JSON.parse(row.action_json),
+      proposal: JSON.parse(row.proposal_json ?? "null"),
+      because: row.off_because,
+      modes,
+    };
+  };
+  return { db, insert, on, custom, read };
+}
+
+const agent = (prompt: string, more: object = {}) => ({ kind: "agent", prompt, ...more });
+const script = (language: string, body: string, more: object = {}) => ({ kind: "script", language, body, ...more });
+const shell = (command: string) => ({ kind: "shell", command });
+const input = (name: string, label: string, value: string) => ({ name, label, type: "text", default: "", value });
+
+describe("a variable an automation reads", () => {
+  it("becomes an input holding its value, in a prompt", () => {
+    const b = boardWith({ jira_key: "SHOP", unused: "x" });
+    b.custom(agent("Triage {{vars.jira_key}} and {{ vars.jira_key }} in {{project.name}}"));
+    b.on("", "on");
+    const { action, because, modes } = b.read();
+    expect(action.prompt).toBe("Triage {{inputs.jira_key}} and {{ inputs.jira_key }} in {{project.name}}");
+    expect(action.inputs).toEqual([input("jira_key", "Jira key", "SHOP")]);
+    expect(because).toBeNull();
+    expect(modes).toEqual({ board: "on" });
+    // What it leaves is a definition the board takes.
+    const trigger = CustomTrigger.parse({ kind: "blocker_finished" });
+    const definition = { trigger, filters: { labels: [], epicTasks: true }, action: CustomAction.parse(action) };
+    expect(checkCustomDefinition(definition)).toBeNull();
+  });
+
+  it.each([
+    ["python", "k = ctx['vars']['jira_key']", "k = ctx['inputs']['jira_key']"],
+    ["python", `k = ctx["vars"].get("jira_key", "")`, `k = ctx["inputs"].get("jira_key", "")`],
+    ["python", `k = os.environ["${env("VAR_JIRA_KEY")}"]`, `k = os.environ["${env("INPUT_JIRA_KEY")}"]`],
+    ["node", "const k = ctx.vars.jira_key;", "const k = ctx.inputs.jira_key;"],
+    ["node", "const k = ctx.vars?.jira_key ?? '';", "const k = ctx.inputs?.jira_key ?? '';"],
+    ["node", `const k = ctx["vars"].jira_key;`, `const k = ctx["inputs"].jira_key;`],
+    ["node", `const k = process.env.${env("VAR_JIRA_KEY")};`, `const k = process.env.${env("INPUT_JIRA_KEY")};`],
+    ["powershell", "$k = $ctx.vars.jira_key", "$k = $ctx.inputs.jira_key"],
+    ["powershell", `$k = $env:${env("VAR_jira_key")}`, `$k = $env:${env("INPUT_JIRA_KEY")}`],
+    ["sh", `echo "$${env("VAR_JIRA_KEY")}"`, `echo "$${env("INPUT_JIRA_KEY")}"`],
+    ["sh", `echo "\${${env("VAR_JIRA_KEY")}:-none}"`, `echo "\${${env("INPUT_JIRA_KEY")}:-none}"`],
+  ])("is read as an input in %s: %s", (language, before, after) => {
+    const b = boardWith({ jira_key: "SHOP" });
+    b.custom(script(language, before));
+    b.on("", "on");
+    const { action, because } = b.read();
+    expect(action.body).toBe(after);
+    expect(action.inputs).toEqual([input("jira_key", "Jira key", "SHOP")]);
+    expect(because).toBeNull();
+  });
+
+  it("is read as an input in a command and in a check script", () => {
+    const command = boardWith({ team: "core" });
+    command.custom(shell(`./ping.sh "$${env("VAR_TEAM")}"`));
+    expect(command.read().action).toMatchObject({
+      command: `./ping.sh "$${env("INPUT_TEAM")}"`,
+      inputs: [input("team", "Team", "core")],
+    });
+    const check = boardWith({ team: "core", board_id: "7" });
+    check.custom(
+      agent("Look for {{vars.team}}", {
+        check: { language: "python", body: "print(ctx['vars']['board_id'])", timeoutSeconds: 60 },
+      }),
+    );
+    expect(check.read().action).toMatchObject({
+      prompt: "Look for {{inputs.team}}",
+      check: { body: "print(ctx['inputs']['board_id'])", timeoutSeconds: 60 },
+      inputs: [input("team", "Team", "core"), input("board_id", "Board id", "7")],
+    });
+  });
+
+  it("gets a number when an input has its name already", () => {
+    const b = boardWith({ days: "3" });
+    const own = { name: "days", label: "Days", type: "number", default: "7", value: "14" };
+    b.custom(agent("{{inputs.days}} {{vars.days}}", { inputs: [own] }));
+    expect(b.read().action).toMatchObject({
+      prompt: "{{inputs.days}} {{inputs.days_2}}",
+      inputs: [own, input("days_2", "Days", "3")],
+    });
+  });
+
+  it("leaves an automation that reads none as it was, and takes the variables away", () => {
+    const b = boardWith({ team: "core" });
+    const action = agent("Say {{task.title}}");
+    b.custom(action);
+    b.on("", "on");
+    expect(b.read()).toMatchObject({ action, because: null, modes: { board: "on" } });
+    expect(b.db.prepare("SELECT 1 FROM settings WHERE key = 'automationVariables'").get()).toBeUndefined();
+    const columns = b.db.prepare("PRAGMA table_info(projects)").all() as Array<{ name: string }>;
+    expect(columns.map((c) => c.name)).not.toContain("variables_json");
+  });
+});
+
+describe("a variable with more than one value", () => {
+  const read = shell(`echo $${env("VAR_KEY")}`);
+
+  it("keeps the board's, and is switched off in a project with another value or a blank one", () => {
+    const b = boardWith({ key: "BRD" }, { Api: { key: "API" }, Blog: {}, Site: { key: " " } });
+    b.custom(read);
+    b.on("", "preview");
+    const { action, because, modes } = b.read();
+    expect(action.inputs[0].value).toBe("BRD");
+    expect(modes).toEqual({ board: "preview", api: "off", site: "off" });
+    expect(because).toBe("It is off in Api and Site: `key` had another value there, or none.");
+  });
+
+  it("takes the one value its projects share when the board has none, off where there is none", () => {
+    const b = boardWith({}, { Api: { key: "ONE" }, Blog: { key: "ONE" }, Site: {} });
+    b.custom(read);
+    b.on("", "on");
+    const { action, modes } = b.read();
+    expect(action.inputs[0].value).toBe("ONE");
+    expect(modes).toEqual({ board: "on", site: "off" });
+  });
+
+  it("only counts the projects it runs in", () => {
+    const b = boardWith({}, { Api: { key: "ONE" }, Blog: { key: "TWO" } });
+    b.custom(read);
+    b.on("api", "on");
+    const { action, because, modes } = b.read();
+    expect(action.inputs[0].value).toBe("ONE");
+    expect(modes).toEqual({ api: "on" });
+    expect(because).toBeNull();
+  });
+
+  it("is switched off everywhere when its projects differ and the board has none", () => {
+    const b = boardWith({}, { Api: { key: "ONE" }, Blog: { key: "TWO" } });
+    b.custom(read);
+    b.on("api", "on");
+    b.on("blog", "preview");
+    const { action, because, modes } = b.read();
+    expect(action.inputs[0].value).toBe("");
+    expect(modes).toEqual({ api: "off", blog: "off" });
+    expect(because).toBe(
+      "Variables are gone, and `key` had a different value in each project. Fill in its input, then switch it on.",
+    );
+  });
+
+  it("is switched off when nothing has a value", () => {
+    const b = boardWith({});
+    b.custom(agent("{{vars.a}} {{vars.b}}"));
+    b.on("", "on");
+    const { because, modes } = b.read();
+    expect(modes).toEqual({ board: "off" });
+    expect(because).toBe("Variables are gone, and `a` and `b` had no value. Fill in its inputs, then switch it on.");
+  });
+
+  it("goes on doing without one it only reads when it is there", () => {
+    const b = boardWith({});
+    b.custom(script("python", `print(ctx["vars"].get("extra", "none"))`));
+    b.on("", "on");
+    const { action, because, modes } = b.read();
+    expect(action).toMatchObject({ body: `print(ctx["inputs"].get("extra", "none"))`, inputs: [] });
+    expect(because).toBeNull();
+    expect(modes).toEqual({ board: "on" });
+  });
+
+  it("switches an epic of its own off with its project", () => {
+    const b = boardWith({ key: "BRD" }, { Api: { key: "API" } });
+    b.insert("tasks", {
+      id: "e1",
+      number: 1,
+      project_id: "api",
+      title: "Epic",
+      kind: "epic",
+      status: "planned",
+      position: "a0",
+      created_by: "user",
+      status_changed_at: AT,
+      created_at: AT,
+      updated_at: AT,
+    });
+    b.custom(read);
+    b.on("e1", "on", "epic");
+    expect(b.read().modes).toEqual({ api: "off", e1: "off" });
+  });
+});
+
+describe("a read the update can't change", () => {
+  it.each([
+    ["the whole of them", "node", "const v = ctx.vars;"],
+    ["a name made as it runs", "python", "print(ctx['vars'][name])"],
+    ["taken apart", "node", "const { vars } = ctx;"],
+    ["an environment name made as it runs", "python", `os.environ["${env("VAR_")}" + name]`],
+  ])("switches it off as written, and says why: %s", (_what, language, body) => {
+    const b = boardWith({ key: "BRD" });
+    b.custom(script(language, body));
+    b.on("", "on");
+    const { action, because, modes } = b.read();
+    expect(action).toEqual(script(language, body));
+    expect(modes).toEqual({ board: "off" });
+    expect(because).toMatch(/its script reads them in a way the update couldn't change\. Give it inputs instead/);
+  });
+
+  it("isn't one when only what the app started the script with says so, which goes, or another name does", () => {
+    const b = boardWith({});
+    const lines = (...text: string[]) => text.join("\n");
+    b.custom(
+      script(
+        "node",
+        lines(
+          "// The context arrives as JSON on stdin, read here into ctx: { automation, project: { id }, inputs, vars, task, pr }.",
+          "// vars are the project's variables (Settings › Sail). Reading one by name means it won't run where that has no value.",
+          `console.log("Variables:", ctx.vars, "Inputs:", ctx.inputs);`,
+          `console.log(process.env.${env("VARIANT")});`,
+        ),
+      ),
+    );
+    b.on("", "on");
+    const { action, because } = b.read();
+    expect(because).toBeNull();
+    expect(action.body).toBe(
+      lines(
+        "// The context arrives as JSON on stdin, read here into ctx: { automation, project: { id }, inputs, task, pr }.",
+        `console.log("Inputs:", ctx.inputs);`,
+        `console.log(process.env.${env("VARIANT")});`,
+      ),
+    );
+  });
+
+  it("knows the starter of a shell script too", () => {
+    const b = boardWith({});
+    const of = (name: string) => `$${env(name)}`;
+    b.custom(
+      script(
+        "sh",
+        `# Each variable is ${of("VAR_<NAME>")} and each input ${of("INPUT_<NAME>")}; naming a variable means it won't run where it has no value.\necho hi`,
+      ),
+    );
+    expect(b.read()).toMatchObject({
+      because: null,
+      action: { body: `# Each input is ${of("INPUT_<NAME>")}.\necho hi` },
+    });
+  });
+});
+
+describe("a change that waits for a yes", () => {
+  it("gets inputs too", () => {
+    const b = boardWith({ key: "BRD" });
+    b.custom(agent("Say hi"), { definition: { name: "Sync", action: agent("Say {{vars.key}}") }, note: "" });
+    expect(b.read().proposal).toMatchObject({
+      definition: { action: { prompt: "Say {{inputs.key}}", inputs: [input("key", "Key", "BRD")] } },
+      note: "",
+    });
+  });
+});

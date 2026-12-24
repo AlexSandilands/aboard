@@ -57,7 +57,6 @@ export * from "./sail/automationPrompts.ts";
 export * from "./reviews/prReview.ts";
 export * from "./reviews/repoPrReview.ts";
 export * from "./sail/recurring.ts";
-export * from "./sail/automationVariables.ts";
 export * from "./toolRules.ts";
 export * from "./sail/customAutomations.ts";
 export * from "./sail/automationBundle.ts";

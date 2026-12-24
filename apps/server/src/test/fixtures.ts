@@ -45,7 +45,6 @@ export const defaultSettings: AppSettings = {
   savedViews: [],
   keybindings: {},
   socialNetwork: false,
-  automationVariables: [],
   trashRetentionDays: 30,
   modelPriceOverrides: {},
   modelPriceFetch: true,

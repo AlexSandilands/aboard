@@ -122,9 +122,6 @@ const requestText = (ctx: ToolContext["ctx"], request: AutomationRequest): strin
       : []),
     `When: ${describeCustomTrigger(request.next.trigger)}. ${runsText(request.next)}`,
     ...whereText(request),
-    ...(request.skips.length > 0 && !request.refusal
-      ? [`Skips, for want of a variable's value: ${request.skips.join(", ")}.`]
-      : []),
     ...(request.refusal ? [`It can't be said yes to yet: ${request.refusal}.`] : []),
     isConnector()
       ? request.skill

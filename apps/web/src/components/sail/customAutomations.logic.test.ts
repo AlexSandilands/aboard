@@ -497,7 +497,7 @@ describe("preview", () => {
     expect(sampleTask({ filters: { labels: ["ui"], epicTasks: true }, projectIds: ["p"] }, tasks)?.id).toBe("new");
   });
 
-  it("shows the command with the sample task's variables, and the filled prompt", () => {
+  it("shows the command with the sample task's values, and the filled prompt", () => {
     const shell = previewAction(
       {
         name: "Ping",
@@ -552,22 +552,15 @@ describe("preview", () => {
   });
 });
 
-describe("the preview with variables", () => {
-  it("fills the sample project's variables over the board's, and shows where the repository URL comes from", () => {
-    const billing = {
-      id: "p1",
-      title: "billing",
-      workspaceRoot: "/work/billing",
-      variables: [{ name: "jira_key", value: "BILL" }],
-    } as Project;
+describe("the preview of the repository URL", () => {
+  it("shows where the repository URL comes from", () => {
+    const billing = { id: "p1", title: "billing", workspaceRoot: "/work/billing" } as Project;
     const input = {
       name: "Hello",
       trigger: { kind: "schedule" as const, schedule: { kind: "hourly" as const, everyHours: 1 } },
-      action: { kind: "agent" as const, prompt: "{{vars.jira_key}} {{vars.team}} {{project.repo_url}}" },
+      action: { kind: "agent" as const, prompt: "Look at {{project.repo_url}}" },
     };
-    expect(previewAction(input, null, [billing], [{ name: "team", value: "core" }])).toContain(
-      `BILL core ${PREVIEW_REPO_URL}`,
-    );
+    expect(previewAction(input, null, [billing])).toContain(`Look at ${PREVIEW_REPO_URL}`);
   });
 });
 

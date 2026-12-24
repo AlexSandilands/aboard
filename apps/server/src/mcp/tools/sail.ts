@@ -30,8 +30,8 @@ export const automationField = z
       "the user's own MCP servers (agent only; never name a server in the prompt; they run on the provider " +
       "the user chose for their own MCP servers, so never set mcpProvider). A prompt reads " +
       "{{task.title}}, {{task.number}}, {{task.id}}, {{task.status}}, {{pr.url}}, {{project.name}}, " +
-      "{{project.path}}, {{project.repo_url}}, {{automation.name}}, {{inputs.<name>}} and {{vars.<name>}} " +
-      "(the user's variables, such as a Jira key); a command or script reads them as environment variables " +
+      "{{project.path}}, {{project.repo_url}}, {{automation.name}} and {{inputs.<name>}}; " +
+      "a command or script reads them as environment variables " +
       "or JSON on stdin, never as {{...}}.",
   );
 

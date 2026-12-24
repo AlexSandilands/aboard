@@ -8,12 +8,10 @@ import {
   CUSTOM_MINUTES_MIN,
   CUSTOM_NAME_MAX,
   CUSTOM_PROMPT_MAX,
-  CustomAction,
   customAutomationKey,
   describeCustomTrigger,
   INHERIT,
   inputEnvName,
-  type AutomationVariable,
   type SailAutomation,
   type ModelChoice,
   type OperationNeed,
@@ -77,14 +75,12 @@ import {
 import { Choice, Field } from "./FormFields";
 import { BlockedWarning, InputsField, SlotsField } from "./InputsAndSlots";
 import { InsertChips, insertIntoTextarea } from "./InsertChips";
-import { insertChips, knownVariables } from "./insertChips.logic";
+import { insertChips } from "./insertChips.logic";
 import { RunHistoryLink } from "./RunHistoryLink";
 import { ScriptField, ScriptTest } from "./ScriptField";
 import { RunsAsYouBadge, ScriptWarning } from "./ScriptWarning";
 import { SdkStatusBar } from "./SdkStatusBar";
-import { VariableNeedsList } from "./VariablesEditor";
 import { DraftProjects, WhereProjects } from "./WhereItRuns";
-import { variableNeeds } from "./variables.logic";
 
 /** The shell a command runs in here, for the examples: PowerShell on Windows, sh elsewhere. */
 const COMMAND_SHELL = typeof navigator !== "undefined" && /Windows/i.test(navigator.userAgent) ? "powershell" : "sh";
@@ -101,7 +97,6 @@ export interface StepProps {
   projects: readonly Project[];
   epics: readonly TaskSummary[];
   tasks: readonly TaskSummary[];
-  boardVariables: readonly AutomationVariable[];
   /**
    * The saved automation being edited, whose Where step writes its switches: undefined for a new one, null for a saved
    * one whose catalogue entry hasn't loaded yet.
@@ -566,11 +561,10 @@ export function DetailsStep(props: StepProps) {
   );
 }
 
-function AgentDetails({ form, patch, setForm, projects, boardVariables }: StepProps) {
+function AgentDetails({ form, patch, setForm, projects }: StepProps) {
   const isSchedule = form.triggerKind === "schedule";
   const checking = isSchedule && form.checkOn;
   const promptBox = useRef<HTMLTextAreaElement>(null);
-  const variables = knownVariables(boardVariables, projects);
   const empty = emptyFormSlots(form);
   return (
     <>
@@ -587,7 +581,6 @@ function AgentDetails({ form, patch, setForm, projects, boardVariables }: StepPr
             chips={insertChips({
               target: "prompt",
               inputs: form.inputs.map((i) => i.name),
-              variables,
               hasTask: !isSchedule,
               checking,
             })}
@@ -852,9 +845,8 @@ function ScriptDetails({ form, patch, projects, tasks }: StepProps) {
   );
 }
 
-function CommandDetails({ form, patch, projects, boardVariables }: StepProps) {
+function CommandDetails({ form, patch }: StepProps) {
   const commandBox = useRef<HTMLTextAreaElement>(null);
-  const variables = knownVariables(boardVariables, projects);
   return (
     <>
       <Block>
@@ -873,7 +865,6 @@ function CommandDetails({ form, patch, projects, boardVariables }: StepProps) {
             chips={insertChips({
               target: COMMAND_SHELL,
               inputs: form.inputs.map((i) => i.name),
-              variables,
               hasTask: form.triggerKind !== "schedule",
             })}
             onInsert={(text) => insertIntoTextarea(commandBox.current, text, (command) => patch({ command }))}
@@ -1029,15 +1020,12 @@ export function ReviewStep({
   isNew: boolean;
   onStep: (step: BuilderStep) => void;
 }) {
-  const { form, patch, projects, tasks, boardVariables } = props;
+  const { form, patch, projects, tasks } = props;
   const isSchedule = form.triggerKind === "schedule";
   const [now] = useState(() => new Date());
   const result = customFormToInput({ ...form, name: form.name || "x" });
   const sample = result.ok && !isSchedule ? sampleTask(result.input, tasks) : null;
-  const preview = result.ok ? previewAction(result.input, sample, projects, boardVariables) : null;
-  const needs = result.ok
-    ? variableNeeds(CustomAction.parse(result.input.action), boardVariables, formProjects(form, projects))
-    : [];
+  const preview = result.ok ? previewAction(result.input, sample, projects) : null;
   const due = rightNow(form, tasks, projects, now);
   const trigger = triggerOf(form);
   const [showPrompt, setShowPrompt] = useState(false);
@@ -1145,17 +1133,6 @@ export function ReviewStep({
               projects={projects}
               sample={checking ? null : formSampleTask(form, tasks)}
             />
-          </Block>
-        ) : null}
-        {needs.length > 0 ? (
-          <Block>
-            <Field
-              label="Variables it reads"
-              hint="A project with no value for one gets no run of it."
-              info="Found in what it names; one built at run time isn't seen. The preview fills a missing one in empty."
-            >
-              <VariableNeedsList needs={needs} />
-            </Field>
           </Block>
         ) : null}
       </StepCard>

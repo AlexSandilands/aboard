@@ -1,4 +1,3 @@
-import { effectiveVariables } from "@repo/contracts";
 import type { AutomationRequestsService } from "./automationRequests.ts";
 import type { Core, Effects } from "./core.ts";
 import type { CustomAutomationsService } from "./customAutomations.ts";
@@ -21,7 +20,7 @@ export function createSharedService(
   core: Core,
   deps: {
     sail: Pick<SailService, "switchedElsewhere" | "startAfresh">;
-    customAutomations: Pick<CustomAutomationsService, "sweepSwitches" | "rearmWhereFilled">;
+    customAutomations: Pick<CustomAutomationsService, "sweepSwitches">;
     automationRequests: Pick<AutomationRequestsService, "settle">;
     skills: Pick<SkillsService, "forgetGone">;
     /** Whether the board is archived, so nothing on it can be written. */
@@ -63,14 +62,6 @@ export function createSharedService(
         if (change.automations || change.skills) sweep();
         if (change.lifted) deps.sail.startAfresh();
         else deps.sail.switchedElsewhere(change.switched);
-        const { variablesWere } = change;
-        if (variablesWere) {
-          const projects = repos.projects.list(true);
-          const now = server.settings.get("automationVariables") as typeof variablesWere | undefined;
-          const each = (board: typeof variablesWere) =>
-            new Map(projects.map((p) => [p.id, effectiveVariables([...board], p)] as const));
-          deps.customAutomations.rearmWhereFilled(each(variablesWere), each(now ?? []));
-        }
         if (caughtUp) switches.note();
       });
     },

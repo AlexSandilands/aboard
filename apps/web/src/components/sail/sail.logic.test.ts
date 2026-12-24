@@ -172,7 +172,6 @@ describe("config forms", () => {
     alwaysOn: false,
     group: "yours",
     blocked: null,
-    needs: null,
     fields: [],
     defaults: { budget: 2 },
     improve: null,

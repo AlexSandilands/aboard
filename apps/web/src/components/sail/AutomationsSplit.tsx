@@ -122,7 +122,7 @@ import {
 import { AddAutomationDialog } from "./AddAutomationDialog";
 import { AskToChange } from "./AskAgentButtons";
 import type { QuickSetupState } from "./QuickSetup";
-import { BlockedWarning, NeedsVariablesWarning } from "./InputsAndSlots";
+import { BlockedWarning, OffBecauseNotice } from "./InputsAndSlots";
 import { HintNotice, PausedRows, WeekSection } from "./HealthSections";
 import { hintsFor, pausedText, pausesFor } from "./health.logic";
 import { MergeTargets } from "./MergeTargets";
@@ -584,12 +584,10 @@ function AutomationDetail({
           <RequestNotice custom={custom} />
         </div>
       ) : null}
-      {(automation.blocked && !waiting) || automation.needs ? (
+      {(automation.blocked && !waiting) || custom?.offBecause ? (
         <div className="space-y-2 px-3 sm:px-4">
           {automation.blocked && !waiting ? <BlockedWarning reason={automation.blocked} /> : null}
-          {automation.needs ? (
-            <NeedsVariablesWarning needs={automation.needs} custom={customAutomationId(automation.key) !== null} />
-          ) : null}
+          {custom?.offBecause ? <OffBecauseNotice reason={custom.offBecause} /> : null}
         </div>
       ) : null}
       {hints.length > 0 ? (

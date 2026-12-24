@@ -218,23 +218,26 @@ export function SlotsField({ slots, onChange }: { slots: FormSlot[]; onChange: (
   );
 }
 
-/** The notice for an automation that names a variable some projects it is on in have no value for: it skips them. */
-export function NeedsVariablesWarning({ needs, custom = true }: { needs: string; custom?: boolean }) {
+/** Why an update switched the automation off, until the user edits it or switches it on again. */
+export function OffBecauseNotice({ reason }: { reason: string }) {
   return (
     <Alert variant="warning">
       <TriangleAlertIcon />
-      <AlertTitle className="text-sm">{needs}</AlertTitle>
+      <AlertTitle className="text-sm">An update switched this off</AlertTitle>
       <AlertDescription>
-        {custom ? (
-          <>
-            It doesn&apos;t run in those projects until the variable has a value there: set it in the project&apos;s
-            settings, or for every project under Settings → Agent controls → Variables.
-          </>
-        ) : (
-          <>
-            That part of it does nothing in those projects until it is filled in, in the project&apos;s settings below.
-          </>
-        )}
+        {/* The names it gives come in backticks. */}
+        <span>
+          {reason.split("`").map((part, i) =>
+            i % 2 === 1 ? (
+              // oxlint-disable-next-line react/no-array-index-key -- the parts of one fixed text
+              <code key={i} className="font-mono">
+                {part}
+              </code>
+            ) : (
+              part
+            ),
+          )}
+        </span>
       </AlertDescription>
     </Alert>
   );

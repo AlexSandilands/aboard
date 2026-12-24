@@ -12,7 +12,6 @@ import {
   TerminalSetting,
 } from "./providers/agentSessions.ts";
 import { ApprovingVersion, CameFrom, TaskGate } from "./access/approvals.ts";
-import { AutomationVariables } from "./sail/automationVariables.ts";
 import { BackupSettings, MachineName } from "./backup.ts";
 import { ModelChoice } from "./providers/modelProfiles.ts";
 import { ModelPriceOverrides } from "./providers/modelPricing.ts";
@@ -193,8 +192,6 @@ export const Project = z.object({
   reviewModel: ModelChoice.nullable(),
   /** Overrides the global planning skill for this project's bulk-planning sessions; null inherits it. */
   planSkill: PlanSkillRef.nullable(),
-  /** Overrides of the board's automation variables in this project (effectiveVariables). */
-  variables: AutomationVariables,
   /** Where its tasks run unless a task says otherwise: a connected machine's id; null or `here` for this machine. */
   runOn: z.string().nullable().optional(),
   /**
@@ -1000,8 +997,6 @@ export const UpdateProjectInput = z.object({
   /** null (or inherit) inherits the board's reviewer models. */
   reviewModel: ModelChoice.nullable().optional(),
   planSkill: PlanSkillRef.nullable().optional(),
-  /** Replaces the project's automation variable overrides. */
-  variables: AutomationVariables.optional(),
   /**
    * Where the project's tasks run unless a task or its epic says otherwise: a connected machine's id, or `any` (Any
    * machine, a cloud board's); null for this machine.
@@ -1312,8 +1307,6 @@ export const AppSettings = z
     keybindings: KeybindingOverrides,
     /** The agents' social network (docs/features/social.md). Off by default; its tools only exist while it is on. */
     socialNetwork: z.boolean(),
-    /** Custom automations' variables for every project; a project's own override them (effectiveVariables). */
-    automationVariables: AutomationVariables,
     /** Days a deleted task stays in the trash, restorable, before the purge removes it for good. */
     trashRetentionDays: TrashRetentionDays,
     /** The user's per-model prices, which win over the built-in table for usage estimates (modelPricing.ts). */
@@ -1366,8 +1359,6 @@ export const UpdateSettingsInput = z.object({
   /** Replaces the overrides: a command left out goes back to its default. */
   keybindings: KeybindingOverrides.optional(),
   socialNetwork: z.boolean().optional(),
-  /** Replaces the board's automation variables. */
-  automationVariables: AutomationVariables.optional(),
   trashRetentionDays: TrashRetentionDays.optional(),
   /** Replaces the whole set of price overrides. */
   modelPriceOverrides: ModelPriceOverrides.optional(),

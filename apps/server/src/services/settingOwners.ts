@@ -40,7 +40,6 @@ const USERS: Readonly<
   notifications: "shared",
   keybindings: "shared",
   socialNetwork: "shared",
-  automationVariables: "shared",
   trashRetentionDays: "shared",
   // They filter by the board's projects.
   savedViews: "board",
