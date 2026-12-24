@@ -1,9 +1,17 @@
 import { randomUUID } from "node:crypto";
-import { customAutomationKey, mcpServersIn, type AgentHarness, type ModelChoice } from "@repo/contracts";
+import {
+  customAutomationKey,
+  mcpServersIn,
+  type AgentHarness,
+  type ModelChoice,
+  type ProviderId,
+} from "@repo/contracts";
 import { describe, expect, it } from "vitest";
 import { createTestHarness } from "../../test/harness.ts";
+import { asOwner } from "../../test/signIn.ts";
 import { automationMcp, readyMcpProviders } from "./userMcp.ts";
-import { pickForWork, type WorkFleet } from "./workWait.ts";
+import { providersInUse } from "./providersInUse.ts";
+import { pickForWork, workMachine, type WorkFleet } from "./workWait.ts";
 
 // Which machine and provider run a custom automation whose tools name the user's own MCP servers (ADR 0022).
 
@@ -37,7 +45,7 @@ function setup(mcpProvider?: AgentHarness, model?: ModelChoice, allowedTools = [
   const automation = customAutomationKey(custom.id);
   const pick = (fleet = READY, needsAgent = true) =>
     pickForWork(s, fleet, project.id, needsAgent, new Date(), automation).machineId;
-  return { s, automation, machine, pick };
+  return { s, project, automation, machine, pick };
 }
 
 describe("an automation whose tools name one of the user's MCP servers", () => {
@@ -134,6 +142,36 @@ describe("an automation whose tools name one of the user's MCP servers", () => {
     both.machine("beta", { "claude-code": [], codex: [] });
     const there: WorkFleet = { ...READY, waitFor: signedOut(second, "claude-code") };
     expect(both.pick(there)).toBe(second);
+  });
+
+  it("goes by the providers it can run on, not those the board has in use elsewhere", () => {
+    const { s, automation, machine, pick, project } = setup();
+    // No hand-off menu and nothing else runs on Codex, so only Claude Code would be in use.
+    s.settings.update({
+      handoffMenus: { "t3-code": false, "claude-code": false, codex: false, "copilot-cli": false, antigravity: false },
+    });
+    const claude = machine("alpha", { "claude-code": ["linear"], codex: [] });
+    const codex = machine("beta", { "claude-code": [], codex: ["linear"] });
+    s.sail.setScope("board", null, automation, { mode: "on" });
+    // Each machine is asked about both logins, as the automation runs on Codex on beta.
+    expect(providersInUse(s)).toEqual(["claude-code", "codex"]);
+    const signedIn: Record<string, ProviderId[]> = { [claude]: [], [codex]: ["codex"] };
+    // The real reckoning, for a machine that said who is signed in there.
+    const waitFor =
+      (inUse: () => readonly ProviderId[]): WorkFleet["waitFor"] =>
+      (id, _project, providers = inUse()) =>
+        providers.some((p) => signedIn[id]!.includes(p)) ? null : { reason: "signed-out", detail: "No agent" };
+    for (const inUse of [() => providersInUse(s), () => ["claude-code" as const]]) {
+      expect(pick({ ...READY, waitFor: waitFor(inUse) })).toBe(codex);
+    }
+    // Named for the project, too; and one where only another agent works says which it needs.
+    const fleet: WorkFleet = { ...READY, waitFor: waitFor(() => ["claude-code"]) };
+    asOwner(() => s.projects.update(project.id, { runOn: codex }));
+    expect(workMachine(s, fleet, { automation, projectId: project.id }, true).machine?.id).toBe(codex);
+    signedIn[codex] = [];
+    expect(workMachine(s, fleet, { automation, projectId: project.id }, true).wait?.detail).toBe(
+      "None of Claude Code, Codex is signed in on beta",
+    );
   });
 
   it("never adds up what several machines have, as a run goes to one", () => {

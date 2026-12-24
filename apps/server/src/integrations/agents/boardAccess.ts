@@ -150,9 +150,11 @@ export function createBoardAccess(deps: BoardAccessDeps): BoardAccess {
    * Whether an entry under our name with another address is this machine's own: this same runner answers there, and it
    * is the endpoint for every board, as ours is. One with another path was put there for something else, such as one
    * board alone (`/b/<id>/mcp`). One where nothing answers may be another board's, or any server of the user's, that
-   * isn't running now, and taking it out would lose its headers.
+   * isn't running now, and taking it out would lose its headers. One at the address we have now works as it is, so it is
+   * never replaced, however many there are.
    */
   const isThisRunner = async (entry: McpEntry): Promise<boolean> => {
+    if (entry.url !== null && sameMcpUrl(entry.url, deps.mcpUrl())) return false;
     const origin = entry.url === null ? null : loopbackOrigin(entry.url);
     if (origin === null || !sameMcpUrl(entry.url!, `${origin}${new URL(deps.mcpUrl()).pathname}`)) return false;
     try {

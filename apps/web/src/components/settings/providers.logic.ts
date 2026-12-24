@@ -170,13 +170,13 @@ export const AUTOMATIC = "automatic";
 
 /**
  * The provider select of a ticket system or an automation whose tools name the user's own MCP servers: Automatic first,
- * which takes the one that has them (ADR 0022), and what is wrong with the choice, if anything, on the first machine
- * chosen for it where something is. A list that couldn't be read warns of nothing.
+ * which takes the one that has them (ADR 0022), and what is wrong with the choice, if anything: on the first machine
+ * chosen for it where something is, else on them all where some of it can go to any. A list that couldn't be read warns of nothing.
  */
 export function mcpProviderSelect(
   settings: Pick<AppSettings, "providers">,
   picked: AgentHarness | null,
-  { servers, lists, pinned }: PlacedUserMcp,
+  { servers, lists, pinned, any }: PlacedUserMcp,
 ): { items: { value: string; label: string }[]; warning: string | null } {
   const on = mcpProviderItems(settings);
   const items: { value: string; label: string }[] = [{ value: AUTOMATIC, label: "Automatic" }, ...on];
@@ -184,7 +184,7 @@ export function mcpProviderSelect(
     items.push({ value: picked, label: `${PROVIDERS[picked].label} (off)` });
   }
   const looked = picked ? [picked] : on.map((item) => item.value);
-  const places = pinned.length > 0 ? pinned : [{ machine: null, lists }];
+  const places = [...pinned, ...(any ? [{ machine: null, lists }] : [])];
   const warnings = places.flatMap((place) => mcpWarning(servers, looked, picked, place) ?? []);
   return { items, warning: warnings[0] ?? null };
 }

@@ -1,6 +1,7 @@
 import { type MachineProviders, mcpServersIn, type ProviderStatus, type SailPlace } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
-import { automationMachines, mergeMachineEntries, orderMachines, userMcpOver } from "./machineProviders.logic";
+import { mcpProviderSelect } from "../providers.logic";
+import { ANY_PLACE, automationPlaces, mergeMachineEntries, orderMachines, userMcpOver } from "./machineProviders.logic";
 
 const AT = "2026-12-17T08:00:00.000Z";
 
@@ -60,10 +61,11 @@ describe("the user's own MCP servers over machines", () => {
   const lists = (id: string, value: Record<string, string[] | null>) =>
     machine(id, { report: { userMcp: { ok: true, value, readAt: AT } } });
   const both = ["jira", "github"];
+  const only = (id: string) => ({ machines: [id], any: false });
 
   it("takes no provider for having servers that are on different machines", () => {
     const reports = [lists("a", { codex: ["jira"], "claude-code": both }), lists("b", { codex: ["github"] })];
-    const over = userMcpOver(on, reports, both, null);
+    const over = userMcpOver(on, reports, both, ANY_PLACE);
     expect(mcpServersIn(over.lists.codex, both)).toBe("lacks");
     expect(mcpServersIn(over.lists["claude-code"], both)).toBe("all");
     expect(Object.keys(over.lists)).toEqual(["claude-code", "codex"]);
@@ -72,21 +74,31 @@ describe("the user's own MCP servers over machines", () => {
 
   it("reads only the machines the work is bound to, each on its own", () => {
     const reports = [lists("a", { codex: both }), lists("b", { codex: [] }), machine("c")];
-    const bound = userMcpOver(on, reports, both, ["b"]);
+    const bound = userMcpOver(on, reports, both, only("b"));
     expect(bound.lists.codex).toEqual([]);
     expect(bound.pinned).toEqual([{ machine: "b", lists: { "claude-code": null, codex: [] } }]);
     // One that hasn't said, or has left, is unknown rather than lacking.
-    expect(userMcpOver(on, reports, both, ["c"]).lists.codex).toBeNull();
-    expect(userMcpOver(on, reports, both, ["gone"])).toMatchObject({ lists: { codex: null }, pinned: [] });
+    expect(userMcpOver(on, reports, both, only("c")).lists.codex).toBeNull();
+    expect(userMcpOver(on, reports, both, only("gone"))).toMatchObject({ lists: { codex: null }, pinned: [] });
   });
 
-  it("binds a schedule to the machines of the projects it is on in, and to none on Any machine", () => {
+  it("binds a schedule to the machines of the projects it is on in, beside those on Any machine", () => {
     const place = (over: Partial<SailPlace>) =>
       ({ automation: "custom:x", on: true, any: false, machineId: null, ...over }) as SailPlace;
     const a = place({ machineId: "a" });
     const others = [place({ machineId: "b", on: false }), place({ machineId: "c", automation: "custom:y" })];
-    expect(automationMachines([a, place({ machineId: "a" }), ...others], "custom:x")).toEqual(["a"]);
-    expect(automationMachines([a, place({ machineId: "b", any: true })], "custom:x")).toBeNull();
-    expect(automationMachines([place({}), ...others], "custom:x")).toBeNull();
+    expect(automationPlaces([a, place({ machineId: "a" }), ...others], "custom:x")).toEqual(only("a"));
+    const mixed = [a, place({ machineId: "b", any: true })];
+    expect(automationPlaces(mixed, "custom:x")).toEqual({ machines: ["a"], any: true });
+    expect(automationPlaces([place({}), ...others], "custom:x")).toEqual(ANY_PLACE);
+
+    // One project is bound to a, which lacks what b has for the other.
+    const reports = [lists("a", { "claude-code": [], codex: [] }), lists("b", { "claude-code": both, codex: [] })];
+    const over = userMcpOver(on, reports, both, automationPlaces(mixed, "custom:x"));
+    expect(mcpServersIn(over.lists["claude-code"], both)).toBe("all");
+    expect(mcpProviderSelect({ providers: on }, null, over).warning).toContain("on a (looked in");
+    // And none has them for the project on Any machine, while a does for its own.
+    const bare = { ...over, lists: { "claude-code": [], codex: [] }, pinned: [{ machine: "a", lists: over.lists }] };
+    expect(mcpProviderSelect({ providers: on }, null, bare).warning).toContain("on one machine");
   });
 });

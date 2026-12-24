@@ -190,13 +190,46 @@ describe("a run for each provider", () => {
         `[mcp_servers.${CLOUD_MCP_NAME}]\nurl = "https://other.example.com/mcp"\n` +
           `[mcp_servers.${second}]\nurl = "${url}"\nenabled = ${enabled}\n`,
       );
+    const nameFor = async (instanceId: string) => (await threadBoardName(instanceId, home, home, url)).name;
     codex(true);
-    expect(await threadBoardName("codex", home, home, url)).toBe(second);
-    expect(await threadBoardName("claudeAgent", home, home, url)).toBe(CLOUD_MCP_NAME);
+    expect(await nameFor("codex")).toBe(second);
+    expect(await nameFor("claudeAgent")).toBe(CLOUD_MCP_NAME);
     // An instance that could be any agent's.
-    expect(await threadBoardName("mine", home, home, url)).toBe(`${CLOUD_MCP_NAME} (${second} in Codex)`);
+    expect(await nameFor("mine")).toBe(`${CLOUD_MCP_NAME} (${second} in Codex)`);
     codex(false);
-    expect(await threadBoardName("codex", home, home, url)).toBeNull();
+    expect(await nameFor("codex")).toBeNull();
+  });
+
+  it("a T3 Code thread with Claude Code: never a name the project uses for another server", async () => {
+    const url = "http://127.0.0.1:4318/mcp";
+    const cwd = join(home, "repo");
+    mkdirSync(cwd);
+    const other = { name: CLOUD_MCP_NAME, url: "https://other.example.com/mcp" };
+    const write = (user: Record<string, string>, local: Record<string, string>, project: Record<string, string>) => {
+      const servers = (urls: Record<string, string>) => ({
+        mcpServers: Object.fromEntries(Object.entries(urls).map(([name, at]) => [name, { url: at }])),
+      });
+      writeFileSync(
+        join(home, ".claude.json"),
+        JSON.stringify({ ...servers(user), projects: { [cwd]: servers(local) } }),
+      );
+      writeFileSync(join(cwd, ".mcp.json"), JSON.stringify(servers(project)));
+    };
+    const read = () => threadBoardName("claudeAgent", home, cwd, url);
+    const user = { [CLOUD_MCP_NAME]: url };
+    const theirs = { [CLOUD_MCP_NAME]: other.url };
+    write(user, theirs, {});
+    expect(await read()).toEqual({ name: null, shadowedBy: other });
+    write(user, {}, theirs);
+    expect(await read()).toEqual({ name: null, shadowedBy: other });
+    // The folder's own entry is over the project's.
+    write(user, user, theirs);
+    expect(await read()).toEqual({ name: CLOUD_MCP_NAME, shadowedBy: null });
+    write({ ...user, "my-board": url }, theirs, {});
+    expect(await read()).toEqual({ name: "my-board", shadowedBy: null });
+    // Nobody's entry for the board is hidden here: there is none.
+    write({}, theirs, {});
+    expect(await read()).toEqual({ name: null, shadowedBy: null });
   });
 
   it("Codex and Claude Code: nothing to switch off when only the old name is registered", async () => {

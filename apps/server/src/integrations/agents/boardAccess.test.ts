@@ -184,6 +184,20 @@ describe.each(PROVIDERS_WITH_CLI)("board access in %s", (provider) => {
     expect(moved.calls).toEqual([]);
   });
 
+  it("leaves every entry the user has for the board, whichever comes first", async () => {
+    const mine = { name: "my-board", url: URL_NOW };
+    const second = cortex(`${URL_NOW}?key=mine`);
+    for (const both of [
+      [mine, second],
+      [second, mine],
+    ]) {
+      const t = setup(provider, both, { answers: { "http://127.0.0.1:4318": INSTANCE } });
+      expect(await t.access.connect(provider, null)).toEqual({ entry: both[0], added: false });
+      expect(t.read()).toEqual(both);
+      expect(t.calls).toEqual([]);
+    }
+  });
+
   it("leaves an entry the user edited, though it still leads to the board", async () => {
     for (const url of [`${URL_NOW}?key=mine`, URL_NOW.replace("127.0.0.1", "localhost")]) {
       const mine = cortex(url);

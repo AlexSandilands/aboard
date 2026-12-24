@@ -51,6 +51,8 @@ only switched off in the runs the board starts.
 - **Prompts name the server the agent will use** (`onBoardServer`), which is `cortex-2` where Connect found `cortex`
   taken. A T3 Code thread runs on the user's own setup: its prompt is written with `CLOUD_MCP_NAME`, and the machine that
   starts it puts in the name the thread's agent has the board under there (`threadBoardName`, `withBoardServerName`).
+  In Claude Code a name leads to one server, the project's own entry over the user's, so a name the project uses for
+  another server is passed over; when it was the only one, the launch is refused, saying so (`namingBoard` in `t3/t3.ts`).
   Which agent a copied prompt is pasted into isn't known, so it says the names the machines reported for each provider,
   as `cortex (cortex-2 in Codex)` (`pastedMcpName` in the web's `lib/serverRole.ts`, `boardServerNames`). A CLI session,
   which always runs on a machine (the dialog renders its prompt with `SESSION_MCP` in `handoff/sessionMcp.ts`, and a CLI custom hand-off
@@ -551,7 +553,7 @@ with the same switch. **Switching it off** takes out what Cortex added, and noth
 - **On the machine** (`integrations/agents/boardAccess.ts`): the job `board.access` (`BOARD_ACCESS_OPERATION`, scope
   `machine`, behind the capability `boardAccess`) runs the CLI's own command, `mcpArgs` in contracts' `PROVIDERS`, as an
   argument list and with the machine's CLI path. It reads what the CLI already has first:
-  - The board is there, by address: nothing is added. Only for one project (Claude Code's local scope, or a `.mcp.json`)
+  - The board is there, by address: nothing is added, and an entry the user made for it stays, however many there are. Only for one project (Claude Code's local scope, or a `.mcp.json`)
     doesn't count: Cortex shows it as not connected and offers Connect.
   - The board is there but switched off (Codex's `enabled = false`, Antigravity's `"disabled": true`): it doesn't count as
     connected, and Connect refuses, saying where to switch it on. It is never taken over, nor a second one put beside it.

@@ -128,6 +128,12 @@ const jsonEntries = (text: string | null): McpEntry[] => {
  * inherits), the ones `claude mcp add` stored for that folder (its `projects` entry) and the folder's own `.mcp.json`.
  */
 export async function claudeMcpEntries(userHome: string, cwd: string): Promise<McpEntry[]> {
+  const { user, local, project } = await claudeScopes(userHome, cwd);
+  return [...user, ...local, ...project];
+}
+
+/** The same, by the scope each was added in. */
+async function claudeScopes(userHome: string, cwd: string): Promise<Record<"user" | "local" | "project", McpEntry[]>> {
   const text = await readText(mcpConfigPath("claude-code", userHome, process.env));
   let projects: unknown = null;
   try {
@@ -136,7 +142,11 @@ export async function claudeMcpEntries(userHome: string, cwd: string): Promise<M
     projects = null;
   }
   const local = projects && typeof projects === "object" ? (projects as Record<string, unknown>)[cwd] : null;
-  return [...jsonEntries(text), ...mcpEntriesOf(local), ...jsonEntries(await readText(join(cwd, ".mcp.json")))];
+  return {
+    user: jsonEntries(text),
+    local: mcpEntriesOf(local),
+    project: jsonEntries(await readText(join(cwd, ".mcp.json"))),
+  };
 }
 
 /** Codex's entries, from `config.toml` under CODEX_HOME, else ~/.codex. */
@@ -160,45 +170,63 @@ export async function otherBoardsIn(
   return [];
 }
 
+/** What a CLI calls the board: null when it has no entry for it that works. */
+export interface BoardServerName {
+  name: string | null;
+  /** Then, the server the name of the user's own entry for the board leads to in that folder instead. */
+  shadowedBy: McpEntry | null;
+}
+
 /**
- * What a CLI on this computer calls the board (its entry for `url`) in a session of the user's own in `cwd`; null when
- * it has none that is on.
+ * What a CLI on this computer calls the board (its entry for `url`) in a session of the user's own in `cwd`. In Claude
+ * Code a name goes to one server, the folder's own entry over the project's `.mcp.json` over the user's. The project's
+ * counts though it only does so once the user approved it there, which isn't read.
  */
 export async function boardServerName(
   harness: AgentHarness,
   userHome: string,
   cwd: string,
   url: string,
-): Promise<string | null> {
-  const entries =
-    harness === "claude-code"
-      ? await claudeMcpEntries(userHome, cwd)
-      : harness === "codex"
+): Promise<BoardServerName> {
+  const nameIn = (entries: readonly McpEntry[]) => {
+    const entry = boardEntry(entries, url);
+    return entry && !entry.disabled ? entry.name : null;
+  };
+  if (harness !== "claude-code") {
+    const entries =
+      harness === "codex"
         ? await codexConfigEntries(userHome)
         : jsonEntries(await readText(mcpConfigPath(harness, userHome, process.env)));
-  const entry = boardEntry(entries, url);
-  return entry && !entry.disabled ? entry.name : null;
+    return { name: nameIn(entries), shadowedBy: null };
+  }
+  const { user, local, project } = await claudeScopes(userHome, cwd);
+  // Later ones replace the earlier of the same name, and the user's own stay first.
+  const used = new Map([...user, ...project, ...local].map((entry) => [entry.name, entry]));
+  const name = nameIn([...used.values()]);
+  const hidden = name === null ? nameIn([...user, ...project]) : null;
+  return { name, shadowedBy: hidden === null ? null : used.get(hidden)! };
 }
 
 /**
  * The same for the agent of a T3 Code thread, by the provider instance it runs on; what each CLI here calls it where the
- * instance's name doesn't say which one that is. Null when none has it.
+ * instance's name doesn't say which one that is.
  */
 export async function threadBoardName(
   instanceId: string,
   userHome: string,
   cwd: string,
   url: string,
-): Promise<string | null> {
+): Promise<BoardServerName> {
   const harness = t3InstanceHarness(instanceId);
   if (harness) return boardServerName(harness, userHome, cwd, url);
   const apps = await Promise.all(
     AgentHarness.options.map(async (id) => {
-      const name = await boardServerName(id, userHome, cwd, url);
+      const { name } = await boardServerName(id, userHome, cwd, url);
       return { label: AGENT_HARNESSES[id].label, names: name ? [name] : [] };
     }),
   );
-  return apps.some((app) => app.names.length > 0) ? boardServerNames(apps) : null;
+  const has = apps.some((app) => app.names.length > 0);
+  return { name: has ? boardServerNames(apps) : null, shadowedBy: null };
 }
 
 /** Why a run can't use a server: it isn't set up in the provider that runs them. */

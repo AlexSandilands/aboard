@@ -827,7 +827,8 @@ no provider logged in; no tmux) or `unknown` (an older runner, or not read yet).
 **Only providers in use are checked.** `configuredProviders(settings, automations)` keeps the providers added and on
 that something would run on a machine: a hand-off target the menus show or a custom hand-off's, and each agent
 automation on at the board or a project, resolved as `resolveOperationModel` would for a task on every tier and every
-custom model a label picks (the board reviewer too, while headless review is on). T3 Code counts for a T3 hand-off, or
+custom model a label picks (the board reviewer too, while headless review is on). One whose tools name the user's own
+MCP servers counts each provider that has them on some machine. T3 Code counts for a T3 hand-off, or
 an automation whose runner is `t3` or `auto`. Cortex computes it (`fleet/cortex/providersInUse.ts`), lists it in
 `GET /api/fleet` (`providersInUse`) and sends it beside the settings as `configuredProviders` in `PUT /fleet/settings`,
 since no setting holds it. A runner keeps it in memory; one that hasn't been sent it (since a restart) checks every

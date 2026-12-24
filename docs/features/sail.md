@@ -1868,7 +1868,8 @@ user may want a server in one provider only so it doesn't add to the others' con
   the machine and provider that have them, from what each machine last reported (`userMcp`, [On a machine](issue-import.md#on-a-machine)). An
   automation's run on Any machine goes to one that has them first (`mcpRankOf`, `fleet/cortex/userMcp.ts`): of the first
   provider in that same order that any machine has them in, whatever each machine's load. Only a provider that works on
-  the machine counts, not one signed out there. Any other machine
+  the machine counts, not one signed out there, and whether a machine is ready is asked of the providers the automation
+  can run on (`mcpProvidersFor`), not of those the board has in use, on a machine chosen for it too. Any other machine
   still counts, as a project's own files may name the server. There the runner picks the provider by listing each CLI from the run's
   own worktree, in order, until one has them (`runOnDriver`, `sail/actions.ts`), those Cortex knows to work there first
   (`mcpReady` in the run's request, `mcpTryOrder`).
@@ -1894,7 +1895,7 @@ user may want a server in one provider only so it doesn't add to the others' con
   automation's agent run (the runner checks once it has the provider, listing from the run's own worktree, where Claude
   Code also loads the project's `.mcp.json`); Antigravity's driver refuses the same way; the ticket system and
   automation editors warn (`mcpProviderSelect`), for the machine picked for the ticket system or the ones a schedule is
-  on in, by name, else for any machine (`userMcpOver`, `automationMachines`), from lists taken outside any project, so a project's own servers aren't in them. A list that can't be read refuses nothing, though Codex's driver refuses a
+  on in, by name, and for any machine where one of them runs there (`userMcpOver`, `automationPlaces`), from lists taken outside any project, so a project's own servers aren't in them. A list that can't be read refuses nothing, though Codex's driver refuses a
   read-only run it couldn't switch the other servers off for.
 - **Built-in tools.** A rule like `WebFetch` is Claude Code's. An edit run elsewhere has its CLI's own tools anyway, so
   it asks nothing; a ticket import elsewhere reads without it, and the log says so.

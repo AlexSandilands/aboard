@@ -109,6 +109,7 @@ describe("the provider for the user's own MCP servers", () => {
     servers: ["jira"],
     lists,
     pinned: [],
+    any: true,
   });
 
   it("starts with Automatic, and keeps a picked provider that was switched off", () => {
@@ -131,7 +132,7 @@ describe("the provider for the user's own MCP servers", () => {
     expect(warning(null, { codex: null, "claude-code": [] })).toBeNull();
     expect(warning("codex", {})).toBeNull();
     expect(
-      mcpProviderSelect({ providers }, "codex", { servers: [], lists: { codex: [] }, pinned: [] }).warning,
+      mcpProviderSelect({ providers }, "codex", { servers: [], lists: { codex: [] }, pinned: [], any: true }).warning,
     ).toBeNull();
   });
 
@@ -141,7 +142,7 @@ describe("the provider for the user's own MCP servers", () => {
       { machine: "desk", lists: { codex: ["jira"], "claude-code": [] } },
       { machine: "laptop", lists: { codex: [], "claude-code": [] } },
     ];
-    const has = { ...jira({ codex: ["jira"], "claude-code": [] }), pinned };
+    const has = { ...jira({ codex: ["jira"], "claude-code": [] }), pinned, any: false };
     expect(mcpProviderSelect({ providers }, "codex", has).warning).toBe(
       '"jira" isn\'t installed in Codex on laptop: set it up there, or choose Automatic.',
     );
@@ -150,7 +151,7 @@ describe("the provider for the user's own MCP servers", () => {
     );
     expect(mcpProviderSelect({ providers }, null, { ...has, pinned: pinned.slice(0, 1) }).warning).toBeNull();
 
-    const split = { servers: ["jira", "github"], lists: { codex: ["jira"], "claude-code": [] }, pinned: [] };
+    const split = { servers: ["jira", "github"], lists: { codex: ["jira"], "claude-code": [] }, pinned: [], any: true };
     expect(mcpProviderSelect({ providers }, "codex", split).warning).toBe(
       'Codex doesn\'t have all of "jira", "github" on one machine: set up what\'s missing there, or choose Automatic.',
     );

@@ -21,6 +21,7 @@ import { useFleet, useUserMcp } from "~/state/fleet";
 import { DetailBody, DetailHeader, DetailSection, SplitBack } from "../agents/SplitCard";
 import { parseToolList } from "../issueImport.logic";
 import { McpProviderSelect } from "../McpProviderSelect";
+import { ANY_PLACE } from "../agents/machineProviders.logic";
 import { mcpProviderSelect } from "../providers.logic";
 import { BlurInput } from "../shell/BlurInput";
 import { SettingsRow, StatusDot } from "../shell/settingsLayout";
@@ -51,7 +52,10 @@ export function TrackerDetail({
   // With one machine there is nothing to pick, unless what was picked is another that has left.
   const picksMachine = machines.length > 1 || (system.importMachine ?? machines[0]?.id) !== machines[0]?.id;
 
-  const userMcp = useUserMcp(system.importTools, system.importMachine ? [system.importMachine] : null);
+  const userMcp = useUserMcp(
+    system.importTools,
+    system.importMachine ? { machines: [system.importMachine], any: false } : ANY_PLACE,
+  );
   const { items, warning } = mcpProviderSelect(settings, system.mcpProvider ?? null, userMcp);
 
   // Keyed by the stored value, so a field shows what was saved once the settings come back.

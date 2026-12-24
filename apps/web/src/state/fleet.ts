@@ -29,6 +29,7 @@ import {
 import { providerBoardNames, setPastedMcpName } from "~/lib/serverRole";
 import {
   mergeMachineEntries,
+  type McpPlaces,
   type PlacedUserMcp,
   userMcpOver,
 } from "~/components/settings/agents/machineProviders.logic";
@@ -411,13 +412,13 @@ export function useMachineProviders(parts: readonly ProviderReportPart[], enable
 
 /**
  * The user's own MCP servers tool rules name, and what each provider switched on has of them on a machine the work can go
- * to (userMcpOver). `machines`: the ones chosen for it; null for any. Asks nothing for rules that name none.
+ * to (userMcpOver). Asks nothing for rules that name none.
  */
-export function useUserMcp(rules: readonly string[], machines: readonly string[] | null): PlacedUserMcp {
+export function useUserMcp(rules: readonly string[], places: McpPlaces): PlacedUserMcp {
   const providers = useSettingsSelect((s) => s.providers) ?? [];
   const servers = userMcpServers(rules, BRAND.id);
   const reports = useMachineProviders(["userMcp"], servers.length > 0).data?.machines ?? [];
-  return userMcpOver(providers, reports, servers, machines);
+  return userMcpOver(providers, reports, servers, places);
 }
 
 /**

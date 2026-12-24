@@ -22,11 +22,13 @@ import { MACHINE_PUSH_CHECKING } from "./fleet.ts";
 import type { ModelChoice } from "../providers/modelProfiles.ts";
 import { MODEL_TIERS } from "../providers/modelTiers.ts";
 import {
+  mcpServersIn,
   OPERATIONS,
   resolveOperationModel,
   type OperationContext,
   type OperationId,
   type OperationNeed,
+  type UserMcp,
 } from "../operations.ts";
 import {
   OFFERED_HARNESSES,
@@ -83,12 +85,19 @@ export type ProvidersInUseSettings = Pick<
   | "headlessReviewEnabled"
 >;
 
+/** The providers that have every one of the user's own MCP servers a run names, on some machine. */
+const havingServers = (userMcp: UserMcp | undefined) =>
+  userMcp && userMcp.servers.length > 0
+    ? OFFERED_HARNESSES.filter((id) => mcpServersIn(userMcp.lists[id], userMcp.servers) === "all")
+    : [];
+
 /**
  * The providers worth checking on a machine: added and on in Settings → Providers, and used by something that
  * would run there. That is a hand-off the menus show (its own target, or a custom hand-off's), or a run an automation
  * starts (or the board reviewer), resolved as resolveOperationModel would for a task on each tier and each custom
  * model a label picks, since a task's own model is what `inherit` comes down to. T3 Code counts for a T3 hand-off, or
- * an automation whose runner may start a thread. In the Providers page's order.
+ * an automation whose runner may start a thread. One whose tools name the user's own MCP servers counts every provider
+ * that has them on some machine. In the Providers page's order.
  */
 export function configuredProviders(
   settings: ProvidersInUseSettings,
@@ -115,13 +124,21 @@ export function configuredProviders(
   for (const run of runs) {
     if (run.runner === "t3" || run.runner === "auto") used.add("t3-code");
     if (run.runner === "t3") continue;
-    for (const task of OPERATIONS[run.operation].taskScoped ? tasks : [null]) {
-      const resolved = resolveOperationModel(
-        run.operation,
-        { task, automation: [run.choice], ...(run.needs ? { needs: run.needs } : {}), ...run.mcp },
-        settings,
-      );
-      if (resolved.ok) used.add(resolved.provider);
+    // Each machine runs one that names the user's own MCP servers on the provider that has them there, so every provider
+    // that has them somewhere is in use, not only the first (ADR 0022).
+    const mcps = [
+      run.mcp,
+      ...havingServers(run.mcp?.userMcp).map((provider) => ({ mcpProvider: { provider, where: "" } })),
+    ];
+    for (const mcp of mcps) {
+      for (const task of OPERATIONS[run.operation].taskScoped ? tasks : [null]) {
+        const resolved = resolveOperationModel(
+          run.operation,
+          { task, automation: [run.choice], ...(run.needs ? { needs: run.needs } : {}), ...mcp },
+          settings,
+        );
+        if (resolved.ok) used.add(resolved.provider);
+      }
     }
   }
   return active.filter((id) => used.has(id));

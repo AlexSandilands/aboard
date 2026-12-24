@@ -45,7 +45,7 @@ import { useUserMcp } from "~/state/fleet";
 import { useSettings, useSettingsSelect } from "~/state/queries";
 import { useSailPlaces } from "~/state/sailFleet";
 import { McpProviderSelect } from "~/components/settings/McpProviderSelect";
-import { automationMachines, type PlacedUserMcp } from "~/components/settings/agents/machineProviders.logic";
+import { ANY_PLACE, automationPlaces, type PlacedUserMcp } from "~/components/settings/agents/machineProviders.logic";
 import { mcpProviderSelect } from "~/components/settings/providers.logic";
 import {
   BUILDER_STEPS,
@@ -773,7 +773,7 @@ function useFormUserMcp(form: CustomForm, automation: StepProps["automation"]): 
   const scheduled = automation && form.triggerKind === "schedule" ? automation.key : null;
   const rules = formToolRules(form);
   const places = useSailPlaces(scheduled !== null && formUserMcpServers(form).length > 0).data ?? [];
-  return useUserMcp(rules, scheduled ? automationMachines(places, scheduled) : null);
+  return useUserMcp(rules, scheduled ? automationPlaces(places, scheduled) : ANY_PLACE);
 }
 
 /**

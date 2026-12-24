@@ -47,11 +47,31 @@ export const readyMcpProviders = (
   );
 
 /**
+ * The providers an automation whose tools name the user's own MCP servers can run on in a project, in the Providers
+ * page's order: the one picked for it, or the one its model is typed for, as the resolver has it
+ * (`resolveOperationModel`), else any that can. Null for one that names none.
+ */
+export function mcpProvidersFor(services: Services, automation: string, projectId: string): AgentHarness[] | null {
+  const named = namedBy(services, automation);
+  if (!named) return null;
+  if (named.picked) return [named.picked];
+  const settings = services.settings.get();
+  const chosen = services.sail.scope("project", projectId).find((e) => e.automation === automation)?.effectiveConfig;
+  const typed = resolveOperationChoice(
+    "customDetached",
+    { automation: [ModelChoice.safeParse(chosen?.modelChoice).data, named.model] },
+    settings,
+  ).explicit?.provider;
+  const able = userMcpProviders(settings, ["userMcp"]);
+  return typed ? able.filter((p) => p === typed) : able;
+}
+
+/**
  * How well each machine suits an automation whose tools name the user's own MCP servers, lowest first: by the first
  * provider that has them there, in the Providers page's order, then by the first that hasn't said. Only a provider that
  * `works` there counts, as one signed out would fail the run; a machine left with none has no rank. Null for an
  * automation that names none. A preference only: a run also finds servers its project's own files name, which no machine
- * lists. A model typed for one provider runs only there, as the resolver has it (`resolveOperationModel`).
+ * lists.
  */
 export function mcpRankOf(
   services: Services,
@@ -61,15 +81,7 @@ export function mcpRankOf(
 ): ((machineId: string) => number | null) | null {
   const named = namedBy(services, automation);
   if (!named) return null;
-  const settings = services.settings.get();
-  const chosen = services.sail.scope("project", projectId).find((e) => e.automation === automation)?.effectiveConfig;
-  const typed = resolveOperationChoice(
-    "customDetached",
-    { automation: [ModelChoice.safeParse(chosen?.modelChoice).data, named.model] },
-    settings,
-  ).explicit?.provider;
-  const able = userMcpProviders(settings, ["userMcp"]);
-  const providers = named.picked ? [named.picked] : typed ? able.filter((p) => p === typed) : able;
+  const providers = mcpProvidersFor(services, automation, projectId) ?? [];
   return (machineId) => {
     // The one the machine would run it on, too (mcpProviderOf, with `readyMcpProviders`): its load only tells machines
     // of one rank apart.

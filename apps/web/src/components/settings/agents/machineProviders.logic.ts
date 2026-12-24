@@ -39,19 +39,29 @@ export function mergeMachineEntries(
 
 /** What providers have of the user's own MCP servers where a run goes, with each machine it is bound to on its own. */
 export interface PlacedUserMcp extends UserMcp {
-  /** The machines chosen for it, each of which needs the servers; empty when it can go to any. */
+  /** The machines chosen for it, each of which needs the servers. */
   pinned: Array<{ machine: string; lists: UserMcp["lists"] }>;
+  /** Some of it can go to any machine, or none is chosen: then one machine must have them, and `lists` is over all. */
+  any: boolean;
 }
+
+/** The machines work goes to: those chosen for it (their ids), and whether some of it can go to any. */
+export interface McpPlaces {
+  machines: readonly string[];
+  any: boolean;
+}
+
+export const ANY_PLACE: McpPlaces = { machines: [], any: true };
 
 /**
  * What each provider switched on has of `servers`, by the machines' reports. A run goes to one machine, so lists of
- * several are never added up (mcpListOver). `machines`: the ids of the ones chosen for it; null for any.
+ * several are never added up (mcpListOver).
  */
 export function userMcpOver(
   providers: ReadonlyArray<Pick<ProviderSetting, "id" | "enabled">>,
   reports: readonly MachineProviders[],
   servers: readonly string[],
-  machines: readonly string[] | null,
+  { machines, any }: McpPlaces,
 ): PlacedUserMcp {
   const harnesses = OFFERED_HARNESSES.filter((id) => providers.some((p) => p.id === id && p.enabled));
   const listOn = ({ report }: MachineProviders, provider: AgentHarness): readonly string[] | null =>
@@ -67,21 +77,19 @@ export function userMcpOver(
       ]),
     );
   // One that has left, or hasn't been read yet, has said nothing.
-  const chosen = machines ? reports.filter((m) => machines.includes(m.machine.id)) : reports;
+  const chosen = reports.filter((m) => machines.includes(m.machine.id));
   return {
     servers,
-    lists: listsOver(chosen),
-    pinned: machines ? chosen.map((m) => ({ machine: m.machine.name, lists: listsOver([m]) })) : [],
+    lists: listsOver(any ? reports : chosen),
+    pinned: chosen.map((m) => ({ machine: m.machine.name, lists: listsOver([m]) })),
+    any,
   };
 }
 
-/**
- * The machines a scheduled automation is bound to, over the projects it is on in; null when it can go to any of them,
- * or none is chosen yet.
- */
-export function automationMachines(places: readonly SailPlace[], automation: string): string[] | null {
+/** Where a scheduled automation's runs go, over the projects it is on in: anywhere while no machine is chosen. */
+export function automationPlaces(places: readonly SailPlace[], automation: string): McpPlaces {
   const on = places.filter((place) => place.automation === automation && place.on);
-  if (on.some((place) => place.any)) return null;
-  const ids = [...new Set(on.flatMap((place) => (place.machineId ? [place.machineId] : [])))];
-  return ids.length > 0 ? ids : null;
+  // On Any machine, `machineId` is only today's pick.
+  const machines = [...new Set(on.flatMap((place) => (place.machineId && !place.any ? [place.machineId] : [])))];
+  return { machines, any: machines.length === 0 || on.some((place) => place.any) };
 }

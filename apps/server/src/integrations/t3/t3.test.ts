@@ -1007,7 +1007,7 @@ describe("T3 thread launch", () => {
       services: () => services,
       boardName: async (instanceId) => {
         asked.push(instanceId);
-        return name;
+        return { name, shadowedBy: null };
       },
       fetch: t3Fetch(),
       openSocket: socket.open,
@@ -1020,6 +1020,30 @@ describe("T3 thread launch", () => {
     expect(
       socket.sent.map((frame) => (frame.payload as { initialMessage: { text: string } }).initialMessage.text),
     ).toEqual([`Call get_task ${onBoardServer(`${CLOUD_MCP_NAME}-2`)} first`, prompt]);
+  });
+
+  it("starts no thread whose agent has another server under the board's name in that project", async () => {
+    const { services } = fakeServices({ token: "tok", projects: [acme] });
+    const socket = fakeSocket((frame) => success(frame.id, { threadId: "th-new", resumed: false }));
+    const t3 = createT3Integration({
+      t3Home: makeT3Home(),
+      bus: new EventBus(),
+      services: () => services,
+      boardName: async () => ({
+        name: null,
+        shadowedBy: { name: CLOUD_MCP_NAME, url: "https://other.example.com/mcp" },
+      }),
+      fetch: t3Fetch(),
+      openSocket: socket.open,
+    });
+    const start = (prompt: string) => t3.startThread("task-1", { ...LAUNCH, prompt }, "user");
+    const said = `Call get_task ${onBoardServer(CLOUD_MCP_NAME)} first`;
+    await expect(start(said)).rejects.toThrow(`Claude Code uses "${CLOUD_MCP_NAME}" for another MCP server`);
+    expect(socket.sent).toHaveLength(0);
+    // The board itself at the address the prompt links to, and a prompt that names no server.
+    await start(`${said}: https://other.example.com/?task=9`);
+    await start("Let us work on it");
+    expect(socket.sent).toHaveLength(2);
   });
 
   it("launches a thread and links it to the task", async () => {

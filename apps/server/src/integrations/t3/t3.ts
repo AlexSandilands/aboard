@@ -36,6 +36,7 @@ import {
 import { z } from "zod";
 import type { EventBus } from "../../bus.ts";
 import { AppError } from "../../errors.ts";
+import type { BoardServerName } from "../agents/userMcp.ts";
 import type { AttachmentsService } from "../../services/attachments.ts";
 import type { LinksService, ProjectsService, SettingsService, TasksService } from "../../services/types.ts";
 import { messageOf } from "../util.ts";
@@ -614,6 +615,25 @@ export interface T3Integration {
   stop(): void;
 }
 
+/**
+ * The prompt, naming the board as the thread's agent has it. Refused where that name leads to another server in the
+ * project's folder: the agent would do the board's work there. One at the address the prompt links to is this board all
+ * the same, reached without the machine's runner.
+ */
+function namingBoard(prompt: string, board: BoardServerName | null): string {
+  const other = board?.shadowedBy;
+  const direct = other?.url && URL.canParse(other.url) && prompt.includes(new URL(other.url).origin);
+  const name = board?.name ?? (direct ? other.name : null);
+  if (name !== null) return withBoardServerName(prompt, name);
+  if (other && withBoardServerName(prompt, "") !== prompt) {
+    throw new AppError(
+      "CONFLICT",
+      `In this project, Claude Code uses "${other.name}" for another MCP server than the board, so the thread couldn't reach the board. Rename or remove the project's entry (claude mcp get ${other.name} shows it), or add the board under another name.`,
+    );
+  }
+  return prompt;
+}
+
 export function createT3Integration(deps: {
   t3Home: string;
   bus: EventBus;
@@ -622,9 +642,9 @@ export function createT3Integration(deps: {
   boardRef?: () => BoardRef | null;
   /**
    * What the agent of a thread on a T3 provider instance calls the board's MCP server in a folder, for the prompt the
-   * thread starts with; null leaves the prompt as it came.
+   * thread starts with; no name leaves the prompt as it came.
    */
-  boardName?: (instanceId: string, cwd: string) => Promise<string | null>;
+  boardName?: (instanceId: string, cwd: string) => Promise<BoardServerName>;
   fetch?: FetchFn;
   openSocket?: OpenSocket;
   log?: Logger;
@@ -1033,9 +1053,8 @@ export function createT3Integration(deps: {
     const images = input.attachmentIds?.length
       ? deps.services().attachments.forLaunch(input.attachmentIds, taskId)
       : [];
-    const boardName =
-      (await deps.boardName?.(selection.instanceId, ctx.t3Project.workspaceRoot).catch(() => null)) ?? null;
-    const prompt = boardName ? withBoardServerName(input.prompt, boardName) : input.prompt;
+    const board = await deps.boardName?.(selection.instanceId, ctx.t3Project.workspaceRoot).catch(() => null);
+    const prompt = namingBoard(input.prompt, board ?? null);
     const result = await withRpc(ctx.origin, ctx.bearer, async (rpc) => {
       // One after another: they are a few small files, and the first failure stops the launch before it is sent.
       const attachments = [];
