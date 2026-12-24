@@ -1,6 +1,16 @@
-import type { BoardSkill, MachineSkillSync } from "@repo/contracts";
+import { BRAND, CustomAction, type BoardSkill, type MachineSkillSync } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
-import { differing, machineMode, pickedSkill, skillGroups, skillOfTarget, skillRowId, syncLine } from "./skills.logic";
+import {
+  changedOn,
+  duplicateName,
+  machineSkillLine,
+  pickedSkill,
+  showsMachines,
+  skillGroups,
+  skillOfTarget,
+  skillRowId,
+  usedBy,
+} from "./skills.logic";
 
 const skill = (name: string, source: BoardSkill["source"]): BoardSkill => ({
   name,
@@ -10,6 +20,7 @@ const skill = (name: string, source: BoardSkill["source"]): BoardSkill => ({
   source,
   automationId: null,
   updatedAt: null,
+  on: true,
 });
 
 const sync = (over: Partial<MachineSkillSync> = {}): MachineSkillSync => ({
@@ -22,7 +33,6 @@ const sync = (over: Partial<MachineSkillSync> = {}): MachineSkillSync => ({
     { harness: "claude", path: "~/.claude/skills", installed: ["triage"], differs: [], removed: [], kept: [] },
   ],
   others: [],
-  choices: [],
   ...over,
 });
 
@@ -56,29 +66,64 @@ describe("the board's skills in Settings", () => {
     expect(skillOfTarget("agents.skills")).toBeNull();
   });
 
-  it("reads a machine's choice for a skill, the board's text when it has none", () => {
-    const choices = [{ name: "Triage", mode: "override" as const, body: "Mine", updatedAt: "x" }];
-    expect(machineMode(sync({ choices }), "triage")).toEqual({ mode: "override", body: "Mine" });
-    expect(machineMode(sync(), "triage")).toEqual({ mode: "default", body: null });
+  it("says how a machine stands with a skill", () => {
+    const triage = skill("triage", "user");
+    const line = (over: Partial<MachineSkillSync>, on = true, connected = true) =>
+      machineSkillLine({ ...triage, on }, sync(over), connected);
+    expect(line({})).toEqual({ tone: "success", label: "Up to date" });
+    expect(line({}, false)).toEqual({ tone: "muted", label: "Off" });
+    expect(line({ harnesses: changed(["triage"]) })).toMatchObject({ tone: "warning", changed: true });
+    // Off, there is nothing to choose between.
+    expect(line({ harnesses: changed(["triage"]) }, false).changed).toBeUndefined();
+    expect(line({ harnesses: changed(["other"]) }).label).toBe("Gets it at the next sync");
+    expect(line({ harnesses: [] }).label).toBe("No provider that is on takes skills");
+    expect(line({ state: "failed", error: "Couldn't sync" })).toEqual({ tone: "danger", label: "Couldn't sync" });
+    expect(line({ state: "unsupported" }).label).toMatch(/update/);
+    // A connected machine isn't told it syncs "when it connects".
+    expect(line({ state: "never" }).label).toBe("Not synced yet");
+    expect(line({ state: "never" }, true, false).label).toBe("Syncs when it connects");
   });
 
-  it("says how a machine stands, and which copies were changed there and where", () => {
-    expect(syncLine(sync(), true)).toEqual({ tone: "success", label: "Up to date" });
-    expect(syncLine(sync({ harnesses: changed(["a", "b"]) }), true)).toMatchObject({
-      tone: "warning",
-      label: expect.stringMatching(/^2 differ/),
-    });
-    expect(syncLine(sync({ state: "failed", error: "Couldn't sync" }), true)).toEqual({
-      tone: "danger",
-      label: "Couldn't sync",
-    });
-    expect(syncLine(sync({ state: "unsupported" }), true).tone).toBe("muted");
-    // A connected machine isn't told it syncs "once it connects".
-    expect(syncLine(sync({ state: "never" }), true).label).toBe("Not synced yet");
-    expect(syncLine(sync({ state: "never" }), false).label).toBe("Syncs when it connects");
-    expect(differing(sync({ harnesses: changed(["a", "b"]) }))).toEqual([
-      { name: "a", where: ["~/.claude/skills", "~/.codex/skills"] },
-      { name: "b", where: ["~/.claude/skills"] },
+  it("lists the machines when there are several, and one alone only when something is up with it", () => {
+    const triage = skill("triage", "user");
+    expect(changedOn(triage, [sync(), sync({ harnesses: changed(["triage"]) })])).toHaveLength(1);
+    expect(showsMachines(triage, [])).toBe(false);
+    expect(showsMachines(triage, [sync()])).toBe(false);
+    expect(showsMachines(triage, [sync(), sync()])).toBe(true);
+    expect(showsMachines(triage, [sync({ harnesses: changed(["triage"]) })])).toBe(true);
+    expect(showsMachines(triage, [sync({ state: "failed" })])).toBe(true);
+  });
+
+  it("names a copy after the skill, numbered when that is taken, and never too long", () => {
+    expect(duplicateName(`${BRAND.id}-review`, [])).toBe("my-review");
+    expect(duplicateName("triage", [skill("My-Triage", "user"), skill("my-triage-2", "user")])).toBe("my-triage-3");
+    expect(duplicateName("my-triage", [skill("my-triage", "user")])).toBe("my-triage-2");
+    const long = "a".repeat(64);
+    expect(duplicateName(long, [skill(`my-${"a".repeat(61)}`, "user")])).toBe(`my-${"a".repeat(59)}-2`);
+  });
+
+  it("finds what uses a skill: the settings, a project's own, Sail's automations and the user's", () => {
+    const mine = { source: "global" as const, name: "Strict", path: "~/.claude/skills/strict/SKILL.md" };
+    const action = CustomAction.parse({ kind: "agent", prompt: "Go", skill: "strict" });
+    const from = {
+      settings: { reviewSkill: { source: "builtin" as const }, planSkill: mine },
+      projects: [{ id: "p1", title: "Alpha", reviewSkill: mine, planSkill: null }],
+      scope: [
+        { automation: "review_prs", effectiveConfig: { skill: { source: "builtin" } } },
+        { automation: "fix_prs", effectiveConfig: { skill: mine } },
+        { automation: "start_planned", effectiveConfig: { skill: { source: "builtin" } } },
+      ],
+      titleOf: (key: string) => key,
+      custom: [{ id: "c1", name: "Triage", action }],
+    };
+    expect(usedBy("strict", from).map((use) => [use.label, use.to])).toEqual([
+      ["Tasks › Planning", "tasks.planning.skill"],
+      ["Alpha", "project.overrides"],
+      ["fix_prs", "sail.automations.fix_prs"],
+      ["Triage", "sail.automations.custom:c1"],
     ]);
+    expect(usedBy("strict", from)[1]).toMatchObject({ project: "p1" });
+    expect(usedBy(`${BRAND.id}-review`, from).map((use) => use.label)).toEqual(["Tasks › Review", "review_prs"]);
+    expect(usedBy(BRAND.id, from)).toEqual([]);
   });
 });

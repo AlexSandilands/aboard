@@ -14,7 +14,7 @@ import { createSettingsRepo } from "../db/repos/settings.ts";
 import { createSql } from "../db/repos/sql.ts";
 import { messageOf, type Logger } from "../integrations/util.ts";
 import { replaceSharedRows, sharedRowsOf } from "../services/backup/shared.ts";
-import { SAIL_LAST_PLACES_KEY } from "../services/sailKeys.ts";
+import { SAIL_LAST_PLACES_KEY, SKILLS_OFF_KEY } from "../services/sailKeys.ts";
 import { SHARED_SETTINGS } from "../services/settingOwners.ts";
 import { switchesFollowed } from "../services/sharedRepos.ts";
 import { addPlaces, switchHistory, type LastPlaces } from "../services/switchHistory.ts";
@@ -58,6 +58,9 @@ export function sharedIsSet(store: Pick<Server, "db">): boolean {
     )
   );
 }
+
+const offIn = (settings: Pick<Repos["settings"], "get">): string[] =>
+  (settings.get(SKILLS_OFF_KEY) as string[] | undefined) ?? [];
 
 const lastPlacesIn = (settings: Pick<Repos["settings"], "get">): Record<string, LastPlaces> =>
   (settings.get(SAIL_LAST_PLACES_KEY) as Record<string, LastPlaces> | undefined) ?? {};
@@ -110,6 +113,9 @@ export function addShared(store: Server, board: Db, added: Set<string>): void {
       // Built-in ones have no row, and a row says when it was written.
       const source = skill.source as "user" | "automation";
       store.skills.put({ ...skill, source, automationId: by, updatedAt: skill.updatedAt! });
+      if (offIn(repos.settings).includes(skill.name)) {
+        store.settings.set(SKILLS_OFF_KEY, [...offIn(store.settings), skill.name].sort());
+      }
     }
   });
 }

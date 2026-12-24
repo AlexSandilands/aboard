@@ -12,6 +12,8 @@ export const SAIL_DISMISSED_HINTS_KEY = "sailDismissedHints";
  * (services/automationRequests.ts). In backups, with the switches it says this of.
  */
 export const SAIL_LAST_PLACES_KEY = "sailLastPlaces";
+/** The names of the skills switched off, on every machine (services/skills.ts). */
+export const SKILLS_OFF_KEY = "skillsOff";
 /** On a runner with a store for each of several boards: the machine's limits for all of them, as the board sent them. */
 export const SAIL_MACHINE_TOTALS_KEY = "sailMachineTotals";
 

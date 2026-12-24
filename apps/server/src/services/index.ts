@@ -380,6 +380,7 @@ export function createServices(deps: ServiceDeps): Services {
         runScript: taskScript,
         checkRuns,
         repoUrl,
+        skillOff: (name) => skills.offReason(name),
         folderOn: (machineId, projectId) => deps.heldWork?.folder(machineId, projectId) ?? null,
         // In the cloud a check script runs on the machine its slot goes to, and waits while none can take it.
         ...(inCloud && deps.heldWork
@@ -491,7 +492,6 @@ export function createServices(deps: ServiceDeps): Services {
       sail,
       customAutomations,
       automationRequests,
-      skills,
       readOnly: () => (shared?.readOnly() ?? null) !== null,
     }),
     board: createBoardService(core),

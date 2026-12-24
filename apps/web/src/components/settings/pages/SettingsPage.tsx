@@ -14,7 +14,7 @@ import { AskPage } from "../cortex/AskPage";
 import { CortexPage } from "../cortex/CortexPage";
 import { CustomHandoffsSection, selectHandoffsSettings } from "../agents/CustomHandoffsSection";
 import { ModelsSection, selectModelsSettings } from "../agents/ModelsSection";
-import { SkillsSection } from "../agents/SkillsSection";
+import { SkillSnippetSection, SkillsSection } from "../agents/SkillsSection";
 import { AppearanceSection } from "../theme/AppearanceSection";
 import { RecentlyDeletedSection } from "../backup/RecentlyDeletedSection";
 import { CloudBackupSection } from "../backup/CloudBackupSection";
@@ -162,6 +162,7 @@ function pageContent(page: ContentPage): ReactNode {
           <SettingsSubsection id="tasks.suggestions">
             <SuggestionsSection />
           </SettingsSubsection>
+          <SkillSnippetSection />
         </EditingControls>
       );
     case "handoffs":

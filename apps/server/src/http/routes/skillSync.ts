@@ -1,4 +1,4 @@
-import { SaveSkillInput, SetMachineSkillInput, SyncMachineSkillsInput, type SkillInfo } from "@repo/contracts";
+import { SaveSkillInput, SwitchSkillInput, SyncMachineSkillsInput, type SkillInfo } from "@repo/contracts";
 import type { Context, Hono } from "hono";
 import { z } from "zod";
 import type { AppContext } from "../../app.ts";
@@ -9,8 +9,7 @@ const machineParam = (c: Context): string => c.req.param("machineId") ?? "";
 
 /**
  * The board's skills and their sync to its machines (docs/features/mcp.md#the-boards-skills): `/api/skill-library`
- * is the skills Cortex holds, `/api/skill-sync` each machine's copy of them and the choices made for it, and
- * `/api/skills` the names a skill setting can pick from.
+ * is the skills Cortex holds, `/api/skill-sync` how each machine stands with them, and `/api/skills` the names a skill setting can pick from.
  */
 export function registerSkillSyncRoutes(app: Hono, { services, integrations }: AppContext): void {
   const { skills } = services;
@@ -27,6 +26,11 @@ export function registerSkillSyncRoutes(app: Hono, { services, integrations }: A
   app.put(
     "/api/skill-library/:name",
     handle(async (c) => c.json(skills.update(nameParam(c), (await parseBody(c, SaveSkillInput)).body))),
+  );
+  // On or off, for every machine: the change reaches them with the next sync, which it starts.
+  app.put(
+    "/api/skill-library/:name/switch",
+    handle(async (c) => c.json(skills.setOn(nameParam(c), (await parseBody(c, SwitchSkillInput)).on))),
   );
   app.delete(
     "/api/skill-library/:name",
@@ -48,13 +52,10 @@ export function registerSkillSyncRoutes(app: Hono, { services, integrations }: A
       return c.json(await syncs.sync(machineParam(c), { overwrite }));
     }),
   );
-  // A machine's choice for one skill. The change reaches the machine with the next sync, which it starts.
-  app.put(
-    "/api/skill-sync/:machineId/skills/:name",
-    handle(async (c) => {
-      skills.setChoice(machineParam(c), nameParam(c), await parseBody(c, SetMachineSkillInput));
-      return c.json(syncs.get(machineParam(c)));
-    }),
+  // Keep that version: the copy changed on the machine becomes the skill, for every machine.
+  app.post(
+    "/api/skill-sync/:machineId/skills/:name/keep",
+    handle(async (c) => c.json(await syncs.keep(machineParam(c), nameParam(c)))),
   );
 
   /**

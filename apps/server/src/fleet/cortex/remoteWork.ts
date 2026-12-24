@@ -946,12 +946,15 @@ export function createRemoteWork(deps: {
   };
 
   /**
-   * The skill a run names, as the machine should have it, for it to install before the agent starts: nothing for one
-   * the board doesn't hold (the machine's own), one switched off there, or a machine from before skill sync.
+   * The skill a run names, for the machine to install before the agent starts: nothing for one the board doesn't hold
+   * (the machine's own), or a machine from before skill sync. Throws for one that is off: the agent is to use it, and
+   * would run without.
    */
   const carriedSkills = (machineId: string, name: string | undefined): { carriedSkills?: CarriedSkills } => {
+    const off = name && services().skills.offReason(name);
+    if (off) throw new Error(off);
     if (!name || deps.fleet.can(machineId, "skills") === false) return {};
-    const skill = services().skills.forRun(machineId, name);
+    const skill = services().skills.forRun(name);
     const harnesses = skillHarnesses(services().settings.get());
     return skill && harnesses.length > 0 ? { carriedSkills: { skills: [skill], harnesses } } : {};
   };

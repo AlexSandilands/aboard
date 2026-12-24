@@ -65,7 +65,6 @@ export const DYNAMIC_ROW_PREFIXES: ReadonlyArray<string> = [
   "project.general.machine-folder.",
   "agents.providers.machine-",
   "agents.skills.skill-",
-  "agents.skills.machine-",
 ];
 
 /** Orchestrate's row in the Sail list, which opens its detail. */
@@ -421,16 +420,20 @@ const WRITTEN: ReadonlyArray<Draft> = [
   ),
   // Skills
   draft(
-    "agents.skills.library",
-    "The board's skills",
-    "The skills every machine gets: the built-ins, yours and those automations brought. Add one by pasting or picking a SKILL.md, and switch one off or give it its own text on a machine.",
-    ["skill", "skill.md", "add skill", "built-in", "automation skill", "off", "override", "own text", "machine"],
-  ),
-  draft(
-    "agents.skills.machines",
-    "Skills on each machine",
-    "Whether each machine has the board's skills as they are now, a copy changed there by hand, and Sync now. Overwrite puts the board's text over a changed copy.",
-    ["skill sync", "sync now", "overwrite", "differs", "up to date", "machine", "fleet"],
+    "agents.skills",
+    "Skills",
+    "The skills every machine gets: the built-ins, yours and those automations brought. Switch each on or off, edit or duplicate it, add one from a SKILL.md, and choose between the server's version and one changed on a machine.",
+    [
+      "built-in",
+      "automation skill",
+      "off",
+      "duplicate",
+      "used by",
+      "keep that version",
+      "up to date",
+      "machine",
+      "fleet",
+    ],
   ),
   draft(
     "agents.skills.snippet",
@@ -834,7 +837,6 @@ const CARD_IDS: ReadonlySet<string> = new Set([
   "sail.limits.agent-defaults",
   "agents.models.tiers.list",
   "agents.models.custom.list",
-  "agents.skills.library",
 ]);
 
 /** Every page, section, card and row of Settings, in sidebar order. */

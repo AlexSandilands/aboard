@@ -325,14 +325,7 @@ export const startPlanned = defineAutomation({
 
     const prompt = [
       taskHandoffPrompt({ task, boardUrl, mode: "work", linkedThread: true }),
-      unattendedNote(
-        config.skill,
-        heldSkillText(
-          services,
-          config.skill,
-          services.holds.get(task.id)?.machineId ?? taskRunsOn(services, task.id).machineId,
-        ),
-      ),
+      unattendedNote(config.skill, heldSkillText(services, config.skill)),
     ].join("\n");
     const working = activeWorkingBranch(task);
     /** Why the start was last found unwanted here: an abandonment from that check gives its entry back by it. */

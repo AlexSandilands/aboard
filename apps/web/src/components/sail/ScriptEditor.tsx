@@ -1,7 +1,7 @@
-import type { CustomScriptLanguage } from "@repo/contracts";
 import { lazy, Suspense, useImperativeHandle, useRef, type ReactNode, type Ref } from "react";
 import { Textarea } from "~/components/ui/textarea";
 import { insertIntoTextarea, type Inserter } from "./InsertChips";
+import type { ScriptEditorLanguage } from "./ScriptEditorImpl";
 
 // CodeMirror is a few hundred kB, so it loads with the first script field, not with the board.
 const ScriptEditorImpl = lazy(() => import("./ScriptEditorImpl"));
@@ -20,9 +20,10 @@ export function ScriptEditor({
   inserter,
   header,
   footer,
+  readOnly = false,
 }: {
-  /** "text" for prose, such as instructions to an agent. */
-  language: CustomScriptLanguage | "text";
+  /** "text" for prose, such as instructions to an agent; "markdown" for a skill's text. */
+  language: ScriptEditorLanguage;
   value: string;
   onChange: (value: string) => void;
   /** The accessible name. */
@@ -31,6 +32,8 @@ export function ScriptEditor({
   inserter?: Ref<Inserter>;
   header?: ReactNode;
   footer?: ReactNode;
+  /** To read and copy from, not to change. */
+  readOnly?: boolean;
 }) {
   const fallbackBox = useRef<HTMLTextAreaElement>(null);
   // Set by the editor once it has loaded; until then inserts go to the text area.
@@ -59,6 +62,7 @@ export function ScriptEditor({
             className="font-mono text-xs"
             rows={10}
             unstyled
+            readOnly={readOnly}
             value={value}
             placeholder={placeholder}
             onChange={(event) => onChange(event.currentTarget.value)}
@@ -72,6 +76,7 @@ export function ScriptEditor({
           label={label}
           placeholder={placeholder}
           inserter={loaded}
+          readOnly={readOnly}
         />
       </Suspense>
       {footer ? <div className="border-t border-input/70 px-2.5 py-1">{footer}</div> : null}

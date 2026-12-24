@@ -295,12 +295,18 @@ describe("Sail on a server with several boards", TIMEOUT, () => {
     expect(servicesOf(s, side).customAutomations.get(id).armedProjects[at.id]).toBeDefined();
   });
 
-  it("has a skill on every board, and drops a machine's choice of one that is deleted", async () => {
+  it("has a skill, and its switch, on every board", async () => {
     const { s, main, side } = await twoBoards();
     const heard = heardOn(contextOf(s, side));
     servicesOf(s, main).skills.add({ body: "---\nname: notes\ndescription: Take notes\n---\nTake notes." });
     expect(servicesOf(s, side).skills.get("notes").source).toBe("user");
     expect(heard).toEqual(["suggestions.changed", "skills.changed"]);
+    heard.length = 0;
+    servicesOf(s, main).skills.setOn("notes", false);
+    expect(servicesOf(s, side).skills.get("notes").on).toBe(false);
+    // An automation of that board's that names it says so.
+    expect(heard).toEqual(expect.arrayContaining(["skills.changed", "sail.changed"]));
+    expect(heard).not.toContain("settings.changed");
     servicesOf(s, side).skills.remove("notes");
     expect(servicesOf(s, main).skills.find("notes")).toBeNull();
   });

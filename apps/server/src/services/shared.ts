@@ -3,13 +3,12 @@ import type { Core, Effects } from "./core.ts";
 import type { CustomAutomationsService } from "./customAutomations.ts";
 import type { SailService } from "./sail.ts";
 import { switchesFollowed, type SharedChange } from "./sharedRepos.ts";
-import type { SkillsService } from "./skills.ts";
 
 /** How a board follows what another board here changed for all of them (ADR 0050). */
 export interface SharedService {
   /**
    * Another board wrote `change`, which is read from the server's database already: the open pages hear of it, what it
-   * switched on here starts from now, and what this board keeps of an automation or a skill that is gone goes too.
+   * switched on here starts from now, and what this board keeps of an automation that is gone goes too.
    */
   follow(change: SharedChange): void;
   /** The same for a board that didn't run meanwhile, as it starts: it was archived, being brought in, or didn't open. */
@@ -22,7 +21,6 @@ export function createSharedService(
     sail: Pick<SailService, "switchedElsewhere" | "startAfresh">;
     customAutomations: Pick<CustomAutomationsService, "sweepSwitches">;
     automationRequests: Pick<AutomationRequestsService, "settle">;
-    skills: Pick<SkillsService, "forgetGone">;
     /** Whether the board is archived, so nothing on it can be written. */
     readOnly: () => boolean;
   },
@@ -40,7 +38,6 @@ export function createSharedService(
   const sweep = () => {
     deps.customAutomations.sweepSwitches();
     deps.automationRequests.settle();
-    deps.skills.forgetGone();
   };
 
   /** What the board's open pages show of `change`. */
@@ -59,7 +56,7 @@ export function createSharedService(
       if (deps.readOnly()) return core.announce((fx) => show(fx, change));
       core.write((fx) => {
         show(fx, change);
-        if (change.automations || change.skills) sweep();
+        if (change.automations) sweep();
         if (change.lifted) deps.sail.startAfresh();
         else deps.sail.switchedElsewhere(change.switched);
         if (caughtUp) switches.note();

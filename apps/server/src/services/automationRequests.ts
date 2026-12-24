@@ -90,7 +90,7 @@ export function createAutomationRequestsService(
     sail: SailService;
     settings: SettingsService;
     notifications: NotificationsService;
-    skills: Pick<SkillsService, "keepFromAutomation">;
+    skills: Pick<SkillsService, "keepFromAutomation" | "offReason">;
     /** The other boards here that run: the automations are theirs too (ADR 0050), their projects aren't in this one. */
     others?: () => Array<{ name: string; requests: Pick<AutomationRequestsService, "concerns"> }>;
   },
@@ -253,7 +253,11 @@ export function createAutomationRequestsService(
     const running = others.filter((o) => o.has === "on" || o.has === "preview");
     const live = change !== null && (everywhere || own !== undefined || running.length > 0);
     const switches = !change || live;
-    const blocked = switches ? customBlockedReason(next.action) : null;
+    const blocked = switches
+      ? (customBlockedReason(next.action) ??
+        // One the request brings is kept as a skill of its own, which is on.
+        (next.action.kind === "agent" && !proposal?.skill ? deps.skills.offReason(next.action.skill) : null))
+      : null;
     // Where an update switched it off, going back there would run it with a value that isn't that project's, or none. An
     // edit clears it, and so does the switch on its page, which the reason is shown beside.
     const unsettled =

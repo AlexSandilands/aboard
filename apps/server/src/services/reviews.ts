@@ -114,8 +114,7 @@ export function createReviewsService(
   const briefSkillFor = (taskId: string): ReviewBriefSkill => {
     const ref = skillFor(taskId);
     if (ref.source === "builtin") return ref;
-    // The machine's own text for it, when it was given one; the board's when it has the skill off, as it was chosen.
-    const body = deps.skills.instructions(ref.name, repos.holds.get(taskId)?.machineId);
+    const body = deps.skills.instructions(ref.name);
     if (body === null) return { source: "machine", name: ref.name };
     return { source: "board", name: deps.skills.find(ref.name)?.name ?? ref.name, body };
   };

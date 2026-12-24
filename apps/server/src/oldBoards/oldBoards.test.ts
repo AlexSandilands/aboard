@@ -1780,6 +1780,7 @@ describe("the settings of boards brought in", { timeout: PROCESS_TEST_TIMEOUT },
         const row = { name, body: `of ${days}`, files: {}, source: "user" as const, automationId: null, updatedAt: AT };
         repos.skills.put(row);
       }
+      repos.settings.set("skillsOff", ["shared-name", skill]);
       db.close();
     };
     fillIn(join(dir, "data.sqlite"), 3, ["Nightly"], "first-skill");
@@ -1854,6 +1855,11 @@ describe("the settings of boards brought in", { timeout: PROCESS_TEST_TIMEOUT },
       switches: [],
       paused: true,
     });
+    // One that was off stays off, and says nothing of the one that has its name here.
+    expect(services.skills.list().flatMap((skill) => (skill.on ? [] : [skill.name]))).toEqual([
+      "first-skill",
+      "side-skill",
+    ]);
     // Its open pages show them.
     expect(heard).toEqual(expect.arrayContaining(["settings.changed", "sail.changed", "skills.changed"]));
   });

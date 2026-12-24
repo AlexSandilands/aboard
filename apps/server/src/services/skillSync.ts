@@ -87,8 +87,11 @@ export interface SkillSyncService {
   sync(args: { skills: SyncedSkill[]; harnesses: SkillSyncHarness[]; overwrite: string[] }): SkillsSyncResult;
   /** Before a run: installs the skills it uses, as `sync` would, and takes nothing away. Never throws. */
   install(args: { skills: SyncedSkill[]; harnesses: SkillSyncHarness[] }): void;
-  /** `skill.read`: one of this machine's own skills, by name; null when it has none, or one too long to send. */
-  read(name: string): { name: string; body: string } | null;
+  /**
+   * `skill.read`: one of this machine's own skills, by name, or the copy one agent app has; null when there is none, or
+   * one too long to send.
+   */
+  read(name: string, harness?: SkillSyncHarness): { name: string; body: string } | null;
 }
 
 export function createSkillSyncService(
@@ -266,8 +269,10 @@ export function createSkillSyncService(
       save(installs);
     },
 
-    read(name) {
-      const body = readInstalledSkill(opts.userHome, name);
+    read(name, harness) {
+      const body = harness
+        ? readText(join(folderOf(harness, name), "SKILL.md"))
+        : readInstalledSkill(opts.userHome, name);
       if (body === null || body.length > SKILL_BODY_MAX || !body.trim()) return null;
       return { name, body };
     },

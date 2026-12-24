@@ -17,16 +17,20 @@ import { tags } from "@lezer/highlight";
 import type { CustomScriptLanguage } from "@repo/contracts";
 import { useEffect, useImperativeHandle, useLayoutEffect, useRef, type Ref } from "react";
 import type { Inserter } from "./InsertChips";
+import { skillLanguage } from "./skillLanguage";
 
 // The editor behind ScriptEditor. It is a separate file so CodeMirror stays out of the main bundle: the board only
 // loads it when a script field is shown.
 
-const LANGUAGES: Record<CustomScriptLanguage | "text", () => Extension | LanguageSupport> = {
+export type ScriptEditorLanguage = CustomScriptLanguage | "text" | "markdown";
+
+const LANGUAGES: Record<ScriptEditorLanguage, () => Extension | LanguageSupport> = {
   python: () => python(),
   node: () => javascript(),
   powershell: () => StreamLanguage.define(powerShell),
   sh: () => StreamLanguage.define(shell),
   text: () => EditorView.lineWrapping,
+  markdown: skillLanguage,
 };
 
 // Colours come from the app's tokens, so the editor follows the theme and the Contrast setting.
@@ -89,12 +93,14 @@ const theme = EditorView.theme({
 });
 
 export interface ScriptEditorImplProps {
-  language: CustomScriptLanguage | "text";
+  language: ScriptEditorLanguage;
   value: string;
   onChange: (value: string) => void;
   label: string;
   placeholder?: string;
   inserter?: Ref<Inserter>;
+  /** Set for the editor's life. */
+  readOnly?: boolean;
 }
 
 export default function ScriptEditorImpl({
@@ -104,6 +110,7 @@ export default function ScriptEditorImpl({
   label,
   placeholder: hint,
   inserter,
+  readOnly = false,
 }: ScriptEditorImplProps) {
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
@@ -157,6 +164,8 @@ export default function ScriptEditorImpl({
         }),
         EditorView.contentAttributes.of({ "aria-label": label, "aria-multiline": "true" }),
         hint ? placeholder(hint) : [],
+        // Still focusable, so it can be scrolled, searched and copied from with the keyboard.
+        readOnly ? EditorState.readOnly.of(true) : [],
         theme,
         languageSlot.current.of(LANGUAGES[language]()),
         EditorView.updateListener.of((update) => {
