@@ -8,7 +8,6 @@ import {
   SAIL_DISMISSED_HINTS_KEY,
   SAIL_ENGINE_KEY,
   SAIL_IMPROVE_KEY,
-  SAIL_LAST_PLACES_KEY,
   SAIL_PAUSED_KEY,
   SKILLS_OFF_KEY,
 } from "./sailKeys.ts";
@@ -81,8 +80,6 @@ const SAILS_SETTINGS: ReadonlySet<string> = new Set([
   SAIL_PAUSED_KEY,
   SAIL_IMPROVE_KEY,
   SAIL_DISMISSED_HINTS_KEY,
-  // Where a yes to a custom automation would switch it on.
-  SAIL_LAST_PLACES_KEY,
 ]);
 
 /**

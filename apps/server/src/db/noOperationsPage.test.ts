@@ -5,6 +5,7 @@ import { BRAND } from "@repo/contracts";
 import { afterEach, describe, expect, it } from "vitest";
 import { type Db, migrate, openDatabase } from "./database.ts";
 import { openServerDatabase } from "./serverDatabase.ts";
+import { BEFORE_NO_LAST_PLACES } from "../test/oldServerDatabase.ts";
 
 const undo: Array<() => void> = [];
 afterEach(() => {
@@ -74,7 +75,7 @@ function server(models: unknown) {
   const path = join(dir, "server.sqlite");
   const before = openServerDatabase(path);
   seed(before, models);
-  // The migration changes no table, so going back is only the number.
+  before.exec(BEFORE_NO_LAST_PLACES);
   before.exec("PRAGMA user_version = 20");
   before.close();
   const db = openServerDatabase(path);

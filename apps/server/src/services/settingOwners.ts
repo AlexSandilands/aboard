@@ -54,7 +54,6 @@ const OTHERS: Readonly<Record<string, SettingOwner>> = {
   sailPaused: "shared",
   sailImprove: "shared",
   sailDismissedHints: "shared",
-  sailLastPlaces: "shared",
   skillsOff: "shared",
   // What the T3 token may do, and whether the providers are still to be looked for: each goes with its setting.
   t3Access: "shared",

@@ -384,6 +384,11 @@ const MIGRATIONS: readonly string[] = [
   SET value_json = json_remove(value_json, '$.customTask', '$.customDetached', '$.launch', '$.ask', '$.projectChecklist')
   WHERE key = 'operationModels' AND json_valid(value_json) AND json_type(value_json) = 'object';
   `,
+  // What a board's own migration (118) does: nothing guesses where an automation that is off was last on.
+  `
+  DELETE FROM settings WHERE key = 'sailLastPlaces';
+  ALTER TABLE sail_settings DROP COLUMN last_on_at;
+  `,
 ];
 
 /** The schema this version writes: a copy from a newer one can't be read (a server move, ADR 0043). */

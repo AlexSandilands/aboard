@@ -2,15 +2,7 @@ import { randomUUID } from "node:crypto";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
-import {
-  customAutomationKey,
-  whereInput,
-  whereOffEverywhere,
-  whereOnEverywhere,
-  whereProject,
-  type AutomationRequest,
-  type SailOverview,
-} from "@repo/contracts";
+import { customAutomationKey, type AutomationRequest, type SailOverview } from "@repo/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { asRequester } from "../services/requester.ts";
 import { createTestHarness } from "../test/harness.ts";
@@ -276,67 +268,41 @@ describe("automations agents write on a cloud board", () => {
     expect(h.services.workPlaces.placeOf(customAutomationKey(custom().id), beta).machineId).toBeNull();
   });
 
-  it("switches one back on that was on before, where it was, on a spoken yes", async () => {
-    await agent.call("draft_automation", { automation: nightly, projects: ["Alpha"] });
-    await connector.call("approve_automation", { automation: nightly.name, version: await version() });
-    asOwner(() => h.services.sail.setScope("project", alpha, customAutomationKey(custom().id), { mode: "off" }));
-    await connector.call("approve_automation", { automation: nightly.name, version: await version() });
-    expect(modes()).toEqual([["project", alpha, "on"]]);
-  });
-
-  it("switches one back on where it was last on, not where it was on before that", async () => {
-    vi.useFakeTimers({ toFake: ["Date"] });
+  it("doesn't switch one back on, and tells the connector and the user where that is done", async () => {
     const key = () => customAutomationKey(custom().id);
-    /** The switches as the Automations page writes them, each a moment after the last. */
-    const write = (writes: ReturnType<typeof whereOffEverywhere>) => {
-      for (const { target, mode } of writes) {
-        vi.setSystemTime(Date.now() + 1000);
-        const [id, projectId] =
-          target.kind === "board" ? [null] : target.kind === "epic" ? [target.id, target.projectId] : [target.id];
-        asOwner(() => h.services.sail.setScope(target.kind, id, key(), { mode }, projectId));
-      }
+    const off = "It is off: switch it on in Settings → Automations, where its projects are picked";
+    const refused = async (switches: unknown[]) => {
+      const read = (await request())!;
+      expect(read).toMatchObject({ kind: "switch_on", everywhere: false, projects: [], refusal: off });
+      const shown = await connector.call("get_automation", { automation: nightly.name });
+      expect(shown.text).toContain(`No yes to it is taken now: ${off}.`);
+      expect(shown.text).not.toMatch(/approve_automation\(|The user's yes switches it on/);
+      expect(
+        await connector.call("approve_automation", { automation: nightly.name, version: read.version }),
+      ).toMatchObject({ isError: true, text: expect.stringContaining(off) });
+      const onPage = await owner.request(`/api/sail/custom/${custom().id}/approve`, {
+        method: "POST",
+        json: { version: read.version },
+      });
+      expect(onPage.status).toBe(400);
+      expect(modes()).toEqual(switches);
     };
-    const now = () => whereInput(h.services.sail.modes(), key(), h.services.projects.list(), []);
-    const places = async () => {
-      const { everywhere, projects } = (await request())!;
-      return [everywhere, projects.map((p) => p.title).filter((t) => t === "Alpha" || t === "Beta")];
-    };
-    const yes = async () =>
-      connector.call("approve_automation", { automation: nightly.name, version: await version() });
 
     await agent.call("draft_automation", { automation: nightly, projects: ["Alpha"] });
-    await yes();
-    expect(modes()).toEqual([["project", alpha, "on"]]);
-
-    write(whereOnEverywhere(now()));
-    write(whereOffEverywhere(now()));
-    expect(await places()).toEqual([true, ["Alpha", "Beta"]]);
-    await yes();
-    expect(modes()).toEqual([["board", null, "on"]]);
-
-    write(whereProject(now(), alpha, false));
-    write(whereOffEverywhere(now()));
-    expect(await places()).toEqual([true, ["Beta"]]);
-    await yes();
-    expect(modes()).toEqual([
-      ["board", null, "on"],
+    await connector.call("approve_automation", { automation: nightly.name, version: await version() });
+    asOwner(() => h.services.sail.setScope("project", alpha, key(), { mode: "off" }));
+    await refused([["project", alpha, "off"]]);
+    for (const mode of ["on", "off"] as const) asOwner(() => h.services.sail.setScope("board", null, key(), { mode }));
+    await refused([
+      ["board", null, "off"],
       ["project", alpha, "off"],
     ]);
 
-    write(whereOffEverywhere(now()));
-    write(whereProject(now(), beta, true));
-    write(whereOffEverywhere(now()));
-    expect(await places()).toEqual([false, ["Beta"]]);
-
-    // Saving its settings, or an Off put back to inheriting, is no switch-off.
-    vi.setSystemTime(Date.now() + 1000);
-    asOwner(() => h.services.sail.setScope("board", null, key(), { config: {} }));
-    expect(await places()).toEqual([false, ["Beta"]]);
-    for (const mode of ["off", "inherit"] as const) {
-      vi.setSystemTime(Date.now() + 1000);
-      asOwner(() => h.services.sail.setScope("board", null, key(), { mode }));
-      expect(await places()).toEqual([false, ["Beta"]]);
-    }
+    // In Preview it is on somewhere, which is where a yes switches it on.
+    asOwner(() => h.services.sail.setScope("project", beta, key(), { mode: "preview" }));
+    expect(await request()).toMatchObject({ everywhere: false, projects: [{ title: "Beta" }], refusal: null });
+    await connector.call("approve_automation", { automation: nightly.name, version: await version() });
+    expect(modes()).toEqual(expect.arrayContaining([["project", beta, "on"]]));
   });
 
   it("applies a change on the project's machine when the one it was asked for is removed", async () => {
@@ -382,7 +348,7 @@ describe("automations agents write on a cloud board", () => {
     });
   });
 
-  it("says when one is on in an epic only, and switches it back on there and nowhere else", async () => {
+  it("says when one is on in an epic only, and leaves it off once it is off there", async () => {
     const trigger = { kind: "status_change" as const, to: "done" as const, from: null };
     const own = asOwner(() =>
       h.services.customAutomations.create({
@@ -423,24 +389,8 @@ describe("automations agents write on a cloud board", () => {
     expect(await request()).toMatchObject({
       kind: "switch_on",
       everywhere: false,
-      projects: [{ epics: ["Checkout"] }],
-    });
-    await connector.call("approve_automation", { automation: nightly.name, version: await version() });
-    expect(modes()).toEqual(
-      expect.arrayContaining([
-        ["project", alpha, "off"],
-        ["epic", epic.id, "on"],
-      ]),
-    );
-    expect(modes()).toHaveLength(2);
-
-    // With the epic archived there is nowhere to go back to, which isn't everywhere.
-    set("epic", "off");
-    asOwner(() => h.services.tasks.update(epic.id, { archived: true }, "user"));
-    expect(await request()).toMatchObject({
-      everywhere: false,
       projects: [],
-      refusal: expect.stringContaining("Where it was on is archived or gone"),
+      refusal: expect.stringContaining("switch it on in Settings → Automations"),
     });
   });
 
@@ -505,7 +455,7 @@ describe("automations agents write on a cloud board", () => {
       connector.call("approve_automation", { automation: nightly.name, version: (await request())!.version });
     const unconverted = JSON.stringify({ kind: "script", language: "node", body: "const v = ctx.vars;" });
 
-    it("doesn't switch one back on where its value was another, until the user has saved it", async () => {
+    it("says first what the user has to look at, before where to switch it back on", async () => {
       await agent.call("draft_automation", { automation: nightly, projects: ["Alpha"] });
       await yes();
       asOwner(() => h.services.sail.setScope("project", alpha, customAutomationKey(custom().id), { mode: "off" }));
@@ -513,14 +463,17 @@ describe("automations agents write on a cloud board", () => {
 
       const shown = await connector.call("get_automation", { automation: nightly.name });
       expect(shown.text).toContain(`After an update, the user has to check it: ${WAS}`);
-      expect(shown.text).toContain("It can't be said yes to yet: An update changed what it runs with.");
+      expect(shown.text).toContain("No yes to it is taken now: An update changed what it runs with.");
       expect(await yes()).toMatchObject({ isError: true, text: expect.stringContaining("`API` in Alpha") });
       expect(modes()).toEqual([["project", alpha, "off"]]);
       expect(custom().offBecause).toBe(WAS);
 
       asOwner(() => h.services.customAutomations.update(custom().id, { action: custom().action }));
-      expect((await yes()).isError).toBe(false);
-      expect(modes()).toEqual([["project", alpha, "on"]]);
+      expect(await yes()).toMatchObject({
+        isError: true,
+        text: expect.stringContaining("switch it on in Settings → Automations"),
+      });
+      expect(modes()).toEqual([["project", alpha, "off"]]);
     });
 
     it("still doesn't once the user has said yes to a change, which is not their own save", async () => {

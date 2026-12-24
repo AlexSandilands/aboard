@@ -235,7 +235,8 @@ and what stops a yes, and never that it is set up.
 - `approve_automation(automation, version)` records the user's spoken yes. It is registered like `approve_task`, only for a
   `connector` device, and the service refuses everyone else. Its description has the connector say in plain words what it does,
   when and where, and that it runs a command or script on the user's machine if it does. It refuses one that brings a
-  skill: that yes is given on the automation's page on the board, where the skill's text is shown.
+  skill: that yes is given on the automation's page on the board, where the skill's text is shown. It refuses one that
+  was on before and is off now too, saying to switch it on in Settings → Automations.
 
 ### The connector
 

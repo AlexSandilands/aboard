@@ -1116,17 +1116,14 @@ script really runs in it.
   ([MCP](mcp.md#automations-agents-write)), a tool no other credential is offered. It names `version`, a hash of all that was shown: the
   definition with its whole command, script or prompt, its settings, the projects and their machines, and the epics where it is on only in those. If anything changed since, it is a
   `CONFLICT`. Who said yes, how and when is kept in `sail_custom.approval_json` and shown on the automation.
-- **One that was on before** goes back on where it was last on, epics included: everywhere, with the projects that were
-  left out still left out, or only where it had been on by itself since (`sail_settings.last_on_at`). When none of that is left (the project is archived or
-  deleted, or on a board that is archived) it can't be switched on this way: neither everywhere nor where it was only in
-  Preview instead, even if it was so before that. `sailLastPlaces`, a shared setting, keeps the projects and epics it was
-  last on in, of every board, after their switches are gone (`notePlaces`, in every write); on everywhere clears it, and
-  an epic on by itself after its project takes the project's place. `services/switchHistory.ts` reads it from the switches.
-  A switch left on in a project or epic that was archived counts up to then. Where it was last on, or is in Preview, in other boards' projects, the yes is given on each of
-  those boards for its own.
+- **Where it goes on** is where it was asked for or, for one of the user's own, where it is in Preview: every project, or
+  those projects and epics. In Preview in other boards' projects, the yes is given on each of those boards for its own.
+- **One that was on before and is off now** isn't switched on by a yes, on its review page or spoken: nothing keeps where
+  it last ran. The refusal (`SWITCHED_OFF`) says to switch it on in Settings → Automations, where its projects are
+  picked. So is one that came in with a [board from another server](board-moves.md), which arrives switched off.
 - **What couldn't work can't be switched on**: an empty tool slot, or a script that still reads
   [variables](sail.md#variables-before-they-were-inputs). Nor can one an update switched off (`offBecause`), until the user
-  has saved it on its page or switched it on there: the yes would put it back where it was with a value that may be wrong.
+  has saved it on its page or switched it on there: it would run with a value that may be wrong.
 - **A skill it brings** waits with the proposal, shown in full on the review page (`get_automation` names it), and the
   yes keeps it in the board's skills ([MCP](mcp.md#the-boards-skills)), where every machine gets it. Since every later
   session on every machine reads it, only the owner's yes on that page, where its text is, takes it: `approve_automation`

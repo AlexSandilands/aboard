@@ -168,6 +168,7 @@ describe("a server whose boards share their settings already", () => {
     undo.push(() => rmSync(dir, { recursive: true, force: true }));
     const path = join(dir, "server.sqlite");
     const before = openServerDatabase(path);
+    before.exec(BEFORE_CAN_MANAGE);
     const insert = into(before);
     for (const [key, value] of Object.entries(settingsBefore(dryRun))) {
       insert("settings", { key, value_json: JSON.stringify(value) });
@@ -189,7 +190,6 @@ describe("a server whose boards share their settings already", () => {
         created_at: AT,
       });
     }
-    before.exec(BEFORE_CAN_MANAGE);
     before.exec("PRAGMA user_version = 16");
     before.close();
 

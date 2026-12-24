@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BRAND } from "@repo/contracts";
 import { afterEach, describe, expect, it } from "vitest";
-import { BEFORE_CAN_MANAGE } from "../test/oldServerDatabase.ts";
+import { BEFORE_CAN_MANAGE, BEFORE_NO_LAST_PLACES } from "../test/oldServerDatabase.ts";
 import { openServerDatabase } from "./serverDatabase.ts";
 
 const dirs: string[] = [];
@@ -122,6 +122,30 @@ describe("the server database", () => {
     const after = openServerDatabase(path);
     try {
       expect(after.prepare("SELECT id FROM devices WHERE can_manage = 1").all()).toEqual([{ id: "browser" }]);
+    } finally {
+      after.close();
+    }
+  });
+
+  it("forgets where an automation that is off was last on, and keeps its switch", () => {
+    const dir = mkdtempSync(join(tmpdir(), `${BRAND.id}-server-db-`));
+    dirs.push(dir);
+    const path = join(dir, "server.sqlite");
+    const db = openServerDatabase(path);
+    db.exec(BEFORE_NO_LAST_PLACES);
+    db.exec(`
+      INSERT INTO settings (key, value_json) VALUES ('sailLastPlaces', '{"custom:c1":{"mode":"on","places":["p1"]}}');
+      INSERT INTO sail_settings (scope_kind, scope_id, automation, mode, config_json, updated_at, last_on_mode, last_on_at)
+      VALUES ('board', '', 'custom:c1', 'off', '{}', '2026-12-01', 'on', '2026-12-01');
+      PRAGMA user_version = 21;
+    `);
+    db.close();
+    const after = openServerDatabase(path);
+    try {
+      expect(after.prepare("SELECT key FROM settings WHERE key = 'sailLastPlaces'").all()).toEqual([]);
+      expect(after.prepare("SELECT * FROM sail_settings").all()).toEqual([
+        expect.objectContaining({ automation: "custom:c1", mode: "off", last_on_mode: "on" }),
+      ]);
     } finally {
       after.close();
     }

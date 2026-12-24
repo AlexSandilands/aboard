@@ -145,11 +145,7 @@ which have no Preview.
 - **The last on-mode.** `sail_settings.last_on_mode` (migration 043, which also widens the mode CHECK) keeps the
   last of On or Preview a scope was set to, through Off and Inherit; the row stays while it holds one. Such a row, at
   Inherit with no config, isn't an epic's own setting (`epicsWithOwnSetting`), so the epic still follows its project. Scope entries
-  carry it as `lastOnMode`, with `preview`. The list's switch turns an automation back on in it, or, with none, in
-  Preview for one that has never made a real run and On for one that has (`restoreMode`). The lane and epic popovers'
-  switches turn on in it, or On. `last_on_at` (migration 078) is when the scope left it, which `updated_at` doesn't say: an
-  edit of its settings moves that too. The board goes by it for
-  [where a yes switches an automation back on](cortex.md#automations-agents-write).
+  carry it as `lastOnMode`, with `preview`. No switch goes by it: each goes from Off straight to On.
 - **How often it would have run.** `overview.previewRuns` counts each automation's dry runs over the last 7 days
   (`PREVIEW_WINDOW_MS`, `sailRuns.dryRunCountsSince`), for the detail's "Would have run N times this week" notice
   and its **Turn on**.

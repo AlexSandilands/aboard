@@ -79,6 +79,7 @@ const OWNER_WRITES_ANYWHERE = [
   "POST /api/settings/ask",
   "POST /api/settings/time-zone",
   "POST /api/skill-library",
+  "POST /api/skill-sync/:machineId/skills/:name/keep",
   "POST /api/skill-sync/:machineId/sync",
   "POST /api/suggestions/:id/accept",
   "POST /api/suggestions/:id/reject",
@@ -86,7 +87,7 @@ const OWNER_WRITES_ANYWHERE = [
   "PUT /api/fleet/:id/projects/:projectId",
   "PUT /api/projects/:id/checklist",
   "PUT /api/skill-library/:name",
-  "PUT /api/skill-sync/:machineId/skills/:name",
+  "PUT /api/skill-library/:name/switch",
 ];
 const MANAGERS_WRITE = [
   "DELETE /api/backup/cloud",

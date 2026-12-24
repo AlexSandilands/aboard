@@ -3,7 +3,6 @@ import {
   ANY_MACHINE,
   awaitsFirstYes,
   checkCustomDefinition,
-  customAutomationId,
   customAutomationKey,
   customBlockedReason,
   isOnMode,
@@ -13,7 +12,6 @@ import {
   type CustomDefinition,
   type DraftAutomationInput,
   type Project,
-  type SailSetting,
 } from "@repo/contracts";
 import { AppError } from "../errors.ts";
 import type { Core } from "./core.ts";
@@ -21,9 +19,7 @@ import type { CustomAutomationsService } from "./customAutomations.ts";
 import type { NotificationsService } from "./notifications.ts";
 import { currentRequester } from "./requester.ts";
 import type { SailService } from "./sail.ts";
-import { SAIL_LAST_PLACES_KEY } from "./sailKeys.ts";
 import type { SkillsService } from "./skills.ts";
-import { addPlaces, switchHistory, type LastPlaces } from "./switchHistory.ts";
 import type { SettingsService } from "./types.ts";
 
 // What agents ask for on a cloud board's custom automations, and the owner's yes to it
@@ -56,16 +52,9 @@ export interface AutomationRequestsService {
   settle(): void;
   /**
    * What the automation has to do with this board's own projects and epics, apart from a switch for every board's: "on"
-   * in one, in "preview" in one, "asked" for in one or last on there (what a yes would go back to, archived since or
-   * not), or nothing.
+   * in one, in "preview" in one, "asked" for in one, or nothing.
    */
   concerns(custom: CustomAutomation): "on" | "preview" | "asked" | null;
-  /**
-   * Notes for every board the projects and epics of this one an automation was last on in, when it wasn't on for every
-   * project. One deleted, or this board archived, takes its switch along, and all that is left to go back to would be
-   * where it was on, or only previewed, before that. Run inside each write, before a later one can take the switch away.
-   */
-  notePlaces(): void;
 }
 
 const KEY_PREFIX = "automation_request:";
@@ -74,6 +63,9 @@ const notificationKey = (id: string): string => `${KEY_PREFIX}${id}:`;
 /** Why the connector can't take the yes to one that brings a skill. */
 export const skillOnPage = (skill: string): string =>
   `It brings the skill "${skill}", which goes to every one of the user's machines, so the user says yes to it on its page on the board, where the skill's text is shown`;
+
+/** Why no yes switches on one that is off and that nobody asked for: only its page has where it is to run. */
+const SWITCHED_OFF = "It is off: switch it on in Settings → Automations, where its projects are picked";
 
 const definitionOf = ({ name, trigger, filters, action }: CustomDefinition): CustomDefinition => ({
   name,
@@ -98,80 +90,29 @@ export function createAutomationRequestsService(
   const { repos } = core;
   const { customAutomations, sail } = deps;
 
-  const history = switchHistory(repos);
-  const { isOpen, epicsFor, counts } = history;
+  /** Whether the project is here and not archived: Sail runs nothing in one that is. */
+  const isOpen = (projectId: string): boolean => repos.projects.get(projectId)?.archivedAt === null;
 
-  /** What `notePlaces` keeps, by key; nothing for one last on for every project, or never on. */
-  const lastPlaces = (): Record<string, LastPlaces> =>
-    (repos.settings.get(SAIL_LAST_PLACES_KEY) as Record<string, LastPlaces> | undefined) ?? {};
-
-  /**
-   * The switches one that was on before goes back to, as far as this board can tell: every board's, or some of its own.
-   * None when it was last on where this board can't see: in a project deleted since, or in another board's.
-   */
-  const backTo = (custom: CustomAutomation): SailSetting[] => {
-    const key = customAutomationKey(custom.id);
-    const rows = repos.sailSettings.all().filter((s) => s.automation === key);
-    const everyBoards = rows.filter((s) => s.scopeKind === "board" && s.mode === "preview");
-    const previewed = rows.filter((s) => s.scopeKind !== "board" && s.mode === "preview" && counts(custom, s));
-    const last = lastPlaces()[key];
-    const candidates = last ? rows.filter((s) => last.places.includes(s.scopeId ?? "")) : rows;
-    return [everyBoards, previewed].find((on) => on.length > 0) ?? history.lastOn(custom, candidates)?.by ?? [];
-  };
-
-  const notePlaces: AutomationRequestsService["notePlaces"] = () => {
-    const rows = repos.sailSettings.all().filter((s) => customAutomationId(s.automation) !== null);
-    if (rows.length === 0) return;
-    const noted = new Map(Object.entries(lastPlaces()));
-    let changed = false;
-    for (const key of new Set(rows.map((s) => s.automation))) {
-      const its = rows.filter((s) => s.automation === key);
-      const everyBoards = its.find((s) => s.scopeKind === "board")?.mode;
-      if (everyBoards === "on" || (everyBoards === "preview" && noted.get(key)?.mode === "preview")) {
-        changed = noted.delete(key) || changed;
-      }
-      if (everyBoards === "on") continue;
-      const was = noted.get(key);
-      // With places noted, only a switch that is on now can add one: an older one that is off was left out, or replaced.
-      const isNews = ({ scopeKind, scopeId, mode, lastOnMode }: SailSetting): boolean =>
-        scopeKind !== "board" &&
-        (!was || isOnMode(mode)) &&
-        lastOnMode !== null &&
-        !(was?.mode === "on" && lastOnMode === "preview") &&
-        !(was?.mode === lastOnMode && was.places.includes(scopeId!));
-      // This is read in every write, so it looks up no more than those it may have to note.
-      if (!its.some(isNews)) continue;
-      const custom = repos.sailCustom.get(customAutomationId(key)!);
-      if (!custom) continue;
-      const last = history.lastOn(custom, its);
-      if (!last || last.by.some((s) => s.scopeKind === "board")) continue;
-      const news = last.by.filter((s) => isNews(s) && (!was || counts(custom, s)));
-      if (news.length === 0) continue;
-      // An epic on by itself after its project replaces it, and the other way round: the wider one isn't gone back to.
-      const beside = was && { ...was, places: was.places.filter((id) => !news.some((s) => history.isAround(id, s))) };
-      noted.set(key, addPlaces(beside, { mode: last.mode, places: news.map((s) => s.scopeId!) }));
-      changed = true;
-    }
-    if (!changed) return;
-    const kept = [...noted].filter(([key]) => repos.sailCustom.get(customAutomationId(key)!));
-    core.write((fx) => {
-      repos.settings.set(SAIL_LAST_PLACES_KEY, Object.fromEntries(kept));
-      fx.sail();
-    });
-  };
+  /** The epics the automation's switches count for, by id: one archived, or any for a schedule, has no say. */
+  const epicsFor = ({ trigger }: Pick<CustomDefinition, "trigger">, ids: readonly (string | null)[]) =>
+    trigger.kind === "schedule"
+      ? []
+      : ids.flatMap((id) => {
+          const epic = id === null ? undefined : repos.tasks.get(id);
+          return epic?.kind === "epic" && epic.archivedAt === null && isOpen(epic.projectId) ? [epic] : [];
+        });
 
   const concerns: AutomationRequestsService["concerns"] = (custom) => {
     const own = sail.ownOn().get(customAutomationKey(custom.id));
     if (own) return own.preview ? "preview" : "on";
-    const asked = awaitsFirstYes(custom)
-      ? custom.proposal!.projectIds.some((id) => repos.projects.get(id))
-      : backTo(custom).some((s) => s.scopeKind !== "board");
+    const asked = awaitsFirstYes(custom) && custom.proposal!.projectIds.some((id) => repos.projects.get(id));
     return asked ? "asked" : null;
   };
 
   /**
-   * Where a yes would switch it on: everywhere (null), or in these projects and epics. One that was on before goes back
-   * where it was, and none left of either is nowhere, never everywhere instead.
+   * Where a yes would switch it on: everywhere (null), or in these projects and epics. That is where it was asked for or
+   * is in Preview. One that is off was switched off, and where it goes back on is the user's to pick on its page: nowhere
+   * here, never everywhere instead.
    */
   const scopeOf = (custom: CustomAutomation): { projectIds: string[]; epicIds: string[] } | null => {
     const known = (ids: readonly (string | null)[]) => ids.filter((id): id is string => !!id && isOpen(id));
@@ -179,9 +120,10 @@ export function createAutomationRequestsService(
       const { projectIds } = custom.proposal;
       return projectIds.length === 0 ? null : { projectIds: known(projectIds), epicIds: [] };
     }
-    const were = backTo(custom);
-    if (were.some((s) => s.scopeKind === "board")) return null;
-    const ids = (kind: "project" | "epic") => were.filter((s) => s.scopeKind === kind).map((s) => s.scopeId);
+    const key = customAutomationKey(custom.id);
+    const previewed = repos.sailSettings.all().filter((s) => s.automation === key && s.mode === "preview");
+    if (previewed.some((s) => s.scopeKind === "board")) return null;
+    const ids = (kind: "project" | "epic") => previewed.filter((s) => s.scopeKind === kind).map((s) => s.scopeId);
     return { projectIds: known(ids("project")), epicIds: epicsFor(custom, ids("epic")).map((epic) => epic.id) };
   };
 
@@ -212,13 +154,12 @@ export function createAutomationRequestsService(
     const on = everyBoards === "on" || own?.preview === false;
     const others = (deps.others?.() ?? []).map(({ name, requests }) => ({ name, has: requests.concerns(custom) }));
     const here = concerns(custom);
-    // On in another board's projects, what this board's own go back to is still for a yes given here.
+    // On in another board's projects alone, a yes is still to give here for what this board's own have in Preview.
     if (!change && (on || (here === null && others.some((o) => o.has === "on")))) return null;
     const current = definitionOf(custom);
     const next = change ? definitionOf(change) : current;
 
-    // A yes is given where its projects are shown. What is in Preview everywhere, or was last on there, is every board's
-    // alike.
+    // A yes is given where its projects are shown. What is in Preview everywhere is every board's alike.
     const elsewhere =
       change || everyBoards === "preview" || here !== null
         ? undefined
@@ -258,19 +199,17 @@ export function createAutomationRequestsService(
         // One the request brings is kept as a skill of its own, which is on.
         (next.action.kind === "agent" && !proposal?.skill ? deps.skills.offReason(next.action.skill) : null))
       : null;
-    // Where an update switched it off, going back there would run it with a value that isn't that project's, or none. An
-    // edit clears it, and so does the switch on its page, which the reason is shown beside.
+    // Switched on again, it would run with a value that isn't that project's, or none. An edit clears it, and so does the
+    // switch on its page, which the reason is shown beside.
     const unsettled =
       !change && custom.offBecause
         ? `An update changed what it runs with. Look at it on its page on the board, and save it there once it is right: ${custom.offBecause.replace(/\.$/, "")}`
         : null;
     const refusal = elsewhere
       ? `It is for projects of the board "${elsewhere.name}": say yes to it there`
-      : lost
-        ? proposal
-          ? "The projects it was asked for are archived or gone"
-          : "Where it was on is archived or gone: switch it on where you want it in Settings → Automations"
-        : (proposal?.blocked ?? unsettled ?? checkCustomDefinition(next) ?? blocked);
+      : lost && proposal
+        ? "The projects it was asked for are archived or gone"
+        : (proposal?.blocked ?? unsettled ?? (lost ? SWITCHED_OFF : null) ?? checkCustomDefinition(next) ?? blocked);
     const where = projects.map((p) => {
       const machine = machineIn(custom, next, p);
       const epics = epicsOf(p.id);
@@ -318,7 +257,6 @@ export function createAutomationRequestsService(
 
   return {
     concerns,
-    notePlaces,
 
     propose(input, { inputs = {}, slots = {}, projectIds, machineId } = {}) {
       const by = currentRequester() ?? { kind: "board" as const, id: null, name: null };

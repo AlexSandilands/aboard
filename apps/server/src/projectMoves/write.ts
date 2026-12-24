@@ -51,7 +51,7 @@ function arriving(row: Row): Row {
   if (!isWorking(row.mode)) return row;
   const mode = isCustom(row.automation) ? "preview" : "off";
   if (mode === row.mode) return row;
-  return { ...row, mode, last_on_mode: row.mode ?? null, last_on_at: row.updated_at ?? null };
+  return { ...row, mode, last_on_mode: row.mode ?? null };
 }
 
 /** How many of the project's own switches the move turns off or to Preview. */
