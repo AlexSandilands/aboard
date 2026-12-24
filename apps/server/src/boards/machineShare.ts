@@ -7,8 +7,8 @@ import { machineUsageToday, type OthersOnMachine } from "../sail/limits.ts";
 
 /**
  * What the boards here other than `boardId` have taken of a machine: their agents and tasks there, today's runs and
- * spend, and how many have more tasks to start there. A board the machine doesn't work for still counts what it has
- * there; it wants nothing more.
+ * spend, and how many have more tasks to start there. While the machine takes no new work they
+ * still count what they have there, and want nothing more.
  */
 export function otherBoardsOn(
   boards: ReadonlyArray<{ record: { id: string }; ctx: AppContext }>,
@@ -27,7 +27,7 @@ export function otherBoardsOn(
     others.active += taken;
     others.started += today.started;
     others.spendUsd += today.spendUsd;
-    if (wanting && ctx.server?.machines.worksFor(machineId, record.id) !== false) others.waiting += 1;
+    if (wanting && ctx.server?.machines.takesWork(machineId) !== false) others.waiting += 1;
   }
   return others;
 }

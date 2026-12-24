@@ -1,14 +1,8 @@
-import {
-  FLEET_FENCES_PATH,
-  type FenceFloors,
-  type MachineBoardState,
-  type PairedBoard,
-  type SailLimits,
-  type SailLimitsOverride,
-} from "@repo/contracts";
+import { FLEET_FENCES_PATH, type FenceFloors, type PairedBoard, type SailLimits } from "@repo/contracts";
 import type { AppContext } from "../app.ts";
 import type { MachineRecord } from "../db/repos/fleet.ts";
 import { AppError } from "../errors.ts";
+import { notListed, type MachineSwitches } from "../services/machines/fleet.ts";
 import { sharedFieldsOf, type ServerMachineRecord, type SharedMachineFields } from "../db/repos/serverMachines.ts";
 import { createMachineConnections, storedEpochs, type MachineConnections } from "../fleet/cortex/connections.ts";
 import { readDescriptor } from "../fleet/cortex/fleetClient.ts";
@@ -62,50 +56,27 @@ export interface SharedMachines {
   takeIn(boards: readonly MachineBoard[], firstBoard: MachineBoard | null): void;
   /** Whether the list is the machines' place yet. Before, a board keeps its own. */
   ready(): boolean;
+  /** Takes new work, for every board (ADR 0038). */
+  takesWork(machineId: string): boolean;
   /**
-   * Whether the machine takes new work from the board: every board, until it is switched off for one. With one board
-   * running there is no switch to show, so it works for that one whatever was set while there were more.
+   * The machine's Sail limits, for every board together; null when it isn't on the list. `totals` is null while the
+   * machine has none of its own and the default board doesn't run: the board then goes by its own engine's.
    */
-  worksFor(machineId: string, boardId: string): boolean;
-  /** The boards that run, each with whether the machine works for it; null while there is one. */
-  boardsOf(machineId: string): MachineBoardState[] | null;
-  /** Switches the machine on or off for a board. Off, it finishes what it holds for it and takes nothing new. */
-  setWorksFor(machineId: string, boardId: string, on: boolean): void;
-  /**
-   * The machine's Sail limits for every board together, and what the board set of them for itself; null when it isn't
-   * on the list. `totals` is null while the machine has none of its own and the default board doesn't run: the board
-   * then goes by its own engine's.
-   */
-  limitsOf(
-    machineId: string,
-    boardId: string,
-  ): { totals: SailLimits | null; ownTotals: boolean; override: SailLimitsOverride | null } | null;
-  /** Tells the machines what their boards go by now, when a board starts or stops running. */
-  boardsChanged(): void;
+  limitsOf(machineId: string): { totals: SailLimits | null; ownTotals: boolean } | null;
   /** Sets the machine's limits for every board; null goes back to the default board's. */
   setTotals(machineId: string, limits: SailLimits | null): void;
-  /** Sets what a board asks of the machine's limits for itself; null goes back to the machine's. */
-  setOverride(machineId: string, boardId: string, limits: SailLimitsOverride | null): void;
   /**
    * Before a board is deleted: every machine that can be reached removes its store of it. Throws CONFLICT, with the
    * machine's reason, when one refuses (work going on, a worktree with changes that aren't committed), and the board
    * stays. One that can't be reached keeps its store, which no board uses any more.
    */
   dropStores(boardId: string): Promise<void>;
-  /** The board was deleted: what the machines' list kept of it goes. */
-  boardDeleted(boardId: string): void;
-  /** Share session history: whether the machine's sessions may be read from elsewhere, for every board. */
-  sharesSessions(machineId: string): boolean;
   /**
-   * Switches it for every board, which each send the machine with their settings. Throws CONFLICT for a machine that
-   * isn't on the list.
+   * The machine's own switches, for every board. Switching one throws CONFLICT for a machine that isn't on the list;
+   * `settable` says before a board writes its row whether it will be: it is on the list, or the list is in use, where
+   * that write puts it on.
    */
-  setSharesSessions(machineId: string, on: boolean): void;
-  /**
-   * Whether `setSharesSessions` will take the machine once its board has written its row: it is on the list, or the
-   * list is in use, where that write puts it on.
-   */
-  canShareSessions(machineId: string): boolean;
+  switches: MachineSwitches;
 }
 
 export interface SharedMachinesDeps {
@@ -286,11 +257,6 @@ export function createSharedMachines(deps: SharedMachinesDeps): SharedMachines {
     }
   };
 
-  // What a board set for itself of a machine (its switch, its own limits) is shown and kept only beside another board.
-  const alone = (): boolean => deps.running().length < 2;
-  // Unknown until the first change: a server that starts with several boards may be left with one.
-  let wasAlone: boolean | null = null;
-
   const shared: SharedMachines = {
     identityFor,
     addressOn: (instanceId, board) => {
@@ -368,10 +334,8 @@ export function createSharedMachines(deps: SharedMachinesDeps): SharedMachines {
         for (const board of ordered) {
           for (const machine of board.ctx.services.fleet.list()) {
             const listed = repo.byInstance(machine.instanceId);
-            // The limits a board set for the machine become the machine's when it was that board's first, else that
-            // board's own share of them.
+            // The limits the first board to have it set for the machine become the machine's.
             const limits = board.ctx.services.sail.machineLimits(machine.id);
-            if (listed?.id === machine.id && limits.own) repo.setBoardLimits(listed.id, board.id, limits.limits);
             if (listed) {
               // A second board's row for a machine that works for the first: it can't have worked for this one.
               if (listed.id !== machine.id) {
@@ -396,44 +360,16 @@ export function createSharedMachines(deps: SharedMachinesDeps): SharedMachines {
 
     ready: () => store.settings.get(TAKEN_IN_KEY) === true,
 
-    worksFor: (machineId, boardId) => alone() || !repo.offBoards(machineId).has(boardId),
+    takesWork: (machineId) => repo.isOn(machineId, "takesWork"),
 
-    boardsOf(machineId) {
-      const boards = deps.running();
-      if (boards.length < 2) return null;
-      const off = repo.offBoards(machineId);
-      return boards.map(({ id }) => ({
-        id,
-        name: deps.nameOf(id),
-        on: !off.has(id),
-        limits: repo.boardLimits(machineId, id),
-      }));
-    },
-
-    limitsOf(machineId, boardId) {
+    limitsOf(machineId) {
       if (!repo.get(machineId)) return null;
       const own = repo.sailLimits(machineId);
-      return {
-        totals: own ?? deps.defaultLimits(),
-        ownTotals: own !== null,
-        // Kept for when the board has company again: alone, it shows only the machine's limits, and goes by them.
-        override: alone() ? null : repo.boardLimits(machineId, boardId),
-      };
-    },
-    boardsChanged() {
-      const now = alone();
-      if (now === wasAlone) return;
-      wasAlone = now;
-      for (const machine of repo.all()) limitsChanged(machine.id);
+      return { totals: own ?? deps.defaultLimits(), ownTotals: own !== null };
     },
     setTotals(machineId, limits) {
       if (!repo.get(machineId)) return;
       store.write(() => repo.setSailLimits(machineId, limits));
-      limitsChanged(machineId);
-    },
-    setOverride(machineId, boardId, limits) {
-      if (!repo.get(machineId)) return;
-      store.write(() => repo.setBoardLimits(machineId, boardId, limits));
       limitsChanged(machineId);
     },
 
@@ -449,31 +385,17 @@ export function createSharedMachines(deps: SharedMachinesDeps): SharedMachines {
       }
     },
 
-    boardDeleted(boardId) {
-      store.write(() => repo.forgetBoard(boardId));
-    },
-
-    sharesSessions: (machineId) => repo.sharesSessions(machineId),
-    canShareSessions: (machineId) => shared.ready() || repo.get(machineId) !== undefined,
-    setSharesSessions(machineId, on) {
-      // Not on the list (a second board's row for a machine that works for the first): saying nothing would leave it
-      // sharing while the switch answered as if it had changed.
-      if (!repo.get(machineId)) {
-        throw new AppError(
-          "CONFLICT",
-          "This machine isn't on the server's list of machines, so Share session history can't be changed for it",
-        );
-      }
-      if (repo.sharesSessions(machineId) === on) return;
-      store.write(() => repo.setSharesSessions(machineId, on));
-      for (const board of deps.running()) board.ctx.integrations.fleet.machinesChanged(machineId);
-    },
-
-    setWorksFor(machineId, boardId, on) {
-      if (!repo.get(machineId)) return;
-      if (shared.worksFor(machineId, boardId) === on) return;
-      store.write(() => repo.setOff(machineId, boardId, on ? null : new Date().toISOString()));
-      for (const board of deps.running()) board.ctx.integrations.fleet.machinesChanged(machineId);
+    switches: {
+      isOn: (machineId, key) => repo.isOn(machineId, key),
+      settable: (machineId) => shared.ready() || repo.get(machineId) !== null,
+      set(machineId, key, on) {
+        // Not on the list (a second board's row for a machine that works for the first): saying nothing would leave it
+        // as it was while the switch answered as if it had changed.
+        if (!repo.get(machineId)) throw new AppError("CONFLICT", notListed(key));
+        if (repo.isOn(machineId, key) === on) return;
+        store.write(() => repo.setSwitch(machineId, key, on));
+        for (const board of deps.running()) board.ctx.integrations.fleet.machinesChanged(machineId);
+      },
     },
   };
   return shared;

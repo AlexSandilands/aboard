@@ -491,11 +491,11 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
   ): TaskDetail {
     const machine = services().fleet.get(machineId);
     const listed = deps.fleet.list().machines.find((m) => m.id === machineId);
-    // Switched off for this board, it takes nothing new from it (ADR 0038).
-    if (listed?.worksHere === false) {
+    // Switched off, it takes nothing new and finishes what it holds.
+    if (listed?.takesWork === false) {
       throw new AppError(
         "CONFLICT",
-        `${machine.name} doesn't work for this board. Switch it on for this board on its card in Settings → Cortex to give it tasks.`,
+        `${machine.name} doesn't take new work. Switch Takes new work on for it in Settings → Cortex to give it tasks.`,
       );
     }
     // What the user must do comes first: approving the task, as a hand-over says (holds.place checks it again).

@@ -9,6 +9,7 @@ const DemoReport = Machine.pick({
   pushes: true,
   t3: true,
   os: true,
+  kind: true,
   readiness: true,
   fixes: true,
 })

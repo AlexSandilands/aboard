@@ -201,6 +201,34 @@ describe("Start planned on a machine", () => {
     expect(did.agents.map((a) => a.carriedTask?.id)).toEqual([made.id, made.id]);
   });
 
+  it("lets the agents of a machine switched off finish, and starts nothing new there until it is on again", async () => {
+    const { s, machine, did, hold, sailTask, task, later, board, passes } = await setup();
+    asOwner(() => s.sail.setMachineLimits(machine.id, { maxConcurrent: 3 }));
+    let release!: () => void;
+    hold.agent = new Promise((resolve) => (release = resolve));
+    const first = await sailTask();
+    const running = board.integrations.sailSettled();
+    try {
+      await vi.waitFor(() => expect(did.agents).toHaveLength(1));
+      asOwner(() => board.integrations.fleet.update(machine.id, { takesWork: false }));
+      asOwner(() => s.tasks.move(first.id, { status: "in_progress" }, "claude"));
+      expect(s.sail.runsForTask(first.id)[0]?.status).toBe("running");
+    } finally {
+      release();
+      await running;
+    }
+    await passes();
+    expect(s.sail.runsForTask(first.id)[0]?.status).toBe("succeeded");
+    later(1);
+    const second = task("Build more");
+    asOwner(() => s.tasks.update(second.id, { sail: true }, "user"));
+    await passes();
+    expect(did.agents.map((a) => a.carriedTask?.id)).toEqual([first.id]);
+    asOwner(() => board.integrations.fleet.update(machine.id, { takesWork: true }));
+    await passes();
+    expect(did.agents.map((a) => a.carriedTask?.id)).toEqual([first.id, second.id]);
+  });
+
   describe("never beside an agent still linked to the task", () => {
     /** The task's thread `n` as the machine last reported it, read on Cortex now. */
     const report = (

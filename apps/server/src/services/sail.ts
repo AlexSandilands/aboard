@@ -57,8 +57,6 @@ import {
   type MachineSailConfig,
   type UpdateSailLimitsInput,
   SailLimits as SailLimitsSchema,
-  type SailLimitsOverride,
-  boardLimitsOn,
   limitsOf,
   type SailElsewhere,
   type SailModeRow,
@@ -514,13 +512,11 @@ const RETRIED_AFTER_RESTART: ReadonlySet<string> = new Set([SAIL_REVIEW_PRS, SAI
 
 /**
  * A machine's Sail limits as a board sees them. `limits` are the machine's (for every board, once its machines are the
- * server's), its own once set, else the board's (`own: false`); `here` are what this board's runs there go by, under
- * what the board set for itself.
+ * server's), its own once set, else the board's (`own: false`).
  */
 export interface MachineLimits {
   limits: SailLimits;
   own: boolean;
-  here: SailLimits;
   /** The machine works for several boards, so `limits` hold for all of them together. */
   shared: boolean;
 }
@@ -566,16 +562,12 @@ export function createSailService(
     autoPause?: boolean;
     /** The board's services, for an automation's `retryRefusal` that reads beyond the runs (Task sessions). */
     services?: () => Services;
-    /**
-     * On a server with several boards, once its machines are its own (ADR 0038): their limits for every board, and
-     * what this board set of them for itself.
-     */
+    /** On a server with several boards, once its machines are its own (ADR 0038): their limits, for every board. */
     sharedLimits?: {
       ready(): boolean;
       of(machineId: string): {
         totals: SailLimits | null;
         ownTotals: boolean;
-        override: SailLimitsOverride | null;
       } | null;
       setTotals(machineId: string, limits: SailLimits | null): void;
     };
@@ -1221,18 +1213,18 @@ export function createSailService(
     const shared = deps.sharedLimits?.ready() ? deps.sharedLimits.of(machineId) : null;
     if (shared) {
       const limits = shared.totals ?? limitsOf(loadSailEngine(repos));
-      return { limits, own: shared.ownTotals, here: boardLimitsOn(limits, shared.override), shared: true };
+      return { limits, own: shared.ownTotals, shared: true };
     }
     const own = repos.fleet.sailLimits(machineId);
     const limits = own ?? limitsOf(loadSailEngine(repos));
-    return { limits, own: own !== null, here: limits, shared: false };
+    return { limits, own: own !== null, shared: false };
   };
 
   const cloudMachineConfig = (machineId: string): ReturnType<SailService["machineConfig"]> => {
     const limits = machineLimitsOf(machineId);
     return {
       paused: loadSailStatus(repos).paused,
-      engine: { ...loadSailEngine(repos), ...limits.here },
+      engine: { ...loadSailEngine(repos), ...limits.limits },
       ...(limits.shared ? { machineTotals: limits.limits } : {}),
       approvals: repos.gated(),
     };

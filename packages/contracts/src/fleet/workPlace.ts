@@ -50,7 +50,7 @@ export const WORK_WAIT_REASONS = [
   "no-repository",
   "none-free",
   "letting-go",
-  "not-for-board",
+  "not-taking-work",
   "offline",
   "update",
   "not-set-up",

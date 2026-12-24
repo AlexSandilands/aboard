@@ -72,6 +72,7 @@ import type { MachineProjects } from "../fleet/cortex/projects.ts";
 import type { ProjectChecks } from "../fleet/cortex/projectChecks.ts";
 import type { SkillSyncs } from "../fleet/cortex/skillSyncs.ts";
 import type { ActivityReports } from "../fleet/cortex/activityReports.ts";
+import type { KindDetector } from "../fleet/runner/machineKind.ts";
 import type { ReadinessDetector } from "../fleet/runner/readiness.ts";
 import type { RunnerT3Projects } from "../fleet/runner/t3Projects.ts";
 import type { RemoteWork } from "../fleet/cortex/remoteWork.ts";
@@ -100,6 +101,8 @@ export interface RunnerHost {
   logins: LoginDetector;
   /** What a CLI session here would find: tmux and each CLI in use on a login shell's PATH, and the OS. */
   readiness: ReadinessDetector;
+  /** Laptop, desktop or server. */
+  kind: KindDetector;
   updater: SelfUpdater;
   /** One `git fetch` at a time per repository on this machine, for every store's runs and checks alike. */
   repoGate: RepoGate;

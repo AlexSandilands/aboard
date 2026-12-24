@@ -1,4 +1,4 @@
-import { SailLimits, MachineLogin, MachineRoute } from "@repo/contracts";
+import { MachineKind, SailLimits, MachineLogin, MachineRoute } from "@repo/contracts";
 import { z } from "zod";
 import { parseJson } from "../database.ts";
 import type { Sql } from "./sql.ts";
@@ -22,6 +22,8 @@ export interface MachineRecord {
   note: string | null;
   /** The zone its clock goes by, as it last said; null from one that hasn't. */
   timeZone: string | null;
+  /** Laptop, desktop or server, as it last said; null from one that hasn't. */
+  kind: MachineKind | null;
   /** When a new install took its place (replacements.ts); null without one. */
   replacedAt: string | null;
   createdAt: string;
@@ -42,6 +44,7 @@ interface MachineRow {
   disconnected_at: string | null;
   note: string | null;
   time_zone: string | null;
+  kind: string | null;
   replaced_at: string | null;
   created_at: string;
 }
@@ -98,6 +101,7 @@ const recordOf = (r: MachineRow): MachineRecord => ({
   disconnectedAt: r.disconnected_at,
   note: r.note,
   timeZone: r.time_zone,
+  kind: MachineKind.safeParse(r.kind).data ?? null,
   replacedAt: r.replaced_at,
   createdAt: r.created_at,
 });
@@ -117,6 +121,7 @@ const rowOf = (m: MachineRecord): MachineRow => ({
   disconnected_at: m.disconnectedAt,
   note: m.note,
   time_zone: m.timeZone,
+  kind: m.kind,
   replaced_at: m.replacedAt,
   created_at: m.createdAt,
 });

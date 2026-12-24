@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { SAIL_START_PLANNED } from "@repo/contracts";
+import { FLEET_STATUS_PATH, SAIL_START_PLANNED } from "@repo/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { AppError } from "../errors.ts";
 import { canonicalPath } from "../sail/worktrees.ts";
@@ -64,6 +64,29 @@ async function cortexTask() {
   board.services.tasks.move(task.id, { status: "in_progress" }, "claude");
   return { ...pair, repo, project, task };
 }
+
+describe("what kind of computer a machine is", () => {
+  it("is kept as the machine last said it, and unknown for an older one that never did", async () => {
+    const pair = await createBoardAndRunner({ boardRole: "cortex" });
+    stops.push(pair.stop);
+    const { board, machine, net } = pair;
+    const shown = () => board.integrations.fleet.list().machines[0]!;
+    const saying = async (kind?: string) => {
+      net.rewrite = async (path, res) => {
+        if (path !== FLEET_STATUS_PATH) return res;
+        const { kind: _, ...status } = (await res.json()) as Record<string, unknown>;
+        return Response.json(kind ? { ...status, kind } : status);
+      };
+      await board.integrations.fleet.check(machine.id);
+      return shown();
+    };
+    expect(await saying()).toMatchObject({ connection: "connected", takesWork: true, kind: null });
+    expect((await saying("laptop")).kind).toBe("laptop");
+    // An answer that doesn't say, or says one this version doesn't know, changes nothing.
+    expect((await saying()).kind).toBe("laptop");
+    expect(await saying("toaster")).toMatchObject({ connection: "connected", kind: "laptop" });
+  });
+});
 
 describe("asking a Cortex task's machine what it has of the task's code", () => {
   it("answers for a task it keeps no copy of: unpushed commits, uncommitted files and each branch's last commit", async () => {

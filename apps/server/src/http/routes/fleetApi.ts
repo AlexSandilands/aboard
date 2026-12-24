@@ -175,7 +175,7 @@ export function registerFleetApiRoutes(
     }),
   );
 
-  const { logins, readiness, updater, folders } = integrations.runnerHost;
+  const { logins, readiness, kind, updater, folders } = integrations.runnerHost;
   /**
    * The machine's own Share session history switch, read from its file at every ask so the owner's change applies at
    * once. A store with no runner around it is a test's: it has no file, so it is on, as a machine without one is.
@@ -218,6 +218,7 @@ export function registerFleetApiRoutes(
         // Never waits: each project's dry-run push is checked in the background.
         pushes: logins.pushes(),
         os: ready?.os ?? null,
+        kind: kind.current(),
         readiness: ready?.items ?? null,
         sudo: ready?.sudo ?? null,
         timeZone: localTimeZone(),
