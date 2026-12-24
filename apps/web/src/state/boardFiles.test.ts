@@ -1,9 +1,8 @@
 import type { BoardFilesView, BroughtBoards, OldBoardsView } from "@repo/contracts";
-import { MutationObserver, QueryClient, QueryObserver } from "@tanstack/react-query";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { focusManager, MutationObserver, onlineManager, QueryClient, QueryObserver } from "@tanstack/react-query";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { oldBoardsState, pausesSail } from "~/components/settings/boards/boardFiles.logic";
-import { currentAnswer } from "~/lib/request.logic";
-import { bringingSailQuery, bringOldBoards, oldBoardsQuery, sailNow } from "./boardFiles";
+import { bringingSailQuery, bringOldBoards, oldBoardsQuery, readNow, sailNow } from "./boardFiles";
 
 const api = vi.hoisted(() => vi.fn<(path: string, options?: { method?: string }) => Promise<unknown>>());
 vi.mock("~/lib/api", async (original) => ({ ...(await original<object>()), api }));
@@ -13,6 +12,11 @@ let client: QueryClient;
 beforeEach(() => {
   api.mockReset();
   client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+});
+
+afterEach(() => {
+  onlineManager.setOnline(true);
+  focusManager.setFocused(undefined);
 });
 
 describe("bringing the old boards in", () => {
@@ -37,11 +41,11 @@ describe("bringing the old boards in", () => {
     await new MutationObserver(client, bringOldBoards(client, false)).mutate();
     expect(read.getCurrentResult().error).toBe(offline);
     expect(oldBoardsState(read.getCurrentResult())).toBe("brought");
-    expect(currentAnswer(read.getCurrentResult())).toBe(false);
+    expect(readNow(read.getCurrentResult())).toBe(false);
 
     api.mockResolvedValue({ ...view, brought, warnings: ["Side was deleted here"] });
     await read.refetch();
-    expect(currentAnswer(read.getCurrentResult())).toBe(true);
+    expect(readNow(read.getCurrentResult())).toBe(true);
     stop();
   });
 
@@ -82,5 +86,33 @@ describe("what adding boards does to Sail", () => {
     await third.settled();
     expect(third.sail()).toBeUndefined();
     third.close();
+  });
+
+  it("is asked without a network too, as the server may be this computer's", async () => {
+    client.setQueryData(bringingSailQuery.queryKey, { sail: "off" });
+    onlineManager.setOnline(false);
+    api.mockResolvedValueOnce({ sail: "on" });
+    const read = new QueryObserver(client, bringingSailQuery);
+    const close = read.subscribe(() => {});
+    expect(sailNow(read.getCurrentResult())).toBeUndefined();
+    await vi.waitFor(() => expect(sailNow(read.getCurrentResult())).toBe("on"));
+    close();
+  });
+
+  it("isn't known while a retry waits for the page to be in front again", async () => {
+    client.setQueryData(bringingSailQuery.queryKey, { sail: "off" });
+    // Mounted, it hears that the page is in front again.
+    client.mount();
+    focusManager.setFocused(false);
+    api.mockRejectedValueOnce(offline).mockResolvedValueOnce({ sail: "on" });
+    const read = new QueryObserver(client, { ...bringingSailQuery, retry: 1, retryDelay: 0 });
+    const close = read.subscribe(() => {});
+    await vi.waitFor(() => expect(read.getCurrentResult().fetchStatus).toBe("paused"));
+    expect(read.getCurrentResult()).toMatchObject({ isFetching: false, error: null, data: { sail: "off" } });
+    expect(sailNow(read.getCurrentResult())).toBeUndefined();
+    focusManager.setFocused(true);
+    await vi.waitFor(() => expect(sailNow(read.getCurrentResult())).toBe("on"));
+    close();
+    client.unmount();
   });
 });

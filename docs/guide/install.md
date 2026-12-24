@@ -113,16 +113,23 @@ it has joined that Cortex as a machine.
 
 Either way:
 
-- Your other machines aren't told: **What's left…** lists each with the command to run on it, with a code from Cortex's
-  **Add machine**.
 - A new Cortex has an empty first board of its own: a board of the same name arrives as `Main 2`, so rename yours and
   archive the empty one in Settings › Boards.
 - A task a machine held comes as the board last knew it; the result says which, and what stays on the machine.
-- Work not committed or not pushed in Sail's worktrees and clones stays where it is, and is listed.
-- Once you have looked the boards over, **Remove the old folder…** deletes it for good. It first lists what only the
-  folder still has, such as worktrees with work not committed or not pushed.
-- The line goes once the old folder is gone and nothing is left for you to do by hand. If something is, such as a
-  machine to connect again, it stays until you click **Dismiss** in **What's left…**.
+- Your other machines aren't told: the result lists each with the command to run on it, with a code from Cortex's
+  **Add machine**.
+- Work not committed or not pushed in Sail's worktrees and clones stays where it is, and the result lists it.
+
+What comes after depends on how they came:
+
+- **From the old folder on this computer**, the line above the list keeps the result under **What's left…**. Once you
+  have looked the boards over, **Remove the old folder…** there deletes the folder for good. It first lists what only the
+  folder still has, such as worktrees with work not committed or not pushed. The line goes once the folder is gone and
+  nothing is left for you to do by hand. If something is, such as a machine to connect again, it stays until you click
+  **Dismiss** in **What's left…**.
+- **From a file**, the result shows only once: before you click **Done**, copy the machines' commands and note the work it
+  lists. That Cortex can't remove the old folder, which stays on the computer the file was written on. Delete it there
+  yourself once you have looked the boards over and saved the work listed; `aboard-server old-boards` says where it is.
 
 To copy a board of a Cortex to another one, choose **Download as a file** in its **⋯** menu in **Settings › Boards**, then
 **Add from a file…** on the other.

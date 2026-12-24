@@ -16,6 +16,7 @@ import {
   useMutation,
   useQuery,
   useQueryClient,
+  type FetchStatus,
   type QueryClient,
 } from "@tanstack/react-query";
 import { toastManager } from "~/components/ui/toast";
@@ -31,9 +32,25 @@ import { queryKeys } from "./queries";
 export const oldBoardsQuery = queryOptions({
   queryKey: queryKeys.oldBoards,
   queryFn: ({ signal }) => api<OldBoardsView>(OLD_BOARDS_PATH, { signal }),
+  // The server may be this computer's, reached without a network: by default the read would wait for one.
+  networkMode: "always",
   // What stands in the way (the old server running) changes outside this page.
   refetchOnMount: "always",
 });
+
+/**
+ * Whether what was read is how things are now. A retry waits while the page isn't in front, which reads as neither
+ * fetching nor failed and leaves the earlier answer: that isn't current either.
+ */
+export const readNow = ({
+  data,
+  error,
+  fetchStatus,
+}: {
+  data: unknown;
+  error: unknown;
+  fetchStatus: FetchStatus;
+}): boolean => currentAnswer({ data, error, isFetching: fetchStatus !== "idle" });
 
 export const useOldBoards = () => useQuery(oldBoardsQuery);
 
@@ -95,6 +112,7 @@ export function useDismissOldBoards() {
 export const bringingSailQuery = queryOptions({
   queryKey: queryKeys.boardFiles,
   queryFn: ({ signal }) => api<BoardFilesView>(BOARD_FILES_PATH, { signal }),
+  networkMode: "always",
   // Any board's switches change it, which this page doesn't hear of.
   staleTime: 0,
 });
@@ -103,8 +121,8 @@ export const bringingSailQuery = queryOptions({
 export const sailNow = (read: {
   data: BoardFilesView | undefined;
   error: unknown;
-  isFetching: boolean;
-}): BringingSail | undefined => (currentAnswer(read) ? read.data?.sail : undefined);
+  fetchStatus: FetchStatus;
+}): BringingSail | undefined => (readNow(read) ? read.data?.sail : undefined);
 
 /** What adding boards would do to Sail, asked each time their window opens. */
 export const useBringingSail = () => sailNow(useQuery(bringingSailQuery));

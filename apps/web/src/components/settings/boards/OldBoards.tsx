@@ -14,8 +14,9 @@ import {
 } from "~/components/ui/dialog";
 import { Input } from "~/components/ui/input";
 import { Spinner } from "~/components/ui/spinner";
-import { clearSettledError, currentAnswer } from "~/lib/request.logic";
+import { clearSettledError } from "~/lib/request.logic";
 import {
+  readNow,
   useBringingSail,
   useBringOldBoards,
   useDismissOldBoards,
@@ -138,7 +139,7 @@ export function OldBoards() {
           <LeftWindow
             data={data}
             brought={data.brought}
-            current={currentAnswer(view)}
+            current={readNow(view)}
             unread={view.error ? { message: view.error.message, tryAgain } : null}
             onRemove={() => setRemoving(true)}
             onClose={close}
