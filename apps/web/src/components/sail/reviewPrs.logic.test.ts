@@ -88,15 +88,15 @@ describe("sourceRowWrites", () => {
 });
 
 describe("sourceHeaderWrites", () => {
-  it("first time on: the board runs in the given mode with only that source, the other staying off", () => {
-    expect(sourceHeaderWrites(scopes("inherit", {}, { a: {} }), "otherPrs", true, "preview")).toEqual([
-      { target: { kind: "board" }, mode: "preview", config: { ownPrs: false, otherPrs: true } },
+  it("first time on: the board goes straight to On with only that source, the other staying off", () => {
+    expect(sourceHeaderWrites(scopes("inherit", {}, { a: {} }), "otherPrs", true)).toEqual([
+      { target: { kind: "board" }, mode: "on", config: { ownPrs: false, otherPrs: true } },
     ]);
   });
 
   it("switching a source off keeps a project running on the other, and its own switch beats the new board", () => {
     const t = scopes("on", {}, { a: {}, b: { config: { otherPrs: true } } });
-    expect(sourceHeaderWrites(t, "ownPrs", false, "on")).toEqual([
+    expect(sourceHeaderWrites(t, "ownPrs", false)).toEqual([
       { target: { kind: "board" }, mode: "inherit", config: { ownPrs: undefined, otherPrs: undefined } },
       { target: { kind: "project", id: "b" }, mode: "on", config: { ownPrs: false } },
     ]);
@@ -104,7 +104,7 @@ describe("sourceHeaderWrites", () => {
 
   it("keeps Preview on a project still running when the board stops under it", () => {
     const t = scopes("preview", { ownPrs: false, otherPrs: true }, { a: { config: { ownPrs: true } }, b: {} });
-    const writes = sourceHeaderWrites(t, "otherPrs", false, "on");
+    const writes = sourceHeaderWrites(t, "otherPrs", false);
     expect(writes[0]).toEqual({
       target: { kind: "board" },
       mode: "inherit",
@@ -119,7 +119,7 @@ describe("sourceHeaderWrites", () => {
 
   it("turning a source on clears the projects that opted out", () => {
     const t = scopes("on", {}, { a: { mode: "off", config: {} }, b: { config: { otherPrs: false } } });
-    const writes = sourceHeaderWrites(t, "otherPrs", true, "on");
+    const writes = sourceHeaderWrites(t, "otherPrs", true);
     expect(writes[0]).toEqual({ target: { kind: "board" }, config: { ownPrs: undefined, otherPrs: true } });
     expect(writes.slice(1)).toEqual([
       { target: { kind: "project", id: "a" }, mode: "inherit", config: { ownPrs: false } },
@@ -129,7 +129,7 @@ describe("sourceHeaderWrites", () => {
 
   it("drops epics' own On when their project ends with no source", () => {
     const t = scopes("on", {}, { a: {} }, [{ id: "e", number: 5, projectId: "a", mode: "on" }]);
-    expect(sourceHeaderWrites(t, "ownPrs", false, "on")).toContainEqual({
+    expect(sourceHeaderWrites(t, "ownPrs", false)).toContainEqual({
       target: { kind: "epic", id: "e", projectId: "a" },
       mode: "inherit",
     });
@@ -142,7 +142,7 @@ describe("sourceHeaderWrites and epics", () => {
 
   it("takes epics' own On with Your PRs off, even where Others' keeps running, and asks first", () => {
     const t = withEpic({ otherPrs: true });
-    expect(sourceHeaderWrites(t, "ownPrs", false, "on")).toContainEqual({
+    expect(sourceHeaderWrites(t, "ownPrs", false)).toContainEqual({
       target: { kind: "epic", id: "e", projectId: "a" },
       mode: "inherit",
     });
@@ -151,7 +151,7 @@ describe("sourceHeaderWrites and epics", () => {
 
   it("leaves them with Others' off while Your PRs keeps running", () => {
     const t = withEpic({ otherPrs: true });
-    expect(sourceHeaderWrites(t, "otherPrs", false, "on").filter((w) => w.target.kind === "epic")).toEqual([]);
+    expect(sourceHeaderWrites(t, "otherPrs", false).filter((w) => w.target.kind === "epic")).toEqual([]);
     expect(sourceHeaderLoss(t, ["a"], "otherPrs", false)).toEqual({ projects: ["a"], epics: 0 });
   });
 });

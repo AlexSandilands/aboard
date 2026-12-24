@@ -112,17 +112,16 @@ import {
   type LastRun,
 } from "./automationList.logic";
 import {
-  BOARD_MODES,
+  ON_MODES,
   boardModeToSave,
   boardSwitchValue,
   modeDescription,
   previewHint,
-  restoreMode,
   withConfigValue,
 } from "./sail.logic";
 import { AddAutomationDialog } from "./AddAutomationDialog";
 import { AskToChange } from "./AskAgentButtons";
-import type { QuickSetupState } from "./QuickSetup";
+import { TurnOnBar } from "./TurnOn";
 import { BlockedWarning, OffBecauseNotice } from "./InputsAndSlots";
 import { HintNotice, PausedRows, WeekSection } from "./HealthSections";
 import { hintsFor, pausedText, pausesFor } from "./health.logic";
@@ -303,11 +302,8 @@ export function AutomationsSplit({
   items,
   pending,
   rejected,
-  quickSetup,
 }: {
   items: ListedAutomation[];
-  /** What Quick setup in the Add dialog reads. */
-  quickSetup: QuickSetupState;
   pending: boolean;
   rejected: number;
 }) {
@@ -335,21 +331,24 @@ export function AutomationsSplit({
       <SplitCard
         detailOpen={requested !== undefined && selected !== null}
         list={
-          <SplitList label="Automations">
-            {groups.map((group) => (
-              <SplitListGroup key={group.group} label={group.label}>
-                {group.items.map((item) => (
-                  <ListRow
-                    key={item.automation.key}
-                    item={item}
-                    paused={pausedText(pausesFor(autoPaused, item.automation.key))}
-                    pending={pending}
-                    selected={item.automation.key === selectedKey}
-                    onSelect={() => select(item.automation.key)}
-                  />
-                ))}
-              </SplitListGroup>
-            ))}
+          <div className="[&>*+*]:border-t [&>*+*]:border-border/50">
+            <TurnOnBar items={ordered} />
+            <SplitList label="Automations">
+              {groups.map((group) => (
+                <SplitListGroup key={group.group} label={group.label}>
+                  {group.items.map((item) => (
+                    <ListRow
+                      key={item.automation.key}
+                      item={item}
+                      paused={pausedText(pausesFor(autoPaused, item.automation.key))}
+                      pending={pending}
+                      selected={item.automation.key === selectedKey}
+                      onSelect={() => select(item.automation.key)}
+                    />
+                  ))}
+                </SplitListGroup>
+              ))}
+            </SplitList>
             <div className="flex items-center gap-1 pe-2 sm:pe-3">
               <div className="min-w-0 flex-1">
                 <EditingControls needsManage>
@@ -365,7 +364,7 @@ export function AutomationsSplit({
                 prompt={() => createAutomationPrompt({ boardUrl: boardUrl(), mcpName: pastedMcpName() })}
               />
             </div>
-          </SplitList>
+          </div>
         }
       >
         {selected ? (
@@ -380,10 +379,14 @@ export function AutomationsSplit({
           <SettingsNote>No automations are installed yet.</SettingsNote>
         )}
       </SplitCard>
-      <AddAutomationDialog open={adding} onOpenChange={setAdding} quickSetup={quickSetup} />
+      <AddAutomationDialog open={adding} onOpenChange={setAdding} />
     </>
   );
 }
+
+/** On somewhere takes a tint of On rather than the plain Off of a mixed selection, and Preview the amber it has elsewhere. */
+const switchTone = (mode: SailMode) =>
+  cn("data-[mixed]:bg-primary/45", mode === "preview" && "data-checked:bg-warning");
 
 function ListRow({
   item,
@@ -435,16 +438,12 @@ function ListRow({
                 }
                 checked={on}
                 mixed={state === "mixed"}
-                // On somewhere, so the track takes a tint of On rather than the plain Off of a mixed selection.
-                className="data-[mixed]:bg-primary/45"
+                className={switchTone(entry.mode)}
                 // Either way it waits for the scopes: switching on drops Only in…'s rows, switching off asks about them.
                 disabled={pending || !board.ready || (!on && state !== "mixed" && Boolean(automation.blocked))}
                 title={!on && state !== "mixed" && automation.blocked ? automation.blocked : undefined}
-                // Back on in the mode it was last on in, or Preview for one that has never run. A mixed switch is on
-                // somewhere, so a click switches it off.
-                onCheckedChange={(next) =>
-                  next && state !== "mixed" ? board.set(restoreMode(entry, lastRun !== undefined)) : board.switchOff()
-                }
+                // Straight to On, never through Preview. A mixed switch is on somewhere, so a click switches it off.
+                onCheckedChange={(next) => (next && state !== "mixed" ? board.set("on") : board.switchOff())}
               />
             </EditingControls>
           )
@@ -490,7 +489,7 @@ function AutomationDetail({
   rejected: number;
   onBack: () => void;
 }) {
-  const { automation, entry, reach, custom, lastRun, previewRuns, onConfig } = item;
+  const { automation, entry, reach, custom, previewRuns, onConfig } = item;
   const board = useBoardMode(item);
   const clock = useBoardClock();
   const cantManage = useCantManage();
@@ -564,27 +563,25 @@ function AutomationDetail({
         }
         actions={
           <>
-            {switchless ? null : (
-              <EditingControls needsManage>
-                <Button
-                  size="xs"
-                  variant="ghost-muted"
-                  disabled={pending || !board.ready || (!on && !mixed && Boolean(automation.blocked))}
-                  // A mixed automation runs somewhere, so this switches it off, as its list switch does.
-                  onClick={() =>
-                    on || mixed ? board.switchOff() : board.set(restoreMode(entry, lastRun !== undefined))
-                  }
-                >
-                  {on || mixed ? "Switch off" : "Switch on"}
-                </Button>
-              </EditingControls>
-            )}
             <AskToChange
               automation={automation}
               custom={custom}
               sentence={automationSentence(automation, entry.effectiveConfig, { custom, zone: clock.named })}
             />
             {custom ? <CustomActions custom={custom} /> : null}
+            {switchless ? null : (
+              <EditingControls needsManage>
+                <Switch
+                  aria-label={`${automation.title} on`}
+                  checked={on}
+                  mixed={mixed}
+                  className={cn("ms-2", switchTone(entry.mode))}
+                  disabled={pending || !board.ready || (!on && !mixed && Boolean(automation.blocked))}
+                  // A mixed automation runs somewhere, so this switches it off, as its list switch does.
+                  onCheckedChange={(next) => (next && !mixed ? board.set("on") : board.switchOff())}
+                />
+              </EditingControls>
+            )}
           </>
         }
       />
@@ -631,11 +628,7 @@ function AutomationDetail({
         {switchless ? null : (
           <SettingsRow
             id={`sail.automations.${automation.key}.board`}
-            title={
-              <>
-                Mode <span className="text-muted-foreground">· for all projects</span>
-              </>
-            }
+            title="Mode"
             description={
               !on && inSome ? (
                 <>
@@ -663,12 +656,12 @@ function AutomationDetail({
               )
             }
             infoLabel="More about Mode"
-            info="A project or epic that sets its own mode beats this one. Off: nothing runs. Preview: each time it would act, a run marked Preview is recorded instead; no agent starts and nothing on the board or on GitHub changes. A custom automation's check script is the exception: it runs for real. New, imported and drafted automations save in Preview."
+            info="A project or epic that sets its own beats it. Preview: each time it would act, a run marked Preview is recorded instead; no agent starts and nothing on the board or on GitHub changes. A custom automation's check script is the exception: it runs for real."
             control={
               <EditingControls needsManage>
                 <ModeSwitch
                   label={`${automation.title} in all projects`}
-                  modes={BOARD_MODES}
+                  modes={ON_MODES}
                   value={boardSwitchValue(entry.mode)}
                   disabled={pending || (!on && !board.ready)}
                   blocked={automation.blocked}
@@ -681,9 +674,7 @@ function AutomationDetail({
       </DetailSection>
       <EditingControls needsManage className="space-y-5">
         {switchless ? <RecurringRulesByProject /> : null}
-        {switchless ? null : (
-          <WhereItRuns automation={automation} everywhereMode={restoreMode(entry, lastRun !== undefined)} />
-        )}
+        {switchless ? null : <WhereItRuns automation={automation} />}
         <PlacesSection automation={automation} custom={custom ?? undefined} />
       </EditingControls>
       {automation.key === SAIL_ORCHESTRATE ? (
@@ -773,7 +764,7 @@ function AutomationDetail({
 
 /**
  * Improve automations' opt-in (docs/features/suggestions.md#the-improve-automation): each machine that ran this
- * automation reviews its own runs of it and suggests changes, which wait for the user in Settings › Skills › Suggestions.
+ * automation reviews its own runs of it and suggests changes, which wait for the user in Settings › Skills.
  */
 function ImproveSection({ automation, improve }: { automation: SailAutomation; improve: boolean }) {
   const setImprove = useSetImprove();
@@ -782,7 +773,7 @@ function ImproveSection({ automation, improve }: { automation: SailAutomation; i
       <SettingsRow
         id={`sail.automations.${automation.key}.improve`}
         title="Let machines suggest improvements"
-        description="Each week Improve automations, where it is on, has every machine that ran this automation review its own runs of it and suggest changes to its prompt and skills. Nothing changes until you accept one in Settings › Skills › Suggestions."
+        description="Each week Improve automations, where it is on, has every machine that ran this automation review its own runs of it and suggest changes to its prompt and skills. Nothing changes until you accept one in Settings › Skills."
         control={
           <Switch
             aria-label={`Let machines suggest improvements to ${automation.title}`}

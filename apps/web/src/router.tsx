@@ -11,6 +11,7 @@ import { BoardFilterParams, SAIL_ALL_RUNS, type TaskDetail } from "@repo/contrac
 import { z } from "zod";
 import { resolveTaskNumber } from "./components/board/taskNumberLink.logic.ts";
 import { RunHistorySearch } from "./components/sail/runHistory.logic.ts";
+import { OpenRunsWindow } from "./components/sail/RunsWindow.tsx";
 import { AppFrame } from "./components/layout/AppFrame.tsx";
 import { boardBase } from "./lib/boardAddress.ts";
 import {
@@ -23,7 +24,6 @@ import {
 import { api } from "./lib/api.ts";
 import { panelTransitionType } from "./lib/boardMotion.logic.ts";
 import {
-  SailRunsPage,
   AutomationRequestPage,
   CustomAutomationEditorPage,
   CustomAutomationImportPage,
@@ -203,7 +203,7 @@ export const sailRunsRoute = createRoute({
   getParentRoute: () => settingsRoute,
   path: "automations/runs/$automation",
   validateSearch: (search) => RunHistorySearch.parse(search),
-  component: SailRunsPage,
+  component: OpenRunsWindow,
 });
 
 export const ruleEditorRoute = createRoute({

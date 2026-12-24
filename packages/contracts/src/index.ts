@@ -53,7 +53,7 @@ export * from "./sail/sailRunHistory.ts";
 export * from "./sail/sailHealth.ts";
 export * from "./sail/sailSentence.ts";
 export * from "./sail/sailWhere.ts";
-export * from "./quickSetup.ts";
+export * from "./sail/automationSets.ts";
 export * from "./sail/automationPrompts.ts";
 export * from "./reviews/prReview.ts";
 export * from "./reviews/repoPrReview.ts";

@@ -1,7 +1,7 @@
 import type { AppSettings } from "@repo/contracts";
 import { Navigate, useParams } from "@tanstack/react-router";
 import { memo, type ReactNode } from "react";
-import { SailAutomationsTab } from "~/components/sail/SailPage";
+import { SailAutomations } from "~/components/sail/SailPage";
 import { SailLimits } from "~/components/sail/SailSettingsSection";
 import { DesktopAppSection } from "~/components/desktop/DesktopAppSection";
 import { EditingControls } from "~/components/layout/OfflineBanner";
@@ -173,7 +173,7 @@ function pageContent(page: ContentPage): ReactNode {
       );
     case "automations":
       // Mostly for reading: its parts switch off their own controls.
-      return <SailAutomationsTab />;
+      return <SailAutomations />;
     case "agent-controls":
       return (
         <>

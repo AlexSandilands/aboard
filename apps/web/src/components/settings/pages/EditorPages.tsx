@@ -5,9 +5,7 @@ import { EditingControls } from "~/components/layout/OfflineBanner";
 import { AutomationRequestReview } from "~/components/sail/AutomationRequestReview";
 import { CustomAutomationEditorForm } from "~/components/sail/CustomAutomationEditorForm";
 import { CustomAutomationImportForm } from "~/components/sail/CustomAutomationImportForm";
-import { SailRunsTab } from "~/components/sail/SailPage";
 import { emptyCustomForm, formFromCustom } from "~/components/sail/customAutomations.logic";
-import { RunHistory } from "~/components/sail/RunHistory";
 import { emptyRuleForm, formFromRule } from "~/components/recurring/recurring.logic";
 import { RuleEditorForm } from "~/components/recurring/RuleEditorForm";
 import { useAutomationRequest, useCustomAutomations } from "~/state/customAutomations";
@@ -119,41 +117,6 @@ export function AutomationRequestPage() {
         <EditorMessage>Loading automation...</EditorMessage>
       )}
     </EditorShell>
-  );
-}
-
-/** Route component for `/settings/automations/runs/$automation`: the Runs tab, filtered by the search params. */
-export function SailRunsPage() {
-  const { automation } = useParams({ from: "/_app/settings/automations/runs/$automation" });
-  const search = useSearch({ from: "/_app/settings/automations/runs/$automation" });
-  const navigate = useNavigate();
-  return (
-    <SailRunsTab>
-      <RunHistory
-        key={automation}
-        automation={automation}
-        search={search}
-        onSearch={(next) =>
-          void navigate({
-            to: "/settings/automations/runs/$automation",
-            params: { automation },
-            search: next,
-            replace: true,
-            // Keeps the "opened from the list" mark, so Back still steps out of the history page in one go.
-            state: (prev) => prev,
-          })
-        }
-        onAutomation={(next) =>
-          void navigate({
-            to: "/settings/automations/runs/$automation",
-            params: { automation: next },
-            search: { ...search },
-            replace: true,
-            state: (prev) => prev,
-          })
-        }
-      />
-    </SailRunsTab>
   );
 }
 

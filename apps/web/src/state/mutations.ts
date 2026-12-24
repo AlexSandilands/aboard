@@ -1,4 +1,4 @@
-import { applyWhereWrites, type SailMode, type WhereTarget } from "@repo/contracts";
+import { applyWhereWrites, type SailMode, type WhereTarget, type WhereWrite } from "@repo/contracts";
 import type {
   DeleteTasksResult,
   AddLinkResult,
@@ -598,6 +598,13 @@ const whereScopeKey = (target: WhereTarget) =>
       ? queryKeys.sailScope(target.id)
       : queryKeys.sailEpicScope(target.projectId, target.id);
 
+const whereScopePath = (target: WhereTarget) =>
+  target.kind === "board"
+    ? "board"
+    : target.kind === "project"
+      ? `projects/${enc(target.id)}`
+      : `projects/${enc(target.projectId)}/epics/${enc(target.id)}`;
+
 /**
  * Saves the scope writes an edit in the Where it runs widget came to (see `sailWhere.ts` in contracts), one PUT
  * each, in order. A scope's mode and config go in one PUT, and config keys merge over the scope's latest saved config
@@ -619,18 +626,12 @@ export function useApplyWhere(automation: string) {
     mutationKey: WHERE_MUTATION_KEY,
     mutationFn: async (writes: ReadonlyArray<WhereScopeWrite>) => {
       for (const { target, mode, config } of writes) {
-        const path =
-          target.kind === "board"
-            ? "board"
-            : target.kind === "project"
-              ? `projects/${enc(target.id)}`
-              : `projects/${enc(target.projectId)}/epics/${enc(target.id)}`;
         const queryKey = whereScopeKey(target);
         const current = config
           ? (queryClient.getQueryData<SailScopeEntry[]>(queryKey)?.find((e) => e.automation === automation)?.config ??
             {})
           : {};
-        const entries = await api<SailScopeEntry[]>(`/api/sail/${path}/${enc(automation)}`, {
+        const entries = await api<SailScopeEntry[]>(`/api/sail/${whereScopePath(target)}/${enc(automation)}`, {
           method: "PUT",
           body: { mode, ...(config ? { config: patched(current, config) } : {}) },
         });
@@ -677,32 +678,43 @@ export function useApplyWhere(automation: string) {
 }
 
 /**
- * Quick setup's Apply: each switch-on (quickSetupWrites) as a board-scope write, one after another. The server has no
- * batch, and the writes are independent: when one is refused the rest still apply, and the error says which.
+ * Switches several automations on, or into Preview, one after another: the server has no batch. They don't depend on
+ * each other, so when one is refused the rest still go on, and the error says which.
  */
-export function useApplyQuickSetup() {
+export function useTurnOnAutomations() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async (writes: ReadonlyArray<{ automation: string; mode: SailOnMode }>) => {
+    mutationFn: async ({
+      changes,
+    }: {
+      changes: ReadonlyArray<{ automation: string; title: string; writes: ReadonlyArray<WhereWrite> }>;
+      mode: SailOnMode;
+    }) => {
       const failed: string[] = [];
-      for (const { automation, mode } of writes) {
+      for (const { automation, title, writes } of changes) {
         try {
-          await api<SailScopeEntry[]>(`/api/sail/board/${enc(automation)}`, {
-            method: "PUT",
-            body: { mode } satisfies UpdateSailSettingInput,
-          });
+          for (const { target, mode } of writes) {
+            await api<SailScopeEntry[]>(`/api/sail/${whereScopePath(target)}/${enc(automation)}`, {
+              method: "PUT",
+              body: { mode } satisfies UpdateSailSettingInput,
+            });
+          }
         } catch (error) {
-          failed.push(`${automation}: ${error instanceof Error ? error.message : String(error)}`);
+          failed.push(`${title}: ${error instanceof Error ? error.message : String(error)}`);
         }
       }
-      if (failed.length > 0) throw new Error(failed.join("; "));
+      if (failed.length > 0) throw new Error(failed.join("\n"));
     },
-    scope: { id: "sail-scope:board" },
-    onSettled: () => void queryClient.invalidateQueries({ queryKey: queryKeys.sailScopeAll }),
+    onSuccess: (_result, { changes, mode }) =>
+      toastManager.add({
+        type: "success",
+        title: `${changes.length} ${changes.length === 1 ? "automation" : "automations"} ${mode === "on" ? "on" : "in Preview"}`,
+      }),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: queryKeys.sailScopeAll }),
     onError: (error) =>
       toastManager.add({
         type: "error",
-        title: "Quick setup couldn't switch everything on",
+        title: "Couldn't switch everything on",
         description: error instanceof Error ? error.message : String(error),
       }),
   });
