@@ -8,7 +8,7 @@ import { Button } from "~/components/ui/button";
 import { toastManager } from "~/components/ui/toast";
 import { cn } from "~/lib/utils";
 import { formatRelativeTimeLabel } from "~/lib/timestampFormat";
-import { useCantManage } from "~/state/queries";
+import { useManageState } from "~/state/queries";
 import { useAcceptSuggestion, useRejectSuggestion, useSuggestions } from "~/state/suggestions";
 import { SettingsRow, SettingsSection } from "./shell/settingsLayout";
 import { foldDiff, lineDiff, parseEvidence, type DiffHunkLine } from "./suggestions.logic";
@@ -66,7 +66,8 @@ function OpenSuggestion({ suggestion: s, taskLinks }: { suggestion: SuggestionVi
   const [full, setFull] = useState(false);
   const needsComputer = s.target.kind === "skill";
   // It changes one of Sail's automations, which takes a device that can manage Cortex.
-  const refused = useCantManage() && s.target.kind === "automation";
+  const manages = useManageState();
+  const refused = manages !== "yes" && s.target.kind === "automation";
   const busy = accept.isPending || reject.isPending || refused;
   const onAccept = () =>
     accept.mutate(s.id, {
@@ -97,7 +98,7 @@ function OpenSuggestion({ suggestion: s, taskLinks }: { suggestion: SuggestionVi
           {s.rationale}
         </Markdown>
         {s.evidence.length > 0 ? <EvidenceList evidence={s.evidence} taskLinks={taskLinks} /> : null}
-        <Notes suggestion={s} refused={refused} />
+        <Notes suggestion={s} refused={refused && manages !== "reading"} />
         <div className="flex items-center justify-between gap-2">
           <span className="text-xs text-muted-foreground">{full ? "Proposed text" : "Changes"}</span>
           <Button size="micro" variant="ghost-muted" onClick={() => setFull(!full)}>

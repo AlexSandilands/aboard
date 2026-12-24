@@ -4,6 +4,7 @@ import {
   editorListSection,
   FIRST_SETTINGS_PAGE,
   isEditorPath,
+  isManagersPage,
   isPageShown,
   isTargetShown,
   isRunsTarget,
@@ -342,6 +343,10 @@ describe("pages by setup", () => {
     expect(shown(setup)).toHaveLength(11);
     for (const id of ["devices", "boards", "backups", "models", "skills"] as const)
       expect(pageInstead(id, setup)).toBeNull();
+  });
+
+  it("waits with the pages only a device that can manage Cortex has, and no others", () => {
+    expect(SETTINGS_PAGE_IDS.filter(isManagersPage).toSorted()).toEqual(["backups", "boards", "devices"]);
   });
 
   it("never opens a page that can be missing itself", () => {

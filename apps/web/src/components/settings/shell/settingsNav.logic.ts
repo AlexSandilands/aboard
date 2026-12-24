@@ -699,6 +699,10 @@ const PAGE_NEEDS: Partial<Record<SettingsPageId, PageNeeds>> = {
   skills: { needs: [["hasProvider", "hasSuggestions"]], instead: "providers" },
 };
 
+/** Whether only a device that can manage Cortex has the page. */
+export const isManagersPage = (page: SettingsPageId): boolean =>
+  PAGE_NEEDS[page]?.needs.some((some) => some.includes("manages")) ?? false;
+
 /** Whether the sidebar, search and the palette list a page. Not while its setup isn't known, so none flashes by. */
 export function isPageShown(page: SettingsPageId, setup: SettingsSetup): boolean {
   const rule = PAGE_NEEDS[page];

@@ -55,7 +55,7 @@ import { snapshotCardRects } from "~/components/board/cardMotion";
 import { applyBoardEvent, eventMovesCards } from "./boardReducer";
 import { EVENT_REFETCHES, RECONNECT_REFETCHES, followBoardReads, refetchAfterStreamClosed } from "./liveSync.logic";
 import { isOffline, useConnection } from "./connection";
-import { OFFLINE_GRACE_MS, SILENCE_MS, reconnectDelay } from "./connection.logic";
+import { type ManageState, OFFLINE_GRACE_MS, SILENCE_MS, manageState, reconnectDelay } from "./connection.logic";
 import { withPendingSettingsWrites } from "./settingsWrites";
 import { queryKeys, type SailRunsScope } from "./queryKeys";
 
@@ -179,16 +179,18 @@ export function useSessionInfo() {
     queryKey: queryKeys.session,
     queryFn: ({ signal }) => api<SessionInfo>(SESSION_PATH, { signal }),
     staleTime: Infinity,
+    // What says that the read failed reads this too: were mounting it a new try, the two would go round for ever.
+    retryOnMount: false,
   });
 }
 
-/**
- * Whether this device can manage Cortex (ADR 0051): change the Server pages, Sail's automations and Agent controls.
- * Undefined until the server has answered. When that couldn't be read it is not a no: the server refuses what it must.
- */
+/** Whether this device can manage Cortex (ADR 0051): change the Server pages, Sail's automations and Agent controls. */
+export const useManageState = (): ManageState => manageState(useSessionInfo());
+
+/** The same as a yes or a no; undefined while the server hasn't said, also when it couldn't be asked. */
 export function useCanManage(): boolean | undefined {
-  const { data, isError } = useSessionInfo();
-  return data ? data.canManage : isError ? true : undefined;
+  const state = useManageState();
+  return state === "yes" ? true : state === "no" ? false : undefined;
 }
 
 const NO_ASKS: ManageAsk[] = [];
@@ -196,8 +198,8 @@ const NO_ASKS: ManageAsk[] = [];
 /** The devices that ask to manage Cortex: only for one that can answer, and none for the others. */
 export const useManageAsks = (): readonly ManageAsk[] => useSessionInfo().data?.asks ?? NO_ASKS;
 
-/** Whether this device is known not to: what it can't change is then switched off. */
-export const useCantManage = (): boolean => useCanManage() === false;
+/** Whether what only such a device changes is switched off: until the server has said that this one can. */
+export const useCantManage = (): boolean => useManageState() !== "yes";
 
 /** The whole board: projects, task summaries and T3 status. Kept live by useBoardEvents. */
 export function useBoard() {

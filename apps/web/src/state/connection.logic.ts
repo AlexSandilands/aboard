@@ -46,11 +46,29 @@ export function nextPhase(phase: ConnectionPhase, event: ConnectionEvent): Conne
 /** What an edit made while offline answers: it was never sent. */
 export const OFFLINE_MESSAGE = "This board is offline, so nothing was saved. Try again once it has reconnected.";
 
+/** Whether this device can manage Cortex: `reading` until the server has said, `unread` when it couldn't be asked. */
+export type ManageState = "yes" | "no" | "reading" | "unread";
+
+/**
+ * An answer that was read stays the answer while a later read fails. With none, a failure stays one while it is tried
+ * again (the query itself is then as if never read), so what says so and its Try again don't go away under the pointer.
+ */
+export function manageState({
+  data,
+  errorUpdateCount,
+}: {
+  data: { canManage: boolean } | undefined;
+  errorUpdateCount: number;
+}): ManageState {
+  if (data) return data.canManage ? "yes" : "no";
+  return errorUpdateCount > 0 ? "unread" : "reading";
+}
+
 /**
  * What `EditingControls` does with what it wraps: `hidden` only for a pure edit action (`hideWhenArchived`) on an
  * archived board, which never takes an edit again; otherwise it stays on screen, `disabled` while the board takes no
  * edits, so what only reads (a title, a status, a settings page) is still there. `needsManage` is for what only a device
- * that can manage Cortex changes; not knowing yet whether this one can is no reason to switch it off.
+ * that can manage Cortex changes, and is off until the server has said that this one can.
  */
 export function editingControlsState(
   board: { archived: boolean; offline: boolean; canManage?: boolean | undefined },
@@ -60,7 +78,7 @@ export function editingControlsState(
     needsManage = false,
   }: { ofServer?: boolean; hideWhenArchived?: boolean; needsManage?: boolean } = {},
 ): "enabled" | "disabled" | "hidden" {
-  if (needsManage && board.canManage === false) return "disabled";
+  if (needsManage && board.canManage !== true) return "disabled";
   if (ofServer) return board.offline ? "disabled" : "enabled";
   if (board.archived && hideWhenArchived) return "hidden";
   return board.archived || board.offline ? "disabled" : "enabled";
