@@ -20,7 +20,7 @@ import type { Automation, AutomationConfig } from "./types.ts";
 
 // The config fields every agent automation shares: which runner, and its limits. An automation spreads
 // RUNNER_OPTION_SHAPE into its schema, RUNNER_FIELDS into its fields and RUNNER_DEFAULTS into its defaults; the
-// runner reads them back from the config with readRunnerOptions. Runner, budget, timeout and T3 access have board
+// runner reads them back from the config with readRunnerOptions. Runner, timeout and T3 access have board
 // defaults (the engine's agentDefaults), which the service lays over the automation's own defaults
 // (agentDefaultsFor): a scope only sets them to override the board.
 
@@ -54,17 +54,6 @@ export const RUNNER_FIELDS: SailField[] = [
     kind: "model",
     help: "From Models → Operations unless set here.",
     info: "Inherit uses the board's model for this kind of run, else the task's own: a custom model one of its labels picks, else its suggested tier. Models are set in Settings → Models.",
-  },
-  {
-    key: "budgetUsd",
-    label: "Headless budget",
-    kind: "number",
-    min: 0.5,
-    max: 100,
-    step: 0.5,
-    unit: "USD",
-    help: "Claude Code only.",
-    info: "Codex and Antigravity runs have no spending cap and report no cost: only the timeout stops them.",
   },
   {
     key: "timeoutMinutes",

@@ -788,7 +788,6 @@ export function createProjectsService(
           reviewSkill: null,
           reviewModel: null,
           planSkill: null,
-          variables: [],
           // Its folder's machine is where it runs, fixed.
           runOn: onMachine?.machineId ?? null,
           checklist: null,
@@ -864,11 +863,6 @@ export function createProjectsService(
             project: next,
             checkout: hooks.checkout ?? unknownCheckout,
           });
-        }
-        // Which projects a custom automation still needs a variable in shows on its row.
-        if (input.variables !== undefined) {
-          next.variables = input.variables;
-          fx.sail();
         }
         if (input.collapsed !== undefined) next.collapsed = input.collapsed;
         if (input.archived !== undefined)

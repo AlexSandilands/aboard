@@ -88,22 +88,6 @@ describe("model prices", () => {
     expect(cost).toBeCloseTo(4 + 20 + 0.2 + 5 + 8);
   });
 
-  it("lets an override add a model or correct one, defaulting cache rates to input", () => {
-    const overrides = {
-      "glm-4.6": { input: 0.6, output: 2.2 },
-      "claude-opus-5-5": { input: 1, output: 2, cacheRead: 0.1 },
-    };
-    expect(resolveModelPrice("glm-4.6", overrides)).toEqual({
-      input: 0.6,
-      output: 2.2,
-      cacheRead: 0.6,
-      cacheWrite5m: 0.6,
-      cacheWrite1h: 0.6,
-    });
-    expect(resolveModelPrice("claude-opus-5-5[1m]", overrides)?.input).toBe(1);
-    expect(estimateCostUsd("glm-4.6", tokens({ input: M }), overrides)).toBeCloseTo(0.6);
-  });
-
   it("never charges less for output, or more for a cache read, than for input", () => {
     const odd = Object.entries(MODEL_PRICES).filter(([, p]) => p.output < p.input || p.cacheRead > p.input);
     expect(odd).toEqual([]);
@@ -157,24 +141,23 @@ describe("LiteLLM prices", () => {
   });
 
   it("matches dated, bracketed and word-variant names, but never a newer version", () => {
-    expect(resolveModelPrice("claude-opus-5-5[1m]", {}, table)?.cacheWrite1h).toBe(8);
-    expect(resolveModelPrice("claude-haiku-4-5-20251001", {}, table)?.input).toBe(1);
-    expect(resolveModelPrice("gpt-6-astra-law", {}, table)?.input).toBe(10);
-    expect(resolveModelPrice("claude-opus-5-9", {}, table)).toBeNull();
-    expect(resolveModelPrice("gpt-6.2-sol", {}, table)).toBeNull();
+    expect(resolveModelPrice("claude-opus-5-5[1m]", table)?.cacheWrite1h).toBe(8);
+    expect(resolveModelPrice("claude-haiku-4-5-20251001", table)?.input).toBe(1);
+    expect(resolveModelPrice("gpt-6-astra-law", table)?.input).toBe(10);
+    expect(resolveModelPrice("claude-opus-5-9", table)).toBeNull();
+    expect(resolveModelPrice("gpt-6.2-sol", table)).toBeNull();
   });
 
-  it("puts overrides first, then the fetched list, then the built-in table", () => {
+  it("puts the fetched list before the built-in table", () => {
     const fetched: PriceTable = {
       entries: [{ key: "gpt-5.4", price: { input: 9, output: 9, cacheRead: 9, cacheWrite5m: 9, cacheWrite1h: 9 } }],
     };
-    expect(resolveModelPrice("gpt-5.4", {}, fetched)?.input).toBe(9);
-    expect(resolveModelPrice("gpt-5.4", { "gpt-5.4": { input: 1, output: 1 } }, fetched)?.input).toBe(1);
+    expect(resolveModelPrice("gpt-5.4", fetched)?.input).toBe(9);
     // A -pro model the fetched list lacks keeps its own built-in price instead of taking its base model's.
-    expect(resolveModelPrice("gpt-5.4-pro", {}, fetched)?.input).toBe(30);
+    expect(resolveModelPrice("gpt-5.4-pro", fetched)?.input).toBe(30);
     // A model only the built-in table knows still has a price.
-    expect(resolveModelPrice("o3", {}, fetched)?.input).toBe(2);
-    expect(estimateCostUsd("gpt-5.4", tokens({ input: M }), {}, fetched)).toBeCloseTo(9);
+    expect(resolveModelPrice("o3", fetched)?.input).toBe(2);
+    expect(estimateCostUsd("gpt-5.4", tokens({ input: M }), fetched)).toBeCloseTo(9);
   });
 });
 

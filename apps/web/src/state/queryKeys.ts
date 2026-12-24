@@ -39,7 +39,6 @@ export const queryKeys = {
   sailOrchestrateAll: ["sailOrchestrate"] as const,
   sailOrchestrate: (projectId: string) => ["sailOrchestrate", projectId] as const,
   sailRuns: (scope: SailRunsScope) => ["sailRuns", scope] as const,
-  modelPrices: ["modelPrices"] as const,
   /** The full detection; also the prefix of the CLI-only one, so invalidating it refreshes both. */
   agentModels: ["agentModels"] as const,
   userMcpServers: (provider: string) => ["providers", "mcpServers", provider] as const,
@@ -48,7 +47,6 @@ export const queryKeys = {
   machinePick: (taskId: string) => ["machinePick", taskId] as const,
   prFix: (linkId: string, harness: string | null) => ["prFix", linkId, harness] as const,
   mergeWarning: (linkId: string) => ["mergeWarning", linkId] as const,
-  templates: ["templates"] as const,
   /** Prefix of every project's recurring rules query. */
   recurring: ["recurring"] as const,
   recurringRules: (projectId: string) => ["recurring", projectId] as const,

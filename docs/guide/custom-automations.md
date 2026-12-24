@@ -2,7 +2,7 @@
 
 A custom automation is a Sail automation you define yourself: say what to watch for, and what to do. It
 sits in the Sail list next to the built-in ones, under **Yours**, with the same **Off / Preview / On** switches
-(and **Inherit** per project), and keeps to the same pause, caps and quiet hours. Click it in the list to see what it
+(and **Inherit** per project), and keeps to the same pause and limit on agents at once. Click it in the list to see what it
 does in one sentence, switch it on or off, **Edit** it, **Export** it or **Delete** it.
 
 ## Setting one up
@@ -33,10 +33,10 @@ says what to fix.
    command or script its inputs.
    - **Start an agent** on the task, with your prompt. The prompt can name `{{task.number}}`, `{{task.title}}`,
      `{{task.id}}`, `{{task.status}}`, `{{pr.url}}`, `{{project.name}}`, `{{project.path}}`,
-     `{{project.repo_url}}`, `{{automation.name}}`, your [variables](#variables) as `{{vars.name}}` and
+     `{{project.repo_url}}`, `{{automation.name}}` and your
      [inputs](#inputs-and-required-tools) as `{{inputs.name}}`; the task's title, labels, PR and description are added after it. Optionally name a
-     skill the agent should use, a model (inherit, a tier, a custom model or any provider's model), and whether to work on the task's pull request branch. The runner,
-     budget and timeout are the automation's settings under **Advanced** in the Sail list, like any agent automation's
+     skill the agent should use, a model (inherit, a tier, a custom model or any provider's model), and whether to work on the task's pull request branch. The runner
+     and timeout are the automation's settings under **Advanced** in the Sail list, like any agent automation's
      ([Sail](../features/sail.md#runners)). On a schedule the agent has no task: it runs headless in an empty
      temporary folder, not the project's own, and is told the project's name and folder (and not to edit the folder, which is only a request: nothing stops it); it can use the board's
      tools to find its work, with the same edit access as any Sail agent (it is told not to push to the default
@@ -63,7 +63,7 @@ says what to fix.
    - **Run a command** in the project's folder, with a timeout. The command is never filled in. It reads the task
      from environment variables instead: `ABOARD_TASK_NUMBER`, `ABOARD_TASK_TITLE`, `ABOARD_TASK_ID`,
      `ABOARD_TASK_STATUS`, `ABOARD_PR_URL`, `ABOARD_PROJECT_NAME`, `ABOARD_PROJECT_PATH`, `ABOARD_PROJECT_REPO_URL` and `ABOARD_AUTOMATION`, plus
-     `ABOARD_VAR_<NAME>` for each variable and `ABOARD_INPUT_<NAME>` for each input.
+     `ABOARD_INPUT_<NAME>` for each input.
      So a task title can't change your command line, even if it contains quotes, `;` or `&`. Commands run in `sh`,
      or in Windows PowerShell on Windows: read a value as `"$ABOARD_TASK_TITLE"` in sh and `$env:ABOARD_TASK_TITLE`
      in PowerShell. (Not cmd.exe: it fills `%VAR%` in before reading the line, so a title could add a command.)
@@ -106,12 +106,12 @@ bottom of each.
   a long-merged PR doesn't count as a merge either.
 - Each thing it acts on is done once: a task moving into Review twice gets two runs, but the same move never
   gets a second one, even if the first failed.
-- An agent action waits out quiet hours and counts against the agent caps. A command doesn't, but at most four
+- An agent action counts against the limit on agents at once. A command doesn't, but at most four
   commands run at once; the rest start as those finish.
 - A command that exits non-zero, or runs past its timeout (it's stopped), fails its run and puts the task under
   Needs attention. The run keeps the exit code and the end of its output, shown in the task panel's **Sail**
   section under **Output**.
-- In **Preview** (its own, or Preview everything), each run records what it would have run, under **What it would
+- In **Preview**, each run records what it would have run, under **What it would
   run**, and does nothing.
 
 ## Scripts
@@ -145,14 +145,12 @@ run.
       "repoUrl": "https://github.com/acme/aboard"
     },
     "inputs": { "trusted_logins": "octocat", "max_rounds": "3" },
-    "vars": { "jira_key": "PROJ" },
     "task": null,
     "pr": null
   }
   ```
 
-  `inputs` holds your [inputs](#inputs-and-required-tools) as text, keyed by name, and `vars` the project's
-  [variables](#variables). `repoUrl` is the repository the project folder's `origin` points at (empty without one).
+  `inputs` holds your [inputs](#inputs-and-required-tools) as text, keyed by name. `repoUrl` is the repository the project folder's `origin` points at (empty without one).
   `task` and `pr` are filled when
   the trigger has them (a schedule has neither). The same values are also in `ABOARD_*` environment variables, which is
   the way to read them in sh. Nothing is ever filled into the script's text: a `{{…}}` that names a placeholder is
@@ -184,7 +182,7 @@ The script prints **one JSON object per line** on stdout, one for each thing an 
 - **One agent starts for each item**, with your prompt, filled in with the item: `{{item.title}}`, `{{item.url}}`,
   or any other field (`{{item}}` is the whole line). A field the item doesn't have is left empty. The agent is also
   shown the whole item, marked as data. Each runs headless in its own empty folder, named after its key in the Sail
-  list and the run history, and counts against the agent caps and quiet hours like any agent.
+  list and the run history, and counts against the limit on agents at once like any agent.
 - **Printing nothing starts nothing.** That is a quiet run: no agent, no cost, and no entry in the history. A check
   that runs every five minutes and finds nothing to do leaves no trace.
 - At most 500 items are read, and 50 new ones are started in a pass; the rest wait for the next one.
@@ -208,9 +206,9 @@ next slot (or until you edit the automation), so a broken script doesn't run eve
 
 An agent that fails leaves its key marked failed. The board doesn't start that item again by itself, since the point is
 that it never repeats work: **retry** the run (`POST /api/sail/runs/<id>/retry`), or change what the script puts in
-the key. In both cases the board takes the same care as any retry: quiet hours, the caps and the switches still hold.
+the key. In both cases the board takes the same care as any retry: the limit and the switches still hold.
 
-A check starts only when an agent could: not in quiet hours, nor while the agent caps are full, and at most four
+A check starts only when an agent could: not while the most agents allowed at once are running, and at most four
 checks and commands run at once. **Preview runs the check for real**, so it can do whatever your script does, and
 records what each agent would have been told instead of starting it.
 
@@ -224,43 +222,6 @@ not start, steer or retry other agents, or merge. It can't be combined with allo
 Turn it off only when the agent has to reach outside, such as running `gh` to read a diff and post a review, and
 everyone who can write the text it reads is someone you trust. The editor warns, and so does the import page.
 
-## Variables
-
-Variables are values your automations read that differ by project, so one automation works everywhere without
-branching on the project's name: a Jira key, a team, a board id. Set them for every project under **Settings → Agent controls → Variables**, and override them for one project on the same page by picking that project
-in the section's menu, where you also see the value for all projects each override replaces.
-
-| Where           | How to read `jira_key`                                                   |
-| --------------- | ------------------------------------------------------------------------ |
-| A prompt        | `{{vars.jira_key}}`                                                      |
-| A command       | `$ABOARD_VAR_JIRA_KEY` in sh, `$env:ABOARD_VAR_JIRA_KEY` in PowerShell   |
-| A script        | `vars` in the JSON on stdin (`ctx["vars"]["jira_key"]`), or the variable |
-
-For example, a Python script that greets the project it runs in:
-
-```python
-import json, sys
-
-ctx = json.load(sys.stdin)
-print(f"Hello world, this is running in {ctx['project']['name']}")
-print("Jira project:", ctx["vars"]["jira_key"])
-```
-
-- **An automation that needs a variable doesn't run where it has none.** If a prompt, command or script names a
-  variable (as above) and a project has no value for it, that project gets no run. Its row says so in orange, "Needs
-  `jira_key` in: billing", and a dry run records the same. Once you set the value it starts from that moment, like
-  switching it on: what happened while the value was missing doesn't all run at once. A project can opt out of one by overriding it with an empty
-  value. To read a variable as optional, use `ctx["vars"].get("team", "")` in Python (or check the environment
-  variable yourself): a name the board doesn't see isn't required. The editor lists the variables it found under
-  **Variables it reads**, with the projects that have no value.
-- **The repository URL** needs no variable: `{{project.repo_url}}`, `$ABOARD_PROJECT_REPO_URL` and `project.repoUrl`
-  on stdin hold `https://github.com/<owner>/<repo>`, read from the project folder's `origin`. It is empty for a project
-  with no folder or no `origin`, and never stops a run.
-- **Not for secrets.** Values are plain text and show in dry runs, previews, run details and backups. Keep tokens in
-  your own environment or a credential store.
-- A shared file never carries your variables' values; importing one lists the variables it reads and where they are
-  missing.
-
 ## Inputs and required tools
 
 An agent action can declare **Inputs** and **Required tools**, so one prompt works for whoever uses it. A command or
@@ -269,7 +230,12 @@ script can declare inputs too.
 - An **input** is a named value (text, a number or yes / no) that the prompt reads as `{{inputs.name}}`: a JQL query,
   a look-back in days, whether to ask for approval. A command or script reads it as `ABOARD_INPUT_<NAME>`
   (`$ABOARD_INPUT_LOOK_BACK`), or a script from `inputs` on stdin. Each has a label and a value. Change the value in
-  the editor instead of the prompt or the code. Unlike a variable, an input is the same in every project.
+  the editor instead of the prompt or the code. An input is the same in every project: where a value differs by
+  project, a Jira key say, make one automation for each. Values are plain text and show in previews, run details and
+  backups, so keep tokens in your own environment or a credential store.
+- The **repository URL** needs no input: `{{project.repo_url}}`, `$ABOARD_PROJECT_REPO_URL` and `project.repoUrl`
+  on stdin hold `https://github.com/<owner>/<repo>`, read from the project folder's `origin`. It is empty for a project
+  with no folder or no `origin`, and never stops a run.
 - A **required tool** is a slot for a kind of tool the automation needs but can't name, since people use different MCP
   servers: "Jira tools", say, for searching issues. You fill the slot with tools of your own servers, one per line, as
   for **Allowed tools**. They are allowed to the agent like any allowed tool, and the prompt is told which tools
@@ -348,7 +314,7 @@ check script, inputs, allowed tools...) with the agent's reason, and:
 A newer proposal takes the place of the one before.
 
 With the `aboard-automations` skill, which the board installs for your agents ([connecting agents](connect-agents.md)), the
-agent knows how to pick a trigger and action, use your variables, inputs and tool slots, write a script that fails
+agent knows how to pick a trigger and action, use inputs and tool slots, write a script that fails
 loudly and treats what it reads as data, and test it before handing it over. Without it the agent still has the tool,
 just less guidance.
 
@@ -358,6 +324,20 @@ on each automation as **Ask an agent to change this** (it hands over the automat
 [change](#changes-to-one-you-have); for a built-in it tells you which settings to change) and on a failed run as **Ask an agent to fix**
 (with the error and the end of its output). There's no chat box: the agent works in your own session, and what it
 makes arrives switched off, under **Needs you**.
+
+## Automations that used variables
+
+Automations used to be able to read **variables**, values you set per project. When you upgraded, each variable an
+automation reads became one of its inputs, holding the value it had for all projects, or else the one its projects
+shared. In a project where the value was another one, or there was none, the automation was switched off. One whose
+script reads its variables in a way that couldn't be changed safely, or has a `vars` of its own that looks the same, was
+switched off everywhere: change the script to read `inputs`, or give its own `vars` another name, then switch it back
+on. Saving it as it was doesn't let you switch it on. The automation's page says what happened and what the other
+values were, until you edit it or switch it on, so note them down first if you want an automation for each value. Until
+then you can't switch it on by saying yes to your connector, nor on its review page: open it with **Edit**, check it and
+save it. One that was switched off everywhere has no value to run with, or a script that wouldn't work, so its switches
+wait for that too. A change an agent had already proposed can't be applied if it has the same problem: ask for a new
+version.
 
 ## Commands and scripts run on your machine
 

@@ -1,9 +1,9 @@
 import { z } from "zod";
 import { TaskStatus } from "../schemas.ts";
-import { isoDate } from "../templates.ts";
 
-// Recurring tasks: a Sail automation that creates a task from a template on a schedule. A rule belongs to one
-// project; the schedule maths here is shared so the UI can show when a rule is next due (docs/features/sail.md).
+// Recurring tasks: a Sail automation that creates a task on a schedule. A rule belongs to one project and holds the
+// title, details and labels of the tasks it makes; the schedule maths here is shared so the UI can show when a rule is
+// next due (docs/features/sail.md).
 
 export const RECURRING_NAME_MAX = 80;
 export const RECURRING_EVERY_DAYS_MAX = 365;
@@ -52,10 +52,14 @@ export const RecurringRule = z.object({
   id: z.string(),
   projectId: z.string(),
   name: z.string(),
-  /** The template the tasks are made from; null once it was deleted, and the rule fails until it is changed. */
-  templateId: z.string().nullable(),
+  /** The title of each task it makes. May hold {{date}} and {{project}} (renderRuleText). */
+  taskTitle: z.string(),
+  /** Each task's description, with the same placeholders; blank for none. */
+  details: z.string(),
+  /** Each task's labels, normalised. */
+  labels: z.array(z.string()),
   schedule: RecurringSchedule,
-  /** Whether the tasks it creates carry the Sail flag (On). */
+  /** On: its tasks go to Planned with a one-step plan and the Sail flag, so Sail starts them. Off: to Backlog. */
   flagSail: z.boolean(),
   enabled: z.boolean(),
   /**
@@ -89,8 +93,10 @@ export type RecurringRuleView = z.infer<typeof RecurringRuleView>;
 
 export const CreateRecurringRuleInput = z.object({
   name: z.string().trim().min(1).max(RECURRING_NAME_MAX),
-  /** A template (id) board-wide or in the rule's project. */
-  templateId: z.string().min(1),
+  taskTitle: z.string().trim().min(1),
+  details: z.string().optional(),
+  /** Normalised by the server; see normalizeLabels. */
+  labels: z.array(z.string()).optional(),
   schedule: RecurringSchedule,
   flagSail: z.boolean().optional(),
   enabled: z.boolean().optional(),
@@ -103,6 +109,17 @@ export type UpdateRecurringRuleInput = z.infer<typeof UpdateRecurringRuleInput>;
 const DAY_MS = 86_400_000;
 
 const pad = (n: number): string => String(n).padStart(2, "0");
+
+/** Local calendar date as YYYY-MM-DD. */
+export const isoDate = (date: Date): string =>
+  `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+
+/** Fills {{date}} (the day the task is made) and {{project}} (its project's title); any other `{{…}}` stays as written. */
+export function renderRuleText(text: string, context: { date: Date; project: string }): string {
+  return text.replace(/\{\{\s*(date|project)\s*\}\}/gi, (_match, key: string) =>
+    key.toLowerCase() === "date" ? isoDate(context.date) : context.project,
+  );
+}
 
 /** A local wall-clock stamp, `YYYY-MM-DDTHH:mm:ss`: what a rule's cursor holds, and sorts as text. */
 export const localStamp = (date: Date): string =>

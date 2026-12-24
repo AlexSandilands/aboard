@@ -142,10 +142,7 @@ export function registerSystemRoutes(app: Hono, { services, integrations, config
       if (config.role === "cortex" && (input.backupDir !== undefined || input.backupRemote !== undefined)) {
         throw new AppError("VALIDATION", "A board in the cloud backs up to the repository its deploy key is for");
       }
-      const settings = services.settings.update(input);
-      // Switching the price fetch back on fetches now if the list is a day old, not at the next hourly check.
-      if (input.modelPriceFetch === true) void integrations.modelPrices.refresh().catch(() => undefined);
-      return c.json(settings);
+      return c.json(services.settings.update(input));
     }),
   );
 
@@ -153,16 +150,6 @@ export function registerSystemRoutes(app: Hono, { services, integrations, config
   app.post(
     "/api/settings/time-zone",
     handle(async (c) => c.json(services.settings.fillTimeZone((await parseBody(c, FillTimeZoneInput)).timeZone))),
-  );
-
-  // LiteLLM's model prices: where usage estimates' prices come from, and Refresh now (at most once a minute).
-  app.get(
-    "/api/model-prices",
-    handle((c) => c.json(integrations.modelPrices.status())),
-  );
-  app.post(
-    "/api/model-prices/refresh",
-    handle(async (c) => c.json(await integrations.modelPrices.refresh({ force: true }))),
   );
 
   app.post(

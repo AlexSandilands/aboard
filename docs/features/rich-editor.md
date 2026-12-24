@@ -52,7 +52,7 @@ lines, nothing nests in a heading. TipTap's chords that would nest blocks anyway
   never sends a change, so the stored text keeps its CRLF); a lone `\r` falls back.
 
 Other text opens in the textarea, with "Editing as plain Markdown" under it and the image thumbnails below. The
-choice is made when the text arrives from outside (opening the editor, a template filling the palette), never
+choice is made when the text arrives from outside (opening the editor), never
 while typing, so the editor doesn't swap under the cursor.
 
 ### Loading
@@ -64,7 +64,7 @@ input falls back to the textarea and says the editor couldn't load; the next edi
 
 ## Decisions
 
-- **Markdown stays the stored format.** Agents read and write it over MCP, and it is what backups, templates and
+- **Markdown stays the stored format.** Agents read and write it over MCP, and it is what backups and
   the rendered view use. The editor is a view, so its rules are about not changing text.
 - **Line based, with the source in attributes.** A CommonMark round trip (remark, prosemirror-markdown) normalizes
   spacing and markers, so opening a description and leaving would rewrite it. Keeping each line as a block makes

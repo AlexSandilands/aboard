@@ -102,24 +102,21 @@ describe("Sail on a machine", () => {
     ]);
   });
 
-  it("puts a machine's number back on the board's without lifting its cap or its quiet hours", async () => {
+  it("puts a machine's number back on the board's", async () => {
     const { board, machine } = await setup();
     const { sail } = board.services;
-    const quietHours = { enabled: true, start: "20:00", end: "08:00" };
-    const kept = { dailySpendCapUsd: 5, quietHours };
-    sail.setMachineLimits(machine.id, { maxConcurrent: 3, ...kept });
-
-    expect(sail.setMachineLimits(machine.id, { maxConcurrent: null })).toMatchObject({
-      set: kept,
-      limits: { maxConcurrent: sail.engine().maxConcurrent, ...kept },
-    });
-    expect(sail.machineLimits(machine.id).set).not.toHaveProperty("maxConcurrent");
-    expect(board.integrations.sailSync.machines()[0]!.ownLimits).toEqual(["dailySpendCapUsd", "quietHours"]);
+    sail.setMachineLimits(machine.id, { maxConcurrent: 3 });
+    expect(board.integrations.sailSync.machines()[0]!.ownLimits).toEqual(["maxConcurrent"]);
 
     // With nothing left of its own, it has no limits of its own.
-    sail.setMachineLimits(machine.id, { reset: true });
+    expect(sail.setMachineLimits(machine.id, { maxConcurrent: null })).toMatchObject({
+      set: null,
+      own: false,
+      limits: { maxConcurrent: sail.engine().maxConcurrent },
+    });
+    expect(board.integrations.sailSync.machines()[0]!.ownLimits).toEqual([]);
     sail.setMachineLimits(machine.id, { maxConcurrent: 2 });
-    expect(sail.setMachineLimits(machine.id, { maxConcurrent: null })).toMatchObject({ set: null, own: false });
+    expect(sail.setMachineLimits(machine.id, { reset: true })).toMatchObject({ set: null, own: false });
   });
 
   it("carries Pause Sail and the machine's own limits, and says whether they arrived", async () => {
@@ -134,9 +131,6 @@ describe("Sail on a machine", () => {
     expect(board.integrations.sailSync.machines()).toMatchObject([
       { pauseDelivered: false, ownLimits: ["maxConcurrent"] },
     ]);
-    // Its own number only: the other limits still come from the board's.
-    board.services.sail.updateEngine({ dailyRunCap: 7 });
-    expect(board.services.sail.machineLimits(machine.id).limits).toMatchObject({ maxConcurrent: 3, dailyRunCap: 7 });
 
     await link(true);
     await sync();

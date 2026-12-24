@@ -356,7 +356,7 @@ export function createSailRunsRepo(sql: Sql) {
       sql.run("UPDATE sail_runs SET starts_agent = ? WHERE id = ?", startsAgent ? 1 : 0, id);
     },
     /**
-     * On a cloud server: the machine a run's agent went to (`086_sail_run_ran_on.sql`), whose caps it counts toward.
+     * On a cloud server: the machine a run's agent went to (`086_sail_run_ran_on.sql`), whose runs today it is one of.
      * Not part of SailRun, so a save of the run leaves it as it is.
      */
     setRanOn(id: string, machineId: string): void {

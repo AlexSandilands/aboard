@@ -296,7 +296,6 @@ describe("resolveT3Project", () => {
     reviewSkill: null,
     reviewModel: null,
     planSkill: null,
-    variables: [],
     position: "a0",
     collapsed: false,
     archivedAt: null,

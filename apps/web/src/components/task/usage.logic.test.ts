@@ -58,9 +58,6 @@ describe("price source", () => {
     expect(priceSourceText({ source: "built_in", asOf: "2026-11-11", status: "unavailable" })).toBe(
       "the board's built-in list prices (as of 2026\u201111\u201111; LiteLLM's list unavailable)",
     );
-    expect(priceSourceText({ source: "built_in", asOf: "2026-11-11", status: "off" })).toBe(
-      "the board's built-in list prices (as of 2026\u201111\u201111; fetching is off)",
-    );
   });
 });
 

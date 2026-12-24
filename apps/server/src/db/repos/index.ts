@@ -34,7 +34,6 @@ import { createSkillChoicesRepo, createSkillsRepo } from "./skills.ts";
 import { createSocialRepo } from "./social.ts";
 import { createSql } from "./sql.ts";
 import { createSuggestionsRepo } from "./suggestions.ts";
-import { createTemplatesRepo } from "./templates.ts";
 import { createTasksRepo } from "./tasks.ts";
 import { createTaskSessionRequestsRepo } from "./taskSessionRequests.ts";
 import { createWorkingCopiesRepo } from "./workingCopies.ts";
@@ -72,7 +71,6 @@ export function createRepos(db: Db, { inCloud = false }: { inCloud?: boolean } =
     settings: createSettingsRepo(sql),
     skills: createSkillsRepo(sql),
     skillChoices: createSkillChoicesRepo(sql),
-    templates: createTemplatesRepo(sql),
     sailSettings: createSailSettingsRepo(sql),
     sailRuns: createSailRunsRepo(sql),
     sailRecurring: createSailRecurringRepo(sql),

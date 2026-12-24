@@ -1,5 +1,4 @@
 import {
-  AutomationVariables,
   normalizeWorkspaceKey,
   type PlanSkillRef,
   type Project,
@@ -27,7 +26,6 @@ interface ProjectRow {
   review_skill_json: string | null;
   review_model_json: string | null;
   plan_skill_json: string | null;
-  variables_json: string;
   run_on: string | null;
   checklist_json: string | null;
   position: string;
@@ -52,8 +50,6 @@ const toProject = (r: ProjectRow): Project => ({
   reviewSkill: parseJson<ReviewSkillRef>(r.review_skill_json),
   reviewModel: overrideValue(parseModelChoice(parseJson(r.review_model_json))),
   planSkill: parseJson<PlanSkillRef>(r.plan_skill_json),
-  // A row that no longer parses (a cap lowered later) reads as no overrides rather than breaking the board.
-  variables: AutomationVariables.catch([]).parse(parseJson(r.variables_json) ?? []),
   runOn: r.run_on,
   // A check that no longer keeps the rules is left out rather than the whole list (readChecklist).
   checklist: readChecklist(parseJson(r.checklist_json)),
@@ -79,7 +75,6 @@ const toRow = (p: Project): ProjectRow => ({
   review_skill_json: p.reviewSkill ? JSON.stringify(p.reviewSkill) : null,
   review_model_json: overrideValue(p.reviewModel) ? JSON.stringify(p.reviewModel) : null,
   plan_skill_json: p.planSkill ? JSON.stringify(p.planSkill) : null,
-  variables_json: JSON.stringify(p.variables),
   run_on: p.runOn ?? null,
   checklist_json: p.checklist ? JSON.stringify(p.checklist) : null,
   position: p.position,

@@ -23,9 +23,7 @@ import {
 import { actionModelLabel, parseAllowedTools, type CustomForm } from "./customAutomations.logic";
 import { InputValueControl } from "./InputsAndSlots";
 import { ScriptWarning } from "./ScriptWarning";
-import { VariableNeedsList } from "./VariablesEditor";
 import { DraftProjects } from "./WhereItRuns";
-import { variableNeeds } from "./variables.logic";
 
 /** A file bigger than this isn't an automation. */
 const FILE_MAX_BYTES = 500_000;
@@ -82,15 +80,6 @@ export function CustomAutomationImportForm({
   // "Edit first": the builder, opened on what this would import.
   const [editing, setEditing] = useState<{ form: CustomForm; confirmScript: boolean } | null>(null);
   const settings = useSettings().data;
-  const boardVariables = settings?.automationVariables ?? [];
-  const needs =
-    bundle && draft
-      ? variableNeeds(
-          bundle.action,
-          boardVariables,
-          draft.everywhere ? projects : projects.filter((p) => draft.projectIds.includes(p.id)),
-        )
-      : [];
 
   const load = (next: AutomationBundle) => {
     setBundle(next);
@@ -386,15 +375,6 @@ export function CustomAutomationImportForm({
                     </div>
                   ))}
                 </div>
-              </Section>
-            ) : null}
-
-            {needs.length > 0 ? (
-              <Section
-                title="Variables it reads"
-                hint="Set their values under Agent controls → Variables, for every project or for one."
-              >
-                <VariableNeedsList needs={needs} />
               </Section>
             ) : null}
 

@@ -106,7 +106,7 @@ export function automationSentence(
         ? "When a task's PR is reviewed, green and mergeable, merge it: into its epic's branch if the epic has one, or into main if you flagged the task Auto-merge."
         : "When a task's PR into its epic's branch is reviewed, green and mergeable, merge it into that branch. Into main is off, so nothing merges into main.";
     case SAIL_RECURRING:
-      return "Make a task from a template whenever a recurring rule, in any project, comes due.";
+      return "Make a task whenever a recurring rule, in any project, comes due.";
     case AUTO_ARCHIVE:
       return `Archive tasks that have been in Done for ${plural(num(config, "days", 14), "day")}, and finished epics with their tasks.`;
     default:
@@ -116,24 +116,9 @@ export function automationSentence(
 
 const usd = (n: number) => `$${n.toFixed(2)}`;
 
-/** The engine's limits in one line, for the status strip: "1 at a time · no caps · quiet 22:00–07:00 (off)". */
-export function limitsSummary(
-  engine: Pick<SailEngineSettings, "maxConcurrent" | "dailyRunCap" | "dailySpendCapUsd" | "quietHours" | "dryRun">,
-): string {
-  const caps = [
-    engine.dailyRunCap !== null && `${plural(engine.dailyRunCap, "run")} a day`,
-    engine.dailySpendCapUsd !== null && `${usd(engine.dailySpendCapUsd)} a day`,
-  ].filter((c): c is string => typeof c === "string");
-  const quiet = engine.quietHours.enabled
-    ? `quiet ${engine.quietHours.start}–${engine.quietHours.end}`
-    : "no quiet hours";
-  return [
-    `${engine.maxConcurrent} at a time`,
-    caps.length > 0 ? caps.join(", ") : "no caps",
-    quiet,
-    ...(engine.dryRun ? ["dry run"] : []),
-  ].join(" · ");
-}
+/** The engine's limit, for the status strip: "1 at a time". */
+export const limitsSummary = (engine: Pick<SailEngineSettings, "maxConcurrent">): string =>
+  `${engine.maxConcurrent} at a time`;
 
 /** Today's runs and spend for the strip: "7 runs today · $1.12". */
 export function todaySummary(today: { agentRuns: number; spendUsd: number }): string {

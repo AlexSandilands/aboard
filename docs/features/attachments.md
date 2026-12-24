@@ -114,7 +114,7 @@ A row whose ids aren't ids is never turned into a path. See [backup.md](backup.m
   type, size and signature. Agents that attach screenshots shrink them themselves (JPEG or WebP at a sensible
   width); the server refuses what is over the cap rather than re-encoding it.
 - **A token in the text, not a column.** The text stays the one source of what is shown where, and it travels
-  through copy, templates and backups unchanged.
+  through copy and backups unchanged.
 - **Launch images beside the prompt, not in it.** The prompt goes to an agent as written, and a token there would
   mean nothing to it; T3 and the path lines are how agents get them.
 - **Project launches leave images unclaimed.** Giving them to each planned task would copy one screenshot onto many

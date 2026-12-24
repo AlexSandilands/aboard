@@ -8,8 +8,8 @@ A project's gear in the sidebar, or right-clicking the project, opens Settings o
 
 The left side of the window lists every page under five headings; Settings opens on **General**. Click a page to open
 it. The **×** at the top right, **Esc**, a click outside
-the window or **Ctrl/Cmd ,** again closes it and returns to the board as you left it. While an editor is open (a
-template, an automation, a recurring rule) a click outside and **Ctrl/Cmd ,** do nothing, so a half-filled form isn't
+the window or **Ctrl/Cmd ,** again closes it and returns to the board as you left it. While an editor is open (an
+automation, a recurring rule) a click outside and **Ctrl/Cmd ,** do nothing, so a half-filled form isn't
 lost by accident. On a narrow window the list
 is a strip of icons, one per page; its search button shows the full list. On a phone the page's name at the top opens the
 list, with a search button beside it.
@@ -18,7 +18,7 @@ list, with a search button beside it.
 
 The box above the list searches every setting. A page whose name matches comes first. Press **/** or **Ctrl/Cmd F** to jump to it while the list is showing
 (on a narrow window, open the list first), then type: the results take the list's place, each with the page and section it is in beneath its name.
-It matches names first, then other names people know a setting by ("dark mode", "agy", "budget") and its
+It matches names first, then other names people know a setting by ("dark mode", "agy", "parallel") and its
 description, and every word you type has to match. **↑ ↓** move through the results, **Enter** opens one, and
 **Esc** clears the box. Opening a result goes to its page, opens the folded section it is in (one automation under
 Sail, say), scrolls to it and marks it for a moment. A setting that only shows in some states (the
@@ -41,20 +41,20 @@ above instead.
 |              | **Appearance**                                | [Colors & themes](#appearance), contrast, glass, sidebar banner, priority lane and its pinned height, scroll to a task, the task's side nav, the Sail countdown on lanes, panel animations, fonts                                                                    |
 |              | **Keybindings**                               | [Shortcuts](using-the-board.md#keyboard) by group (General, Navigation, Layout, Tasks), with a search box                                                                                                                                                            |
 | **Workflow** | **Projects**                                  | For the project chosen at the top: its name, icon, repository, its folder on a machine and the machine it runs on, its checks, its overrides and the danger zone. Then the archived projects                                                                         |
-|              | **Tasks**                                     | [Templates](templates.md), [Review](local-review.md), [Planning](using-the-board.md#planning-several-tasks-at-once) (planning skill), recently deleted tasks and how long they are kept                                                                              |
+|              | **Tasks**                                     | [Review](local-review.md), [Planning](using-the-board.md#planning-several-tasks-at-once) (planning skill), recently deleted tasks and how long they are kept                                                                              |
 |              | **Source control & issues**                   | [GitHub](hosting.md#github), ticket systems, [issue import](importing-issues.md)                                                                                                                                                                                     |
 | **Agents**   | [**Providers**](#providers)                   | Which agents your machines use                                                                                                                                                                                                                                       |
-|              | [**Models**](#models)                         | The Light, Standard and Deep tiers and custom models picked by a task label, Operations (the model each kind of run uses), model prices                                                                                                                              |
+|              | [**Models**](#models)                         | The Light, Standard and Deep tiers and custom models picked by a task label, Operations (the model each kind of run uses)                                                                                                                              |
 |              | [**Skills**](#skills)                         | The skills every machine's agents get, and [suggested changes](#suggested-changes)                                                                                                                                                                                   |
 |              | **Custom hand-offs**                          | Your own saved prompts for the hand-off menu ([using the board](using-the-board.md#custom-hand-offs))                                                                                                                                                                |
 | **Sail**     | [**Automations**](sail.md)                    | Status, Needs you, and every automation and [your own](custom-automations.md) in one list; the **Runs** tab has the [run history](sail.md#run-history)                                                                                                               |
-|              | [**Agent controls**](sail.md#limits)          | Caps, quiet hours, Preview everything, variables                                                                                                                                                                                                                     |
+|              | [**Agent controls**](sail.md#limits)          | How many agents run at once, and the defaults for agent runs                                                                                                                                                                                                                     |
 | **Server**   | [**Cortex**](fleet.md)                        | Cortex and its machines on a map or in a list, each machine's settings, its [time zone](hosting.md#its-time-zone), and [moving the server](hosting.md#moving-your-server)                                                                                                                                      |
 |              | [**Sign-in & devices**](hosting.md#your-devices) | How you sign in, and every browser, app and agent that may use the server                                                                                                                                                                                         |
 |              | [**Boards**](boards.md)                       | Your boards, and board files                                                                                                                                                                                                                                         |
 |              | [**Backups**](configuration.md#backup-and-restore) | Backing up this board to GitHub and a bucket                                                                                                                                                                                                                    |
 
-Settings are the same on [every board](boards.md#what-boards-share) of the server. **Projects**, **Backups**, templates,
+Settings are the same on [every board](boards.md#what-boards-share) of the server. **Projects**, **Backups**,
 suggestions and recently deleted tasks are the open board's.
 
 - **Sign-in & devices** only shows on a server people sign in to, or on your own computer once
@@ -99,8 +99,6 @@ their own project menu instead:
 
 - **Recurring tasks**: pick a project to see only its rules, with example rules to add.
 - **Runs**: the run history's own **Project** filter.
-
-So does **Agent controls › Variables**: pick a project to edit its variables, with those for every project shown beneath.
 
 Where each automation runs in each project is its **Where it runs** table, or the lane's Sail pill.
 
@@ -193,8 +191,8 @@ its last report with how old it is; one that didn't answer says why, and one tha
 older version offers **Update**. **Rescan** on a card asks that machine again; **Rescan all** asks every connected
 one.
 
-Editing a template, a custom automation or a recurring rule opens it as a page of its own; the top bar shows where
-you are (**Settings / Tasks / Template: Bug**), and **Esc** or **Cancel** goes back to the list.
+Editing a custom automation or a recurring rule opens it as a page of its own; the top bar shows where
+you are (**Sail / Automations / Recurring task: Dependency bumps**), and **Esc** or **Cancel** goes back to the list.
 
 ## Skills
 

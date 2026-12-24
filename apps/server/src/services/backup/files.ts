@@ -105,7 +105,6 @@ export function dumpFiles(dump: BoardDump): Map<string, string> {
   add(ROOT_FILES.label_colors, rowsJson(dump.label_colors));
   add(ROOT_FILES.task_relations, rowsJson(dump.task_relations));
   add(ROOT_FILES.counters, rowsJson(dump.counters));
-  add(ROOT_FILES.task_templates, rowsJson(dump.task_templates));
   add(ROOT_FILES.sail_settings, rowsJson(dump.sail_settings));
   add(ROOT_FILES.sail_recurring, rowsJson(dump.sail_recurring));
   add(ROOT_FILES.sail_custom, rowsJson(dump.sail_custom));
@@ -190,6 +189,8 @@ export function writeDumpDir(
   const removed = [...filesUnder(dir, TASKS_DIR), ...filesUnder(dir, EVENTS_DIR)].filter((path) => !files.has(path));
   // Where Sail's switches were until `sail.json`.
   if (existsSync(join(dir, LEGACY_SAIL_BACKUP_FILE))) removed.push(LEGACY_SAIL_BACKUP_FILE);
+  // A board has no templates any more, and the file would bring its old ones back into a restore.
+  if (existsSync(join(dir, ROOT_FILES.task_templates))) removed.push(ROOT_FILES.task_templates);
   for (const path of removed) rmSync(join(dir, path));
   removeEmptyDirs(join(dir, TASKS_DIR));
   if (attachmentsDir) {
@@ -251,7 +252,7 @@ export function readDumpDir(dir: string): BoardDump {
     // Absent in backups taken before relations existed.
     task_relations: existsSync(join(dir, ROOT_FILES.task_relations)) ? root(ROOT_FILES.task_relations) : [],
     counters: root(ROOT_FILES.counters),
-    // Folders written before templates existed have no such file.
+    // Only folders from when boards had templates have this file.
     task_templates: existsSync(join(dir, ROOT_FILES.task_templates)) ? root(ROOT_FILES.task_templates) : [],
     // Optional: folders written before Sail don't have it.
     ...(sailFile ? { sail_settings: root(sailFile) } : {}),

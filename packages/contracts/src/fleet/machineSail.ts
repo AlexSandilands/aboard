@@ -14,11 +14,10 @@ export const FLEET_SAIL_PATH = "/fleet/sail";
  * `PUT /api/sail/fleet/:id/limits`: a machine's limits, partially. Only what is sent becomes its own.
  * `maxConcurrent: null` puts that number alone back on the board's, and `reset` every limit.
  */
-export const UpdateSailLimitsInput = SailLimits.extend({
-  quietHours: SailLimits.shape.quietHours.partial(),
-})
-  .partial()
-  .extend({ maxConcurrent: SailLimits.shape.maxConcurrent.nullish(), reset: z.literal(true).optional() });
+export const UpdateSailLimitsInput = SailLimits.partial().extend({
+  maxConcurrent: SailLimits.shape.maxConcurrent.nullish(),
+  reset: z.literal(true).optional(),
+});
 export type UpdateSailLimitsInput = z.infer<typeof UpdateSailLimitsInput>;
 
 /**

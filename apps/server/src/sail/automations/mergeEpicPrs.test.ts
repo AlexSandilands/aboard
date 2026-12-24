@@ -443,6 +443,7 @@ describe("merge into epic branch", () => {
       engine: s.sail.engine(),
       now: new Date(),
       board: null,
+      dryRun: false,
       projects: [{ project: s.projects.get(task.projectId), config: {}, dryRun: false }],
     };
     for (let i = 0; i < MERGE_ATTEMPTS + 1; i++) {

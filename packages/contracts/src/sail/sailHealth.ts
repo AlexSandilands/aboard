@@ -8,7 +8,6 @@ import {
   type SailHint,
   type SailAutomation,
   type SailConfig,
-  type SailEngineSettings,
 } from "./sail.ts";
 
 // How each automation is doing: its week in numbers, the tuning hints read from them, and auto-pause
@@ -208,28 +207,4 @@ export function automationHints(input: AutomationHintInput): SailHint[] {
     }
   }
   return hints;
-}
-
-/** Sail-wide hints: today's run or spend cap reached, so agent runs wait until tomorrow. */
-export function engineHints(input: {
-  engine: Pick<SailEngineSettings, "dailyRunCap" | "dailySpendCapUsd">;
-  today: { agentRuns: number; spendUsd: number };
-  /** Today's local date, so the hint is new each day. */
-  date: string;
-}): SailHint[] {
-  const { engine, today, date } = input;
-  const runs = engine.dailyRunCap !== null && today.agentRuns >= engine.dailyRunCap;
-  const spend = engine.dailySpendCapUsd !== null && today.spendUsd >= engine.dailySpendCapUsd;
-  if (!runs && !spend) return [];
-  return [
-    {
-      id: `daily_cap:${date}`,
-      automation: null,
-      tone: "warning",
-      text: runs
-        ? `Today's run cap (${engine.dailyRunCap}) is reached: no agent runs start until tomorrow.`
-        : `Today's spend cap ($${engine.dailySpendCapUsd}) is reached: no agent runs start until tomorrow.`,
-      action: { kind: "open_limits", label: "See limits" },
-    },
-  ];
 }

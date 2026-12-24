@@ -40,7 +40,6 @@ const schema = z.object({
   targets: z.enum(TARGETS),
   /** What the agent follows. The built-in entry is the board's own, carried in the prompt. */
   skill: ReviewSkillRef,
-  budgetUsd: RUNNER_OPTION_SHAPE.budgetUsd,
   timeoutMinutes: RUNNER_OPTION_SHAPE.timeoutMinutes,
   modelChoice: RUNNER_OPTION_SHAPE.modelChoice,
 });
@@ -53,7 +52,6 @@ const defaults: ImproveConfig = {
   maxSuggestions: 3,
   targets: "all",
   skill: { source: "builtin" },
-  budgetUsd: 5,
   timeoutMinutes: 60,
   modelChoice: INHERIT,
 };
@@ -270,7 +268,7 @@ export const improveAutomations = defineAutomation({
       info: "Built-in: the board's own, which is part of this automation.",
     },
     ...runnerFields("improve")
-      .filter((f) => ["modelChoice", "budgetUsd", "timeoutMinutes"].includes(f.key))
+      .filter((f) => ["modelChoice", "timeoutMinutes"].includes(f.key))
       .map((f) =>
         f.key === "modelChoice"
           ? {
@@ -350,7 +348,7 @@ export const improveAutomations = defineAutomation({
       .map((a) => a.title);
     const skills = improveSkills(services, project.id, [...ran]);
     const runActor = improveRunActor(run.id);
-    // Held to its limits however it ends: a run that writes six suggestions and then runs out of budget is the one
+    // Held to its limits however it ends: a run that writes six suggestions and then runs out of time is the one
     // most likely to have gone wrong, and its suggestions are still open.
     const holdToLimits = () =>
       services.suggestions.limitRun(

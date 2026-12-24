@@ -345,6 +345,25 @@ describe("sharing a script", () => {
     expect(entry).toMatchObject({ mode: "preview", enabled: true, preview: true });
   });
 
+  it.each([
+    ["sh", "jq -r '.vars | .region'"],
+    ["sh", "jq -r '{vars} | .[] | .key'"],
+    ["sh", "jq -r '. as $data | $data.vars | .region'"],
+    ["sh", "jq -r '. as $data | $data.vars.region'"],
+    ["node", "const { vars: { region } } = ctx;"],
+    ["powershell", "$ctx | Select-Object -ExpandProperty vars"],
+  ])("refuses a script or a check script that reads variables, in %s: %s", async (language, body) => {
+    const s = setup();
+    const check = CustomAction.parse({ kind: "agent", prompt: "Do {{item.key}}", check: { language, body } });
+    for (const action of [CustomAction.parse({ kind: "script", language, body }), check]) {
+      const bundle = automationBundleOf(CreateCustomAutomationInput.parse(triage(action)));
+      const res = await post(s, { bundle, confirmScript: true });
+      expect(res.status).toBe(400);
+      expect(JSON.stringify(await res.json())).toContain("reads variables, which are gone");
+    }
+    expect(s.services.customAutomations.list()).toHaveLength(0);
+  });
+
   it("refuses a confirmation the service wasn't given, whoever calls it", () => {
     const s = setup();
     const bundle = automationBundleOf(CreateCustomAutomationInput.parse(scriptAutomation()));

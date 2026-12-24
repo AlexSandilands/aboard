@@ -780,7 +780,6 @@ export function createSailRunner(deps: {
     try {
       const argsInput: AgentArgsInput = {
         access,
-        budgetUsd: options.budgetUsd,
         // Ignored by a driver that can't preset one.
         sessionId: preset ?? "",
         model: resolved.model,

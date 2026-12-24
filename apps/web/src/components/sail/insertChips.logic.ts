@@ -3,7 +3,6 @@ import {
   CUSTOM_PLACEHOLDERS,
   customEnvName,
   inputEnvName,
-  variableEnvName,
   type CustomScriptLanguage,
 } from "@repo/contracts";
 
@@ -64,20 +63,18 @@ const GROUPS: { label: string; prefix: string; tone: ChipTone; task?: true }[] =
 ];
 
 /**
- * The chips for a target: the built-in values grouped (project, task, PR, automation), then the variables set on the
- * board or a project and this automation's inputs. A schedule has no task, so it gets no task or PR chips; a check's
+ * The chips for a target: the built-in values grouped (project, task, PR, automation), then this automation's
+ * inputs. A schedule has no task, so it gets no task or PR chips; a check's
  * agent also gets the item it was started for.
  */
 export function insertChips({
   target,
   inputs,
-  variables,
   hasTask = true,
   checking = false,
 }: {
   target: InsertTarget;
   inputs: readonly string[];
-  variables: readonly string[];
   hasTask?: boolean;
   checking?: boolean;
 }): InsertChip[] {
@@ -88,12 +85,6 @@ export function insertChips({
       option(target, p.label, `{{${p.key}}}`, customEnvName(p.env), STDIN_BY_PROMPT.get(`{{${p.key}}}`) ?? p.key),
     ),
   }));
-  chips.push({
-    label: "vars",
-    tone: "own",
-    options: variables.map((name) => option(target, name, `{{vars.${name}}}`, variableEnvName(name), `vars.${name}`)),
-    empty: "No variables yet: add them in Settings → Agent controls, or on a project.",
-  });
   if (inputs.length > 0) {
     chips.push({
       label: "inputs",
@@ -113,14 +104,6 @@ export function insertChips({
     });
   }
   return chips;
-}
-
-/** Every variable name set on the board or on any project, sorted, for the vars chip. */
-export function knownVariables(
-  board: readonly { name: string }[],
-  projects: readonly { variables: readonly { name: string }[] }[],
-): string[] {
-  return [...new Set([...board, ...projects.flatMap((p) => p.variables)].map((v) => v.name))].sort();
 }
 
 /** `value` with `text` in place of [from, to), and where the cursor ends up (after `text`). */

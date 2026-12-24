@@ -335,29 +335,28 @@ describe("start planned tasks: agent settings", () => {
     await pass();
     expect(requests[0]!.options).toMatchObject({
       runner: "auto",
-      budgetUsd: 5,
       timeoutMinutes: 60,
       t3Access: "default",
     });
 
     // The board's defaults, from Agent controls.
-    s.sail.updateEngine({ agentDefaults: { runner: "headless", budgetUsd: 2 } });
+    s.sail.updateEngine({ agentDefaults: { runner: "headless" } });
     task("Two");
     await pass();
-    expect(requests[1]!.options).toMatchObject({ runner: "headless", budgetUsd: 2, timeoutMinutes: 60 });
+    expect(requests[1]!.options).toMatchObject({ runner: "headless", timeoutMinutes: 60 });
 
     // The automation's own: the board scope, then the project's, over the board's defaults.
     s.sail.setScope("board", null, SAIL_START_PLANNED, { config: { timeoutMinutes: 30 } });
-    turnOn({ budgetUsd: 7 });
+    turnOn({ t3Access: "full-access" });
     task("Three");
     await pass();
-    expect(requests[2]!.options).toMatchObject({ runner: "headless", budgetUsd: 7, timeoutMinutes: 30 });
+    expect(requests[2]!.options).toMatchObject({ runner: "headless", t3Access: "full-access", timeoutMinutes: 30 });
 
     // What the settings page shows: the board's defaults as the defaults, and the merged config as effective.
     const overview = s.sail.overview().automations.find((a) => a.key === SAIL_START_PLANNED)!;
-    expect(overview.defaults).toMatchObject({ runner: "headless", budgetUsd: 2, timeoutMinutes: 60 });
+    expect(overview.defaults).toMatchObject({ runner: "headless", timeoutMinutes: 60 });
     const entry = s.sail.scope("project", project.id).find((e) => e.automation === SAIL_START_PLANNED)!;
-    expect(entry.effectiveConfig).toMatchObject({ runner: "headless", budgetUsd: 7, timeoutMinutes: 30 });
+    expect(entry.effectiveConfig).toMatchObject({ runner: "headless", t3Access: "full-access", timeoutMinutes: 30 });
   });
 });
 
@@ -649,8 +648,8 @@ describe("start planned tasks: limits", () => {
     expect(requests).toHaveLength(2);
   });
 
-  it("counts a larger cap's working threads, and ignores the cap in a dry run", async () => {
-    const { machineCap, s, task, pass, requests, runs, turnOn, thread } = setup();
+  it("counts a larger cap's working threads, and ignores the cap in Preview", async () => {
+    const { machineCap, s, task, pass, requests, runs, turnOn, thread, project } = setup();
     const a = task("A");
     task("B");
     task("C");
@@ -662,7 +661,7 @@ describe("start planned tasks: limits", () => {
     thread(a.id, "working");
     await pass();
     expect(requests).toHaveLength(2);
-    s.sail.updateEngine({ dryRun: true });
+    s.sail.setScope("project", project.id, SAIL_START_PLANNED, { mode: "preview" });
     await pass();
     expect(runs().filter((r) => r.dryRun)).toHaveLength(1);
   });
@@ -835,7 +834,7 @@ describe("start planned tasks: one attempt per entry into Planned", () => {
 
   it("keeps what the runner recorded on a failed start", async () => {
     const { task, pass, runs, turnOn } = setup({ behaviour: { fail: "no worktree today", headless: true } });
-    // The agent moves the task before it stops, as a headless run that hit its budget does.
+    // The agent moves the task before it stops, as a headless run that hit its time limit does.
     task("Flagged");
     turnOn();
     await pass();
@@ -998,6 +997,7 @@ describe("start planned tasks: skipped when no longer eligible", () => {
           dryRun: false,
         })),
         board: null,
+        dryRun: false,
         handsOver: () => true,
         ...(cloud ? { handsOverByRoom: true } : {}),
       });
@@ -1016,6 +1016,7 @@ describe("start planned tasks: skipped when no longer eligible", () => {
       now: new Date(),
       projects: s.projects.list().map((project) => ({ project, config: startPlanned.defaults, dryRun: false })),
       board: null,
+      dryRun: false,
       // As Cortex asks: the start hands the task to the machine it runs on.
       handsOver: () => true,
       handsOverByRoom: true,

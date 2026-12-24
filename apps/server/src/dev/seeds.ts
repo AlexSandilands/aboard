@@ -1554,7 +1554,6 @@ const huge: Scenario = (s) => {
  */
 const sail: Scenario = (s, opts) => {
   showcase(s, opts);
-  s.sail.updateEngine({ dailySpendCapUsd: 5, quietHours: { enabled: true } });
   for (const key of ["start_planned", "review_prs", "fix_prs"]) {
     s.sail.setScope("board", null, key, { mode: "preview" });
   }
@@ -1650,21 +1649,18 @@ const sail: Scenario = (s, opts) => {
     note: "Drafted from your request to fix failing checks.",
   });
   // Recurring rules in several projects, one of them paused, for the Recurring tasks detail.
-  const bump = s.templates.create({
-    name: "Dependency bump",
-    titlePattern: "Bump dependencies {{date}}",
+  const bump = {
+    taskTitle: "Bump dependencies {{date}}",
+    details: "Run the update, read the changelogs of the major versions and open one pull request.",
     labels: ["deps"],
-  });
-  const audit = s.templates.create({ name: "Security audit", titlePattern: "Audit {{project}}" });
+  };
+  const audit = { taskTitle: "Audit {{project}}", details: "Go through the open advisories.", labels: ["security"] };
   const [rulesA, rulesB, rulesC] = s.projects.list();
   const weekly = (day: number) => ({ kind: "weekly" as const, days: [day], time: "09:00" });
-  if (rulesA)
-    s.recurring.create(rulesA.id, { name: "Weekly dependency bump", templateId: bump.id, schedule: weekly(1) });
-  if (rulesA)
-    s.recurring.create(rulesA.id, { name: "Monthly audit", templateId: audit.id, schedule: weekly(5), enabled: false });
-  if (rulesB)
-    s.recurring.create(rulesB.id, { name: "Weekly dependency bump", templateId: bump.id, schedule: weekly(3) });
-  if (rulesC) s.recurring.create(rulesC.id, { name: "Security audit", templateId: audit.id, schedule: weekly(2) });
+  if (rulesA) s.recurring.create(rulesA.id, { name: "Weekly dependency bump", ...bump, schedule: weekly(1) });
+  if (rulesA) s.recurring.create(rulesA.id, { name: "Monthly audit", ...audit, schedule: weekly(5), enabled: false });
+  if (rulesB) s.recurring.create(rulesB.id, { name: "Weekly dependency bump", ...bump, schedule: weekly(3) });
+  if (rulesC) s.recurring.create(rulesC.id, { name: "Security audit", ...audit, schedule: weekly(2) });
   // A change an agent proposed to the flaky test report (draft_automation's `replaces`), for the before/after review.
   proposed({
     automation: {

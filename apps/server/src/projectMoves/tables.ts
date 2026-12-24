@@ -26,8 +26,6 @@ export const TABLE_RULES: Readonly<Record<string, TableRule>> = {
   notifications: "moves",
   task_imports: "moves",
   task_session_requests: "moves",
-  // The project's own; one of no project that a task or recurring task uses is copied.
-  task_templates: "moves",
   sail_recurring: "moves",
   // The project's and its epics' switches.
   sail_settings: "moves",

@@ -144,7 +144,6 @@ export function startRefusalOf(services: Services, runId: string): StartRefusal 
 function switchedOff(services: Services, task: TaskSummary): string | null {
   const sail = services.sail;
   if (sail.status().paused) return "Sail is paused";
-  if (sail.engine().dryRun) return "Sail is in Preview";
   if (sail.isAutoPaused(SAIL_START_PLANNED, task.projectId)) return "Start planned is paused in its project";
   const automation = sail.automations().find((a) => a.key === SAIL_START_PLANNED);
   if (!automation) return "Start planned is gone";
@@ -221,8 +220,8 @@ const failed = (reason: string, patch: Partial<ActionResult> = {}): ActionResult
 
 /**
  * Starts an agent on Planned tasks, one per entry into Planned. Eligible: in Planned, the task's Sail flag On
- * (Default never starts), a plan, nothing unfinished blocking it. The engine adds the concurrency cap, quiet hours
- * and the daily caps. Tasks go in board order, and the engine takes as many as there is room for.
+ * (Default never starts), a plan, nothing unfinished blocking it. The engine adds the limit on agents
+ * at once. Tasks go in board order, and the engine takes as many as there is room for.
  *
  * The agent moves the task to In Progress itself. A T3 Code that can't be reached is waited for (the runner holds the
  * run for up to ten minutes). A run that fails, or leaves the task in Planned past the grace
@@ -247,7 +246,7 @@ export const startPlanned = defineAutomation({
   schema: ConfigSchema,
   fields: FIELDS,
   defaults: DEFAULTS,
-  check: ({ services, projects, engine, now, handsOver, handsOverByRoom, picksFor, ownsTask }) => {
+  check: ({ services, projects, engine, dryRun, now, handsOver, handsOverByRoom, picksFor, ownsTask }) => {
     const self = services.sail.automations().find((a) => a.key === SAIL_START_PLANNED);
     // Priority tasks first, whatever their project; then project order, then board position.
     const candidates = projects
@@ -281,18 +280,18 @@ export const startPlanned = defineAutomation({
               dedupeKey: startKey(task),
               summary: `start ${taskLabel(task)} "${task.title}"`,
               taskId: task.id,
-              // Only handed to a machine that starts it itself: no agent here, so the board's quiet hours and caps
-              // don't hold it back, and the machine's own apply there (on Cortex, which starts it there itself, the
-              // engine applies them: placement.countsOn).
+              // Only handed to a machine that starts it itself: no agent here, so the board's limit doesn't
+              // hold it back, and the machine's own applies there (on Cortex, which starts it there itself, the engine
+              // applies it: placement.countsOn).
               ...(handsOver?.(task.id) ? { startsNoAgent: true } : {}),
             } satisfies Candidate,
-            preview: engine.dryRun || (resolved?.preview ?? false),
+            preview: resolved?.preview ?? dryRun,
           },
         ];
       });
     const previewed = candidates.filter((c) => c.preview).map((c) => c.candidate);
     // A dry run only previews, whatever is working.
-    if (engine.dryRun) return previewed;
+    if (dryRun) return previewed;
     // Tasks that already had their attempt (failed, or still starting) are the engine's to skip: they mustn't use up
     // the room the tasks below them need.
     const fresh = candidates
@@ -392,7 +391,7 @@ export const startPlanned = defineAutomation({
       if (error instanceof MachineWaitError) {
         return { status: "skipped", release: true, summary: `${taskLabel(task)} waits: ${error.message}` };
       }
-      // A headless run only ends when the agent does: one that hit its budget or timeout did start.
+      // A headless run only ends when the agent does: one that hit its timeout did start.
       const begun = services.tasks.summary(task.id).status !== "planned";
       return begun
         ? {

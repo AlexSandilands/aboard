@@ -11,7 +11,6 @@ import type {
   CreateTaskInput,
   EpicDelivery,
   OperationResolution,
-  CreateTemplateInput,
   IssueSnapshot,
   LinkInput,
   MoveTaskInput,
@@ -46,12 +45,10 @@ import type {
   TaskReview,
   TaskStatus,
   TaskSummary,
-  TaskTemplate,
   TicketRef,
   UpdateProjectInput,
   UpdateSettingsInput,
   UpdateTaskInput,
-  UpdateTemplateInput,
 } from "@repo/contracts";
 import type { ImportRecord } from "../db/repos/imports.ts";
 import type { ReviewRecord } from "../db/repos/reviews.ts";
@@ -122,7 +119,6 @@ export interface Services {
   /** The bot accounts of the GitHub Apps this server was ever connected to. */
   githubBots: GithubBotsService;
   backup: BackupService;
-  templates: TemplatesService;
   sail: SailService;
   recurring: RecurringService;
   customAutomations: CustomAutomationsService;
@@ -647,24 +643,6 @@ export interface ImportsService {
    * done. Starting it again is the caller's job; one already running ignores that.
    */
   retry(taskId: string, actor: string): void;
-}
-
-export interface TemplatesService {
-  /** Board-wide templates and every project's; with `projectId`, those board-wide and that project's. */
-  list(opts?: { projectId?: string }): TaskTemplate[];
-  get(id: string): TaskTemplate;
-  /**
-   * The template `ref` (an id or a name, any case) names for a task in `projectId`: the project's own wins over a
-   * board-wide one of the same name. Throws NOT_FOUND, listing what is available.
-   */
-  resolve(ref: string, projectId: string): TaskTemplate;
-  /** Throws CONFLICT when the scope already has a template of that name. Phases without steps are dropped. */
-  create(input: CreateTemplateInput): TaskTemplate;
-  update(id: string, input: UpdateTemplateInput): TaskTemplate;
-  /** A copy named "<name> copy" in the same scope. */
-  duplicate(id: string): TaskTemplate;
-  /** Tasks made from it keep what they copied and forget which template it was. */
-  delete(id: string): void;
 }
 
 export interface BoardService {

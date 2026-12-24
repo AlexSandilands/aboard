@@ -10,13 +10,10 @@ import { emptyCustomForm, formFromCustom } from "~/components/sail/customAutomat
 import { RunHistory } from "~/components/sail/RunHistory";
 import { emptyRuleForm, formFromRule } from "~/components/recurring/recurring.logic";
 import { RuleEditorForm } from "~/components/recurring/RuleEditorForm";
-import { TemplateEditorForm } from "~/components/templates/TemplateEditorForm";
-import { emptyForm, formFromTemplate } from "~/components/templates/templates.logic";
 import { useAutomationRequest, useCustomAutomations } from "~/state/customAutomations";
 import { boardToday } from "~/lib/boardClock.logic";
-import { useBoard, useBoardClock, useTemplates } from "~/state/queries";
+import { useBoard, useBoardClock } from "~/state/queries";
 import { useRecurringRules } from "~/state/recurring";
-import { EditorPage } from "../EditorFrame";
 import { SettingsLink } from "../shell/settingsLayout";
 import { RECURRING_LIST, type SettingsPageId } from "../shell/settingsNav.logic";
 import { FROM_SETTINGS_LIST, useLeaveEditor } from "../shell/settingsNavigation";
@@ -30,9 +27,7 @@ function EditorShell({ page, label, children }: { page: SettingsPageId; label: s
   return (
     <>
       <SettingsTopBar page={page} editor={label} />
-      <SettingsScroller>
-        <EditorPage>{children}</EditorPage>
-      </SettingsScroller>
+      <SettingsScroller>{children}</SettingsScroller>
     </>
   );
 }
@@ -49,36 +44,6 @@ function EditorMessage({ children, back }: { children: ReactNode; back?: { to: s
         </>
       ) : null}
     </p>
-  );
-}
-
-/** Route component for `/settings/tasks/templates/$templateId`. */
-export function TemplateEditorPage() {
-  const { templateId } = useParams({ from: "/_app/settings/tasks/templates/$templateId" });
-  const templates = useTemplates();
-  const back = useLeaveEditor();
-  const isNew = templateId === NEW;
-  const template = isNew ? null : templates.data?.find((t) => t.id === templateId);
-  return (
-    <EditorShell page="tasks" label={isNew ? "New template" : `Template: ${template?.name ?? "…"}`}>
-      {isNew || template ? (
-        <EditingControls className="space-y-8">
-          <TemplateEditorForm
-            key={templateId}
-            templateId={template?.id ?? null}
-            initial={template ? formFromTemplate(template) : emptyForm()}
-            onCancel={back}
-            onDone={back}
-          />
-        </EditingControls>
-      ) : templates.data || templates.error ? (
-        <EditorMessage back={{ to: "tasks.new-tasks.templates", label: "Back to templates" }}>
-          {templates.error ? templates.error.message : "This template no longer exists."}
-        </EditorMessage>
-      ) : (
-        <EditorMessage>Loading template...</EditorMessage>
-      )}
-    </EditorShell>
   );
 }
 

@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import { BOARD_RESTARTED_ERROR, type SailRun } from "./sail.ts";
 import {
   automationHints,
-  engineHints,
   failureStreak,
   fixAutomationPrompt,
   ORCHESTRATE_BUSY_RUNS,
@@ -182,24 +181,6 @@ describe("automationHints", () => {
     expect(automationHints({ ...busy, week: week({ runs: ORCHESTRATE_BUSY_RUNS - 1 }) })).toEqual([]);
     // Once the interval changes, only the runs since count: the hint doesn't ask again straight away.
     expect(automationHints({ ...busy, boardConfig: { everyMinutes: 60 }, runsSinceConfigChange: 3 })).toEqual([]);
-  });
-});
-
-describe("engineHints", () => {
-  const engine = { dailyRunCap: 10, dailySpendCapUsd: 5 };
-  it("points at the limits once a daily cap is reached", () => {
-    expect(engineHints({ engine, today: { agentRuns: 10, spendUsd: 0 }, date: "2026-11-07" })).toEqual([
-      expect.objectContaining({ id: "daily_cap:2026-11-07", action: { kind: "open_limits", label: "See limits" } }),
-    ]);
-    expect(engineHints({ engine, today: { agentRuns: 1, spendUsd: 5 }, date: "d" })[0]?.text).toContain("spend cap");
-    expect(engineHints({ engine, today: { agentRuns: 9, spendUsd: 4 }, date: "d" })).toEqual([]);
-    expect(
-      engineHints({
-        engine: { dailyRunCap: null, dailySpendCapUsd: null },
-        today: { agentRuns: 99, spendUsd: 99 },
-        date: "d",
-      }),
-    ).toEqual([]);
   });
 });
 

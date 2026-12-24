@@ -175,7 +175,7 @@ export interface IntegrationOverrides {
   runShell?: RunShell;
   /** Runs custom automations' scripts (read by the services, see createContext). */
   runScript?: RunScript;
-  /** The clock for notifications (retention, quiet hours; read by the services, see createContext). */
+  /** The clock for notifications (read by the services, see createContext). */
   now?: () => Date;
   /**
    * The monotonic clock Cortex's start grants are also timed on (read by the services, see createContext). Unset with

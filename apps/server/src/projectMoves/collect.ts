@@ -11,7 +11,6 @@ export type Row = Record<string, string | number | null>;
 /** The tables a move writes on the other board, in the order it writes them: parents first. */
 export const MOVED_TABLES = [
   "projects",
-  "task_templates",
   "tasks",
   "task_relations",
   "plan_phases",
@@ -54,8 +53,6 @@ export interface ProjectRows {
   project: Row;
   taskIds: ReadonlySet<string>;
   rows: Record<MovedTable, Row[]>;
-  /** Templates of no project that its tasks or recurring tasks were made from. */
-  boardTemplates: Row[];
   /** Label colours of its tasks' labels. */
   labelColors: Row[];
   crossLinks: CrossLink[];
@@ -114,16 +111,7 @@ export function collectProject(db: Db, projectId: string): ProjectRows {
     projectId,
   );
   const usage = usageOf(db, taskIds, runs);
-  const templates = all(db, "SELECT * FROM task_templates WHERE project_id = ? ORDER BY created_at, id", projectId);
   const recurring = all(db, "SELECT * FROM sail_recurring WHERE project_id = ? ORDER BY created_at, id", projectId);
-  const used = new Set(
-    [...tasks, ...recurring].flatMap((r) => (typeof r.template_id === "string" ? [r.template_id] : [])),
-  );
-  const boardTemplates = all(
-    db,
-    `SELECT * FROM task_templates WHERE project_id IS NULL AND id ${IN} ORDER BY created_at, id`,
-    JSON.stringify([...used]),
-  );
   const switches = all(
     db,
     `SELECT * FROM sail_settings WHERE (scope_kind = 'project' AND scope_id = ?) OR (scope_kind = 'epic' AND scope_id ${IN})
@@ -138,7 +126,6 @@ export function collectProject(db: Db, projectId: string): ProjectRows {
     taskIds,
     rows: {
       projects: [project],
-      task_templates: templates,
       tasks,
       task_relations: relations.filter((r) => taskIds.has(String(r.blocker_id)) && taskIds.has(String(r.blocked_id))),
       plan_phases: byTask("plan_phases", "task_id, position, id"),
@@ -171,7 +158,6 @@ export function collectProject(db: Db, projectId: string): ProjectRows {
       session_usage_cursor: usage.cursors,
       session_usage_thread: usage.threads,
     },
-    boardTemplates,
     labelColors: all(
       db,
       `SELECT * FROM label_colors WHERE label ${IN} ORDER BY label`,

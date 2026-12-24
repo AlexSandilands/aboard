@@ -245,8 +245,7 @@ describe("the page an entry opens", () => {
     for (const [page, id] of [
       ["general", "board.appearance.theme"],
       ["backups", "board.data.trash-retention"],
-      ["tasks", "tasks.new-tasks.import-budget"],
-      ["source-control", "integrations.model-prices.fetch"],
+      ["tasks", "tasks.new-tasks.import-enabled"],
       ["cortex", "server.devices.list"],
       ["agent-controls", "sail.automations.pause-sail"],
     ] as const) {
@@ -262,8 +261,8 @@ describe("the page an entry opens", () => {
 
 describe("entryAt", () => {
   it("opens an indexed id as its own entry", () => {
-    expect(entryAt(entries, "sail.limits.quiet-hours")?.title).toBe(
-      entries.find((entry) => entry.id === "sail.limits.quiet-hours")!.title,
+    expect(entryAt(entries, "sail.limits.timeout")?.title).toBe(
+      entries.find((entry) => entry.id === "sail.limits.timeout")!.title,
     );
   });
 
@@ -280,7 +279,7 @@ describe("entryAt", () => {
 
 describe("settingsLocation", () => {
   it("names the heading and the page a setting is on", () => {
-    const row = entries.find((entry) => entry.id === "sail.limits.quiet-hours")!;
+    const row = entries.find((entry) => entry.id === "sail.limits.timeout")!;
     expect(settingsLocation(row)).toBe("Sail › Agent controls");
     const tiers = entries.find((entry) => entry.id === "agents.models.tiers.list")!;
     expect(settingsLocation(tiers)).toBe("Agents › Models");

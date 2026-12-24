@@ -63,8 +63,7 @@ const ACTION_NOTE = [
 ];
 
 const CONTEXT_NOTE = [
-  "The context arrives as JSON on stdin, read here into ctx: { automation, project: { id, name, path, repoUrl }, inputs, vars, task, pr }.",
-  "vars are the project's variables (Settings › Agent controls). Reading one by name means it won't run where that has no value.",
+  "The context arrives as JSON on stdin, read here into ctx: { automation, project: { id, name, path, repoUrl }, inputs, task, pr }.",
 ];
 
 const lines = (...parts: string[]) => `${parts.join("\n")}\n`;
@@ -88,7 +87,7 @@ export function scriptStarter(language: CustomScriptLanguage, role: ScriptRole):
             ]
           : [
               'console.log(`Hello world, this is running in ${ctx.project.name} (${ctx.project.repoUrl || "no origin"})`);',
-              `console.log("Variables:", ctx.vars, "Inputs:", ctx.inputs);`,
+              `console.log("Inputs:", ctx.inputs);`,
             ]),
       );
     case "python":
@@ -109,7 +108,7 @@ export function scriptStarter(language: CustomScriptLanguage, role: ScriptRole):
             ]
           : [
               `print(f"Hello world, this is running in {ctx['project']['name']} ({ctx['project']['repoUrl'] or 'no origin'})")`,
-              `print("Variables:", ctx['vars'], "Inputs:", ctx['inputs'])`,
+              `print("Inputs:", ctx['inputs'])`,
             ]),
       );
     case "powershell":
@@ -126,7 +125,7 @@ export function scriptStarter(language: CustomScriptLanguage, role: ScriptRole):
             ]
           : [
               `Write-Output "Hello world, this is running in $($ctx.project.name) ($($ctx.project.repoUrl))"`,
-              `Write-Output "Variables: $($ctx.vars | ConvertTo-Json -Compress) Inputs: $($ctx.inputs | ConvertTo-Json -Compress)"`,
+              `Write-Output "Inputs: $($ctx.inputs | ConvertTo-Json -Compress)"`,
             ]),
       );
     case "sh":
@@ -134,7 +133,7 @@ export function scriptStarter(language: CustomScriptLanguage, role: ScriptRole):
         ...commented("#", [
           ...(role === "check" ? CHECK_NOTE : ACTION_NOTE),
           `sh can't parse JSON: read the values from the environment ($${ENV("PROJECT_NAME")}, $${ENV("PROJECT_REPO_URL")}, $${ENV("TASK_NUMBER")}...), or pipe stdin to jq if you have it.`,
-          `Each variable is $${ENV("VAR_<NAME>")} and each input $${ENV("INPUT_<NAME>")}; naming a variable means it won't run where it has no value.`,
+          `Each input is $${ENV("INPUT_<NAME>")}.`,
         ]),
         "",
         ...(role === "check"

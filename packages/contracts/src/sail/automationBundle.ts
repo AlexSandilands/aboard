@@ -11,7 +11,6 @@ import {
   CustomAction,
   CustomScript,
   CustomTrigger,
-  variablesNamedBy,
   type CreateCustomAutomationInput,
   type CustomAutomation,
   type CustomDefinition,
@@ -28,7 +27,7 @@ export const PLAIN_BUNDLE_VERSION = 1 as const;
 /** A file carrying a script: an older board would drop a check script and refuse a script action. */
 export const SCRIPT_BUNDLE_VERSION = 2 as const;
 /**
- * The newest version this board reads, and the one a file is written as when it needs variables or declares inputs on a
+ * The newest version this board reads, and the one a file is written as when it declares inputs on a
  * command or script: a board from before them would refuse it as invalid rather than say it is newer. Bumped when the
  * file's shape changes in a way an older reader can't take.
  */
@@ -69,13 +68,12 @@ export function actionScripts(action: CustomAction): BundleScript[] {
 export const actionRunsCode = (action: CustomAction): boolean =>
   action.kind === "shell" || actionScripts(action).length > 0;
 
-/** Whether an action needs what version 3 added: inputs on a command or script, or variables. */
-const needsVariablesVersion = (action: CustomAction, inputs: number): boolean =>
-  (action.kind !== "agent" && inputs > 0) || variablesNamedBy(action).length > 0;
+/** Whether an action needs what version 3 added: inputs on a command or script. */
+const needsInputsVersion = (action: CustomAction): boolean => action.kind !== "agent" && action.inputs.length > 0;
 
 /** The version a file for this action is written as: the oldest that can hold it. */
 export const bundleVersionFor = (action: CustomAction): AutomationBundle["version"] =>
-  needsVariablesVersion(action, action.inputs.length)
+  needsInputsVersion(action)
     ? AUTOMATION_BUNDLE_VERSION
     : actionScripts(action).length > 0
       ? SCRIPT_BUNDLE_VERSION
@@ -185,7 +183,6 @@ export function automationBundle(
     description: "",
     trigger: def.trigger,
     filters: { labels: def.filters.labels, epicTasks: def.filters.epicTasks },
-    // Variables aren't in the file: their values are the sharer's, and the importer's board says which it needs.
     action:
       action.kind === "agent" ? { ...withoutMcpProvider(action), inputs: [], slots: [] } : { ...action, inputs: [] },
     inputs: action.inputs.map(({ name, label, type, value }) => ({ name, label, type, default: value })),

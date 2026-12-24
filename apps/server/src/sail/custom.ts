@@ -14,11 +14,7 @@ import {
   customAutomationKey,
   customTaskMatches,
   customScriptContext,
-  describeMissingVariables,
-  effectiveVariables,
-  missingVariables,
   isUnapproved,
-  variablesNamedBy,
   customValues,
   prLinksOf,
   prOfTask,
@@ -34,7 +30,6 @@ import {
   ScheduledAgentAnswer,
   SCHEDULED_AGENT_OUTPUT_SCHEMA,
   type CheckFailure,
-  type AutomationVariable,
   type CheckItem,
   type CustomAutomation,
   type CustomScope,
@@ -54,7 +49,7 @@ import { InterpreterMissingError, type RunScript } from "../integrations/scriptR
 import { SHELL_OUTPUT_TAIL, type RunShell, type ShellResult } from "../integrations/shellCommand.ts";
 import type { Services } from "../services/types.ts";
 import { SAIL_BACKGROUND_MAX } from "./engine.ts";
-import { agentHold, machineAgentHold } from "./limits.ts";
+import { agentsFull, machineAgentsFull } from "./limits.ts";
 import { RUNNER_DEFAULTS, RUNNER_OPTION_SHAPE, runnerFields } from "./runnerOptions.ts";
 import { defineAutomation, type ActionResult, type Automation, type Candidate, type CheckContext } from "./types.ts";
 
@@ -144,7 +139,6 @@ const AgentConfig = z.object(RUNNER_OPTION_SHAPE);
 export const CHECK_ITEM_BOARD_TOOLS = [
   "board_overview",
   "list_projects",
-  "list_templates",
   "list_tasks",
   "board_logbook",
   "get_task",
@@ -201,8 +195,6 @@ export interface CustomAutomationDeps {
    * Any machine (ADR 0044); null while none can take it, so the check waits. Unset, it runs here.
    */
   checkOn?: (automation: string, projectId: string, needsAgent: boolean) => RunMachine | null;
-  /** The board's variables, which a project's own override. */
-  boardVariables: () => readonly AutomationVariable[];
 }
 
 /** The catalogue entry for a custom automation. */
@@ -213,14 +205,9 @@ export function customAutomation(custom: CustomAutomation, deps: CustomAutomatio
   // Where it runs is its switches: the engine hands the check only the projects they reach.
   const inScope = (ctx: CheckContext<Record<string, unknown>>) => ctx.projects;
 
-  // The variables the action names: a project with no value for one of them gets no run.
-  const named = variablesNamedBy(action);
-  const varsOf = (project: Project) => effectiveVariables(deps.boardVariables(), project);
-  const lacking = (project: Project): string[] => (named.length > 0 ? missingVariables(action, varsOf(project)) : []);
   const scopeOf = async (project: Project | null): Promise<CustomScope> =>
     project
       ? {
-          vars: varsOf(project),
           // In the cloud a project has no folder to read it from, only its address.
           repoUrl:
             !project.workspaceRoot && project.repository
@@ -249,7 +236,7 @@ export function customAutomation(custom: CustomAutomation, deps: CustomAutomatio
 
   /**
    * The slot of the latest run for one of its schedule's slots in the project, in ms; 0 for none. Retried ones aside.
-   * Its slot, not when it was recorded: a run held past the next slot's start (by quiet hours, say) doesn't take that
+   * Its slot, not when it was recorded: a run held past the next slot's start (by the limit on agents at once, say) doesn't take that
    * slot too. A key from before, by local time, gives no instant, so when it was recorded stands in.
    */
   const lastSlotRunAt = (services: Services, projectId: string, dryRun: boolean): number => {
@@ -263,7 +250,13 @@ export function customAutomation(custom: CustomAutomation, deps: CustomAutomatio
   };
 
   // A required tool slot nobody filled: the agent would start without what it needs.
-  const blocked = customBlockedReason(action, awaitsFirstYes(custom));
+  const blocked =
+    customBlockedReason(action, awaitsFirstYes(custom)) ??
+    (!custom.offUntilEdited
+      ? null
+      : custom.goneVariables
+        ? "An update took away variables, and its script still seems to read them: edit it, and save it, to switch it on"
+        : "An update took away variables it read: edit it, and save it, to switch it on");
   const tools = customAllowedTools(action);
   // Its runs' entry in REQUEST_SHAPES, the one its form's provider check reads too (customAgentNeeds).
   const shape = action.kind === "agent" ? customAgentShape(trigger.kind, action) : undefined;
@@ -336,7 +329,7 @@ export function customAutomation(custom: CustomAutomation, deps: CustomAutomatio
     previousStamp: string | null,
     /** The stamp of the slot `at` falls in, or null. */
     slotStampAt: (at: Date) => string | null,
-    /** Nothing runs for real in the project (Preview, or Preview everything): the script still does. */
+    /** Nothing runs for real in the project (Preview): the script still does. */
     dryRun: boolean,
   ): Candidate[] => {
     const { services, engine, now } = ctx;
@@ -362,9 +355,9 @@ export function customAutomation(custom: CustomAutomation, deps: CustomAutomatio
       const on = deps.checkOn ? deps.checkOn(automationKey, project.id, !dryRun) : null;
       if (deps.checkOn && !on) return [];
       // No agent could start now, so the items would only wait: run the script once one can. A dry run starts none.
-      // Its items' agents run where the check does, so that machine's quiet hours and caps decide, as for its runs.
-      if (!dryRun && (on ? machineAgentHold(services, on.id, now) : agentHold(services, engine, now))) return [];
-      // Scripts aren't agent runs, so the agent caps don't bound them: this does, across automations and projects.
+      // Its items' agents run where the check does, so that machine's limit decides, as for its runs.
+      if (!dryRun && (on ? machineAgentsFull(services, on.id, now) : agentsFull(services, engine, now))) return [];
+      // Scripts aren't agent runs, so the limit on agents at once doesn't bound them: this does, across automations and projects.
       const running = [...deps.checkRuns.values()].filter((r) => r.state.kind === "running").length;
       if (running >= SAIL_BACKGROUND_MAX) return [];
       const there = on ? { ...project, workspaceRoot: deps.folderOn?.(on.id, project.id) ?? null } : project;
@@ -425,30 +418,14 @@ export function customAutomation(custom: CustomAutomation, deps: CustomAutomatio
 
   const check = async (ctx: CheckContext<Record<string, unknown>>): Promise<Candidate[]> => {
     if (blocked) return [];
-    // A project missing a variable the action names gets no run; a dry run says so, once per project and names.
-    const needs: Candidate[] = [];
-    const scoped = inScope(ctx).filter(({ project, dryRun }) => {
-      const missing = lacking(project);
-      if (missing.length === 0) return true;
-      if (dryRun) {
-        const list = missing.map((name) => `\`${name}\``).join(", ");
-        needs.push({
-          dedupeKey: `needs:${project.id}:${missing.join(",")}`,
-          summary: `skip "${custom.name}" in ${project.title}: needs ${list}`,
-          projectId: project.id,
-          startsNoAgent: true,
-          preview: `Needs ${list} in ${project.title}: it runs there once ${missing.length === 1 ? "it has" : "they have"} a value, set in Settings → Agent controls → Variables, for this project or board-wide.`,
-        });
-      }
-      return false;
-    });
+    const scoped = inScope(ctx);
     const scopes = new Map(
       await Promise.all(scoped.map(async ({ project }) => [project.id, await scopeOf(project)] as const)),
     );
-    return [...needs, ...candidatesIn(ctx, scoped, scopes)];
+    return candidatesIn(ctx, scoped, scopes);
   };
 
-  /** The trigger's candidates in the projects that have every variable the action names. */
+  /** The trigger's candidates in the projects it is on in. */
   const candidatesIn = (
     ctx: CheckContext<Record<string, unknown>>,
     scoped: CheckContext<Record<string, unknown>>["projects"],
@@ -521,12 +498,11 @@ export function customAutomation(custom: CustomAutomation, deps: CustomAutomatio
     return scoped.flatMap(({ project, dryRun }) => {
       // Whether a task's run would be a dry run: its own epic's setting when it has one, else the project's (which may
       // be in Preview while a live epic makes the project as a whole not dry).
-      const projectPreview = ctx.engine.dryRun || (self ? services.sail.resolve(self, project.id).preview : dryRun);
+      const projectPreview = self ? services.sail.resolve(self, project.id).preview : dryRun;
       const dryFor = (task: TaskSummary): boolean =>
-        ctx.engine.dryRun ||
-        (task.parent && ownEpics.has(task.parent.id) && self
+        task.parent && ownEpics.has(task.parent.id) && self
           ? services.sail.resolve(self, project.id, task.parent.id).preview
-          : projectPreview);
+          : projectPreview;
       const tasks = services.tasks.summaries({ projectId: project.id });
       const byId = new Map(tasks.map((t) => [t.id, t]));
       // An agent on an unapproved task would read and act on what nobody vouched for; the event waits for the approval.
@@ -591,12 +567,6 @@ export function customAutomation(custom: CustomAutomation, deps: CustomAutomatio
     // A schedule has no task, so an epic has nothing to switch.
     epicScope: trigger.kind !== "schedule",
     blocked,
-    ...(named.length > 0
-      ? {
-          needs: (projects: readonly Project[]) =>
-            describeMissingVariables(projects.map((project) => ({ project: project.title, names: lacking(project) }))),
-        }
-      : {}),
     schema: isAgent ? AgentConfig : z.object({}),
     fields: isAgent
       ? runnerFields(

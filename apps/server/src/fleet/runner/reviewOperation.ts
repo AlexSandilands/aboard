@@ -47,7 +47,6 @@ export function reviewTaskOperation(deps: {
           cli: run.cli,
           cwd: run.cwd,
           prompt: run.prompt,
-          budgetUsd: run.budgetUsd,
           model: run.model,
           effort: run.effort,
           // Outside the worktree: the reviewer is let read that folder too.
@@ -67,7 +66,6 @@ export function reviewTaskOperation(deps: {
           provider: args.provider,
           model: args.model,
           effort: args.effort,
-          budgetUsd: args.budgetUsd,
           shape: "boardReviewer",
           timeoutMs: REVIEW_TIMEOUT_MS,
           what: "review",

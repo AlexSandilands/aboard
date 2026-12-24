@@ -1,12 +1,9 @@
 import {
   CHOOSE_A_MACHINE,
   SAIL_ORCHESTRATE,
-  inQuietHours,
   localTimeZone,
-  minuteOfDayIn,
   minutesSlotsIn,
   orchestrateNeedsLooking,
-  type SailEngineSettings,
   type SailScopeEntry,
   type OrchestrateState,
   type TaskSummary,
@@ -48,7 +45,7 @@ export type OrchestrateLine =
 export function orchestrateLine(
   state: Pick<
     OrchestrateState,
-    "enabled" | "everyMinutes" | "hold" | "running" | "requestedAt" | "timeZone" | "machineName" | "wait" | "quietUntil"
+    "enabled" | "everyMinutes" | "hold" | "running" | "requestedAt" | "timeZone" | "machineName" | "wait"
   >,
   now: Date,
 ): OrchestrateLine {
@@ -63,13 +60,6 @@ export function orchestrateLine(
       return { kind: "held", text: "Paused: no checks until Sail resumes" };
     case "machine":
       return { kind: "held", text: machineHold(state) };
-    case "quiet_hours":
-      return {
-        kind: "held",
-        text: `Quiet hours${state.machineName ? ` on ${state.machineName}` : ""}: no checks ${state.quietUntil ? `until ${state.quietUntil}` : "for now"}`,
-      };
-    case "daily_cap":
-      return { kind: "held", text: "Today's cap is reached: no checks until tomorrow" };
     case "idle":
       return { kind: "held", text: "Idle: nothing to check" };
     case "unchanged":
@@ -111,16 +101,13 @@ export const projectHasOrchestrateWork = (
 
 /**
  * When the lane pill counts down to Orchestrate's next check in the project, or null for no timer: Orchestrate off
- * there, Pause Sail, a run going (the pill sweeps instead), no machine that can take it, quiet hours at
- * the slot, or nothing to look at. Worked out
- * from what the board already has, so every lane needn't ask the server; the daily caps are left to the popover.
+ * there, Pause Sail, a run going (the pill sweeps instead), no machine that can take it, or nothing to look at. Worked
+ * out from what the board already has, so every lane needn't ask the server.
  */
 export function pillTimerAt(input: {
   entries: ReadonlyArray<SailScopeEntry> | undefined;
   paused: boolean | undefined;
   running: boolean;
-  /** The limits it runs under: its machine's. */
-  engine: Pick<SailEngineSettings, "quietHours"> | undefined;
   /** The clock it goes by: the board's own unless given. */
   timeZone?: string | null | undefined;
   /** Nothing can take a look now: no machine, or one that is waited for. */
@@ -133,7 +120,5 @@ export function pillTimerAt(input: {
   if (!entry?.enabled || input.paused || input.running || input.waiting || !input.hasWork) return null;
   const every = entry.effectiveConfig.everyMinutes;
   const zone = input.timeZone ?? localTimeZone();
-  const { next } = minutesSlotsIn(zone, typeof every === "number" && every > 0 ? every : 30, input.now);
-  if (input.engine && inQuietHours(input.engine.quietHours, minuteOfDayIn(zone, next))) return null;
-  return next;
+  return minutesSlotsIn(zone, typeof every === "number" && every > 0 ? every : 30, input.now).next;
 }

@@ -12,7 +12,6 @@ import {
   DEFAULT_REVIEW_MAX_ROUNDS,
   DEFAULT_TRASH_RETENTION_DAYS,
   EMPTY_MODEL_TIERS,
-  ModelPriceOverrides,
   type AppSettings,
   machineNameFrom,
   MODEL_PROFILES_MAX,
@@ -73,10 +72,8 @@ const DEFAULTS: StoredSettings = {
   mcpProvider: null,
   handoffMenus: DEFAULT_HANDOFF_MENUS,
   customHandoffs: [],
-  headlessReviewBudgetUsd: 2,
   issueImportEnabled: true,
   operationModels: {},
-  issueImportBudgetUsd: 0.5,
   modelTiers: EMPTY_MODEL_TIERS,
   modelProfiles: [],
   terminal: { kind: "auto" },
@@ -85,10 +82,7 @@ const DEFAULTS: StoredSettings = {
   savedViews: [],
   keybindings: {},
   socialNetwork: false,
-  automationVariables: [],
   trashRetentionDays: DEFAULT_TRASH_RETENTION_DAYS,
-  modelPriceOverrides: {},
-  modelPriceFetch: true,
   backupEnabled: false,
   backupDir: null,
   backupRemote: null,
@@ -124,19 +118,14 @@ export const EXPORTED_SETTINGS: ReadonlySet<string> = new Set<string>([
     "mcpProvider",
     "handoffMenus",
     "customHandoffs",
-    "headlessReviewBudgetUsd",
     "issueImportEnabled",
     "operationModels",
-    "issueImportBudgetUsd",
     "modelTiers",
     "modelProfiles",
     "notifications",
     "savedViews",
     "keybindings",
-    "automationVariables",
     "trashRetentionDays",
-    "modelPriceOverrides",
-    "modelPriceFetch",
   ] satisfies Array<keyof StoredSettings>),
 ]);
 
@@ -144,7 +133,7 @@ export const EXPORTED_SETTINGS: ReadonlySet<string> = new Set<string>([
  * Settings older versions exported that a migration since converted (036_ticket_systems_settings turns the Jira ones
  * into a ticket system, 039_review_model renames headlessReviewModel, 040_providers_settings moves the CLI paths into
  * providers, 041_operation_models moves reviewModel and issueImportModel into operationModels,
- * 069_sail_fleet_logbook_values renames autopilotEngine). A restore loads them with an old backup so that migration sees them; they never reach a
+ * 069_sail_fleet_logbook_values renames autopilotEngine, 111_variables_to_inputs turns automationVariables into inputs). A restore loads them with an old backup so that migration sees them; they never reach a
  * database at the current schema.
  */
 export const RETIRED_EXPORTED_SETTINGS: ReadonlySet<string> = new Set([
@@ -157,6 +146,11 @@ export const RETIRED_EXPORTED_SETTINGS: ReadonlySet<string> = new Set([
   "reviewModel",
   "issueImportModel",
   "autopilotEngine",
+  "automationVariables",
+  "headlessReviewBudgetUsd",
+  "issueImportBudgetUsd",
+  "modelPriceOverrides",
+  "modelPriceFetch",
 ]);
 
 /**
@@ -298,13 +292,11 @@ function offeredProviderList(next: readonly ProviderSetting[], current: readonly
 
 /** Notification settings as stored: only what the user set. */
 interface StoredNotificationSettings {
-  muteInQuietHours?: boolean;
   kinds?: Partial<Record<NotificationKind, boolean>>;
 }
 
 /** The stored notification settings over the defaults, so a kind added later follows its default. */
 const mergeNotificationSettings = (stored: StoredNotificationSettings | undefined): NotificationSettings => ({
-  muteInQuietHours: stored?.muteInQuietHours ?? DEFAULT_NOTIFICATION_SETTINGS.muteInQuietHours,
   kinds: { ...DEFAULT_NOTIFICATION_SETTINGS.kinds, ...stored?.kinds },
 });
 
@@ -357,8 +349,6 @@ export function loadSettings(repos: Repos): StoredSettings {
     customHandoffs: storedHandoffList(stored.get("customHandoffs")),
     notifications: mergeNotificationSettings(stored.get("notifications") as StoredNotificationSettings | undefined),
     keybindings: sanitizeKeybindingOverrides(stored.get("keybindings")),
-    // A hand-edited value that no longer parses prices nothing rather than failing every read.
-    modelPriceOverrides: ModelPriceOverrides.safeParse(stored.get("modelPriceOverrides") ?? {}).data ?? {},
     handoffMenus: { ...DEFAULT_HANDOFF_MENUS, ...(stored.get("handoffMenus") as StoredSettings["handoffMenus"]) },
   };
 }
@@ -480,9 +470,6 @@ export function createSettingsService(
         if (input.customHandoffs !== undefined) {
           repos.settings.set("customHandoffs", input.customHandoffs.map(normalizeHandoff));
         }
-        if (input.headlessReviewBudgetUsd !== undefined) {
-          repos.settings.set("headlessReviewBudgetUsd", input.headlessReviewBudgetUsd);
-        }
         if (input.issueImportEnabled !== undefined) repos.settings.set("issueImportEnabled", input.issueImportEnabled);
         if (input.operationModels !== undefined) {
           const next = { ...load().operationModels };
@@ -491,9 +478,6 @@ export function createSettingsService(
             else if (choice !== undefined) next[op as keyof typeof next] = choice;
           }
           repos.settings.set("operationModels", next);
-        }
-        if (input.issueImportBudgetUsd !== undefined) {
-          repos.settings.set("issueImportBudgetUsd", input.issueImportBudgetUsd);
         }
         if (input.backupEnabled !== undefined) repos.settings.set("backupEnabled", input.backupEnabled);
         if (input.backupDir !== undefined) repos.settings.set("backupDir", blankToNull(input.backupDir));
@@ -513,22 +497,11 @@ export function createSettingsService(
         if (input.keybindings !== undefined) repos.settings.set("keybindings", input.keybindings);
         if (input.socialNetwork !== undefined) repos.settings.set("socialNetwork", input.socialNetwork);
         if (input.trashRetentionDays !== undefined) repos.settings.set("trashRetentionDays", input.trashRetentionDays);
-        if (input.modelPriceOverrides !== undefined) {
-          repos.settings.set("modelPriceOverrides", input.modelPriceOverrides);
-        }
-        if (input.modelPriceFetch !== undefined) repos.settings.set("modelPriceFetch", input.modelPriceFetch);
-        if (input.automationVariables !== undefined) {
-          repos.settings.set("automationVariables", input.automationVariables);
-          // Which projects a custom automation still needs a variable in shows on its row.
-          fx.sail();
-        }
         if (input.notifications !== undefined) {
-          const current = load().notifications;
           // Only the switches the user set are stored, not the merged record: a kind that isn't there follows the
           // default, so changing a default later reaches everyone who never touched that switch.
           const stored = repos.settings.all().get("notifications") as StoredNotificationSettings | undefined;
           repos.settings.set("notifications", {
-            muteInQuietHours: input.notifications.muteInQuietHours ?? current.muteInQuietHours,
             kinds: { ...stored?.kinds, ...input.notifications.kinds },
           } satisfies StoredNotificationSettings);
         }

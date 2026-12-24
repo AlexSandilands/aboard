@@ -676,7 +676,6 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
   const modelPrices = createModelPriceService({
     cachePath: deps.config.modelPricesPath,
     fetch: overrides.modelPricesFetch ?? ((input, init) => fetch(input, init)),
-    enabled: () => deps.services().settings.get().modelPriceFetch,
     ...(deps.server ? { list: deps.server.priceList } : {}),
     ...(overrides.now ? { now: overrides.now } : {}),
     ...(overrides.log ? { log: overrides.log } : {}),
@@ -877,11 +876,9 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
         sync: () => fleetSync,
         remote: () => remoteWork,
         runGit: overrides.sailGit ?? defaultRunGit,
-        // The user's own start: Sail's quiet hours and caps don't hold it.
         ...(isCortex
           ? {
-              pick: (taskId: string) =>
-                pickFor(deps.services(), fleet, taskId, new Date(), undefined, { byHand: true }),
+              pick: (taskId: string) => pickFor(deps.services(), fleet, taskId, new Date()),
             }
           : {}),
         ...(overrides.log ? { log: overrides.log } : {}),

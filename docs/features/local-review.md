@@ -17,8 +17,8 @@ only when it differs from the board's setting.
 
 The board's settings are under Settings → Tasks → Review (`ReviewSettingsSection`): **Review before the PR**
 (`autoReview`), **Review skill** (`reviewSkill`), **Rounds** (`reviewMaxRounds`, 1 to 5), a line with each reviewer's
-model linking to Settings → Models → Operations, and the **Board reviewer** with its **Budget per review**
-(`headlessReviewEnabled`, `headlessReviewBudgetUsd`). A project overrides the skill and the reviewer model under
+model linking to Settings → Models → Operations, and the **Board reviewer**
+(`headlessReviewEnabled`). A project overrides the skill and the reviewer model under
 Projects → This project's overrides.
 
 The task panel's Local review section has, beside the switch and the task's reviewer model (`reviewControls`):
@@ -205,12 +205,12 @@ and an isolated read-only run, not the untrusted lockdown.
 - **On Codex:** `codex exec --sandbox read-only --ignore-user-config --ignore-rules -c web_search="disabled"
   --disable apps --ephemeral --output-schema <file>`. The sandbox blocks writes and the shell's network; it reads any
   file, so the screenshots need no extra folder. The findings schema goes in strict form (`strictSchema`). Codex
-  reports no cost and takes no budget: only the 20-minute timeout stops it.
+  reports no cost.
 - **On Antigravity:** `agy acp` with its own config folder and an empty workspace, every call asking the board first
   ([The ACP driver](sail.md#the-acp-driver)). It reads the checkout through the board's folder tools
   (`git_merge_base`, `git_diff`, `git_status`, `list_files`, `search_files`) and `read_file` by absolute path, the
   screenshots' folder included (the job's `readDirs`), and hands in its findings with `submit_result`. It reports no
-  cost: only the 20-minute timeout stops it.
+  cost.
 - **Windows shims:** a `claude.cmd` (npm install) runs through cmd.exe with its arguments escaped twice,
   because the shim expands them again; the schema and paths with spaces survive intact.
 - **Model:** the board reviewer's [model](#the-reviewer-model), resolved like any operation's: the Standard tier by
@@ -218,7 +218,7 @@ and an isolated read-only run, not the untrusted lockdown.
   with no model for that provider leaves `--model` off, so the CLI's default runs. With no such provider added the
   round fails with the reason. The setting was `headlessReviewModel`, then `reviewModel` (039); 041_operation_models moved
   it into `operationModels`.
-- **Capped:** `--max-budget-usd` (`headlessReviewBudgetUsd`, default $2) and a 20-minute timeout. `--no-session-persistence`
+- **Capped:** a 20-minute timeout, on every provider. `--no-session-persistence`
   keeps these runs out of your session history.
 
 Git commands in the instructions are plain commands, one per step. `dontAsk` denies `$(...)`
@@ -234,7 +234,7 @@ board's settings, and the agent's `start_review`, `submit_review` and `resolve_f
 reach it like any call. A task on no machine answers `NEEDS_RUNNER`. Cortex's watchdog runs the fallbacks: it nudges
 the task's T3 thread on the machine (the message goes as a job), then sends the board reviewer there as the task-less
 operation `review.task` (`REVIEW_TASK_OPERATION`, `reviewOnMachine` in `fleet/runner/reviewOperation.ts`), with
-Cortex's prompt, model and budget. The machine runs its own headless reviewer, with its own CLI, in the worktree of the
+Cortex's prompt and model. The machine runs its own headless reviewer, with its own CLI, in the worktree of the
 task's T3 thread there or its run's worktree, and answers `MachineReview`. A machine that can't be reached, or has no
 worktree for the task, fails the round with the reason. Cortex has no folder of its own to review in, so this is the
 only place a board review runs.
@@ -333,5 +333,5 @@ The board-run reviewer survives as fallback 3, where it fits: rounds nobody else
 | `apps/server/src/integrations/agents/headlessReview.ts` | The board reviewer (`claude -p`, or another driver) |
 | `apps/web/src/components/review/` | Card badge and the panel's Local review section |
 | `apps/web/src/components/settings/ReviewSettingsSection.tsx` | The Review settings, the project's review skill, and `ReviewSkillSelect`, the skill picker Sail and the planning skill use too |
-| `apps/web/src/components/settings/HeadlessReviewerRows.tsx` | The Board reviewer and its budget |
+| `apps/web/src/components/settings/HeadlessReviewerRows.tsx` | The Board reviewer |
 | `apps/server/src/fleet/runner/reviewOperation.ts` | The board reviewer on a machine (`review.task`) |

@@ -42,7 +42,7 @@ describe("the server database", () => {
     db.exec("DROP TABLE trust_lowerings; ALTER TABLE devices DROP COLUMN replaces;");
     db.exec(BEFORE_ONE_SWITCH);
     db.exec("DROP TABLE sail_custom; DROP TABLE sail_settings; DROP TABLE skills;");
-    db.exec(`PRAGMA user_version = ${SERVER_SCHEMA_VERSION - 4}`);
+    db.exec(`PRAGMA user_version = ${SERVER_SCHEMA_VERSION - 6}`);
     db.close();
 
     const columns = machineColumns(path);
@@ -73,7 +73,11 @@ describe("the server database", () => {
       ).run(machine, machine, machine, machine, at);
       for (const id of boardIds) db.prepare("INSERT INTO machine_boards VALUES (?, ?, ?, NULL)").run(machine, id, at);
     }
-    db.exec(`PRAGMA user_version = ${SERVER_SCHEMA_VERSION - 1}`);
+    // And to before automation variables and budgets went, which came after it.
+    for (const column of ["off_because", "off_until_edited", "gone_variables_json"]) {
+      db.exec(`ALTER TABLE sail_custom DROP COLUMN ${column}`);
+    }
+    db.exec(`PRAGMA user_version = ${SERVER_SCHEMA_VERSION - 3}`);
     db.close();
     const after = openServerDatabase(path);
     try {

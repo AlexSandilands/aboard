@@ -61,7 +61,6 @@ export function TaskActions({
           <MenuPopup align="end">
             <TaskMenuItems
               task={task}
-              detail={task}
               projects={projects}
               onOpenPlanEditor={onOpenPlanEditor}
               onDeleted={onClose}

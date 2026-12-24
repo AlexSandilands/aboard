@@ -7,7 +7,6 @@ import {
   rejectedValueText,
   SELF_LINK_T3_REFUSED,
   TaskResolution,
-  templateHasPlan,
   TaskStatusInput,
   type LinkInput,
   type T3ThreadRef,
@@ -15,7 +14,6 @@ import {
 import type { AppContext } from "../../app.ts";
 import { cameFromField, needsApprovalNote } from "./approvals.ts";
 import { AppError } from "../../errors.ts";
-import type { Services } from "../../services/types.ts";
 import { missingScreenshotsWarning, resolutionText, socialBreakHint, statusLabel } from "../format.ts";
 import { machineField, machineHint, machineRef, setNewTaskMachine } from "../machineNames.ts";
 import { openRoundInstructions } from "./reviews.ts";
@@ -36,12 +34,10 @@ import {
   blockedByField,
   deliveryField,
   epicField,
-  findProject,
   generalField,
   hasProjectRef,
   labelsField,
   suggestedModelField,
-  templateField,
   planFromArgs,
   planInputFields,
   projectFields,
@@ -56,10 +52,8 @@ import {
   taskField,
   taskResult,
   textResult,
-  type CallerMachine,
   type ToolContext,
   type ToolRegistrar,
-  type WritingProjectArgs,
   newProjectNotice,
   writingProject,
 } from "../shared.ts";
@@ -125,39 +119,6 @@ async function linkInputs(
   return { links, note: notes.map((n) => ` ${n}`).join("") };
 }
 
-/**
- * The template an agent named, found before a project is auto-created so a typo doesn't leave one behind. A project
- * that doesn't exist yet has no templates of its own, only the board-wide ones. Also checks what the service would
- * refuse later (no title anywhere, or a planned task with no plan), for the same reason.
- */
-function templateFor(
-  services: Services,
-  args: WritingProjectArgs & { template?: string | undefined; title?: string | undefined },
-  opts: { needsPlan?: boolean; hasPlan?: boolean; caller?: CallerMachine | undefined } = {},
-) {
-  const template = args.template
-    ? services.templates.resolve(
-        args.template,
-        (args.general ? services.projects.findGeneral() : findProject(services, args, opts.caller))?.id ?? "",
-      )
-    : null;
-  if (!args.title && !template?.titlePattern) {
-    throw new AppError(
-      "VALIDATION",
-      template ? `Pass a title: template "${template.name}" has no title pattern.` : "Pass a title.",
-    );
-  }
-  if (opts.needsPlan && !opts.hasPlan && !(template && templateHasPlan(template))) {
-    throw new AppError(
-      "VALIDATION",
-      template
-        ? `Template "${template.name}" has no plan; pass a plan (phases or markdown), or use add_to_backlog.`
-        : "create_task needs a plan (phases or markdown), or a template that has one. Use add_to_backlog for unplanned work.",
-    );
-  }
-  return template;
-}
-
 /** The machine to set on a new task, checked before anything is made; null for none named. */
 function newTaskMachine(ctx: AppContext, args: { machine?: string | undefined; manual?: boolean | undefined }) {
   if (!args.machine) return null;
@@ -190,15 +151,9 @@ export const registerTaskTools: ToolRegistrar = (server, tc) => {
         "Set sail only if the user has said whether Sail may start it, autoMerge " +
         "only if the user has said its PR may be merged without them, priority only if the user has asked for it, and machine " +
         "only if the user has named the machine it should run on. Pass " +
-        "manual: true for a to-do a person does rather than code (agents and Sail leave it alone). Pass " +
-        "template (a name from list_templates, such as Bug or Spike) to start from the user's template: its " +
-        "description, labels and plan are copied, and the task stays in Backlog.",
+        "manual: true for a to-do a person does rather than code (agents and Sail leave it alone).",
       inputSchema: {
-        title: z
-          .string()
-          .min(1)
-          .optional()
-          .describe("Short imperative title. Optional when the template has a title pattern."),
+        title: z.string().min(1).describe("Short imperative title."),
         description: z
           .string()
           .optional()
@@ -206,7 +161,6 @@ export const registerTaskTools: ToolRegistrar = (server, tc) => {
         ...projectFields,
         general: generalField,
         epic: epicField.optional(),
-        template: templateField.optional(),
         blockedBy: blockedByField.optional(),
         links: linksArg,
         labels: labelsField.optional(),
@@ -223,16 +177,14 @@ export const registerTaskTools: ToolRegistrar = (server, tc) => {
     (args) =>
       run(async () => {
         requireWritingProject(args);
-        const template = templateFor(services, args, { caller: passedOn });
         const runOn = newTaskMachine(ctx, args);
         const { project, created } = writingProject(services, args, passedOn);
         const { links, note } = await linkInputs({ services, ctx, passedOn }, args);
         const task = services.tasks.create({
           projectId: project.id,
-          ...(args.title ? { title: args.title } : {}),
+          title: args.title,
           ...(args.description ? { description: args.description } : {}),
           ...(args.epic ? { epicId: args.epic } : {}),
-          ...(template ? { template: template.id } : {}),
           ...(args.blockedBy?.length ? { blockedBy: args.blockedBy } : {}),
           ...(links.length ? { links } : {}),
           ...(args.labels?.length ? { labels: args.labels } : {}),
@@ -246,10 +198,8 @@ export const registerTaskTools: ToolRegistrar = (server, tc) => {
         const refused = setNewTaskMachine(ctx, task.id, runOn, actor(args.actor));
         const hint = machineHint(ctx, services.tasks.summary(task.id));
         const where = task.parent ? ` in epic ${taskLabel(task.parent)}` : "";
-        const plan = task.progress.total ? ` with its ${task.progress.total}-step plan` : "";
-        const from = template ? ` from template ${template.name}${plan}` : "";
         return textResult(
-          `${newProjectNotice(project, created, "this task")}Added ${taskLabel(task)} "${task.title}" to Backlog in ${project.title}${where}${from}.${needsApprovalNote(task)}${note}${refused}${hint ? `\n\n${hint}` : ""}`,
+          `${newProjectNotice(project, created, "this task")}Added ${taskLabel(task)} "${task.title}" to Backlog in ${project.title}${where}.${needsApprovalNote(task)}${note}${refused}${hint ? `\n\n${hint}` : ""}`,
         );
       }),
   );
@@ -271,21 +221,15 @@ export const registerTaskTools: ToolRegistrar = (server, tc) => {
         "blockedBy when other tasks must be Done first. For work that belongs to no code project, pass general: true " +
         "instead of workspacePath. When the result asks about the Sail flag, ask the user " +
         "before setting sail; set autoMerge and priority only if the user has asked for them, and machine only if they have " +
-        "named the one it should run on (ask when the result says the task has none). With template (a name from list_templates, such as Bug or Spike) the plan is " +
-        "optional: the template's plan is copied, and a plan you give replaces it. A manual task (manual: true, a " +
-        "to-do for a person rather than code) needs no plan either. " +
+        "named the one it should run on (ask when the result says the task has none). A manual task (manual: true, a " +
+        "to-do for a person rather than code) needs no plan. " +
         "For something you are not doing now, use add_to_backlog instead.",
       inputSchema: {
-        title: z
-          .string()
-          .min(1)
-          .optional()
-          .describe("Short imperative title. Optional when the template has a title pattern."),
+        title: z.string().min(1).describe("Short imperative title."),
         description: z.string().optional().describe(`Markdown: what and why. ${RICH_MARKDOWN_HINT}`),
         ...projectFields,
         general: generalField,
         epic: epicField.optional(),
-        template: templateField.optional(),
         blockedBy: blockedByField.optional(),
         ...planInputFields,
         links: linksArg,
@@ -304,21 +248,22 @@ export const registerTaskTools: ToolRegistrar = (server, tc) => {
       run(async () => {
         requireWritingProject(args);
         const plan = planFromArgs(args);
-        const template = templateFor(services, args, {
-          needsPlan: !args.manual,
-          hasPlan: plan !== null,
-          caller: passedOn,
-        });
+        // Before a project is made for it, so a refused call doesn't leave one behind.
+        if (!plan && !args.manual) {
+          throw new AppError(
+            "VALIDATION",
+            "create_task needs a plan (phases or markdown). Use add_to_backlog for unplanned work.",
+          );
+        }
         const runOn = newTaskMachine(ctx, args);
         const { project, created } = writingProject(services, args, passedOn);
         const { links, note } = await linkInputs({ services, ctx, passedOn }, args);
         const task = services.tasks.create({
           projectId: project.id,
-          ...(args.title ? { title: args.title } : {}),
+          title: args.title,
           ...(args.description ? { description: args.description } : {}),
           ...(args.epic ? { epicId: args.epic } : {}),
-          ...(template ? { template: template.id } : {}),
-          ...(template || args.manual ? { status: "planned" as const } : {}),
+          ...(args.manual ? { status: "planned" as const } : {}),
           ...(args.blockedBy?.length ? { blockedBy: args.blockedBy } : {}),
           ...(plan ? { plan } : {}),
           ...(links.length ? { links } : {}),

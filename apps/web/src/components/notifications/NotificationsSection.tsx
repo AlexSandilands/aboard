@@ -2,19 +2,14 @@ import { NOTIFICATION_KINDS, type AppSettings } from "@repo/contracts";
 import { useState } from "react";
 import { Button } from "~/components/ui/button";
 import { Switch } from "~/components/ui/switch";
-import { SettingsLink, SettingsRow, SettingsSection } from "~/components/settings/shell/settingsLayout";
+import { SettingsRow, SettingsSection } from "~/components/settings/shell/settingsLayout";
 import { desktopBridge } from "~/lib/desktopBridge";
 import { useUpdateSettings } from "~/state/mutations";
-import { useBoardClock, useSailOverview } from "~/state/queries";
-import { describeQuietHours } from "./notifications.logic";
 
-/** Settings → General → Notifications: which events are recorded, quiet hours, and the browser's permission. */
+/** Settings → General → Notifications: which events are recorded, and the browser's permission. */
 export function NotificationsSection({ settings }: { settings: AppSettings }) {
   const update = useUpdateSettings();
-  const { kinds, muteInQuietHours } = settings.notifications;
-  // Sail owns the window; this only reads it to say what the mute switch follows.
-  const sail = useSailOverview();
-  const clock = useBoardClock();
+  const { kinds } = settings.notifications;
   return (
     <SettingsSection id="board.notifications.settings" title="Notifications">
       <SettingsRow
@@ -39,24 +34,6 @@ export function NotificationsSection({ settings }: { settings: AppSettings }) {
           }
         />
       ))}
-      <SettingsRow
-        id="board.notifications.mute-quiet-hours"
-        title="Mute during quiet hours"
-        description={
-          <>
-            No pop-up while quiet hours are on; they still land in the inbox.{" "}
-            {sail.data ? `${describeQuietHours(sail.data.engine.quietHours, clock)} ` : null}
-            <SettingsLink to="sail.limits.quiet-hours">Set quiet hours</SettingsLink>
-          </>
-        }
-        control={
-          <Switch
-            aria-label="Mute during quiet hours"
-            checked={muteInQuietHours}
-            onCheckedChange={(checked) => update.mutate({ notifications: { muteInQuietHours: checked } })}
-          />
-        }
-      />
     </SettingsSection>
   );
 }

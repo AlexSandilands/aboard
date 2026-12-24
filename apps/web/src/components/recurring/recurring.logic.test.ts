@@ -1,4 +1,4 @@
-import { CreateRecurringRuleInput, type RecurringRuleView, type TaskTemplate } from "@repo/contracts";
+import { CreateRecurringRuleInput, type RecurringRuleView } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
 import {
   RULE_SUGGESTIONS,
@@ -9,14 +9,15 @@ import {
   lastTaskLabel,
   nextDueLabel,
   remainingSuggestions,
-  usableTemplates,
 } from "./recurring.logic";
 
 const rule = (over: Partial<RecurringRuleView> = {}): RecurringRuleView => ({
   id: "r1",
   projectId: "p1",
   name: "Weekly bump",
-  templateId: "t1",
+  taskTitle: "Bump {{date}}",
+  details: "Run the checks.",
+  labels: ["deps", "chore"],
   schedule: { kind: "weekly", days: [1, 4], time: "09:00" },
   flagSail: true,
   enabled: true,
@@ -29,21 +30,6 @@ const rule = (over: Partial<RecurringRuleView> = {}): RecurringRuleView => ({
   ...over,
 });
 
-const template = (over: Partial<TaskTemplate>): TaskTemplate => ({
-  id: "t",
-  name: "T",
-  projectId: null,
-  titlePattern: "Do it",
-  description: null,
-  labels: [],
-  planContext: null,
-  phases: [],
-  suggestedTier: null,
-  createdAt: "",
-  updatedAt: "",
-  ...over,
-});
-
 describe("rule form", () => {
   it("round-trips a rule through the form", () => {
     const input = formToInput(formFromRule(rule()));
@@ -51,7 +37,9 @@ describe("rule form", () => {
       ok: true,
       input: {
         name: "Weekly bump",
-        templateId: "t1",
+        taskTitle: "Bump {{date}}",
+        details: "Run the checks.",
+        labels: ["deps", "chore"],
         schedule: { kind: "weekly", days: [1, 4], time: "09:00" },
         flagSail: true,
         enabled: true,
@@ -65,34 +53,25 @@ describe("rule form", () => {
   });
 
   it("produces input the server accepts", () => {
-    const result = formToInput({ ...emptyRuleForm(new Date(2026, 9, 16)), name: "A", templateId: "t", days: [5, 1] });
+    const result = formToInput({ ...emptyRuleForm(new Date(2026, 9, 16)), name: "A", taskTitle: "T", days: [5, 1] });
     expect(result.ok && CreateRecurringRuleInput.safeParse(result.input).success).toBe(true);
   });
 
   it("says what is missing", () => {
-    const form = { ...emptyRuleForm(new Date(2026, 9, 16)), name: "A", templateId: "t" };
+    const form = { ...emptyRuleForm(new Date(2026, 9, 16)), name: "A", taskTitle: "T" };
     const error = (over: Partial<typeof form>) => {
       const result = formToInput({ ...form, ...over });
       return result.ok ? null : result.error;
     };
     expect(error({ name: "  " })).toMatch(/name/);
-    expect(error({ templateId: "" })).toMatch(/template/);
+    expect(error({ taskTitle: " " })).toMatch(/title/);
+    expect(error({ labels: "x".repeat(40) })).toMatch(/longer than/);
     expect(error({ days: [] })).toMatch(/weekday/);
     expect(error({ time: "" })).toMatch(/time/);
     expect(error({ kind: "every", everyDays: "0" })).toMatch(/1 to 365/);
     expect(error({ kind: "every", everyDays: "1.5" })).toMatch(/1 to 365/);
     expect(error({ kind: "every", startDate: "" })).toMatch(/start date/);
     expect(error({})).toBeNull();
-  });
-
-  it("offers only templates the project can use, with a title pattern", () => {
-    const list = [
-      template({ id: "all" }),
-      template({ id: "mine", projectId: "p1" }),
-      template({ id: "theirs", projectId: "p2" }),
-      template({ id: "bare", titlePattern: " " }),
-    ];
-    expect(usableTemplates(list, "p1").map((t) => t.id)).toEqual(["all", "mine"]);
   });
 });
 
@@ -124,14 +103,11 @@ describe("labels", () => {
 });
 
 describe("suggestions", () => {
-  it("are valid rules with a template each, and unique names", () => {
+  it("are valid rules with unique names", () => {
     expect(new Set(RULE_SUGGESTIONS.map((s) => s.name)).size).toBe(RULE_SUGGESTIONS.length);
     for (const suggestion of RULE_SUGGESTIONS) {
-      expect(suggestion.template.titlePattern?.trim()).toBeTruthy();
-      expect(
-        CreateRecurringRuleInput.safeParse({ name: suggestion.name, templateId: "t", schedule: suggestion.schedule })
-          .success,
-      ).toBe(true);
+      const { name, task, schedule } = suggestion;
+      expect(CreateRecurringRuleInput.safeParse({ name, ...task, schedule }).success).toBe(true);
     }
   });
 

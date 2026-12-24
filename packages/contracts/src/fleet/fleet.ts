@@ -17,9 +17,11 @@ import { TimeZone } from "../timeZone.ts";
  * runners run no Sail engine, and `MachineSailConfig` carries no switches, automations or work (its revision, the engine
  * settings with the machine's limits, the totals, Pause and the approval gate), which a runner of 2 refuses. 4: the
  * start lease (ADR 0048): a runner starts a task's work only under a grant it asks for (`startGrant`), which a Cortex of 3
- * doesn't answer, and the welcome numbers the connection.
+ * doesn't answer, and the welcome numbers the connection. 5: `MachineSailConfig`'s limits are only how many agents run at
+ * once, with no daily caps or quiet hours, and a run carries no spending limit but an operation's own fixed one; a
+ * runner of 4 refuses the settings and would run a review or an import on limits of its own.
  */
-export const MACHINE_PROTOCOL_VERSION = 4;
+export const MACHINE_PROTOCOL_VERSION = 5;
 
 /** Whether two servers may talk. Equality today; the one place to loosen it when a version stays readable. */
 export const machineProtocolCompatible = (ours: number, theirs: number): boolean => ours === theirs;
@@ -629,7 +631,7 @@ export const Machine = z.object({
   runsSail: z.boolean().nullable(),
   /** The board's projects it has a folder for (ADR 0019), as it last said; null when it hasn't said, or needs none. */
   projectsSetUp: z.array(z.string()).nullable(),
-  /** The zone its clock goes by, as it last said: its schedules and quiet hours are in it. Null when it hasn't said. */
+  /** The zone its clock goes by, as it last said: its schedules are in it. Null when it hasn't said. */
   timeZone: z.string().nullable(),
   lastSeenAt: z.string().nullable(),
   createdAt: z.string(),

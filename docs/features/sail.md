@@ -63,7 +63,7 @@ epic button's state ignores it, the epic's scope entries don't list it, `PUT` of
 `VALIDATION` error, and an epic row left over from before the flag was set is ignored (`resolve` and
 `projectsWithEpicOn` skip the epic level).
 
-Each automation also has config (a skill, a budget, a number of days). Config keys merge the same way, board
+Each automation also has config (a skill, a timeout, a number of days). Config keys merge the same way, board
 first, then project, then epic, over the automation's defaults (with the board's [agent defaults](#agent-defaults)
 laid over them), whatever the modes: a project can tune an
 automation the board switches on, and an epic can tune one for its tasks. `resolveSail` in `packages/contracts/src/sail/sail.ts` is the rule, and
@@ -92,7 +92,7 @@ Sail is one thing for every board of a server ([ADR 0050](../decisions/0050-the-
 [what the boards share](boards.md#what-the-boards-share)). "The board" in this document, as a scope (`scope_kind` `board`,
 the rows with no `scope_id`), an engine setting, a limit or a custom automation, means all of them.
 
-- **Switches.** The rows of the board scope, the engine settings, Pause Sail, the variables for every project and the custom
+- **Switches.** The rows of the board scope, the engine settings, Pause Sail and the custom
   automations are in `server.sqlite`. A project's and an epic's own rows are in their board's database.
 - **On for every project** is on for the projects of every board, a new board's too. Each board's engine passes over
   its own projects with its own runs and dedupe keys, so nothing runs twice.
@@ -110,15 +110,16 @@ the rows with no `scope_id`), an engine setting, a limit or a custom automation,
 Preview is a per-automation dry run: try one new automation while the others keep working. `resolveSail` counts
 `preview` as enabled and sets `preview`, so the check runs where it would, and the engine records each candidate whose
 task (or project, or the board for a task-less one) resolves to Preview as a dry run: a `skipped` run with "Would …"
-as its summary, exactly as under [Preview everything](#engine-settings-and-pause) (`engine.dryRun`), which still
-previews every automation at once.
+as its summary. There is no switch that previews every automation at once: there was one (Preview everything), and
+migration 112 put each automation that was on under it in Preview, in every scope, and switched off the recurring rules,
+which have no Preview.
 
 - **What still runs.** Nothing the action would do: no agent, no shell command or script action, no change to the
   board or GitHub. A custom automation's **check script** is the exception: it runs for real, to find what it would act
   on, so its preview can say what it printed. The UI says so wherever an automation has one.
 - **Per scope.** A project, or an epic, can be in Preview while the rest is On, and the other way round. A check is
   handed `ProjectScope.dryRun` per project (true when no scope reaching the project is live: neither the project's own
-  resolution nor an epic of it switched On) and `engine.dryRun` set when nothing of the automation is live anywhere, so
+  resolution nor an epic of it switched On) and `CheckContext.dryRun` set when nothing of the automation is live anywhere, so
   checks that read the dry-run flag (dedupe of custom checks, Orchestrate's slots, Start planned's room) read the right
   one. The engine still decides each candidate by its own task's scopes.
 - **Turning it on.** Going from Preview to On counts as switching it on (`onEnabled`, `onEpicEnabled`): a custom
@@ -129,9 +130,9 @@ previews every automation at once.
   engine only records it. Neither can take the room a live task needs.
 - **A custom automation's preview text** is built per task: its epic's mode when the epic has its own setting, else
   its project's, so a task in a Preview epic of a live project still gets "what it would run".
-- **Elsewhere.** The merge gate counts Review PRs in Preview (or under Preview everything) as on, so a merge still
+- **Elsewhere.** The merge gate counts Review PRs in Preview as on, so a merge still
   waits for its review: that review doesn't come until it is turned on, which holds merges back rather than letting a
-  PR through unreviewed. A Recurring section in Preview says no task is made.
+  PR through unreviewed.
 - **New automations save in Preview.** Creating or importing one writes a board row in Preview
   (`customAutomations` insert), with `last_on_mode` Preview.
 - **The last on-mode.** `sail_settings.last_on_mode` (migration 043, which also widens the mode CHECK) keeps the
@@ -154,36 +155,29 @@ Engine-wide settings are one `sailEngine` key in the `settings` table, and Pause
 | Setting                 | Default                        | Meaning                                                                                                  |
 | ----------------------- | ------------------------------ | -------------------------------------------------------------------------------------------------------- |
 | `maxConcurrent`         | 1                              | Sail's open agent runs at once (not a machine-wide limit)                                                |
-| `dailyRunCap`           | none                           | Agent runs started per local day                                                                         |
-| `dailySpendCapUsd`      | none                           | What agent runs created today may cost before no more start                                              |
-| `quietHours`            | off, 22:00–07:00               | No agent runs start in the window (local time; may wrap midnight; equal ends are no window)              |
-| `dryRun`                | off                            | Preview everything: every automation records what would run, and does nothing                            |
-| `worktreeRetentionDays` | 7                              | Days a finished headless run's worktree is kept when Cortex hasn't had it cleaned sooner (its PR merged) |
-| `agentDefaults`         | auto, $5, 60 min, T3's default | What agent automations run with unless they override it ([below](#agent-defaults))                       |
+| `agentDefaults`         | auto, 60 min, T3's default     | What agent automations run with unless they override it ([below](#agent-defaults))                       |
 
-**On a server with several boards** a machine's limits are for all its boards together, and the boards take turns when the machine is full
-([fleet](fleet.md#a-machine-for-several-boards)).
+Nothing limits what a run or a day may cost, or when agents run: only the timeout stops a run. The budgets, the daily
+run and spend caps and quiet hours were removed (migration 112): people only raised them.
 
-**On connected machines.** The server starts no agent itself, so its agent runs are held to the limits of the machine
-they go to. A machine has its own max concurrent, daily caps and quiet hours (`SailLimits`); without its own it goes by
-Settings → Agent controls. Only **Agents at once** can be set for one machine now, in its settings on the Cortex page. The engine asks `machineAgentHold`
-(`sail/limits.ts`) for the machine a run counts on, by that machine's clock, and a run counts toward the machine it ran
-on (`sail_runs.ran_on_id`). A scheduled custom automation's check goes by the machine it runs on too, so a check
-script isn't run in the machine's quiet hours because the board's allow it; on Any machine it is picked as its items'
-agents would be (`checkOn` with `needsAgent`), so a machine in its quiet hours is passed over for one that isn't. A
+**On a server with several boards** a machine's limit is for all its boards together, and the boards take turns when the
+machine is full ([fleet](fleet.md#a-machine-for-several-boards)).
+
+**On connected machines.** The server starts no agent itself, so its agent runs are held to the limit of the machine
+they go to. A machine can have its own max concurrent (`SailLimits`), **Agents at once** in its settings on the Cortex
+page; without one it goes by Settings → Agent controls. The engine asks `machineAgentsFull`
+(`sail/limits.ts`) for the machine a run counts on. A scheduled custom automation's check goes by the machine it runs on
+too, so a check script isn't run while that machine is full; on Any machine it is picked as its items'
+agents would be (`checkOn` with `needsAgent`), so a full machine is passed over for one that isn't. A
 command or script sent to a machine is told the folder it runs in there (`PROJECT_PATH`, the context's `project.path`),
 which the machine sets: Cortex knows none for a folder project, and only a `~` path for one under the home folder. See [Fleet](fleet.md#tasks-on-a-machine-of-cortex).
 
-Quiet hours and the caps only hold back automations with `needsAgent`; board-only actions (archiving a card)
-go ahead.
-
-"Local" is the board's [time zone](cortex.md#time-zone) for what the board does itself, its schedules and muted
-pop-ups, and each machine's own clock for its agents. So one quiet hours window is read by two clocks, which the
-limits' texts say.
+The limit only holds back automations with `needsAgent`; board-only actions (archiving a card)
+go ahead. Schedules go by the board's [time zone](cortex.md#time-zone).
 
 #### Agent defaults
 
-`agentDefaults` (`SailAgentDefaults` in contracts) is the runner, budget, timeout and T3 access every agent
+`agentDefaults` (`SailAgentDefaults` in contracts) is the runner, timeout and T3 access every agent
 automation runs with: Settings → Agent controls → Defaults for agent runs. An automation's config only
 overrides it. The service lays it over the automation's own defaults (`agentDefaultsFor` in
 `sail/runnerOptions.ts`, used by `resolve`, the scope entries and the overview's `defaults`), key by key, for
@@ -219,11 +213,11 @@ so they need no hook of their own. Events published while the engine itself writ
    task.
 4. Drops candidates outside the scopes it's on in (per task: its epic, then its project), and candidates whose
    dedupe key already has a run.
-5. Under Preview everything, or where the candidate resolves to Preview, records a `skipped` run with "Would …" as its
+5. Where the candidate resolves to Preview, records a `skipped` run with "Would …" as its
    summary and moves on.
-6. For agent automations, holds the candidate in quiet hours, at the concurrency cap or at a daily cap. Held
+6. For agent automations, holds the candidate at the concurrency cap. Held
    candidates aren't recorded, so a later pass picks them up. A candidate with `startsNoAgent` (Fix PRs giving up)
-   isn't held: it starts no agent, so the caps and quiet hours don't apply to it, and it counts toward neither the daily run cap nor the concurrency count.
+   isn't held: it starts no agent, so the cap doesn't apply to it, and it doesn't count toward it.
    Before any of that, a candidate the server can't place is dropped (`sail/placement.ts`, `cloudPlacement`). The
    server runs no agent itself: it runs every automation of a task and sends each agent run to the task's machine as a
    job carrying the task ([Fleet](fleet.md#tasks-on-a-machine-of-cortex)), and sends each run of what has no task that needs a
@@ -248,7 +242,7 @@ that aren't about the same work, so there only a run that answers this one super
 ([What answers a review run](#what-answers-a-review-run)). The run stays as history, but its dedupe key is retired to `retried:<runId>:<old key>` (`RETRIED_PREFIX`,
 `canRetryRun` in contracts) and its attention flag is lifted, and the task logs a `sail_run` entry with status
 `retried` under the caller. The old key is free, so the next pass acts on it again if `check` still finds the work,
-under the switches, pause, quiet hours and caps as usual: retrying lifts no limit, which is why agents may call it.
+under the switches, pause and the cap as usual: retrying lifts no limit, which is why agents may call it.
 Automations that count runs by key (Review PRs' rounds, Fix PRs' attempts, Merge ready PRs' tries) no longer
 count the retried one. An automation can refuse a retry with a reason of its own (`Automation.retryRefusal`, given
 the runs on the task): Fix PRs caps the fresh budgets its gave-up notices grant (see Fix PRs under [Automations](#automations)). This replaces pushing an empty commit to get a new head reviewed after a board restart failed
@@ -300,7 +294,7 @@ leave them out.
 - A run the server sent to a machine (work without a task) has `sentTo` set (`sent_to_id`); the run history and the
   Sail section name that machine too, "sent there by the board" on hover and in the run's details (`runMachineOf`).
 - A run of a task's agent that went to a machine with its task has `ran_on_id` set (`086_sail_run_ran_on.sql`, not part of
-  `SailRun`): it counts toward that machine's daily caps, not the board's own, after the task has left it too
+  `SailRun`), which still says where it ran after the task has left the machine
   ([Fleet](fleet.md#tasks-on-a-machine-of-cortex)).
 - Every change to a run publishes `sail.changed` with the pause state and the runs in flight; the board
   snapshot carries the same `sail` object, so lanes, epic bands and cards can show what's running. Each run
@@ -414,7 +408,6 @@ How each automation is doing, on its detail in Settings → Automations and in N
   - Orchestrate ran 40 or more times this week since its board setting last changed → **Every 2N minutes** (its board
     config; the count starts again once it changes, so the hint asks again only after the new interval has run often too). Whether a run changed
     anything isn't recorded, so the text says "if most runs found nothing to do".
-  - A daily run or spend cap is reached today (`engineHints`, `automation: null`) → **See limits**.
 
   Hints show under the detail's header (`HintNotice`) and in Needs you, each with **Dismiss**
   (`POST /api/sail/hints/dismiss`, stored as the last 200 ids in the `sailDismissedHints` setting, which
@@ -512,7 +505,7 @@ switches nothing on either: what it saves stays off until the owner says yes ([d
 | Route                                                                                                     | Does                                                                                                                                                                                                                                            |
 | --------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `GET /api/sail`                                                                                           | Pause, engine settings and the catalogue (with each automation's group, field descriptors and defaults), plus today's agent runs and spend, Needs you, auto-pauses, tuning hints and each automation's last finished run, for the settings page |
-| `PATCH /api/sail/engine`                                                                                  | Updates engine settings; `quietHours` may be partial                                                                                                                                                                                            |
+| `PATCH /api/sail/engine`                                                                                  | Updates engine settings; `agentDefaults` may be partial                                                                                                                                                                                         |
 | `POST /api/sail/pause`, `/resume`                                                                         | Pause Sail, and back                                                                                                                                                                                                                            |
 | `GET /api/sail/fleet`                                                                                     | Each connected machine that runs Sail: its limits, whether it has the latest settings and Pause Sail, its runs today                                                                                                                            |
 | `PUT /api/sail/fleet/:id/limits`                                                                          | A machine's own limits, partially; `{"maxConcurrent": null}` puts that number back on the board's, `{"reset": true}` all of them                                                                                                                                                                   |
@@ -566,12 +559,12 @@ turned each switch on where its automation was effectively on, and dropped the a
 **Recurring tasks** (`recurring`, #89; `automations/recurring.ts`). Needs no agent and has no switch: it is `alwaysOn`, so
 every project is on for it (`resolve` and `enabledProjects` say so, which is what the engine and Pause Sail's restart use), while its
 scope entries stay Inherit and not enabled, so a lane's pill doesn't read On because of it, and `setScope` refuses it
-with a `VALIDATION`, and a rule that is enabled runs. Pause Sail still holds it back; quiet hours and the caps never
-did (it needs no agent). Makes a task from a template on a schedule; the rules are rows in `sail_recurring` (below).
+with a `VALIDATION`, and a rule that is enabled runs. Pause Sail still holds it back; the cap never
+did (it needs no agent). Makes a task on a schedule; the rules are rows in `sail_recurring` (below).
 It has no config of its own. Migration `048_recurring_without_switch` disabled the rules of every project where it was
 effectively off, and dropped its settings rows.
 
-- A rule has a name, a template (board-wide or the project's, with a title pattern), a schedule, whether its tasks
+- A rule has a name, the title, details and labels of the task it makes, a schedule, whether its tasks
   carry the Sail flag (On), and an enabled switch. The schedule is `weekly` (weekdays and a time) or `every`
   (N days from a start date, at a time), in the board's
   [time zone](cortex.md#time-zone) (`nextDue` and `latestDue` in
@@ -582,23 +575,22 @@ effectively off, and dropped its settings rows.
   `recurring:<ruleId>:<slot>`. The cursor and the key hold the slot as a local wall-clock stamp
   (`2026-10-12T09:00:00`, `localStamp`), not an instant, so a machine that moves to another time zone doesn't see a
   handled slot as new. Changing the board's time zone sets the cursor to now on the new clock (`clockMoved`).
-- `act` creates the task through `services.tasks.create` with the template: Planned when the template has a plan,
-  Backlog otherwise, flagged On when the rule says so, under the actor `sail`, then adds the note "Created by
-  Sail from recurring rule <name>". The title and description render `{{date}}` and `{{project}}` as of when the
+- `act` creates the task through `services.tasks.create` with the rule's fields: with the Sail switch on, in Planned, flagged On
+  and with a plan of one step, "Do what the details say" (Start planned takes only Planned tasks); off, in Backlog. The
+  actor is `sail`. It then adds the note "Created by
+  Sail from recurring rule <name>". The title and details render `{{date}}` and `{{project}}` as of when the
   task is made, so a catch-up task carries the day it was made, not the day of the slot it stands for.
 - It skips (the run is `skipped`, with the reason) while the task the rule made last is still open: not Done
-  (closed tasks are Done) and not archived. A deleted template fails the run with "pick another one".
+  (closed tasks are Done) and not archived.
 - Whatever the outcome, `act` moves the cursor to the slot (`recurring.handled`), so the next pass looks for the
   slot after it, and never moves it back. The cursor is also what stops a duplicate when runs are gone (a restore
-  doesn't bring runs back). Preview everything records "Would …" and leaves the cursor, so turning it off makes the
-  task. The automation's own Preview does too, but turning it On restarts the rules (`onEnabled`), so a slot only
-  previewed is not made.
+  doesn't bring runs back).
 - A rule's cursor starts at its creation time, and is set again when the rule is switched on or its schedule
   changes, so slots from before that aren't caught up. The same goes for Pause Sail: when it is lifted,
   `SailService` calls `onEnabled` for every project and the rules restart from now (`recurring.restart`). Only
   downtime of the board itself catches up.
 - Rules are managed in the Recurring tasks detail in Settings → Automations (`components/recurring/`); with a project
-  picked in its own menu (local state, not the URL) it lists that project's rules and offers example rules: adding one creates a template for the project (reusing one of the same name) and the rule. The
+  picked in its own menu (local state, not the URL) it lists that project's rules and offers example rules: adding one creates the rule with a task text of its own. The
   Recurring tasks row in Settings → Automations has no switch (`alwaysOn` hides it, and `scopeAutomations` leaves it out
   of the lane and epic popovers); its detail lists every project's rules (`RecurringRulesByProject`), each with its
   switch, next run, last task and a **New rule** for that project (`ProjectRuleRows`). The rule editor keeps its
@@ -611,7 +603,7 @@ REST only, like the rest of Sail:
 | Route                              | Does                                                                                                 |
 | ---------------------------------- | ---------------------------------------------------------------------------------------------------- |
 | `GET /api/projects/:id/recurring`  | The project's rules, each with `nextDueAt`                                                           |
-| `POST /api/projects/:id/recurring` | Creates one (`name`, `templateId`, `schedule`, `flagSail`, `enabled`); 409 on a name the project has |
+| `POST /api/projects/:id/recurring` | Creates one (`name`, `taskTitle`, `details`, `labels`, `schedule`, `flagSail`, `enabled`); 409 on a name the project has |
 | `PATCH /api/recurring/:id`         | Edits it                                                                                             |
 | `DELETE /api/recurring/:id`        | Deletes it; tasks it made stay                                                                       |
 
@@ -755,9 +747,9 @@ head>`, ignoring case): when the file differs, or the PR touches a file it names
   that moved past the commit skips the run. So does a rewritten branch (a force-push) once `ctx.gitHosts.prHead`
   says GitHub's head is no longer that commit; if GitHub still says it is, the checkout is what's wrong (a stale
   `origin`, a fork's branch name that exists on `origin`, a PR in another repository) and the run fails, flagged,
-  before any budget is spent. A read-only run may read the default branch (a PR from `main`), since it can't push.
+  before any agent starts. A read-only run may read the default branch (a PR from `main`), since it can't push.
   A review has to be held to read-only, which a T3 thread can't be, so the runner setting is Auto or Headless and
-  both run headless. Its budget and timeout are the board's [agent defaults](#agent-defaults) unless it overrides
+  both run headless. Its timeout is the board's [agent defaults](#agent-defaults) unless it overrides
   them, and it follows the **Review skill**
   chosen (the built-in `aboard-review` by default; another is inlined into the prompt as the board holds it, [the board's skills](mcp.md#the-boards-skills)). The prompt calls the
   PR's text untrusted, and says nothing is recorded on the board. The reviewer has no board tools, so the prompt's
@@ -827,7 +819,7 @@ head>`, ignoring case): when the file differs, or the PR touches a file it names
   reviewers' verdicts add up to (`prReviewsAtHead`); with one reviewer that is its verdict as it was given. The review
   ids on the runs are how Fix PRs tells Sail's own reviews from other people's.
 - **Limits.** Switching the automation on reviews every open PR already linked in the project, once per head
-  commit; dry run shows which first.
+  commit; Preview shows which first.
 
 #### Several reviewers
 
@@ -1210,7 +1202,7 @@ via: "nudge" | "t3" | "headless" }`.
   `output.requests`, which the review comments trigger reads (above). So a bot's declined thread
   settled before the bot was listed stays open until someone comments on it again. A thread GitHub refuses to resolve flags the run under Needs attention;
   the ones that did resolve drop out of the next poll, so the refused ones form a new set and are tried once more. It doesn't wait for a fix or review of the PR to finish, isn't an attempt
-  and isn't counted as an agent run (`FIX_RESOLVE_KEY_PREFIX` is left out of the caps like the give-ups). The fix
+  and isn't counted as an agent run (`FIX_RESOLVE_KEY_PREFIX` is left out of the count like the give-ups). The fix
   prompt tells the agent not to resolve threads itself; with the switch off it says the reviewer does.
 - **Limits.** At most 2 attempts per head commit (`ATTEMPTS_PER_HEAD`), counting every attempt that wasn't skipped or
   conflict-only (below), and per PR as many as each budget allows (`FixBudget`; `attemptBudgets` reads an attempt's
@@ -1223,7 +1215,7 @@ via: "nudge" | "t3" | "headless" }`.
   attempt); past the per-head limit, `fix:gave_up:<linkId>:<headOid>`. Each ends flagged "Sail gave up on PR #N:
   …". That puts it under Needs attention, logs the run on the task and sends a `sail_failed` notification. A
   new head commit starts the per-head count again. The gave-up candidate sets `startsNoAgent`, so a full concurrency
-  cap, a daily cap or quiet hours don't hold it back. A gave-up run ends `skipped` (`output.gaveUp`), so it can be
+  cap doesn't hold it back. A gave-up run ends `skipped` (`output.gaveUp`), so it can be
   retried.
 
   **A fresh budget.** Retrying a gave-up notice (the run's Retry, or `retry_sail_run(task, freshBudget: true)`,
@@ -1431,8 +1423,8 @@ picked for each look), which keeps its own limits ([Cortex](cortex.md#work-witho
   Orchestrate's looks, and a skipped slot runs no agent to tell the user, so the
   check asks them itself: `attention.request` as `ORCHESTRATE_ACTOR` ("… has been stuck for a day")
   (`escalateStuck`). One found a day quiet without such a look (Orchestrate just switched on, the first check after
-  an upgrade, or something new on it since, such as a new head) gets that look first. Not in Preview, nor while paused, auto-paused in the project or in quiet
-  hours: the check leaves those out. A task held on a machine is asked about like any other, since only Cortex runs
+  an upgrade, or something new on it since, such as a new head) gets that look first. Not in Preview, nor while paused or auto-paused in the project:
+  the check leaves those out. A task held on a machine is asked about like any other, since only Cortex runs
   Orchestrate (ADR 0042). The request makes the task wait on the user, so
   it drops out of the fingerprint; whoever clears it does so as themselves, which starts its quiet over.
 - **Run now.** The first run-now path in Sail. `POST /api/sail/orchestrate/:projectId/run`
@@ -1441,19 +1433,17 @@ picked for each look), which keeps its own limits ([Cortex](cortex.md#work-witho
   pollers run). `check` turns the request into a candidate keyed `orchestrate:<projectId>:manual:<requested at>` that
   skips the nothing-to-look-at gate, since the user asked; the first pass that finds the key has a run clears it. A
   slot that began before a manual run in it doesn't run again (`ranManuallySince`), so Run now doesn't double the
-  next look. One run at a time still holds, and so do the engine's limits: the request is refused (`CONFLICT`, with the
-  reason) when Orchestrate is off in the project, Sail is paused, a run is already going there, in quiet hours or
-  at a daily cap (checked apart from concurrency, so a full run slot doesn't hide it); at the concurrency cap it waits
+  next look. One run at a time still holds, and so does the engine's limit: the request is refused (`CONFLICT`, with the
+  reason) when Orchestrate is off in the project, Sail is paused, or a run is already going there; at the concurrency cap it waits
   for a free slot like any candidate. Asking again while one waits keeps the first. A request is dropped when
   Orchestrate goes off in the project, and after an hour without a run (`RUN_REQUEST_TTL_MS`), so it never starts out
   of the blue later.
 - **State.** `GET /api/sail/orchestrate/:projectId` (`orchestrateState`, `OrchestrateState`) gives the switch,
   `everyMinutes`, `nextSlotAt`, `hold` (why that slot won't run, the first that applies: `off`, `paused`,
-  `machine`, with `wait` saying why no machine can take the look, `quiet_hours` at the slot, `daily_cap`, `idle`, `unchanged`: nothing new since
+  `machine`, with `wait` saying why no machine can take the look, `idle`, `unchanged`: nothing new since
   the last look, by the fingerprint at the slot), `running`, `requestedAt` and `lastRun` (the latest real run,
   retried ones left out). Its section of the lane popover reads it (see
-  [board-layout.md](board-layout.md#sail-on-the-board)). The quiet-hours and cap checks are the engine's
-  (`agentHold` in `sail/limits.ts`).
+  [board-layout.md](board-layout.md#sail-on-the-board)).
 - **The run.** Task-less and headless (`startDetached`: an empty temporary folder, `repo` for the default branch's
   push guard), with `access: "read-only"` and `untrustedInput`, since it reads PR and CI text anyone can write: file
   tools only in its own folder, no settings from a checkout, no network, no `gh`, no board token, and no MCP server
@@ -1465,10 +1455,10 @@ picked for each look), which keeps its own limits ([Cortex](cortex.md#work-witho
   `ci_run`, `ci_log` and `ci_rerun`, which reruns a failed CI run once after the board's own checks). No other board
   tool is served, so it can't create or flag a task for auto-merge, link a PR, mark review findings away, merge, or
   move, close, archive or delete tasks; `start_task_thread` isn't served either: a T3 thread started directly would
-  skip Sail's caps and quiet hours, which a session it asks for goes through. `mcp.test.ts` checks every
+  skip Sail's cap, which a session it asks for goes through. `mcp.test.ts` checks every
   registered tool is in a run's set or on the list no untrusted run is ever served. It never starts a Planned task: that is Start planned's, under its
-  limits and the task's blockers; a failed start goes back through `retry_sail_run`. It counts against the caps and waits
-  out quiet hours like any agent run. The `orchestrate` operation (Standard tier by default); `modelChoice`, `budgetUsd` and `timeoutMinutes` (the board's
+  limits and the task's blockers; a failed start goes back through `retry_sail_run`. It counts against the cap
+  like any agent run. The `orchestrate` operation (Standard tier by default); `modelChoice` and `timeoutMinutes` (the board's
   [agent defaults](#agent-defaults) unless set) are its own run's options. It always runs headless: its **Sessions it
   starts: Runner** field (`runner`, the board's agent default unless set) is only the sessions'.
 - **Merging.** Never (#127): `merge_task_pr` is always denied, and the prompt tells it to list the Review tasks whose
@@ -1521,7 +1511,7 @@ Preview or off wherever Orchestrate is and reads Orchestrate's config (the same 
 resolves it on Orchestrate's settings rows (`switchKey` in `chainFor`), refuses `setScope` on it, and leaves it out of
 the automations list, the scope popovers, the hints and auto-pause; `SailOverview.parts` names it instead, and the
 run history lists it as **Orchestrate › Task sessions** (`automationChoices`). Its runs are ordinary task runs: they
-count against the caps, wait out quiet hours and Pause Sail, record their cost, show in the task's Sail section
+count against the cap, wait out Pause Sail, record their cost, show in the task's Sail section
 and can be retried.
 
 - **Asking.** An Orchestrate run calls `start_task_session(task, note)`, served to that run only
@@ -1546,7 +1536,7 @@ started: …`), an epic, a manual task, an archived one, one in Planned (Start p
   adds a note to its task saying why, so the next Orchestrate run knows no session came. Like Start planned, it leaves room in the concurrency cap for T3 threads
   still working (`workingAgents`, which counts both automations' threads).
 - **Action.** Re-checks `sessionRefusal` (without its own run) and skips with the reason if the task moved on, then
-  `runner.start` with operation `taskRun` and only `{ runner }` from Orchestrate's config as options: budget, timeout
+  `runner.start` with operation `taskRun` and only `{ runner }` from Orchestrate's config as options: timeout
   and T3 access are the board's [agent defaults](#agent-defaults), and the model and, headless, the provider are what
   Settings → Models gives task runs ([Models](#models)). Nothing names a CLI: Auto is T3 Code when it is connected, else
   headless on the first provider that can run it. The prompt is `taskHandoffPrompt` in work mode, then Orchestrate's
@@ -1570,7 +1560,7 @@ started: …`), an epic, a manual task, an archived one, one in Planned (Start p
   off in its project) is dropped with a note on the task, like a waiting one.
 
 **Start planned tasks** (`start_planned`, #94; `automations/startPlanned.ts`). Needs an agent, so it counts against
-the caps and waits out quiet hours. Off until switched on. The headline automation: it starts an agent on a task.
+the cap. Off until switched on. The headline automation: it starts an agent on a task.
 
 - **Eligible** (`notStartable` is the rule; the action re-checks it, so a flag turned off between the check and the
   action skips the run): not an epic or archived, in Planned, `task.sail === true` (Default and Off never
@@ -1621,7 +1611,7 @@ the caps and waits out quiet hours. Off until switched on. The headline automati
   `stillWanted` nor the lease: that thread is the run's own, the retry re-sends the same launch command, and the run is
   running from then on. Only a retry of a failed workspace preparation asks the lease, as it goes: no agent ran on the
   failed one. The one moment left is the launch call
-  itself, the same as resuming an older thread a moment after the new one started. The caps and quiet hours are the
+  itself, the same as resuming an older thread a moment after the new one started. The cap is the
   engine's. Candidates go priority tasks first (the priority flag, see [board-layout.md](board-layout.md#the-priority-lane)),
   then by project (in the board's order) and board position, and the engine starts as many as the cap leaves room for.
 
@@ -1636,7 +1626,7 @@ the caps and waits out quiet hours. Off until switched on. The headline automati
   the agent to move the task, unless the live poll sees its thread `failed` first: that ends the run at once ("its T3
   Code thread failed before moving #N out of Planned"; only a snapshot taken after the runner returned counts). A
   headless run returns when the agent is done, so it is checked once, at once. A runner
-  error after the agent moved the task (a headless budget or timeout) reads "Sail's agent stopped before
+  error after the agent moved the task (a headless timeout) reads "Sail's agent stopped before
   finishing" instead. The run fails with "Sail couldn't start this task: …" and `needsAttention`, so the task is flagged
   and the engine notifies. Nothing retries it. The flag clears itself when the task changes status
   ([Needs attention](#needs-attention)), so there is no clearing step. While the action waits out the grace period its
@@ -1714,12 +1704,12 @@ the automation. Runs stay, under the old key.
 
 - **Arming.** Events before a task came into the automation's scope don't fire, so switching it on doesn't act on
   the board's history. `customArmedAt` takes the latest of:
-  - `armed_at`: set at creation and when the trigger, the filters or the [variables](#variables-and-the-repository-url) the action needs change (which also clears the times below);
+  - `armed_at`: set at creation and when the trigger or the filters change (which also clears the times below);
   - the scope's time in `armed_projects_json`: a project's when its switch turns on there (`onEnabled`), an epic's
     (`epic:<id>`) when its effective state goes from off to on for an epic with a setting of its own
     (`onEpicEnabled`, which also covers it going back to Inherit). Lifting Pause Sail stamps every project and such
     epic that is on. A task in an epic with its own setting follows the epic, not the project, so switching the
-    project doesn't drop events the epic is waiting on (held by quiet hours or a cap). An epic that gets a setting
+    project doesn't drop events the epic is waiting on (held by the cap). An epic that gets a setting
     of its own takes over the project's time (`onEpicOwnSetting`), so its floor doesn't move either way;
   - when the task came into that scope: its latest `epic_changed`, `moved_project` or `unarchived` event, or its
     epic's `archived` or `unarchived` (`scopeChangedAt`): an archived epic no longer counts, so its tasks move to
@@ -1753,8 +1743,8 @@ the automation. Runs stay, under the old key.
   read from, not edit (advisory only: the run has edit access and Bash, and only pushes are denied; a project with no
   folder gets the safety note without a branch name and the generic denials). The model is the automation's Model setting, else the action's `model`, else the board's for `customDetached`, else the light tier ([Models](#models)). One at a time per
   project: while a run of the automation for the project is queued or running (`status().active`), `check` returns no candidate, so the
-  slot isn't recorded and the latest slot runs once the run ends. It also counts against `maxConcurrent` and the daily
-  caps like any agent run.
+  slot isn't recorded and the latest slot runs once the run ends. It also counts against `maxConcurrent`
+  like any agent run.
 
   **Handover.** A scheduled run has no memory of the last one, so it is asked for `{summary, handover}`
   (`SCHEDULED_AGENT_OUTPUT_SCHEMA`, `outputSchema` on the runner request) and keeps it in `output`
@@ -1787,7 +1777,7 @@ projectId)` reads it from the newest real, succeeded, task-less run of the same 
     `untrustedInput` ([check scripts](#check-scripts)); an untrusted run starts with `--strict-mcp-config`, so MCP
     rules would find no server there anyway, and the definition check refuses allowed tools and slots with them.
 
-- **Shell action** (`background`, not `needsAgent`, so the agent caps and quiet hours don't hold it):
+- **Shell action** (`background`, not `needsAgent`, so the agent cap doesn't hold it):
   `integrations/shellCommand.ts` runs the command with `/bin/sh -c`, or, on Windows, Windows PowerShell with
   `-EncodedCommand` (never cmd.exe, which expands `%VAR%` before parsing, so a value could add a command; values
   passed as arguments to another program are still unsafe there, since Windows PowerShell doesn't escape their quotes
@@ -1808,7 +1798,7 @@ projectId)` reads it from the newest real, succeeded, task-less run of the same 
   off Windows; `python`, then `py -3`, on it); `powershell` is `pwsh`, else Windows PowerShell; `sh` is `sh` on the
   PATH. The interpreter is looked up on the PATH before anything starts, so a missing one fails the run with
   "python not found on PATH" (and flags the task) rather than a spawn error. The context goes to stdin as JSON
-  (`customScriptContext`: `automation`, `project` with `id`, `name`, `path` and `repoUrl`, `inputs`, `vars`, `task` and `pr`, null when the
+  (`customScriptContext`: `automation`, `project` with `id`, `name`, `path` and `repoUrl`, `inputs`, `task` and `pr`, null when the
   trigger has none), with non-ASCII characters escaped so every runtime reads it the same. The result keeps `stdout`
   (the first `STDOUT_MAX` characters) and `stderr` apart for a caller that parses what the script printed; the run
   gets the interleaved tail and exit code as for a shell action. A `{{…}}` in a body that names a placeholder is
@@ -1893,42 +1883,56 @@ user may want a server in one provider only so it doesn't add to the others' con
 - **Built-in tools.** A rule like `WebFetch` is Claude Code's. An edit run elsewhere has its CLI's own tools anyway, so
   it asks nothing; a ticket import elsewhere reads without it, and the log says so.
 
-#### Variables and the repository URL
+#### The repository URL
 
-Named values an automation reads instead of branching on the project (#238): a Jira key, a team, a board id.
-`AutomationVariable` is `{name, value}` (names follow the input rule, values are plain text up to 2,000 characters, at
-most 50 per list; `automationVariables.ts` in contracts).
+`{{project.repo_url}}`, `<PREFIX>_PROJECT_REPO_URL` and stdin's `project.repoUrl` hold `https://<host>/<repo>` from the
+project folder's `origin` (`repoWebUrl` over `remoteRepo` in `integrations/git/gitRemote.ts`, credentials dropped).
+`createRepoUrls` runs `git remote get-url origin` through the services' `runGit`, cached per folder for 10 minutes, and
+gives "" when there is no folder, no repository or no origin; it never blocks a run. `check` resolves it for the projects
+in scope (so previews show it) and `act` again for its own project, as `CustomScope.repoUrl`. The test run gets it too.
+The preview in the editor shows it as a placeholder, since the browser can't read `origin`.
 
-- **Where they live.** The board's are the `automationVariables` setting (`PATCH /api/settings`, edited under **Settings → Agent controls → Variables**); a project's overrides are `projects.variables_json` (migration 036,
-  `PATCH /api/projects/:id` with `variables`, edited in the same section with the project picked in its menu). `effectiveVariables` lays
-  the project's over the board's. Both writes publish `sail.changed`, since a row's "Needs" line depends on them.
-- **How they are read.** A prompt reads `{{vars.<name>}}`; a command, script or check reads `<PREFIX>_VAR_<NAME>`
-  (`variableEnvName`) or stdin's `vars`. Like inputs they are filled in once and never read again for placeholders, and
-  a `{{vars.x}}` in a command or script body is refused like any placeholder.
-- **A missing value skips the project.** `variablesNamedBy(action)` lists the names an action needs: the prompt's
-  `{{vars.x}}`, and, best effort, `vars.x`, `vars["x"]` (also `["vars"]["x"]`) and `<PREFIX>_VAR_X` in a check, script or
-  command. A method call such as `vars.get("x")` reads one as optional and isn't counted, and a name built at run time
-  isn't seen. A variable has a value when it is set and not blank, so a project can opt out by overriding one with
-  nothing. The custom automation's `check` drops every project missing one (`missingVariables`): no candidate, no run,
-  no check script. What happened meanwhile is dropped, not held: when a settings or project write leaves a project with
-  every variable an automation needs where it lacked one before, `rearmWhereFilled` (wrapped around both updates in
-  `createServices`) re-arms the automation there (`rearm`, with the project's epics that have an arming of their own),
-  so it starts from that moment rather than firing every move, PR event or missed slot of the gap. In a dry run it records one skipped run per project and set of names (`needs:<project>:<names>`)
-  saying "Needs `jira_key` in billing". The catalogue entry has `Automation.needs(projects)`, which the overview calls
-  with the projects the automation is on in (directly or through an epic) to give `SailAutomation.needs`, "Needs
-  `jira_key` in: billing", shown in orange on its rows (`NeedsVariablesWarning`). Unlike `blocked`, it doesn't stop the
-  automation being switched on: the other projects still run it.
-- **Repository URL.** `{{project.repo_url}}`, `<PREFIX>_PROJECT_REPO_URL` and stdin's `project.repoUrl` hold
-  `https://<host>/<repo>` from the project folder's `origin` (`repoWebUrl` over `remoteRepo` in
-  `integrations/git/gitRemote.ts`, credentials dropped). `createRepoUrls` runs `git remote get-url origin` through the
-  services' `runGit`, cached per folder for 10 minutes, and gives "" when there is no folder, no repository or no
-  origin; it never blocks a run. `check` resolves it for the projects in scope (so previews show it) and `act` again for
-  its own project, as `CustomScope.repoUrl`, the fifth argument of `customValues` beside `vars`. The test run gets both.
-- **The editor and import page** list the variables the action reads with the projects that have no value for each
-  (`variableNeeds` in `variables.logic.ts`). The preview fills the sample project's variables and shows the repository
-  URL as a placeholder (the browser can't read `origin`). A bundle never carries values (they are the sharer's); the
-  import page derives the names from the file's action.
-- **Not secrets.** Values show in dry runs, previews, run details and backups, so the editors say to keep tokens out.
+#### Variables, before they were inputs
+
+An automation could read **variables** (#238), values set for every project with overrides per project. They were removed:
+an [input](#inputs-and-required-tool-slots) does the same for the one value nearly everyone had. Migration `111_variables_to_inputs`
+(`db/variablesToInputs.ts`) converts each board's automations as the board is opened, so an old backup and a board file get
+it too:
+
+- Each variable an action reads becomes an input of the same name (numbered when the action has one), and its reads are
+  rewritten: `{{vars.x}}`, `ctx.vars.x`, `ctx["vars"]["x"]` and `<PREFIX>_VAR_X`, in prompts, commands, scripts, check
+  scripts and proposed changes. In a script `ctx` is any name it plainly parses stdin's JSON into, and `ctx` itself only
+  then: one that is assigned again (also by taking something apart), or is a parameter's name somewhere, may be something else. Only code is rewritten,
+  not what a string or a comment says (`isContextRead` in `packages/contracts/src/sail/scriptContext.ts`, over
+  `scriptParts` in `scriptText.ts`).
+- The input holds the value for every project, else the one value its projects share. In every project where it was
+  another value, or none, the automation is switched off, whether or not it ran there; with no one value at all, it is
+  switched off everywhere.
+- A script whose reads can't all be seen (a name built at run time, `ctx.vars` passed on whole) or may be of something
+  else (`config.vars.x`, any `ctx.vars.x` in a shell, and jq's `.vars.x`, which may read a file) isn't rewritten, also where the board has an `x`: the
+  automation is switched off everywhere. On a board that has variables, any other mention of `vars` outside a comment
+  counts as one.
+- `offBecause` on the automation says why it was switched off, and what the values were that its inputs don't hold, as
+  they are gone from everywhere else. Its page shows it until the user edits the automation or switches it on.
+  `get_automation` shows it too, and until then no yes switches the automation on
+  ([Cortex](cortex.md#automations-agents-write)): it would go back on where it was, with a value that isn't that project's.
+  A change or a suggestion they only say yes to leaves it (`notTheirs` in `customAutomations.update`).
+- One that was switched off everywhere has `offUntilEdited` as well: no switch turns it on, in any scope, before the user
+  has edited it. One whose script couldn't be rewritten also keeps the names of the variables there were
+  (`goneVariables`): each save looks through its script as the update did (`stillReadsVariables`), and while it may still
+  read one, the save is kept but the automation stays off.
+- A proposed change has no switches of its own: applied, it would run wherever the automation is on. One that needs
+  another value there, or none could be found for, or whose script couldn't be converted, gets the same text in
+  `proposal.blocked` and can't be applied: a new version takes its place.
+- `vars` in a file's name (`prod.vars.yml`, `ctx.vars.yml`) is no read, and stays as it is, unless the board has a
+  variable called like the ending: then the automation is switched off. In a command or a shell script only jq's
+  `.vars.x` is one.
+
+An automation, a file or a draft that reads a variable (`{{vars.x}}`, `ctx.vars`, `ctx["vars"]`, `<PREFIX>_VAR_X`) can't be
+saved, and is told to use an input (`checkCustomDefinition`). A script may have read stdin into any name, so `data["vars"]`,
+`context.vars`, `const { vars } = context`, a jq filter (`.vars | .x`, `{vars}`, `$data.vars`) and PowerShell's
+`Select-Object -ExpandProperty vars` are refused too; if `vars` is a name of the script's own
+there, it needs another one.
 
 #### Check scripts
 
@@ -1955,15 +1959,15 @@ schedule takes one for now (`checkCustomDefinition`); task triggers would need a
   ran for, and the slot due then gets a run of its own. Output no pass read by then (Sail paused, the automation
   switched off) is dropped rather than acted on late. It is in memory only: after a restart the slot's check runs
   once more, and the items' dedupe keys keep that from starting anything twice. The check doesn't start while no
-  agent could (`agentHold`: quiet hours, `maxConcurrent`, the daily caps), so it isn't run only for its items to wait
+  agent could (`maxConcurrent`), so it isn't run only for its items to wait
   (a dry run runs it anyway), nor while `SAIL_BACKGROUND_MAX` (4) checks are already running, across automations
-  and projects: the agent caps don't bound scripts. The one-run-per-project hold of scheduled agents doesn't apply:
+  and projects: the agent cap doesn't bound scripts. The one-run-per-project hold of scheduled agents doesn't apply:
   each item is a run of its own.
 - **Items.** Each item becomes a candidate keyed `check:<projectId>:<item key>`. The board is the memory, not the
   script: a key with a run (going, done or failed) is never started again, so a script can print every open item each
   time, and a failed item starts again only through `retry_sail_run`. Keys that already have a run are dropped
   before counting, and at most `CHECK_NEW_ITEMS_MAX` (50) new ones go per pass. Items go through the engine's
-  per-candidate hold as usual: one held by `maxConcurrent` or a cap isn't recorded, and a later pass in the same slot
+  per-candidate hold as usual: one held by `maxConcurrent` isn't recorded, and a later pass in the same slot
   takes it from the same output (a finished agent run asks for a pass). Printing nothing is a quiet pass: no run.
 - **A failed check** (non-zero exit, timeout, a missing interpreter, output past `STDOUT_MAX`, a bad line) becomes one
   candidate `check-failed:<projectId>:<slot stamp>:<updatedAt>` (`CHECK_FAILED_KEY_PREFIX`) with `startsNoAgent`, which `act`
@@ -1971,7 +1975,7 @@ schedule takes one for now (`checkCustomDefinition`); task triggers would need a
   automation's run history shows it. `act` then forgets the failure, and that run's key keeps the slot's check from
   running again until it is retried (which retires the key), the automation is edited (a new `updatedAt`) or the next
   slot comes. Like Fix PRs' give-ups, these runs
-  (retried or not) don't count towards the daily run cap or `maxConcurrent`.
+  (retried or not) don't count towards `maxConcurrent`.
 - **The agent.** Each item's agent starts headless with no task, like a scheduled one, labelled `<name> · <item key>`.
   `customAgentPrompt` fills `{{item}}` (the item as JSON) and `{{item.<field>}}` (a dotted path; a string as it is,
   anything else as JSON, a missing field empty) in the same single pass as the other placeholders, so an item's text is
@@ -2013,7 +2017,7 @@ script** beside **Start an agent** and **Run a command**, and an agent's check. 
   the text is still some starter (`withLanguage`), so nothing the user wrote is lost.
 - The timeout, and the **test run** below.
 - **Insert chips** over the code (`InsertChips`, `insertChips.logic.ts`), coloured by group (`sdkStyle.tsx`): project,
-  task and PR (left out for a schedule, which has no task), automation, the variables set on the board or any project,
+  task and PR (left out for a schedule, which has no task), automation
   and the automation's inputs. A chip puts the value's read at the cursor. There is one convention, shared by the
   starters, the examples and the authoring skill: a script parses the stdin JSON into `ctx` and reads from it
   (`ctx.project.name`, `ctx['project']['name']`, `$ctx.project.name`); only sh and a command read the environment
@@ -2023,9 +2027,7 @@ script** beside **Start an agent** and **Run a command**, and an agent's check. 
   output kept, and two links. **Examples** opens the snippets for the language and role (`AUTOMATION_SDK_SNIPPETS`)
   to copy or insert at the cursor. **Full reference** opens a side sheet with every value by stdin path or environment
   variable (`AUTOMATION_SDK_SCOPE`), the rules as titled cards (`AUTOMATION_SDK_RULES`) and the examples.
-  The text is in contracts (`automationSdk.ts`) so the authoring skill can quote it; a test checks that the snippets'
-  variable reads are what `variablesNamedBy` finds. The starters read `project`, `vars` and `inputs` without naming a
-  variable, so starting from one never makes an automation need one.
+  The text is in contracts (`automationSdk.ts`) so the authoring skill can quote it.
 
 #### Test runs
 
@@ -2036,7 +2038,7 @@ interpreter, environment and stdin context a real run gets, so it can do whateve
 editor says so and asks for a second click ("Run it for real") naming the project. Nothing is saved or recorded: no run
 row, no event.
 
-- Inputs reach an action and a check alike, as in a real run, with the project's variables and repository URL. An **action** may be given a task (the form's sample task, or none) and then reads that task's values; a **check** has
+- Inputs reach an action and a check alike, as in a real run, with the project's repository URL. An **action** may be given a task (the form's sample task, or none) and then reads that task's values; a **check** has
   none, like the scheduled agent it belongs to.
 - For a **check** that exits 0 the response also has the output read as the board reads it (`parseCheckOutput`): the items
   and how many were dropped, or `problem` naming the bad line, and the prompt the first item's agent would start with
@@ -2051,7 +2053,7 @@ row, no event.
 
 An automation is shared as a versioned JSON file, an `AutomationBundle` (`packages/contracts/src/sail/automationBundle.ts`,
 `format: "<brand id>.automation"`, `version: 1`, `2` for a file that carries a script (`SCRIPT_BUNDLE_VERSION`), or `3`
-(`AUTOMATION_BUNDLE_VERSION`) for one whose action reads a [variable](#variables-and-the-repository-url) or is a command
+(`AUTOMATION_BUNDLE_VERSION`) for a command
 or script with inputs, so a board from before those says the file is newer instead of refusing it as invalid; a file
 below 3 that declares inputs on a command or script is refused). It holds the name, description,
 trigger, the filters' labels only, the action, the declared inputs of any action kind (`{name, label, type, default}`), an agent's declared slots (`{name, label, description}`) and
@@ -2186,7 +2188,6 @@ Every agent automation spreads the shared runner options into its config (`sail/
 | Option           | Default | Meaning                                                                                       |
 | ---------------- | ------- | --------------------------------------------------------------------------------------------- |
 | `runner`         | auto    | auto, t3 or headless (a stored terminal runs headless)                                        |
-| `budgetUsd`      | 5       | Headless: `--max-budget-usd`                                                                  |
 | `timeoutMinutes` | 60      | Headless: the agent, and everything it started, is killed after this long                     |
 | `modelChoice`    | inherit | The model runs start on: inherit, a tier, a custom model or a typed model ([Models](#models)) |
 | `t3Access`       | default | T3: the most access a thread gets. Never more than T3's own default                           |
@@ -2239,7 +2240,7 @@ the Copilot CLI or Antigravity's `agy` when the run's model says so ([Headless d
    the default branch, including ones written `*:main` or `refs/heads/main` or run as `git -C <dir> push`. They
    also block `gh pr merge` and `gh api …merge…`. They match the command as written, so they are a guard rail,
    not a sandbox; the prompt states the same rules.
-5. The cost (`total_cost_usd`) is recorded even when the run stopped early (budget, turn limit). An early stop or
+5. The cost (`total_cost_usd`) is recorded even when the run stopped early (a turn limit). An early stop or
    a timeout fails the run. The CLI is each provider's path (`harnessCliSetting`, its `cliPath`; [provider
    settings](#provider-settings)), else its name on PATH.
 
@@ -2554,9 +2555,10 @@ mcp_servers.stub.tools.get_ticket.approval_mode="approve"` listed only `mcp__stu
     server. agy keeps its servers in `~/.gemini/config/mcp_config.json` (`mcpServers.<name>`: `command`, `args`,
     `env`, `disabled` for stdio; `serverUrl`, `headers`, `disabled` for http), and has no MCP login command: a
     server's credentials are in its entry. A server agy signs into with OAuth by itself wasn't available to try.
-- **Cost:** Codex, Copilot and Antigravity report none and take no cap (Antigravity's runs over ACP report their tokens,
-  which are priced as an estimate in [token usage](token-usage.md), not counted against the cap). Only `timeoutMinutes` stops them, the run records no cost,
-  and the spend cap doesn't count them.
+- **Cost:** Codex, Copilot and Antigravity report none and take no spending cap (Antigravity's runs over ACP report their tokens,
+  which are priced as an estimate in [token usage](token-usage.md)). Only `timeoutMinutes` stops them, as it does every run,
+  and the run records no cost. The cap (`budgetUsd`) is only for the small fixed limits on Ask in Settings search and on
+  drafting a project's checklist.
 
 #### The ACP driver
 
@@ -2963,7 +2965,7 @@ the self-updater tests inject an empty environment. `pnpm --filter @repo/server 
 a runner service's variables and a refusing push guard exported and the setup file's cleanup off, to prove it.
 
 **Cleanup** (`sail/cleanup.ts`) runs hourly with the pollers, on a runner (Cortex has no worktrees). It removes a
-finished headless run's worktree `worktreeRetentionDays` after the run finished. One whose work is in a merged PR goes
+finished headless run's worktree seven days (`WORKTREE_RETENTION_MS`) after the run finished. One whose work is in a merged PR goes
 sooner, when Cortex tells the machine ([Fleet](fleet.md#a-merged-pr-on-a-task-still-on-its-machine)): a runner keeps no
 tasks, so its sweep can't see the merge. It uses `git worktree remove`
 without `--force`, so a worktree with uncommitted changes is kept and logged once. The branch is deleted with
@@ -3139,7 +3141,7 @@ One file under `apps/server/src/sail/automations/`, added to `AUTOMATIONS` in it
 `defineAutomation`:
 
 - `key`: stored in settings and runs, so never renamed. Start planned tasks uses `SAIL_START_PLANNED`.
-- `needsAgent`: whether the action starts an agent, and so counts against the caps. `background` marks a slow
+- `needsAgent`: whether the action starts an agent, and so counts against the cap. `background` marks a slow
   action that isn't an agent run (a custom automation's shell command or script): the engine doesn't wait for it before the next
   candidate. Agent actions always go on in the background.
 - `epicScope` (optional, default true): false when no candidate is ever a task in an epic, so an epic can't switch it.
@@ -3148,7 +3150,7 @@ One file under `apps/server/src/sail/automations/`, added to `AUTOMATIONS` in it
 - `schema`, `fields`, `defaults`: the config, parsed with zod over the defaults; `fields` describe the form the
   UI renders (boolean, number, text, time, select, skill; a skill field's `builtinLabel` renames its built-in entry,
   and a text field's `multiline` makes it a text area). A field's `tier` is `essential` for what most people set,
-  shown with the automation; anything else (and unset) sits under its closed Advanced section. Runner, model, budget,
+  shown with the automation; anything else (and unset) sits under its closed Advanced section. Runner, model,
   timeout and T3 access are always advanced, and the detail pane shows them as two lines rather than a row each, the
   same for every automation (see [Advanced overrides](#advanced-overrides)). A field's `help` is one short line and
   `info` the rest, behind an info button by its label; `inRowOf` draws a field's control in another field's row (Fix
@@ -3251,15 +3253,15 @@ Every automation's Advanced section uses one pattern (`ModelLine`, `AgentDefault
 `AutomationsSplit.tsx` and `AutomationRows.tsx`, with the helpers in `automationList.logic.ts`):
 
 - **Closed**: one short line on where the value comes from, a "Now: …" status and **Override** on the right. The model
-  comes from Models → Operations; runner, budget, timeout and T3 access from Agent controls'
+  comes from Models → Operations; runner, timeout and T3 access from Agent controls'
   [agent defaults](#agent-defaults).
 - **A field's reset** (`SettingResetButton`, ↶) shows by its label only while the value differs from its default
-  (`fieldChanged`; the default is `fieldDefault`: the board's agent default for those four keys, Inherit for the model,
-  else the automation's own), and resets that field alone. Its tooltip names the default ("Reset to $5",
+  (`fieldChanged`; the default is `fieldDefault`: the board's agent default for those three keys, Inherit for the model,
+  else the automation's own), and resets that field alone. Its tooltip names the default ("Reset to 60 min",
   `fieldValueText`). Setting the default back by hand saves no key, so the ↶ hides and it follows the default again.
   Resetting one keeps the group open.
-- **The group** ("Runner, budget, timeout and T3 access") says "N set here, the rest from Agent controls" while
-  overriding, and its control becomes **↶ Reset**, which clears all four and closes it: also the way out when nothing
+- **The group** ("Runner, timeout and T3 access") says "N set here, the rest from Agent controls" while
+  overriding, and its control becomes **↶ Reset**, which clears all three and closes it: also the way out when nothing
   changed. Its field rows are tinted rather than indented, since an indent would push a row in the narrow detail pane
   under its container breakpoint and stack its control.
 - **The model** is one row, so its ↶ shows the whole time it is overridden; that is its way back to the one-line row.
@@ -3279,7 +3281,7 @@ The **Merge ready PRs** detail (`MergeTargets.tsx`) follows the same rule: what 
 - **Recipes** (`AUTOMATION_RECIPES`, `automationExamples.ts`): ready-made custom automations as bundles. A card opens the
   import page with `?recipe=<id>`, where the bundle is read like a shared file and saves in Preview. They are plain
   custom automations; nothing marks one as a recipe afterwards. A recurring-task rule is not a recipe: it needs a
-  project and a template.
+  project.
 - **Import a file** (the import page) and **Start from scratch** (the editor, `/settings/automations/custom/new`).
 
 Built-ins that are switched off stay in the main list, dimmed, so the gallery doesn't repeat them.
@@ -3319,11 +3321,8 @@ launchers are task- and planning-specific.
 
 - **Runs** (`/settings/automations/runs/$automation`): the [run history](#run-history) of every automation (`all`) or
   one.
-- **Agent controls** (`/settings/agent-controls`, `SailLimits`): spending and timing (concurrency, the daily
-  caps, quiet hours), the defaults for agent runs ([agent defaults](#agent-defaults), with a link to Models →
-  Operations for the models), **Advanced** (`sail.limits.advanced`: **Preview everything**, `engine.dryRun`, and
-  worktree retention), and the variables for every project. A number that is out of range is put back with a toast; an empty cap means
-  no cap.
+- **Agent controls** (`/settings/agent-controls`, `SailLimits`): **Limits** (agent runs at once) and the defaults for agent runs ([agent defaults](#agent-defaults), with a link to
+  Models → Operations for the models). A number that is out of range is put back with a toast.
 
 Links from before the feature was called Sail (`/settings/autopilot`, `#autopilot.…`) don't redirect
 ([ADR 0024](../decisions/0024-sail-fleet-logbook.md)). Orchestrate's **Countdown on lanes** (`showSailTimer`, a per-browser display preference) is
@@ -3349,7 +3348,7 @@ while the key is set at that scope) removes the key so it inherits.
 ## Decisions
 
 - **The review watchdog stays separate.** It is part of local review, on whenever local review is, and must not
-  wait for a Sail switch or count against Sail's caps. See the ADR.
+  wait for a Sail switch or count against Sail's cap. See the ADR.
 - **Attention is derived, not cleared.** Comparing a flagged run with the task's status change and later runs
   needs no hook in the task service, and can't be left stale by a move made any other way.
 - **Held candidates aren't recorded.** A queue of held runs would need its own ordering and expiry; checking
@@ -3380,7 +3379,7 @@ while the key is set at that scope) removes the key so it inherits.
 
 | File                                                                                                                                    | What it does                                                                                                                                                                                             |
 | --------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `packages/contracts/src/sail/sail.ts`                                                                                                        | Modes, scopes, runs, engine settings, field descriptors, `resolveSail`, `inQuietHours`                                                                                                                   |
+| `packages/contracts/src/sail/sail.ts`                                                                                                        | Modes, scopes, runs, engine settings, field descriptors, `resolveSail`                                                                                                                   |
 | `apps/server/src/db/migrations/010_autopilot.sql`                                                                                       | `sail_settings`, `sail_runs`, the scope clean-up triggers                                                                                                                                                |
 | `apps/server/src/db/migrations/013_task_autopilot.sql`                                                                                  | `tasks.sail`, the per-task flag                                                                                                                                                                          |
 | `apps/server/src/db/migrations/016_autopilot_recurring.sql`                                                                             | `sail_recurring`, the recurring-task rules                                                                                                                                                               |
@@ -3411,7 +3410,7 @@ while the key is set at that scope) removes the key so it inherits.
 | `apps/server/src/integrations/git/gitHost.ts`, `githubReads.ts`                                                                             | `GitHost`, the paging helpers, and GitHub's reads                                                                                                                                                        |
 | `apps/server/src/integrations/git/gitHosts.ts`                                                                                              | The `GitHosts` registry and `gitHostActions`, what `ctx.gitHosts` is                                                                                                                                     |
 | `apps/server/src/sail/engine.ts`                                                                                                        | The pass, the event and tick wiring                                                                                                                                                                      |
-| `apps/server/src/sail/limits.ts`                                                                                                        | `agentHold`: quiet hours, concurrency and the daily caps, for the engine and Orchestrate's state                                                                                                         |
+| `apps/server/src/sail/limits.ts`                                                                                                        | `agentsFull` and `machineAgentsFull`: whether the most agents allowed at once are running                                                                                                         |
 | `apps/server/src/sail/automations/index.ts`                                                                                             | The catalogue                                                                                                                                                                                            |
 | `apps/server/src/db/migrations/022_autopilot_run_output.sql`                                                                            | `sail_runs.output_json`, an action's structured result                                                                                                                                                   |
 | `apps/server/src/sail/automations/autoArchive.ts`                                                                                       | Auto-archive Done                                                                                                                                                                                        |
@@ -3446,11 +3445,10 @@ while the key is set at that scope) removes the key so it inherits.
 | `packages/contracts/src/quickSetup.ts`                                                                                                  | Quick setup's presets and `quickSetupChanges`                                                                                                                                                            |
 | `packages/contracts/src/sail/automationPrompts.ts`                                                                                           | The Ask an agent prompts: create, change this, fix this run                                                                                                                                              |
 | `apps/web/src/components/sail/AddAutomationDialog.tsx`, `QuickSetup.tsx`, `AskAgentButtons.tsx`                                         | The Add gallery, the Quick setup card, and the change and fix menus                                                                                                                                      |
-| `packages/contracts/src/sail/automationVariables.ts`                                                                                         | Variables: the schema and `effectiveVariables`                                                                                                                                                           |
 | `packages/contracts/src/sail/automationSdk.ts`                                                                                               | What a script can read, and the snippets the editor's panel shows                                                                                                                                        |
 | `apps/server/src/integrations/git/gitRemote.ts`                                                                                             | `remoteRepo`, `repoWebUrl` and the cached repository URL per folder                                                                                                                                      |
-| `apps/server/src/db/migrations/036_project_variables.sql`                                                                               | `projects.variables_json`, a project's variable overrides                                                                                                                                                |
-| `apps/web/src/components/sail/VariablesEditor.tsx`, `VariablesSection.tsx`, `variables.logic.ts`, `SdkStatusBar.tsx`, `InsertChips.tsx` | The variables editors, the "Variables it reads" list, the insert chips and the status line                                                                                                               |
+| `apps/server/src/db/variablesToInputs.ts`, `db/migrations/112_no_budgets_or_quiet_hours.sql` | Turning variables into inputs, and what goes with the budgets, caps, quiet hours and Preview everything |
+| `apps/web/src/components/sail/SdkStatusBar.tsx`, `InsertChips.tsx` | The insert chips and the status line |
 | `apps/web/src/components/sail/CustomAutomation*.tsx`                                                                                    | The custom automation editor and import page                                                                                                                                                             |
 | `apps/web/src/components/sail/ScriptField.tsx`, `ScriptEditor*.tsx`, `scripts.logic.ts`                                                 | The script editor (CodeMirror, lazy), language notes, starters, the test run panel                                                                                                                       |
 | `apps/server/src/services/testScript.ts`                                                                                                | Running a draft script once for the editor's test run                                                                                                                                                    |

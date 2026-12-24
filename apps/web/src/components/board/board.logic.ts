@@ -51,7 +51,6 @@ export const PRIORITY_PROJECT: Project = {
   reviewSkill: null,
   reviewModel: null,
   planSkill: null,
-  variables: [],
   position: "",
   collapsed: false,
   archivedAt: null,

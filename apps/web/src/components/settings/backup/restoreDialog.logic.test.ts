@@ -28,7 +28,7 @@ const task = (movedAway: MovedAway | null): BackupDiffTask => ({
 describe("what a restore of the whole board replaces", () => {
   it("is all it has when it is the only board, and nothing it shares when there are others", () => {
     expect(replacedLine(false, " (3 tasks; the board has 4)")).toMatch(
-      /template, automation and setting on this board with the backup's \(3 tasks; the board has 4\)\./,
+      /label, automation and setting on this board with the backup's \(3 tasks; the board has 4\)\./,
     );
     expect(replacedLine(true, "")).toMatch(/Settings, automations and skills stay as they are/);
   });

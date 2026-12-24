@@ -83,9 +83,7 @@ describe("Sail REST routes", () => {
       paused: false,
       engine: {
         maxConcurrent: 1,
-        dryRun: false,
-        quietHours: { enabled: false },
-        agentDefaults: { runner: "auto", budgetUsd: 5 },
+        agentDefaults: { runner: "auto" },
       },
       automations: [
         {
@@ -101,25 +99,21 @@ describe("Sail REST routes", () => {
       method: "PATCH",
       json: {
         maxConcurrent: 2,
-        quietHours: { enabled: true, start: "21:30" },
         agentDefaults: { timeoutMinutes: 30 },
       },
     });
     expect((await res.json()) as SailEngineSettings).toMatchObject({
       maxConcurrent: 2,
-      quietHours: { enabled: true, start: "21:30", end: "07:00" },
       agentDefaults: {
         runner: "auto",
-        budgetUsd: 5,
         timeoutMinutes: 30,
         t3Access: "default",
       },
     });
     for (const json of [
       { maxConcurrent: 0 },
-      { quietHours: { start: "25:00" } },
       { agentDefaults: { runner: "cloud" } },
-      { agentDefaults: { budgetUsd: 0 } },
+      { agentDefaults: { timeoutMinutes: 0 } },
     ]) {
       expect((await h.request("/api/sail/engine", { method: "PATCH", json })).status).toBe(400);
     }

@@ -224,7 +224,7 @@ export function stepNumberField(
   return next === from ? null : next;
 }
 
-/** Whether `text` is a complete 24-hour "HH:MM" time, the form a time field and quiet hours save. */
+/** Whether `text` is a complete 24-hour "HH:MM" time, the form a time field saves. */
 export function isClockTime(text: string): boolean {
   return /^([01]\d|2[0-3]):[0-5]\d$/.test(text);
 }
@@ -236,20 +236,10 @@ export function fieldText(value: unknown): string {
 
 // ── Engine limits ────────────────────────────────────────────────────────
 
-/**
- * An optional limit's text: a number within `min`..`max` (whole numbers only when `integer`), `null` for empty (no
- * limit), or `undefined` when it isn't valid.
- */
-export function parseLimit(
-  text: string,
-  { min, max, integer }: { min: number; max: number; integer: boolean },
-): number | null | undefined {
-  const trimmed = text.trim();
-  if (trimmed === "") return null;
-  const value = Number(trimmed);
-  if (!Number.isFinite(value) || value < min || value > max) return undefined;
-  if (integer && !Number.isInteger(value)) return undefined;
-  return value;
+/** A limit's text: a whole number within `min`..`max`, or `undefined` when it isn't one. */
+export function parseLimit(text: string, { min, max }: { min: number; max: number }): number | undefined {
+  const value = text.trim() === "" ? Number.NaN : Number(text);
+  return Number.isInteger(value) && value >= min && value <= max ? value : undefined;
 }
 
 // ── Runs ─────────────────────────────────────────────────────────────────

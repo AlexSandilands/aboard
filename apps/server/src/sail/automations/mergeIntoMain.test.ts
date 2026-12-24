@@ -254,6 +254,7 @@ describe("Merge ready PRs: Into main", () => {
       now: new Date(),
       projects: [{ project: s.projects.get(task.projectId), config: { intoMain: true }, dryRun: false }],
       board: null,
+      dryRun: false,
     });
     const candidate = check.find((c) => c.taskId === task.id)!;
     setPr(task.id, { headOid: SHA_B });

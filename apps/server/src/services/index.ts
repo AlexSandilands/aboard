@@ -8,7 +8,6 @@ import {
   automationTitleOf,
   customAutomationId,
   customAutomationKey,
-  effectiveVariables,
   epicArmKey,
   type OwnSailLimits,
   type MachineProjectState,
@@ -85,7 +84,6 @@ import { createDisconnectsService } from "./machines/disconnects.ts";
 import { createMachinePicksService } from "./machines/machinePicks.ts";
 import type { T3ThreadUsage } from "../integrations/usage/t3Usage.ts";
 import { createSuggestionsService } from "./suggestions.ts";
-import { createTemplatesService } from "./templates.ts";
 import type { ProjectMoves } from "../projectMoves/index.ts";
 import { createTasksService, syncEpicStatus } from "./tasks.ts";
 import type { ReviewsService, Services } from "./types.ts";
@@ -129,7 +127,7 @@ export interface ServiceDeps {
   runGit?: RunGit;
   /** Where pasted images are stored: `<data dir>/attachments`; tests use a temp folder. */
   attachmentsDir: string;
-  /** The clock for notifications (retention, quiet hours); tests swap in their own. */
+  /** The clock for notifications; tests swap in their own. */
   now?: () => Date;
   /** The monotonic clock start grants are also timed on (milliseconds); tests swap in their own. */
   mono?: () => number;
@@ -258,7 +256,6 @@ export function createServices(deps: ServiceDeps): Services {
     ...(deps.fetchThreadUsage ? { fetchThread: deps.fetchThreadUsage } : {}),
     ...(deps.modelPrices ? { modelPrices: deps.modelPrices } : {}),
   });
-  const templates = createTemplatesService(core, { projects });
 
   let plans: PlansModule | null = null;
   let links: LinksModule | null = null;
@@ -293,7 +290,6 @@ export function createServices(deps: ServiceDeps): Services {
     labels,
     settings,
     imports: () => imports!,
-    templates,
     relations: () => relations!,
     attachments,
     usage,
@@ -324,7 +320,7 @@ export function createServices(deps: ServiceDeps): Services {
     notifications,
   });
 
-  const recurring = createRecurringService(core, { projects, templates, tasks: tasks.service });
+  const recurring = createRecurringService(core, { projects, tasks: tasks.service });
   restartRecurring = (ids) => recurring.restart(ids);
   recurringClockMoved = () => recurring.clockMoved();
   const runShell = deps.runShell ?? runShellCommand;
@@ -337,7 +333,6 @@ export function createServices(deps: ServiceDeps): Services {
   const taskScript = deps.stoppable?.script(anyScript) ?? anyScript;
   // One cache for the server's life: custom automations read each project's repository URL on every pass.
   const repoUrl = createRepoUrls(deps.runGit ?? defaultRunGit);
-  const boardVariables = () => settings.get().automationVariables;
   const workPlaces = createWorkPlacesService(core);
   /** A cloud server tests a script on the machine the automation would run it on, and for the signed-in owner only. */
   const testOn = (input: { projectId: string; taskId: string | null; automationId: string | null }) => {
@@ -367,7 +362,6 @@ export function createServices(deps: ServiceDeps): Services {
     ...(inCloud ? { testOn } : {}),
     taskSummary: (id) => tasks.service.summary(id),
     repoUrl,
-    boardVariables,
     notifications,
     builtIn: () => builtIn.map((a) => ({ key: a.key, title: a.title })),
     skills,
@@ -383,7 +377,6 @@ export function createServices(deps: ServiceDeps): Services {
         runScript: taskScript,
         checkRuns,
         repoUrl,
-        boardVariables,
         folderOn: (machineId, projectId) => deps.heldWork?.folder(machineId, projectId) ?? null,
         // In the cloud a check script runs on the machine its slot goes to, and waits while none can take it.
         ...(inCloud && deps.heldWork
@@ -402,28 +395,6 @@ export function createServices(deps: ServiceDeps): Services {
           runsFromCloud(a) ? a : { ...a, needsRunner: true, blocked: needsRunner(`"${a.title}"`).message },
         )
     : catalogue;
-
-  // A project that gets the last variable an automation needs starts it afresh there, rather than acting on everything
-  // that happened while the value was missing.
-  const variablesNow = () =>
-    new Map(
-      projects.list({ includeArchived: true }).map((p) => [p.id, effectiveVariables(boardVariables(), p)] as const),
-    );
-  const rearmingVariables =
-    <A extends unknown[], R>(write: (...args: A) => R, changes: (...args: A) => boolean) =>
-    (...args: A): R => {
-      if (!changes(...args)) return write(...args);
-      const before = variablesNow();
-      const result = write(...args);
-      customAutomations.rearmWhereFilled(before, variablesNow());
-      return result;
-    };
-
-  // Wrapped in place, so every service holding these objects goes through it.
-  const updateProject = projects.update.bind(projects);
-  const updateSettings = settings.update.bind(settings);
-  projects.update = rearmingVariables(updateProject, (_id, input) => input.variables !== undefined);
-  settings.update = rearmingVariables(updateSettings, (input) => input.automationVariables !== undefined);
 
   const devices = createDevicesService(core, {
     boardId: shared?.boardId ?? null,
@@ -475,6 +446,10 @@ export function createServices(deps: ServiceDeps): Services {
       if (automation === SAIL_RECURRING) recurring.restart(projectIds);
       const customId = customAutomationId(automation);
       if (customId) customAutomations.rearm(customId, projectIds);
+    },
+    onSwitchedOn: (automation) => {
+      const customId = customAutomationId(automation);
+      if (customId) customAutomations.switchedOn(customId);
     },
     onEpicOwnSetting: (automation, epicIds) => {
       const customId = customAutomationId(automation);
@@ -536,7 +511,6 @@ export function createServices(deps: ServiceDeps): Services {
         ? { whereIs: (ref: string) => shared.projectMoves!().whereIs(shared.boardId, ref) }
         : {}),
     }),
-    templates,
     notifications,
     social: createSocialService(core, { resolveTask: (ref) => tasks.service.resolveId(ref) }),
     attention,

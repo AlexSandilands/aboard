@@ -12,6 +12,7 @@ import {
   type AgentSessionStatus,
   type CustomTrigger,
   type T3ThreadRef,
+  SAIL_ORCHESTRATE,
 } from "@repo/contracts";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -450,26 +451,7 @@ describe("a custom automation on a machine", () => {
     }
   });
 
-  it("runs a scheduled check by its machine's quiet hours, not the board's", async () => {
-    const { s, machine, did, printed, automation, later, passes } = await setup();
-    const { limits } = s.sail.machineLimits(machine.id);
-    asOwner(() =>
-      s.sail.setMachineLimits(machine.id, {
-        ...limits,
-        dailyRunCap: 20,
-        quietHours: { enabled: false, start: "00:00", end: "23:59" },
-      }),
-    );
-    asOwner(() => s.sail.updateEngine({ quietHours: { enabled: true, start: "00:00", end: "23:59" } }));
-    automation("Tickets", HOURLY, TICKETS);
-    automation("Ordinary", HOURLY, AGENT);
-    printed.stdout = '{"key":"T-1"}\n';
-    later(61);
-    await passes();
-    expect(did.scripts).toHaveLength(1);
-  });
-
-  it("runs a check on Any machine where its items' agents could start, passing over one in its quiet hours", async () => {
+  it("runs a check on Any machine where its items' agents could start, passing over a full one", async () => {
     const { s, machine, project, did, printed, automation, later, passes, addRunner, board } = await setup();
     const spareScripts: ScriptRequest[] = [];
     const spare = await addRunner("spare", {
@@ -497,11 +479,14 @@ describe("a custom automation on a machine", () => {
     spare.app.services.workingCopies.adoptProject({ id: project.id, ...COPIED }, root);
     spare.app.services.workingCopies.setCheckout({ id: project.id, ...COPIED }, root);
     await board.integrations.fleet.check(spare.machine.id);
-    // The first machine is in its quiet hours all day; the spare one has none.
-    const quiet = { enabled: true, start: "00:00", end: "23:59" };
-    asOwner(() =>
-      s.sail.setMachineLimits(machine.id, { ...s.sail.machineLimits(machine.id).limits, quietHours: quiet }),
-    );
+    // The first machine's one slot is taken; the spare one has nothing to do.
+    const busy = s.sail.record({
+      automation: SAIL_ORCHESTRATE,
+      candidate: { dedupeKey: "busy", summary: "look", projectId: project.id },
+      dryRun: false,
+      sentTo: { id: machine.id, name: machine.name },
+    })!;
+    s.sail.start(busy.id);
     asOwner(() => s.projects.update(project.id, { runOn: ANY_MACHINE }));
     automation("Tickets", HOURLY, TICKETS);
     printed.stdout = "";

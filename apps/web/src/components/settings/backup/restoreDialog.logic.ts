@@ -9,8 +9,8 @@ export function movedAwayNote(moved: MovedAway): string {
 /** What a restore of the whole board replaces: not what it shares with the server's `others` (ADR 0050). */
 export const replacedLine = (others: boolean, counts: string): string =>
   others
-    ? `Replaces every project, task, plan, label and template on this board with the backup's${counts}. Settings, automations and skills stay as they are, since your other boards use them too.`
-    : `Replaces every project, task, plan, label, template, automation and setting on this board with the backup's${counts}. This machine's own setup (the backup folder, the T3 token, Sail's pause) stays.`;
+    ? `Replaces every project, task, plan and label on this board with the backup's${counts}. Settings, automations and skills stay as they are, since your other boards use them too.`
+    : `Replaces every project, task, plan, label, automation and setting on this board with the backup's${counts}. This machine's own setup (the backup folder, the T3 token, Sail's pause) stays.`;
 
 /** The boards the backup's tasks have moved to since, with how many went to each, most first. */
 export function movedAwayBoards(tasks: readonly BackupDiffTask[]): Array<{ name: string; tasks: number }> {
