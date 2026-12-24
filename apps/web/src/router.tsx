@@ -89,7 +89,7 @@ const SettingsProjectSearch = z.object({ project: z.string().min(1).optional().c
 const SettingsPageSearch = SettingsProjectSearch.extend({
   provider: z.string().optional(),
   automation: z.string().optional(),
-  /** `FIRST_RUN_FROM` from the desktop's first run (BoardFilesSection). */
+  /** `FIRST_RUN_FROM` from the desktop's first run (settings/boards/OldBoards.tsx). */
   from: z.string().optional(),
 });
 

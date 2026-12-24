@@ -82,15 +82,16 @@ epics, images, templates, saved views, automations, Sail's run history, notifica
 folder comes, archived ones too, archived. The old folder is only read: nothing in it changes.
 
 **Cortex on this computer.** If an older version still runs the old board server, stop it first: quit that app, or
-the older background service that runs it. Then, in Cortex, open **Settings › Boards › Boards from before
-Cortex**. It shows each board and what each project becomes:
+the older background service that runs it. Then, in Cortex, open **Settings › Boards**
+and click **Bring them in…** on the line above the list. It shows each board. Of their projects:
 
 - a project with a repository is found by it, and its folder becomes this computer's checkout;
 - one with no repository keeps its folder on this computer's machine;
 - two projects of one repository become one.
 
 Tasks a machine numbered, such as `#E7`, get numbers of the board; `#E7` still finds them. Click **Bring them in**.
-Sail is paused on every board: turn it on in Automations once you have looked the boards over.
+If Sail is on, here or on the old boards, it is paused on every board: resume it in Automations once you have looked the
+boards over.
 
 The first board you bring into a new Cortex brings its settings, for all your boards. When you have used this Cortex, or
 set anything in it, its settings stay, and boards add only the automations, switched off, and the skills whose names aren't taken.
@@ -106,24 +107,39 @@ set anything in it, its settings stay, and boards add only the automations, swit
   aboard-server old-boards export       # writes a .boards file in your home folder
   ```
 
-On Cortex, open **Settings › Boards › Board files**, click **Import…** and choose the file. Delete the
-file once it is imported: it holds every task and this computer's T3 Code token. Folders are set on this computer once
+On Cortex, open **Settings › Boards**, click **Add from a file…** and choose the file. Delete the
+file once its boards are there: it holds every task and this computer's T3 Code token. Folders are set on this computer once
 it has joined that Cortex as a machine.
 
 Either way:
 
-- Your other machines aren't told: the section lists each with the command to run on it, with a code from Cortex's
-  **Add machine**.
 - A new Cortex has an empty first board of its own: a board of the same name arrives as `Main 2`, so rename yours and
   archive the empty one in Settings › Boards.
 - A task a machine held comes as the board last knew it; the result says which, and what stays on the machine.
-- Work not committed or not pushed in Sail's worktrees and clones stays where it is, and is listed.
-- Once you have looked the boards over, **Remove the old folder…** deletes it for good. It first lists what only the
-  folder still has, such as worktrees with work not committed or not pushed.
-- The section goes once the old folder is gone and nothing is left for you to do by hand. If something is, such as a
-  machine to connect again, it stays until you click **Dismiss**.
+- Your other machines aren't told: the result lists each with the command to run on it, with a code from Cortex's
+  **Add machine**.
+- Work not committed or not pushed in Sail's worktrees and clones stays where it is, and the result lists it.
 
-The same section exports any board of a Cortex to a file, to import on another Cortex.
+What comes after depends on how they came:
+
+- **From the old folder on this computer**, the line above the list keeps the result under **What's left…**. Once you
+  have looked the boards over, **Remove the old folder…** there deletes the folder for good. It first lists what only the
+  folder still has, such as worktrees with work not committed or not pushed. The line goes once the folder is gone and
+  nothing is left for you to do by hand. If something is, such as a machine to connect again, it stays until you click
+  **Dismiss** in **What's left…**.
+- **From a file**, the result stays on the Boards page of the browser you added it in until you click **Done**, and
+  can't be shown again after that. If that browser can't save it, the window says so: copy what you need from it. Join your machines and save the work it lists first.
+
+  That Cortex can't remove the old folder, which stays on the computer the file was written on. Keep it, or a copy of
+  it, as it may be the only place with something the file doesn't have:
+
+  - Run `aboard-server old-boards` on that computer. Don't delete the folder while it says a board **can't be read**: that
+    board was left out of the file. Compare the other boards it lists with those on Cortex.
+  - Nothing checks a folder you delete yourself. Look in it for a runner's folder and for work not committed or not
+    pushed, and don't delete it if the old board was used after you wrote the file.
+
+To copy a board of a Cortex to another one, choose **Download as a file** in its **⋯** menu in **Settings › Boards**, then
+**Add from a file…** on the other.
 
 ## Good to know
 

@@ -9,7 +9,6 @@ import {
 import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { isClosed, pageBoard, pageTitle } from "~/components/boards/boards.logic";
-import { toastManager } from "~/components/ui/toast";
 import { api } from "~/lib/api";
 import { boardBase, pagePath, pinBoard, tellBoardsApart } from "~/lib/boardAddress";
 import { useConnection } from "./connection";
@@ -104,7 +103,5 @@ export function useUpdateBoard() {
     mutationFn: ({ id, ...input }: UpdateBoardInput & { id: string }) =>
       api<ListedBoard>(boardPath(id), { method: "PATCH", body: input }),
     onSettled: readAgain(client),
-    onError: (error) =>
-      toastManager.add({ type: "error", title: "Couldn't change the board", description: error.message }),
   });
 }

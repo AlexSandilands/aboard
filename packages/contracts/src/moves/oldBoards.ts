@@ -12,10 +12,19 @@ import { SERVER_LAUNCHER_NAME } from "../fleet/runnerInstall.ts";
 /** Cortex: the old board server's data folder on its computer. `GET`: what is there. `POST …/bring`: build it here. */
 export const OLD_BOARDS_PATH = "/api/old-boards";
 /**
- * Cortex: board files. `GET …/export?board=<id>` (none: every board) downloads one; `POST` starts an upload
+ * Cortex: board files. `GET` says what adding one does to Sail; `GET …/export?board=<id>` (none: every board) downloads one; `POST` starts an upload
  * (`StartBoardUpload`), `PUT …/<id>/parts/<n>` sends each part of `MOVE_PART_BYTES`, `POST …/<id>/import` builds it.
  */
 export const BOARD_FILES_PATH = "/api/board-files";
+/**
+ * Whether Sail is on for any board of the server. Adding boards pauses it where it is on, or where it is on for one of
+ * those that come; where it is off or paused already, nothing changes.
+ */
+export type BringingSail = "on" | "off" | "paused";
+/** `GET BOARD_FILES_PATH`. */
+export interface BoardFilesView {
+  sail: BringingSail;
+}
 /**
  * On the answer to `GET BOARD_FILES_PATH/export` of every board: the names of those that couldn't be read, so aren't in
  * the file, as JSON, URI-encoded. Absent when every board is in it.
@@ -49,6 +58,8 @@ export const OldBoard = z.object({
    * sentence each.
    */
   held: z.array(z.string()),
+  /** Sail is on for it there, so bringing it in pauses Sail here. */
+  sail: z.boolean(),
 });
 export type OldBoard = z.infer<typeof OldBoard>;
 
@@ -186,12 +197,12 @@ export function typedPathMatches(typed: string, dir: string): boolean {
 /** Where Cortex brings boards in, exports and imports board files: what the terminal, the desktop app and errors name. */
 export const BOARDS_SETTINGS_PLACE = "Settings › Boards";
 
-/** The settings row that brings in the old boards, as a path under a board's page: where the desktop's first run goes. */
-export const OLD_BOARDS_SETTINGS_PATH = "settings/boards#server.boards.old-bring";
+/** The line that brings in the old boards, as a path under a board's page: where the desktop's first run goes. */
+export const OLD_BOARDS_SETTINGS_PATH = "settings/boards#server.boards.old";
 
 /**
  * The `from` the desktop's first run puts on `OLD_BOARDS_SETTINGS_PATH` when the owner ticked Bring in my old boards:
- * that row's bring then takes the place of the untouched starter board (`BringOldInput.replaceStarter`).
+ * that line's bring then takes the place of the untouched starter board (`BringOldInput.replaceStarter`).
  */
 export const FIRST_RUN_FROM = "first-run";
 
@@ -232,6 +243,10 @@ export const BoardFileBoard = z.object({
   name: z.string().trim().min(1).max(60),
   color: LabelHue,
   archived: z.boolean(),
+  /** What it holds, to show before anything is uploaded. Files of before these were written have neither. */
+  counts: z.object({ tasks: z.number().int().min(0), projects: z.number().int().min(0) }).optional(),
+  /** Sail is on for it, so adding it pauses Sail. */
+  sail: z.boolean().optional(),
   /** The board's dump, with `MigrationExtras` under `migration`, as JSON. */
   dump: z.object({ bytes: z.number().int().min(1).max(MOVE_MAX_DUMP_BYTES), sha256: Sha256Hex }),
   images: z.array(MoveImage).max(BOARD_FILE_MAX_IMAGES),
@@ -274,11 +289,15 @@ export function parseBoardFileHeader(line: string): BoardFileHeader {
   try {
     value = JSON.parse(line);
   } catch {
-    throw new Error(`This isn't a board file: export one from ${BRAND.name}'s ${BOARDS_SETTINGS_PLACE} › Export`);
+    throw new Error(
+      `This isn't a board file: download one from a board's menu in ${BRAND.name}'s ${BOARDS_SETTINGS_PLACE}`,
+    );
   }
   const shape = z.object({ format: z.string(), version: z.number() }).safeParse(value);
   if (!shape.success || shape.data.format !== BOARD_FILE_FORMAT) {
-    throw new Error(`This isn't a board file: export one from ${BRAND.name}'s ${BOARDS_SETTINGS_PLACE} › Export`);
+    throw new Error(
+      `This isn't a board file: download one from a board's menu in ${BRAND.name}'s ${BOARDS_SETTINGS_PLACE}`,
+    );
   }
   if (shape.data.version > BOARD_FILE_VERSION) {
     throw new Error(`A newer version of ${BRAND.name} wrote this file. Update this Cortex, then import it again.`);

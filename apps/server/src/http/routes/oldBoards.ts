@@ -7,6 +7,7 @@ import {
   OLD_BOARDS_PATH,
   RemoveOldFolderInput,
   StartBoardUpload,
+  type BoardFilesView,
   type Requester,
 } from "@repo/contracts";
 import { Readable } from "node:stream";
@@ -83,6 +84,10 @@ export function registerOldBoardRoutes(app: Hono, ctx: AppContext): void {
           : {}),
       });
     }),
+  );
+  app.get(
+    BOARD_FILES_PATH,
+    handle((c) => c.json({ sail: bringing().sail() } satisfies BoardFilesView)),
   );
   app.post(
     BOARD_FILES_PATH,

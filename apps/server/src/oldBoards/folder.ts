@@ -39,6 +39,7 @@ import { combinedProjects, projectsOfDump } from "./fit.ts";
 import { boardImages } from "./build.ts";
 import { dumpBoard, dumpMigrationExtras } from "../services/backup/dump.ts";
 import { GENERAL_PROJECT_KEY } from "../services/projects.ts";
+import { sailOnInDump } from "../services/sailOn.ts";
 
 // The reader of an old board server's data folder (docs/features/board-moves.md#migrating-into-cortex). Its databases
 // are copied into a folder of our own and migrated there, so an older schema upgrades on the copy and the old folder
@@ -235,7 +236,7 @@ function heldTasks(db: Db): string[] {
     const label = taskLabel({ number: row.number, numberPrefix: row.number_prefix ?? "" });
     const machine = row.name ?? "a machine that was removed";
     const since = row.last_seen_at && row.last_seen_at > row.held_at ? row.last_seen_at : row.held_at;
-    return `${label} ${row.title}: held by ${machine}. It comes as the board last knew it: changes made on ${machine} since ${since} aren't brought.`;
+    return `${label} ${row.title}: held by ${machine}. It comes as the board last knew it: changes made on ${machine} since ${since.slice(0, 10)} aren't brought.`;
   });
 }
 
@@ -578,6 +579,7 @@ export async function readOldFolder(dir: string, options: ReadOldFolderOptions):
           missingImages: images.missing,
           projects: projectFates(dump, general),
           held: [...heldTasks(db), ...requests],
+          sail: sailOnInDump(dump),
         },
         dump,
         extras,

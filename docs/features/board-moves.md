@@ -21,17 +21,23 @@ here, each start logs where it is and where to bring them in (`BoardBringing.not
 
 ### From the owner's side
 
-- **Cortex on the same computer.** Cortex's **Settings › Boards › Boards from before Cortex** shows what
-  the folder has (`GET /api/old-boards`): each board, what each of its projects becomes, held tasks, the machines and
-  Sail's worktrees with work not committed. **Bring them in** builds them all (`POST /api/old-boards/bring`). The result
-  links each board, with its counts, and says what became of its folders. **Remove the old folder…** deletes the folder
+- **Cortex on the same computer.** While the folder has something to do, **Settings › Boards** has a line above the
+  list (`OldBoards.tsx`, `oldBoardsState`): how many boards and tasks it has (`GET /api/old-boards`), with **Bring them
+  in…**. Its window lists each board with what it holds and what to know of it (projects that become one, held tasks,
+  images with no file), says that Sail pauses where it does (`pausesSail`; asked as the window opens, as the owner comes back to it and on `sail.changed`, and said until the answer is in), and **Bring them in** builds them all
+  (`POST /api/old-boards/bring`). A folder that can't be read, or is refused, has the reason on the line, with **Try
+  again**.
+- **What is left.** Once they are here the line says what is left to do (`oldBoardsLeft`), and **What's left…** opens the
+  window again: each board with **Open** and what became of its folders, the machines to join again with their command,
+  and Sail's worktrees with work not committed or pushed. The bring's own answer puts them there, so
+  they aren't offered again when the folder can't be read after it; the window then says so, with **Try again**, and the
+  folder can't be removed until it has been read. **Remove the old folder…** there deletes the folder
   for good, once its path is typed again (`POST /api/old-boards/remove`). Its dialog first lists what only the folder
   still has (`warnings`): a board that couldn't be read, one deleted on Cortex since it was brought, changes made on the
   old board after the bring (a database newer than the bring), and each of Sail's worktrees, or the old runner's
   clones in `repos`, with changes not committed or commits on branches no remote has, looked at again with git. The removal sends the warnings it showed, and one it didn't show refuses it, so
   the dialog shows that too.
-- **The section goes once it is done with.** While the folder is there, what was brought shows with **Remove the old
-  folder…**. Once it is gone (removed here or by hand), the section stays only while something is left to do by hand
+- **The line goes once it is done with.** Once the folder is gone (removed here or by hand), the line stays only while something is left to do by hand
   (`leftByHand`): a held task's line, a machine to join again, or a folder the runner refused. Folders that wait for the
   runner don't count, as the sweep sets them. **Dismiss** ends it then (`POST /api/old-boards/dismiss`, refused while the
   folder is there), and `GET /api/old-boards` answers `found: false`, as it does when nothing is left. The page sends each
@@ -41,17 +47,16 @@ here, each start logs where it is and where to bring them in (`BoardBringing.not
   left, until it is dismissed.
 - The folder is read in full (below) only until its boards are brought, and that read is kept while its databases'
   sizes and times stay the same (`oldDatabasesStamp`): it copies and migrates every database and hashes every image.
-  Once they are brought, the section shows what was brought and reads no database.
-- That read can take a while, so **Bring them in**'s row (`#server.boards.old-bring`) is there from the start, reading
-  and then with the report or the read's error and Try again (`oldBoardsRow`). A link to it, such as the first run's,
-  lands on it however late the report comes, and the owner still confirms with **Bring them in**.
+  Once they are brought, the line shows what is left and reads no database.
+- That read can take a while, so the line (`#server.boards.old`) shows that it is reading once that takes over half a
+  second, and at once for a link to it, such as the first run's, which lands on it however late the report comes.
 - **Cortex elsewhere.** The desktop app's first run offers **Export the old boards to a file…**, and
   `<id>-server setup cloud` / `elsewhere` offers to write one; `<id>-server old-boards export [file]` does it at a
   terminal. The owner imports the file on Cortex, under [Board files](#board-files). The app writes beside the file
   chosen and replaces it only once the new one is whole (`exportReplacing`), so a failed export keeps a file of that
   name as it was, and its page shows why.
 
-`<id>-server old-boards` prints what the folder has, as the section shows it.
+`<id>-server old-boards` prints what the folder has, as the window shows it.
 
 The folder is `BOARD_HOME`, else `~/.<id>`. This computer's Cortex (`<id>-server --cortex`, the desktop app's and the
 background service's, `localCortexEnv`) passes the old board's `HOME` as `BOARD_HOME`; the sandbox passes a folder of
@@ -59,7 +64,8 @@ its own, so a sandbox never reads the real one. A Cortex reads no folder of its 
 Nor a runner's: the same `HOME` names the service's runner's folder when the service started there, so a folder with a
 runner's mark or what a released runner kept, or one that can't be told, is refused before it is read, brought or
 removed (`runnerEvidence`, in `oldFolderRefusal`), and the launcher's notice of boards to bring says nothing of it.
-Removal also refuses while a runner's folder is anywhere inside the old one, which a bring leaves alone: every folder
+While removal would be refused, **What's left…** says why and its button is off (`report.refusal`, read again as the
+window opens). Removal also refuses while a runner's folder is anywhere inside the old one, which a bring leaves alone: every folder
 it would delete is looked through, links not followed (`runnersInside`, in `oldRemovalRefusal`). A runner's folder is
 one a runner marked, or one with a runner's store: a database of this version, or one of a version before Cortex with
 a runner's `working_copies` or `copied_projects` rows or a board's token. Only a board the old folder's list
@@ -77,7 +83,7 @@ the folder leaves, with what it points to. Removal checks all of it again, and t
 Cortex makes its starter board, **Main**, at its first start, before anything is brought, so a plain bring adds the
 old default board beside it as "Main 2" and the app keeps opening on the empty one. When the owner ticks **Bring in my
 old boards** on the desktop app's first run ([desktop](desktop.md#where-the-server-runs)), the app opens Settings at
-`OLD_BOARDS_FIRST_RUN_PATH` (`?from=first-run`), and **Bring them in** there sends `replaceStarter: true`
+`OLD_BOARDS_FIRST_RUN_PATH` (`?from=first-run`), where the window is open already, and **Bring them in** there sends `replaceStarter: true`
 (`BringOldInput`).
 
 - The starter board makes way only while it is **untouched** (`moving.untouchedStarter`): the only board, the first,
@@ -99,10 +105,10 @@ old boards** on the desktop app's first run ([desktop](desktop.md#where-the-serv
   while settling it, is finished at the next start (`undoBroken`), and two boards don't keep one name. Only the bring
   that set it clears it: an import meanwhile leaves it.
 - Everything else on the starter board goes with it, its templates included, and the settings, automations and skills of the
-  first board brought take the place of the server's (`takeShared`), so the row says it makes way before the owner clicks.
+  first board brought take the place of the server's (`takeShared`), so the window says it makes way before the owner clicks.
 - A bring started any other way, or one that fails, leaves the starter board as it was.
 - The page that asked was on the starter board, so on success it reloads Settings at no board's address, which opens
-  the new first board, where the row shows what was brought.
+  the new first board, where the line says what is left.
 
 ### Reading the folder
 
@@ -131,7 +137,7 @@ old boards** on the desktop app's first run ([desktop](desktop.md#where-the-serv
 | Tasks a machine numbered (`#E7`)                                   | Get the board's next free numbers. `moved_from_json` keeps the old number with `sameBoard: true`, so `#E7` still finds the task in the API, MCP and links (`byNumberRefAny`), and the card says **was #E7**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | Folders                                                            | Each folder but the General project's goes to this computer's runner on Cortex. See [Folders](#folders)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | Settings, custom automations and skills | One set for [every board](boards.md#what-the-boards-share). The first board in (of several, one that isn't archived) sets them when it takes the untouched starter board's place, or when that board is still untouched and nobody has set anything here (`sharedIsSet`). Any other only adds the custom automations and skills whose names are free, those automations off, on its own projects and epics too (`addShared`). Boards of one server bring the same automations: one that this bring adds is off on each of them. It keeps where it was [last on](cortex.md#automations-agents-write) there, in projects or epics that came along or were gone already; one last on for every project is switched on in Settings. Its other settings stay in its database, unread |
-| Sail | Paused, for every board of the server, also when only an archived board came, so nothing starts before the owner has looked it over (`shareSettings` in `boards/host.ts`) |
+| Sail | Paused, for every board of the server, when it is on (or in Preview) here or for one of the boards that come (`services/sailOn.ts`; switches for every project count from the server's database here, never from rows a board still has of them), also when only an archived board came, so nothing starts before the owner has looked it over. The pause is in the write that commits the bring, before any board is let go (`shareSettings` in `boards/host.ts`), so a bring that fails leaves Sail as it was. Off on both sides, or paused already, it is left alone, and the windows don't mention it: `GET /api/board-files` says which it is here, each old board and file header (`sail`) which it is there |
 
 The boards are built in turn, all or nothing (`bringBoards`): a board that fails takes those built before it off the
 list again. Until the whole bring is done its boards are held (`held` in `boards/host.ts`): on the store's list, so
@@ -171,23 +177,32 @@ in its place when the runner refuses it.
 
 ## Board files
 
-Board task: #410. **Settings › Boards › Board files**, on Cortex, owner only:
+Board task: #410. Owner only:
 
-- **Export** downloads every board, or one, as a `.boards` file (`GET /api/board-files/export?board=`), with all its
+- **Download as a file**, in a board's menu in Settings › Boards, downloads that board as a `.boards` file, and
+  **Download everything** on the Backups page every board (`GET /api/board-files/export?board=`), with all its
   history and images. A board that can't be read is left out of a file of every board: the response names them in
   `x-boards-left-out` and the row says so before the download. Each board's dump is spooled to a private temp file
   before the file streams, so the boards aren't all held in memory at once; one board's dump is still made whole, as a
   string, while it is written to its spool.
-- **Import a board file** uploads one in parts of `MOVE_PART_BYTES` (`POST /api/board-files`, then
+- **Add from a file…** by New board reads the file's header line in the browser (`readBoardFileHeader`) and says which
+  boards are in it before anything is uploaded; what isn't a board file, is cut short or was written by a newer version is
+  refused there. **Add** uploads it in parts of `MOVE_PART_BYTES` (`POST /api/board-files`, then
   `PUT /api/board-files/<id>/parts/<n>`, each tried up to three times), then builds its boards
   (`POST /api/board-files/<id>/import`) as a bring from the folder does, except that a Cortex's file keeps every
   approval as it was, and its projects' folders, which were on that server's machines, come with none: the result
   names each, to choose again in Projects. An upload not imported is forgotten a day after its last part arrived,
-  unless an import of it has started. One file is imported once
-  while its boards are here (`boardFilesImported`).
+  unless an import of it has started. **Cancel** stops an upload, until its last part is there: the boards are built then,
+  whether or not the page still listens (`uploadParts`). One file is imported once
+  while its boards are here (`boardFilesImported`). What came and is left to do is only in the import's answer, so the
+  browser keeps it (`state/addedBoards.ts`): the window is on the Boards page again after its links led away, until
+  **Done**. Each import is kept under its own key and followed across tabs, so one tab's result or **Done** doesn't
+  touch another's. Where the browser can't store it, the window says to copy what is needed first, and has no **Open**,
+  which loads another page.
 
 The file is one header line of JSON (`BoardFileHeader`: format `boards`, version, id, where it came from, the computer
-and its runners, the machines and worktrees, and each board's name, counts and pieces), then each board's dump, its
+and its runners, the machines and worktrees, and each board's name, pieces, counts and whether Sail is on for it; files
+from before the last two were written have neither, so show their size and count as on), then each board's dump, its
 history and its images, each piece with its length and SHA-256 in the header. It is written as a stream; the old
 folder's is written beside its path and renamed once complete. Writing it refuses, before a byte is written, a file
 its import would refuse (more than 50 boards, a dump over 256 MB, more than 8 GB), and says which limit. Reading it
@@ -226,5 +241,5 @@ Cross-cutting choices are in [ADR 0045](../decisions/0045-cortex-reads-the-old-b
 | [apps/server/src/boards/host.ts](../../apps/server/src/boards/host.ts)                                                               | A board built apart until it is whole, then listed (`moving.stage`, `listStaged`); the sweep             |
 | [apps/server/src/http/routes/oldBoards.ts](../../apps/server/src/http/routes/oldBoards.ts)                                           | `/api/old-boards` and `/api/board-files`, owner only                                                     |
 | [apps/server/src/oldBoards/oldBoards.test.ts](../../apps/server/src/oldBoards/oldBoards.test.ts)                                     | An old folder brought in with its history, refusals, a file out and in again                             |
-| [apps/web/src/components/settings/boards/BoardFilesSection.tsx](../../apps/web/src/components/settings/boards/BoardFilesSection.tsx) | Boards from before Cortex and Board files, in Settings › Boards                                          |
+| [apps/web/src/components/settings/boards/OldBoards.tsx](../../apps/web/src/components/settings/boards/OldBoards.tsx) | The line and windows of boards from before Cortex; `AddFromFile.tsx` beside it adds a board file                                          |
 | [apps/web/src/state/boardFiles.ts](../../apps/web/src/state/boardFiles.ts)                                                           | Their queries, the upload in parts                                                                       |

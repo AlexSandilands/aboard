@@ -1,8 +1,14 @@
 import {
   BOARD_FILE_EXTENSION,
   BOARD_FILE_MAX_BYTES,
+  BOARD_FILE_MAX_HEADER_BYTES,
   FIRST_RUN_FROM,
   MOVE_PART_BYTES,
+  boardFileBodyBytes,
+  parseBoardFileHeader,
+  type BoardFileBoard,
+  type BoardFileHeader,
+  type BringingSail,
   type OldBoardsView,
 } from "@repo/contracts";
 
@@ -13,6 +19,40 @@ import {
 export function partRange(index: number, size: number): { start: number; end: number } {
   const start = index * MOVE_PART_BYTES;
   return { start, end: Math.min(size, start + MOVE_PART_BYTES) };
+}
+
+/** A part that fails on the way (not refused) is sent again this many times before the upload gives up. */
+const PART_TRIES = 3;
+
+/**
+ * Sends the parts in turn, saying how much is there. Throws what stopped it: a refusal, a part that kept failing, or the
+ * cancel, also one that comes as the last part arrives, so a cancelled file is never built.
+ */
+export async function uploadParts({
+  missing,
+  send,
+  refused,
+  onProgress,
+  signal,
+}: {
+  missing: readonly number[];
+  send: (index: number) => Promise<unknown>;
+  refused: (error: unknown) => boolean;
+  onProgress: (fraction: number) => void;
+  signal: AbortSignal;
+}): Promise<void> {
+  for (const [sent, index] of missing.entries()) {
+    for (let attempt = 1; ; attempt += 1) {
+      try {
+        await send(index);
+        break;
+      } catch (error) {
+        if (refused(error) || signal.aborted || attempt >= PART_TRIES) throw error;
+      }
+    }
+    signal.throwIfAborted();
+    onProgress((sent + 1) / missing.length);
+  }
 }
 
 /** Why a chosen file can't be uploaded, before any of it is; null when it can. */
@@ -38,21 +78,113 @@ export function sizeLine(bytes: number): string {
   return `${value < 10 ? value.toFixed(1) : Math.round(value)} ${units[unit]}`;
 }
 
+const plural = (n: number, one: string, many = `${one}s`): string => `${n.toLocaleString()} ${n === 1 ? one : many}`;
+
+/** Bytes read at a time while a file's header line is looked for. */
+const HEADER_CHUNK_BYTES = 256 * 1024;
+const NEWLINE = 10;
+
 /**
- * What the old folder's row shows, or null for no row (no old folder here). "reading" and "failed" hold the place of
- * Bring them in while the scan runs or can't be read, so a link to it (the first run's) lands there however late the
- * report comes. A failed refresh keeps what was read.
+ * What a board file says is in it, from its first line, so nothing is uploaded to see it. Throws with a sentence for the
+ * owner: it isn't a board file, a newer version wrote it, or it is cut short. The server checks the rest.
  */
-export function oldBoardsRow(read: {
-  data: OldBoardsView | undefined;
-  error: Error | null;
-}): "reading" | "failed" | "bring" | "brought" | null {
-  if (!read.data) return read.error ? "failed" : "reading";
-  if (!read.data.found) return null;
-  return read.data.brought ? "brought" : "bring";
+export async function readBoardFileHeader(file: Blob): Promise<BoardFileHeader> {
+  const blocks: Uint8Array<ArrayBuffer>[] = [];
+  let end = -1;
+  for (let at = 0; at < file.size && at <= BOARD_FILE_MAX_HEADER_BYTES && end < 0; at += HEADER_CHUNK_BYTES) {
+    const block = new Uint8Array(await file.slice(at, at + HEADER_CHUNK_BYTES).arrayBuffer());
+    const newline = block.indexOf(NEWLINE);
+    if (newline >= 0) end = at + newline;
+    blocks.push(newline >= 0 ? block.subarray(0, newline) : block);
+  }
+  const line = await new Blob(blocks).text();
+  const cutShort = new Error("This file is cut short. Copy or download it again.");
+  if (end < 0 && line.startsWith('{"format":"boards"')) throw cutShort;
+  const header = parseBoardFileHeader(line);
+  if (file.size < end + 1 + boardFileBodyBytes(header)) throw cutShort;
+  return header;
 }
 
-/** The line under Export of every board naming the boards it leaves out, as they can't be read; null when none. */
+/** What a board that comes holds: `184 tasks in 5 projects`. */
+export const holdsLine = ({ tasks, projects }: { tasks: number; projects: number }): string =>
+  `${tasks === 0 ? "No tasks" : plural(tasks, "task")} in ${plural(projects, "project")}`;
+
+/** The same of a board in a file, by its size where the file is from before it said how many. */
+export const fileBoardLine = (board: Pick<BoardFileBoard, "counts" | "dump" | "images">): string =>
+  board.counts ? holdsLine(board.counts) : sizeLine(boardFileBodyBytes({ boards: [board as BoardFileBoard] }));
+
+/**
+ * Whether bringing these boards in pauses Sail, said before it is done: where it is on here, or on one of them. What
+ * isn't known yet, or an older file doesn't say, counts as on.
+ */
+export const pausesSail = (
+  here: BringingSail | undefined,
+  boards: readonly { sail?: boolean | undefined }[],
+): boolean => here !== "paused" && (here !== "off" || boards.some(({ sail }) => sail !== false));
+
+export type OldBoardsState = "reading" | "failed" | "refused" | "ready" | "brought";
+
+/**
+ * Where the boards from before Cortex stand, or null when there is nothing to do: no old folder here, or no board in it.
+ * A failed refresh keeps what was read.
+ */
+export function oldBoardsState(read: { data: OldBoardsView | undefined; error: Error | null }): OldBoardsState | null {
+  if (!read.data) return read.error ? "failed" : "reading";
+  if (!read.data.found) return null;
+  if (read.data.brought) return "brought";
+  const { refusal, boards, unreadable } = read.data.report;
+  if (refusal !== null) return "refused";
+  return boards.length + unreadable.length > 0 ? "ready" : null;
+}
+
+type FoundOldBoards = Extract<OldBoardsView, { found: true }>;
+
+/** The line that offers the old boards. */
+export function oldBoardsOffer({ boards, unreadable }: FoundOldBoards["report"]): { title: string; line: string } {
+  if (boards.length === 0) {
+    const one = unreadable.length === 1;
+    return {
+      title: `Your old board${one ? "" : "s"} can't be read`,
+      line: `${plural(unreadable.length, "board")} from before Cortex ${one ? "is" : "are"} still in the old folder on this computer.`,
+    };
+  }
+  const one = boards.length === 1;
+  const tasks = boards.reduce((sum, { counts }) => sum + counts.tasks, 0);
+  return {
+    title: `Bring in your board${one ? "" : "s"} from before Cortex?`,
+    line: `${plural(boards.length, "board")} with ${tasks === 0 ? "no tasks" : plural(tasks, "task")} ${one ? "is" : "are"} still in the old folder on this computer.`,
+  };
+}
+
+/** The line after they came, with what is left to do by hand. */
+export function oldBoardsLeft(
+  brought: NonNullable<FoundOldBoards["brought"]>,
+  { removed, unreadable }: { removed: boolean; unreadable: number },
+): { title: string; line: string } {
+  const sum = (of: "held" | "folders") => brought.boards.reduce((n, board) => n + board[of].length, 0);
+  const [machines, held, folders] = [brought.machines.length, sum("held"), sum("folders")];
+  // They went with the folder: there is nothing left to commit or copy.
+  const worktrees = removed ? 0 : brought.worktrees.length;
+  const left = [
+    machines > 0 ? `${plural(machines, "machine")} still ${machines === 1 ? "has" : "have"} to join` : null,
+    // Lines, not tasks: one held task can have another for what was asked of it meanwhile.
+    held > 0 ? `there ${held === 1 ? "is" : "are"} ${plural(held, "note")} to read on tasks a machine held` : null,
+    folders > 0 ? `${plural(folders, "project folder")} ${folders === 1 ? "isn't" : "aren't"} set` : null,
+    unreadable > 0 ? `${plural(unreadable, "board")} couldn't be read` : null,
+    worktrees > 0
+      ? `${plural(worktrees, "worktree")} ${worktrees === 1 ? "has" : "have"} work that isn't committed or pushed`
+      : null,
+    removed ? null : "the old folder is still on this computer",
+  ].filter((part) => part !== null);
+  const said = left.length > 1 ? `${left.slice(0, -1).join(", ")}, and ${left.at(-1)}` : (left[0] ?? "");
+  const count = brought.boards.length;
+  return {
+    title: count === 1 ? "Your old board is here" : `Your ${count} old boards are here`,
+    line: said ? `${said[0]!.toUpperCase()}${said.slice(1)}.` : "",
+  };
+}
+
+/** The line under Download everything naming the boards it leaves out, as they can't be read; null when none. */
 export function leftOutLine(boards: readonly { name: string; error: string | null }[]): string | null {
   const names = boards.filter((b) => b.error !== null).map((b) => b.name);
   return names.length === 0 ? null : `Left out, as they can't be read: ${names.join(", ")}.`;

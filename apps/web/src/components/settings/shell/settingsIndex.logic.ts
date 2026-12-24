@@ -310,6 +310,12 @@ const WRITTEN: ReadonlyArray<Draft> = [
     ["move", "copy", "transfer", "machine", "laptop", "desktop", "import"],
   ),
   draft(
+    "board.data.download-all",
+    "Download everything",
+    "Every board of the server in one file, with all its history, to keep yourself or add to another Cortex.",
+    ["export", "download", "file", "boards file", "every board", "all boards", "copy", "transfer"],
+  ),
+  draft(
     "board.data.archived-projects",
     "Archived projects",
     "Archiving a project hides its lane; it can be restored here.",
@@ -658,7 +664,7 @@ const WRITTEN: ReadonlyArray<Draft> = [
   draft(
     "server.boards.list",
     "Boards",
-    "Every board on this server, with where it is stored, its tasks and when it was last used. Open, rename, archive or delete one.",
+    "Every board on this server, with its tasks and when it was last used. Open, rename, download, archive or delete one.",
     [
       "switch",
       "rename",
@@ -673,6 +679,11 @@ const WRITTEN: ReadonlyArray<Draft> = [
       "restore",
       "unarchive",
       "remove",
+      "export",
+      "download",
+      "boards file",
+      "copy",
+      "transfer",
     ],
   ),
   draft(
@@ -684,38 +695,29 @@ const WRITTEN: ReadonlyArray<Draft> = [
   draft(
     "server.boards.old",
     "Boards from before Cortex",
-    "The boards of the board server this computer ran before Cortex, read from its folder: bring them in with all their history.",
-    ["cortex", "migrate", "migration", "upgrade", "old board", "local board", "history", "data folder", "bring in"],
-  ),
-  draft(
-    "server.boards.old-bring",
-    "Bring in the old boards",
-    "Builds every board of the old folder here with its history, and pauses Sail. The folder is only read.",
-    ["cortex", "migrate", "upgrade", "bring them in", "all boards", "history", "sail runs", "notifications"],
-  ),
-  draft(
-    "server.boards.old-brought",
-    "Brought in",
-    "What came from the old folder, board by board, the machines to connect again, Remove the old folder, and Dismiss once it is gone.",
-    ["migrated", "machines", "connect", "worktrees", "remove old folder", "delete", "old data", "dismiss", "hide"],
+    "The boards of the board server this computer ran before Cortex: bring them in with all their history, then see what is left to do.",
+    [
+      "cortex",
+      "migrate",
+      "migration",
+      "upgrade",
+      "old board",
+      "local board",
+      "history",
+      "data folder",
+      "bring in",
+      "machines",
+      "worktrees",
+      "remove old folder",
+      "old data",
+      "dismiss",
+    ],
   ),
   draft(
     "server.boards.files",
-    "Board files",
-    "Export boards to a file, and import one exported from another Cortex or from the board server you ran before.",
-    ["export", "import", "file", "download", "upload", "migrate", "copy", "transfer", "backup"],
-  ),
-  draft(
-    "server.boards.export",
-    "Export",
-    "Download a board, or every board, with all its history and images, as a file to import into another Cortex.",
-    ["export", "download", "file", "boards file", "transfer", "copy"],
-  ),
-  draft(
-    "server.boards.import",
-    "Import a board file",
-    "Upload a board file and build its boards here, with their history. Sail pauses on every board.",
-    ["import", "upload", "file", "boards file", "migrate", "restore", "transfer"],
+    "Add from a file",
+    "Add boards from a file of another Cortex, or of the board server you ran before, with all their history.",
+    ["import", "upload", "file", "boards file", "migrate", "copy", "transfer", "restore"],
   ),
   // Models › Model prices
   draft(

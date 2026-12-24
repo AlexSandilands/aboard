@@ -46,7 +46,7 @@ versions before Cortex was the only server, reads as no choice, so the first run
   `brandEnv("HOME")` or `~/.<id>`, `findOldBoard`), This computer's card has a **Bring in my old boards** box, ticked
   at first, and its line says which way it goes: ticked, the boards come in once the owner confirms in Settings;
   not, an empty board and the old folder left as it is. Either way this computer's Cortex starts with that folder as its
-  `BOARD_HOME` (`localCortexEnv`); ticked, it then opens at Settings › Boards' Bring them in row, marked as the
+  `BOARD_HOME` (`localCortexEnv`); ticked, it then opens Settings › Boards with the window that brings them in, marked as the
   first run's (`OLD_BOARDS_FIRST_RUN_PATH` in contracts: `?from=first-run`), only once that choice has taken this
   computer: every choice clears it first, so a cancelled one doesn't carry over. The owner's click there brings them in
   ([Migrating into Cortex](board-moves.md#migrating-into-cortex)), and, marked, takes the place of the starter board
