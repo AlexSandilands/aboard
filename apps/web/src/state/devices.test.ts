@@ -41,6 +41,7 @@ beforeEach(() => {
     current: null,
     signInAs: null,
     signInAt: null,
+    othersManage: true,
   });
 });
 afterEach(() => {

@@ -87,6 +87,26 @@ describe("a device that can't manage Cortex", () => {
     expect((await other.request("/api/sail/board/start_planned", on)).status).toBe(403);
   });
 
+  it("makes, changes and deletes no recurring rule, which an agent may", async () => {
+    const { h, manager, other } = await two();
+    const project = h.services.projects.create({ title: "Notes" });
+    const schedule = { kind: "weekly" as const, days: [1], time: "09:00" };
+    const rules = `/api/projects/${project.id}/recurring`;
+    const rule = h.services.recurring.create(project.id, { name: "Weekly", taskTitle: "Check", schedule });
+    const at = `/api/recurring/${rule.id}`;
+    for (const [method, path, json] of [
+      ["POST", rules, { name: "Mine", taskTitle: "Mine", schedule }],
+      ["PATCH", at, { taskTitle: "Mine" }],
+      ["DELETE", at, {}],
+    ] as const) {
+      expect([method, (await other.request(path, { method, json })).status]).toEqual([method, 403]);
+    }
+    expect(h.services.recurring.list(project.id)).toEqual([rule]);
+    expect((await h.request(at, { method: "PATCH", json: { taskTitle: "By an agent" } })).status).toBe(200);
+    expect((await manager.request(at, { method: "DELETE" })).status).toBeLessThan(300);
+    expect(h.services.recurring.list(project.id)).toEqual([]);
+  });
+
   it("answers a change to a skill, but not one to an automation's prompt", async () => {
     const { h, manager, other } = await two();
     const { skills, customAutomations, suggestions, settings } = h.services;
@@ -243,6 +263,14 @@ describe("the permission, over the API", () => {
     expect(again.status).toBe(302);
     expect(await session(other)).toMatchObject({ canManage: true, managed: true });
     expect(await session(await signInBrowser(h))).toMatchObject({ canManage: false });
+  });
+
+  it("says beside the devices whether another can manage it, which the last one's sign-out asks about", async () => {
+    const { h, manager, other } = await two();
+    const others = async () => ((await (await manager.request(DEVICES_PATH)).json()) as DeviceList).othersManage;
+    expect(await others()).toBe(false);
+    h.services.devices.setCanManage(await idOf(other), true);
+    expect(await others()).toBe(true);
   });
 
   it("says as the last that had it signs out that the next to sign in gets it", async () => {

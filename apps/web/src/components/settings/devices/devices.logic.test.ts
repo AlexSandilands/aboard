@@ -170,7 +170,13 @@ describe("the questions", () => {
 
 describe("credentialStep", () => {
   const made = device({ id: "new", expiresAt: IN_NINE });
-  const list = (...devices: ListedDevice[]): DeviceList => ({ devices, current: null, signInAs: null, signInAt: null });
+  const list = (...devices: ListedDevice[]): DeviceList => ({
+    devices,
+    current: null,
+    othersManage: true,
+    signInAs: null,
+    signInAt: null,
+  });
   const later = new Date("2026-12-15T12:09:01.000Z");
 
   it("waits until the credential is used, then is connected", () => {

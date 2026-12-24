@@ -1,4 +1,4 @@
-import { SIGN_OUT_PATH, type DeviceList, type ListedDevice, type SignInKind } from "@repo/contracts";
+import { SIGN_OUT_PATH, type DeviceList, type ListedDevice } from "@repo/contracts";
 import {
   BotIcon,
   GlobeIcon,
@@ -54,17 +54,12 @@ const ICONS: Record<DeviceIcon, LucideIcon> = {
 
 interface RowProps {
   current: string | null;
+  othersManage: boolean;
   now: Date;
   windows: DeviceWindows;
 }
 
-function DeviceRow({
-  device,
-  current,
-  now,
-  windows,
-  othersManage = true,
-}: { device: ListedDevice; othersManage?: boolean } & RowProps) {
+function DeviceRow({ device, current, now, windows, othersManage }: { device: ListedDevice } & RowProps) {
   const rename = useRenameDevice();
   const revoke = useRevokeDevice();
   const manage = useSetCanManage();
@@ -130,7 +125,6 @@ function SignedInPart({ browsers, asking, ...row }: { browsers: ListedDevice[]; 
   const [all, setAll] = useState(false);
   const { shown, more } = shortList(browsers, all);
   const others = [...browsers, ...asking].filter((d) => d.id !== row.current).length;
-  const managing = browsers.filter((d) => d.canManage);
   return (
     <SettingsSection
       id="server.devices.list"
@@ -159,12 +153,7 @@ function SignedInPart({ browsers, asking, ...row }: { browsers: ListedDevice[]; 
       ))}
       <ListRows label="Where you're signed in">
         {shown.map((device) => (
-          <DeviceRow
-            key={device.id}
-            device={device}
-            othersManage={managing.some((other) => other.id !== device.id)}
-            {...row}
-          />
+          <DeviceRow key={device.id} device={device} {...row} />
         ))}
         {more > 0 ? (
           <li>
@@ -226,7 +215,7 @@ function DeviceLists({ list, onAdd, windows }: { list: DeviceList; onAdd: () => 
   // Every second for a countdown; otherwise so "5m ago" doesn't stand still.
   const now = useNow(list.devices.some(isWaiting) ? 1_000 : 30_000);
   const { browsers, asking, apps, machines } = deviceGroups(list);
-  const row = { current: list.current, now, windows };
+  const row = { current: list.current, othersManage: list.othersManage, now, windows };
   return (
     <>
       {/* Nobody signs in with `local`, so there is nowhere to list. */}
@@ -246,30 +235,11 @@ function DeviceLists({ list, onAdd, windows }: { list: DeviceList; onAdd: () => 
   );
 }
 
-/** How the owner signs in: unknown is not "none", so a failed read says so rather than hide the section. */
+/** How the owner signs in. The page waits for the session, which says so. */
 function HowPart({ list, windows }: { list: DeviceList | undefined; windows: DeviceWindows }) {
-  const session = useSessionInfo();
-  const signIn: SignInKind | null | undefined = session.data ? session.data.signIn : undefined;
-  if (signIn === null) return null;
-  if (signIn === "passkey") return <PasskeysPart windows={windows} />;
-  if (signIn) return <SignInPart kind={signIn} account={list} />;
-  return (
-    <SettingsSection id="server.devices.sign-in" title="Sign-in">
-      {session.error ? (
-        <SettingsRow
-          title="Couldn't read how you sign in"
-          description={session.error.message}
-          control={
-            <Button size="sm" variant="outline" disabled={session.isFetching} onClick={() => void session.refetch()}>
-              Try again
-            </Button>
-          }
-        />
-      ) : (
-        <SettingsNote>Loading...</SettingsNote>
-      )}
-    </SettingsSection>
-  );
+  const signIn = useSessionInfo().data?.signIn;
+  if (!signIn) return null;
+  return signIn === "passkey" ? <PasskeysPart windows={windows} /> : <SignInPart kind={signIn} account={list} />;
 }
 
 /** Settings › Sign-in & devices (docs/features/cortex.md#the-devices-page). */

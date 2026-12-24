@@ -66,15 +66,18 @@ export interface DevicesService {
    * the last one that can, VALIDATION for another kind of device, which never can.
    */
   setCanManage(id: string, canManage: boolean): Device;
-  /** Whether any signed-in browser can manage Cortex. While none can, the next browser to sign in gets it. */
-  managed(): boolean;
+  /**
+   * Whether any signed-in browser can manage Cortex, or any but `besides`. While none can, the next browser to sign in
+   * gets it.
+   */
+  managed(besides?: string | null): boolean;
   /** Whether this one can now: false for one that is gone or has run out. */
   canManage(id: string): boolean;
   /** This browser asks to manage Cortex. Asking twice is one ask; one that can already has nothing to ask. */
   ask(id: string): void;
   /** Its ask goes, as it took it back or was told Not now. Nothing happens when it asks for nothing any more. */
   endAsk(id: string): void;
-  /** When each browser that asks did, oldest first. */
+  /** When each browser that asks did, oldest first. Not one that can't come back with its cookie: nobody waits there. */
   asks(): ManageAsk[];
   /** The install a desktop app says it runs beside, by the app's device. Nothing checked it. */
   appsOf(): Map<string, string>;
@@ -135,18 +138,20 @@ export function createDevicesService(
   const current = (record: DeviceRecord | null): record is DeviceRecord =>
     record !== null && (record.expiresAt === null || record.expiresAt > core.now().toISOString());
   /**
-   * The browsers that can manage Cortex. One whose cookie is from another sign-in setup (a new cookie secret, owner or
-   * address) can't come back with it, so it doesn't count: else nobody could, and the next to sign in would get nothing.
+   * The browsers signed in with the sign-in setup in use. One whose cookie is from another (a new cookie secret, owner or
+   * address) can't come back with it, so it doesn't count: else nobody could manage Cortex, and the next to sign in would
+   * get nothing.
    */
-  const managers = () =>
+  const signedIn = () =>
     repo
       .list()
       .filter(
         (d) =>
           current(d) &&
-          d.canManage &&
+          d.kind === "browser" &&
           (sessionMark === null || d.sessionMark === null || d.sessionMark === sessionMark),
       );
+  const managers = () => signedIn().filter((d) => d.canManage);
 
   return {
     add({ kind, name, instanceId, inUse = false, replaces = null, before = null, canManage = false, ...from }) {
@@ -264,7 +269,7 @@ export function createDevicesService(
       return device;
     },
 
-    managed: () => managers().length > 0,
+    managed: (besides = null) => managers().some((d) => d.id !== besides),
     canManage(id) {
       const record = repo.get(id);
       return current(record) && record.canManage;
@@ -285,9 +290,7 @@ export function createDevicesService(
     },
 
     asks: () =>
-      repo
-        .list()
-        .filter(current)
+      signedIn()
         .flatMap(({ id, name, createdAt, askedAt }) =>
           askedAt === null ? [] : [{ id, name, signedInAt: createdAt, askedAt }],
         )

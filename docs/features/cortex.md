@@ -225,7 +225,7 @@ Each credential belongs to one device and is revoked by itself. The server keeps
 | Route                               | What it does                                                                                                                      |
 | ----------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
 | `GET /api/session`                  | Whose credential this is, whether it is the owner's browser, and whether it can manage Cortex. Any kind may ask                                                 |
-| `GET /api/devices`                  | The devices, each machine's place in the Fleet, and which is this browser                                                         |
+| `GET /api/devices`                  | The devices, each machine's place in the Fleet, which is this browser, and whether another can manage Cortex (`othersManage`)                                                         |
 | `POST /api/devices` `{kind, name}`  | Adds a `client`, a `connector` or a `runner`. The answer is the only place its token is ever shown                                |
 | `PATCH /api/devices/:id` `{name}`   | Renames it                                                                                                                        |
 | `DELETE /api/devices/:id`           | Revokes it: its next request gets a 401, its live updates end before anything more is sent, and a machine's connection is dropped |
@@ -419,7 +419,8 @@ does allows it. It covers the Server pages of Settings, Sail's automations and A
   beside the one for the owner: what is open to every device of theirs is still refused to a program.
 - **The next browser to sign in gets it when no signed-in device has it** (`managed()` in `services/access/devices.ts`): the first
   one after setup, and after the last one ran out or signed out. A setup link gives it too. A device whose cookie is from
-  another sign-in setup (a new secret, owner or address) doesn't count, since its cookie opens nothing. The desktop app never
+  another sign-in setup (a new secret, owner or address) doesn't count, since its cookie opens nothing: not here, not as
+  another one that can manage (`othersManage` in `/api/devices`), and an ask of its own isn't shown. The desktop app never
   gets it that way: a browser that may lack it says yes to the app, and nobody signs in anew.
 - **Signing in again in the same browser** keeps its name and permission, while it has its old cookie.
 - **The last one can't be switched off.** It can sign out, and its window and the signed-out page say who gets it next.
@@ -432,11 +433,13 @@ does allows it. It covers the Server pages of Settings, Sail's automations and A
   **Not now**. An ask answered on one goes from all of them.
 - **`devices.changed`** goes to every board's live updates when a device is added, renamed, signed out, asks or is
   allowed. The web app then reads `/api/session` again, so the Server pages open or close by themselves.
-- **In the web app** (`useCanManage`, `useCantManage` in `state/queries.ts`), which only hides what the server refuses: the
+- **In the web app** (`useManageState` and what is made from it in `state/queries.ts`), which only hides what the server refuses: the
   Server group is one page with **Ask to manage Cortex** (`cortex/AskPage.tsx`; `PAGE_NEEDS`), and Automations, Agent
   controls and the automation editors are read-only (`EditingControls needsManage`) under a line saying why
   (`shell/ManageNotice.tsx`). Where nobody can manage any more, the page says to sign out and in again, or in the
-  desktop app to sign in with a browser.
+  desktop app to sign in with a browser. All of it stays off until `/api/session` has said that this device can. When that
+  can't be read, the page or the line says it couldn't check, with **Try again** (`ManageUnread`); a later read that
+  fails keeps the last answer.
 
 What it doesn't do: a device without it can start agents, and one that runs on Cortex's own computer reaches what that
 computer's user can.

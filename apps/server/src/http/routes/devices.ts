@@ -170,6 +170,7 @@ export function registerDeviceRoutes(
       return c.json({
         devices: listed,
         current: deviceOf(c)?.id ?? null,
+        othersManage: devices.managed(deviceOf(c)?.id),
         signInAs: config.signIn?.ownerEmail || null,
         signInAt: provider?.kind === "oidc" ? new URL(provider.issuer).host : null,
       } satisfies DeviceList);

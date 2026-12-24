@@ -105,12 +105,12 @@ export interface Question {
   confirm: string;
 }
 
-/** What letting go of a device does, asked before it is done. `others` can manage Cortex besides it. */
+/** What letting go of a device does, asked before it is done. `othersManage`: another than `current` can manage Cortex. */
 export function revokeQuestion(device: ListedDevice, current: string | null, othersManage: boolean): Question {
   if (device.kind === "browser") {
-    // The page is for a device that can manage Cortex, so only this one can be the last that does.
-    const last = device.canManage && !othersManage;
     const here = device.id === current;
+    // The page is for a device that can manage Cortex, so only this one can be the last that does.
+    const last = here && !othersManage;
     return {
       title: here ? "Sign out here?" : `Sign out ${device.name}?`,
       text: [

@@ -220,11 +220,29 @@ describe("can manage Cortex", () => {
     expect(now.managed()).toBe(false);
     const fresh = now.add({ kind: "browser", name: "new" });
     expect(fresh.device.canManage).toBe(true);
-    // It doesn't make the new one any less the last.
+    // It doesn't make the new one any less the last, and the page that asks before signing out is told so.
+    expect([now.managed(), now.managed(fresh.device.id)]).toEqual([true, false]);
     expect(() => now.setCanManage(fresh.device.id, false)).toThrow(/last device/);
     // Its cookie reads after all (the setup was put back): it counts again.
     expect(now.verify(old.token)?.canManage).toBe(true);
+    expect(now.managed(fresh.device.id)).toBe(true);
     expect(now.setCanManage(fresh.device.id, false).canManage).toBe(false);
+    store.close();
+  });
+
+  it("shows no ask of a device whose cookie is from another sign-in setup, as nobody waits there", () => {
+    const store = openServerStore(":memory:");
+    const under = (sessionMark: string) =>
+      createDevicesService({ server: store, now: () => new Date("2026-01-01T00:00:00.000Z") }, { sessionMark });
+    const before = under("aaaaaaaa");
+    before.add({ kind: "browser", name: "first" });
+    const old = before.add({ kind: "browser", name: "old" });
+    before.ask(old.device.id);
+    expect(before.asks()).toHaveLength(1);
+    const now = under("bbbbbbbb");
+    expect(now.asks()).toEqual([]);
+    now.verify(old.token);
+    expect(now.asks().map((ask) => ask.id)).toEqual([old.device.id]);
     store.close();
   });
 });

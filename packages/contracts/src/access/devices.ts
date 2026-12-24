@@ -145,10 +145,13 @@ export type ListedDevice = z.infer<typeof ListedDevice>;
 /**
  * `GET /api/devices`. `current` is the browser that asked; null when nobody signed in (`local` sign-in). `signInAs` is the
  * address the owner signs in with, and `signInAt` the OpenID Connect provider's host; null where there is none.
+ * `othersManage`: another browser than `current` can manage Cortex. The rows don't say: one signed in with an earlier
+ * sign-in setup keeps its permission, but can't come back to use it.
  */
 export const DeviceList = z.object({
   devices: z.array(ListedDevice),
   current: z.string().nullable(),
+  othersManage: z.boolean().default(true),
   signInAs: z.string().nullable().default(null),
   signInAt: z.string().nullable().default(null),
 });

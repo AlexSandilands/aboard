@@ -46,7 +46,8 @@ Whatever closes this must not close out the owner. There is nobody else to let t
 - **With `local` sign-in, a page on this computer always has it.** Anyone there can read the database anyway.
 - **A device whose cookie is from another sign-in setup doesn't count as having it.** After a new cookie secret, owner or
   address, or a move to another host, its cookie doesn't open anything, yet its row stays. Counted, it would keep the
-  permission from the next sign-in with nobody able to use it. Each browser's row holds a mark of its setup.
+  permission from the next sign-in with nobody able to use it. Each browser's row holds a mark of its setup. Its ask isn't
+  shown either, and signing out the last device that does count says who gets the permission next.
 
 ### Where it is checked
 
@@ -59,7 +60,9 @@ Whatever closes this must not close out the owner. There is nobody else to let t
   a program.
 - **The pages outside the API check too**: adding a passkey, connecting an app and allowing a server move here. Connecting
   an app now takes a browser signed in to Cortex itself, not only for the app.
-- **The web app hides what the server refuses.** It is never the check.
+- **The web app hides what the server refuses.** It is never the check. Until the server has said that this device can
+  manage Cortex, also when it couldn't be asked, the web app switches off what takes it: controls that look usable and are
+  then refused say less than a line that the check failed.
 
 ### Asking
 
