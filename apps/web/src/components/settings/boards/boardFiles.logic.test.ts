@@ -219,7 +219,7 @@ describe("the line of the old boards", () => {
     );
     // The worktrees went with the folder.
     expect(left({ worktrees: [{}], boards: [{ held: ["x"], folders: ["y", "z"] }] }, true)).toBe(
-      "1 task a machine held needs a look, and 2 project folders aren't set.",
+      "There is 1 note to read on tasks a machine held, and 2 project folders aren't set.",
     );
   });
 });

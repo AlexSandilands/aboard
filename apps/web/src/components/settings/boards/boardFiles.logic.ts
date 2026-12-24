@@ -167,7 +167,8 @@ export function oldBoardsLeft(
   const worktrees = removed ? 0 : brought.worktrees.length;
   const left = [
     machines > 0 ? `${plural(machines, "machine")} still ${machines === 1 ? "has" : "have"} to join` : null,
-    held > 0 ? `${plural(held, "task")} a machine held ${held === 1 ? "needs" : "need"} a look` : null,
+    // Lines, not tasks: one held task can have another for what was asked of it meanwhile.
+    held > 0 ? `there ${held === 1 ? "is" : "are"} ${plural(held, "note")} to read on tasks a machine held` : null,
     folders > 0 ? `${plural(folders, "project folder")} ${folders === 1 ? "isn't" : "aren't"} set` : null,
     unreadable > 0 ? `${plural(unreadable, "board")} couldn't be read` : null,
     worktrees > 0

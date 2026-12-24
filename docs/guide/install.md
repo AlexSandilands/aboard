@@ -124,7 +124,8 @@ Either way:
 - The line goes once the old folder is gone and nothing is left for you to do by hand. If something is, such as a
   machine to connect again, it stays until you click **Dismiss** in **What's left…**.
 
-The same section exports any board of a Cortex to a file, to import on another Cortex.
+To copy a board of a Cortex to another one, choose **Download as a file** in its **⋯** menu in **Settings › Boards**, then
+**Add from a file…** on the other.
 
 ## Good to know
 

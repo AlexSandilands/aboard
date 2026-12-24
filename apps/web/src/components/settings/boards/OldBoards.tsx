@@ -86,7 +86,15 @@ export function OldBoards() {
             icon={FolderInputIcon}
             {...oldBoardsLeft(data.brought, { removed: data.removed, unreadable: data.report.unreadable.length })}
           >
-            <Button size="sm" variant="outline" onClick={() => setOpen(true)}>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => {
+                setOpen(true);
+                // What keeps the folder from being removed changes outside this page.
+                void view.refetch();
+              }}
+            >
               What&apos;s left…
             </Button>
           </LineCard>
@@ -258,6 +266,8 @@ function LeftWindow({
 }) {
   const dismiss = useDismissOldBoards();
   const colors = new Map(useBoards().data?.boards.map(({ id, color }) => [id, color]));
+  // Once its boards are here, a refusal says why the folder can't be removed.
+  const refusal = removed ? null : report.refusal;
   const { title } = oldBoardsLeft(brought, { removed, unreadable: report.unreadable.length });
   return (
     <Dialog open onOpenChange={(next) => !next && !dismiss.isPending && onClose()}>
@@ -274,6 +284,11 @@ function LeftWindow({
           {/* Its worktrees went with the folder: there is nothing left to commit or copy. */}
           <BroughtList brought={removed ? { ...brought, worktrees: [] } : brought} colors={colors} />
           <UnreadableBoards lines={report.unreadable} />
+          {refusal ? (
+            <Callout tone="warning">
+              <p className="wrap-anywhere">The old folder can&apos;t be removed yet. {refusal}</p>
+            </Callout>
+          ) : null}
           {dismiss.error ? (
             <Callout tone="error">
               <p role="alert" className="wrap-anywhere">
@@ -297,7 +312,7 @@ function LeftWindow({
               {dismiss.isPending ? "Dismissing…" : "Dismiss"}
             </Button>
           ) : (
-            <Button size="sm" variant="destructive-outline" onClick={onRemove}>
+            <Button size="sm" variant="destructive-outline" disabled={refusal !== null} onClick={onRemove}>
               Remove the old folder…
             </Button>
           )}

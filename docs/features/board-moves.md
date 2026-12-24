@@ -62,7 +62,8 @@ its own, so a sandbox never reads the real one. A Cortex reads no folder of its 
 Nor a runner's: the same `HOME` names the service's runner's folder when the service started there, so a folder with a
 runner's mark or what a released runner kept, or one that can't be told, is refused before it is read, brought or
 removed (`runnerEvidence`, in `oldFolderRefusal`), and the launcher's notice of boards to bring says nothing of it.
-Removal also refuses while a runner's folder is anywhere inside the old one, which a bring leaves alone: every folder
+While removal would be refused, **What's left…** says why and its button is off (`report.refusal`, read again as the
+window opens). Removal also refuses while a runner's folder is anywhere inside the old one, which a bring leaves alone: every folder
 it would delete is looked through, links not followed (`runnersInside`, in `oldRemovalRefusal`). A runner's folder is
 one a runner marked, or one with a runner's store: a database of this version, or one of a version before Cortex with
 a runner's `working_copies` or `copied_projects` rows or a board's token. Only a board the old folder's list
