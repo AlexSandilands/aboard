@@ -58,7 +58,9 @@ means any project's, leaving out the standards the presets leave out. The patter
 - **A pattern written by hand is never replaced.** A key pattern that isn't just keys reads as "Custom": the field is off and
   a new address changes only the address. A URL pattern is written again only when it is what the editor or a preset wrote.
 - **A preset's example address** (`your-site`) names nobody's site, so until it is changed the URL pattern stays the preset's,
-  which takes any site, with the keys put in.
+  which takes any site, with the keys put in. So does a tracker with no address whose URL pattern is a preset's.
+- **What follows `{key}` in the address counts**, so `…?id={key}&project=shop` and `…&project=pay` are two trackers. Only a
+  last slash is left out, and more may follow the address (an issue's title, a query).
 - An existing tracker changes only when one of its fields is edited, and links on tasks never do.
 
 ### Classifying a link

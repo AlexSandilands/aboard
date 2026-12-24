@@ -272,7 +272,8 @@ export function createBackupService(
           repos.tasks.delete(taskId);
         }
         const projectId = String(bundle.task.project_id);
-        if (!repos.projects.get(projectId)) restoreProjectOf(current, number, projectId, fx);
+        const projectMissing = !repos.projects.get(projectId);
+        if (projectMissing) restoreProjectOf(current, number, projectId, fx);
         // A stale pointer to where it went (livePointer): it lives here again.
         db.prepare("DELETE FROM moved_tasks WHERE task_id = ?").run(taskId);
         // Ended here, not by the cascade, so a start still on its way to the holder sees it (holds.generation). A restore
@@ -342,6 +343,8 @@ export function createBackupService(
         // A backup's approval by a machine's trust holds only as far as that trust does now, and has since: the check a
         // change of trust runs, in this write, so the task is never published approved (R1).
         deps.approvals.recheckTrust();
+        // As after a whole restore: a project from before the only machine joined runs there, its approvals moved along.
+        if (projectMissing) deps.projects.followOnlyMachine();
         return { taskId, number: taskNumberValue({ number: Number(task.number), numberPrefix: wanted.prefix }) };
       });
     },

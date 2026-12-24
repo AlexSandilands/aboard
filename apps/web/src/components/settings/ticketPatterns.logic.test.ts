@@ -91,6 +91,55 @@ describe("a tracker's patterns", () => {
     expect(withKeys(blank, "ABC")).not.toHaveProperty("urlPattern");
   });
 
+  it("tells two trackers on one site apart by what follows the key", () => {
+    const blank = addTicketSystem([], null)[0]!;
+    const at = (id: string, address: string) => ({ ...withAddress(blank, address), id });
+    const systems = [
+      at("shop", "https://track.example.com/t?id={key}&project=shop"),
+      at("pay", "https://track.example.com/t?id={key}&project=pay"),
+      at("log", "https://track.example.com/t/{key}/log/"),
+      at("twice", "https://track.example.com/p/{key}/i/{key}"),
+    ];
+    const found = (rest: string) => matchTicketUrl(`https://track.example.com/${rest}`, systems)?.system ?? null;
+    expect(found("t?id=ABC-9&project=shop")).toBe("shop");
+    expect(found("t?id=ABC-9&project=pay&tab=2")).toBe("pay");
+    expect(found("t?id=ABC-9&project=shopping")).toBeNull();
+    expect(found("t?id=ABC-9")).toBeNull();
+    expect(found("t/ABC-9/log")).toBe("log");
+    expect(found("t/ABC-9/log/fix-the-cart")).toBe("log");
+    expect(found("p/ABC-9/i/ABC-9")).toBe("twice");
+    expect(found("p/ABC-9/i/ABC-8")).toBeNull();
+  });
+
+  it("takes an address with or without its last slash", () => {
+    const own = withAddress(addTicketSystem([], null)[0]!, "https://track.example.com/i/{key}/");
+    for (const end of ["", "/", "/fix-the-cart", "?tab=2"])
+      expect(keyIn(own, `https://track.example.com/i/ABC-9${end}`)).toBe("ABC-9");
+  });
+
+  it("keeps a preset's URL pattern on a tracker with no address, with the keys in it", () => {
+    // As Jira was brought over from an install with no base URL.
+    const { linkTemplate: _, ...jira } = preset("Jira");
+    const named = withKeys(jira, "SHOP");
+    expect(keyIn(named, "https://acme.atlassian.net/browse/SHOP-12")).toBe("SHOP-12");
+    expect(keyIn(named, "https://acme.atlassian.net/browse/PAY-12")).toBeNull();
+    expect(keyIn(withKeys(named, "PAY"), "https://acme.atlassian.net/browse/PAY-12")).toBe("PAY-12");
+    expect(withKeys(named, "")).toEqual(jira);
+    // Given an address, it is that site's.
+    const own = withAddress(named, "https://acme.atlassian.net/browse/{key}");
+    expect(keyIn(own, "https://other.atlassian.net/browse/SHOP-12")).toBeNull();
+  });
+
+  it("keeps a preset's URL pattern when the address is cleared, and drops one made from the address", () => {
+    const jira = { ...preset("Jira"), linkTemplate: "https://acme.atlassian.net/browse/{key}" };
+    expect(withAddress(jira, "").urlPattern).toBe(preset("Jira").urlPattern);
+    const named = withAddress(withKeys(preset("Jira"), "SHOP"), "");
+    expect(keyIn(named, "https://acme.atlassian.net/browse/SHOP-12")).toBe("SHOP-12");
+    const own = withAddress(withKeys(jira, "SHOP"), "");
+    expect(own).not.toHaveProperty("urlPattern");
+    expect(withAddress(own, jira.linkTemplate)).toEqual(withKeys(jira, "SHOP"));
+  });
+
   it("never replaces one written by hand", () => {
     const own: TicketSystem = {
       ...preset("Jira"),

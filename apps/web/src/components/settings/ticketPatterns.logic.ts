@@ -36,45 +36,68 @@ export const readKeys = (text: string): string[] => [
 const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const keyIn = (keys: readonly string[]) => (keys.length > 0 ? `(?:${keys.join("|")})${NUMBER}` : ANY_KEY);
 
-function urlPatternFor(keys: readonly string[], linkTemplate: string | undefined): string | undefined {
-  // Until it is changed, a preset's address names nobody's site, while the preset's pattern takes any.
-  const preset = TICKET_SYSTEM_PRESETS.find((p) => p.system.linkTemplate === linkTemplate)?.system;
-  if (preset?.urlPattern && keys.length === 0) return preset.urlPattern;
-  const key = keyIn(keys);
-  if (preset?.urlPattern) return preset.urlPattern.replace(/\(\[A-Z\]\[[^\]]+\]\+-\\d\+\)/, () => `(${key})`);
-  const [before, after] = (linkTemplate ?? "").split("{key}");
-  if (!before || after === undefined) return undefined;
-  // What follows only has to end the key: a tracker often adds the issue's title.
-  return `^${escaped(before)}(${key})${/^[A-Za-z0-9_-]/.test(after) ? escaped(after) : "(?![A-Za-z0-9_-])"}`;
+type Preset = (typeof TICKET_SYSTEM_PRESETS)[number]["system"];
+
+/** A preset's URL pattern, which takes any site, for these projects only. */
+const presetPattern = (preset: Preset, keys: readonly string[]): string | undefined =>
+  keys.length > 0
+    ? preset.urlPattern?.replace(/\(\[A-Z\]\[[^\]]+\]\+-\\d\+\)/, () => `(${keyIn(keys)})`)
+    : preset.urlPattern;
+
+/** The preset a tracker's URL pattern still is, with the tracker's keys in it or without. */
+const presetOf = ({ keyPattern, urlPattern }: Patterns): Preset | undefined =>
+  TICKET_SYSTEM_PRESETS.find(
+    ({ system }) => urlPattern === system.urlPattern || urlPattern === presetPattern(system, keysOf(keyPattern) ?? []),
+  )?.system;
+
+function addressPattern(keys: readonly string[], linkTemplate: string): string | undefined {
+  const [before, ...rest] = linkTemplate.split("{key}");
+  if (!before || rest.length === 0) return undefined;
+  // What follows the key tells trackers on one site apart. A last slash doesn't: people paste addresses without it.
+  const after = rest.join("{key}").replace(/\/+$/, "");
+  // More may follow the address (the issue's title, a query), but not in the middle of its last word.
+  const end = /(?:^|[A-Za-z0-9_}-])$/.test(after) ? "(?![A-Za-z0-9_-])" : "";
+  return `^${escaped(before)}(${keyIn(keys)})${after
+    .split("{key}")
+    .map(escaped)
+    .join(String.raw`(?:\1)`)}${end}`;
 }
 
-const patternsFor = (keys: readonly string[], linkTemplate: string | undefined): Patterns => ({
-  keyPattern: keys.length > 0 ? keyIn(keys) : NOT_STANDARDS + ANY_KEY,
-  urlPattern: urlPatternFor(keys, linkTemplate),
-});
+/** The URL pattern for these keys and this address; undefined when neither the address nor a preset gives one. */
+function urlPatternFor(tracker: Tracker, keys: readonly string[], linkTemplate: string | undefined) {
+  // Until it is changed, a preset's address names nobody's site. With no address at all, a preset's pattern stays.
+  const preset = linkTemplate?.trim()
+    ? TICKET_SYSTEM_PRESETS.find((p) => p.system.linkTemplate === linkTemplate)?.system
+    : presetOf(tracker);
+  return preset ? presetPattern(preset, keys) : addressPattern(keys, linkTemplate ?? "");
+}
+
+const keyPatternFor = (keys: readonly string[]) => (keys.length > 0 ? keyIn(keys) : NOT_STANDARDS + ANY_KEY);
 
 /** Whether the URL pattern is one written here or by a preset, so a change to the keys or the address may replace it. */
-function urlPatternIsOurs({ keyPattern, urlPattern, linkTemplate }: Tracker): boolean {
-  if (!urlPattern || TICKET_SYSTEM_PRESETS.some((p) => p.system.urlPattern === urlPattern)) return true;
-  const keys = keysOf(keyPattern);
-  return keys !== null && urlPattern === urlPatternFor(keys, linkTemplate);
+function urlPatternIsOurs(tracker: Tracker): boolean {
+  if (!tracker.urlPattern || presetOf(tracker)) return true;
+  const keys = keysOf(tracker.keyPattern);
+  return keys !== null && tracker.urlPattern === urlPatternFor(tracker, keys, tracker.linkTemplate);
 }
 
 /** What to save when the project keys are changed to `keys`. */
 export function changeKeys(tracker: Tracker, keys: readonly string[]): Partial<Patterns> {
   if (keysOf(tracker.keyPattern) === null) return {};
-  const { keyPattern, urlPattern } = patternsFor(keys, tracker.linkTemplate);
-  return urlPatternIsOurs(tracker) ? { keyPattern, urlPattern } : { keyPattern };
+  const keyPattern = keyPatternFor(keys);
+  const urlPattern = urlPatternIsOurs(tracker) ? urlPatternFor(tracker, keys, tracker.linkTemplate) : undefined;
+  return urlPattern ? { keyPattern, urlPattern } : { keyPattern };
 }
 
 /** What to save when an issue's address is changed. The key pattern stays, and a tracker with no pattern yet gets one. */
 export function changeAddress(tracker: Tracker, linkTemplate: string): Partial<Tracker> {
   const keys = keysOf(tracker.keyPattern);
   if (keys === null || !urlPatternIsOurs(tracker)) return { linkTemplate };
-  const { keyPattern, urlPattern } = patternsFor(keys, linkTemplate);
+  // One made from the old address goes with it.
+  const urlPattern = urlPatternFor(tracker, keys, linkTemplate);
   return tracker.keyPattern || tracker.urlPattern
     ? { linkTemplate, urlPattern }
-    : { linkTemplate, keyPattern, urlPattern };
+    : { linkTemplate, keyPattern: keyPatternFor(keys), urlPattern };
 }
 
 /** A tracker's line in the list: the keys it takes. */

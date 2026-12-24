@@ -55,9 +55,11 @@ describe("ticket systems settings", () => {
 
 describe("what a link opens", () => {
   it("opens GitHub or a tracker, and the list for anything else", () => {
-    expect(pickedSource("integrations.github")).toBe("github");
-    expect(pickedSource("integrations.github.poll-prs")).toBe("github");
-    expect(pickedSource("integrations.tickets.system-jira-2")).toBe("jira-2");
+    expect(pickedSource("integrations.github")).toEqual({ kind: "github" });
+    expect(pickedSource("integrations.github.poll-prs")).toEqual({ kind: "github" });
+    expect(pickedSource("integrations.tickets.system-jira-2")).toEqual({ kind: "tracker", id: "jira-2" });
+    // A tracker can have GitHub's name.
+    expect(pickedSource("integrations.tickets.system-github")).toEqual({ kind: "tracker", id: "github" });
     for (const target of ["integrations.tickets", "tasks.new-tasks.issue-import", ""])
       expect(pickedSource(target)).toBeNull();
   });

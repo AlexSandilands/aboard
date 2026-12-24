@@ -390,7 +390,10 @@ function ProjectDetail({
                 onMove={onMove}
               />
             ) : null}
-            {general ? null : <ProjectRepositoryRow key={project.repository} project={project} />}
+            {/* General has none unless it was given one, which can still be changed or taken off. */}
+            {general && !project.repository ? null : (
+              <ProjectRepositoryRow key={project.repository} project={project} />
+            )}
             {/* One machine: its folder is all there is to say about where it runs. */}
             {placed && joined.length === 1 && machines[0] ? (
               <MachineFolderRow project={project} machine={machines[0]} title="Folder" />
@@ -418,38 +421,36 @@ function ProjectDetail({
           </SettingsSubsection>
         ) : null}
         <ProjectChecklistSection project={project} />
-        {general ? null : (
-          <SettingsSubsection id="project.danger-zone">
-            <DetailSection title="Archive or delete">
-              <SettingsRow
-                id="project.danger-zone.archive"
-                title="Finished with this project?"
-                description={`Archiving hides it and keeps everything. Deleting removes it and its ${taskWords(tasks)} for good.`}
-              >
-                <div className="flex flex-wrap items-center gap-2 pt-3">
-                  <Button size="sm" variant="outline" disabled={busy} onClick={onArchive}>
-                    Archive
+        <SettingsSubsection id="project.danger-zone">
+          <DetailSection title="Archive or delete">
+            <SettingsRow
+              id="project.danger-zone.archive"
+              title="Finished with this project?"
+              description="Archiving hides it and keeps everything. Deleting removes it and all its tasks for good."
+            >
+              <div className="flex flex-wrap items-center gap-2 pt-3">
+                <Button size="sm" variant="outline" disabled={busy} onClick={onArchive}>
+                  Archive
+                </Button>
+                {onMove ? (
+                  <Button id="project.danger-zone.move" size="sm" variant="outline" onClick={() => onMove()}>
+                    Move to another board…
                   </Button>
-                  {onMove ? (
-                    <Button id="project.danger-zone.move" size="sm" variant="outline" onClick={() => onMove()}>
-                      Move to another board…
-                    </Button>
-                  ) : null}
-                  <Button
-                    id="project.danger-zone.delete"
-                    size="sm"
-                    variant="destructive-outline"
-                    className="ms-auto"
-                    disabled={busy}
-                    onClick={() => setDeleting(true)}
-                  >
-                    Delete…
-                  </Button>
-                </div>
-              </SettingsRow>
-            </DetailSection>
-          </SettingsSubsection>
-        )}
+                ) : null}
+                <Button
+                  id="project.danger-zone.delete"
+                  size="sm"
+                  variant="destructive-outline"
+                  className="ms-auto"
+                  disabled={busy}
+                  onClick={() => setDeleting(true)}
+                >
+                  Delete…
+                </Button>
+              </div>
+            </SettingsRow>
+          </DetailSection>
+        </SettingsSubsection>
         {pickingIcon ? (
           <Suspense fallback={null}>
             <ProjectIconPickerDialog
@@ -467,11 +468,8 @@ function ProjectDetail({
           open={deleting}
           onOpenChange={setDeleting}
           title={`Delete ${project.title}?`}
-          description={
-            tasks === 0
-              ? "The project will be deleted. This can't be undone."
-              : `The project and its ${taskWords(tasks)} will be deleted, including plans, links and Logbook. This can't be undone.`
-          }
+          // No count: the board's leaves out the archived and recently deleted tasks, which go too.
+          description="The project and all its tasks will be deleted, archived and recently deleted ones too, with their plans, links and Logbook. This can't be undone."
           confirmLabel="Delete project"
           onConfirm={onDelete}
         />

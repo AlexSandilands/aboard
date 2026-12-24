@@ -50,8 +50,12 @@ export function removeTicketSystem(systems: readonly TicketSystem[], id: string)
   return systems.filter((s) => s.id !== id);
 }
 
-/** What a settings target opens on Source control & issues: GitHub, a tracker by its id, or null for the list. */
-export function pickedSource(target: string): string | null {
-  if (/^integrations\.github(\.|$)/.test(target)) return "github";
-  return /^integrations\.tickets\.system-(.+)$/.exec(target)?.[1] ?? null;
+/** What is open on Source control & issues. A tracker's id can be any slug, "github" too, so GitHub isn't one. */
+export type PickedSource = { kind: "github" } | { kind: "tracker"; id: string };
+
+/** What a settings target opens there, or null for the list. */
+export function pickedSource(target: string): PickedSource | null {
+  if (/^integrations\.github(\.|$)/.test(target)) return { kind: "github" };
+  const id = /^integrations\.tickets\.system-(.+)$/.exec(target)?.[1];
+  return id ? { kind: "tracker", id } : null;
 }

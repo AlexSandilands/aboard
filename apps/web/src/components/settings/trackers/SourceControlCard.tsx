@@ -23,11 +23,15 @@ import { githubDot, githubLine, githubRepositoryRow } from "../githubApp.logic";
 import { GithubConnection, GithubLink } from "../GithubConnection";
 import { StatusDot } from "../shell/settingsLayout";
 import { trackerLine } from "../ticketPatterns.logic";
-import { addTicketSystem, pickedSource, removeTicketSystem, updateTicketSystem } from "../ticketSystems.logic";
+import {
+  addTicketSystem,
+  pickedSource,
+  removeTicketSystem,
+  updateTicketSystem,
+  type PickedSource,
+} from "../ticketSystems.logic";
 import { SourceTile } from "./marks";
 import { TrackerDetail } from "./TrackerDetail";
-
-const GITHUB = "github";
 
 /** What a link or the address asked the page to open at; GitHub sends its answer back in the address. */
 function askedFor(): string {
@@ -48,13 +52,13 @@ export function SourceControlCard({ settings }: { settings: AppSettings }) {
     setAnswered(target.nonce);
     setPicked(pickedSource(target.id));
   }
-  const system = systems.find((s) => s.id === picked) ?? null;
-  const opened = system !== null || picked === GITHUB;
+  const system = (picked?.kind === "tracker" && systems.find((s) => s.id === picked.id)) || null;
+  const opened = system !== null || picked?.kind === "github";
   const list = useRef<HTMLDivElement>(null);
   const keepPlace = useSplitScroll(list, opened);
-  const pick = (id: string) => {
+  const pick = (source: PickedSource) => {
     keepPlace();
-    setPicked(id);
+    setPicked(source);
   };
   const back = () => setPicked(null);
 
@@ -70,7 +74,7 @@ export function SourceControlCard({ settings }: { settings: AppSettings }) {
   const add = (preset: (typeof TICKET_SYSTEM_PRESETS)[number] | null) => {
     const next = addTicketSystem(systems, preset);
     save(next);
-    pick(next.at(-1)!.id);
+    pick({ kind: "tracker", id: next.at(-1)!.id });
   };
   const dot = githubDot(status);
   return (
@@ -85,7 +89,7 @@ export function SourceControlCard({ settings }: { settings: AppSettings }) {
                 title="GitHub"
                 subtitle={githubLine(status)}
                 selected={!system}
-                onSelect={() => pick(GITHUB)}
+                onSelect={() => pick({ kind: "github" })}
                 trailing={<StatusDot tone={dot.tone} label={dot.label} />}
               />
             </SplitListGroup>
@@ -98,7 +102,7 @@ export function SourceControlCard({ settings }: { settings: AppSettings }) {
                   title={s.name}
                   subtitle={trackerLine(s)}
                   selected={s.id === system?.id}
-                  onSelect={() => pick(s.id)}
+                  onSelect={() => pick({ kind: "tracker", id: s.id })}
                 />
               ))}
             </SplitListGroup>

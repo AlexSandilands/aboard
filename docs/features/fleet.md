@@ -1224,7 +1224,7 @@ project's. No machine owns a task before it starts; the pick only says where it 
   strip leaves it to the Run on chip (`stripFlags`).
 - **The only machine needs no choosing.** With one machine connected, it is the choice of every project with a repository that has none, or whose
   machine has left (`followOnlyMachine` in `services/projects.ts`). It is saved as the project's own `runOn`, when the machine joins, when a project is made
-  and when a board opens or is restored (`placeProjects` in `boards/boardMachines.ts`), and the owner's approvals go with it. So a second machine moves nothing: projects stay on the
+  when a project comes back with a task restored from a backup, and when a board opens or is restored (`placeProjects` in `boards/boardMachines.ts`), and the owner's approvals go with it. So a second machine moves nothing: projects stay on the
   first until the user changes **Runs on**, which Settings shows from two machines on, and one made after that starts with no machine. When one of two
   leaves, its projects go to the one that is left. A project on Any machine, one keyed by a folder on a machine and a task set to
   **No machine** stay as they are. Between several machines nothing picks one for the user.

@@ -743,7 +743,7 @@ window reads its own search from `boardReturn`, so the settings `?project=` neve
 On the left are the projects, **Add project**, and the archived ones folded away under them. On the right is the picked one: itself (name,
 icon, the machine and folder of a project keyed by them, repository, and its folder on the only machine), **Where it runs** (Runs on, and its
 folder on each machine) once more than one machine has joined, **Planning and review** (`project.overrides`), its checks on each machine, and
-**Archive or delete**, one row with Archive, Move to another board… and Delete…. Archiving or deleting it clears the scope. The overrides are the project fields that beat the board's, each row with an **Overridden for this
+**Archive or delete**, one row with Archive, Move to another board… (not for General) and Delete…. Deleting takes the archived and recently deleted tasks too, and says so. Archiving or deleting it clears the scope. The overrides are the project fields that beat the board's, each row with an **Overridden for this
 project** badge and a reset to the board's while one is set (`override` on `SettingsRow`):
 
 | Row                                             | Project field                                         | The board's row                |
