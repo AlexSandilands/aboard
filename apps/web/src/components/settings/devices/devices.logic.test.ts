@@ -90,6 +90,8 @@ it("draws a device by what it is", () => {
   // Renamed, the desktop app is known by the runner beside it.
   expect(icon({ name: "Studio", appOf: "0b1c" })).toBe("app");
   expect(icon({ name: "Safari on iPhone" })).toBe("phone");
+  // Renamed, it still says so in most names a person gives one.
+  expect(icon({ name: "Sam's phone" })).toBe("phone");
   expect(icon({ name: "Firefox on Linux" })).toBe("browser");
   expect(deviceIcon(device({ kind: "connector", app: { returnsTo: "claude.ai" } }))).toBe("connected");
   expect(deviceIcon(device({}))).toBe("key");

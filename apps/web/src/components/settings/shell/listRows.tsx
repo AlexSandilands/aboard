@@ -51,7 +51,7 @@ export function ListRow({
           </span>
           {tag ? <span className="flex shrink-0">{tag}</span> : null}
         </span>
-        <p className="truncate text-xs text-muted-foreground tabular-nums">{line}</p>
+        <p className="text-xs text-muted-foreground tabular-nums sm:truncate">{line}</p>
         {note}
       </div>
       {action}

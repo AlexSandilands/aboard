@@ -1,5 +1,6 @@
 import { WifiOffIcon } from "lucide-react";
-import type { ReactNode } from "react";
+import { use, type ReactNode } from "react";
+import { ControlsDisabledContext } from "~/components/ui/controlsDisabled";
 import { Spinner } from "~/components/ui/spinner";
 import { cn } from "~/lib/utils";
 import { useConnection, useOffline } from "~/state/connection";
@@ -60,13 +61,11 @@ export function EditingControls({
   const archived = useConnection((s) => s.archived);
   const canManage = useCanManage();
   const state = editingControlsState({ archived, offline, canManage }, { ofServer, hideWhenArchived, needsManage });
+  const disabled = use(ControlsDisabledContext) || state === "disabled";
   if (state === "hidden") return null;
   return (
-    <fieldset
-      disabled={state === "disabled"}
-      className={className ? cn("min-w-0 empty:hidden", className) : "contents"}
-    >
-      {children}
+    <fieldset disabled={disabled} className={className ? cn("min-w-0 empty:hidden", className) : "contents"}>
+      <ControlsDisabledContext value={disabled}>{children}</ControlsDisabledContext>
     </fieldset>
   );
 }

@@ -61,7 +61,7 @@ export type DeviceIcon = "app" | "phone" | "browser" | "connected" | "key";
 export function deviceIcon(device: Pick<ListedDevice, "kind" | "name" | "app" | "appOf">): DeviceIcon {
   if (device.kind !== "browser") return device.app ? "connected" : "key";
   if (device.appOf !== null || / app on /i.test(device.name)) return "app";
-  return /iPhone|iPad|Android/i.test(device.name) ? "phone" : "browser";
+  return /phone|iPad|Android|Pixel|Galaxy/i.test(device.name) ? "phone" : "browser";
 }
 
 /** "14 Dec 2026", in the browser's own way of writing it. */
