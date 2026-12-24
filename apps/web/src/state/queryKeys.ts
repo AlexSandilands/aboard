@@ -7,6 +7,7 @@ export const queryKeys = {
   archivedTasks: ["archivedTasks"] as const,
   movedTasks: ["movedTasks"] as const,
   oldBoards: ["oldBoards"] as const,
+  boardFiles: ["boardFiles"] as const,
   trash: ["trash"] as const,
   task: (id: string) => ["task", id] as const,
   settings: SETTINGS_QUERY_KEY,

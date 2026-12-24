@@ -27,10 +27,12 @@ import {
   brandEnv,
   OLD_BOARDS_PATH,
   PROJECT_MOVES_PATH,
+  SAIL_START_PLANNED,
   SERVICE_SWITCHES_FILE,
   isUnapproved,
   localCortexEnv,
   normalizeWorkspaceKey,
+  type BoardFilesView,
   type BoardUpload,
   type BroughtBoards,
   type OldBoardsView,
@@ -573,7 +575,7 @@ describe("a runner's folder that a launcher names as the old board's", { timeout
       expect(serviceConfigs(env(boardHome)).runner.homeDir).toBe(own);
       const cloud = await cortexOn(boardHome);
       expect(cloud.host.bringing!.notice()).toContain(`${boardHome} has boards that aren't here`);
-      expect(cloud.host.bringing!.notice()).toContain(`${BOARDS_SETTINGS_PLACE} › Boards from before Cortex`);
+      expect(cloud.host.bringing!.notice()).toContain(`from ${BOARDS_SETTINGS_PLACE}.`);
       const view = await cloud.host.bringing!.old();
       expect(view.found && view.report.refusal).toBeNull();
       expect(snapshot(boardHome)).toEqual(before);
@@ -742,7 +744,7 @@ describe("reading an old board server's folder", { timeout: PROCESS_TEST_TIMEOUT
       images: 1,
     });
     expect(main.held).toEqual([expect.stringContaining("held by engine")]);
-    expect(main.held[0]).toContain(`changes made on engine since ${AT} aren't brought`);
+    expect(main.held[0]).toContain(`changes made on engine since ${AT.slice(0, 10)} aren't brought`);
     // The folder's origin names the repository its project didn't store.
     expect(main.projects.find((p) => p.title === "Tool")).toMatchObject({
       fate: "repository",
@@ -1197,8 +1199,8 @@ describe("bringing the old folder's boards into a Cortex on this computer", { ti
     expect(main.services.tasks.resolveId("#E7")).toBe(old.numbered.id);
     // The project whose folder named its repository is found by it.
     expect(main.services.projects.list().find((p) => p.id === old.tool.id)?.repository).toBe("github.com/acme/tool");
-    // Sail pauses, for every board, until the owner has looked at what came.
-    expect(main.services.sail.status().paused).toBe(true);
+    // Sail was off on both sides, so it isn't paused (see the settings of boards brought in).
+    expect(main.services.sail.status().paused).toBe(false);
 
     const side = boards.get("Side")!.ctx;
     expect(
@@ -1927,6 +1929,126 @@ describe("the settings of boards brought in", { timeout: PROCESS_TEST_TIMEOUT },
     expect(await imported(write)).toMatchObject({ switches: ["board custom:Nightly-3 on"], paused: true });
   });
 
+  describe("pause Sail before they are let go", () => {
+    const sailOf = async (cloud: BoardsServer) =>
+      (await (await (await ownerBrowser(cloud)).request(BOARD_FILES_PATH)).json()) as BoardFilesView;
+    const pausedOn = (cloud: BoardsServer) =>
+      cloud.host.moving.contextOf(cloud.host.defaultId())!.services.sail.status().paused;
+    /** Switches Sail on for the server's own project. */
+    const switchOn = (cloud: BoardsServer) => {
+      const { services } = cloud.host.moving.contextOf(cloud.host.defaultId())!;
+      const project = services.projects.create({ title: "Mine" });
+      services.sail.setScope("project", project.id, SAIL_START_PLANNED, { mode: "on" });
+      return services;
+    };
+
+    it("where it is on here, and leave it alone where it is off or paused", async () => {
+      const old = await oldFolder();
+      const off = await cortexOn(old.dir);
+      expect(await sailOf(off)).toEqual({ sail: "off" });
+      const view = (await (await (await ownerBrowser(off)).request(OLD_BOARDS_PATH)).json()) as OldBoardsView;
+      expect(view.found && view.report.boards.map((b) => b.sail)).toEqual([false, false]);
+      await bring(off);
+      expect(pausedOn(off)).toBe(false);
+
+      const on = await cortexOn(old.dir);
+      switchOn(on);
+      expect(await sailOf(on)).toEqual({ sail: "on" });
+      const release = on.host.moving.release.bind(on.host.moving);
+      const atRelease: boolean[] = [];
+      vi.spyOn(on.host.moving, "release").mockImplementation((id) => {
+        atRelease.push(pausedOn(on));
+        return release(id);
+      });
+      await bring(on);
+      expect(atRelease).toEqual([true, true]);
+      expect(await sailOf(on)).toEqual({ sail: "paused" });
+
+      const paused = await cortexOn(old.dir);
+      switchOn(paused).sail.setPaused(true);
+      expect(await sailOf(paused)).toEqual({ sail: "paused" });
+      await bring(paused);
+      expect(pausedOn(paused)).toBe(true);
+    });
+
+    it("where it is on for one of them only, which the folder and a file of it say first", async () => {
+      const old = await oldFolder();
+      withSettings(old.dir);
+      const cloud = await cortexOn(old.dir);
+      expect(await sailOf(cloud)).toEqual({ sail: "off" });
+      const view = (await (await (await ownerBrowser(cloud)).request(OLD_BOARDS_PATH)).json()) as OldBoardsView;
+      expect(view.found && view.report.boards.map((b) => b.sail)).toEqual([true, true]);
+      const work = mkdtempSync(join(tmpdir(), `${BRAND.id}-file-`));
+      try {
+        const { header } = await exportOldFolder(old.dir, join(work, "some.boards"), { runners: [] });
+        const shown = view.found ? view.report.boards : [];
+        expect(header.boards.map(({ name, sail, counts }) => ({ name, sail, counts }))).toEqual(
+          shown.map(({ name, counts: { tasks, projects } }) => ({ name, sail: true, counts: { tasks, projects } })),
+        );
+      } finally {
+        rmSync(work, { recursive: true, force: true });
+      }
+      await bring(cloud);
+      expect(pausedOn(cloud)).toBe(true);
+    });
+
+    it("but not for a switch for every project that came and was turned off since", async () => {
+      const [old, another] = [await oldFolder(), await oldFolder()];
+      const db = openDatabase(join(old.dir, "data.sqlite"));
+      createRepos(db).sailSettings.upsert({
+        automation: SAIL_START_PLANNED,
+        scopeKind: "board",
+        scopeId: null,
+        mode: "on",
+        lastOnMode: null,
+        lastOnAt: null,
+        config: {},
+        updatedAt: AT,
+      });
+      db.close();
+      const cloud = await cortexOn(old.dir);
+      await bring(cloud);
+      expect(await sailOf(cloud)).toEqual({ sail: "paused" });
+
+      const ctx = cloud.host.moving.contextOf(cloud.host.defaultId())!;
+      ctx.services.sail.setPaused(false);
+      expect(await sailOf(cloud)).toEqual({ sail: "on" });
+      ctx.services.sail.setScope("board", null, SAIL_START_PLANNED, { mode: "off" });
+      // The board that came still has its own row, which nothing reads.
+      const left = "SELECT mode FROM sail_settings WHERE scope_kind = 'board'";
+      expect(cloud.host.list().flatMap((b) => cloud.host.moving.contextOf(b.id)!.db.prepare(left).all())).toEqual([
+        { mode: "on" },
+      ]);
+      expect(await sailOf(cloud)).toEqual({ sail: "off" });
+
+      const work = mkdtempSync(join(tmpdir(), `${BRAND.id}-file-`));
+      try {
+        const path = join(work, "some.boards");
+        await exportOldFolder(another.dir, path, { runners: [] });
+        expect((await importFile(await ownerBrowser(cloud), path)).status).toBe(200);
+      } finally {
+        rmSync(work, { recursive: true, force: true });
+      }
+      expect(pausedOn(cloud)).toBe(false);
+    });
+
+    it("and leave it as it was when none came in", async () => {
+      const old = await oldFolder();
+      const cloud = await cortexOn(old.dir);
+      switchOn(cloud);
+      const list = cloud.host.moving.listStaged.bind(cloud.host.moving);
+      let listed = 0;
+      vi.spyOn(cloud.host.moving, "listStaged").mockImplementation((id, board) => {
+        if (++listed === 2) throw new Error("The disk is full");
+        return list(id, board);
+      });
+      const res = await (await ownerBrowser(cloud)).request(`${OLD_BOARDS_PATH}/bring`, { method: "POST" });
+      expect(res.status).toBe(500);
+      expect(cloud.host.list()).toHaveLength(1);
+      expect(await sailOf(cloud)).toEqual({ sail: "on" });
+    });
+  });
+
   it("add an automation that several of them have switched off on each, beside what this server had", async () => {
     const old = await oldFolder();
     withSettings(old.dir);
@@ -2102,7 +2224,7 @@ describe("board files", { timeout: DISK_TEST_TIMEOUT }, () => {
       // The same file again is refused while its boards are here.
       const again = await importFile(browser, path);
       expect(again.status).toBe(409);
-      expect(await again.text()).toMatch(/was imported here on/);
+      expect(await again.text()).toMatch(/was added here on/);
     } finally {
       rmSync(work, { recursive: true, force: true });
     }
@@ -2236,6 +2358,21 @@ describe("board files", { timeout: DISK_TEST_TIMEOUT }, () => {
     } finally {
       rmSync(work, { recursive: true, force: true });
     }
+  });
+
+  it("builds nothing of an upload that was cancelled before its last part", async () => {
+    const cloud = await cortexOn(join(tmpdir(), "no-old-folder"));
+    const owner = await ownerBrowser(cloud);
+    const started = await owner.request(BOARD_FILES_PATH, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ bytes: 100, name: "some.boards" }),
+    });
+    const upload = (await started.json()) as BoardUpload;
+    const res = await owner.request(`${BOARD_FILES_PATH}/${upload.id}/import`, { method: "POST" });
+    expect(res.status).toBe(409);
+    expect(await res.text()).toMatch(/haven't arrived/);
+    expect(cloud.host.list()).toHaveLength(1);
   });
 
   it("keeps an upload that is being imported, or still arriving, from the sweep of old ones", async () => {

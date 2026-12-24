@@ -24,6 +24,7 @@ import {
   rejoinCommand,
   typedPathMatches,
   type BoardUpload,
+  type BringingSail,
   type OldBoardsView,
   type OldFolderReport,
   type OldMachine,
@@ -116,6 +117,8 @@ export interface BoardBringing {
   /** A file of one board here, or of every one. */
   /** `leftOut`: the boards that couldn't be read, so aren't in a file of every one. */
   export(boardId: string | null): { fileName: string; bytes: number; stream: Readable; leftOut: string[] };
+  /** What adding boards would do to Sail. */
+  sail(): BringingSail;
   startUpload(input: StartBoardUpload): BoardUpload;
   part(id: string, index: number, bytes: Uint8Array): BoardUpload;
   /** Reads an uploaded file and builds its boards here. */
@@ -674,6 +677,8 @@ export function createBoardBringing(
       };
     },
 
+    sail: () => host.moving.sailState(),
+
     startUpload(input) {
       const id = newId();
       const dir = uploadDir(id);
@@ -725,7 +730,7 @@ export function createBoardBringing(
           if (before && here.length > 0) {
             throw new AppError(
               "CONFLICT",
-              `This file was imported here on ${before.at.slice(0, 10)}, and ${here.length} of its boards still are. Delete those to import it again.`,
+              `This file was added here on ${before.at.slice(0, 10)}, and ${here.length} of its boards still are. Delete those to add it again.`,
             );
           }
           const at = now().toISOString();
@@ -780,7 +785,7 @@ export function createBoardBringing(
       const dir = oldDir();
       // As the bring decides: a runner's folder, or one that can't be told, has no boards to bring.
       if (!dir || !hasOldData(dir) || broughtFrom(dir) || runnerEvidence(dir)) return null;
-      return `The old board server's folder ${dir} has boards that aren't here, and nothing in it is changed: bring them in from ${BOARDS_SETTINGS_PLACE} › Boards from before Cortex.`;
+      return `The old board server's folder ${dir} has boards that aren't here, and nothing in it is changed: bring them in from ${BOARDS_SETTINGS_PLACE}.`;
     },
 
     async sweep() {

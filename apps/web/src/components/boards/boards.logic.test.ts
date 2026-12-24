@@ -2,11 +2,12 @@ import type { BoardList, ListedBoard } from "@repo/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SUGGESTED_HUES } from "../labels/labels.logic";
 import {
-  nextRowAction,
   boardActions,
+  boardFacts,
   boardGroups,
   deleteText,
   isClosed,
+  mainAction,
   movedHref,
   movedRestoreWarning,
   nameProblem,
@@ -100,10 +101,10 @@ describe("the Boards page", () => {
 
   it("offers what each board's state allows", () => {
     const boards = list([main, personal, old, broken]);
-    expect(can(main, boards)).toEqual(["archive"]);
-    expect(can(personal, boards)).toEqual(["open", "archive"]);
-    expect(can(old, boards)).toEqual(["open", "restore", "delete"]);
-    expect(can(broken, boards)).toEqual(["retry", "delete"]);
+    expect(can(main, boards)).toEqual(["edit", "download", "archive"]);
+    expect(can(personal, boards)).toEqual(["open", "edit", "download", "archive"]);
+    expect(can(old, boards)).toEqual(["open", "download", "restore", "delete"]);
+    expect(can(broken, boards)).toEqual(["edit", "retry", "delete"]);
     // An archived board that can't be read either can still be deleted.
     const unread = { ...old, error: "It isn't there" };
     expect(can(unread, list([main, unread]))).toEqual(["restore", "delete"]);
@@ -126,20 +127,43 @@ describe("the Boards page", () => {
 
     it("isn't deleted or turned on while it moves, and warns before it is turned back on after", () => {
       const boards = list([main, moving, moved]);
-      expect(can(moving, boards)).toEqual(["open"]);
-      expect(can(moved, boards)).toEqual(["open", "restore", "delete"]);
+      expect(can(moving, boards)).toEqual(["open", "download"]);
+      expect(can(moved, boards)).toEqual(["open", "download", "restore", "delete"]);
       expect(movedRestoreWarning(moved.moved)).toMatch(/changes on either copy don't reach the other/);
     });
   });
 
-  it("keeps the last board that runs", () => {
-    expect(can(main, list([main, old]))).toEqual([]);
-    expect(can(broken, list([broken, old]))).toEqual(["retry"]);
+  it("keeps the last board that runs, and has its menu say why", () => {
+    expect(can(main, list([main, old]))).toEqual(["edit", "download", "lastOpen"]);
+    expect(can(broken, list([broken, old]))).toEqual(["edit", "retry"]);
+    // One that couldn't be opened doesn't run either.
+    expect(can(main, list([main, broken, old]))).toEqual(["edit", "download", "lastOpen"]);
+    expect(can(broken, list([main, broken]))).toEqual(["edit", "retry", "delete"]);
   });
 
   it("lets anybody but the owner only open one", () => {
     const boards = list([main, personal, old, broken], { canManage: false });
     expect([main, personal, old, broken].map((b) => can(b, boards))).toEqual([[], ["open"], ["open"], []]);
+  });
+
+  it("gives each row one button: try again, then restore, then open", () => {
+    const boards = list([main, personal, old, broken]);
+    const button = (which: ListedBoard, of = boards) => mainAction(boardActions(which, of));
+    expect([main, personal, old, broken].map((b) => button(b))).toEqual([null, "open", "restore", "retry"]);
+    // Whoever can't restore an archived board can still open it to read.
+    expect(button(old, { ...boards, canManage: false })).toBe("open");
+  });
+
+  it("says how many tasks a board has, and when it was last used, archived or moved", () => {
+    expect(boardFacts({ ...personal, lastUsedAt: new Date(2026, 11, 10, 13).toISOString() })).toEqual([
+      "3 tasks",
+      "Last used 1h ago",
+    ]);
+    expect(boardFacts({ ...personal, taskCount: 0 })).toEqual(["No tasks", "Not used yet"]);
+    expect(boardFacts(broken)).toEqual(["Not used yet"]);
+    expect(boardFacts({ ...old, taskCount: 1 }, "en-GB")).toEqual(["1 task", "Archived 10 Dec 2026"]);
+    const to = (state: "moving" | "moved") => boardFacts({ ...old, moved: { state, to: "nuc", at: NOON_ON_THE_10TH } });
+    expect([to("moving")[1], to("moved")[1]]).toEqual(["Moving to nuc", "Moved to nuc"]);
   });
 
   it("refuses a name another board has, whatever its case", () => {
@@ -155,22 +179,5 @@ describe("the Boards page", () => {
     }
     expect(boards.map(({ color }) => color).toSorted((a, b) => a - b)).toEqual(SUGGESTED_HUES);
     expect(SUGGESTED_HUES).toContain(newBoardColor({ boards }));
-  });
-});
-
-describe("nextRowAction", () => {
-  it("opens one confirmation at a time, and closes it when asked again", () => {
-    expect(nextRowAction(null, "delete", false)).toBe("delete");
-    expect(nextRowAction("delete", "archive", false)).toBe("archive");
-    expect(nextRowAction("delete", "delete", false)).toBeNull();
-    expect(nextRowAction("delete", null, false)).toBeNull();
-  });
-
-  it("keeps the confirmation whose request is running, so it can't be sent again or lose its answer", () => {
-    expect(nextRowAction("delete", null, true)).toBe("delete");
-    expect(nextRowAction("delete", "delete", true)).toBe("delete");
-    expect(nextRowAction("delete", "archive", true)).toBe("delete");
-    // Rename goes through here too: opening its field mid-delete would hide the delete and its refusal.
-    expect(nextRowAction<"rename" | "delete">("delete", "rename", true)).toBe("delete");
   });
 });

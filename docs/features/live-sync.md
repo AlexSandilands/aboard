@@ -23,7 +23,7 @@ to its TanStack Query cache.
 | `task.detail_changed`  | `taskId`                      | Invalidates that task's detail query                |
 | `integrations.changed` | T3 Code status                | Patches the board's T3 status, invalidates the integrations query |
 | `labels.colors_changed` | every label colour override  | Replaces the board's `labelColors`                  |
-| `sail.changed`    | Sail's pause and runs in flight | Replaces the board's `sail`, refetches recurring rules, custom automations and project Sail switches ([sail](sail.md)) |
+| `sail.changed`    | Sail's pause and runs in flight | Replaces the board's `sail`, refetches recurring rules, custom automations, project Sail switches and what adding boards does to Sail ([sail](sail.md)) |
 | `notification.created` | the notification, `unread`, `popup` | Adds it to the inbox query, shows an OS pop-up where one belongs ([notifications](notifications.md)) |
 | `notifications.changed` | `unread`                    | Invalidates the inbox query                         |
 | `providers.changed`    | the whole `providers` list    | Patches the settings query's `providers`, refetches `/api/providers` and the model scans. Also sent when a check run behind a cached answer finds something new ([agent sessions](agent-sessions.md#providers-and-detection)) |

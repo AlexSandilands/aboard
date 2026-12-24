@@ -548,7 +548,7 @@ docker compose up -d
 
 The board it replaces stays on the volume as `replaced.sqlite`. Delete it once you are sure.
 
-That is the first board. Every other has a folder of its own, which **Settings → Boards** shows: put it in place of `/data` in
+That is the first board. Every other has a folder of its own, which **Copy folder path** in its menu in **Settings → Boards** gives: put it in place of `/data` in
 both commands, as in `-o /data/boards/k3f9x2ab/earlier.sqlite /data/boards/k3f9x2ab/data.sqlite` and
 `cd /data/boards/k3f9x2ab`.
 
