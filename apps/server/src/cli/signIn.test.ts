@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { PASSKEY_NEW_PATH, brandEnv } from "@repo/contracts";
+import { BRAND, PASSKEY_NEW_PATH, brandEnv } from "@repo/contracts";
 import { afterEach, describe, expect, it } from "vitest";
 import { SERVER_DB_FILE } from "../boards/onDisk.ts";
 import { openServerStore } from "../boards/store.ts";
@@ -23,9 +23,9 @@ function dataDir(): string {
   return dir;
 }
 
-const run = (args: string[], home: string) => {
+const run = (args: string[], home: string, program?: string) => {
   const lines: string[] = [];
-  const code = runSignInCommand(args, { env: { [brandEnv("HOME")]: home }, out: (line) => lines.push(line) });
+  const code = runSignInCommand(args, { env: { [brandEnv("HOME")]: home }, out: (line) => lines.push(line), program });
   return { code, text: lines.join("\n"), lines };
 };
 
@@ -97,6 +97,14 @@ describe("sign-in devices and sign-in allow", () => {
     const allowed = run(["allow", ids[1]!], home);
     expect(allowed).toMatchObject({ code: 0, text: expect.stringContaining("Phone can manage Cortex") as string });
     expect(run(["devices"], home).lines[1]).toMatch(/ can manage .*Phone$/);
+  });
+
+  it("names the next command the way this one was called, as the image has no command of its own", () => {
+    const { home } = withBrowsers("Laptop");
+    expect(run(["devices"], home).lines.at(-1)).toContain(`${BRAND.id}-server sign-in allow <id>`);
+    const image = "node /app/entrypoint.mjs";
+    expect(run(["devices"], home, image).lines.at(-1)).toContain(`: ${image} sign-in allow <id>`);
+    expect(run([], home, image).text).not.toContain(`${BRAND.id}-server`);
   });
 
   it("allows no agent, and nobody it doesn't know", () => {

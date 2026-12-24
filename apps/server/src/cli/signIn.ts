@@ -13,23 +13,30 @@ import { SETUP_CODE_MS, createPasskeysService } from "../services/access/passkey
 // lets one of them manage Cortex (ADR 0051), for when none that can is at hand. They write the server's database directly,
 // so they take a shell on the server's computer, and no request can do them.
 
-export const SIGN_IN_USAGE = `Usage:
-  ${BRAND.id}-server sign-in setup        print a one-time link that adds a passkey
-  ${BRAND.id}-server sign-in devices      list where you're signed in, and which can manage Cortex
-  ${BRAND.id}-server sign-in allow <id>   let one of those devices manage Cortex
+const usage = (program: string) => `Usage:
+  ${program} sign-in setup        print a one-time link that adds a passkey
+  ${program} sign-in devices      list where you're signed in, and which can manage Cortex
+  ${program} sign-in allow <id>   let one of those devices manage Cortex
 
 They use the server's data folder: ${brandEnv("HOME")}, or this computer's own.`;
 
-/** Runs a `sign-in` command on the Cortex's data folder and returns the exit code. */
+/**
+ * Runs a `sign-in` command on the Cortex's data folder and returns the exit code. `program` is how this one was called, for
+ * the commands it names: the image has no `<id>-server`.
+ */
 export function runSignInCommand(
   args: readonly string[],
-  { env = process.env, out = console.log }: { env?: NodeJS.ProcessEnv; out?: (line: string) => void } = {},
+  {
+    env = process.env,
+    out = console.log,
+    program = `${BRAND.id}-server`,
+  }: { env?: NodeJS.ProcessEnv; out?: (line: string) => void; program?: string } = {},
 ): number {
   const [command, id] = args;
   const known =
     (args.length === 1 && (command === "setup" || command === "devices")) || (args.length === 2 && command === "allow");
   if (!known) {
-    out(SIGN_IN_USAGE);
+    out(usage(program));
     return 2;
   }
   const homeDir = env[brandEnv("HOME")] || defaultHomeDir("cortex");
@@ -47,7 +54,7 @@ export function runSignInCommand(
     // Without the mark of the server's sign-in setup, which only the server can work out: after a new secret, owner or
     // address, a device from before still reads as one that can.
     const devices = createDevicesService({ server: store, now: () => new Date() });
-    return command === "devices" ? listDevices(devices, out) : allowDevice(devices, id!, out);
+    return command === "devices" ? listDevices(devices, program, out) : allowDevice(devices, id!, out);
   } finally {
     store.close();
   }
@@ -74,7 +81,7 @@ const browsersOf = (devices: DevicesService) => devices.list().filter((d) => d.k
 
 const when = (at: string | null) => (at ? at.slice(0, 16).replace("T", " ") + " UTC" : "never");
 
-function listDevices(devices: DevicesService, out: Out): number {
+function listDevices(devices: DevicesService, program: string, out: Out): number {
   const browsers = browsersOf(devices);
   if (browsers.length === 0) {
     out(`You're signed in nowhere. The first browser to sign in can manage Cortex.`);
@@ -88,8 +95,8 @@ function listDevices(devices: DevicesService, out: Out): number {
   out("");
   out(
     browsers.some((d) => d.canManage)
-      ? `Let another one manage Cortex: ${BRAND.id}-server sign-in allow <id>`
-      : `None can manage Cortex, so the next browser to sign in can. Or: ${BRAND.id}-server sign-in allow <id>`,
+      ? `Let another one manage Cortex: ${program} sign-in allow <id>`
+      : `None can manage Cortex, so the next browser to sign in can. Or: ${program} sign-in allow <id>`,
   );
   return 0;
 }

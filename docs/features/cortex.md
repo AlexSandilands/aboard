@@ -425,7 +425,8 @@ does allows it. It covers the Server pages of Settings, Sail's automations and A
 - **Signing in again in the same browser** keeps its name and permission, while it has its old cookie.
 - **The last one can't be switched off.** It can sign out, and its window and the signed-out page say who gets it next.
 - **From a shell** on Cortex's computer, `<id>-server sign-in devices` lists the devices and `sign-in allow <id>` gives one
-  the permission (`cli/signIn.ts`). It writes the database and announces nothing, so it says to reload the page.
+  the permission (`cli/signIn.ts`); in the image it is `node /app/entrypoint.mjs sign-in …`. It writes the
+  database and announces nothing, so it says to reload the page.
 - **With `local` sign-in** a page on this computer always has it.
 - **Asking.** `POST /api/session/ask` puts a time on the device's row (`asked_at`), so asking twice is one ask, and signing
   out ends it. Devices that can manage read the open ones as `asks` in `/api/session`, and show them in

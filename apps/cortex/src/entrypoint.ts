@@ -123,7 +123,7 @@ function start(command: string | undefined, args: string[], given: NodeJS.Proces
   }
   if (command === "sign-in") {
     // As the server's user, after dropRoot: a database file root wrote beside it would be one the server can't open.
-    process.exit(runSignInCommand(args, { env }));
+    process.exit(runSignInCommand(args, { env, program: "node /app/entrypoint.mjs" }));
   }
   if (command !== undefined)
     fail(

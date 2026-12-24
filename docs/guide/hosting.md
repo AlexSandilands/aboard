@@ -351,11 +351,12 @@ Any device can pause and resume Sail. Agents, machines and connected apps can ne
 You can always get back in. The last device that can manage Cortex can't be switched off, and if you sign out of it, the
 next browser to sign in can. The desktop app can't by signing in: allow it from a browser. If you can't reach any device
 that can, or you cleared the cookies of the last one (it stays listed for up to 90 days), run this on the server's
-machine, then reload the page:
+machine, with an id from the first command's list as `<id>`, then reload the page:
 
-- with Docker: `docker compose exec cortex node /app/entrypoint.mjs sign-in devices`, then the same with
-  `sign-in allow <id>`
-- on Railway: `railway ssh`, then `node /app/entrypoint.mjs sign-in devices` and `sign-in allow <id>`
+- with Docker: `docker compose exec cortex node /app/entrypoint.mjs sign-in devices`, then
+  `docker compose exec cortex node /app/entrypoint.mjs sign-in allow <id>`
+- on Railway: `railway ssh`, then `node /app/entrypoint.mjs sign-in devices` and
+  `node /app/entrypoint.mjs sign-in allow <id>`
 - installed with the app: `aboard-server sign-in devices`, then `aboard-server sign-in allow <id>`
 
 ## Connecting a machine
