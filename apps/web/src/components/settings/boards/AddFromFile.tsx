@@ -1,4 +1,4 @@
-import { BOARD_FILE_EXTENSION, type BoardFileHeader } from "@repo/contracts";
+import { BOARD_FILE_EXTENSION, type BoardFileHeader, type BroughtBoards } from "@repo/contracts";
 import { UploadIcon } from "lucide-react";
 import { useRef, useState } from "react";
 import { Button } from "~/components/ui/button";
@@ -12,6 +12,7 @@ import {
   DialogTitle,
 } from "~/components/ui/dialog";
 import { Spinner } from "~/components/ui/spinner";
+import { useAddedBoards } from "~/state/addedBoards";
 import { useBringingSail, useImportBoardFile } from "~/state/boardFiles";
 import { useBoards } from "~/state/boards";
 import { Callout } from "../fleet/parts";
@@ -31,6 +32,7 @@ const boardsCount = (n: number) => (n === 1 ? "1 board" : `${n} boards`);
 export function AddFromFile() {
   const input = useRef<HTMLInputElement>(null);
   const [chosen, setChosen] = useState<Chosen | null>(null);
+  const { added, done } = useAddedBoards();
   const choose = async (file: File) => {
     const refused = fileProblem(file);
     setChosen({ file, header: null, problem: refused });
@@ -60,8 +62,43 @@ export function AddFromFile() {
       <Button id="server.boards.files" size="xs" variant="outline" onClick={another}>
         <UploadIcon /> Add from a file…
       </Button>
-      {chosen ? <FileWindow chosen={chosen} onAnother={another} onClose={() => setChosen(null)} /> : null}
+      {added ? (
+        <AddedWindow
+          {...added}
+          onDone={() => {
+            setChosen(null);
+            done();
+          }}
+        />
+      ) : chosen ? (
+        <FileWindow chosen={chosen} onAnother={another} onClose={() => setChosen(null)} />
+      ) : null}
     </>
+  );
+}
+
+/** What came and what it left to do. Only Done closes it: nothing else has it, and its links lead away and back. */
+function AddedWindow({ fileName, brought, onDone }: { fileName: string; brought: BroughtBoards; onDone: () => void }) {
+  const colors = new Map(useBoards().data?.boards.map(({ id, color }) => [id, color]));
+  return (
+    <Dialog open>
+      <DialogPopup showCloseButton={false} className="max-w-md">
+        <DialogHeader>
+          <DialogTitle>Added {boardsCount(brought.boards.length)}</DialogTitle>
+          <DialogDescription className="wrap-anywhere">
+            From {fileName}. This stays on the Boards page in this browser until you click Done.
+          </DialogDescription>
+        </DialogHeader>
+        <DialogPanel className="flex flex-col gap-3 text-sm">
+          <BroughtList brought={brought} colors={colors} />
+        </DialogPanel>
+        <DialogFooter>
+          <Button size="sm" onClick={onDone}>
+            Done
+          </Button>
+        </DialogFooter>
+      </DialogPopup>
+    </Dialog>
   );
 }
 
@@ -81,11 +118,9 @@ function FileWindow({
   const [sent, setSent] = useState<File | null>(null);
   const [cancelled, setCancelled] = useState(false);
   const sail = useBringingSail();
-  const colors = new Map(useBoards().data?.boards.map(({ id, color }) => [id, color]));
   const busy = adding.isPending;
   const mine = sent === file;
   const uploading = busy && progress < 1;
-  const added = mine ? adding.data : undefined;
   const failed = problem ?? (mine && !cancelled ? (adding.error?.message ?? null) : null);
   const count = header?.boards.length ?? 0;
 
@@ -108,21 +143,13 @@ function FileWindow({
     <Dialog open onOpenChange={(next) => !next && !busy && onClose()}>
       <DialogPopup showCloseButton={false} className="max-w-md">
         <DialogHeader>
-          <DialogTitle>
-            {added
-              ? `Added ${boardsCount(added.boards.length)}`
-              : header
-                ? `Add ${boardsCount(count)}`
-                : "Add from a file"}
-          </DialogTitle>
+          <DialogTitle>{header ? `Add ${boardsCount(count)}` : "Add from a file"}</DialogTitle>
           <DialogDescription className="wrap-anywhere">
-            {added ? `From ${file.name}.` : `${file.name}, ${sizeLine(file.size)}.`}
+            {file.name}, {sizeLine(file.size)}.
           </DialogDescription>
         </DialogHeader>
         <DialogPanel className="flex flex-col gap-3 text-sm">
-          {added ? (
-            <BroughtList brought={added} colors={colors} />
-          ) : header ? (
+          {header ? (
             <>
               <ComingBoards label="Boards in the file">
                 {header.boards.map((board, i) => (
@@ -145,7 +172,7 @@ function FileWindow({
             </p>
           )}
           {busy ? <Adding uploading={uploading} progress={progress} /> : null}
-          {mine && cancelled && !busy && !added ? (
+          {mine && cancelled && !busy ? (
             <p role="status" className="text-xs text-muted-foreground">
               Cancelled. Nothing was added.
             </p>
@@ -159,26 +186,18 @@ function FileWindow({
           ) : null}
         </DialogPanel>
         <DialogFooter>
-          {added ? (
-            <Button size="sm" onClick={onClose}>
-              Done
+          <Button size="sm" variant="outline" disabled={busy && !uploading} onClick={cancel}>
+            Cancel
+          </Button>
+          {failed ? (
+            <Button size="sm" variant={problem ? "default" : "outline"} onClick={onAnother}>
+              Choose another file…
             </Button>
-          ) : (
-            <>
-              <Button size="sm" variant="outline" disabled={busy && !uploading} onClick={cancel}>
-                Cancel
-              </Button>
-              {failed ? (
-                <Button size="sm" variant={problem ? "default" : "outline"} onClick={onAnother}>
-                  Choose another file…
-                </Button>
-              ) : null}
-              {problem ? null : (
-                <Button size="sm" disabled={!header || busy} onClick={add}>
-                  {busy ? "Adding…" : failed ? "Try again" : count > 1 ? `Add ${boardsCount(count)}` : "Add board"}
-                </Button>
-              )}
-            </>
+          ) : null}
+          {problem ? null : (
+            <Button size="sm" disabled={!header || busy} onClick={add}>
+              {busy ? "Adding…" : failed ? "Try again" : count > 1 ? `Add ${boardsCount(count)}` : "Add board"}
+            </Button>
           )}
         </DialogFooter>
       </DialogPopup>

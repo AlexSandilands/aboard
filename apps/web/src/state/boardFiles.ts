@@ -24,6 +24,7 @@ import { bringBody, partRange, uploadParts } from "~/components/settings/boards/
 import { api, ApiError, apiBytes } from "~/lib/api";
 import { toBoard } from "~/lib/boardAddress";
 import { currentAnswer } from "~/lib/request.logic";
+import { useAddedBoards } from "./addedBoards";
 import { queryKeys } from "./queries";
 
 // Bringing boards into Cortex (docs/features/board-moves.md#migrating-into-cortex): the old board server's folder on
@@ -132,9 +133,10 @@ export const exportHref = (boardId: string | null): string =>
   toBoard(`${BOARD_FILES_PATH}/export${boardId ? `?board=${encodeURIComponent(boardId)}` : ""}`);
 
 /** Uploads a board file in parts, saying how far it has got, then builds its boards. */
-export function useImportBoardFile() {
-  const client = useQueryClient();
-  return useMutation({
+export const useImportBoardFile = () => useMutation(importBoardFile(useQueryClient()));
+
+export const importBoardFile = (client: QueryClient) =>
+  mutationOptions({
     mutationFn: async ({
       file,
       onProgress,
@@ -163,6 +165,7 @@ export function useImportBoardFile() {
       // From here it can't be cancelled: the server builds the boards whether or not the page still listens.
       return api<BroughtBoards>(`${BOARD_FILES_PATH}/${upload.id}/import`, { method: "POST" });
     },
+    // Here rather than in the window, which may be gone by the time the boards are built.
+    onSuccess: (brought, { file }) => useAddedBoards.getState().keep({ fileName: file.name, brought }),
     onSettled: () => void client.invalidateQueries({ queryKey: queryKeys.boards }),
   });
-}

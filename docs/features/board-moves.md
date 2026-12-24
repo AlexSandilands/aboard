@@ -194,7 +194,9 @@ Board task: #410. Owner only:
   names each, to choose again in Projects. An upload not imported is forgotten a day after its last part arrived,
   unless an import of it has started. **Cancel** stops an upload, until its last part is there: the boards are built then,
   whether or not the page still listens (`uploadParts`). One file is imported once
-  while its boards are here (`boardFilesImported`).
+  while its boards are here (`boardFilesImported`). What came and is left to do is only in the import's answer, so the
+  browser keeps it (`state/addedBoards.ts`): the window is on the Boards page again after its links led away, until
+  **Done**.
 
 The file is one header line of JSON (`BoardFileHeader`: format `boards`, version, id, where it came from, the computer
 and its runners, the machines and worktrees, and each board's name, pieces, counts and whether Sail is on for it; files
