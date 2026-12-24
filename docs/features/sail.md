@@ -86,6 +86,13 @@ A project that [moves to another board](project-moves.md) takes its own and its 
 Its recurring rules arrive switched off, and its own switches for custom automations in Preview. An automation that is on
 for every project goes on running for it.
 
+### On a device that can't manage Cortex
+
+Sail's automations and limits take a device that [can manage Cortex](cortex.md#who-can-manage-cortex), a yes to a drafted
+automation or a proposed change, a hint's fix and Orchestrate's Run now included. On another one the pages can only be read and
+say why. What stays open there (`OPEN_WRITES` in `http/managePaths.ts`): pausing and resuming Sail, resuming an automation
+that paused itself, and a run's Retry and Dismiss.
+
 ### Several boards
 
 Sail is one thing for every board of a server ([ADR 0050](../decisions/0050-the-boards-of-a-server-share-one-set-of-settings.md),

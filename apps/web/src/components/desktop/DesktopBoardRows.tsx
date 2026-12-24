@@ -63,7 +63,7 @@ function CortexRow({ control }: { control: DesktopBoardsControl }) {
           <span className="ms-1 font-mono text-xs font-normal text-muted-foreground">{cortexHost(cortexUrl)}</span>
         </>
       }
-      description="The app signs in to Cortex through your browser, where your passkey works, with a session of its own you can revoke under Devices there."
+      description="The app signs in to Cortex through your browser, where your passkey works, with a session of its own you can sign out under Sign-in & devices there."
       status={
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
           {waiting ? (

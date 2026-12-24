@@ -125,6 +125,15 @@ where a pop-up belongs:
   it over a `BroadcastChannel`: the tab focused last delivers; with none focused yet, the tab holding a Web
   Lock does. Inside the desktop app the browser API isn't used.
 
+### Asks to manage Cortex
+
+A device that asks to [manage Cortex](cortex.md#who-can-manage-cortex) isn't a notification of a board's: it has no row,
+no group and no switch, as an ask is the server's and has to be seen. Devices that can manage read the open ones with
+their session (`asks` in `/api/session`), and the bell shows them above the inbox, whatever its filter, with **Allow** and
+**Not now** (`devices/ManageAskRow.tsx`). They count in the badge until they are answered on any device. A new one pops up
+once where pop-ups are on (`newAsks`, `askPopup`), not those already waiting when the page opened, and its click opens
+Sign-in & devices (`settingsTarget`).
+
 ### Badges
 
 `useNotificationDelivery` reports the unread count whenever it changes (`badge.ts`, `showUnreadCount`):

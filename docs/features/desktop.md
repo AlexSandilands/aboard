@@ -255,7 +255,7 @@ reliable on Linux ([ADR 0036](../decisions/0036-the-desktop-app-signs-in-through
 
 While it waits the app shows its own page, Continue in your browser, with Open the browser again and Cancel; it
 gives up after ten minutes (The sign-in took too long). Cancelled in the browser, it says so. The session is a device
-of its own on Cortex ("<app> app on <computer>"), good for 90 days and revoked like any other under Devices; signing out
+of its own on Cortex ("<app> app on <computer>"), good for 90 days and signed out like any other on the Sign-in & devices page; signing out
 in the app revokes it there. Cortex's own sign-in pages never load in the app's window: `cortexAuthPage` catches them
 and shows the app's sign-in page instead.
 

@@ -23,7 +23,8 @@ Whatever closes this must not close out the owner. There is nobody else to let t
   (`devices.can_manage`), for the whole server. There are no roles and no finer switches.
 - **Only a `browser` device can have it**: a browser or the desktop app. An agent, a machine and a connected app never do,
   and giving it to one is refused.
-- **What it covers is the Server group of Settings, and Sail's automations and Agent controls.** The app's own settings,
+- **What it covers is the Server group of Settings, and Sail's automations and Agent controls.** Moving a project to another
+  board is with the boards, as it can make one. The app's own settings,
   projects, tasks, source control and agents stay open on every signed-in device.
 - **Pausing and resuming Sail stay open.** Whoever sees Sail do harm must be able to stop it from the nearest device.
 

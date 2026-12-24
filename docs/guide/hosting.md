@@ -55,7 +55,7 @@ The first one is added with a link only the server's machine can make. Once the 
 
 It prints a link. Open it on the device that is to keep the passkey, within 30 minutes; it works once. Your device asks
 you to unlock it, and you are signed in. Add more passkeys (your phone, a second laptop, a security key) in
-**Settings → Sign-in & devices**, under **Passkeys**, so that losing one device doesn't lock you out.
+**Settings → Sign-in & devices**, under **Your passkeys**, so that losing one device doesn't lock you out.
 
 If you lose every passkey, run the same command again: whoever can run commands on the server's machine is its owner.
 
@@ -288,7 +288,9 @@ Once the server is up, point the desktop app at it. The app shows one Cortex, an
    another board from the tray menu.
 
 - The app is a device of its own under **Settings → Sign-in & devices**, named after your computer. Signing out in the
-  app, or revoking it there, signs it out.
+  app or there signs it out.
+- If another device already manages the server, [allow the app](#who-can-manage-cortex) there. Until then the boards work
+  in it, and this computer joins as a machine within half a minute of your yes.
 - When the server can't be reached, the app says so, with **Try again** and **Choose where the server runs**.
 
 ### Its time zone
@@ -306,10 +308,10 @@ On a computer that runs the server's tasks, agents need no credential: they use 
 their calls on ([connecting agents](connect-agents.md)). An agent anywhere else gets a credential of its own, which you
 can take back.
 
-1. In **Settings → Sign-in & devices**, click **Add agent** and give it a name, such as "Claude Code on my laptop".
+1. In **Settings → Sign-in & devices**, click **Add…** under **Connected apps** and give it a name, such as "Claude Code on my laptop".
 2. Pick the agent app and copy what the window shows: a command to run, or lines for Codex's config file. It is shown this once.
 3. Start the agent right away. The window says **Connected** once it has reached the server. A credential nobody uses within
-   10 minutes stops working; after its first use it lasts until you revoke it.
+   10 minutes stops working; after its first use it lasts until you disconnect it.
 
 T3 Code runs the same agent apps, so set up the one it runs.
 
@@ -318,16 +320,41 @@ An assistant you talk to, such as Claude or ChatGPT, connects by signing in inst
 
 ## Your devices
 
-**Settings → Sign-in & devices** lists every browser and agent that can use the server, and when each was last there.
-Machines are on [the Cortex page](fleet.md): **Remove…** there takes a machine's access away.
+**Settings → Sign-in & devices** has three parts. Each row's **⋯** menu renames it or takes it away.
 
-- **Revoke** takes one's access away at once.
-- **Sign out others** is for a lost phone or a borrowed computer. Your agents and machines stay connected.
-- Look through the list after [going back to an earlier backup](#going-back-to-an-earlier-time): what you revoked since then is let in again.
+- **Your passkeys**, or the account you [sign in](#sign-in) with. **Add passkey** adds one on the device you are using, or on a
+  phone or security key it offers. The last one can't be removed, so that you can always sign in.
+- **Where you're signed in**: the browsers and desktop apps you use the server in. **Sign out everywhere else…** is for a
+  lost phone or a borrowed computer; connected apps and machines stay connected.
+- **Connected apps**: assistants and scripts that use your boards for you, such as Claude. **Disconnect…** takes one's
+  access away at once.
 
-With [passkey sign-in](#passkeys), the page also lists your **Passkeys**. **Add a passkey** adds one on the device you are
-using, or on a phone or security key it offers; rename one so you know which is which, and **Revoke** one you no longer
-have. The last one can't be revoked, so that you can always sign in.
+Machines are on [the Cortex page](fleet.md): **Remove…** there takes a machine's access away. Look through the lists after
+[going back to an earlier backup](#going-back-to-an-earlier-time): what you signed out or disconnected since then is let in again.
+
+### Who can manage Cortex
+
+A device you sign in on can use your boards, approve tasks and start agents right away. It can't change the server until
+you allow it: machines, sign-in, boards, backups, moving the server, and Sail's automations and limits. So a phone or a
+borrowed computer can't take the server from you.
+
+To allow a device, do one of these:
+
+- On the new device, open **Settings → Cortex** and choose **Ask to manage Cortex**. Your other devices show it in the bell and
+  as a pop-up. Choose **Allow** there, only if it is you who asked, and the page opens on the new device by itself.
+- On a device that can manage Cortex, open the other one's **⋯** menu under **Where you're signed in** and switch on **Can manage
+  Cortex**.
+- For the desktop app, switch it on in the machine's settings on the Cortex page.
+
+Any device can pause and resume Sail. Agents, machines and connected apps can never manage Cortex.
+
+You can't lock yourself out. The last device that can manage Cortex can't be switched off, and if you sign out of it, the
+next one to sign in can. If you can't reach any device that can, run this on the server's machine, then reload the page:
+
+- with Docker: `docker compose exec cortex node /app/entrypoint.mjs sign-in devices`, then the same with
+  `sign-in allow <id>`
+- on Railway: `railway ssh`, then `node /app/entrypoint.mjs sign-in devices` and `sign-in allow <id>`
+- installed with the app: `aboard-server sign-in devices`, then `aboard-server sign-in allow <id>`
 
 ## Connecting a machine
 
