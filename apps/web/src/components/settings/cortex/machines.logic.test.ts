@@ -129,6 +129,21 @@ describe("what needs fixing", () => {
     expect(problems[0]!.line).toBe("Codex agents can't start here.");
   });
 
+  it("isn't tmux on Windows, which has none", () => {
+    const readiness: Machine["readiness"] = [
+      { id: "tmux", group: "cli", state: "missing", detail: "Windows doesn't have it.", fix: null },
+    ];
+    const windows = machine({
+      platform: "win32-x64",
+      os: { id: "windows", name: "Windows", packageManager: null },
+      readiness,
+    });
+    expect(problemsOf(windows)).toEqual([]);
+    expect(machineView(windows, IN_USE, true)).toMatchObject({ state: "ready", line: "Ready" });
+    expect(machineView({ ...windows, runsInFlight: 2 }, IN_USE, true).state).toBe("working");
+    expect(problemsOf(machine({ readiness })).map((p) => p.id)).toEqual(["tmux"]);
+  });
+
   it("leaves out a provider nobody uses", () => {
     const m = machine(codex("missing"));
     expect(machineProblems(m, machineReadiness(m, ["claude-code"]), true)).toEqual([]);

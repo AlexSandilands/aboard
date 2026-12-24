@@ -1815,7 +1815,7 @@ export function createSailService(
       return stranded.length;
     },
     setMachineLimits(machineId, input) {
-      const { reset, ...patch } = input;
+      const { reset, maxConcurrent, ...patch } = input;
       const { limits: current, set } = machineLimitsOf(machineId);
       const shared = deps.sharedLimits?.ready() ? deps.sharedLimits : null;
       if (reset) {
@@ -1828,16 +1828,20 @@ export function createSailService(
         return machineLimitsOf(machineId);
       }
       // Only what is set here becomes the machine's own: the rest goes on following Agent controls.
+      const { maxConcurrent: had, ...others } = set ?? {};
+      const number = maxConcurrent === undefined ? had : maxConcurrent;
       const next = OwnSailLimitsSchema.safeParse({
-        ...set,
+        ...others,
         ...patch,
+        ...(number == null ? {} : { maxConcurrent: number }),
         ...(patch.quietHours ? { quietHours: { ...current.quietHours, ...patch.quietHours } } : {}),
       });
       if (!next.success) throw new AppError("VALIDATION", "Invalid Sail limits", next.error.issues);
-      if (shared) shared.setTotals(machineId, next.data);
+      const own = Object.keys(next.data).length > 0 ? next.data : null;
+      if (shared) shared.setTotals(machineId, own);
       else
         core.write((fx) => {
-          repos.fleet.setSailLimits(machineId, next.data);
+          repos.fleet.setSailLimits(machineId, own);
           fx.sail();
         });
       return machineLimitsOf(machineId);

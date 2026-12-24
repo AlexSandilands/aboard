@@ -7,7 +7,7 @@ import { cn } from "~/lib/utils";
 import { MachineTile, Orb, STATUS_DOT } from "./look";
 import type { MachineSearch } from "./MachineSearch";
 import { CARDS_UP_TO, CORTEX, matches, type CortexHome, type MachineView } from "./machines.logic";
-import { constellation, fan, type MapLayout, narrowed as few } from "./mapLayout.logic";
+import { constellation, fan, type MapLayout, narrowed as few, nextStop, tabStop } from "./mapLayout.logic";
 import { type Level, useMapCamera } from "./useMapCamera";
 import { orbScale, useMapSky } from "./useMapSky";
 
@@ -80,8 +80,8 @@ export function CortexMap({
   }, [flyingTo, flyTo, layout, machines]);
 
   // One tab stop for the machines, then the arrow keys: hundreds of stops would be a trap.
-  const stop = Math.max(
-    0,
+  const stop = tabStop(
+    lit,
     machines.findIndex((m) => m.id === selected),
   );
   const onKeyDown = (e: KeyboardEvent) => {
@@ -90,13 +90,12 @@ export function CortexMap({
     if (e.key === "-") return zoom(1 / 1.5);
     if (e.key === "0") return reset();
     const by = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
-    const all = [...(stage.current?.querySelectorAll<HTMLElement>("[data-machine]:not([data-dim])") ?? [])];
-    const here = all.indexOf(document.activeElement as HTMLElement);
-    if (!by || here < 0) return;
+    const here = document.activeElement?.closest<HTMLElement>("[data-machine]")?.dataset.at;
+    if (!by || here === undefined) return;
     e.preventDefault();
-    const to = all[(here + by + all.length) % all.length]!;
-    to.focus({ preventScroll: true });
-    const spot = layout.spots[Number(to.dataset.at)]!;
+    const to = nextStop(lit, Number(here), by);
+    stage.current?.querySelector<HTMLElement>(`[data-at="${to}"]`)?.focus({ preventScroll: true });
+    const spot = layout.spots[to]!;
     const x = spot.x * camRef.current.k + camRef.current.x;
     const y = spot.y * camRef.current.k + camRef.current.y;
     if (x < 60 || x > width - 60 || y < 30 || y > layout.height - 30) flyTo(spot, camRef.current.k);

@@ -302,6 +302,22 @@ function MachineList({
     const row = list.current?.querySelector<HTMLElement>('[aria-selected="true"]');
     if (row && list.current) list.current.scrollTop = Math.max(0, row.offsetTop - list.current.clientHeight / 2);
   }, [machines.length]);
+  // On a phone the settings take the list's place in one scroller: they start at their top, and going back finds the
+  // list where it was.
+  const left = useRef(0);
+  const were = useRef(opened);
+  const scroller = () => list.current!.closest<HTMLElement>("[data-settings-scroller]")!;
+  const pick = (id: string) => {
+    left.current = scroller().scrollTop;
+    onPick(id);
+  };
+  useLayoutEffect(() => {
+    if (were.current === opened) return;
+    were.current = opened;
+    const hidden = list.current!.offsetParent === null;
+    if (opened && hidden) scroller().scrollTop = 0;
+    if (!opened) scroller().scrollTop = left.current;
+  }, [opened]);
   return (
     <SplitCard
       panes={selected}
@@ -313,7 +329,7 @@ function MachineList({
             title="Cortex"
             subtitle={home.line}
             selected={selected === CORTEX}
-            onSelect={() => onPick(CORTEX)}
+            onSelect={() => pick(CORTEX)}
           />
           {tools}
           <div
@@ -335,7 +351,7 @@ function MachineList({
                   </span>
                 }
                 selected={m.id === selected}
-                onSelect={() => onPick(m.id)}
+                onSelect={() => pick(m.id)}
                 dimmed={m.state === "offline"}
               />
             ))}

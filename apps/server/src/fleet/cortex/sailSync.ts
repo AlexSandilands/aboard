@@ -1,5 +1,11 @@
 import { createHash } from "node:crypto";
-import { FLEET_SAIL_PATH, MachineSailAck, type SailMachine, type MachineSailConfig } from "@repo/contracts";
+import {
+  FLEET_SAIL_PATH,
+  MachineSailAck,
+  SAIL_LIMIT_KEYS,
+  type SailMachine,
+  type MachineSailConfig,
+} from "@repo/contracts";
 import { startOfDay } from "../../sail/limits.ts";
 import type { EventBus } from "../../bus.ts";
 import type { Services } from "../../services/types.ts";
@@ -147,7 +153,7 @@ export function createSailSync(deps: {
       const today = startOfDay(new Date());
       const views = new Map(deps.fleet.list().machines.map((m) => [m.id, m]));
       return s.fleet.list().map((machine): SailMachine => {
-        const { limits, own } = s.sail.machineLimits(machine.id);
+        const { limits, set } = s.sail.machineLimits(machine.id);
         const usage = s.sail.usage(agents, today, machine.id);
         const had = taken.get(machine.id);
         const runsSail = deps.fleet.can(machine.id, "sail");
@@ -157,7 +163,7 @@ export function createSailSync(deps: {
           connection: views.get(machine.id)?.connection ?? "connecting",
           runsSail,
           limits,
-          ownLimits: own,
+          ownLimits: SAIL_LIMIT_KEYS.filter((key) => set?.[key] !== undefined),
           // Unknown until worked out once (the next round of its log does): not synced until then.
           synced: had !== undefined && latest.get(machine.id) === had.revision,
           pauseDelivered: had ? had.paused === paused : null,

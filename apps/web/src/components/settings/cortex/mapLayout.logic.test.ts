@@ -1,6 +1,17 @@
 import { describe, expect, it } from "vitest";
 import { CARDS_UP_TO } from "./machines.logic";
-import { constellation, curveTo, fan, type MapLayout, narrowed, type Spot } from "./mapLayout.logic";
+import {
+  BOX,
+  clearStretches,
+  constellation,
+  curveTo,
+  fan,
+  type MapLayout,
+  narrowed,
+  nextStop,
+  type Spot,
+  tabStop,
+} from "./mapLayout.logic";
 
 const CARD_HALF_HEIGHT = 26;
 
@@ -88,11 +99,75 @@ describe("the constellation", () => {
     expect(constellation(40, 846)).toEqual(constellation(40, 846));
   });
 
+  it("close in, has boxes that never touch and lines that never run behind another one", () => {
+    const wrong: string[] = [];
+    for (const width of [560, 700, 846, 1100]) {
+      for (const count of [9, 20, 40, 80, 150, 400, 1000]) {
+        const l = constellation(count, width);
+        // As far in as the map goes, and as far out as the lights are boxes.
+        for (const k of [l.boxesAt * 0.98, l.boxesAt * 1.35]) {
+          const where = `${count} at ${width}, ${k.toFixed(1)} times`;
+          const inside = (p: Spot, s: Spot) =>
+            Math.abs(p.x - s.x) * k < BOX.width / 2 && Math.abs(p.y - s.y) * k < BOX.height / 2;
+          const lines = clearStretches(l, k);
+          l.spots.forEach((s, i) => {
+            const { from, to } = lines[i]!;
+            const d = { x: s.x - l.cx, y: s.y - l.cy };
+            const line = Array.from({ length: 41 }, (_, n) => from + ((to - from) * n) / 40).map((q) => ({
+              x: l.cx + d.x * q,
+              y: l.cy + d.y * q,
+            }));
+            const box = Math.hypot(BOX.width, BOX.height) / 2 / k;
+            for (let j = 0; j < l.spots.length; j++) {
+              if (i === j) continue;
+              const o = l.spots[j]!;
+              if (Math.abs(s.x - o.x) * k < BOX.width && Math.abs(s.y - o.y) * k < BOX.height)
+                wrong.push(`${where}: boxes ${i} and ${j} touch`);
+              // A box further from the line than its own corners can't be on it.
+              const off = Math.abs(d.x * (o.y - l.cy) - d.y * (o.x - l.cx)) / Math.hypot(d.x, d.y);
+              if (off < box && from < to && line.some((p) => inside(p, o)))
+                wrong.push(`${where}: line ${i} runs behind box ${j}`);
+            }
+          });
+        }
+      }
+    }
+    expect(wrong.slice(0, 10)).toEqual([]);
+  });
+
+  it("draws a line whole where nothing is in its way, up to its own box", () => {
+    const l = constellation(9, 846);
+    const [first] = clearStretches(l, l.boxesAt);
+    expect(first!.from).toBe(0);
+    expect(first!.to).toBeGreaterThan(0.5);
+    expect(first!.to).toBeLessThan(1);
+  });
+
   it("keeps 400 lights far enough apart to be told apart", () => {
     const { spots } = constellation(400, 846);
     const nearest = Math.min(
       ...spots.map((a, i) => Math.min(...spots.slice(i + 1).map((b) => Math.hypot(a.x - b.x, a.y - b.y)), Infinity)),
     );
     expect(nearest).toBeGreaterThan(5);
+  });
+});
+
+describe("the keyboard on the map", () => {
+  const lit = [false, true, false, false, true];
+
+  it("stops at the picked machine, or the first one that matches", () => {
+    expect(tabStop(lit, 4)).toBe(4);
+    expect(tabStop(lit, 2)).toBe(1);
+    expect(tabStop(lit, -1)).toBe(1);
+    expect(tabStop([false, false], 1)).toBe(0);
+  });
+
+  it("goes to the next match either way, also from a machine that doesn't match", () => {
+    expect(nextStop(lit, 1, 1)).toBe(4);
+    expect(nextStop(lit, 4, 1)).toBe(1);
+    expect(nextStop(lit, 1, -1)).toBe(4);
+    expect(nextStop(lit, 2, 1)).toBe(4);
+    expect(nextStop(lit, 2, -1)).toBe(1);
+    expect(nextStop([false, false], 1, 1)).toBe(1);
   });
 });

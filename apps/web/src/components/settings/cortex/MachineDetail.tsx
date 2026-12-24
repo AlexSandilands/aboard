@@ -170,8 +170,9 @@ function MachineSettings({ machine, several }: { machine: Machine; several: bool
 function AgentsAtOnce({ machineId, several }: { machineId: string; several: boolean }) {
   const machine = useSailMachines().data?.find((m) => m.id === machineId);
   const save = useUpdateMachineLimits(machineId);
-  if (!machine || (!several && !machine.ownLimits)) return null;
-  const { ownLimits: own, limits } = machine;
+  const own = machine?.ownLimits.includes("maxConcurrent");
+  if (!machine || (!several && !own)) return null;
+  const { limits } = machine;
   return (
     <SettingsRow
       title="Agents at once"
@@ -190,7 +191,7 @@ function AgentsAtOnce({ machineId, several }: { machineId: string; several: bool
           <SettingResetButton
             label="Agents at once"
             to="the number for every machine"
-            onClick={() => save.mutate({ reset: true })}
+            onClick={() => save.mutate({ maxConcurrent: null })}
           />
         ) : undefined
       }

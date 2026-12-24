@@ -401,7 +401,8 @@ cloud (`cortexHome`, from `cortexOn` in the response and whether the browser is 
 
 - **Layout** (`mapLayout.logic.ts`): up to eight machines are cards fanned out below Cortex, whose lines never cross and
   never run behind another card. From nine they are lights on rings, a constellation, and those that need something carry
-  their name.
+  their name. Close in the lights are boxes, from where the closest two have room for theirs (`boxesAt`), and a line shows
+  only from the last box in its way to its own (`clearStretches`), so none runs behind another.
 - **Drawing.** Each machine is a DOM button, so it takes the pointer, the keyboard and a screen reader. The sky, the lines,
   the light on them and Cortex itself are one canvas (`useMapSky.ts`, `drawCore.ts`). It stops while the map is out of
   sight and stands still with reduced motion.
@@ -409,7 +410,8 @@ cloud (`cortexHome`, from `cortexOn` in the response and whether the browser is 
   lights become cards. The page scrolls as usual when the pointer is off the map. The camera writes each machine's
   position itself, outside React and without an inherited CSS variable, which would restyle everything inside every
   machine on each frame.
-- **By keyboard** the map is one tab stop: the arrows go from machine to machine, Enter picks, `+`, `-` and `0` zoom.
+- **By keyboard** the map is one tab stop, always a machine that matches the search and filter: the arrows go from match
+  to match, Enter picks, `+`, `-` and `0` zoom.
 
 **Search and filters** (`MachineSearch.tsx`) show from nine machines, on the map and the list alike: a search over name,
 note and system, then All, Working, Needs attention and Offline with their counts. On the map the machines that don't
@@ -838,7 +840,8 @@ macOS) and the first package manager found (pacman, apt-get, dnf, zypper, apk, b
 is T3 Code's Antigravity skill links ([Antigravity in T3 Code](agent-sessions.md#antigravity-in-t3-code)): reported
 only where T3 Code has an Antigravity profile, `failing` while a stray file blocks a link, and read afresh at each
 status rather than once a minute (`liveItems`: a few `lstat`s), so a repair shows at once. A failing one makes the T3
-Code threads group partial. On Windows nothing runs: tmux reads as missing, since sessions there can't hold one.
+Code threads group partial. On Windows nothing runs: tmux reads as missing, since sessions there can't hold one, and the
+Cortex page doesn't count it as something to fix.
 
 **Fix commands** come from one table, `installFix` (`packages/contracts/src/fleet/machineFixes.ts`): `sudo pacman -S tmux`,
 `sudo apt install tmux`, `sudo dnf install tmux`, `sudo zypper install tmux`, `sudo apk add tmux`, `brew install tmux`
@@ -2317,9 +2320,10 @@ released once a log read ends without error or more pages with the machine on th
 **Limits per machine.** Max concurrent, the daily run and spend caps and quiet hours are each machine's (`SailLimits`), by
 the machine's clock. Only those set for it are its own (`OwnSailLimits`, `machines.sail_limits_json`): the rest are the
 ones in Settings → Agent controls, which are [every board's](sail.md#several-boards), and follow what is changed there. **Agents at
-once** in a machine's settings changes its number for that machine only, and its reset goes back to Agent controls'
-(`GET /api/sail/fleet`). A machine's own caps and quiet hours, set by an older version, still hold until that reset, and the page doesn't
-show them. Cortex holds its runs to them (`machineAgentHold`,
+once** in a machine's settings changes its number for that machine only, and its reset puts that number alone back on
+Agent controls' (`maxConcurrent: null`). `GET /api/sail/fleet` says which are a machine's own (`ownLimits`). Its own caps
+and quiet hours, set by an older version, still hold and the page doesn't show them: only the API's `reset` lifts them, so
+a machine never starts to spend more by accident. Cortex holds its runs to them (`machineAgentHold`,
 [tasks on a machine](#tasks-on-a-machine-of-cortex)). Dry run, the agent defaults and worktree retention are shared.
 
 **Pause Sail** is part of the config. `pauseDelivered` is false while a machine hasn't taken Cortex's current pause

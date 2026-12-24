@@ -13,7 +13,7 @@ const machine = (over: Partial<SailMachine> = {}): SailMachine => ({
     dailySpendCapUsd: null,
     quietHours: { enabled: false, start: "22:00", end: "07:00" },
   },
-  ownLimits: false,
+  ownLimits: [],
   synced: true,
   pauseDelivered: true,
   activeRuns: 0,

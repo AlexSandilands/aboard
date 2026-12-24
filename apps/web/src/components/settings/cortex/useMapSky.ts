@@ -3,7 +3,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { drawCore, rgbOf } from "./drawCore";
 import { isWorking, type MachineView } from "./machines.logic";
-import { curveTo, type MapLayout } from "./mapLayout.logic";
+import { boxed, clearStretches, curveTo, type MapLayout, type Stretch } from "./mapLayout.logic";
 import type { Camera } from "./useMapCamera";
 
 const noise = (i: number, salt: number) => {
@@ -129,6 +129,12 @@ export function useMapSky(
       });
     };
 
+    let cleared: { l: MapLayout; k: number; lines: Stretch[] } | null = null;
+    const clearAt = (l: MapLayout, k: number) => {
+      if (cleared?.l !== l || cleared.k !== k) cleared = { l, k, lines: clearStretches(l, k) };
+      return cleared.lines;
+    };
+
     const draw = (ms: number) => {
       const { layout: l, machines: all, lit: on, cards: few, focus: at } = now.current;
       const { k, x: px, y: py } = camRef.current;
@@ -163,6 +169,7 @@ export function useMapSky(
       const orb = l.orb * orbScale(k, few);
       const many = all.length;
       const near = few ? k : Math.min(2, Math.sqrt(k));
+      const clear = few || !boxed(l, k) ? null : clearAt(l, k);
       const come = calm.matches ? 1 : Math.min(1, Math.max(0, (ms - laid.current.at) / 420));
       all.forEach((m, i) => {
         if (!l.spots[i]) return;
@@ -170,6 +177,14 @@ export function useMapSky(
         const a = { x: X(curve.a.x), y: Y(curve.a.y) };
         const b = { x: X(curve.b.x), y: Y(curve.b.y) };
         const end = { x: X(curve.end.x), y: Y(curve.end.y) };
+        const shows = clear?.[i];
+        const along = (q: number) => ({ x: cx + (end.x - cx) * q, y: cy + (end.y - cy) * q });
+        if (shows) {
+          const p = along(shows.from);
+          const q = along(shows.to);
+          if (shows.from >= shows.to || Math.max(p.x, q.x) < 0 || Math.min(p.x, q.x) > w) return;
+          if (Math.max(p.y, q.y) < 0 || Math.min(p.y, q.y) > h) return;
+        }
         const away = m.state === "offline" || m.state === "connecting";
         const working = isWorking(m);
         const focused = m.id === at;
@@ -194,8 +209,22 @@ export function useMapSky(
                 : (working ? (many > 100 ? 0.2 : 0.32) : many > 100 ? 0.05 : 0.13) * close),
         );
         ctx.beginPath();
-        ctx.moveTo(cx, cy);
-        ctx.bezierCurveTo(a.x, a.y, b.x, b.y, end.x, end.y);
+        if (shows) {
+          const p = along(shows.from);
+          const q = along(shows.to);
+          if (shows.from > 0) {
+            // It comes out from behind a box: faded in, or it would look plugged into that one.
+            const fade = ctx.createLinearGradient(p.x, p.y, q.x, q.y);
+            fade.addColorStop(0, "transparent");
+            fade.addColorStop(0.7, colours.glow);
+            ctx.strokeStyle = fade;
+          }
+          ctx.moveTo(p.x, p.y);
+          ctx.lineTo(q.x, q.y);
+        } else {
+          ctx.moveTo(cx, cy);
+          ctx.bezierCurveTo(a.x, a.y, b.x, b.y, end.x, end.y);
+        }
         ctx.stroke();
         if (curve.port) {
           // Where it plugs in: a small socket on the card's edge.
@@ -214,7 +243,8 @@ export function useMapSky(
           const p = (t * (few ? 0.3 : 0.24) + n / each + ((i * 0.37) % 1)) % 1;
           for (let tail = 0; tail < 7; tail++) {
             const q = p - tail * 0.011;
-            if (q < 0) break;
+            if (q < (shows?.from ?? 0)) break;
+            if (shows && q > shows.to) continue;
             const u = 1 - q;
             const x = u ** 3 * cx + 3 * u * u * q * a.x + 3 * u * q * q * b.x + q ** 3 * end.x;
             const y = u ** 3 * cy + 3 * u * u * q * a.y + 3 * u * q * q * b.y + q ** 3 * end.y;

@@ -18,7 +18,14 @@ export interface MapLayout {
   places: number;
   /** The orbits the lights sit on. */
   rings: Spot[];
+  /** How far in every light has room to be a box. */
+  boxesAt: number;
 }
+
+/** A light close in, where it is a box. */
+export const BOX = { width: 150, height: 52 };
+/** Whether the lights are boxes this far in; a little early, so a zoom that stops just short still shows them. */
+export const boxed = (l: MapLayout, k: number) => k >= l.boxesAt * 0.98;
 
 /** Five or fewer in one arc below Cortex; more go up its sides as well, so no line runs behind another card. */
 export function fan(count: number, width: number, adding = true): MapLayout {
@@ -61,6 +68,7 @@ export function fan(count: number, width: number, adding = true): MapLayout {
     pairs,
     places: total,
     rings: [],
+    boxesAt: 1,
   };
 }
 
@@ -145,8 +153,8 @@ export function constellation(count: number, width: number): MapLayout {
     });
   const around = (r: Spot) => Math.PI * (3 * (r.x + r.y) - Math.sqrt((3 * r.x + r.y) * (r.x + 3 * r.y)));
   let rings = ringsOf(2);
-  let cell = 13;
-  for (let gap = 46; gap >= 12; gap -= 1) {
+  let cell = 4;
+  for (let gap = 46; gap >= 4; gap -= 1) {
     const n = Math.max(1, Math.min(9, 1 + Math.floor((outer.y - inner.y) / (gap * 0.72))));
     const tried = ringsOf(n);
     if (tried.reduce((sum, r) => sum + Math.floor(around(r) / gap), 0) >= count) {
@@ -180,5 +188,58 @@ export function constellation(count: number, width: number): MapLayout {
       spots.push({ x: cx + p.x + jitter(id, 1) * cell * 0.2, y: cy + p.y + jitter(id, 2) * cell * 0.2 });
     }
   });
-  return { height, cx, cy, orb: 84, cell, spots, add: null, pairs: 0, places: count, rings };
+  // The room between the closest two decides, not the usual step: boxes may touch neither beside nor above each other.
+  let boxesAt = (BOX.width + 14) / cell;
+  spots.forEach((a, i) => {
+    for (let j = i + 1; j < spots.length; j++) {
+      const b = spots[j]!;
+      const apart = Math.min((BOX.width + 8) / Math.abs(a.x - b.x), (BOX.height + 8) / Math.abs(a.y - b.y));
+      if (apart > boxesAt) boxesAt = apart;
+    }
+  });
+  return { height, cx, cy, orb: 84, cell, spots, add: null, pairs: 0, places: count, rings, boxesAt };
+}
+
+/** The part of a line that shows, from 0 at Cortex to 1 at the machine. */
+export interface Stretch {
+  from: number;
+  to: number;
+}
+/**
+ * What shows of each light's line while they are boxes: from the last other box in its way to the edge of its own, so
+ * none runs behind a box. `from` is 0 where nothing is in the way.
+ */
+export function clearStretches(l: MapLayout, k: number): Stretch[] {
+  const w = BOX.width / 2 / k;
+  const h = BOX.height / 2 / k;
+  const gap = 3 / k;
+  const reach = Math.hypot(w + gap, h + gap);
+  const at = l.spots.map((s) => ({ x: s.x - l.cx, y: s.y - l.cy }));
+  return at.map((d, i) => {
+    const far = Math.hypot(d.x, d.y);
+    let from = 0;
+    at.forEach((p, j) => {
+      // Most are nowhere near the line.
+      if (j === i || Math.abs(d.x * p.y - d.y * p.x) > reach * far) return;
+      const across = [(p.x - w - gap) / d.x, (p.x + w + gap) / d.x];
+      const down = [(p.y - h - gap) / d.y, (p.y + h + gap) / d.y];
+      const enter = Math.max(Math.min(...across), Math.min(...down));
+      const leave = Math.min(Math.max(...across), Math.max(...down));
+      if (enter < leave && enter < 1 && leave > from) from = leave;
+    });
+    return { from, to: 1 - Math.min(w / Math.abs(d.x), h / Math.abs(d.y)) };
+  });
+}
+
+/** The machine the Tab key stops at: the picked one, or the first the search and filter leave lit. */
+export const tabStop = (lit: readonly boolean[], picked: number): number =>
+  lit[picked] ? picked : Math.max(0, lit.indexOf(true));
+
+/** Where an arrow key goes from a machine, lit or not: the next lit one that way, round the end. */
+export function nextStop(lit: readonly boolean[], from: number, by: number): number {
+  for (let i = 1; i <= lit.length; i++) {
+    const at = (from + by * i + lit.length * i) % lit.length;
+    if (lit[at]) return at;
+  }
+  return from;
 }

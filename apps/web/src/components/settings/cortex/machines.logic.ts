@@ -141,7 +141,9 @@ function rowProblem(row: ReadinessRow, machine: Machine): MachineProblem {
  */
 export function machineProblems(machine: Machine, view: MachineReadinessView, hasProjects: boolean): MachineProblem[] {
   if (machine.connection !== "connected") return [];
-  const rows = view.groups.flatMap((group) => group.missing);
+  // Windows has no tmux, so there is nothing to fix.
+  const windows = machine.os?.id === "windows" || machine.platform?.startsWith("win");
+  const rows = view.groups.flatMap((group) => group.missing).filter((row) => !(windows && row.id === "tmux"));
   const uninstalled = new Set(
     rows.flatMap((row) =>
       row.state === "missing" && LOGIN_PROVIDERS[row.id] ? [`cli:${LOGIN_PROVIDERS[row.id]}`] : [],

@@ -1,7 +1,7 @@
 // Moving around the map: drag to move, scroll (or pinch) to zoom at the pointer, and flying to a
 // machine. The camera moves the elements itself; the map only renders again when what it shows changes.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { MapLayout, Spot } from "./mapLayout.logic";
+import { boxed, type MapLayout, type Spot } from "./mapLayout.logic";
 
 export interface Camera {
   k: number;
@@ -9,7 +9,6 @@ export interface Camera {
   y: number;
 }
 export type Level = "far" | "names" | "boxes";
-export const BOX = { width: 150, height: 52 };
 
 const HOME: Camera = { k: 1, x: 0, y: 0 };
 const calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -25,8 +24,7 @@ function placeAll(el: HTMLElement, { k, x, y }: Camera): void {
   }
 }
 
-/** How far in a light has room to be a box, and a name. */
-export const boxesAt = (l: MapLayout) => (BOX.width + 14) / l.cell;
+/** How far in a light has room for its name. */
 const namesAt = (l: MapLayout) => 84 / l.cell;
 
 export function useMapCamera(
@@ -47,7 +45,7 @@ export function useMapCamera(
   const [view, setView] = useState({ level: "far" as Level, seen: "", home: true, k: 1 });
   const limits = useCallback(() => {
     const { layout: l, cards: few } = now.current;
-    return few ? { min: 0.6, max: 2 } : { min: 0.7, max: boxesAt(l) * 1.35 };
+    return few ? { min: 0.6, max: 2 } : { min: 0.7, max: l.boxesAt * 1.35 };
   }, []);
 
   const apply = useCallback(
@@ -62,7 +60,7 @@ export function useMapCamera(
       const el = stageRef.current;
       if (!el) return;
       placeAll(el, c);
-      const level: Level = few ? "boxes" : k >= boxesAt(l) * 0.98 ? "boxes" : k >= namesAt(l) ? "names" : "far";
+      const level: Level = few ? "boxes" : boxed(l, k) ? "boxes" : k >= namesAt(l) ? "names" : "far";
       // Close in, only what is on screen gets its box or its name.
       const seen =
         few || level === "far"
@@ -116,7 +114,7 @@ export function useMapCamera(
   );
 
   const flyTo = useCallback(
-    (spot: Spot, k = now.current.cards ? 1.4 : boxesAt(now.current.layout) * 1.05) => {
+    (spot: Spot, k = now.current.cards ? 1.4 : now.current.layout.boxesAt * 1.05) => {
       const { layout: l, width: w } = now.current;
       fly({ k, x: w / 2 - spot.x * k, y: l.height / 2 - spot.y * k });
     },
