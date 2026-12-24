@@ -1,7 +1,7 @@
 # 0050 The boards of a server share one set of settings
 
 Status: Accepted. Decided with the owner on 2026-12-24 (Alex). Amended by
-[0051](0051-cortex-has-one-backup-for-all-its-boards.md): the backup is the server's, not each board's.
+[0052](0052-cortex-has-one-backup-for-all-its-boards.md): the backup is the server's, not each board's.
 
 Changes [0033](0033-a-server-holds-several-boards.md), which made settings and Sail each board's own and had a new board
 copy those of the one it was made from. Changes what

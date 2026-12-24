@@ -1,7 +1,7 @@
 # Backup and restore
 
 Board tasks: #65; folders in one repository #69, restore from Settings #70 (epic #68); one backup for all of Cortex: #29.
-Decision: [ADR 0051](../decisions/0051-cortex-has-one-backup-for-all-its-boards.md).
+Decision: [ADR 0052](../decisions/0052-cortex-has-one-backup-for-all-its-boards.md).
 
 A board lives in one SQLite file. If that file is deleted or corrupted, nothing else on the computer holds the board. Backup
 writes a board out as JSON: on demand from the CLI, or, for every board at once, each hour into a GitHub repository the
@@ -464,7 +464,7 @@ together: rows without their cursors would be read again and counted twice. See 
 | `VACUUM INTO` a backup `.db` and commit it | Consistent, but binary: no diffs, a large blob per commit, no single-task restore     |
 | One big JSON file                          | Every change rewrites one huge file; diffs are noisy and restoring one task is harder |
 | Store a GitHub token and push over the API | A token opens more than the one repository; a deploy key opens only it                |
-| A backup of each board, as it was          | [ADR 0051](../decisions/0051-cortex-has-one-backup-for-all-its-boards.md)              |
+| A backup of each board, as it was          | [ADR 0052](../decisions/0052-cortex-has-one-backup-for-all-its-boards.md)              |
 
 ## Code map
 

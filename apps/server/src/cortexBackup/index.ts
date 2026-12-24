@@ -29,7 +29,7 @@ import { GENERAL_PROJECT_KEY } from "../services/projects.ts";
 import { createRestoring, type Restoring } from "./restore.ts";
 import { CLONE_FOLDER, NO_BACKUP, patchBackupState, readBackupState, SAVED_BY_FILE } from "./state.ts";
 
-// Cortex's one backup, of all its boards, to a GitHub repository of its owner's (docs/features/backup.md, ADR 0051): every
+// Cortex's one backup, of all its boards, to a GitHub repository of its owner's (docs/features/backup.md, ADR 0052): every
 // board into a folder of its own, in one commit, every hour. The clone it commits in is the server's own.
 
 /** What a Cortex that isn't on its owner's computer is called: its host name is a container's random one. */

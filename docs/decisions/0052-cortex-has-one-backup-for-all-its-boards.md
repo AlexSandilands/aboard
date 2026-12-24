@@ -1,4 +1,4 @@
-# 0051 Cortex has one backup for all its boards
+# 0052 Cortex has one backup for all its boards
 
 Status: Accepted. Decided with the owner on 2026-12-24 (Alex).
 
