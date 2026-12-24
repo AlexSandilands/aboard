@@ -855,11 +855,11 @@ redirect.
 - **Ways in.** The sidebar gear, Ctrl/Cmd+, (`settings.open`), the palette's "Settings: <page or section>"
   entries (sections only once a query is typed), a project's gear or right-click (project page), and the Sail
   popover (its settings cog).
-- **Editors.** `EditorFrame`'s parts render the template, custom automation and rule editors as a dialog by
-  default and as page blocks inside `EditorPage`, so Save as template keeps its dialog. Cancel, Save and Esc all
-  leave an editor for the section listing what it edits (`editorListSection`, `useLeaveEditor`): opened from that
-  list (the `settingsEditorFromList` history state), it steps back in history, so the browser's Back doesn't
-  repeat the page; opened from a link or a reload, it opens the list as a new entry.
+- **Editors.** `EditorFrame`'s parts are the page blocks of the custom automation and rule editors, inside
+  `EditorPage`. Cancel, Save and Esc all leave an editor for the section listing what it edits
+  (`editorListSection`, `useLeaveEditor`): opened from that list (the `settingsEditorFromList` history state), it
+  steps back in history, so the browser's Back doesn't repeat the page; opened from a link or a reload, it opens the
+  list as a new entry.
 
 ### The model picker
 

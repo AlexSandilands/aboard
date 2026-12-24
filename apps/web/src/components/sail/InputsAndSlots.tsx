@@ -223,14 +223,14 @@ export function OffBecauseNotice({ reason }: { reason: string }) {
   return (
     <Alert variant="warning">
       <TriangleAlertIcon />
-      <AlertTitle className="text-sm">An update switched this off</AlertTitle>
+      <AlertTitle className="text-sm">Check this after the update</AlertTitle>
       <AlertDescription>
         {/* The names it gives come in backticks. */}
         <span>
           {reason.split("`").map((part, i) =>
             i % 2 === 1 ? (
               // oxlint-disable-next-line react/no-array-index-key -- the parts of one fixed text
-              <code key={i} className="font-mono">
+              <code key={i} className="font-mono wrap-anywhere whitespace-pre-wrap">
                 {part}
               </code>
             ) : (

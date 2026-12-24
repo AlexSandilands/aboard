@@ -3,7 +3,8 @@ import type { Db } from "./database.ts";
 
 // Automation variables are gone: named values a custom automation read, set for every project with a project's own over
 // them. Each one an automation reads becomes an input of it, holding the value. An input has one value, so where a project
-// had another one, or none, the automation is switched off, and `off_because` says why until the user has seen to it.
+// had another one, or none, the automation is switched off, and `off_because` says why, and what the values were, until the
+// user has seen to it.
 
 /** As CUSTOM_INPUTS_MAX and the other limits stored text is read back with: a row over one couldn't be read any more. */
 const INPUTS_MAX = 20;
@@ -65,6 +66,14 @@ const LEFT = [
   /\{(?:[^{}]|\{[^{}]*\})*\bvars\b(?:[^{}]|\{[^{}]*\})*\}\s*(?:=(?!=)|\)|,)/,
 ];
 
+/**
+ * Any other mention, such as in a `jq` filter or a template literal. It may be a name of the script's own, so it counts
+ * only on a board that has variables: switching off one automation too many is the safer mistake there.
+ */
+const MENTIONED = [/(?<![\w-])vars\b(?!\s*\()/i, /(?<![A-Za-z0-9])_VAR_/i];
+const mentionsThem = (script: string): boolean =>
+  script.split("\n").some((line) => !/^\s*(?:#|\/\/)/.test(line) && MENTIONED.some((mention) => mention.test(line)));
+
 /** Reads `name`, and says whether it can do without: a read that needs one never ran where it had no value. */
 type Rename = (name: string, needed: boolean) => string;
 
@@ -97,7 +106,10 @@ const hasText = (action: Action): boolean => {
 };
 
 /** The action with inputs for its variables, the variables it read, and what stands in the way of that. */
-function convert(action: Action): {
+function convert(
+  action: Action,
+  anyVariables: boolean,
+): {
   action: Action;
   reads: Map<string, boolean>;
   names: Values;
@@ -135,13 +147,14 @@ function convert(action: Action): {
     next = { ...action, command: script };
   }
   const which = action.kind === "agent" ? "check script" : action.kind === "script" ? "script" : "command";
-  const unsafe = LEFT.some((left) => left.test(script))
-    ? `its ${which} reads them in a way the update couldn't change`
-    : tooLong
-      ? "it would be too long with the names changed"
-      : inputs.length + reads.size > INPUTS_MAX
-        ? `it would have more than ${INPUTS_MAX} inputs`
-        : null;
+  const unsafe =
+    LEFT.some((left) => left.test(script)) || (anyVariables && mentionsThem(script))
+      ? `its ${which} reads them in a way the update couldn't change`
+      : tooLong
+        ? "it would be too long with the names changed"
+        : inputs.length + reads.size > INPUTS_MAX
+          ? `it would have more than ${INPUTS_MAX} inputs`
+          : null;
   return { action: next, reads, names, unsafe };
 }
 
@@ -154,13 +167,10 @@ const labelOf = (name: string): string => {
   return words.charAt(0).toUpperCase() + words.slice(1);
 };
 
-const quoted = (names: readonly string[]): string => {
-  const all = names.map((name) => `\`${name}\``);
-  return all.length > 1 ? `${all.slice(0, -1).join(", ")} and ${all.at(-1)}` : (all[0] ?? "");
-};
+const listed = (all: readonly string[]): string =>
+  all.length > 1 ? `${all.slice(0, -1).join(", ")} and ${all.at(-1)}` : (all[0] ?? "");
+const quoted = (names: readonly string[]): string => listed(names.map((name) => `\`${name}\``));
 const its = (names: readonly string[]): string => (names.length > 1 ? "its inputs" : "its input");
-const listed = (titles: readonly string[]): string =>
-  titles.length > 1 ? `${titles.slice(0, -1).join(", ")} and ${titles.at(-1)}` : (titles[0] ?? "");
 
 function parsed(text: string | null | undefined): unknown {
   try {
@@ -191,6 +201,60 @@ interface Switch {
   mode: string;
 }
 
+/** What a variable's value is to a read: null when the read finds none. */
+type ValueOf = (values: Values) => string | null;
+
+/** "`key` was `BRD`, `API` in Api and not set in Site.": `value` for every project but the ones in `differ`. */
+function wasText(name: string, value: string | null, differ: readonly Project[], valueOf: ValueOf): string {
+  const said = (is: string | null) => (is === null ? "not set" : is.trim() === "" ? "blank" : `\`${is}\``);
+  const byValue = new Map<string, string[]>();
+  for (const project of differ) {
+    const is = said(valueOf(project.values));
+    byValue.set(is, [...(byValue.get(is) ?? []), project.title]);
+  }
+  const there = [...byValue].map(([is, titles]) => `${is} in ${listed(titles)}`);
+  return `\`${name}\` was ${listed([...(value === null ? [] : [said(value)]), ...there])}.`;
+}
+
+interface Settled {
+  inputs: Input[];
+  /** Read, with a different value in each project and none for all of them. */
+  several: string[];
+  /** Read, with no value anywhere. */
+  none: string[];
+  /** The projects where one of the others had another value than its input, or none. */
+  other: Project[];
+  /** What the values were, wherever one input can't say it: they are gone after this. */
+  were: string[];
+}
+
+/** What the user has to know, of an automation (then it is off there) or of a change that waits for a yes; or null. */
+function whatIsWrong(unsafe: string | null, settled: Settled, proposed: boolean): string | null {
+  const { several, none, other, were } = settled;
+  const say = (text: string) => [text, ...were].join(" ");
+  if (unsafe !== null) {
+    return say(
+      `Variables are gone, and ${unsafe}. ${proposed ? "Ask for a version that reads inputs instead." : "Give it inputs instead, then switch it on."}`,
+    );
+  }
+  const missing = [...several, ...none];
+  if (missing.length > 0) {
+    const why = [
+      ...(several.length > 0 ? [`${quoted(several)} had a different value in each project`] : []),
+      ...(none.length > 0 ? [`${quoted(none)} had no value`] : []),
+    ].join(", and ");
+    const then = proposed ? "once this is applied" : "then switch it on";
+    return say(`Variables are gone, and ${why}. Fill in ${its(missing)}${proposed ? " " : ", "}${then}.`);
+  }
+  if (other.length === 0) return null;
+  const where = listed(other.map((project) => project.title));
+  return say(
+    proposed
+      ? `Variables are gone, and one this reads had another value, or none, in ${where}. Switch it off there unless its input's value is right.`
+      : `It is off in ${where}, where a variable it read had another value, or none.`,
+  );
+}
+
 /** The migration: see the top of the file. It takes the variables away as well. */
 export function variablesToInputs(db: Db): void {
   db.exec("ALTER TABLE sail_custom ADD COLUMN off_because TEXT");
@@ -210,6 +274,13 @@ export function variablesToInputs(db: Db): void {
     project_id: string;
   }>;
   const now = new Date().toISOString();
+  const everyName = [...new Set([board, ...projects.map((p) => p.values)].flatMap((values) => Object.keys(values)))];
+  const allWere = everyName.map((name) => {
+    const valueOf: ValueOf = (values) => (isBlank(values[name]) ? null : values[name]!);
+    const value = valueOf(board);
+    const differ = projects.filter((p) => valueOf(p.values) !== value);
+    return value === null && differ.length === 0 ? `\`${name}\` was blank.` : wasText(name, value, differ, valueOf);
+  });
 
   const rows = db.prepare("SELECT id, action_json, proposal_json FROM sail_custom").all() as Array<{
     id: string;
@@ -233,38 +304,51 @@ export function variablesToInputs(db: Db): void {
       (project) => isOn(modeAt("project", project.id) ?? modeAt("board", "")) || epicsOn(project.id).length > 0,
     );
 
-    /** The inputs for what an action reads, and the variables no one value can be found for, or only for some projects. */
-    const settle = (reads: ReadonlyMap<string, boolean>, names: Values) => {
+    /** What the variables an action reads come to as inputs, which hold one value each. */
+    const settle = (reads: ReadonlyMap<string, boolean>, names: Values, unsafe: string | null): Settled => {
       const among = runsIn.length > 0 ? runsIn : projects;
       const inputs: Input[] = [];
       const several: string[] = [];
       const none: string[] = [];
-      const other = new Map<string, Project>();
+      const other = new Set<Project>();
+      const were: string[] = [];
       for (const [name, needed] of reads) {
         // A read that can do without takes a blank value for one, and none for none.
-        const missing = (values: Values) => (needed ? isBlank(values[name]) : !has(values, name));
-        const found = new Set(among.filter((p) => !missing(p.values)).map((p) => p.values[name]!));
-        const value = missing(board) ? (found.size === 1 ? [...found][0]! : null) : board[name]!;
-        if (value === null) {
-          if (found.size > 1) several.push(name);
-          else if (needed) none.push(name);
-          // Read as one that isn't there, it goes on doing without.
-          else continue;
-        } else {
-          for (const project of runsIn) {
-            if (missing(project.values) || project.values[name] !== value) other.set(project.id, project);
-          }
+        const valueOf: ValueOf = (values) =>
+          (needed ? isBlank(values[name]) : !has(values, name)) ? null : values[name]!;
+        const distinct = (of: readonly Project[]) => [
+          ...new Set(of.map((p) => valueOf(p.values)).filter((value) => value !== null)),
+        ];
+        let found = distinct(among);
+        if (needed && found.length === 0) found = distinct(projects);
+        const value = valueOf(board) ?? (found.length === 1 ? found[0]! : null);
+        if (value === null && found.length > 1) several.push(name);
+        else if (value === null && needed) none.push(name);
+        const differ = projects.filter((p) => valueOf(p.values) !== value);
+        if (differ.length > 0) {
+          were.push(wasText(name, value, differ, valueOf));
+          for (const project of differ) other.add(project);
         }
+        // One that isn't there, and is read as if it may not be, goes on doing without.
+        if (value === null && !needed && found.length === 0) continue;
         inputs.push({ name: names[name]!, label: labelOf(name), type: "text", default: "", value: value ?? "" });
       }
-      return { inputs, several, none, other: [...other.values()] };
+      return {
+        inputs,
+        several,
+        none,
+        other: projects.filter((p) => other.has(p)),
+        // Which ones a script reads can't be told where a read of it can't be seen, so every one is named.
+        were: unsafe === null ? were : allWere,
+      };
     };
 
-    const converted = convert(action);
-    const { inputs, several, none, other } = settle(converted.reads, converted.names);
-    const next = converted.unsafe ? action : { ...converted.action, inputs: [...(action.inputs ?? []), ...inputs] };
+    const converted = convert(action, everyName.length > 0);
+    const settled = settle(converted.reads, converted.names, converted.unsafe);
+    const next = converted.unsafe
+      ? action
+      : { ...converted.action, inputs: [...(action.inputs ?? []), ...settled.inputs] };
 
-    let because: string | null = null;
     const off = (kind: Switch["scope_kind"], id: string) =>
       db
         .prepare(
@@ -273,39 +357,41 @@ export function variablesToInputs(db: Db): void {
            ON CONFLICT (scope_kind, scope_id, automation) DO UPDATE SET mode = 'off', updated_at = excluded.updated_at`,
         )
         .run(kind, id, key, now);
-    if (converted.unsafe || several.length + none.length > 0) {
+    const unusable = converted.unsafe !== null || settled.several.length + settled.none.length > 0;
+    if (unusable) {
       for (const at of switches) if (isOn(at.mode)) off(at.scope_kind, at.scope_id);
-      because = converted.unsafe
-        ? `Variables are gone, and ${converted.unsafe}. Give it inputs instead, then switch it on.`
-        : several.length > 0
-          ? `Variables are gone, and ${quoted(several)} had a different value in each project. Fill in ${its(several)}, then switch it on.`
-          : `Variables are gone, and ${quoted(none)} had no value. Fill in ${its(none)}, then switch it on.`;
-    } else if (other.length > 0) {
-      for (const project of other) {
+    } else {
+      // Off in a project it doesn't run in either, so that switching it on for the board later leaves that one out.
+      for (const project of settled.other) {
         off("project", project.id);
         for (const epic of epicsOn(project.id)) off("epic", epic.id);
       }
-      const names = [...converted.reads.keys()].filter((name) =>
-        other.some((p) => p.values[name] !== inputs.find((i) => i.name === converted.names[name])?.value),
-      );
-      because = `It is off in ${listed(other.map((p) => p.title))}: ${quoted(names)} had another value there, or none.`;
     }
 
-    // A change an agent proposed waits beside it, and is converted the same way as far as it can be.
-    const proposal = parsed(row.proposal_json) as { definition?: { action?: Action } | null } | null;
+    // A change an agent proposed waits beside it, and is converted the same way as far as it can be. Its switches are the
+    // automation's, so what stands in the way goes in its note, which the user reads before saying yes.
+    const proposal = parsed(row.proposal_json) as {
+      definition?: { action?: Action } | null;
+      note?: string;
+    } | null;
+    const warn = (warning: string | null) => {
+      if (proposal && warning) proposal.note = [warning, proposal.note?.trim()].filter(Boolean).join("\n\n");
+    };
     if (proposal?.definition?.action && hasText(proposal.definition.action)) {
-      const change = convert(proposal.definition.action);
+      const change = convert(proposal.definition.action, everyName.length > 0);
+      const found = settle(change.reads, change.names, change.unsafe);
       if (!change.unsafe) {
-        proposal.definition.action = {
-          ...change.action,
-          inputs: [...(change.action.inputs ?? []), ...settle(change.reads, change.names).inputs],
-        };
+        proposal.definition.action = { ...change.action, inputs: [...(change.action.inputs ?? []), ...found.inputs] };
       }
+      warn(whatIsWrong(change.unsafe, found, true));
+    } else if (proposal) {
+      // A new automation that waits for its first yes: the change is the automation itself.
+      warn(whatIsWrong(converted.unsafe, settled, true));
     }
     db.prepare("UPDATE sail_custom SET action_json = ?, proposal_json = ?, off_because = ? WHERE id = ?").run(
       JSON.stringify(next),
       proposal ? JSON.stringify(proposal) : null,
-      because,
+      whatIsWrong(converted.unsafe, settled, false),
       row.id,
     );
   }

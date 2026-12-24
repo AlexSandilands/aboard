@@ -946,8 +946,21 @@ export function checkCustomDefinition(def: Pick<CustomDefinition, "trigger" | "f
     const named = placeholdersIn(action.command)[0];
     if (named) return notFilledIn(named, "Shell commands aren't", "them", false);
   }
+  const text = action.kind === "agent" ? (action.check?.body ?? "") : "body" in action ? action.body : action.command;
+  if (READS_VARIABLES.test(text)) {
+    const what = action.kind === "agent" ? "check script" : action.kind === "script" ? "script" : "command";
+    return `The ${what} reads variables, which are gone: give the automation an input, and read ${inputEnvName("<name>")}${
+      action.kind === "shell" ? "" : " (or ctx.inputs)"
+    }`;
+  }
   return null;
 }
+
+/** How a script or command read an automation variable, back when there were any: it would find nothing now. */
+const READS_VARIABLES = new RegExp(
+  `\\b${brandEnv("VAR_")}|\\bctx\\s*(?:\\??\\.vars\\b(?!\\s*\\()|\\[\\s*["']vars["'])`,
+  "i",
+);
 
 /** Why a script or command can't name a placeholder, and what to read instead. */
 function notFilledIn(named: string, subject: string, them: string, isScript: boolean): string {

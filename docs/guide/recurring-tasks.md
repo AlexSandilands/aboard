@@ -42,5 +42,6 @@ where it was off were switched off (they show as **Paused**), so nothing starts 
 rule on to bring it back.
 
 Rules used to make their tasks from a template. When you upgraded, each rule got its template's title, description and
-labels as its own, with the template's plan added to the details as a list. A rule whose template was gone is switched
+labels as its own, with the template's plan added to the details as a list. The template's suggested model isn't kept:
+give the rule a label that picks a [custom model](settings.md#models) if its tasks need one. A rule whose template was gone is switched
 off, titled with the rule's name.

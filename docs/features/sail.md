@@ -506,7 +506,7 @@ switches nothing on either: what it saves stays off until the owner says yes ([d
 | Route                                                                                                     | Does                                                                                                                                                                                                                                            |
 | --------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `GET /api/sail`                                                                                           | Pause, engine settings and the catalogue (with each automation's group, field descriptors and defaults), plus today's agent runs and spend, Needs you, auto-pauses, tuning hints and each automation's last finished run, for the settings page |
-| `PATCH /api/sail/engine`                                                                                  | Updates engine settings; `quietHours` may be partial                                                                                                                                                                                            |
+| `PATCH /api/sail/engine`                                                                                  | Updates engine settings; `agentDefaults` may be partial                                                                                                                                                                                         |
 | `POST /api/sail/pause`, `/resume`                                                                         | Pause Sail, and back                                                                                                                                                                                                                            |
 | `GET /api/sail/fleet`                                                                                     | Each connected machine that runs Sail: its limits, whether it has the latest settings and Pause Sail, its runs today                                                                                                                            |
 | `PUT /api/sail/fleet/:id/limits`                                                                          | A machine's own limits, partially; `{"reset": true}` goes back to the board's                                                                                                                                                                   |
@@ -1903,14 +1903,19 @@ it too:
 - Each variable an action reads becomes an input of the same name (numbered when the action has one), and its reads are
   rewritten: `{{vars.x}}`, `vars.x`, `vars["x"]` and `<PREFIX>_VAR_X`, in prompts, commands, scripts, check scripts and
   proposed changes.
-- The input holds the value for every project, else the one value its projects share. In a project where it was another
-  value, or none, the automation is switched off; with no one value at all, it is switched off everywhere.
+- The input holds the value for every project, else the one value its projects share. In every project where it was
+  another value, or none, the automation is switched off, whether or not it ran there; with no one value at all, it is
+  switched off everywhere.
 - A script whose reads can't all be seen (a name built at run time, `ctx.vars` passed on whole) isn't rewritten: the
-  automation is switched off everywhere.
-- `offBecause` on the automation says why it was switched off. Its page shows it until the user edits the automation or
-  switches it on.
+  automation is switched off everywhere. On a board that has variables, any other mention of `vars` outside a comment
+  counts as one.
+- `offBecause` on the automation says why it was switched off, and what the values were that its inputs don't hold, as
+  they are gone from everywhere else. Its page shows it until the user edits the automation or switches it on.
+- A proposed change has no switches of its own, so the same text goes at the top of its note, which the user reads
+  before saying yes.
 
-A file or a draft that still reads a variable is refused, and told to use an input.
+An automation, a file or a draft that reads a variable as they were documented (`{{vars.x}}`, `ctx.vars`, `ctx["vars"]`,
+`<PREFIX>_VAR_X`) can't be saved, and is told to use an input (`checkCustomDefinition`).
 
 #### Check scripts
 

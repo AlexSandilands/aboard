@@ -522,6 +522,21 @@ describe("where an action runs", () => {
     const shell = CustomAction.parse({ kind: "shell", command: "echo {{inputs.days}}" });
     expect(checkCustomDefinition({ trigger, filters, action: shell })).toMatch(inputEnvName("days"));
   });
+
+  it("refuses a script, check script or command that reads a variable, which would find nothing", () => {
+    const filters = { labels: [], epicTasks: true };
+    const problem = (action: unknown, trigger: unknown = { kind: "blocker_finished" }) =>
+      checkCustomDefinition({ trigger: CustomTrigger.parse(trigger), filters, action: CustomAction.parse(action) });
+    const script = (language: string, body: string) => problem({ kind: "script", language, body });
+    expect(script("python", "k = ctx['vars']['jira_key']")).toMatch(/The script reads variables, which are gone/);
+    expect(script("node", "const k = ctx.vars?.jira_key;")).toMatch(/or ctx\.inputs/);
+    expect(problem({ kind: "shell", command: "echo $" + brandEnv("VAR_JIRA_KEY") })).toMatch(/The command reads/);
+    const check = { language: "python", body: "print(ctx['vars']['a'])", timeoutSeconds: 60 };
+    const hourly = { kind: "schedule", schedule: { kind: "hourly", everyHours: 1 } };
+    expect(problem({ kind: "agent", prompt: "Do {{item.key}}", check }, hourly)).toMatch(/The check script reads/);
+    // A script's own names aren't variables.
+    expect(script("node", "config.vars.x; const vars = 1; process.env." + brandEnv("VARIANT"))).toBeNull();
+  });
 });
 
 describe("inputs on shell and script actions", () => {

@@ -176,7 +176,18 @@ describe("a variable with more than one value", () => {
     const { action, because, modes } = b.read();
     expect(action.inputs[0].value).toBe("BRD");
     expect(modes).toEqual({ board: "preview", api: "off", site: "off" });
-    expect(because).toBe("It is off in Api and Site: `key` had another value there, or none.");
+    expect(because).toBe(
+      "It is off in Api and Site, where a variable it read had another value, or none. `key` was `BRD`, `API` in Api and not set in Site.",
+    );
+  });
+
+  it("is switched off there too when the automation is off, so switching it on later leaves that project out", () => {
+    const b = boardWith({ key: "BRD" }, { Api: { key: "API" }, Blog: {} });
+    b.custom(read);
+    const { action, because, modes } = b.read();
+    expect(action.inputs[0].value).toBe("BRD");
+    expect(modes).toEqual({ api: "off" });
+    expect(because).toContain("`API` in Api");
   });
 
   it("takes the one value its projects share when the board has none, off where there is none", () => {
@@ -188,14 +199,16 @@ describe("a variable with more than one value", () => {
     expect(modes).toEqual({ board: "on", site: "off" });
   });
 
-  it("only counts the projects it runs in", () => {
+  it("takes the value of the projects it runs in, off in the others", () => {
     const b = boardWith({}, { Api: { key: "ONE" }, Blog: { key: "TWO" } });
     b.custom(read);
     b.on("api", "on");
     const { action, because, modes } = b.read();
     expect(action.inputs[0].value).toBe("ONE");
-    expect(modes).toEqual({ api: "on" });
-    expect(because).toBeNull();
+    expect(modes).toEqual({ api: "on", blog: "off" });
+    expect(because).toBe(
+      "It is off in Blog, where a variable it read had another value, or none. `key` was `ONE` and `TWO` in Blog.",
+    );
   });
 
   it("is switched off everywhere when its projects differ and the board has none", () => {
@@ -207,7 +220,7 @@ describe("a variable with more than one value", () => {
     expect(action.inputs[0].value).toBe("");
     expect(modes).toEqual({ api: "off", blog: "off" });
     expect(because).toBe(
-      "Variables are gone, and `key` had a different value in each project. Fill in its input, then switch it on.",
+      "Variables are gone, and `key` had a different value in each project. Fill in its input, then switch it on. `key` was `ONE` in Api and `TWO` in Blog.",
     );
   });
 
@@ -218,6 +231,25 @@ describe("a variable with more than one value", () => {
     const { because, modes } = b.read();
     expect(modes).toEqual({ board: "off" });
     expect(because).toBe("Variables are gone, and `a` and `b` had no value. Fill in its inputs, then switch it on.");
+  });
+
+  it("says which had several values and which had none", () => {
+    const b = boardWith({}, { Api: { a: "ONE" }, Blog: { a: "TWO" } });
+    b.custom(agent("{{vars.a}} {{vars.b}}"));
+    b.on("", "on");
+    expect(b.read().because).toBe(
+      "Variables are gone, and `a` had a different value in each project, and `b` had no value. Fill in its inputs, then switch it on. `a` was `ONE` in Api and `TWO` in Blog.",
+    );
+  });
+
+  it("is off where a value it can do without is there, when it runs where it isn't", () => {
+    const b = boardWith({}, { Api: {}, Blog: { extra: "x" } });
+    b.custom(script("python", `print(ctx["vars"].get("extra", "none"))`));
+    b.on("api", "on");
+    const { action, because, modes } = b.read();
+    expect(action.inputs).toEqual([]);
+    expect(modes).toEqual({ api: "on", blog: "off" });
+    expect(because).toContain("`extra` was `x` in Blog.");
   });
 
   it("goes on doing without one it only reads when it is there", () => {
@@ -257,6 +289,10 @@ describe("a read the update can't change", () => {
     ["a name made as it runs", "python", "print(ctx['vars'][name])"],
     ["taken apart", "node", "const { vars } = ctx;"],
     ["an environment name made as it runs", "python", `os.environ["${env("VAR_")}" + name]`],
+    ["a template literal", "node", "const k = ctx[`vars`].key;"],
+    ["a jq filter", "sh", "jq -r '{vars} | .[] | .key'"],
+    ["a property by its name", "powershell", "$ctx | Select-Object -ExpandProperty vars"],
+    ["a search of the environment", "sh", "env | grep '_VAR_'"],
   ])("switches it off as written, and says why: %s", (_what, language, body) => {
     const b = boardWith({ key: "BRD" });
     b.custom(script(language, body));
@@ -265,6 +301,22 @@ describe("a read the update can't change", () => {
     expect(action).toEqual(script(language, body));
     expect(modes).toEqual({ board: "off" });
     expect(because).toMatch(/its script reads them in a way the update couldn't change\. Give it inputs instead/);
+    expect(because).toMatch(/`key` was `BRD`\.$/);
+  });
+
+  it("names every variable, with each project's value", () => {
+    const b = boardWith({ key: "BRD", empty: "" }, { Api: { key: "API" }, Blog: {} });
+    b.custom(script("node", "const v = ctx.vars;"));
+    expect(b.read().because).toMatch(/`key` was `BRD` and `API` in Api\. `empty` was blank\.$/);
+  });
+
+  it("doesn't count a script's own word, in a comment, a flag or on a board with no variables", () => {
+    const commented = boardWith({ key: "BRD" });
+    commented.custom(script("sh", "# needs these env vars\nansible --extra-vars x=1\necho $MY_VAR_X"));
+    expect(commented.read().because).toBeNull();
+    const none = boardWith({});
+    none.custom(script("node", "const vars = 1;"));
+    expect(none.read().because).toBeNull();
   });
 
   it("isn't one when only what the app started the script with says so, which goes, or another name does", () => {
@@ -317,5 +369,36 @@ describe("a change that waits for a yes", () => {
       definition: { action: { prompt: "Say {{inputs.key}}", inputs: [input("key", "Key", "BRD")] } },
       note: "",
     });
+  });
+
+  it("says in its note what an input can't hold, and leaves the automation's switches", () => {
+    const b = boardWith({ key: "BRD" }, { Api: { key: "API" } });
+    b.custom(agent("Say hi"), { definition: { name: "Sync", action: agent("Say {{vars.key}}") }, note: "Better" });
+    b.on("", "on");
+    const { proposal, because, modes } = b.read();
+    expect(proposal.definition.action.inputs).toEqual([input("key", "Key", "BRD")]);
+    expect(proposal.note).toBe(
+      "Variables are gone, and one this reads had another value, or none, in Api. Switch it off there unless its input's value is right. `key` was `BRD` and `API` in Api.\n\nBetter",
+    );
+    expect(because).toBeNull();
+    expect(modes).toEqual({ board: "on" });
+  });
+
+  it("stays as written when its script can't be changed, and says so", () => {
+    const b = boardWith({ key: "BRD" });
+    const action = script("node", "const v = ctx.vars;");
+    b.custom(agent("Say hi"), { definition: { name: "Sync", action }, note: "" });
+    const { proposal, because } = b.read();
+    expect(proposal.definition.action).toEqual(action);
+    expect(proposal.note).toMatch(/its script reads them in a way .* Ask for a version that reads inputs instead\./);
+    expect(because).toBeNull();
+  });
+
+  it("says it of a new automation that waits for its first yes", () => {
+    const b = boardWith({}, { Api: { key: "ONE" }, Blog: { key: "TWO" } });
+    b.custom(agent("Say {{vars.key}}"), { definition: null, note: "" });
+    expect(b.read().proposal.note).toBe(
+      "Variables are gone, and `key` had a different value in each project. Fill in its input once this is applied. `key` was `ONE` in Api and `TWO` in Blog.",
+    );
   });
 });

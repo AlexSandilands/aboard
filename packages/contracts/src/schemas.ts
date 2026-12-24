@@ -1350,7 +1350,6 @@ export const UpdateSettingsInput = z.object({
   keybindings: KeybindingOverrides.optional(),
   socialNetwork: z.boolean().optional(),
   trashRetentionDays: TrashRetentionDays.optional(),
-  /** Replaces the whole set of price overrides. */
   /** A cloud server's only. */
   timeZone: TimeZone.optional(),
   backupEnabled: z.boolean().optional(),
