@@ -442,7 +442,7 @@ runs; PRs, sessions and reviews aren't backdated, so those charts stay flat).
 | `apps/web/src/components/stats/ModelsTable.tsx`, `models.logic.ts` | The Models section's table, its grouping and metric picker; bands, phase shares and metric formats |
 | `apps/web/src/components/stats/StatsSearch.tsx` | The rail's search box and its results |
 | `apps/web/src/components/stats/statsNav.logic.ts` | `STATS_SECTIONS` (section and card ids, rail labels), `visibleStatsCards`, `statsSectionOf`, `searchStatsNav` (tested) |
-| `apps/web/src/hooks/useScrollSpy.ts`, `scrollSpy.logic.ts` | The scroll-spy shared with Settings and the task's side nav, the jump (`useScrollSpyJump`), `afterScroll` (the logic is tested) |
+| `apps/web/src/hooks/useScrollSpy.ts`, `scrollSpy.logic.ts` | The scroll-spy shared with the task's side nav, the jump (`useScrollSpyJump`), `afterScroll` (the logic is tested) |
 | `apps/web/src/components/stats/{WeeklyBars,TrendLine,KpiTile,chartParts}.tsx` | The SVG charts and what they share |
 | `apps/web/src/components/stats/CostBarCell.tsx` | The cost cell of the stats tables: a bar on a fixed track and the figure in whole dollars |
 | `apps/web/src/components/stats/useChartPrefs.ts` | A card's remembered hidden series and scale, handed to its chart through context |

@@ -74,7 +74,7 @@ and sends the run there as a task-less job; the machine runs its own CLI and ans
   for every system: it names the system and the key, says to read only, and puts the system's `importInstructions`
   (how to read its tickets, what an epic is, how to find its children) in a fenced configuration block, written by the
   user and not by anyone who can edit tickets. If the system lists no import tools, the import fails before running
-  with "Add import tools to <system> in Settings → Integrations → Ticket systems". If the model has no tool that works,
+  with "Add import tools to <system> in Settings → Source control & issues → Ticket systems". If the model has no tool that works,
   or can't read the ticket, it fails and says why.
   A ticket run also sets `MCP_CONNECTION_NONBLOCKING=false` in the CLI's environment (`importEnv`). `claude -p`
   connects MCP servers in the background, and `--tools ""` also drops `ToolSearch`, which is what would wait for a
@@ -213,8 +213,7 @@ the write-looking ones by the same list.
 Claude Code's allow rules take a glob only after a literal `mcp__<server>__` prefix (a `*` in the server
 part is skipped), so "any read-only tool on any server" can't be written, and the board doesn't guess tool names for a
 tracker it knows nothing about. The run is allowed only the system's **import tools** (`importTools`, rules like
-`mcp__atlassian__getJiraIssue`, as custom automations take them), set per system under **Settings → Integrations →
-Ticket systems**. The presets leave them empty, because the server's name is the user's.
+`mcp__atlassian__getJiraIssue`, as custom automations take them), set per system under **Settings → Source control & issues → Ticket systems**. The presets leave them empty, because the server's name is the user's.
 
 `dontAsk` denies what nothing allows, but it does allow whatever the user's own settings already allow, and a
 blanket rule such as `mcp__atlassian` there would let an injected request create or comment on a ticket. So
@@ -272,7 +271,7 @@ cache; nothing polls an issue, so a restored `issue` link shows no open/closed b
 
 ### Settings
 
-Settings → Tasks → New tasks → **Issue import** (`IssueImportSection`): Fill in imported tasks, and Budget per import
+Settings → Source control & issues → **Issue import** (`IssueImportSection`): Fill in imported tasks, and Budget per import
 while it is on.
 
 | Setting                | Default | What it does                                                          |
@@ -291,8 +290,7 @@ lock a run down to read untrusted input: Claude Code, Antigravity, or Codex with
 needs the user's own MCP servers (`IMPORT_TICKET_NEEDS`, `userMcp`), so it runs only on the provider chosen for them,
 and a model typed for Issue import on another provider refuses it. With no such provider, a GitHub issue imports
 as written (the log says why) and a ticket import fails with the reason. A tier runs its model for that provider at
-its effort; a tier with none leaves `--model` off, so the CLI's own default runs. It is set under Settings → Agents →
-Operations, whose line says which model it resolves to. It was `issueImportModel` (default `haiku`) before 041_operation_models, which moved a saved one
+its effort; a tier with none leaves `--model` off, so the CLI's own default runs. It is set under Settings → Models → Operations, whose line says which model it resolves to. It was `issueImportModel` (default `haiku`) before 041_operation_models, which moved a saved one
 over as that model on Claude Code; an install that never saved one now runs the light tier.
 
 ## Decisions
@@ -361,4 +359,4 @@ over as that model on Claude Code; an install that never saved one now runs the 
 | `apps/web/src/components/command/palette.logic.ts` | `issueImportRow`                                                |
 | `apps/web/src/components/task/ImportCallout.tsx`   | Pending and failed states in the panel; an epic's progress      |
 | `apps/web/src/components/settings/issueImport.logic.ts` | `parseToolList`, a ticket system's import tools as typed     |
-| `apps/web/src/components/settings/IssueImportSection.tsx` | Settings → Tasks → Issue import                            |
+| `apps/web/src/components/settings/IssueImportSection.tsx` | Settings → Source control & issues → Issue import                            |

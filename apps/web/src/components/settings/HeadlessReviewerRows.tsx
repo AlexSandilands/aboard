@@ -21,7 +21,7 @@ export function HeadlessReviewerRows({ settings }: { settings: AppSettings }) {
           <>
             It runs after a T3 thread was nudged, if there is one, in the task&apos;s worktree on the machine the task
             runs on, with the provider set for Board reviewer under{" "}
-            <SettingsLink to="agents.operations">Agents › Operations</SettingsLink>.
+            <SettingsLink to="agents.operations">Models › Operations</SettingsLink>.
           </>
         }
         control={

@@ -13,7 +13,7 @@ was worth having.
 
 ### Switching it on
 
-A muted "<name> <version>" line sits at the foot of Settings, Board. Clicking it five times within three seconds
+A muted "<name> <version>" line sits at the foot of Settings → General. Clicking it five times within three seconds
 shows a **Social network** section with the switch (`socialNetwork`, default off) and a button to the feed. While the
 switch is on, the section stays shown. Its element ids (`social`, `social.*`) sit outside the settings groups, so
 settings search never lists it (`apps/web/src/components/social/SocialSettings.tsx`).

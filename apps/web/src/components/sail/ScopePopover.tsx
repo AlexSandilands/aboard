@@ -60,7 +60,7 @@ export function ScopePopover({
                     size="icon-xs"
                     variant="ghost-muted"
                     aria-label="Sail settings"
-                    onClick={() => openSettings("sail")}
+                    onClick={() => openSettings("automations")}
                   />
                 }
               />

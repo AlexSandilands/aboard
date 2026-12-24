@@ -103,8 +103,7 @@ describe("what a machine asks", () => {
 describe("a machine of a server with several boards", { timeout: 30_000 }, () => {
   it("keeps a board whose store on a machine has a worktree with changes that aren't committed", async () => {
     const server = await start({});
-    const home = server.boards!.defaultId();
-    const side = (await server.boards!.create({ name: "Side", color: 3 }, home)).id;
+    const side = (await server.boards!.create({ name: "Side", color: 3 })).id;
     const runner = await start({ role: "runner" });
     const runnerHome = (runner.ctx.config as Config).homeDir;
     createConnectionFile(runnerHome).write({
@@ -137,7 +136,7 @@ describe("a machine of a server with several boards", { timeout: 30_000 }, () =>
   it("works for every board over one connection, each with a store of its own there", async () => {
     const server = await start({});
     const home = server.boards!.defaultId();
-    const side = (await server.boards!.create({ name: "Side", color: 3 }, home)).id;
+    const side = (await server.boards!.create({ name: "Side", color: 3 })).id;
     const runner = await start({ role: "runner" });
     createConnectionFile((runner.ctx.config as Config).homeDir).write({
       url: server.url,
@@ -206,7 +205,7 @@ describe("a machine of a server with several boards", { timeout: 30_000 }, () =>
   it("is online on the Devices list of every board, an archived one too, by the one connection they share", async () => {
     const server = await start({});
     const home = server.boards!.defaultId();
-    const side = (await server.boards!.create({ name: "Side", color: 3 }, home)).id;
+    const side = (await server.boards!.create({ name: "Side", color: 3 })).id;
     const runner = await start({ role: "runner" });
     const made = await credential(server);
     createConnectionFile((runner.ctx.config as Config).homeDir).write({
@@ -237,7 +236,7 @@ describe("a machine of a server with several boards", { timeout: 30_000 }, () =>
   it("is removed from every board when one removes it, which gives its tasks back there too", async () => {
     const server = await start({});
     const home = server.boards!.defaultId();
-    const side = (await server.boards!.create({ name: "Side", color: 3 }, home)).id;
+    const side = (await server.boards!.create({ name: "Side", color: 3 })).id;
     const runner = await start({ role: "runner" });
     createConnectionFile((runner.ctx.config as Config).homeDir).write({
       url: server.url,
@@ -272,7 +271,7 @@ describe("a machine of a server with several boards", { timeout: 30_000 }, () =>
   it("takes a new install in a wiped machine's place on every board, each keeping there what the old one held for it", async () => {
     const server = await start({});
     const home = server.boards!.defaultId();
-    const side = (await server.boards!.create({ name: "Side", color: 3 }, home)).id;
+    const side = (await server.boards!.create({ name: "Side", color: 3 })).id;
     const main = boardCtx(server, home);
     const other = boardCtx(server, side);
     const connect = async (name: string, board: AppContext, at: string) => {
@@ -327,7 +326,7 @@ describe("a machine of a server with several boards", { timeout: 30_000 }, () =>
   it("takes no new work from a board it is switched off for, finishes what it holds for it, and is on for a new board", async () => {
     const server = await start({});
     const home = server.boards!.defaultId();
-    const side = (await server.boards!.create({ name: "Side", color: 3 }, home)).id;
+    const side = (await server.boards!.create({ name: "Side", color: 3 })).id;
     const runner = await start({ role: "runner" });
     createConnectionFile((runner.ctx.config as Config).homeDir).write({
       url: server.url,
@@ -379,7 +378,7 @@ describe("a machine of a server with several boards", { timeout: 30_000 }, () =>
     expect(other.services.holds.get(next.id)?.machineId).toBe(machine.id);
 
     // A board made since works with it from the start.
-    const third = (await server.boards!.create({ name: "Third", color: 5 }, home)).id;
+    const third = (await server.boards!.create({ name: "Third", color: 5 })).id;
     await until(() =>
       expect(machinesOn(boardCtx(server, third))[0]).toMatchObject({
         id: machine.id,
@@ -391,7 +390,7 @@ describe("a machine of a server with several boards", { timeout: 30_000 }, () =>
   it("shares its session history or not for every board, and each board tells its store there", async () => {
     const server = await start({});
     const home = server.boards!.defaultId();
-    const side = (await server.boards!.create({ name: "Side", color: 3 }, home)).id;
+    const side = (await server.boards!.create({ name: "Side", color: 3 })).id;
     const runner = await start({ role: "runner" });
     createConnectionFile((runner.ctx.config as Config).homeDir).write({
       url: server.url,
@@ -429,10 +428,36 @@ describe("a machine of a server with several boards", { timeout: 30_000 }, () =>
     );
   });
 
+  it("is sent what one board changes for every board with the others' work too", async () => {
+    const server = await start({});
+    const home = server.boards!.defaultId();
+    const side = (await server.boards!.create({ name: "Side", color: 3 })).id;
+    const runner = await start({ role: "runner" });
+    createConnectionFile((runner.ctx.config as Config).homeDir).write({
+      url: server.url,
+      token: (await credential(server)).token,
+      board: { instanceId: server.ctx.instanceId, name: "board" },
+    });
+    const [main, other] = [boardCtx(server, home), boardCtx(server, side)];
+    const machine = await until(() => {
+      const [found] = machinesOn(main);
+      expect(found?.connection).toBe("connected");
+      expect(machinesOn(other)[0]?.connection).toBe("connected");
+      return found!;
+    });
+    other.services.settings.update({ reviewMaxRounds: 7 });
+    for (const ctx of [main, other]) await ctx.integrations.remoteWork.syncSettings(machine.id);
+    await until(() => {
+      for (const board of [null, side]) {
+        expect(storeOf(runner, board)?.services.settings.get().reviewMaxRounds).toBe(7);
+      }
+    });
+  });
+
   it("goes by the machine alone again for the board that is left running, and keeps what was set for later", async () => {
     const server = await start({});
     const home = server.boards!.defaultId();
-    const side = (await server.boards!.create({ name: "Side", color: 3 }, home)).id;
+    const side = (await server.boards!.create({ name: "Side", color: 3 })).id;
     const runner = await start({ role: "runner" });
     createConnectionFile((runner.ctx.config as Config).homeDir).write({
       url: server.url,
@@ -479,9 +504,8 @@ describe("a machine of a server with several boards", { timeout: 30_000 }, () =>
 
   it("takes its tasks back when their board is archived, and drops its store of a board that is deleted", async () => {
     const server = await start({});
-    const home = server.boards!.defaultId();
-    const side = (await server.boards!.create({ name: "Side", color: 3 }, home)).id;
-    const spare = (await server.boards!.create({ name: "Spare", color: 4 }, home)).id;
+    const side = (await server.boards!.create({ name: "Side", color: 3 })).id;
+    const spare = (await server.boards!.create({ name: "Spare", color: 4 })).id;
     const runner = await start({ role: "runner" });
     createConnectionFile((runner.ctx.config as Config).homeDir).write({
       url: server.url,
@@ -524,7 +548,7 @@ describe("a machine of a server with several boards", { timeout: 30_000 }, () =>
   it("goes on routing its agents' calls to the other boards once the board it first joined is archived", async () => {
     const server = await start({});
     const home = server.boards!.defaultId();
-    const side = (await server.boards!.create({ name: "Side", color: 3 }, home)).id;
+    const side = (await server.boards!.create({ name: "Side", color: 3 })).id;
     const runner = await start({ role: "runner" });
     createConnectionFile((runner.ctx.config as Config).homeDir).write({
       url: server.url,
@@ -559,7 +583,7 @@ describe("a machine of a server with several boards", { timeout: 30_000 }, () =>
   it("goes on routing task numbers to the boards that run once another board is archived", async () => {
     const server = await start({});
     const home = server.boards!.defaultId();
-    const side = (await server.boards!.create({ name: "Side", color: 3 }, home)).id;
+    const side = (await server.boards!.create({ name: "Side", color: 3 })).id;
     const runner = await start({ role: "runner" });
     createConnectionFile((runner.ctx.config as Config).homeDir).write({
       url: server.url,
@@ -597,7 +621,7 @@ describe("a machine of a server with several boards", { timeout: 30_000 }, () =>
       dbPath: config.dbPath,
     });
     const home = server.boards!.defaultId();
-    const side = (await server.boards!.create({ name: "Side", color: 3 }, home)).id;
+    const side = (await server.boards!.create({ name: "Side", color: 3 })).id;
     await server.close();
     writeFileSync(join(config.homeDir, "boards", side, "data.sqlite"), "not a database");
 
@@ -616,7 +640,7 @@ describe("a machine of a server with several boards", { timeout: 30_000 }, () =>
   it("has one set of limits for every board, under which each board can ask for less for itself", async () => {
     const server = await start({});
     const home = server.boards!.defaultId();
-    const side = (await server.boards!.create({ name: "Side", color: 3 }, home)).id;
+    const side = (await server.boards!.create({ name: "Side", color: 3 })).id;
     const runner = await start({ role: "runner" });
     createConnectionFile((runner.ctx.config as Config).homeDir).write({
       url: server.url,
@@ -681,7 +705,7 @@ describe("a machine of a server with several boards", { timeout: 30_000 }, () =>
   it("fills its limit for all boards with any board's work, and a board that wants more waits its turn", async () => {
     const server = await start({});
     const home = server.boards!.defaultId();
-    const side = (await server.boards!.create({ name: "Side", color: 3 }, home)).id;
+    const side = (await server.boards!.create({ name: "Side", color: 3 })).id;
     const runner = await start({ role: "runner" });
     createConnectionFile((runner.ctx.config as Config).homeDir).write({
       url: server.url,
@@ -762,7 +786,7 @@ describe("a machine's trust lowered on a server with several boards (M40)", { ti
   async function twoBoards() {
     const server = await start({});
     const home = server.boards!.defaultId();
-    const side = (await server.boards!.create({ name: "Side", color: 3 }, home)).id;
+    const side = (await server.boards!.create({ name: "Side", color: 3 })).id;
     const runner = await start({ role: "runner" });
     const added = await credential(server);
     createConnectionFile((runner.ctx.config as Config).homeDir).write({

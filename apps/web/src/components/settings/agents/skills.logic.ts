@@ -7,7 +7,7 @@ import {
 } from "@repo/contracts";
 import type { StatusTone } from "../shell/settingsLayout";
 
-// Settings › Agents › Skills (docs/features/mcp.md#the-boards-skills): the board's skills in groups, and how each
+// Settings › Skills (docs/features/mcp.md#the-boards-skills): the board's skills in groups, and how each
 // machine stands with them.
 
 const GROUP_LABELS: Record<SkillSource, string> = {

@@ -52,8 +52,8 @@ export const RUNNER_FIELDS: SailField[] = [
     key: "modelChoice",
     label: "Model",
     kind: "model",
-    help: "From Agents → Operations unless set here.",
-    info: "Inherit uses the board's model for this kind of run, else the task's own: a custom model one of its labels picks, else its suggested tier. Models are set in Settings → Agents → Models.",
+    help: "From Models → Operations unless set here.",
+    info: "Inherit uses the board's model for this kind of run, else the task's own: a custom model one of its labels picks, else its suggested tier. Models are set in Settings → Models.",
   },
   {
     key: "budgetUsd",

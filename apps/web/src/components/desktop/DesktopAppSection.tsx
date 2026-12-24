@@ -12,7 +12,7 @@ import { useDesktopBoards, type DesktopBoardsControl } from "./useDesktopBoards"
 import { useDesktopUpdate, type DesktopUpdate } from "./useDesktopUpdate";
 import { useReleaseNotes, type ReleaseNotes } from "./useReleaseNotes";
 
-/** Settings → Board → Desktop app: the app's version and its updates. Only in the desktop shell. */
+/** Settings → General → Desktop app: the app's version and its updates. Only in the desktop shell. */
 export function DesktopAppSection() {
   const update = useDesktopUpdate();
   // Null in a shell from before release notes, which then has no rows for them.

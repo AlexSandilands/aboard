@@ -108,9 +108,12 @@ describe("the page's event stream", () => {
     const notifications = cached(["notifications"]);
     client.setQueryData(["task", "t1"], { title: "Gone" });
     const settings = cached(["settings"]);
+    const sail = cached(["sail"]);
 
     source().send({ type: "boards.changed" });
     expect(boards()).toBe(true);
+    // Its automations name the other boards.
+    expect(sail()).toBe(true);
     expect(notifications()).toBe(false);
     source().send({ type: "task.deleted", taskId: "t1" });
     expect(notifications()).toBe(true);

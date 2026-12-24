@@ -44,7 +44,7 @@ function status({ config, out }: ShareSessionsDeps, machine: boolean): void {
     return;
   }
   if (board === null) out("The board: hasn't sent its switch for this machine yet.");
-  else out(`The board: ${onOff(board)}, as it last sent it (under Fleet in its Settings).`);
+  else out(`The board: ${onOff(board)}, as it last sent it (in its Settings → Cortex).`);
   out(
     machine && board !== false
       ? "Its sessions' transcripts can be read from elsewhere."

@@ -36,6 +36,10 @@ export function useBoards() {
   });
 }
 
+/** Whether the server has several boards at work, so what they share is said to count for all of them. */
+export const useSeveralBoards = (): boolean =>
+  (useBoards().data?.boards.filter((b) => b.archivedAt === null).length ?? 0) > 1;
+
 /** Loads a board's own pages, on the page that is open if `samePage`. */
 export function goToBoard(board: Pick<ListedBoard, "path">, { samePage = false } = {}): void {
   const { search, hash } = window.location;

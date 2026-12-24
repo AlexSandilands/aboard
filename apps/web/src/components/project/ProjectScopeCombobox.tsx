@@ -158,7 +158,7 @@ export function ProjectScopeCombobox({
                       if (!project || !projectSettings) return;
                       event.preventDefault();
                       setOpen(false);
-                      openSettings("project", { project: project.id });
+                      openSettings("projects", { project: project.id });
                     }}
                   >
                     {/* A plain tick in a fixed slot, so the icons and names line up whether or not a row is ticked. */}
@@ -186,7 +186,7 @@ export function ProjectScopeCombobox({
                         onClick={(event) => {
                           event.stopPropagation();
                           setOpen(false);
-                          openSettings("project", { project: project.id });
+                          openSettings("projects", { project: project.id });
                         }}
                       >
                         <SettingsIcon className="size-3.5" />

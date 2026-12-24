@@ -140,7 +140,7 @@ export function retryRefusal(run: SailRun, services: Services | undefined): stri
 /**
  * Task sessions: one Sail run per request Orchestrate's start_task_session made, which starts a new agent session
  * on the task through the runner, on the runner its Sessions it starts setting picks and, headless, on the provider and
- * model Settings → Agents gives `taskRun`. It is part of Orchestrate: on wherever Orchestrate is, with its settings,
+ * model Settings → Models gives `taskRun`. It is part of Orchestrate: on wherever Orchestrate is, with its settings,
  * and listed under it. The engine adds pause, quiet hours and the caps; a request still held after
  * TASK_SESSION_REQUEST_TTL_MS, or whose project Orchestrate is no longer on in, is dropped.
  */

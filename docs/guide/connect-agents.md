@@ -53,8 +53,7 @@ The server explains the basics when an agent connects. For the full workflow:
 
 - **Claude Code, Codex, Antigravity:** nothing to copy. The board installs its skills, the workflow
   (`aboard`) and how to write a good [custom automation](custom-automations.md#asking-an-agent-for-one)
-  (`aboard-automations`), into the global skills folder of each agent you switched on under **Settings → Agents →
-  Providers**, on every machine, and keeps them current after an update. **Settings → Agents → Skills** lists them,
+  (`aboard-automations`), into the global skills folder of each agent you switched on under **Settings → Providers**, on every machine, and keeps them current after an update. **Settings → Skills** lists them,
   says how each machine stands and has **Sync now**; add skills of your own there too.
 - **Other agents:** paste [`skills/aboard/AGENTS-snippet.md`](../../skills/aboard/AGENTS-snippet.md) into your
   `AGENTS.md` or `CLAUDE.md`. Paste it again after an update, since tools get renamed and an old copy sends agents to
@@ -71,9 +70,8 @@ that only your computer may know, such as an alias from your SSH config: the pro
 
 ## Antigravity
 
-Switch **Antigravity** on in **Settings → Agents → Providers** for Google's `agy` CLI. Each machine finds `agy` on its
-PATH (it never runs the `antigravity` command, which is the Antigravity app), and its card under **Settings →
-Server → Fleet** says whether it is ready there. Register the server with the `agy mcp add` line above.
+Switch **Antigravity** on in **Settings → Providers** for Google's `agy` CLI. Each machine finds `agy` on its
+PATH (it never runs the `antigravity` command, which is the Antigravity app), and its card under **Settings → Cortex** says whether it is ready there. Register the server with the `agy mcp add` line above.
 
 **New Antigravity session…** in a task's hand-off menu starts `agy` with the task's prompt on the machine that runs the
 task ([Terminal sessions](hosting.md#terminal-sessions)). agy picks its own conversation id, so the session links

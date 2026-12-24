@@ -141,8 +141,7 @@ export const SyncMachineSkillsInput = z.object({ overwrite: z.array(SkillName).d
 export type SyncMachineSkillsInput = z.input<typeof SyncMachineSkillsInput>;
 
 /**
- * Cortex's view of one machine's skills (`GET /api/skill-sync`): its last sync, which the Fleet card and Settings ›
- * Agents › Skills show, and the choices made for it.
+ * Cortex's view of one machine's skills (`GET /api/skill-sync`): its last sync, which the Fleet card and Settings › Skills show, and the choices made for it.
  */
 export const MachineSkillSync = z.object({
   machineId: z.string(),

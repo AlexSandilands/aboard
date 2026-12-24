@@ -17,7 +17,7 @@ only when it differs from the board's setting.
 
 The board's settings are under Settings → Tasks → Review (`ReviewSettingsSection`): **Review before the PR**
 (`autoReview`), **Review skill** (`reviewSkill`), **Rounds** (`reviewMaxRounds`, 1 to 5), a line with each reviewer's
-model linking to Agents → Operations, and the **Board reviewer** with its **Budget per review**
+model linking to Settings → Models → Operations, and the **Board reviewer** with its **Budget per review**
 (`headlessReviewEnabled`, `headlessReviewBudgetUsd`). A project overrides the skill and the reviewer model under
 Projects → This project's overrides.
 
@@ -97,7 +97,7 @@ The reviewer subagent and the board reviewer are two operations (`reviewer`, `bo
 provider, or inherit). The nearest level wins: the task (**Reviewer** in the task panel's Local review section, or
 `update_task(reviewModel)`: a tier, a custom model's id, `provider:model`, or `null` to inherit), then the project
 (Settings → Projects → This project's overrides, `project.overrides.reviewer`), then the board (`operationModels.reviewer` and
-`.boardReviewer`, each its own row under Settings → Agents → Operations), then the operation's default. The task and
+`.boardReviewer`, each its own row under Settings → Models → Operations), then the operation's default. The task and
 project overrides apply to both reviewers.
 
 - **Subagent:** `services.reviews.modelLineFor(taskId)` gives `reviewLoopInstructions` the `reviewerModelLine` as

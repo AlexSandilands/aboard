@@ -42,7 +42,7 @@ uses `gh`. What follows is `gh`'s.
   back to the exit code of `gh auth status`, which can't name hosts, so only github.com is used then.
 - The token is `gh auth token --hostname <host>`, kept in memory for five minutes (`githubApi.ts`).
   A 401 on a cached token asks `gh` once more before failing. Once a status read finds `gh` signed in as another account
-  (`gh auth switch`), as opening Settings › GitHub does, the token and the rate limits of the one before are dropped, on
+  (`gh auth switch`), as opening Settings › Source control & issues › GitHub does, the token and the rate limits of the one before are dropped, on
   every host (`madeFor` in `githubLogins.ts`). The boards of one Cortex share that status (`BoardScope.gitLogins`), so
   what one of them sees changes the login of all. A `gh` too old to list its accounts is followed when the token is
   read again.
@@ -458,4 +458,4 @@ still unknown, one merge mustn't finish a task whose other PR is open.
 | `apps/web/src/components/handoff/FixPrMenu.tsx`          | The slot hook (`usePrSlot`) and the Fix in → menu items         |
 | `apps/web/src/components/handoff/fixPr.logic.ts`         | `prSailState`: Fix PRs' state for the slot                 |
 | `apps/server/src/sail/automations/fixPrs.ts`        | `manualFix` and `fixPrompt`, which Fix PRs and Fix in → share   |
-| `apps/web/src/components/settings/IntegrationsSections.tsx` | The GitHub section in Settings → Integrations                |
+| `apps/web/src/components/settings/IntegrationsSections.tsx` | The GitHub section in Settings → Source control & issues                |

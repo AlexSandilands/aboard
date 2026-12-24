@@ -5,6 +5,13 @@ export const SAIL_ENGINE_KEY = "sailEngine";
 export const SAIL_PAUSED_KEY = "sailPaused";
 /** The automations the user let machines suggest improvements to (Improve automations), by key. */
 export const SAIL_IMPROVE_KEY = "sailImprove";
+/** The tuning hints the user dismissed, by id, newest last. Like pause, not in backups. */
+export const SAIL_DISMISSED_HINTS_KEY = "sailDismissedHints";
+/**
+ * The projects and epics each custom automation was last on in, when that wasn't every project
+ * (services/automationRequests.ts). In backups, with the switches it says this of.
+ */
+export const SAIL_LAST_PLACES_KEY = "sailLastPlaces";
 /** On a runner with a store for each of several boards: the machine's limits for all of them, as the board sent them. */
 export const SAIL_MACHINE_TOTALS_KEY = "sailMachineTotals";
 

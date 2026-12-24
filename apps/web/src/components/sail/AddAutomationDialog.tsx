@@ -94,7 +94,7 @@ export function AddAutomationDialog({
                     go(
                       () =>
                         void navigate({
-                          to: "/settings/sail/custom/import",
+                          to: "/settings/automations/custom/import",
                           search: { recipe: recipe.id },
                           state: FROM_SETTINGS_LIST,
                         }),
@@ -113,7 +113,9 @@ export function AddAutomationDialog({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <Button
               variant="outline"
-              onClick={() => go(() => void navigate({ to: "/settings/sail/custom/import", state: FROM_SETTINGS_LIST }))}
+              onClick={() =>
+                go(() => void navigate({ to: "/settings/automations/custom/import", state: FROM_SETTINGS_LIST }))
+              }
             >
               <FileUpIcon />
               Import a file
@@ -123,7 +125,7 @@ export function AddAutomationDialog({
                 go(
                   () =>
                     void navigate({
-                      to: "/settings/sail/custom/$customId",
+                      to: "/settings/automations/custom/$customId",
                       params: { customId: "new" },
                       state: FROM_SETTINGS_LIST,
                     }),

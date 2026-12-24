@@ -13,7 +13,7 @@ describe("deleteConfirmText", () => {
     expect(deleteConfirmText([task(4)], 30)).toEqual({
       title: "Delete #4?",
       description:
-        '"Task 4" goes to the trash with its plan, links and Logbook. You can restore it from Settings → Recently deleted for 30 days.',
+        '"Task 4" goes to the trash with its plan, links and Logbook. You can restore it from Settings → Tasks → Recently deleted for 30 days.',
       confirmLabel: "Delete",
     });
   });

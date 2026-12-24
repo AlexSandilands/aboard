@@ -160,13 +160,13 @@ reference to a trashed task (`#N` or its id) fails with `NOT_FOUND: Task #N was 
 - **An epic** is deleted alone or **with its tasks** (the dialog's switch). With them, its tasks (archived ones
   included) get the epic's stamp, `deleted` with `withEpic`. Without, they are left loose at once
   (`epic_changed` with `epicDeleted`), and restoring the epic doesn't take them back.
-- **Restore** (`tasks.restore(refs)`, `POST /api/tasks/restore`, the toast's Undo, Settings → **Recently deleted**):
+- **Restore** (`tasks.restore(refs)`, `POST /api/tasks/restore`, the toast's Undo, Settings → Tasks → **Recently deleted**):
   clears the stamp and puts the task at the end of its lane in the same status (an archived one keeps its place),
   logs `restored`, and republishes it. It rejoins its epic while that one is live, unarchived and in the same
   project; otherwise it comes back loose. An epic brings back the tasks that share its stamp
   (`trashedWith`), not ones deleted on their own. Epics are restored first, so an Undo's full id list (an epic
   and its tasks) works in any order. A task already back is skipped, so a stale Undo still restores the rest; one purged since is `NOT_FOUND`.
-- **Purge** (`tasks.purge(refs)`, Settings → **Delete now**, `POST /api/tasks/trash/purge`; `purgeExpired()` at
+- **Purge** (`tasks.purge(refs)`, Settings → Tasks → **Delete now**, `POST /api/tasks/trash/purge`; `purgeExpired()` at
   startup and every hour in `server.ts`) removes the row for good: the plan, links, events, review rounds and
   relations cascade, an epic takes the tasks deleted with it, tasks closed against it keep their resolution and log
   `resolver_deleted`, tasks it blocked or was blocked by log `blocker_deleted` / `blocked_deleted`, and its pasted
@@ -347,4 +347,4 @@ reliably than on instructions they read once.
 | `apps/server/src/services/attention.ts`, `db/repos/attentionDismissals.ts`, `db/migrations/051_attention_dismissals.sql` | Dismissing and restoring flags |
 | `apps/web/src/components/task/CloseTaskDialog.tsx`, `ResolutionCallout.tsx` | Closing and "Also resolved" in the panel           |
 | `apps/web/src/components/task/TaskMenuDialogs.tsx`, `deleteTasks.logic.ts` | The delete confirmation and its Undo toast |
-| `apps/web/src/components/settings/backup/RecentlyDeletedSection.tsx` | Settings → Recently deleted and the retention setting |
+| `apps/web/src/components/settings/backup/RecentlyDeletedSection.tsx` | Settings → Tasks → Recently deleted and the retention setting |

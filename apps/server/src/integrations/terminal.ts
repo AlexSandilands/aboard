@@ -364,7 +364,10 @@ export function resolveTerminal(
         };
       }
       const found = LINUX_TERMINALS.map((t) => ({ ...t, path: host.which(t.name) })).find((t) => t.path);
-      if (!found) throw new TerminalUnavailable("No terminal found; choose a custom command in Settings → Terminal");
+      if (!found) {
+        const names = LINUX_TERMINALS.map((t) => t.name).join(", ");
+        throw new TerminalUnavailable(`No terminal found; install one of ${names}`);
+      }
       return {
         shell: "bash",
         label: found.name,

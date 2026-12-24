@@ -102,7 +102,7 @@ describe("automations agents write on a cloud board", () => {
     expect(text).toContain("switched off. Nothing runs yet.");
     expect(text).toContain("- Alpha: on engine");
     expect(text).toContain("there is no tool for you to do it");
-    expect(text).toContain(`/settings/sail/custom/${custom().id}/review`);
+    expect(text).toContain(`/settings/automations/custom/${custom().id}/review`);
     expect(modes()).toEqual([]);
 
     for (const mode of ["on", "preview"] as const) {
@@ -287,7 +287,7 @@ describe("automations agents write on a cloud board", () => {
   it("switches one back on where it was last on, not where it was on before that", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     const key = () => customAutomationKey(custom().id);
-    /** The switches as the Sail page writes them, each a moment after the last. */
+    /** The switches as the Automations page writes them, each a moment after the last. */
     const write = (writes: ReturnType<typeof whereOffEverywhere>) => {
       for (const { target, mode } of writes) {
         vi.setSystemTime(Date.now() + 1000);
@@ -376,7 +376,10 @@ describe("automations agents write on a cloud board", () => {
     await correct(["Beta"]);
     asOwner(() => h.services.projects.delete(beta));
     await correct();
-    expect(await request()).toMatchObject({ everywhere: false, refusal: "The projects it was asked for are gone" });
+    expect(await request()).toMatchObject({
+      everywhere: false,
+      refusal: "The projects it was asked for are archived or gone",
+    });
   });
 
   it("says when one is on in an epic only, and switches it back on there and nowhere else", async () => {
@@ -437,7 +440,7 @@ describe("automations agents write on a cloud board", () => {
     expect(await request()).toMatchObject({
       everywhere: false,
       projects: [],
-      refusal: expect.stringContaining("Where it was on is gone"),
+      refusal: expect.stringContaining("Where it was on is archived or gone"),
     });
   });
 

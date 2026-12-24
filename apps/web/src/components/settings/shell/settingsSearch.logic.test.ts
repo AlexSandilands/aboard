@@ -23,7 +23,7 @@ describe("searchSettings", () => {
   });
 
   it("puts a title match before a keyword match, and that before a description match", () => {
-    // "Backup" the card is the exact title, ahead of the rows whose titles merely start with it.
+    // The Backups page starts with it, as some rows do, and comes first of those.
     const found = ids("backup");
     expect(found[0]).toBe("board.data.backup");
     expect(found.indexOf("board.data.backup-interval")).toBeGreaterThan(0);
@@ -65,6 +65,11 @@ describe("searchSettings", () => {
     expect(ids("review")[0]).toBe("tasks.review");
     const found = ids("review skill");
     expect(found.indexOf("tasks.review.skill")).toBeLessThan(found.indexOf("tasks.review"));
+  });
+
+  it("puts a page above the rows and sections of the same rank", () => {
+    expect(ids("general")[0]).toBe("general");
+    expect(ids("skill")[0]).toBe("agents.skills");
   });
 
   it("caps the results", () => {
@@ -146,7 +151,7 @@ describe("askEntries", () => {
     const sent = askEntries(entries);
     expect(sent).toHaveLength(entries.length);
     const quiet = sent.find((entry) => entry.id === "sail.limits.quiet-hours");
-    expect(quiet).toMatchObject({ title: "Quiet hours", location: "Sail › Limits & safety" });
+    expect(quiet).toMatchObject({ title: "Quiet hours", location: "Sail › Agent controls" });
     expect(quiet?.keywords).toContain("night");
   });
 });

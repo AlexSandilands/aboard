@@ -16,20 +16,22 @@ import { SettingsAskRow, type AskState } from "../SettingsAskRow";
 import { askMachine, askMachines, askStatus } from "../providers.logic";
 import { orderMachines } from "../agents/machineProviders.logic";
 import { useThisComputerInstanceId } from "../fleet/ThisComputerRow";
-import { DESKTOP_ONLY_SECTIONS } from "./settingsNav.logic";
+import { DESKTOP_ONLY_SECTIONS, isPageShown } from "./settingsNav.logic";
+import { useSettingsSetup } from "./useSettingsSetup";
 import { askEntries, initialActive, isSearchShortcut, moveResult, searchSettings } from "./settingsSearch.logic";
 
 // The Desktop app section only exists in the desktop shell; the preload runs before any of the page does.
-const ENTRIES = settingsIndex().filter((entry) => desktopBridge() || !DESKTOP_ONLY_SECTIONS.has(entry.sectionId));
+const ALL_ENTRIES = settingsIndex().filter((entry) => desktopBridge() || !DESKTOP_ONLY_SECTIONS.has(entry.sectionId));
 
 /**
  * The settings list with a search box above it. While something is typed the results take the list's place: the
- * setting's title with "Group › Sub-section" beneath. Arrows move through them, Enter opens one, Esc clears the box.
+ * setting's title with "Heading › Page" beneath. Arrows move through them, Enter opens one, Esc clears the box.
  * `/` and Ctrl/Cmd+F focus it from anywhere on the page. The first option is the Ask: the typed question put to
  * whichever provider the Ask operation resolves to, which answers and names the setting to go to. It starts highlighted when the text reads as a question.
  *
- * Below `md` the rail around it is a strip of icons with no room for the box: a search button stands in for it, and
- * `expanded` (the rail spread over the page) shows the box, until a pick, Esc in the empty box or its close button.
+ * Below `md` the rail around it is a strip of icons with no room for the box, and below `sm` there is no rail: a
+ * search button stands in for it, and `expanded` (the rail spread over the page) shows the box, until a pick, Esc in
+ * the empty box or its close button.
  */
 export function SettingsSearch({
   onOpen,
@@ -47,7 +49,10 @@ export function SettingsSearch({
   const listId = useId();
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
-  const results = useMemo(() => searchSettings(ENTRIES, query), [query]);
+  // Only what this setup has a page for: a result that opened another page would be a dead end.
+  const setup = useSettingsSetup();
+  const entries = useMemo(() => ALL_ENTRIES.filter((entry) => isPageShown(entry.page, setup)), [setup]);
+  const results = useMemo(() => searchSettings(entries, query), [entries, query]);
   const question = query.trim();
   const searching = question !== "";
   // The options are the Ask row, then the results: `active` counts both.
@@ -61,7 +66,7 @@ export function SettingsSearch({
         ? { kind: "done", result: { ok: false, error: askMutation.error.message } }
         : { kind: "idle" };
   const answered = askMutation.data?.ok ? askMutation.data : null;
-  const askTarget = answered?.settingId ? (ENTRIES.find((entry) => entry.id === answered.settingId) ?? null) : null;
+  const askTarget = answered?.settingId ? (entries.find((entry) => entry.id === answered.settingId) ?? null) : null;
   // The Ask runs on one of the machines: the one picked in its row, else this computer when it is one, else the first
   // connected.
   const machines = useMachineProviders(PARTS_ON_CONNECT).data?.machines;
@@ -77,16 +82,18 @@ export function SettingsSearch({
     [ordered],
   );
   const ask = askStatus(useOperationSettings("ask"), machine, ordered?.[0]?.machine.id);
-  const askSetUp = entryAt(ENTRIES, ask.setUp?.entryId);
+  const askSetUp = entryAt(entries, ask.setUp?.entryId);
 
   const focusBox = () => {
     onExpandedChange(true);
-    // In the icon rail the box is hidden until the rail has rendered expanded.
-    requestAnimationFrame(() => {
-      inputRef.current?.focus();
-      inputRef.current?.select();
-    });
+    inputRef.current?.focus();
+    inputRef.current?.select();
   };
+  // Where the box was hidden, it can only take the focus once the rail has rendered expanded; the phone's search
+  // button is in the header, outside this component.
+  useEffect(() => {
+    if (expanded) inputRef.current?.focus();
+  }, [expanded]);
 
   const onShortcut = useEffectEvent((event: KeyboardEvent) => {
     if (event.isComposing || !isSearchShortcut(event)) return;
@@ -121,7 +128,7 @@ export function SettingsSearch({
     else if (!askMutation.data?.ok)
       askMutation.mutate({
         question,
-        entries: askEntries(ENTRIES),
+        entries: askEntries(entries),
         ...(machine ? { machineId: machine.machine.id } : {}),
       });
   };
@@ -163,7 +170,7 @@ export function SettingsSearch({
               setQuery(next);
               // The answer belongs to the question that was asked.
               askMutation.reset();
-              setActive(initialActive(next, searchSettings(ENTRIES, next).length));
+              setActive(initialActive(next, searchSettings(entries, next).length));
             }}
             onKeyDown={(event) => {
               if (event.nativeEvent.isComposing) return;

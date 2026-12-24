@@ -1,6 +1,6 @@
 import type { DesktopBoardChoice, DesktopBoardList, DesktopBoards, DesktopBridge } from "@repo/contracts";
 
-// What Settings › Desktop app shows of the app's boards (docs/features/desktop.md#boards-on-a-cortex): the list the
+// What Settings › General › Desktop app shows of the app's boards (docs/features/desktop.md#boards-on-a-cortex): the list the
 // tray has too, and where the app stands with Cortex.
 
 /** The picker's value for Cortex's default board, which a choice has no id for. Never a board id, which has 8 characters. */

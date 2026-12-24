@@ -1,4 +1,5 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { posix } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import {
@@ -8,9 +9,16 @@ import {
   settingsIndex,
   settingsLocation,
 } from "./settingsIndex.logic";
-import { redirectSettingsTarget, SETTINGS_GROUP_IDS, SETTINGS_GROUPS } from "./settingsNav.logic";
+import {
+  parseSettingsTarget,
+  redirectSettingsTarget,
+  sectionOf,
+  SETTINGS_PAGES,
+  settingsPaletteEntries,
+} from "./settingsNav.logic";
 
-const SRC = fileURLToPath(new URL("../../..", import.meta.url));
+// With forward slashes on Windows too, which Node reads there, so that paths can be joined and matched as written here.
+const SRC = fileURLToPath(new URL("../../..", import.meta.url)).replaceAll("\\", "/");
 const SERVER_AUTOMATIONS = fileURLToPath(new URL("../../../../../server/src/sail/automations", import.meta.url));
 
 function sourceFiles(dir: string, suffix: string, out: string[] = []): string[] {
@@ -23,9 +31,13 @@ function sourceFiles(dir: string, suffix: string, out: string[] = []): string[] 
 }
 
 // The element ids the settings components give to sub-sections, cards and rows: `id="board.data.backup"` or
-// id={`board.notifications.kind-${kind}`}. Only the settings groups' prefixes count.
-const GROUPS = SETTINGS_GROUP_IDS.join("|");
-const ID_ATTRIBUTE = new RegExp(`\\bid=(?:"((?:${GROUPS})\\.[^"]+)"|\\{\`((?:${GROUPS})\\.[^\`]+)\`\\})`, "g");
+// id={`board.notifications.kind-${kind}`}. Only the words a setting's id starts with count.
+const SECTIONS = SETTINGS_PAGES.flatMap((page) => page.sections);
+const FIRST_WORDS = [...new Set(SECTIONS.map((section) => section.id.split(".")[0]!))].join("|");
+const ID_ATTRIBUTE = new RegExp(
+  `\\bid=(?:"((?:${FIRST_WORDS})\\.[^"]+)"|\\{\`((?:${FIRST_WORDS})\\.[^\`]+)\`\\})`,
+  "g",
+);
 
 function renderedIds() {
   const fixed = new Set<string>();
@@ -77,7 +89,9 @@ describe("settingsIndex", () => {
   it("gives every entry a unique id, a title and a place in the sidebar", () => {
     expect(indexed.size).toBe(entries.length);
     expect(entries.filter((entry) => entry.title.trim() === "").map((entry) => entry.id)).toEqual([]);
-    expect(entries.filter((entry) => !entry.id.startsWith(entry.sectionId)).map((entry) => entry.id)).toEqual([]);
+    // A page with no section of its name has an entry of its own, which is under no section.
+    const misplaced = entries.filter((entry) => entry.id !== entry.page && sectionOf(entry.id)?.id !== entry.sectionId);
+    expect(misplaced.map((entry) => entry.id)).toEqual([]);
   });
 
   it("indexes the built-in automations as rows of the Automations list, with nothing folded", () => {
@@ -102,15 +116,17 @@ describe("settingsIndex", () => {
 // `\`agents.providers.${harness}.cli-path\``), whatever passes it on: a SettingsLink, openSettings, a picker's
 // settingsTarget, OverriddenInProjects, the redirects in settingsNav.logic.ts. Labels and keys that only happen to
 // start with a group's name don't contain a dot after it.
-const TARGET_LITERAL = new RegExp(`["\`]((?:${GROUPS})\\.[a-z0-9][a-z0-9._-]*(?:\\$\\{)?)`, "g");
+const TARGET_LITERAL = new RegExp(`["\`]((?:${FIRST_WORDS})\\.[a-z0-9][a-z0-9._-]*(?:\\$\\{)?)`, "g");
 
 function targetLiterals() {
   const found = new Map<string, string>();
   for (const file of [...sourceFiles(SRC, ".ts"), ...sourceFiles(SRC, ".tsx")]) {
-    // The index itself, and the board's event names (`project.upserted`).
-    if (file.endsWith("settingsIndex.logic.ts") || file.includes("/state/")) continue;
+    // The index itself, the board's event names (`project.upserted`) and the stats series (`sail.retries`).
+    if (file.endsWith("settingsIndex.logic.ts") || /\/(state|components\/stats)\//.test(file)) continue;
     for (const match of readFileSync(file, "utf8").matchAll(TARGET_LITERAL)) {
-      if (!found.has(match[1]!)) found.set(match[1]!, file.slice(SRC.length));
+      // `agents.models.*` in the table of what moved is everything under agents.models.
+      const target = match[1]!.replace(/\.$/, "");
+      if (!found.has(target)) found.set(target, file.slice(SRC.length));
     }
   }
   return found;
@@ -118,7 +134,7 @@ function targetLiterals() {
 
 describe("settings links", () => {
   const { fixed, templated } = renderedIds();
-  const sections = new Set(SETTINGS_GROUPS.flatMap((group) => group.sections.map((section) => section.id)));
+  const sections = new Set(SECTIONS.map((section) => section.id));
   const prefixes = [...DYNAMIC_ROW_PREFIXES, ...templated];
   const resolves = (target: string) => {
     if (target.endsWith("${")) {
@@ -149,6 +165,98 @@ describe("settings links", () => {
   });
 });
 
+/** The component names a source renders, and the files its imports bring them from. */
+function rendered(source: string, file: string) {
+  const imports = new Map<string, string>();
+  for (const [, names, from] of source.matchAll(/import (?:type )?\{([^}]+)\} from "([^"]+)"/g)) {
+    if (!/^(~|\.)/.test(from!)) continue;
+    const path = from!.startsWith("~/") ? posix.join(SRC, from!.slice(2)) : posix.join(posix.dirname(file), from!);
+    for (const name of names!.split(",")) imports.set(name.trim(), path.replace(/(\.tsx)?$/, ".tsx"));
+  }
+  return { imports, tags: new Set([...source.matchAll(/<([A-Z]\w+)/g)].map((match) => match[1]!)) };
+}
+
+/** The setting ids each page renders, following its components from the page's `case` in SettingsPage.tsx down. */
+function idsByPage(): Map<string, string[]> {
+  const pagesFile = posix.join(SRC, "components/settings/pages/SettingsPage.tsx");
+  const source = readFileSync(pagesFile, "utf8");
+  const { imports } = rendered(source, pagesFile);
+  const idsIn = (text: string) =>
+    [...text.matchAll(ID_ATTRIBUTE)].map((match) => match[1] ?? `${match[2]!.split("${")[0]!}*`);
+  const body = (name: string) => {
+    const start = source.search(new RegExp(`(?:function|const) ${name}\\b`));
+    return start < 0 ? "" : source.slice(start, source.indexOf("\n}", start));
+  };
+  const pages = new Map<string, string[]>();
+  const blocks = source.split(/\n    case /).slice(1);
+  for (const block of [...blocks, `"projects": <ProjectSettingsPage />`]) {
+    const page = /^"([^"]+)"/.exec(block)![1]!;
+    const text = block.split("\n  }\n}")[0]!;
+    const ids = idsIn(text);
+    const seen = new Set<string>();
+    const queue: string[] = [];
+    // A component defined in SettingsPage.tsx itself is read there, and only its own part of the file.
+    const visit = (from: string, tags: Iterable<string>, known: Map<string, string>) => {
+      for (const tag of tags) {
+        const file = known.get(tag);
+        if (file) queue.push(file);
+        else if (from === pagesFile && tag !== "WithSettings") visit("", rendered(body(tag), pagesFile).tags, imports);
+      }
+    };
+    visit(pagesFile, rendered(text, pagesFile).tags, imports);
+    for (let file = queue.pop(); file; file = queue.pop()) {
+      // A link to Settings, or the page's frame, shows no setting of its own.
+      if (seen.has(file) || !existsSync(file) || file.includes("/settings/shell/")) continue;
+      seen.add(file);
+      const content = readFileSync(file, "utf8");
+      ids.push(...idsIn(content));
+      const inside = rendered(content, file);
+      visit(file, inside.tags, inside.imports);
+    }
+    pages.set(page, ids);
+  }
+  return pages;
+}
+
+describe("the page an entry opens", () => {
+  const pages = idsByPage();
+  const shows = (page: string, id: string) =>
+    pages.get(page)!.some((shown) => (shown.endsWith("*") ? id.startsWith(shown.slice(0, -1)) : shown === id));
+
+  it("reads every page's contents", () => {
+    expect([...pages.keys()].sort()).toEqual(SETTINGS_PAGES.map((page) => page.id).sort());
+    expect([...pages].filter(([, ids]) => ids.length === 0)).toEqual([]);
+  });
+
+  it("is the page that shows it, for every entry in search and Ask", () => {
+    const wrong = entries
+      .filter((entry) => entry.id !== entry.page)
+      .filter((entry) => parseSettingsTarget(entry.id)?.page !== entry.page || !shows(entry.page, entry.id))
+      // Keybindings makes a section per group of the registry, whose ids it takes from there.
+      .filter((entry) => !(entry.kind === "section" && entry.page === "keybindings"));
+    expect(wrong.map((entry) => `${entry.id} (${entry.page})`)).toEqual([]);
+  });
+
+  it("tells the pages apart: a setting isn't found on the page it left", () => {
+    // A guard on the scan. It goes by file, so a page also "shows" what else is in a file it uses a component of.
+    for (const [page, id] of [
+      ["general", "board.appearance.theme"],
+      ["backups", "board.data.trash-retention"],
+      ["tasks", "tasks.new-tasks.import-budget"],
+      ["source-control", "integrations.model-prices.fetch"],
+      ["cortex", "server.devices.list"],
+      ["agent-controls", "sail.automations.pause-sail"],
+    ] as const) {
+      expect(shows(page, id)).toBe(false);
+    }
+  });
+
+  it("is a page for every palette entry", () => {
+    const wrong = settingsPaletteEntries().filter((entry) => parseSettingsTarget(entry.target)?.page !== entry.page);
+    expect(wrong).toEqual([]);
+  });
+});
+
 describe("entryAt", () => {
   it("opens an indexed id as its own entry", () => {
     expect(entryAt(entries, "sail.limits.quiet-hours")?.title).toBe(
@@ -168,15 +276,19 @@ describe("entryAt", () => {
 });
 
 describe("settingsLocation", () => {
-  it("names the group and sub-section a setting is in", () => {
+  it("names the heading and the page a setting is on", () => {
     const row = entries.find((entry) => entry.id === "sail.limits.quiet-hours")!;
-    expect(settingsLocation(row)).toBe("Sail › Limits & safety");
+    expect(settingsLocation(row)).toBe("Sail › Agent controls");
     const tiers = entries.find((entry) => entry.id === "agents.models.tiers.list")!;
     expect(settingsLocation(tiers)).toBe("Agents › Models");
   });
 
-  it("gives a sub-section just its group", () => {
-    const section = entries.find((entry) => entry.id === "tasks.review")!;
-    expect(settingsLocation(section)).toBe("Tasks");
+  it("gives a page just its heading, whether the entry is the page's or its one section's", () => {
+    const location = (id: string) => settingsLocation(entries.find((entry) => entry.id === id)!);
+    expect(location("tasks")).toBe("Workflow");
+    expect(location("board.appearance")).toBe("App");
+    expect(location("tasks.review")).toBe("Workflow › Tasks");
+    // A section of another page that shares a page's name.
+    expect(location("keybindings.general")).toBe("App › Keybindings");
   });
 });

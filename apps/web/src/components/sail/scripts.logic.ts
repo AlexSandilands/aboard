@@ -64,7 +64,7 @@ const ACTION_NOTE = [
 
 const CONTEXT_NOTE = [
   "The context arrives as JSON on stdin, read here into ctx: { automation, project: { id, name, path, repoUrl }, inputs, vars, task, pr }.",
-  "vars are the project's variables (Settings › Sail). Reading one by name means it won't run where that has no value.",
+  "vars are the project's variables (Settings › Agent controls). Reading one by name means it won't run where that has no value.",
 ];
 
 const lines = (...parts: string[]) => `${parts.join("\n")}\n`;

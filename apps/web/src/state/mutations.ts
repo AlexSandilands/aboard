@@ -304,13 +304,13 @@ export const useDeleteTasks = (opts?: MutationOpts) =>
         : api<DeleteTasksResult>("/api/tasks/bulk-delete", { body: { tasks: ids } }),
     opts,
   );
-/** Brings tasks back out of the trash (Undo, or Settings → Recently deleted). */
+/** Brings tasks back out of the trash (Undo, or Settings → Tasks → Recently deleted). */
 export const useRestoreTasks = (opts?: MutationOpts) =>
   useApiMutation(
     (ids: readonly string[]) => api<{ restored: string[] }>("/api/tasks/restore", { body: { tasks: ids } }),
     opts,
   );
-/** Removes trashed tasks for good (Settings → Recently deleted → Delete now). */
+/** Removes trashed tasks for good (Settings → Tasks → Recently deleted → Delete now). */
 export const usePurgeTasks = (opts?: MutationOpts) =>
   useApiMutation((ids: readonly string[]) => api<void>("/api/tasks/trash/purge", { body: { tasks: ids } }), opts);
 /** Closes a task as done by / duplicate of another task, or won't do. Named apart from the panel's useCloseTask. */

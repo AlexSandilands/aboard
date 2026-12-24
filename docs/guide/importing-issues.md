@@ -42,14 +42,13 @@ Cortex reads GitHub through its own [GitHub App](hosting.md#github), so the app 
 repository. On your own computer, with no app connected, it uses the `gh` you're signed in with, and any issue that account
 can open works. A connected machine summarises it; with none, the issue is imported as it is written.
 
-For a ticket, set up its system under **Settings → Integrations → Ticket systems**: the **Import tools** the agent may
+For a ticket, set up its system under **Settings → Source control & issues → Ticket systems**: the **Import tools** the agent may
 call to read a ticket (your MCP server's read and search tools), the **Import instructions** it is told, and the
 **Import machine** whose MCP servers have the tracker's server. **Any connected machine** takes one that has the server
 first. The server has to be set up in that machine's CLI for the provider that reads tickets: the board never installs
 one.
 
-**Settings → Tasks → New tasks → Issue import** switches the agent off (a GitHub issue is then imported as written,
-and a ticket can't be) and sets the most one import may spend. Its model is **Issue import** under **Settings → Agents
-→ Operations**.
+**Settings → Source control & issues → Issue import** switches the agent off (a GitHub issue is then imported as written,
+and a ticket can't be) and sets the most one import may spend. Its model is **Issue import** under **Settings → Models → Operations**.
 
 How it works: [docs/features/issue-import.md](../features/issue-import.md).

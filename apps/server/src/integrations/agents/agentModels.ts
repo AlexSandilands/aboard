@@ -18,7 +18,7 @@ import { type CacheRead, staleCache } from "../staleCache.ts";
 import { messageOf } from "../util.ts";
 import type { TerminalHost } from "../terminal.ts";
 
-// The models each CLI says it can run, for the pickers in Settings → Agents → Models. Each CLI is asked when its list is
+// The models each CLI says it can run, for the pickers in Settings → Models. Each CLI is asked when its list is
 // wanted, on a rescan and once after the board starts, and the answer is kept for a while. A scan that fails with no
 // good list to fall back on, or on a rescan, gives an empty list with the reason, and the pickers still take a typed
 // model. A failed answer is kept and served at once while the CLI is asked again behind it, at most once a minute, so a

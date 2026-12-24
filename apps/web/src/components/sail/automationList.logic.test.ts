@@ -14,6 +14,7 @@ import {
   selectedAutomation,
   splitAgentFields,
   statusLine,
+  staysOnText,
   switchState,
   onInProjectsText,
   projectsStatus,
@@ -57,6 +58,11 @@ describe("where an automation is on", () => {
     expect(whereText(automationReach("a", entry("a", false), projects([true, true, true, true, false])))).toBe(
       "p1, p2 +2",
     );
+    // One you add later follows it too.
+    expect(whereText(automationReach("a", entry("a", true), []))).toBe("every project");
+    expect(whereText(automationReach("a", entry("a", true), projects([false, false])))).toBe(
+      "no project of this board",
+    );
   });
 
   it("names the projects it only previews apart from those it runs in", () => {
@@ -71,11 +77,11 @@ describe("where an automation is on", () => {
     expect(projectsStatus({ projects: [], previewProjects: [] })).toBe("On in no project");
   });
 
-  it("dims a row only when the automation is off on the board and in every project", () => {
+  it("dims a row only when the automation is off for all projects and in each of them", () => {
     expect(isOffEverywhere(automationReach("a", entry("a", false), projects([false, false])))).toBe(true);
-    // Switched on for one project only: not off, though the board's switch is.
+    // Switched on for one project only: not off, though the switch for all of them is.
     expect(isOffEverywhere(automationReach("a", entry("a", false), projects([false, true])))).toBe(false);
-    // On for the board with no project yet.
+    // On for all projects with none yet.
     expect(isOffEverywhere(automationReach("a", entry("a", true), []))).toBe(false);
     // A project whose scope is still loading counts as off.
     expect(isOffEverywhere(automationReach("a", undefined, [{ title: "p", entries: undefined }]))).toBe(true);
@@ -120,27 +126,76 @@ describe("where an automation is on", () => {
     expect(rowSubline(off3(), undefined, { nowMs: now, switchless: true }).text).toBe("no runs yet");
   });
 
-  it("reads a board that is off while projects set their own On as mixed, in the subline and status too", () => {
+  it("reads as mixed when it is off for all projects and some set their own On, in the subline and status too", () => {
     const now = Date.parse("2026-11-07T12:00:00Z");
     const mixed = automationReach("a", entry("a", false), projects([true, true, true, true, true]));
     expect(switchState(mixed)).toBe("mixed");
     expect(switchState(automationReach("a", entry("a", true), projects([true])))).toBe("on");
     expect(switchState(off3())).toBe("off");
     expect(rowSubline(mixed, undefined, { nowMs: now }).text).toBe("On in 5 projects · no runs yet");
-    expect(statusLine(mixed)).toBe("On in 5 projects · Off for the board");
-    expect(onInProjectsText({ projects: ["storefront"], previewProjects: [] })).toBe("On in storefront");
+    expect(statusLine(mixed)).toBe("On in 5 projects · Off for the rest");
+    expect(onInProjectsText({ projects: ["storefront"], previewProjects: [], elsewhere: [] })).toBe("On in storefront");
   });
 
-  it("names projects only in Preview as Preview, not On, while the board is off", () => {
+  it("names projects only in Preview as Preview, not On, while it is off for the rest", () => {
     const preview = (title: string): { title: string; entries: SailScopeEntry[] } => ({
       title,
       entries: [{ ...entry("a", true), preview: true }],
     });
     const onlyPreview = automationReach("a", entry("a", false), [preview("docs")]);
-    expect(statusLine(onlyPreview)).toBe("Preview in docs · Off for the board");
+    expect(statusLine(onlyPreview)).toBe("Preview in docs · Off for the rest");
     expect(rowSubline(onlyPreview, undefined).text).toBe("Preview in docs · no runs yet");
     const both = automationReach("a", entry("a", false), [...projects([true, true]), preview("docs")]);
     expect(onInProjectsText(both)).toBe("On in 2 projects · Preview in docs");
+  });
+});
+
+describe("an automation that another board's projects have on themselves", () => {
+  const there = (board: string, preview = false, automation = "a") => ({ automation, board, preview });
+  const reach = (board: boolean, here: boolean, ...elsewhere: ReturnType<typeof there>[]) =>
+    automationReach("a", entry("a", board), [{ title: "storefront", entries: [entry("a", here)] }], elsewhere);
+
+  it("isn't off everywhere, and says where it is on, though the switch here is off", () => {
+    const off = reach(false, false, there("Personal"), there("Work", false, "b"));
+    expect(isOffEverywhere(off)).toBe(false);
+    // A click on a mixed switch turns off, which wouldn't reach the other board.
+    expect(switchState(off)).toBe("off");
+    expect(rowSubline(off, undefined).text).toBe("On in projects of Personal · no runs yet");
+    expect(statusLine(off)).toBe("On in projects of Personal · Off for the rest");
+    expect(isOffEverywhere(reach(false, false, there("Work", false, "b")))).toBe(true);
+  });
+
+  it("is named after this board's projects, with those only in Preview apart", () => {
+    expect(onInProjectsText(reach(false, true, there("Personal"), there("Work", true)))).toBe(
+      "On in storefront · On in projects of Personal · Preview in projects of Work",
+    );
+    expect(onInProjectsText(reach(false, false, there("A"), there("B")))).toBe("On in projects of A and B");
+    expect(onInProjectsText(reach(false, false, there("A"), there("B"), there("C")))).toBe(
+      "On in projects of 3 other boards",
+    );
+  });
+
+  it("is said to be On there while it is in Preview here", () => {
+    const preview = { preview: true };
+    const live = reach(true, true, there("Personal"), there("Work", true));
+    expect(rowSubline(live, undefined, preview)).toMatchObject({
+      word: { text: "Preview" },
+      text: "On in projects of Personal · no runs yet",
+    });
+    expect(statusLine(live, true)).toBe("Preview · storefront · On in projects of Personal");
+    // Only in Preview there too, or On here: nothing more happens than the word says.
+    expect(statusLine(reach(true, true, there("Work", true)), true)).toBe("Preview · storefront");
+    expect(statusLine(live)).toBe("On · storefront");
+  });
+
+  it("is said to stay on there before it is switched off here", () => {
+    expect(staysOnText([])).toBeNull();
+    expect(staysOnText([there("Personal")])).toBe(
+      'It stays on in projects of the board "Personal", which set their own: switch it off on that board.',
+    );
+    expect(staysOnText([there("Personal", true), there("Work", true)], "Review PRs")).toBe(
+      'Review PRs stays in Preview in projects of the boards "Personal", "Work", which set their own: switch it off on those boards.',
+    );
   });
 });
 
@@ -158,7 +213,7 @@ describe("advanced fields against their defaults", () => {
     ],
     defaults: { days: 14, budgetUsd: 5, skill: { source: "builtin" } },
   };
-  // Limits & safety's agent defaults beat the automation's own.
+  // Agent controls' defaults beat the automation's own.
   const agentDefaults = { budgetUsd: 10 };
 
   it("counts what is set here and differs from its default, the board's agent default for the agent's keys", () => {

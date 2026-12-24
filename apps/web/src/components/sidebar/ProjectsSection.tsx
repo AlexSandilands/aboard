@@ -148,7 +148,7 @@ const SortableProjectRow = memo(function SortableProjectRow({
     disabled: useReadOnly(),
   });
   const openSettingsPage = useOpenSettings();
-  const openSettings = () => openSettingsPage("project", { project: project.id });
+  const openSettings = () => openSettingsPage("projects", { project: project.id });
   return (
     <li
       ref={setNodeRef}

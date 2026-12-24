@@ -51,7 +51,7 @@ export function followupEpicBranch(
 }
 
 /**
- * "New T3 Code thread" needs T3 Code added and on in Settings → Agents → Providers and not hidden from the menus, a
+ * "New T3 Code thread" needs T3 Code added and on in Settings → Providers and not hidden from the menus, a
  * running T3, a token and a project T3 could know (by id or folder). A task
  * can have several threads (a follow-up for conflicts, a review, …), so linked ones don't hide it. Whether T3 really has the project is only known once the dialog loads its options.
  */

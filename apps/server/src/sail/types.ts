@@ -180,7 +180,7 @@ export interface Automation<C extends AutomationConfig = AutomationConfig> {
   description: string;
   /** Starts an agent: counts against the concurrency and daily caps and waits out quiet hours. */
   needsAgent: boolean;
-  /** Where Settings → Sail lists it; unset is the user's own (a custom automation). */
+  /** Where Settings → Automations lists it; unset is the user's own (a custom automation). */
   group?: AutomationGroup;
   /**
    * The action can take long (a shell command, or waiting on an agent) without being an agent run for the caps, so

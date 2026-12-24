@@ -3,7 +3,8 @@ import { DatabaseSync } from "node:sqlite";
 import { configure, transaction, type Db } from "./database.ts";
 
 // What belongs to the server and not to one of its boards (ADR 0033): the list of boards, the devices that may use them,
-// the few settings that describe the process or this computer, and the credentials every board shares (ADR 0034). Its schema is numbered by itself, apart from the
+// the credentials every board shares (ADR 0034), and the one set of settings they all go by, with Sail's switches for
+// every project, the custom automations and the skills (ADR 0050). Its schema is numbered by itself, apart from the
 // boards'.
 
 /** In order; an index past the end is a newer version's. Never edit one that shipped: add another. */
@@ -234,6 +235,50 @@ const MIGRATIONS: readonly string[] = [
   ) STRICT;
   CREATE INDEX trust_lowerings_device ON trust_lowerings (device_id, seq);
   ALTER TABLE devices ADD COLUMN replaces TEXT;
+  `,
+  // One set of settings for every board (ADR 0050): Sail's switches for every project, the custom automations and the
+  // skills, with the columns they have in a board's database, whose rows a backup or board file carries as they are. A
+  // project's or an epic's own switch stays with its board, so only board rows go in here.
+  `
+  CREATE TABLE sail_settings (
+    scope_kind TEXT NOT NULL CHECK (scope_kind = 'board'),
+    scope_id TEXT NOT NULL CHECK (scope_id = ''),
+    automation TEXT NOT NULL,
+    mode TEXT NOT NULL CHECK (mode IN ('inherit', 'on', 'preview', 'off')),
+    config_json TEXT NOT NULL DEFAULT '{}',
+    updated_at TEXT NOT NULL,
+    last_on_mode TEXT CHECK (last_on_mode IN ('on', 'preview')),
+    last_on_at TEXT,
+    PRIMARY KEY (scope_kind, scope_id, automation)
+  ) STRICT;
+
+  CREATE TABLE sail_custom (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    trigger_json TEXT NOT NULL,
+    filters_json TEXT NOT NULL DEFAULT '{}',
+    action_json TEXT NOT NULL,
+    armed_at TEXT NOT NULL,
+    armed_projects_json TEXT NOT NULL DEFAULT '{}',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    machine_id TEXT,
+    proposal_json TEXT,
+    approval_json TEXT
+  ) STRICT;
+  CREATE UNIQUE INDEX sail_custom_name ON sail_custom (name COLLATE NOCASE);
+  CREATE TRIGGER sail_custom_deleted AFTER DELETE ON sail_custom BEGIN
+    DELETE FROM sail_settings WHERE automation = 'custom:' || OLD.id;
+  END;
+
+  CREATE TABLE skills (
+    name TEXT PRIMARY KEY,
+    body TEXT NOT NULL,
+    files_json TEXT NOT NULL DEFAULT '{}',
+    source TEXT NOT NULL CHECK (source IN ('user', 'automation')),
+    automation_id TEXT,
+    updated_at TEXT NOT NULL
+  ) STRICT;
   `,
 ];
 

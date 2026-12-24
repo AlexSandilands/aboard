@@ -30,7 +30,7 @@ import { createRepoPrReviewsRepo } from "./repoPrReviews.ts";
 import { createReviewsRepo } from "./reviews.ts";
 import { createSessionUsageRepo } from "./sessionUsage.ts";
 import { createSettingsRepo } from "./settings.ts";
-import { createSkillsRepo } from "./skills.ts";
+import { createSkillChoicesRepo, createSkillsRepo } from "./skills.ts";
 import { createSocialRepo } from "./social.ts";
 import { createSql } from "./sql.ts";
 import { createSuggestionsRepo } from "./suggestions.ts";
@@ -71,6 +71,7 @@ export function createRepos(db: Db, { inCloud = false }: { inCloud?: boolean } =
     reviews: createReviewsRepo(sql),
     settings: createSettingsRepo(sql),
     skills: createSkillsRepo(sql),
+    skillChoices: createSkillChoicesRepo(sql),
     templates: createTemplatesRepo(sql),
     sailSettings: createSailSettingsRepo(sql),
     sailRuns: createSailRunsRepo(sql),

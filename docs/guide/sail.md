@@ -9,9 +9,9 @@ auto-merge on for that task.
 
 ## Switching automations on
 
-**Quick setup** is the fastest start. With nothing on, **Settings → Sail** opens on it under **Enable Sail** (it's also behind **+ Add
-automation → Quick setup**). Pick a level and read the list, which says exactly what it would switch on for the whole
-board:
+**Quick setup** is the fastest start. With nothing on, **Settings → Automations** opens on it under **Enable Sail** (it's also behind **+ Add
+automation → Quick setup**). Pick a level and read the list, which says exactly what it would switch on for all
+projects, on every [board](boards.md):
 
 - **Notify**: stuck-task reminders, a note when a blocker finishes, and archiving old Done tasks. No agent
   starts and nothing is merged.
@@ -31,7 +31,7 @@ something is on, and animated while a run is going. It then says what Sail is do
 under **Working on now** (click one to open its task), and below that every automation with an on/off switch for the
 project and a line saying where it runs overall ("On everywhere except storefront"). Flipping a switch makes this
 project an exception to the rest, or takes the exception away again when it matches the rest. The cog at the top opens
-**Settings → Sail**, where the same thing is edited for every project at once (see below).
+**Settings → Automations**, where the same thing is edited for every project at once (see below).
 
 An **epic** has the same switch, in a small round **Sail** button on its band and in its panel's top bar. It
 covers only the tasks in that epic, and its switches follow the project until you set one. So you can
@@ -47,7 +47,8 @@ the epic's own switch and days decide.
 [Manual tasks](using-the-board.md#manual-tasks) are yours: no automation starts, reviews, fixes or reminds you
 about one. Notifications still tell you when finishing one unblocks a task.
 
-**Settings → Sail** has three tabs: **Automations**, **Runs** and **Limits & safety**.
+**Settings → Automations** has two tabs, **Automations** and **Runs**. Sail's limits, the defaults for agent runs and the
+variables are in **Settings → Agent controls**.
 
 **Automations** opens on a strip saying whether Sail is running or paused, how many agent runs it started today
 and what they cost, and your limits in one line, with **Pause Sail** beside it. Under it, **Needs you** lists what only
@@ -57,16 +58,19 @@ Review PRs found clean but left for you to approve (**Open PR**), an automation 
 your yes (**Review**), and an automation that can't run until you fill in a tool, a variable or a setting (**Fix**).
 
 Then every automation, in a list down the left grouped as **Ship work**, **Pull requests**, **Upkeep** and
-**Yours** (the ones you made or imported). Each row has the automation's switch for the whole board and says where
-it's on and how its last run went, led by anything the switch can't show: **Preview**, **Paused** in a project, or
+**Yours** (the ones you made or imported). Each row has the automation's switch for all projects, which
+[every board shares](boards.md), and says where it's on and how its last run went, led by anything the switch can't show: **Preview**, **Paused** in a project, or
 **Last run failed**. One that is off everywhere is greyed out but stays in the list, so you can switch it on. A
-project's own setting beats the board's, so when the board is off but some projects switched it on themselves, the
-switch sits half way and the row says "On in 5 projects"; switching it off then asks whether to turn it off
-everywhere (clearing those projects' own On) or only for the board. Click a row to see it on the right:
+project's own setting beats that switch, so when it is off but some projects switched the automation on themselves, the
+switch sits half way and the row says "On in 5 projects". Switching off an automation that some projects have on
+themselves asks first: **Off everywhere** clears their own On too, **Keep theirs on** switches off only the rest. When
+projects of another board switched it on themselves, the row says "On in projects of Personal", also while it is in
+**Preview** here: switching it off here leaves those on, so switch it off on that board. Click a row to see it on the right:
 
 - one sentence saying what it does with your settings ("Every weekday at 09:00, write a plain list of what changed
   on the board"), and **All runs**;
-- **Mode**: **Off**, **Preview** or **On** for the board (see [Trying one out with Preview](#trying-one-out-with-preview)).
+- **Mode**: **Off**, **Preview** or **On** for all projects, those of your other [boards](boards.md) too (see
+  [Trying one out with Preview](#trying-one-out-with-preview)).
   When projects set their own On it says so, with **Turn off everywhere**;
 - **Where it runs**: a table with a row for each project under **All projects**. A row's switch turns the automation
   on or off there; the switch on **All projects** shows what the rows add up to, sitting half way when they differ. A
@@ -79,14 +83,14 @@ everywhere (clearing those projects' own On) or only for the board. Click a row 
   The lane pill and the epic button edit the same thing, so they always agree;
 - **Settings**: the few options most people change;
 - **Advanced**, closed: everything else. For an automation that starts an agent it opens with two lines: the
-  **Model**, which comes from Settings → Agents → Operations and says what it runs on now, and **Runner, budget and
+  **Model**, which comes from Settings → Models → Operations and says what it runs on now, and **Runner, budget and
   timeout**, which come from the [defaults for agent runs](#limits). Each has **Override**, to set it for this
   automation alone. A value you change gets a ↶ reset beside its name (its tooltip says what it goes back to), and
   **↶ Reset** on the group puts all of them back. Advanced's heading counts what you've changed ("Agent · 2 changed").
   The longer explanation of a setting is behind the ⓘ by its name.
 
-The switch on each row turns the automation on or off for the board (there's nothing above the board to inherit from, so an
-automation you haven't switched on is off). Where it runs in each project is set in the automation's detail, under
+The switch on each row turns the automation on or off for all projects, on every board; an automation you haven't
+switched on is off. Where it runs in each project is set in the automation's detail, under
 **Where it runs**, or in the lane's pill. When a project sets some of an automation's settings for itself, the detail
 lists it under **Projects' own settings** with **Clear own settings**. On a phone the list and an automation take turns: tap a row, and **All
 automations** takes you back.
@@ -112,7 +116,7 @@ comes back in Preview.
 ## Reminders
 
 Two automations used to remind you: **Remind me about stuck tasks** and **Unblock dependents**. They need no agent, so
-they moved to **Settings → Board → Notifications** as three switches, which work in every project with no Sail
+they moved to **Settings → General → Notifications** as three switches, which work in every project with no Sail
 switch: **A thread has waited on me for 30 min**, **In Progress work is quiet for 24 h** and **A task's last blocker
 finished**. See [notifications](notifications.md). Getting stalled work moving again is [Orchestrate](#orchestrate)'s
 job. Their old runs stay in the run history under their old names.
@@ -280,7 +284,7 @@ You can add your own automations too: a trigger you pick and an agent prompt or 
 ## How agents run
 
 Where an agent runs, its budget, its timeout and its T3 Code access are set once for every automation, under
-**Defaults for agent runs** in Settings → Sail → Limits & safety; an automation can override any of them under
+**Defaults for agent runs** in Settings → Agent controls; an automation can override any of them under
 its Advanced settings. The **runner**:
 
 - **Auto** (the default): a new T3 Code thread when T3 Code is connected, otherwise a headless Claude Code run.
@@ -302,17 +306,16 @@ task's pick wins over the automation's settings for that task only. A nudge into
 that thread's model.
 
 Each agent automation also has a **Model**: **Inherit** (the default), a tier, one of your **Custom models** from
-Settings → Agents → Models, or a provider's model with its effort, picked in the same model picker as everywhere else (a
+Settings → Models, or a provider's model with its effort, picked in the same model picker as everywhere else (a
 provider that can't do what the automation needs is greyed out, with the reason). Inherit takes the board's model for that kind of run, and for a run on a task by default the
 task's own: a custom model one of its labels picks (say a `codex61` label on a model set to T3 Code's Codex), else its
-suggested tier, else the Light tier. Orchestrate and PR reviews default to a tier of their own (Standard). The board's model for each kind of run is set under **Settings → Agents → Operations**, where
+suggested tier, else the Light tier. Orchestrate and PR reviews default to a tier of their own (Standard). The board's model for each kind of run is set under **Settings → Models → Operations**, where
 each row says what it resolves to now.
 
-A headless run runs on a provider you switched on in Settings → Agents → Providers: the model's preferred one (the
-**Preferred** radio under a provider's column for each tier and custom model in Settings → Agents → Models) when it can
+A headless run runs on a provider you switched on in Settings → Providers: the model's preferred one (the
+**Preferred** radio under a provider's column for each tier and custom model in Settings → Models) when it can
 do the job, else the first in the Providers list that can and has a model for it. So a `codex61` label can mean Codex in
-T3 Code and headless alike. The CLI has to be installed and signed in on the machine: its card under Settings →
-Server → Fleet says which are ready. The run is given the board's MCP server by itself. A run that uses an MCP
+T3 Code and headless alike. The CLI has to be installed and signed in on the machine: its card under Settings → Cortex says which are ready. The run is given the board's MCP server by itself. A run that uses an MCP
 server of your own (a custom automation whose tools or slots name one) goes to the provider the automation chose for
 itself, else the only provider switched on, on the model's model for that provider (or the CLI's default when it has
 none), and the run says why; with several providers on and none chosen, it fails and says so, rather than running
@@ -414,7 +417,7 @@ It has two targets:
   with the one that just landed waits for a fix instead of merging. Example: #4 Fix currency rounding is flagged
   Auto-merge; once its pull request is ready it merges into main and #4 goes to Done.
 
-Switch it on for the board, a project or an epic in **Settings → Sail → Merge ready PRs**, and **Into main** there
+Switch it on for all projects, one project or an epic in **Settings → Automations → Merge ready PRs**, and **Into main** there
 too.
 
 ### Integration branches
@@ -487,7 +490,7 @@ It works through tools the board serves to that run alone: a few of the board's 
 and CI, which the board reads for it. It has no `gh` and no network, so it runs the same on Claude Code and Codex.
 It never edits code, and runs only while the project has work going on, so an idle project costs nothing. Add your own rules in **Extra instructions** (for example, "hold anything that changes
 the board's layout for me to check"): they're added to its prompt and win where they differ. Each run leaves a
-handover for the next, so it remembers what it's waiting on. Switch it on per project or for the board; it counts
+handover for the next, so it remembers what it's waiting on. Switch it on per project or for all of them; it counts
 against the agent limits below.
 
 It also skips a check when nothing has changed since its last look, so flags you haven't got to yet don't cost a run
@@ -495,7 +498,7 @@ every half hour while you're away. A task that just sits there is looked at agai
 8 hours of quiet; after a day, Orchestrate asks you to look at it under **Needs attention** and leaves it alone until
 you answer.
 
-Orchestrate is in **Settings → Sail** like the others, under Ship work: its switch, **Every** and **Extra
+Orchestrate is in **Settings → Automations** like the others, under Ship work: its switch, **Every** and **Extra
 instructions**, and **All runs**, which opens its [run history](#run-history). What is per project is set in the
 lane's popover, or under **Where it runs** in its detail; its next check and **Run now** are in the lane's
 popover (below).
@@ -506,7 +509,7 @@ run, the section says why instead (idle with nothing to check, nothing changed s
 hours, today's cap reached). **▶ Run
 now** runs it for the project straight away, even when it's idle, unless it is already running, Sail is paused,
 it's quiet hours or a daily cap is reached; then a message says so. While it's on, the lane's pill shows the time to
-the next check too (`Sail · 12m`). Switch that off under **Settings → Board → Appearance → Sail
+the next check too (`Sail · 12m`). Switch that off under **Settings → Appearance → Sail
 countdown on lanes**. **History** in the popover's card opens the run history filtered to that project.
 
 A failed run on a task can also be retried by hand: **Retry** on the run in the task panel's Sail section.
@@ -528,7 +531,7 @@ own runs: its run sees only the Sail runs and session transcripts of that machin
 rounds and findings, failed or retried runs, blocked steps, stalls and agents' notes, looks closer at the few tasks that
 went worst, and at their session transcripts only when the notes don't say why. Then it suggests at most **Most
 suggestions per run** (3) rewrites of those automations' prompts and the skills agents run with (**May suggest changes
-to** narrows that to skills or prompts). You decide each one under **Settings → Tasks → Suggestions**
+to** narrows that to skills or prompts). You decide each one under **Settings → Skills → Suggestions**
 ([Suggested changes](settings.md#suggested-changes)). It never edits anything itself: its only tools besides reading are
 `suggest_change` and an attention request, and a suggestion over the limit, for another automation's prompt, or for a
 kind of target you didn't allow, is dropped. A machine that ran none of the automations you chose gets no run, so an
@@ -548,7 +551,7 @@ fails and says which skill it couldn't read, instead of running without one; pic
 Its handover remembers what it suggested, so the next run sees whether you accepted it and whether the problem went
 away, and `get_editable_prompt` shows what you decided, so it doesn't suggest again what you rejected. Text the
 board itself ships (its tool descriptions) can't be suggested to; the agent says so in its summary. It runs on the Deep
-model tier (change it under **Settings → Agents → Models**) and counts against the agent limits. Switching it on
+model tier (change it under **Settings → Models**) and counts against the agent limits. Switching it on
 doesn't catch up on weeks before: the first run is the first slot after you switch it on. Several runs at the same
 moment can both suggest for one skill; the later one replaces the earlier, which stays in the history.
 
@@ -556,7 +559,7 @@ Recurring tasks has a guide of its own: [Recurring tasks](recurring-tasks.md).
 
 ## Run history
 
-The **Runs** tab of Settings → Sail lists every run, newest first, with more loading as you scroll. Each run shows its
+The **Runs** tab of Settings → Automations lists every run, newest first, with more loading as you scroll. Each run shows its
 status, automation, project and task, when it ran, what it said it did or why it failed, and what it cost. Click a run
 to open the rest: its full output (the error output for a failure), the handover a scheduled agent left, the model,
 and links to open its thread and its session. A failed run has its actions on its row, open or closed: **Retry** when
@@ -585,7 +588,7 @@ Some runs stay even when you ask, because Sail still reads them. The box says ho
 
 ## How each automation is doing
 
-Pick an automation that is on in Settings → Sail to see its **This week**: how many runs it made, how many failed,
+Pick an automation that is on in Settings → Automations to see its **This week**: how many runs it made, how many failed,
 what it spent, a bar for each day and its last few runs.
 
 Sail also reads those numbers for **hints**, simple rules with a one-click fix. They show on the automation and
@@ -605,14 +608,14 @@ and Needs you show why, with **Resume**. Resuming starts the count again.
 
 ## Limits
 
-In **Settings → Sail → Limits & safety**:
+In **Settings → Agent controls**:
 
 - **Agent runs at once**, a **daily run cap** and a **daily spend cap**.
 - **Quiet hours**: a window (it may cross midnight) in which no agent runs start. Automations that only change the
   board still run. Each machine goes by its own clock for this and for the daily caps.
 - **Defaults for agent runs**: where agents run (Auto, T3 Code or headless), the **budget** and **timeout** of a
   headless run ($5 and 60 minutes by default) and **T3 Code access**. Every automation that starts an agent uses
-  these unless it overrides them. Models are set per kind of run in Settings → Agents → Operations.
+  these unless it overrides them. Models are set per kind of run in Settings → Models → Operations.
 - Review PRs' rounds and Fix PRs' threshold and attempts are on those automations.
 - Under **Advanced**, **Preview everything**: every automation records what it would do, and does nothing. To try one
   automation, put just that one in [Preview](#trying-one-out-with-preview) instead. Also **Worktree retention**.

@@ -57,7 +57,7 @@ a CLI session gets each image's file path) and are kept with the task.
   (once none of its tasks is open) archives its Done tasks with it, and unarchiving the epic brings them back.
 - **Deleting** moves any task to the trash: **Delete…** in its menu, the Delete key on a focused card or open
   task, or **Delete N tasks…** for picked cards. It asks first, then offers **Undo**. An epic can take its tasks
-  with it. Deleted tasks wait in Settings → Board → **Recently deleted** for 30 days (you can change that), where
+  with it. Deleted tasks wait in Settings → Tasks → **Recently deleted** for 30 days (you can change that), where
   **Restore** brings one back to its column and **Delete now** removes it for good. Agents can't delete tasks.
 
 ## Links
@@ -73,7 +73,7 @@ A task can link to:
   otherwise; and every 30 minutes once it is merged or closed. The row says when it was last checked, and its
   refresh button reads it now.
 - **GitHub issues**, with their state when imported (see [Importing issues](importing-issues.md)).
-- **Tickets** from the trackers you set up in **Settings → Integrations → Ticket systems**: Jira, Linear or your own.
+- **Tickets** from the trackers you set up in **Settings → Source control & issues → Ticket systems**: Jira, Linear or your own.
   Each system has a key pattern (`[A-Z]+-\d+`), a URL pattern and a link template, and **Add** fills them in from
   a preset. Pasting a key or URL makes a link to it, and with **Link keys in titles** on, a key in a task's title is
   linked by itself. A key no system matches stays plain text.
@@ -143,7 +143,7 @@ start a blocked task.
 ## Suggested model
 
 The agent that plans a task suggests a model tier (light, standard or deep) for implementing it. Say what
-each tier means in **Settings → Agents → Models**; copied prompts name it, and new T3 Code threads start on it. For
+each tier means in **Settings → Models**; copied prompts name it, and new T3 Code threads start on it. For
 Claude Code, Codex and Antigravity you type the model and choose how hard it thinks (its effort); new sessions and
 Sail's headless runs on that tier use both.
 
@@ -164,13 +164,13 @@ Star a task on its card (the star shows when you hover it), choose **Mark as pri
 it moves to a **Priority** lane at the top of the board, above every project, whatever you are filtering. The lane
 shows priority tasks from all projects in their usual columns, each with its project's name; drag a card between
 columns there to change its status (finished tasks go back to their own project), or onto its own project's lane to take it off the lane. Sail starts priority
-tasks first. Turn the lane off in Settings → Board → Appearance; priority tasks then stay in their own lanes.
+tasks first. Turn the lane off in Settings → Appearance; priority tasks then stay in their own lanes.
 
 The pin button in the lane's header keeps it under the column headers while you scroll. Once you have scrolled
 past the top, a pinned lane shows each card on one line (number, project, title and whether it has a PR, is blocked or
 needs you), takes at most a share of the window and scrolls inside itself past that, so it doesn't push the rest of
 the board out of view; scroll back to the top and it returns to normal. Choose how much of the window it may take
-(Small 20%, Medium 30%, Large 45%) under **Pinned lane height** in Settings → Board → Appearance.
+(Small 20%, Medium 30%, Large 45%) under **Pinned lane height** in Settings → Appearance.
 
 To see only what is in progress, tick **In progress, all projects** in the filter menu.
 
@@ -195,7 +195,7 @@ it with `update_task`, but only when you give them a date.
 Open a task from search, the Needs attention list, a notification, a relation, an epic's tasks or a `#42` in a task's
 text, and the board slides to its card and flashes it. A folded project or epic opens first. A card the filters hide is
 not shown: the panel opens and your filters stay as they are. Clicking a card on the board never moves it. Turn the
-sliding off in Settings → Board → Appearance (**Scroll to a task when opening it**); with reduced motion on in your
+sliding off in Settings → Appearance (**Scroll to a task when opening it**); with reduced motion on in your
 system, the board jumps instead.
 
 To get back to the card of the task that is open, use **Jump to card** in the panel's header (also first in its **⋯**
@@ -235,10 +235,10 @@ A task of an epic delivered through an integration branch (the branch button in 
 [Merge ready PRs](sail.md#merge-ready-prs)) is handed off to start from that branch: the prompt
 says to open its pull request against it, and the T3 dialog opens on a new worktree from it.
 
-When Claude Code, Codex or Antigravity is switched on in **Settings → Agents → Providers** and installed on the task's
+When Claude Code, Codex or Antigravity is switched on in **Settings → Providers** and installed on the task's
 machine, **New Claude Code session…**, **New Codex session…** and **New Antigravity session…** start the CLI there,
 in tmux, with the task's prompt already typed in ([Terminal sessions](hosting.md#terminal-sessions)). The dialog lets you edit the prompt, switch to planning, pick a model (filled in from the task's
-suggested tier, set in **Settings → Agents → Models**), choose whether the CLI asks before it acts (**Your CLI's
+suggested tier, set in **Settings → Models**), choose whether the CLI asks before it acts (**Your CLI's
 settings**, the default) or runs everything without asking (**Bypass**, remembered for each CLI) and choose where it runs: a new git worktree
 from a branch you pick (the default), the task's own worktree, or the project's own folder. The board links the session to the task straight
 away; a Codex or Antigravity session links itself once it starts, since those CLIs pick their own session id. Click
@@ -252,7 +252,7 @@ worktree to carry on in that worktree (a quick fix on the task's branch, say) in
 ### Custom hand-offs
 
 If you keep opening the hand-off dialog and replacing its prompt with your own ("run this task's worktree in a sandbox
-so I can test it"), save that prompt once under **Settings → Agents → Custom hand-offs**. It then shows in every
+so I can test it"), save that prompt once under **Settings → Custom hand-offs**. It then shows in every
 task's hand-off menu, under **Custom hand-offs**.
 
 Each one has:
@@ -323,8 +323,7 @@ The window's **×** closes the task. Some Linux desktops take Alt+click for movi
 there.
 
 The window grows out of the side panel when that is open and out of the task's card otherwise, and shrinks back the
-same way. To have it fade in place instead, turn off **Zoom windows from their source** in Settings → Board →
-Appearance.
+same way. To have it fade in place instead, turn off **Zoom windows from their source** in Settings → Appearance.
 
 ## Jumping between sections
 
@@ -333,7 +332,7 @@ first. Point at it to open the list with names, then click a section to jump to 
 means something there needs a look, and empty sections are dimmed. A collapsed section you jump to opens until you open
 another task; your own collapse choices stay as they were.
 
-To keep the list from opening, turn off **Open the task's side nav on hover** in Settings → Board → Appearance: each
+To keep the list from opening, turn off **Open the task's side nav on hover** in Settings → Appearance: each
 icon then shows its name in a tooltip. To hide the strip, turn off **Show side nav** in **Customize sections**.
 
 ## Your layout

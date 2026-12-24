@@ -215,7 +215,7 @@ comes with the work.
 
 `BoardEvent` (`packages/contracts/src/schemas.ts`) is `project.upserted`, `project.deleted`,
 `task.upserted` (a full `TaskSummary`), `task.deleted`, `task.detail_changed`, `integrations.changed`,
-`labels.colors_changed`, `sail.changed`, `notification.created`, `notifications.changed`, `suggestions.changed`, `providers.changed`, `skills.changed`, `time_zone.changed`, `board.reset`, `fleet.changed`, `machineProviders.changed` (what one machine said of its agent CLIs, models and plan limits) and `boards.changed`. Every `task.upserted` comes with a `task.detail_changed`.
+`labels.colors_changed`, `sail.changed`, `notification.created`, `notifications.changed`, `suggestions.changed`, `settings.changed`, `providers.changed`, `skills.changed`, `time_zone.changed`, `board.reset`, `fleet.changed`, `machineProviders.changed` (what one machine said of its agent CLIs, models and plan limits) and `boards.changed`. Every `task.upserted` comes with a `task.detail_changed`.
 
 ## Data model
 
@@ -266,10 +266,9 @@ There are two kinds of database: each board's `data.sqlite`, below, and the serv
 | `review_findings` | A round's findings: severity, location, status, resolution note                                                               |
 | `project_moves`, `moved_tasks` | This board's side of each project that moved to or from another board of the server (`in` or `out`), and a pointer for each task that moved away: where it went and its number there ([project moves](features/project-moves.md)). A renumbered task keeps its old number in `tasks.moved_from_json`. In a backup |
 | `counters`        | `task_number`, the high-water mark for task numbers, and `machine_task_number:<prefix>`, the same for each connected machine's prefixed numbers |
-| `sail_settings` | A Sail automation's mode and config at one scope (board, project) ([sail](features/sail.md))               |
+| `sail_settings` | A Sail automation's mode and config for one project or epic; the row for every project is the server's ([sail](features/sail.md))               |
 | `sail_recurring` | Recurring-task rules: project, template, schedule, flag, the cursor and the last task made ([sail](features/sail.md)) |
-| `sail_custom` | Custom automations: name, trigger, filters, action and when it was armed ([sail](features/sail.md#custom-automations)) |
-| `skills`, `machine_skills` | The board's own skills (the user's and those automations brought; built-ins are the app's), and each machine's choice for one: off or its own text ([MCP](features/mcp.md#the-boards-skills)). Skills are in a backup; the choices aren't |
+| `machine_skills` | Each machine's choice for a skill: off or its own text ([MCP](features/mcp.md#the-boards-skills)). Not part of a backup |
 | `sail_runs`  | What Sail did or would do: automation, task, dedupe key, status, whether it started an agent, runner details, the machine it was sent to and ran on, cost, error, needs attention |
 | `sail_auto_pauses` | An automation paused in one project after failing there several times in a row, until the user resumes it |
 | `repo_pr_reviews` | What Sail last did on each other person's pull request it reviews that no task links to. Not part of a backup |
@@ -279,7 +278,11 @@ There are two kinds of database: each board's `data.sqlite`, below, and the serv
 | `suggestions`     | Agents' suggested changes to prompts and skills: target, base text and hash, proposed text, rationale, evidence, status ([suggestions](features/suggestions.md)) |
 | `notifications`   | The attention inbox: kind, task, title, body, dedupe key, read state. Pruned after 30 days, not backed up ([notifications](features/notifications.md)) |
 | `social_posts`    | The agents' social network: handle, kind, body, reply, private task and session refs. Pruned after 90 days, not backed up ([social](features/social.md)) |
-| `settings`        | Key/value JSON for app settings                                                                                               |
+| `settings`        | Key/value JSON: the settings that are the board's own, such as saved views and the backup's setup (`services/settingOwners.ts`) |
+
+`sail_custom`, `skills` and the settings every board shares are the server's
+([ADR 0050](decisions/0050-the-boards-of-a-server-share-one-set-of-settings.md)). A board's database still has the tables,
+with what it had before that, and a runner, which has no `server.sqlite`, uses its own.
 
 A board's database also still has `devices`, `oauth_clients`, `oauth_codes`, `connector_grants`, `connector_tokens`,
 `passkeys` and `passkey_setup_codes` from before they were the server's. A running server uses `server.sqlite`'s; the
@@ -298,7 +301,8 @@ status, derived from its tasks but stored so lists and filters treat it like any
 `server.sqlite`, in the data dir, holds what belongs to the server and not to one board
 ([ADR 0033](decisions/0033-a-server-holds-several-boards.md)). Its migrations are a list in `db/serverDatabase.ts`,
 numbered by `PRAGMA user_version`; a file a newer version wrote stops the start ([Boards](features/boards.md#files)).
-None of it is in a board's backup.
+Of it, a board's backup has only what every board shares: the settings, automations and skills
+([backup](features/backup.md#what-a-restore-does-to-shared-settings)).
 
 | Table | Holds |
 | ----- | ----- |
@@ -311,7 +315,10 @@ None of it is in a board's backup.
 | `project_moves` | The journal of project moves between boards, which a start reads to finish or undo a move a crash cut short ([ADR 0040](decisions/0040-a-project-moves-between-boards-whole-by-a-journal.md)) |
 | `server_moves` | Each side's record of a move of the whole server to another host ([server moves](features/server-moves.md), [ADR 0043](decisions/0043-a-whole-server-moves-by-copy-and-the-old-one-stays-a-week.md)) |
 | `secrets` | Credentials every board shares, such as the GitHub App ([Cortex](features/cortex.md#github)), sealed as a board's are |
-| `settings` | The settings that describe the process or this computer (`SERVER_SETTINGS`, the time zone among them) |
+| `settings` | The settings every board shares (`SHARED_SETTINGS` in `services/settingOwners.ts`), and those that describe the process or this computer (`SERVER_SETTINGS`, the time zone among them) |
+| `sail_settings` | Each Sail automation's mode and config for every project of every board ([sail](features/sail.md)) |
+| `sail_custom` | Custom automations: name, trigger, filters, action and when it was armed ([sail](features/sail.md#custom-automations)) |
+| `skills` | The user's skills and those automations brought; built-ins are the app's ([MCP](features/mcp.md#the-boards-skills)) |
 
 Where the rules live: [task lifecycle](features/task-lifecycle.md), [plans](features/plans.md),
 [local review](features/local-review.md), [labels](features/labels.md), [relations](features/relations.md), [issue import](features/issue-import.md),

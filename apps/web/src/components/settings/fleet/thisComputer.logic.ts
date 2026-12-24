@@ -1,6 +1,6 @@
 import type { DesktopBridge, DesktopThisComputer, DesktopUseThisComputerResult, Machine } from "@repo/contracts";
 
-// Use this computer on a Cortex's Fleet page, in the desktop app (docs/features/desktop.md#use-this-computer).
+// Use this computer on a Cortex's Cortex page, in the desktop app (docs/features/desktop.md#use-this-computer).
 
 /** What the row shows. */
 export type ThisComputerView =

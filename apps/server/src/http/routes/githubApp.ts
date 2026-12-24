@@ -36,7 +36,7 @@ export function registerGithubAppRoutes(app: Hono, { config, integrations, serve
   const origin = () => publicOrigin(signIn, config.port);
   // GitHub's return is to the server's address with no board in it, so Settings is the default board's. The connection
   // is every board's anyway.
-  const settingsPage = (query = "") => `${origin()}/settings/integrations${query}#integrations.github`;
+  const settingsPage = (query = "") => `${origin()}/settings/source-control${query}#integrations.github`;
   const settings = (outcome: GithubAppOutcome) => settingsPage(`?github=${outcome}`);
 
   // GitHub's two returns come first, before the routes a page of this server alone calls: the browser comes back from

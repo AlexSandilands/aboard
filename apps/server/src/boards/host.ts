@@ -38,10 +38,12 @@ import { createServerMoves, type ServerMoves } from "../serverMoves/index.ts";
 import { applySwitch } from "../serverMoves/staged.ts";
 import { createProjectMoves, type ProjectMoves } from "../projectMoves/index.ts";
 import { createAppSignInCodes, type AppSignInCodes } from "../services/access/appSignIn.ts";
+import { SAIL_PAUSED_KEY } from "../services/sailKeys.ts";
+import { noSharedChange, type SharedChange } from "../services/sharedRepos.ts";
 import { createFailureLimit, type FailureLimit } from "../services/access/failureLimit.ts";
 import { applyTimeZone, storedTimeZone } from "../services/timeZone.ts";
 import { createBucketCopies } from "./bucketCopies.ts";
-import { copySettings } from "./copySettings.ts";
+import { addShared, cutOver, sharedIsSet, takeShared } from "./takeShared.ts";
 import { boardConfig, boardFolder, removeBoardFiles, wasRestored } from "./folders.ts";
 import { boardLabel } from "./label.ts";
 import { createSharedMachines, type MachineBoard } from "./boardMachines.ts";
@@ -153,6 +155,14 @@ export interface MovingBoards {
    * name gets a free one. Looked at again once the machines have dropped theirs, right before it goes.
    */
   replaceStarter(id: string, brought: { by: string[] }): Promise<"deleted" | "kept">;
+  /**
+   * What boards a bring made have of what every board shares (ADR 0050), inside the write that commits the bring: the
+   * settings of the first of them become everyone's when they take the starter board's place (`starter`, its id), or
+   * when it is still untouched and nobody has set anything here. Otherwise they add their automations, switched off, and
+   * their skills. Sail pauses, so nothing starts on them before the owner has looked. Returns what tells the boards
+   * here, for once that is committed.
+   */
+  shareSettings(ids: readonly string[], made: { starter: string | null }): () => void;
   /** The bring that listed it is done: the board answers and starts. */
   release(id: string): Promise<void>;
   /** Takes a board a bring holds off the list again, and its files: only that bring's, or the next start's undo. */
@@ -322,6 +332,34 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
     log,
   });
 
+  /** What boards changed for every board, still to be told to the others. */
+  const untold: Array<{ from: string | null; change: SharedChange }> = [];
+  let telling = false;
+  /**
+   * Has every other board that is open follow a change of what they share. Following one may change more (an automation
+   * that starts from now in each board's projects): that is told after, from here, not from inside the board that follows.
+   */
+  const tellOthers = (from: string | null, change: SharedChange): void => {
+    untold.push({ from, change });
+    if (telling) return;
+    telling = true;
+    try {
+      for (let next = untold.shift(); next; next = untold.shift()) {
+        for (const record of records()) {
+          const ctx = record.id === next.from ? null : runtimes.get(record.id)?.ctx;
+          if (!ctx) continue;
+          try {
+            ctx.services.shared.follow(next.change);
+          } catch (error) {
+            log.warn(`[boards] ${record.name} couldn't follow a change of the settings: ${messageOf(error)}`);
+          }
+        }
+      }
+    } finally {
+      telling = false;
+    }
+  };
+
   const usedAt = new Map<string, number>();
   const scope = (id: string): BoardScope => ({
     boardId: id,
@@ -347,12 +385,17 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
         .filter((record) => record.id !== id)
         .map((record) => runtimes.get(record.id)?.ctx?.services.settings.get().backupRemote)
         .find((remote) => remote) ?? null,
+    db: store.db,
     devices: store.devices,
     connectors: store.connectors,
     passkeys: store.passkeys,
     settings: store.settings,
+    sailSettings: store.sailSettings,
+    sailCustom: store.sailCustom,
+    skills: store.skills,
     secrets: store.secrets,
     write: (fn) => store.write(fn),
+    open: () => store.open(),
     readOnly: () => {
       const record = store.boards.get(id);
       if (!record || record.archivedAt === null) return null;
@@ -369,6 +412,10 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
         }
       }
     },
+    others: () =>
+      running().flatMap(({ record, ctx }) => (record.id === id ? [] : [{ name: record.name, services: ctx.services }])),
+    onlyBoard: () => everyRecord().length === 1,
+    sharedChanged: (change) => tellOthers(id, change),
     agentsElsewhere: () => running().reduce((sum, b) => (b.record.id === id ? sum : sum + atWork(b.ctx)), 0),
     otherBoardsOn: (machineId, at) => otherBoardsOn(running(), id, machineId, at),
     wrongCodes,
@@ -621,6 +668,34 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
         changed();
         return listed(record);
       }),
+    shareSettings(ids, { starter }) {
+      const brought = ids
+        .flatMap((id) => store.boards.get(id) ?? [])
+        .toSorted((a, b) => Number(a.archivedAt !== null) - Number(b.archivedAt !== null));
+      const untouchedId = untouchedStarter()?.id ?? null;
+      let first = untouchedId !== null && (untouchedId === starter || !sharedIsSet(store));
+      const added = new Set<string>();
+      for (const record of brought) {
+        const db = openDatabase(boardConfig(config, record).dbPath);
+        try {
+          if (first) takeShared(store, db);
+          else addShared(store, db, added);
+          first = false;
+        } finally {
+          db.close();
+        }
+      }
+      store.settings.set(SAIL_PAUSED_KEY, true);
+      return () =>
+        tellOthers(null, {
+          ...noSharedChange(),
+          settings: true,
+          providers: true,
+          sail: true,
+          skills: true,
+          automations: true,
+        });
+    },
     release: (id) =>
       inTurn(() => {
         if (!held.delete(id) || !store.boards.get(id)) return;
@@ -850,14 +925,10 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
     },
     boardOfJoinCode: (code) => running().find(({ ctx }) => ctx.services.joinCodes.issued(code))?.record.id ?? null,
 
-    create: ({ name, color }, from) =>
+    create: ({ name, color }) =>
       inTurn(() => {
         refuseWhileLeaving("A board can't be made");
         requireFreeName(name);
-        // Through the guarded lookup: a board being brought in has settings that may never stay.
-        recordOf(from);
-        const source = runtimes.get(from)?.ctx;
-        if (!source) throw new AppError("CONFLICT", "This board can't be read, so a new one can't take its settings");
         const known = new Set([...everyRecord(), ...store.boards.deleted()].map((b) => b.id));
         let id = newId();
         while (known.has(id)) id = newId();
@@ -874,12 +945,7 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
         const folder = boardFolder(config, record);
         try {
           mkdirSync(folder, { recursive: true });
-          const db = openDatabase(boardConfig(config, record).dbPath);
-          try {
-            copySettings(source.db, db);
-          } finally {
-            db.close();
-          }
+          openDatabase(boardConfig(config, record).dbPath).close();
         } catch (error) {
           rmSync(folder, { recursive: true, force: true });
           throw error;
@@ -940,7 +1006,7 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
       inTurn(() => {
         const record = recordOf(id);
         // It would run here while the copy runs there, each with changes the other never gets. A week after Finish
-        // the owner may turn a moved board back on, knowing so (Sail starts paused).
+        // the owner may turn a moved board back on, knowing so (Sail pauses).
         refuseWhileRollingBack(`"${record.name}" can't be turned on`);
         if (host.serverMoves?.sender.goingTo()?.done === false)
           refuseWhileLeaving(`"${record.name}" can't be turned on`);
@@ -1135,6 +1201,12 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
     if (zone) applyTimeZone(zone);
     // Those of a bring a stop cut short open held, and `start` takes them off again before anything else.
     for (const id of boardsBringing(store)) held.add(id);
+    // Before any board is opened: they read their settings from the server's database. The first board leads the list.
+    cutOver(
+      store,
+      inMemory ? [] : records().map((b) => ({ name: b.name, dbPath: boardConfig(config, b).dbPath })),
+      log,
+    );
     for (const record of everyRecord()) runtimes.set(record.id, open(record));
     // No board left running happens only by a move of the server (ADR 0043): it starts, to show where they went, and with every
     // board that opens moved away, one that doesn't stays where it was.

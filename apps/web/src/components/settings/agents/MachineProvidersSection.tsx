@@ -39,7 +39,7 @@ import {
 import { ProviderIcon } from "./ProviderIcon";
 
 /**
- * Settings › Agents › Providers on each machine: what each connected machine found of the providers switched on, as it
+ * Settings › Providers, on each machine: what each connected machine found of the providers switched on, as it
  * last said (docs/features/plan-limits.md). Cortex keeps each machine's last report, so an offline machine still shows
  * what it had. The CLI path is the machine's own; everything else about a provider is the board's, above.
  */
@@ -81,7 +81,7 @@ export function MachineProvidersSection({ providers }: { providers: AppSettings[
         </SettingsGroup>
       ) : machines.length === 0 ? (
         <SettingsGroup>
-          <SettingsNote>No machine yet: add one under Server › Fleet.</SettingsNote>
+          <SettingsNote>No machine yet: add one under Cortex.</SettingsNote>
         </SettingsGroup>
       ) : (
         machines.map((entry, index) => (

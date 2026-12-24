@@ -31,6 +31,8 @@ export interface ProjectTableSwitchColumn extends ColumnBase {
   onHeader: (on: boolean) => void;
   /** What a header click would take away, to ask first; null when it takes nothing a person set. */
   headerLoss: (on: boolean) => HeaderLoss | null;
+  /** What a header switched off leaves on, on the server's other boards (`staysOnText`), to say first; null for nothing. */
+  staysOn?: string | null;
   /** Only these rows have the column: the rest stay empty and don't count towards the header. Unset is every row. */
   appliesTo?: (projectId: string) => boolean;
   /** Whether turning this row on expands it, for what it now needs filled in. */
@@ -176,7 +178,7 @@ export function ProjectTable({
 
   const headerClick = (column: ProjectTableSwitchColumn) => {
     const on = headerTurnsOn(headerState(column));
-    const loss = column.headerLoss(on);
+    const loss = column.headerLoss(on) ?? (!on && column.staysOn ? { projects: [], epics: 0 } : null);
     if (loss) setAsking({ key: column.key, on, loss });
     else applyHeader(column, on);
   };
@@ -306,6 +308,7 @@ export function ProjectTable({
         onOpenChange={(next) => (next ? null : setAsking(null))}
         title={columns.length > 1 && askingColumn ? `${askingColumn.label} in ${title}` : title}
         ask={asking}
+        staysOn={askingColumn?.staysOn ?? null}
         // Looked up now: the switches can change over the event stream while the dialog is open.
         onConfirm={() => asking && askingColumn && applyHeader(askingColumn, asking.on)}
       />
@@ -448,27 +451,35 @@ function HeaderClearDialog({
   onOpenChange,
   title,
   ask,
+  staysOn,
   onConfirm,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   title: string;
   ask: { on: boolean; loss: HeaderLoss } | null;
+  staysOn: string | null;
   onConfirm: () => void;
 }) {
-  const one = ask ? ask.loss.projects.length + ask.loss.epics === 1 : false;
+  const count = ask ? ask.loss.projects.length + ask.loss.epics : 0;
+  const one = count === 1;
+  const off = staysOn ? "Off everywhere else" : "Off everywhere";
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogPopup showCloseButton={false} className="max-w-sm">
         <DialogHeader>
           <DialogTitle>
-            {ask?.on ? "Turn on" : "Switch off"} {title} everywhere?
+            {ask?.on ? "Turn on" : "Switch off"} {title}
+            {ask?.on || !staysOn ? " everywhere" : ""}?
           </DialogTitle>
           <DialogDescription>
-            {ask ? lossWhere(ask.loss) : ""}{" "}
-            {ask?.on
-              ? `${one ? "is" : "are"} switched off on ${one ? "its" : "their"} own. This clears that, so ${one ? "it follows" : "they follow"} All projects.`
-              : `${one ? "has its own setting" : "have their own setting"}, which beats All projects. This clears that, so it runs nowhere.`}
+            {ask && count > 0 ? lossWhere(ask.loss) : ""}{" "}
+            {count === 0
+              ? null
+              : ask?.on
+                ? `${one ? "is" : "are"} switched off on ${one ? "its" : "their"} own. This clears that, so ${one ? "it follows" : "they follow"} All projects.`
+                : `${one ? "has its own setting" : "have their own setting"}, which beats All projects. This clears that, so it runs in none of these projects.`}{" "}
+            {ask?.on ? null : staysOn}
           </DialogDescription>
         </DialogHeader>
         <DialogFooter>
@@ -480,7 +491,7 @@ function HeaderClearDialog({
               onOpenChange(false);
             }}
           >
-            {ask?.on ? "Turn on everywhere" : "Off everywhere"}
+            {ask?.on ? "Turn on everywhere" : count > 0 ? off : "Switch off"}
           </Button>
         </DialogFooter>
       </DialogPopup>

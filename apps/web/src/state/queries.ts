@@ -91,7 +91,7 @@ export function useSailScope(projectId: string | null, enabled = true) {
 }
 
 /**
- * Every listed project's automations at once, for where each automation is on in Settings → Sail. Shares its
+ * Every listed project's automations at once, for where each automation is on in Settings → Automations. Shares its
  * cache with `useSailScope`.
  */
 export function useSailProjectScopes(projectIds: readonly string[]) {
@@ -275,7 +275,7 @@ export function useMovedTasks(enabled: boolean) {
   });
 }
 
-/** The trash, for Settings → Recently deleted. Invalidated by every task.deleted and task.upserted (a restore). */
+/** The trash, for Settings → Tasks → Recently deleted. Invalidated by every task.deleted and task.upserted (a restore). */
 export function useTrash() {
   return useQuery({
     queryKey: queryKeys.trash,

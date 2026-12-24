@@ -29,7 +29,10 @@ export function startWork(ctx: AppContext & { db: Db }, { pollers }: { pollers: 
   purgeTrash();
   const trashTimer = setInterval(purgeTrash, TRASH_PURGE_INTERVAL_MS).unref();
   services.projects.ensureGeneral();
-  if (config.role === "cortex") catchUpWithZone(ctx);
+  if (config.role === "cortex") {
+    catchUpWithZone(ctx);
+    services.shared.catchUp();
+  }
   if (pollers) integrations.start();
   integrations.resumeImports();
   // Not a poller: it is how a task a machine holds stays the board's, so it runs whether or not the pollers do.

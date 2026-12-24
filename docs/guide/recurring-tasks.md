@@ -6,14 +6,14 @@ board creates the task, and you or an agent do the work.
 
 ## Setting one up
 
-Open **Settings → Sail** and pick **Recurring tasks**: every project's rules are listed there, each project with
+Open **Settings → Automations** and pick **Recurring tasks**: every project's rules are listed there, each project with
 its own **New rule**. Pick a project in the menu above the rules to see only its rules, with the examples below
 them. There is no switch for Recurring tasks as a whole:
 a rule that is on runs.
 
 1. **New rule**, or **Add** one of the examples (dependency bumps, security audit, docs drift check, stale
    branch and worktree cleanup, flaky test sweep, release prep, renewing the T3 token). An example adds a
-   template for the project, which you can edit under Settings → Tasks → New tasks.
+   template for the project, which you can edit under Settings → Tasks → Templates.
 2. In the editor, give it a name and pick the template. The template needs a title pattern, which names each
    task (`Bump dependencies {{date}}`).
 3. Choose when: on chosen **weekdays**, or **every N days** counted from a start date, at a time of day. Times

@@ -32,12 +32,12 @@ const T3_ACCESS_OPTIONS: ReadonlyArray<{ value: SailAgentDefaults["t3Access"]; l
   ...T3_RUNTIME_MODES.map((m) => ({ value: m.value, label: m.label })),
 ];
 
-/** Settings → Sail → Limits & safety: the engine's limits, then the variables custom automations read. */
+/** Settings → Agent controls: the engine's limits, then the variables custom automations read. */
 export function SailLimits() {
   const overview = useSailOverview();
   if (!overview.data) {
     return (
-      <SettingsSection title="Limits & safety">
+      <SettingsSection title="Agent controls">
         <SettingsNote>{overview.error ? overview.error.message : "Loading Sail..."}</SettingsNote>
       </SettingsSection>
     );
@@ -57,7 +57,7 @@ function EngineSections({ engine }: { engine: SailEngineSettings }) {
         title="Defaults for agent runs"
         headerAction={
           <span className="text-xs text-muted-foreground">
-            Models: <SettingsLink to="agents.operations">Agents → Operations</SettingsLink>
+            Models: <SettingsLink to="agents.operations">Models → Operations</SettingsLink>
           </span>
         }
       >
@@ -185,7 +185,7 @@ function LimitsSection({ engine }: { engine: SailEngineSettings }) {
       title="Spending & timing"
       headerAction={
         <span className="text-xs text-muted-foreground">
-          A machine&apos;s own: <SettingsLink to="server.fleet">Fleet</SettingsLink>
+          A machine&apos;s own: <SettingsLink to="server.fleet">Cortex</SettingsLink>
         </span>
       }
     >

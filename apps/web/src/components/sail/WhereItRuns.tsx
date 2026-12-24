@@ -10,6 +10,8 @@ import {
 } from "@repo/contracts";
 import { DetailSection } from "~/components/settings/agents/SplitCard";
 import { Skeleton } from "~/components/ui/skeleton";
+import { useSailOverview } from "~/state/queries";
+import { staysOnText } from "./automationList.logic";
 import { ProjectTable, type ProjectTableColumn } from "./ProjectTable";
 import { ReviewPrsProjects } from "./ReviewPrsProjects";
 import { draftHeader, draftRowOn, draftRowToggle, headerLoss, tableProjects, type DraftWhere } from "./where.logic";
@@ -82,6 +84,7 @@ function LiveProjects({
   flush?: boolean;
 }) {
   const { input, scopes, apply } = where;
+  const elsewhere = useSailOverview().data?.elsewhere.filter((e) => e.automation === automation.key) ?? [];
   if (!input || !scopes) return null;
   if (automation.key === SAIL_REVIEW_PRS) {
     return <ReviewPrsProjects automation={automation} everywhereMode={everywhereMode} where={where} flush={flush} />;
@@ -103,6 +106,7 @@ function LiveProjects({
     onToggle: (id, on) => save(whereProject(input, id, on)),
     onHeader: (on) => save(on ? whereOnEverywhere(input, everywhereMode) : whereOffEverywhere(input)),
     headerLoss: (on) => headerLoss(input, shownIds, on),
+    staysOn: staysOnText(elsewhere),
   };
   return (
     <ProjectTable

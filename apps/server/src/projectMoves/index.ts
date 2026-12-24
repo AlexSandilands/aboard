@@ -16,7 +16,6 @@ import {
   type RepositoryElsewhere,
 } from "@repo/contracts";
 import type { AppContext } from "../app.ts";
-import { copySettings } from "../boards/copySettings.ts";
 import type { BoardHost } from "../boards/host.ts";
 import { openDatabase, transaction, type Db } from "../db/database.ts";
 import { AppError } from "../errors.ts";
@@ -59,7 +58,7 @@ const ACTOR = "user";
 /** How long a move waits for machines to answer that they stopped work on tasks they lost, each time it asks. */
 const SETTLE_WITHIN_MS = 20_000;
 const UNTOLD_AWAY =
-  "Machines that lost some of its tasks haven't been told to stop them yet, and can't be reached now. Move it once they're connected, or remove a machine that is gone for good under Settings → Fleet, which forgets what it was still to be told.";
+  "Machines that lost some of its tasks haven't been told to stop them yet, and can't be reached now. Move it once they're connected, or remove a machine that is gone for good under Settings → Cortex, which forgets what it was still to be told.";
 const UNTOLD_SLOW =
   "Machines that lost some of its tasks are still being told to stop them, and haven't answered yet. Try again shortly.";
 const UNTOLD_AFTER =
@@ -209,7 +208,7 @@ export function createProjectMoves(
       refusals.push({
         kind: "held",
         message:
-          "Machines that can't be reached now hold some of its tasks. Move it once they're connected, or remove a machine that is gone for good under Settings → Fleet, which takes its tasks back.",
+          "Machines that can't be reached now hold some of its tasks. Move it once they're connected, or remove a machine that is gone for good under Settings → Cortex, which takes its tasks back.",
         items: away,
       });
     }
@@ -231,12 +230,8 @@ export function createProjectMoves(
     return refusals;
   };
 
-  /** A board as a new one starts: the settings of the board it is made from, and nothing else. */
-  const scratchBoard = (from: Db): Db => {
-    const db = openDatabase(":memory:");
-    copySettings(from, db);
-    return db;
-  };
+  /** A board as a new one starts, with nothing on it. */
+  const scratchBoard = (): Db => openDatabase(":memory:");
 
   const preview: ProjectMoves["preview"] = (fromBoard, input) => {
     const from = openBoard(fromBoard, "from");
@@ -246,11 +241,11 @@ export function createProjectMoves(
     let target: Db;
     let scratch = false;
     if (input.board === null) {
-      target = scratchBoard(from.ctx.db);
+      target = scratchBoard();
       scratch = true;
     } else if (input.board === fromBoard) {
       refusals.push({ kind: "same-board", message: "The project is on this board already.", items: [] });
-      target = scratchBoard(from.ctx.db);
+      target = scratchBoard();
       scratch = true;
     } else {
       try {
@@ -260,7 +255,7 @@ export function createProjectMoves(
       } catch (error) {
         if (!(error instanceof AppError)) throw error;
         refusals.push({ kind: "board", message: error.message, items: [] });
-        target = scratchBoard(from.ctx.db);
+        target = scratchBoard();
         scratch = true;
       }
     }
@@ -304,13 +299,11 @@ export function createProjectMoves(
         copied: {
           labels: plan.labelColors.map((r) => String(r.label)),
           templates: plan.templates.map((r) => String(r.name)),
-          automations: plan.automations.map((r) => String(r.name)),
         },
         switchedOff: {
           recurring: rows.rows.sail_recurring.filter((r) => r.enabled === 1).length,
           switches: switchesTurned(rows, input.into),
         },
-        fallbacks: plan.fallbacks,
         takenBack: held(from.ctx, rows).all,
       };
     } finally {
@@ -381,7 +374,7 @@ export function createProjectMoves(
       toId = input.to.board;
       openBoard(toId, "to");
     } else {
-      made = await host.create(input.to.newBoard, fromBoard);
+      made = await host.create(input.to.newBoard);
       toId = made.id;
     }
     const to = openBoard(toId, "to");
@@ -568,7 +561,7 @@ export function createProjectMoves(
         try {
           await to.integrations.machineProjects.set(machine.id, targetProject, path);
         } catch (error) {
-          carried = `${messageOf(error)} Choose its folder there again, under Settings › Fleet › ${machine.name} › Projects.`;
+          carried = `${messageOf(error)} Choose its folder there again, under Settings › Cortex › ${machine.name} › Projects.`;
         }
       }
       // Forgotten either way: the project is gone from the old board, and the folder must not stay that board's there.

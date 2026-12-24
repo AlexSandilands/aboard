@@ -295,7 +295,7 @@ export function createIssueImporter(deps: {
     }
     // Only the tools the system lists are allowed: the board doesn't guess which tools read tickets.
     if (system.importTools.length === 0) {
-      throw new Error(`Add import tools to ${system.name} in Settings → Integrations → Ticket systems`);
+      throw new Error(`Add import tools to ${system.name} in Settings → Source control & issues → Ticket systems`);
     }
     // A ticket is read through the user's own MCP servers, on the provider chosen for them: the system's own choice,
     // else the board's (ADR 0022). The run is held to the system's tools.
@@ -384,7 +384,9 @@ export function createIssueImporter(deps: {
         : null;
       if (machine?.machineId === null) {
         if (!machine.waits) {
-          throw new Error(`${upperFirst(machine.reason)}: pick another in Settings → Integrations → Ticket systems`);
+          throw new Error(
+            `${upperFirst(machine.reason)}: pick another in Settings → Source control & issues → Ticket systems`,
+          );
         }
         s.imports.wait(taskId, `No machine can read it now: ${machine.reason}.`);
         // Once the restart is no longer recent, any machine may take it, though none connects to say so.

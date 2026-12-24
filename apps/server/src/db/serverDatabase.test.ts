@@ -24,11 +24,12 @@ describe("the server database", () => {
     const dir = mkdtempSync(join(tmpdir(), `${BRAND.id}-server-db-`));
     dirs.push(dir);
     const path = join(dir, "server.sqlite");
-    // As the version before the drop wrote it: the columns there, and that migration and the one after it not yet run.
+    // As the version before the drop wrote it: the columns there, and that migration and the ones after it not yet run.
     const db = openServerDatabase(path);
     db.exec("ALTER TABLE machines ADD COLUMN boards_json TEXT; ALTER TABLE machines ADD COLUMN boards_at TEXT;");
     db.exec("DROP TABLE trust_lowerings; ALTER TABLE devices DROP COLUMN replaces;");
-    db.exec(`PRAGMA user_version = ${SERVER_SCHEMA_VERSION - 2}`);
+    db.exec("DROP TABLE sail_custom; DROP TABLE sail_settings; DROP TABLE skills;");
+    db.exec(`PRAGMA user_version = ${SERVER_SCHEMA_VERSION - 3}`);
     db.close();
 
     const columns = machineColumns(path);

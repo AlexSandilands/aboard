@@ -16,8 +16,6 @@ import { toastManager } from "~/components/ui/toast";
 import { cn } from "~/lib/utils";
 import { useSetMachineBoard } from "~/state/fleet";
 import { useSailMachines, useUpdateMachineLimits } from "~/state/sailFleet";
-import { useBoards } from "~/state/boards";
-import { resetLimitsLabel } from "./fleet.logic";
 import { Part } from "./parts";
 
 // The boards of the server a machine works for, on its card (ADR 0038, mockup layout 2): the machine's limits in the
@@ -176,7 +174,7 @@ function BoardRow({
 }
 
 /**
- * The machine's limits, the one place they are edited (Sail's page keeps the board's), and with several boards which
+ * The machine's limits, the one place they are edited (Agent controls has what a machine without its own goes by), and with several boards which
  * ones it works for and what each asks of it for itself, one click deeper.
  */
 export function MachineBoardsPart({ machine }: { machine: Machine }) {
@@ -184,19 +182,11 @@ export function MachineBoardsPart({ machine }: { machine: Machine }) {
   const totals = sail?.limits ?? null;
   const reset = useUpdateMachineLimits(machine.id);
   const [perBoard, setPerBoard] = useState(false);
-  const boards = useBoards().data;
   // Under the machine's values, not in the heading: it is about them, and a phone has no room beside the title.
   const own = sail?.ownLimits ? (
-    <div className="min-w-0">
-      {/* Wraps, within the card, where the default board's name is long. */}
-      <Button
-        size="sm-multiline"
-        variant="outline"
-        className="h-auto max-w-full text-start break-words"
-        disabled={reset.isPending}
-        onClick={() => reset.mutate({ reset: true })}
-      >
-        {resetLimitsLabel(boards, machine.boards !== null)}
+    <div>
+      <Button size="sm" variant="outline" disabled={reset.isPending} onClick={() => reset.mutate({ reset: true })}>
+        Use Agent controls&apos; limits
       </Button>
     </div>
   ) : null;

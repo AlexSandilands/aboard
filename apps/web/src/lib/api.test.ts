@@ -11,7 +11,7 @@ const list = (current: string) => ({ boards: [], current, canManage: true });
 
 const load = async () => {
   vi.resetModules();
-  vi.stubGlobal("location", { pathname: "/settings/server", origin: "http://127.0.0.1:4317" });
+  vi.stubGlobal("location", { pathname: "/settings/cortex", origin: "http://127.0.0.1:4317" });
   vi.stubGlobal("sessionStorage", { getItem: () => null, setItem: () => {} });
   vi.stubGlobal("fetch", fetched);
   return import("./api");
@@ -73,7 +73,7 @@ describe("requests from an address without a board", () => {
     expect(urls()).toEqual([BOARDS_PATH, "/b/main/api/settings"]);
   });
 
-  it("make a new board only once the page knows its own, since the new one copies its settings", async () => {
+  it("make a new board only once the page knows its own", async () => {
     const { api } = await load();
     fetched.mockImplementation((url) => Promise.resolve(json(url === BOARDS_PATH ? list("main") : { ok: true })));
     await api(BOARDS_PATH, { body: { name: "Side", color: 3 } });

@@ -1,4 +1,4 @@
-// What the Devices page says of each device of the server, and of a credential just made
+// What the Sign-in & devices page says of each device of the server, and of a credential just made
 // (docs/features/cortex.md#the-devices-page).
 import {
   OFFERED_PROVIDERS,
@@ -160,7 +160,7 @@ export interface SignInView {
   text: string;
 }
 
-/** How the owner signs in to this server, said in a line, for the top of the Devices page. */
+/** How the owner signs in to this server, said in a line, for the top of the Sign-in & devices page. */
 export function signInView(kind: SignInKind): SignInView {
   switch (kind) {
     case "local":

@@ -117,7 +117,7 @@ describe("choicePickerModel", () => {
     // A run that uses them greys out every other provider, with the reason.
     const slot = choicePickerModel(withMcp({ op: "customTask", needs: ["userMcp"] }));
     expect(slot.tabs.find((t) => t.id === "codex")!.disabledReason).toBe(
-      "It uses your own MCP servers, which run on Claude Code (set in Settings → Agents → Providers).",
+      "It uses your own MCP servers, which run on Claude Code (set in Settings → Providers).",
     );
     expect(slot.tabs.find((t) => t.id === "claude-code")!.disabledReason).toBeNull();
     // The automation's own choice wins.
@@ -138,7 +138,7 @@ describe("choicePickerModel", () => {
   it("keeps a saved model the scan doesn't list, and a saved model's provider that isn't added", () => {
     const model = choicePickerModel(input({ op: "taskRun", value: { provider: "copilot-cli", model: "gpt-x" } }));
     expect(model.tabs.at(-1)!.id).toBe("copilot-cli");
-    expect(model.tabs.at(-1)!.disabledReason).toBe("Copilot CLI isn't added. Add it in Settings → Agents → Providers.");
+    expect(model.tabs.at(-1)!.disabledReason).toBe("Copilot CLI isn't added. Add it in Settings → Providers.");
     expect(model.selectedKey).toBe("model:copilot-cli:gpt-x");
     expect(
       rowDisabledReason(
@@ -169,7 +169,7 @@ describe("choicePickerModel", () => {
   it("names a provider switched off, and one another provider is locked out by", () => {
     const off = settings({ providers: [{ id: "claude-code", enabled: false }] });
     expect(providerDisabledReason("claude-code", { settings: off, op: null, lockedProvider: null })).toBe(
-      "Claude Code is switched off in Settings → Agents → Providers.",
+      "Claude Code is switched off in Settings → Providers.",
     );
     expect(providerDisabledReason("codex", { settings: settings(), op: null, lockedProvider: "claude-code" })).toBe(
       "Only Claude Code models can be picked here.",

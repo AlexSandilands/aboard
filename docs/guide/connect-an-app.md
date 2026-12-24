@@ -59,6 +59,6 @@ Everything the app does is in the Logbook under the name it gave itself when you
 
 ## Disconnect it
 
-In **Settings → Server → Devices**, the app is listed under Agents as a connected app, with where it sends you
+In **Settings → Sign-in & devices**, the app is listed under Agents as a connected app, with where it sends you
 back to and when it was last used. **Revoke** asks whether to disconnect it, and once you do, its next call is refused.
 To connect it again, sign in from the app again.

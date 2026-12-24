@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
+import { SETTINGS_PAGE_IDS } from "./settingsNav.logic";
 import {
   filterScopeOptions,
-  isScopedGroup,
+  isScopedPage,
   overridingProjects,
   pageProject,
   scopeProject,
@@ -12,16 +13,10 @@ import {
 
 const project = (id: string, position: string, archivedAt: string | null = null) => ({ id, position, archivedAt });
 
-describe("isScopedGroup", () => {
+describe("isScopedPage", () => {
   it("is only the Projects page", () => {
-    expect(isScopedGroup("project")).toBe(true);
-    expect(isScopedGroup("tasks")).toBe(false);
-    expect(isScopedGroup("agents")).toBe(false);
-    expect(isScopedGroup("sail")).toBe(false);
-    expect(isScopedGroup("board")).toBe(false);
-    expect(isScopedGroup("keybindings")).toBe(false);
-    expect(isScopedGroup("integrations")).toBe(false);
-    expect(isScopedGroup(null)).toBe(false);
+    expect(SETTINGS_PAGE_IDS.filter((page) => isScopedPage(page))).toEqual(["projects"]);
+    expect(isScopedPage(null)).toBe(false);
   });
 });
 

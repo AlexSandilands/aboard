@@ -80,7 +80,7 @@ export function movedLine(moved: BoardMove, locale?: string): string {
 
 /** Asked before a moved board is turned back on: the two copies go their own ways from then. */
 export const movedRestoreWarning = (moved: BoardMove): string =>
-  `This board moved to ${moved.to}. Turned back on, it carries on from where it was when it moved, and changes on either copy don't reach the other. Sail starts paused.`;
+  `This board moved to ${moved.to}. Turned back on, it carries on from where it was when it moved, and changes on either copy don't reach the other. Sail pauses on every board.`;
 
 /** Where its files are: on the server at `host`. */
 export const boardPlace = (host: string): string => `Stored on ${host}, in`;

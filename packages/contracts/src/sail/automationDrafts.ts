@@ -34,7 +34,7 @@ export type DraftAutomationInput = z.input<typeof DraftAutomationInput>;
 
 /** The page where the owner of a cloud board reads what an agent asks for on an automation, and says yes to it. */
 export const automationRequestPath = (automationId: string): string =>
-  `/settings/sail/custom/${encodeURIComponent(automationId)}/review`;
+  `/settings/automations/custom/${encodeURIComponent(automationId)}/review`;
 
 /**
  * The agent's automation as a shared file, or every problem with it, each with where it is, so an agent can fix them

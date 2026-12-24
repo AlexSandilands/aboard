@@ -38,7 +38,7 @@ import { api } from "~/lib/api";
 import { queryKeys } from "./queries";
 
 /*
- * The machines this board is connected to (Settings › Server › Fleet). Every change publishes
+ * The machines this board is connected to (Settings › Cortex). Every change publishes
  * `fleet.changed`, and useBoardEvents refetches the list on it, so the mutations here don't touch its cache.
  */
 
@@ -333,7 +333,7 @@ export function useAddMachineProjectToT3() {
 }
 
 /**
- * A machine to open and bring into view on the Fleet page, set by whatever sends the user there to do something
+ * A machine to open and bring into view on the Cortex page, set by whatever sends the user there to do something
  * about it: the part that connects its T3 Code, or the whole card, which Settings itself scrolls to when it is opened
  * at `machineAnchor`. The page clears it once shown.
  */

@@ -19,6 +19,7 @@ import { useBoard, useSettings } from "~/state/queries";
 import { ProjectReviewerRow } from "../agents/OperationsSection";
 import { ProjectPlanSkillRow } from "../PlanSkillSection";
 import { ProjectReviewSkillRow } from "../ReviewSettingsSection";
+import { ArchivedProjectsSection } from "../projects/ArchivedProjectsSection";
 import { MoveProjectDialog } from "../projects/MoveProjectDialog";
 import { canMoveProject } from "../projects/moveProject.logic";
 import { useSettingsScope } from "../shell/SettingsScope";
@@ -39,8 +40,8 @@ const ProjectIconPickerDialog = lazy(() =>
 );
 
 /**
- * Settings → Projects: the project chosen in the scope sentence, itself (name, icon, folder), the settings it sets over
- * the board's, and its danger zone. With none chosen, the first.
+ * Settings › Projects: the project chosen in the scope sentence, itself (name, icon, folder), the settings it sets over
+ * the board's, and its danger zone. With none chosen, the first. The archived projects are listed below it.
  */
 export function ProjectSettingsPage() {
   const board = useBoard();
@@ -51,7 +52,7 @@ export function ProjectSettingsPage() {
   const [moving, setMoving] = useState<{ project: Project; board?: string } | null>(null);
   return (
     <>
-      <SettingsTopBar group="project" />
+      <SettingsTopBar page="projects" />
       <SettingsScroller>
         {!board.data ? (
           <p className="px-3 text-sm text-muted-foreground sm:px-4">
@@ -70,6 +71,9 @@ export function ProjectSettingsPage() {
             />
           </EditingControls>
         )}
+        <EditingControls className="space-y-8">
+          <ArchivedProjectsSection />
+        </EditingControls>
       </SettingsScroller>
       {moving && boards ? (
         <MoveProjectDialog
@@ -118,7 +122,7 @@ function ProjectSections({ project, onMove }: { project: Project; onMove: ((boar
           toastManager.add({
             type: "success",
             title: "Project archived",
-            description: `${project.title} is hidden from the board. Restore it from Settings › Board › Data.`,
+            description: `${project.title} is hidden from the board. Restore it under Archived projects in Settings › Projects.`,
             actionProps: { children: "Undo", onClick: () => unarchive.mutate(project.id) },
           });
         },
@@ -210,7 +214,7 @@ function ProjectSections({ project, onMove }: { project: Project; onMove: ((boar
             description={
               <>
                 Hides the lane and its tasks. Restore it any time from{" "}
-                <SettingsLink to="board.data.archived-projects">Board › Data</SettingsLink>.
+                <SettingsLink to="board.data.archived-projects">Archived projects</SettingsLink>.
               </>
             }
             control={

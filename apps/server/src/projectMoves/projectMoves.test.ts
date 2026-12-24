@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync }
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+  customAutomationKey,
   MOVED_TASKS_PATH,
   PROJECT_MOVES_PATH,
   REPOSITORY_ELSEWHERE_PATH,
@@ -570,7 +571,7 @@ describe("moving a project to another board", () => {
     async () => {
       const s = await boardsServer({ role: "cortex", signIn: TEST_SIGN_IN }, quiet);
       const main = s.host.defaultId();
-      const { id: personal } = await s.host.create({ name: "Personal", color: 1 }, main);
+      const { id: personal } = await s.host.create({ name: "Personal", color: 1 });
       const A = ctxOf(s, main);
       const engine = A.services.fleet.add({
         instanceId: randomUUID(),
@@ -614,7 +615,7 @@ describe("moving a project to another board", () => {
     "still answers a read on an archived Cortex board when the folder names a remote it hasn't kept",
     async () => {
       const s = await boardsServer({ role: "cortex", signIn: TEST_SIGN_IN }, quiet);
-      const { id: personal } = await s.host.create({ name: "Personal", color: 1 }, s.host.defaultId());
+      const { id: personal } = await s.host.create({ name: "Personal", color: 1 });
       const B = ctxOf(s, personal);
       const engine = B.services.fleet.add({
         instanceId: randomUUID(),
@@ -660,7 +661,7 @@ describe("moving a project to another board", () => {
   );
 
   it(
-    "switches recurring tasks off and brings the custom automations it uses in Preview",
+    "switches recurring tasks and the project's own switches off, and leaves what every board shares",
     async () => {
       const s = await cortexHere(quiet);
       const main = s.host.defaultId();
@@ -674,33 +675,35 @@ describe("moving a project to another board", () => {
        VALUES ('r1', ?, 'Weekly', '{"kind":"weekly","days":[1],"time":"09:00"}', 1, ?, ?, ?)`,
         )
         .run(project.id, at, at, at);
-      A.db
-        .prepare(
-          `INSERT INTO sail_custom (id, name, trigger_json, action_json, armed_at, created_at, updated_at)
-       VALUES ('c1', 'Mine', '{"kind":"status_change","to":"review"}', '{"kind":"agent","prompt":"Go"}', ?, ?, ?)`,
-        )
-        .run(at, at, at);
-      A.db
-        .prepare(
-          `INSERT INTO sail_settings (scope_kind, scope_id, automation, mode, config_json, updated_at)
-       VALUES ('board', '', 'custom:c1', 'on', '{}', ?)`,
-        )
-        .run(at);
+      const custom = (name: string) =>
+        A.services.customAutomations.create({
+          name,
+          trigger: { kind: "status_change", to: "review" },
+          filters: { labels: [], excludeLabels: [] },
+          action: { kind: "agent", prompt: "Go" },
+        } as never).id;
+      const everywhere = customAutomationKey(custom("Everywhere"));
+      A.services.sail.setScope("board", null, everywhere, { mode: "on" });
+      const own = customAutomationKey(custom("Own"));
+      A.services.sail.setScope("project", project.id, own, { mode: "on" });
+      A.services.sail.setScope("project", project.id, "start_planned", { mode: "on" });
       const shown = await preview(s, main, {
         projectId: project.id,
         board: personal,
       });
-      expect(shown.copied.automations).toEqual(["Mine"]);
-      expect(shown.switchedOff.recurring).toBe(1);
+      expect(shown.switchedOff).toEqual({ recurring: 1, switches: 2 });
       await moved(s, main, { projectId: project.id, to: { board: personal } });
       const B = ctxOf(s, personal);
       expect(B.db.prepare("SELECT enabled FROM sail_recurring WHERE id = 'r1'").get()).toEqual({ enabled: 0 });
-      expect(B.db.prepare("SELECT name FROM sail_custom WHERE id = 'c1'").get()).toEqual({ name: "Mine" });
-      expect(B.db.prepare("SELECT scope_kind, mode FROM sail_settings WHERE automation = 'custom:c1'").all()).toEqual([
-        { scope_kind: "project", mode: "preview" },
-      ]);
-      // The board it left keeps its own automation.
-      expect(count(A.db, "SELECT count(*) AS n FROM sail_custom")).toBe(1);
+      const modes = Object.fromEntries(
+        B.services.sail.scope("project", project.id).map((switched) => [switched.automation, switched.mode]),
+      );
+      expect(modes).toMatchObject({ [everywhere]: "inherit", [own]: "preview", start_planned: "off" });
+      // One set for every board: the one that is on everywhere goes on with it there, and there is one of each still.
+      expect(
+        B.services.sail.modes().find((row) => row.scopeKind === "board" && row.automation === everywhere)?.mode,
+      ).toBe("on");
+      expect(B.services.customAutomations.list()).toHaveLength(2);
     },
     TIMEOUT.timeout,
   );
@@ -796,7 +799,7 @@ describe("a moved task a machine is still to be told it lost", () => {
       const { s, main, personal, A, project, other, laptop, sent } = await lostOnMain("away");
       const said = await preview(s, main, { projectId: project.id, board: personal });
       expect(JSON.stringify(said)).toContain("engine");
-      expect(JSON.stringify(said)).toContain("Settings → Fleet");
+      expect(JSON.stringify(said)).toContain("Settings → Cortex");
       const res = await move(s, main, { projectId: project.id, to: { board: personal } });
       expect(res.status).toBe(409);
       expect(A.services.holds.get(other.id)?.machineId).toBe(laptop.id);

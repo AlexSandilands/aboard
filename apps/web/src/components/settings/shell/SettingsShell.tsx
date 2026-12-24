@@ -1,18 +1,7 @@
 // Adapted from T3 Code (apps/web/src/routes/_chat.settings.tsx, components/settings/SettingsSidebarNav.tsx,
 // SettingsBreadcrumb.tsx), MIT — see NOTICE.
-import type { AppSettings } from "@repo/contracts";
-import { desktopBridge } from "~/lib/desktopBridge";
 import { Outlet, useLocation } from "@tanstack/react-router";
-import {
-  BlocksIcon,
-  ServerIcon,
-  BotIcon,
-  FolderIcon,
-  KeyboardIcon,
-  ListTodoIcon,
-  type LucideIcon,
-  SquareKanbanIcon,
-} from "lucide-react";
+import { ChevronsUpDownIcon, SearchIcon } from "lucide-react";
 import { Fragment, type ReactNode, useEffect, useRef, useState } from "react";
 import {
   APP_WINDOW_HEADER_CLASS,
@@ -22,60 +11,57 @@ import {
 } from "~/components/layout/AppRouteModal";
 import { ArchivedBanner } from "~/components/boards/ArchivedBanner";
 import { OfflineBanner } from "~/components/layout/OfflineBanner";
+import { Button } from "~/components/ui/button";
 import {
-  SidebarContent,
-  SidebarGroup,
-  SidebarMenu,
-  SidebarMenuButton,
-  SidebarMenuItem,
-  SidebarMenuSub,
-  SidebarMenuSubButton,
-  SidebarMenuSubItem,
-} from "~/components/ui/sidebar";
-import { SailIcon } from "~/components/sail/SailIcon";
-import { afterScroll, useScrollSpy } from "~/hooks/useScrollSpy";
+  Menu,
+  MenuGroup,
+  MenuGroupLabel,
+  MenuPopup,
+  MenuRadioGroup,
+  MenuRadioItem,
+  MenuTrigger,
+} from "~/components/ui/menu";
+import { SidebarContent, SidebarGroup, SidebarMenu, SidebarMenuButton, SidebarMenuItem } from "~/components/ui/sidebar";
+import { afterScroll } from "~/hooks/useScrollSpy";
 import { flashElement } from "~/lib/flashElement";
 import { cn } from "~/lib/utils";
-import { useSettingsSelect } from "~/state/queries";
 import { useSuggestions } from "~/state/suggestions";
 import { useSettingsNav } from "~/state/ui";
 import { SettingsScopeSentence } from "./SettingsScope";
 import { SettingsSearch } from "./SettingsSearch";
-import { shownProviders } from "../providers.logic";
 import type { SettingsIndexEntry } from "./settingsIndex.logic";
+import { SETTINGS_PAGE_ICONS } from "./settingsIcons";
 import {
   isEditorPath,
-  isSettingsGroup,
-  sectionOf,
+  isPageShown,
+  isSettingsPage,
+  pageOfPath,
   SETTINGS_GROUPS,
   settingsCrumbs,
-  type SettingsGroupId,
-  visibleSections,
+  type SettingsPageId,
+  settingsPage,
 } from "./settingsNav.logic";
 import { useLeaveEditor, useLeaveWindow, useOpenSettings } from "./settingsNavigation";
-import { isScopedGroup } from "./settingsScope.logic";
+import { isScopedPage } from "./settingsScope.logic";
+import { useSettingsSetup } from "./useSettingsSetup";
 
-const GROUP_ICONS: Record<SettingsGroupId, LucideIcon> = {
-  board: SquareKanbanIcon,
-  keybindings: KeyboardIcon,
-  tasks: ListTodoIcon,
-  agents: BotIcon,
-  sail: SailIcon,
-  integrations: BlocksIcon,
-  server: ServerIcon,
-  project: FolderIcon,
-};
-
-/** `/settings/<group>[/<editor>…]` → the group, and whether an editor sub-page is open. */
-function useSettingsLocation(): { group: SettingsGroupId | null; inEditor: boolean } {
+/** `/settings/<page>[/<editor>…]` → the page, and whether an editor sub-page is open. */
+function useSettingsLocation(): { page: SettingsPageId | null; inEditor: boolean } {
   const pathname = useLocation({ select: (location) => location.pathname });
-  const parts = pathname.split("/").filter(Boolean);
-  const group = parts[1];
-  return { group: isSettingsGroup(group) ? group : null, inEditor: isEditorPath(pathname) };
+  return { page: pageOfPath(pathname), inEditor: isEditorPath(pathname) };
+}
+
+/** The headings and pages this setup has, as the sidebar and the phone's page picker list them. */
+function useShownGroups() {
+  const setup = useSettingsSetup();
+  return SETTINGS_GROUPS.map((group) => ({
+    label: group.label,
+    pages: group.pages.filter((page) => isPageShown(page.id, setup)),
+  }));
 }
 
 /**
- * Route component for `/settings`: the Settings window over the board, with the settings list in a rail beside the
+ * Route component for `/settings`: the Settings window over the board, with the list of pages in a rail beside the
  * page. Closing it returns to the board as it was.
  */
 export function SettingsShell() {
@@ -97,159 +83,189 @@ export function SettingsShell() {
 
 /** What Esc does in Settings: leave an editor for its page, and close the window from a page. */
 export function useSettingsBack(): () => unknown {
-  const { group, inEditor } = useSettingsLocation();
+  const { inEditor } = useSettingsLocation();
   const leaveEditor = useLeaveEditor();
-  if (!inEditor || !group) return closeAppWindow;
-  return () => leaveEditor(group);
+  return inEditor ? leaveEditor : closeAppWindow;
 }
 
-const selectProviders = (settings: AppSettings) => settings.providers;
-
 /**
- * The settings list, in a rail at the window's left: each group's heading opens its page, and the sub-section links
- * beneath scroll to that part of it. The section in view is highlighted. A search box above it finds any setting and
- * jumps to it. Below `md` it is a rail of the groups' icons, and searching expands it over the page with the full
- * list, until a pick or its close button.
+ * The settings list, in a rail at the window's left: every page is one click away, under its heading. A search box
+ * above it finds any setting and jumps to it. Below `md` it is a rail of the pages' icons, and below `sm` it is gone,
+ * with the page picker in the header instead; searching then spreads it over the page, until a pick or its close
+ * button.
  */
 function SettingsRail() {
-  const { group: path, inEditor } = useSettingsLocation();
-  // The rule editor keeps its old path under project/, but recurring rules belong to Sail now.
-  const current = path === "project" && inEditor ? "sail" : path;
-  const active = useSettingsNav((s) => s.activeSection);
+  const { page: current, inEditor } = useSettingsLocation();
+  const groups = useShownGroups();
+  const shownCount = groups.reduce((count, group) => count + group.pages.length, 0);
   const openSettings = useOpenSettings();
-  const [expanded, setExpanded] = useState(false);
-  // Open suggestions wait on the user, so their section shows how many.
+  const expanded = useSettingsNav((s) => s.searchOpen);
+  const setExpanded = useSettingsNav((s) => s.setSearchOpen);
+  // Open suggestions wait on the user, so the page that lists them shows how many.
   const openSuggestions = useSuggestions().data?.open ?? 0;
-  const providers = useSettingsSelect(selectProviders);
-  const countOf = (sectionId: string) => (sectionId === "tasks.suggestions" ? openSuggestions : 0);
-  // The list is taller than a short window: keep the page being shown in view.
-  const listRef = useRef<HTMLUListElement>(null);
+  // The list is taller than a short window: keep the page being shown in view, also once the pages that wait on what
+  // is set up have joined the list.
+  const listRef = useRef<HTMLElement>(null);
   useEffect(() => {
-    if (current) listRef.current?.querySelector(`[data-group="${current}"]`)?.scrollIntoView({ block: "nearest" });
-  }, [current]);
+    if (current) listRef.current?.querySelector(`[data-page="${current}"]`)?.scrollIntoView({ block: "nearest" });
+  }, [current, shownCount]);
+  // The window may close, or be left for a task, with the search still spread.
+  useEffect(() => () => setExpanded(false), [setExpanded]);
 
-  const go = (target: string, group: SettingsGroupId) => {
+  // Moving within a page replaces the entry, so Back doesn't step through everything picked on it.
+  const go = (page: SettingsPageId) => {
     setExpanded(false);
-    // Highlight the pick right away rather than wait for the scroll to reach it.
-    if (target !== group) useSettingsNav.getState().setActiveSection(target);
-    // Moving within a page replaces the entry, so Back doesn't step through every section visited.
-    openSettings(target, { replace: group === current && !inEditor });
+    openSettings(page, { replace: page === current && !inEditor });
   };
-
   const openResult = (entry: SettingsIndexEntry) => {
     setExpanded(false);
-    useSettingsNav.getState().setActiveSection(entry.sectionId);
     openSettings(entry.id, {
-      replace: entry.group === current && !inEditor,
-      // A sub-section is a whole stretch of the page: scrolling to it says enough.
+      replace: entry.page === current && !inEditor,
+      // A section is a whole stretch of the page: scrolling to it says enough.
       highlight: entry.kind !== "section",
     });
   };
 
   return (
     <nav
+      ref={listRef}
       aria-label="Settings"
       className={cn(
         "flex w-60 shrink-0 flex-col border-e bg-sidebar text-sidebar-foreground max-md:w-14",
-        expanded && "max-md:absolute max-md:inset-y-0 max-md:start-0 max-md:z-10 max-md:w-full",
+        expanded ? "max-md:absolute max-md:inset-y-0 max-md:start-0 max-md:z-10 max-md:w-full" : "max-sm:hidden",
       )}
     >
       <SettingsSearch onOpen={openResult} expanded={expanded} onExpandedChange={setExpanded}>
         <SidebarContent className="overflow-x-hidden">
-          <SidebarGroup>
-            <SidebarMenu ref={listRef}>
-              {SETTINGS_GROUPS.map((group) => {
-                const Icon = GROUP_ICONS[group.id];
-                const here = group.id === current;
-                return (
-                  <SidebarMenuItem key={group.id} data-group={group.id}>
-                    <SidebarMenuButton
-                      isActive={here && (inEditor || active === null)}
-                      aria-current={here ? "page" : undefined}
-                      title={group.label}
-                      // In the icon rail the sections are hidden, so the page's icon stays lit wherever it is scrolled.
-                      className={cn(here && !expanded && "max-md:bg-sidebar-row-active max-md:text-sidebar-foreground")}
-                      onClick={() => go(group.id, group.id)}
-                    >
-                      <Icon />
-                      <span className={cn("truncate", !expanded && "max-md:sr-only")}>{group.label}</span>
-                    </SidebarMenuButton>
-                    <SidebarMenuSub className={cn("mt-0.5 mb-1.5", !expanded && "max-md:hidden")}>
-                      {visibleSections(group, providers && shownProviders(providers), desktopBridge() !== null).map(
-                        (section) => (
-                          <SidebarMenuSubItem key={section.id}>
-                            <SidebarMenuSubButton
-                              // oxlint-disable-next-line jsx-a11y/control-has-associated-label -- the label is the children useRender merges in
-                              render={<button type="button" />}
-                              size="sm"
-                              className="w-full text-sidebar-muted-foreground data-[active=true]:text-sidebar-foreground"
-                              isActive={here && !inEditor && active === section.id}
-                              onClick={() => go(section.id, group.id)}
-                            >
-                              <span>{section.label}</span>
-                              {countOf(section.id) > 0 ? (
-                                <span
-                                  aria-label={`${countOf(section.id)} open`}
-                                  className="ms-auto rounded-full bg-info/15 px-1.5 text-[10px] leading-4 font-medium text-info-foreground tabular-nums"
-                                >
-                                  {countOf(section.id)}
-                                </span>
-                              ) : null}
-                            </SidebarMenuSubButton>
-                          </SidebarMenuSubItem>
-                        ),
-                      )}
-                    </SidebarMenuSub>
-                  </SidebarMenuItem>
-                );
-              })}
-            </SidebarMenu>
-          </SidebarGroup>
+          {groups.map((group, index) => (
+            <SidebarGroup key={group.label} className="pb-0 last:pb-3">
+              <h2
+                className={cn(
+                  "m-0 px-(--sidebar-row-content-inset) pb-1 text-xs font-medium text-sidebar-muted-foreground/80",
+                  index > 0 && "pt-4",
+                  !expanded && "max-md:hidden",
+                )}
+              >
+                {group.label}
+              </h2>
+              <SidebarMenu className={cn(index > 0 && !expanded && "max-md:mt-2 max-md:border-t max-md:pt-2")}>
+                {group.pages.map((page) => {
+                  const Icon = SETTINGS_PAGE_ICONS[page.id];
+                  const here = page.id === current;
+                  const count = page.id === "skills" ? openSuggestions : 0;
+                  return (
+                    <SidebarMenuItem key={page.id} data-page={page.id}>
+                      <SidebarMenuButton
+                        isActive={here}
+                        aria-current={here ? "page" : undefined}
+                        title={page.label}
+                        onClick={() => go(page.id)}
+                      >
+                        <Icon />
+                        <span className={cn("truncate", !expanded && "max-md:sr-only")}>{page.label}</span>
+                        {count > 0 ? (
+                          <span
+                            aria-label={`${count} open`}
+                            className={cn(
+                              "ms-auto rounded-full bg-info/15 px-1.5 text-[10px] leading-4 font-medium text-info-foreground tabular-nums",
+                              !expanded && "max-md:hidden",
+                            )}
+                          >
+                            {count}
+                          </span>
+                        ) : null}
+                      </SidebarMenuButton>
+                    </SidebarMenuItem>
+                  );
+                })}
+              </SidebarMenu>
+            </SidebarGroup>
+          ))}
         </SidebarContent>
       </SettingsSearch>
     </nav>
   );
 }
 
+/** The page list and the search on a phone, where the rail has no room: they stand where the breadcrumb is. */
+function PhonePagePicker({ page }: { page: SettingsPageId }) {
+  const groups = useShownGroups();
+  const openSettings = useOpenSettings();
+  const setSearchOpen = useSettingsNav((s) => s.setSearchOpen);
+  const label = settingsPage(page).label;
+  return (
+    <div className="flex min-w-0 shrink-0 items-center gap-1 sm:hidden">
+      <Menu>
+        <MenuTrigger render={<Button variant="outline" size="sm" aria-label={`Page: ${label}`} />}>
+          {label}
+          <ChevronsUpDownIcon className="size-3.5 opacity-60" />
+        </MenuTrigger>
+        <MenuPopup align="start" className="min-w-52">
+          <MenuRadioGroup value={page} onValueChange={(next) => isSettingsPage(next) && openSettings(next)}>
+            {groups.map((group) => (
+              <MenuGroup key={group.label}>
+                <MenuGroupLabel>{group.label}</MenuGroupLabel>
+                {group.pages.map((entry) => (
+                  <MenuRadioItem key={entry.id} value={entry.id} closeOnClick>
+                    {entry.label}
+                  </MenuRadioItem>
+                ))}
+              </MenuGroup>
+            ))}
+          </MenuRadioGroup>
+        </MenuPopup>
+      </Menu>
+      <Button size="icon-sm" variant="ghost-muted" aria-label="Search settings" onClick={() => setSearchOpen(true)}>
+        <SearchIcon />
+      </Button>
+    </div>
+  );
+}
+
 /**
- * The window's header: "Settings / Group[ / Editor]", the page's actions and the close button. On an editor the
- * group crumb goes back to its page.
+ * The window's header: "Heading / Page[ / Editor]", the page's actions and the close button. On an editor the
+ * page's crumb goes back to it. On a phone the page picker takes the place of the first two.
  */
 export function SettingsTopBar({
-  group,
+  page,
   editor = null,
   actions,
 }: {
-  group: SettingsGroupId;
+  page: SettingsPageId;
   editor?: string | null;
   actions?: ReactNode;
 }) {
   const openSettings = useOpenSettings();
-  const crumbs = settingsCrumbs(group, editor);
+  const crumbs = settingsCrumbs(page, editor);
   return (
     <header className={APP_WINDOW_HEADER_CLASS}>
+      <PhonePagePicker page={page} />
       <nav aria-label="Settings breadcrumb" className="min-w-0">
         <ol className="m-0 flex min-w-0 list-none items-center gap-2 p-0 text-sm font-medium">
           {crumbs.map((crumb, index) => {
             const last = index === crumbs.length - 1;
-            const linksToGroup = index === 1 && !last;
+            const linksToPage = index === 1 && !last;
             return (
-              // Crumbs are distinct: Settings, a group, then an editor's "Kind: name".
-              <Fragment key={crumb}>
+              // Keyed by place: a page may be named like its heading.
+              <Fragment key={index === 0 ? "heading" : index === 1 ? "page" : "editor"}>
                 {index > 0 ? (
-                  <li aria-hidden className="shrink-0 text-muted-foreground/60">
+                  <li aria-hidden className="shrink-0 text-muted-foreground/60 max-sm:hidden">
                     /
                   </li>
                 ) : null}
                 <li
                   aria-current={last ? "page" : undefined}
-                  className={cn("min-w-0", last ? "truncate text-foreground" : "shrink-0 text-muted-foreground")}
+                  className={cn(
+                    "min-w-0",
+                    last ? "truncate text-foreground" : "shrink-0 text-muted-foreground",
+                    index < 2 && "max-sm:hidden",
+                  )}
                 >
-                  {linksToGroup ? (
+                  {linksToPage ? (
                     <button
                       type="button"
                       className="cursor-pointer rounded-sm outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
-                      onClick={() => openSettings(group)}
+                      onClick={() => openSettings(page)}
                     >
                       {crumb}
                     </button>
@@ -308,7 +324,7 @@ const JUMP_TRIES = 20;
 
 /**
  * The element for a target id, or when it isn't rendered (a row that only shows in some states: the issue import's
- * model with import off) the nearest one that is, by dropping trailing `.segment`s: the card, then the sub-section.
+ * model with import off) the nearest one that is, by dropping trailing `.segment`s: the card, then the section.
  */
 function nearestRendered(id: string): HTMLElement | null {
   for (let end = id.length; end > 0; end = id.lastIndexOf(".", end - 1)) {
@@ -325,12 +341,11 @@ let handledScroll = 0;
 const SCROLL_REQUEST_TTL_MS = 3000;
 
 /**
- * The page's scroll area. It runs scroll-spy over the `SettingsSubsection`s inside, for the list's highlight, and
- * brings a requested section or row into view once it has rendered (content may still be loading). On first mount
- * with nothing requested it honours the URL hash, so a reload lands where it was.
+ * The page's scroll area. It brings a requested section or row into view once it has rendered (content may still be
+ * loading). On first mount with nothing requested it honours the URL hash, so a reload lands where it was.
  */
 export function SettingsScroller({ children, className }: { children: ReactNode; className?: string }) {
-  const { group, inEditor } = useSettingsLocation();
+  const { page, inEditor } = useSettingsLocation();
   const ref = useRef<HTMLDivElement>(null);
   const target = useSettingsNav((s) => s.scrollTarget);
   // When this page opened. A request made before then is the page being opened at a target, while its sections are
@@ -339,8 +354,6 @@ export function SettingsScroller({ children, className }: { children: ReactNode;
   const [openedAt] = useState(() => Date.now());
   // Whether the URL hash (a reload, or a link from outside) has been brought into view.
   const hashDone = useRef(false);
-
-  useScrollSpy(ref, "data-settings-section", (id) => useSettingsNav.getState().setActiveSection(id));
 
   useEffect(() => {
     const area = ref.current;
@@ -355,8 +368,8 @@ export function SettingsScroller({ children, className }: { children: ReactNode;
     }
     if (!id) return;
     const nonce = target?.id === id && !fromHash ? target.nonce : null;
-    if (isSettingsGroup(id)) {
-      // Every page's top is a group's target, so the page being left can't tell; the next one handles it too.
+    if (isSettingsPage(id)) {
+      // Every page's top is a page's target, so the page being left can't tell; the next one handles it too.
       area.scrollTo({ top: 0 });
       return;
     }
@@ -388,7 +401,6 @@ export function SettingsScroller({ children, className }: { children: ReactNode;
         };
         if (smooth && moves) cancelFlash = afterScroll(area, flash);
         else flash();
-        if (sectionOf(id)) useSettingsNav.getState().setActiveSection(sectionOf(id)!.id);
         // A page that just opened is still loading what sits above and below the target, so it stays pinned until
         // that settles, and only then counts as handled: if this effect is cleaned up first (a remount), the next
         // run picks the request up again. A jump within a loaded page needs no pin, and a pin would cut its smooth
@@ -412,8 +424,8 @@ export function SettingsScroller({ children, className }: { children: ReactNode;
     // Opaque, with the grain scrolling along (bg-local), so Chromium scrolls it on the compositor, as the board's
     // scroller does. Over the main area's background it repainted the whole screen on every scroll frame.
     <div ref={ref} className={cn("min-h-0 flex-1 overflow-y-auto bg-background surface-grain bg-local", className)}>
-      <div className="mx-auto w-full max-w-4xl space-y-8 px-4 pt-2 pb-24 sm:px-6">
-        {isScopedGroup(group) && !inEditor ? <ScopedPage>{children}</ScopedPage> : children}
+      <div className="mx-auto w-full max-w-4xl space-y-8 px-4 pt-4 pb-24 sm:px-6">
+        {isScopedPage(page) && !inEditor ? <ScopedPage>{children}</ScopedPage> : children}
       </div>
     </div>
   );

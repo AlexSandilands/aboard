@@ -8,7 +8,7 @@ import { useUpdateSettings } from "~/state/mutations";
 import { useBoardClock, useSailOverview } from "~/state/queries";
 import { describeQuietHours } from "./notifications.logic";
 
-/** Settings → Notifications: which events are recorded, quiet hours, and the browser's permission. */
+/** Settings → General → Notifications: which events are recorded, quiet hours, and the browser's permission. */
 export function NotificationsSection({ settings }: { settings: AppSettings }) {
   const update = useUpdateSettings();
   const { kinds, muteInQuietHours } = settings.notifications;
