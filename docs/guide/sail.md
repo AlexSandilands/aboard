@@ -507,8 +507,7 @@ Orchestrate sits at the top of the lane's Sail popover, in a card of its own. It
 is ("Next check in 12:34"). A check is a look, not a promise of a run: when the next one won't
 run, the section says why instead (idle with nothing to check, nothing changed since the last check, paused). **▶ Run
 now** runs it for the project straight away, even when it's idle, unless it is already running or Sail is paused; then a message says so. While it's on, the lane's pill shows the time to
-the next check too (`Sail · 12m`). Switch that off under **Settings → Appearance → Sail
-countdown on lanes**. **History** in the popover's card opens the run history filtered to that project.
+the next check too (`Sail · 12m`).  **History** in the popover's card opens the run history filtered to that project.
 
 A failed run on a task can also be retried by hand: **Retry** on the run in the task panel's Sail section.
 

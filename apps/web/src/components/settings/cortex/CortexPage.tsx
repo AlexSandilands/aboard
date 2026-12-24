@@ -1,6 +1,7 @@
 // Settings › Cortex (docs/features/fleet.md#the-cortex-page): Cortex and its machines, as a map or a list. Both only
 // choose what the settings are for.
 import { ListIcon, NetworkIcon, PlusIcon } from "lucide-react";
+import { useSplitScroll } from "../agents/useSplitScroll";
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Button } from "~/components/ui/button";
 import { ToggleGroup, ToggleGroupItem } from "~/components/ui/toggle-group";
@@ -302,22 +303,11 @@ function MachineList({
     const row = list.current?.querySelector<HTMLElement>('[aria-selected="true"]');
     if (row && list.current) list.current.scrollTop = Math.max(0, row.offsetTop - list.current.clientHeight / 2);
   }, [machines.length]);
-  // On a phone the settings take the list's place in one scroller: they start at their top, and going back finds the
-  // list where it was.
-  const left = useRef(0);
-  const were = useRef(opened);
-  const scroller = () => list.current!.closest<HTMLElement>("[data-settings-scroller]")!;
+  const keepPlace = useSplitScroll(list, opened);
   const pick = (id: string) => {
-    left.current = scroller().scrollTop;
+    keepPlace();
     onPick(id);
   };
-  useLayoutEffect(() => {
-    if (were.current === opened) return;
-    were.current = opened;
-    const hidden = list.current!.offsetParent === null;
-    if (opened && hidden) scroller().scrollTop = 0;
-    if (!opened) scroller().scrollTop = left.current;
-  }, [opened]);
   return (
     <SplitCard
       panes={selected}

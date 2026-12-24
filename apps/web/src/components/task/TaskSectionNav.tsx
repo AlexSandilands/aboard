@@ -16,11 +16,10 @@ import { Fragment, useEffect, useRef, useState, type RefObject } from "react";
 import { flushSync } from "react-dom";
 
 import { SailIcon } from "~/components/sail/SailIcon";
-import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { useScrollSpyJump } from "~/hooks/useScrollSpy";
 import { flashElement } from "~/lib/flashElement";
 import { cn } from "~/lib/utils";
-import { useAppearance, useSectionLayout, useTaskPanelPrefs } from "~/state/ui";
+import { useSectionLayout, useTaskPanelPrefs } from "~/state/ui";
 import {
   currentNavId,
   movePosition,
@@ -88,7 +87,6 @@ export function TaskSectionNav({
   railRef: RefObject<HTMLElement | null>;
 }) {
   const layout = useSectionLayout();
-  const opensOnHover = useAppearance((s) => s.sideNavOpensOnHover);
   const openForVisit = useTaskPanelPrefs((s) => s.openForVisit);
   const [position, setPosition] = useState<NavPosition>({ main: NAV_TOP, rail: null, column: "main" });
   const spy = { attachKey: twoColumns, threshold: READ_FROM_PX };
@@ -147,7 +145,7 @@ export function TaskSectionNav({
         className={cn(
           STRIP_CLASS,
           "flex flex-col gap-0.5 overflow-x-hidden overflow-y-auto overscroll-contain px-0.5 py-1.5 [scrollbar-width:none]",
-          opensOnHover && OPEN_LIST_CLASS,
+          OPEN_LIST_CLASS,
         )}
       >
         {entries.map((entry, index) => (
@@ -156,12 +154,7 @@ export function TaskSectionNav({
               <li aria-hidden className="mx-1 my-1 shrink-0 border-t border-border/65" />
             ) : null}
             <li className="shrink-0">
-              <NavButton
-                entry={entry}
-                current={entry.id === current}
-                opensOnHover={opensOnHover}
-                onClick={() => jump(entry)}
-              />
+              <NavButton entry={entry} current={entry.id === current} onClick={() => jump(entry)} />
             </li>
           </Fragment>
         ))}
@@ -170,21 +163,11 @@ export function TaskSectionNav({
   );
 }
 
-function NavButton({
-  entry,
-  current,
-  opensOnHover,
-  onClick,
-}: {
-  entry: NavEntry;
-  current: boolean;
-  opensOnHover: boolean;
-  onClick: () => void;
-}) {
+function NavButton({ entry, current, onClick }: { entry: NavEntry; current: boolean; onClick: () => void }) {
   const Icon = NAV_ICONS[entry.id];
   const { attention } = entry;
   const dimmed = entry.empty && !current && !attention;
-  const button = (
+  return (
     <button
       type="button"
       aria-current={current ? "location" : undefined}
@@ -199,7 +182,7 @@ function NavButton({
       <span
         className={cn(
           "min-w-0 flex-1 truncate text-start opacity-0",
-          opensOnHover && OPEN_NAME_CLASS,
+          OPEN_NAME_CLASS,
           dimmed && "text-muted-foreground/75",
         )}
       >
@@ -218,16 +201,6 @@ function NavButton({
         </>
       ) : null}
     </button>
-  );
-  if (opensOnHover) return button;
-  return (
-    <Tooltip>
-      <TooltipTrigger render={button} />
-      <TooltipPopup side="left">
-        {entry.title}
-        {attention ? ` · ${attention.message}` : ""}
-      </TooltipPopup>
-    </Tooltip>
   );
 }
 

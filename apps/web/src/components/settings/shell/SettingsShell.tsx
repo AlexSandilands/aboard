@@ -27,7 +27,6 @@ import { flashElement } from "~/lib/flashElement";
 import { cn } from "~/lib/utils";
 import { useSuggestions } from "~/state/suggestions";
 import { useSettingsNav } from "~/state/ui";
-import { SettingsScopeSentence } from "./SettingsScope";
 import { SettingsSearch } from "./SettingsSearch";
 import type { SettingsIndexEntry } from "./settingsIndex.logic";
 import { SETTINGS_PAGE_ICONS } from "./settingsIcons";
@@ -42,7 +41,6 @@ import {
   settingsPage,
 } from "./settingsNav.logic";
 import { useLeaveEditor, useLeaveWindow, useOpenSettings } from "./settingsNavigation";
-import { isScopedPage } from "./settingsScope.logic";
 import { useSettingsSetup } from "./useSettingsSetup";
 
 /** `/settings/<page>[/<editor>…]` → the page, and whether an editor sub-page is open. */
@@ -354,7 +352,6 @@ export function SettingsScroller({
   /** The page is one card whose sides scroll by themselves where they fit side by side (`SplitCard`'s `panes`). */
   fit?: boolean;
 }) {
-  const { page, inEditor } = useSettingsLocation();
   const ref = useRef<HTMLDivElement>(null);
   const target = useSettingsNav((s) => s.scrollTarget);
   // When this page opened. A request made before then is the page being opened at a target, while its sections are
@@ -442,18 +439,8 @@ export function SettingsScroller({
       )}
     >
       <div className={cn("mx-auto w-full max-w-4xl space-y-8 px-4 pt-4 pb-24 sm:px-6", fit && "@min-[51rem]:pb-4")}>
-        {isScopedPage(page) && !inEditor ? <ScopedPage>{children}</ScopedPage> : children}
+        {children}
       </div>
     </div>
-  );
-}
-
-/** The Projects page: the scope sentence that picks the project, then the page for it. */
-function ScopedPage({ children }: { children: ReactNode }) {
-  return (
-    <>
-      <SettingsScopeSentence />
-      {children}
-    </>
   );
 }

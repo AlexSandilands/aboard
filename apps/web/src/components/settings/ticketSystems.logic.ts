@@ -1,5 +1,4 @@
 import { TicketSystems, type TicketSystem, type TicketSystemPreset } from "@repo/contracts";
-import type { IntegrationDot } from "./integrations.logic";
 
 /** An id for a new system: its name as a slug, numbered when another system has it. Ids never change once used. */
 export function newTicketSystemId(name: string, systems: readonly TicketSystem[]): string {
@@ -51,17 +50,12 @@ export function removeTicketSystem(systems: readonly TicketSystem[], id: string)
   return systems.filter((s) => s.id !== id);
 }
 
-export function ticketSystemsDot(systems: readonly TicketSystem[]): IntegrationDot {
-  if (systems.length === 0) return { tone: "muted", label: "None set up" };
-  return { tone: "success", label: systems.length === 1 ? "1 system" : `${systems.length} systems` };
-}
+/** What is open on Source control & issues. A tracker's id can be any slug, "github" too, so GitHub isn't one. */
+export type PickedSource = { kind: "github" } | { kind: "tracker"; id: string };
 
-/** Where this system's imports run, as the end of a sentence: "on engine", "on any connected machine". */
-export function importMachineText(
-  machineId: string | null,
-  machines: ReadonlyArray<{ id: string; name: string }> | undefined,
-): string {
-  if (machineId === null) return "on any connected machine";
-  const machine = machines?.find((m) => m.id === machineId);
-  return machine ? `on ${machine.name}` : machines ? "on a machine that was removed" : "on the machine chosen below";
+/** What a settings target opens there, or null for the list. */
+export function pickedSource(target: string): PickedSource | null {
+  if (/^integrations\.github(\.|$)/.test(target)) return { kind: "github" };
+  const id = /^integrations\.tickets\.system-(.+)$/.exec(target)?.[1];
+  return id ? { kind: "tracker", id } : null;
 }

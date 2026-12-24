@@ -1,33 +1,23 @@
 import type { AppSettings } from "@repo/contracts";
-import { operationTarget } from "~/components/models/operations.logic";
 import { Switch } from "~/components/ui/switch";
 import { useUpdateSettings } from "~/state/mutations";
-import { SettingsLink, SettingsRow, SettingsSection } from "./shell/settingsLayout";
+import { OpModelRow } from "./OpModelRow";
+import { SettingsRow, SettingsSection } from "./shell/settingsLayout";
 
 /**
  * Importing a task from a ticket or a GitHub issue URL (docs/features/issue-import.md): an agent on one of the user's
  * machines fills in its title, description and labels. A GitHub issue runs on any connected machine; a ticket on the
- * one its ticket system names, through the MCP servers set up there.
+ * one its tracker names, through the MCP servers set up there.
  */
 export function IssueImportSection({ settings }: { settings: AppSettings }) {
   const updateSettings = useUpdateSettings();
   return (
-    <SettingsSection id="tasks.new-tasks.issue-import" title="Issue import">
+    <SettingsSection id="tasks.new-tasks.issue-import" title="Importing issues">
       <SettingsRow
         id="tasks.new-tasks.import-enabled"
         title="Fill in imported tasks"
-        description="An agent on one of your machines fills in a pasted ticket's or GitHub issue's title, description and labels."
-        info={
-          <>
-            Paste a ticket key or URL of a <SettingsLink to="integrations.tickets.status">ticket system</SettingsLink>,
-            or a GitHub issue or milestone URL, as a new task&apos;s title. A milestone becomes an epic of its open
-            issues. The server reads a GitHub issue and any connected machine summarises it, on the model set for{" "}
-            <SettingsLink to={operationTarget("issueImport")}>Issue import</SettingsLink>; with no machine connected it
-            is imported as written. A ticket is read through your own MCP server on its ticket system&apos;s import
-            machine, and waits while no machine can read it. Without this, a GitHub issue or milestone is imported as
-            written and a ticket can&apos;t be imported.
-          </>
-        }
+        description="Paste an issue's address as a new task, and an agent writes its title, description and labels."
+        info="Works for GitHub issues, milestones (which become epics) and the issue trackers above. With this off, a GitHub issue comes in as written and a tracker's can't be imported."
         control={
           <Switch
             aria-label="Fill in imported tasks"
@@ -36,6 +26,7 @@ export function IssueImportSection({ settings }: { settings: AppSettings }) {
           />
         }
       />
+      {settings.issueImportEnabled ? <OpModelRow op="issueImport" title="Model" /> : null}
     </SettingsSection>
   );
 }

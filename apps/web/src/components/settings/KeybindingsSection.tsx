@@ -8,19 +8,17 @@ import {
   type ResolvedKeybinding,
 } from "@repo/contracts";
 import { useQueryClient } from "@tanstack/react-query";
-import { ChevronDownIcon, SearchIcon } from "lucide-react";
+import { ChevronDownIcon } from "lucide-react";
 import { useRef, useState, type KeyboardEvent } from "react";
 import { IS_MAC } from "~/components/layout/keyboard";
 import { formatShortcut, shortcutFromEvent, shortcutParts } from "~/components/layout/keyboard.logic";
 import { useResolvedKeybindings } from "~/components/layout/useKeybindings";
 import { Button } from "~/components/ui/button";
-import { InputGroup, InputGroupAddon, InputGroupInput } from "~/components/ui/input-group";
 import { Kbd } from "~/components/ui/kbd";
 import { Popover, PopoverPopup, PopoverTrigger } from "~/components/ui/popover";
 import { cn } from "~/lib/utils";
 import { useUpdateSettings } from "~/state/mutations";
 import { queryKeys } from "~/state/queries";
-import { useSettingsNav } from "~/state/ui";
 import { BlurInput } from "./shell/BlurInput";
 import {
   TYPING_WARNING,
@@ -32,10 +30,10 @@ import {
   withOverride,
   withoutOverride,
 } from "./keybindings.logic";
-import { InfoHover, SettingsGroup, SettingsRow, SettingsSection, SettingsSubsection } from "./shell/settingsLayout";
+import { InfoHover, SettingsRow, SettingsSection, SettingsSubsection } from "./shell/settingsLayout";
 
 /**
- * The Keybindings page: a search box, then a sub-section per group of the keybinding registry with a row per
+ * The Keybindings page: a sub-section per group of the keybinding registry with a row per
  * command. A command added to the registry is listed here with no change to this file.
  */
 export function KeybindingsSection({ settings }: { settings: AppSettings }) {
@@ -45,15 +43,6 @@ export function KeybindingsSection({ settings }: { settings: AppSettings }) {
   const conflicts = keybindingConflicts(bindings);
   const overrides = settings.keybindings;
   const customised = Object.keys(overrides).length > 0;
-  const [query, setQuery] = useState("");
-  // A link or a search pick that lands on a row this filter hides would find nothing to scroll to: clear the filter.
-  const target = useSettingsNav((s) => s.scrollTarget);
-  const [clearedFor, setClearedFor] = useState<number | null>(null);
-  if (target && target.nonce !== clearedFor && target.id.startsWith("keybindings.")) {
-    setClearedFor(target.nonce);
-    if (query) setQuery("");
-  }
-  const sections = keybindingSections(bindings, query, (shortcut) => formatShortcut(shortcut, IS_MAC));
   /**
    * Saves the overrides `change` makes of the latest ones. A save replaces the whole map, so two edits in a row (a When
    * field saving on blur as another row's Reset is clicked) must each start from the one before, which is not yet in
@@ -65,56 +54,30 @@ export function KeybindingsSection({ settings }: { settings: AppSettings }) {
   };
   return (
     <>
-      <div className="flex items-center gap-2">
-        <InputGroup className="min-w-0 flex-1">
-          <InputGroupAddon>
-            <SearchIcon aria-hidden className="size-3.5" />
-          </InputGroupAddon>
-          <InputGroupInput
-            type="search"
-            size="sm"
-            value={query}
-            placeholder="Search keybindings"
-            aria-label="Search keybindings"
-            onChange={(event) => setQuery(event.currentTarget.value)}
-            onKeyDown={(event) => {
-              if (event.key !== "Escape" || !query) return;
-              // The first Esc clears the box; the page's own Esc (back to the board) is for the next.
-              event.preventDefault();
-              event.stopPropagation();
-              setQuery("");
-            }}
-          />
-        </InputGroup>
-        {customised ? (
+      {customised ? (
+        <div className="flex justify-end">
           <Button size="sm" variant="outline" onClick={() => save(() => ({}))}>
             Reset all
           </Button>
-        ) : null}
-      </div>
-      {sections.length === 0 ? (
-        <SettingsGroup>
-          <p className="px-4 py-10 text-center text-sm text-muted-foreground">No keybindings match your search.</p>
-        </SettingsGroup>
-      ) : (
-        sections.map((section) => (
-          <SettingsSubsection key={section.sectionId} id={section.sectionId}>
-            <SettingsSection title={section.label}>
-              {section.bindings.map((binding) => (
-                <KeybindingRow
-                  key={binding.command}
-                  slug={section.slug}
-                  binding={binding}
-                  customised={isCustomised(overrides, binding.command)}
-                  conflictsWith={conflicts.get(binding.command) ?? []}
-                  onChange={(patch) => save((current) => withOverride(current, binding.command, patch))}
-                  onReset={() => save((current) => withoutOverride(current, binding.command))}
-                />
-              ))}
-            </SettingsSection>
-          </SettingsSubsection>
-        ))
-      )}
+        </div>
+      ) : null}
+      {keybindingSections(bindings).map((section) => (
+        <SettingsSubsection key={section.sectionId} id={section.sectionId}>
+          <SettingsSection title={section.label}>
+            {section.bindings.map((binding) => (
+              <KeybindingRow
+                key={binding.command}
+                slug={section.slug}
+                binding={binding}
+                customised={isCustomised(overrides, binding.command)}
+                conflictsWith={conflicts.get(binding.command) ?? []}
+                onChange={(patch) => save((current) => withOverride(current, binding.command, patch))}
+                onReset={() => save((current) => withoutOverride(current, binding.command))}
+              />
+            ))}
+          </SettingsSection>
+        </SettingsSubsection>
+      ))}
     </>
   );
 }

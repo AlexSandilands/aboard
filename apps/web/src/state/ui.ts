@@ -48,22 +48,16 @@ import { DEFAULT_APPEARANCE_PREFS, normalizeAppearancePrefs, type AppearancePref
 
 /** Persisted board view preferences. The filters are not here: they are the board's URL params. */
 interface BoardViewState extends CollapseState {
-  /** Priority tasks gather in a lane above the projects. Off, they stay in their own lanes. */
-  showPriorityLane: boolean;
   /** The priority lane sticks below the column header while the board scrolls. */
   pinPriorityLane: boolean;
   /** The most the stuck priority lane may take of the viewport. */
   pinnedLaneHeight: PinnedLaneHeight;
-  /** The lane's Sail pill counts down to Orchestrate's next check while it is on in the project. */
-  showSailTimer: boolean;
   /** Epic bands folded to their header, by epic id. */
   collapsedEpics: Record<string, true>;
   /** Each column's card order; a column left out has its default (see columnSort.logic). */
   columnSorts: ColumnSorts;
-  setShowPriorityLane: (value: boolean) => void;
   setPinPriorityLane: (value: boolean) => void;
   setPinnedLaneHeight: (value: PinnedLaneHeight) => void;
-  setShowSailTimer: (value: boolean) => void;
   setColumnSort: (status: TaskStatus, sort: ColumnSort) => void;
   /** `mixed`: some shown project differs from the column, so the header collapses them all. */
   toggleColumnCollapsed: (status: TaskStatus, mixed: boolean) => void;
@@ -77,17 +71,13 @@ interface BoardViewState extends CollapseState {
 export const useBoardView = create<BoardViewState>()(
   persist(
     (set) => ({
-      showPriorityLane: true,
       pinPriorityLane: false,
       pinnedLaneHeight: DEFAULT_PINNED_LANE_HEIGHT,
-      showSailTimer: true,
       collapsedEpics: {},
       columnSorts: {},
       ...DEFAULT_COLLAPSE,
-      setShowPriorityLane: (showPriorityLane) => set({ showPriorityLane }),
       setPinPriorityLane: (pinPriorityLane) => set({ pinPriorityLane }),
       setPinnedLaneHeight: (pinnedLaneHeight) => set({ pinnedLaneHeight }),
-      setShowSailTimer: (showSailTimer) => set({ showSailTimer }),
       setColumnSort: (status, sort) =>
         set(({ columnSorts }) => {
           // A column back on its default isn't stored, so a later change of default reaches it.
@@ -111,22 +101,18 @@ export const useBoardView = create<BoardViewState>()(
     }),
     {
       name: boardStorageKey("board-view"),
-      version: 3,
+      version: 4,
       migrate: migrateBoardView,
       partialize: ({
-        showPriorityLane,
         pinPriorityLane,
         pinnedLaneHeight,
-        showSailTimer,
         collapsedEpics,
         columnSorts,
         collapsedColumns,
         cellOverrides,
       }) => ({
-        showPriorityLane,
         pinPriorityLane,
         pinnedLaneHeight,
-        showSailTimer,
         collapsedEpics,
         columnSorts,
         collapsedColumns,
@@ -172,7 +158,6 @@ const prefsOf = (s: AppearancePrefs): AppearancePrefs => ({
   panelAnimationMs: s.panelAnimationMs,
   boardMotion: s.boardMotion,
   windowZoom: s.windowZoom,
-  sideNavOpensOnHover: s.sideNavOpensOnHover,
   fontSans: s.fontSans,
   fontMono: s.fontMono,
   fontSize: s.fontSize,

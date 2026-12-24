@@ -18,19 +18,18 @@ import { SkillsSection } from "../agents/SkillsSection";
 import { AppearanceSection } from "../theme/AppearanceSection";
 import { RecentlyDeletedSection } from "../backup/RecentlyDeletedSection";
 import { CloudBackupSection } from "../backup/CloudBackupSection";
-import { GithubSection } from "../IntegrationsSections";
 import { IssueImportSection } from "../IssueImportSection";
 import { KeybindingsSection } from "../KeybindingsSection";
+import { BoardSection } from "../BoardSection";
 import { BoardsSection } from "../boards/BoardsSection";
 import { DevicesSection } from "../devices/DevicesSection";
-import { PlanSkillSection } from "../PlanSkillSection";
 import { ReviewSettingsSection } from "../ReviewSettingsSection";
 import { SettingsScroller, SettingsTopBar } from "../shell/SettingsShell";
 import { SettingsSubsection } from "../shell/settingsLayout";
 import { SuggestionsSection } from "../SuggestionsSection";
 import { isSettingsPage, pageInstead, type SettingsPageId } from "../shell/settingsNav.logic";
 import { useSettingsSetup } from "../shell/useSettingsSetup";
-import { TicketSystemsSection } from "../TicketSystemsSection";
+import { SourceControlCard } from "../trackers/SourceControlCard";
 import { ProjectSettingsPage } from "./ProjectSettingsPage";
 
 /** Route component for `/settings/$page`: the page's sections in one scrolling column. */
@@ -63,6 +62,9 @@ function pageContent(page: Exclude<SettingsPageId, "projects" | "cortex">): Reac
     case "general":
       return (
         <EditingControls className="space-y-8">
+          <SettingsSubsection id="board.view">
+            <BoardSection />
+          </SettingsSubsection>
           <SettingsSubsection id="board.notifications">
             <WithSettings>{(settings) => <NotificationsSection settings={settings} />}</WithSettings>
           </SettingsSubsection>
@@ -94,23 +96,18 @@ function pageContent(page: Exclude<SettingsPageId, "projects" | "cortex">): Reac
           <SettingsSubsection id="tasks.review">
             <WithSettings>{(settings) => <ReviewSettingsSection settings={settings} />}</WithSettings>
           </SettingsSubsection>
-          <SettingsSubsection id="tasks.planning">
-            <WithSettings>{(settings) => <PlanSkillSection settings={settings} />}</WithSettings>
-          </SettingsSubsection>
           <WithSettings>{(settings) => <RecentlyDeletedSection settings={settings} />}</WithSettings>
         </EditingControls>
       );
     case "source-control":
       return (
-        <EditingControls className="space-y-8">
-          <SettingsSubsection id="integrations.github">
-            <WithSettings>{(settings) => <GithubSection settings={settings} />}</WithSettings>
-          </SettingsSubsection>
-          <SettingsSubsection id="integrations.tickets">
-            <WithSettings>{(settings) => <TicketSystemsSection settings={settings} />}</WithSettings>
-          </SettingsSubsection>
-          <WithSettings>{(settings) => <IssueImportSection settings={settings} />}</WithSettings>
-        </EditingControls>
+        <div className="space-y-8">
+          {/* Its list and its way back work on a board that takes no edits, so it holds back its own controls. */}
+          <WithSettings>{(settings) => <SourceControlCard settings={settings} />}</WithSettings>
+          <EditingControls className="space-y-8">
+            <WithSettings>{(settings) => <IssueImportSection settings={settings} />}</WithSettings>
+          </EditingControls>
+        </div>
       );
     case "providers":
       return (

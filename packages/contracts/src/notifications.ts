@@ -2,7 +2,7 @@ import { z } from "zod";
 
 // The attention inbox and desktop notifications (docs/features/notifications.md).
 
-/** What a notification is about; each has its own switch in settings. */
+/** What a notification is about; settings has a switch per group of kinds (NOTIFICATION_KIND_SWITCH). */
 export const NotificationKind = z.enum([
   "thread_waiting",
   "session_waiting",
@@ -21,56 +21,6 @@ export const NotificationKind = z.enum([
   "backup_notice",
 ]);
 export type NotificationKind = z.infer<typeof NotificationKind>;
-
-export const NOTIFICATION_KINDS: ReadonlyArray<{ kind: NotificationKind; label: string; description: string }> = [
-  { kind: "thread_waiting", label: "Thread waiting", description: "A linked T3 Code thread needs input or approval" },
-  {
-    kind: "session_waiting",
-    label: "Session waiting",
-    description: "A linked Antigravity session asked you a question or needs a tool approved",
-  },
-  {
-    kind: "thread_waited",
-    label: "A thread or session has waited on me for 30 min",
-    description: "A linked T3 Code thread or agent session has been waiting on you for half an hour",
-  },
-  {
-    kind: "task_quiet",
-    label: "In Progress work is quiet for 24 h",
-    description: "An In Progress task has had no activity for a day",
-  },
-  {
-    kind: "task_unblocked",
-    label: "A task's last blocker finished",
-    description: "Nothing is left blocking a task, so it can be picked up",
-  },
-  { kind: "pr_checks_failing", label: "Checks failing", description: "A linked pull request's checks started failing" },
-  {
-    kind: "pr_changes_requested",
-    label: "Changes requested",
-    description: "A reviewer asked for changes on a linked pull request",
-  },
-  {
-    kind: "pr_ready",
-    label: "Ready for your approval",
-    description: "Sail found someone else's pull request clean, but only you can approve it",
-  },
-  {
-    kind: "review_finished",
-    label: "Review needs you",
-    description: "A local review ended Stuck, Review failed or Needs review",
-  },
-  { kind: "sail_failed", label: "Sail failed", description: "A Sail run failed or gave up" },
-  { kind: "sail_notice", label: "Sail updates", description: "Other things Sail wants you to know" },
-  { kind: "suggestion", label: "Suggested changes", description: "An agent suggested a change to a prompt or skill" },
-  { kind: "agent_request", label: "Agent requests", description: "An agent asked you to look at a task" },
-  {
-    kind: "automation_draft",
-    label: "Automations agents write",
-    description: "An agent wrote an automation, or a change to one, for you to say yes to",
-  },
-  { kind: "backup_notice", label: "Backup changes", description: "A change the git backup made to the backup repo" },
-];
 
 /** The inbox filter's chips: related kinds share one, so the row stays short however many kinds there are. */
 export const NOTIFICATION_GROUPS = ["agents", "tasks", "prs", "reviews", "sail", "suggestions", "backup"] as const;
@@ -133,38 +83,73 @@ export interface NotifyInput {
   dedupeKey: string;
 }
 
-/** A switch per kind. */
+/** The groups of kinds someone might want on or off (Settings › General › Notifications). */
+export const NotificationSwitch = z.enum(["needs_you", "pull_requests", "sail_trouble", "quiet", "news"]);
+export type NotificationSwitch = z.infer<typeof NotificationSwitch>;
+
+export const NOTIFICATION_SWITCHES: ReadonlyArray<{ id: NotificationSwitch; label: string; description: string }> = [
+  {
+    id: "needs_you",
+    label: "An agent needs you",
+    description: "It's waiting on you, asks for something, or its review got stuck.",
+  },
+  {
+    id: "pull_requests",
+    label: "Pull requests",
+    description: "Checks fail, someone asks for changes, or one is ready for your approval.",
+  },
+  { id: "sail_trouble", label: "Sail ran into trouble", description: "A run failed, or it gave up on something." },
+  {
+    id: "quiet",
+    label: "Work has gone quiet",
+    description: "Nothing has happened on an In Progress task for a day.",
+  },
+  {
+    id: "news",
+    label: "Other news",
+    description: "A task is no longer blocked, and other updates from Sail. Nothing to act on.",
+  },
+];
+
+/** The switch each kind follows; null is always told. Exhaustive on purpose: a new kind has to pick one. */
+export const NOTIFICATION_KIND_SWITCH: Record<NotificationKind, NotificationSwitch | null> = {
+  thread_waiting: "needs_you",
+  session_waiting: "needs_you",
+  thread_waited: "needs_you",
+  agent_request: "needs_you",
+  review_finished: "needs_you",
+  suggestion: "needs_you",
+  automation_draft: "needs_you",
+  pr_checks_failing: "pull_requests",
+  pr_changes_requested: "pull_requests",
+  pr_ready: "pull_requests",
+  sail_failed: "sail_trouble",
+  task_quiet: "quiet",
+  task_unblocked: "news",
+  sail_notice: "news",
+  // Rare, and about the only copy of the user's data.
+  backup_notice: null,
+};
+
+/** A switch per group. */
 export const NotificationSettings = z.object({
-  kinds: z.record(NotificationKind, z.boolean()),
+  switches: z.record(NotificationSwitch, z.boolean()),
 });
 export type NotificationSettings = z.infer<typeof NotificationSettings>;
 
-/** What the user is told about unless they switch it off: only what needs them. Unblocks are news. */
-export const DEFAULT_NOTIFICATION_KINDS: Record<NotificationKind, boolean> = {
-  thread_waiting: true,
-  session_waiting: true,
-  thread_waited: true,
-  task_quiet: true,
-  // News rather than something that needs you.
-  task_unblocked: false,
-  pr_checks_failing: true,
-  pr_changes_requested: true,
-  pr_ready: true,
-  review_finished: true,
-  sail_failed: true,
-  sail_notice: false,
-  suggestion: true,
-  agent_request: true,
-  automation_draft: true,
-  backup_notice: true,
+/** What the user is told about unless they switch it off: only what needs them. */
+export const DEFAULT_NOTIFICATION_SETTINGS: NotificationSettings = {
+  switches: { needs_you: true, pull_requests: true, sail_trouble: true, quiet: true, news: false },
 };
 
-export const DEFAULT_NOTIFICATION_SETTINGS: NotificationSettings = {
-  kinds: DEFAULT_NOTIFICATION_KINDS,
-};
+/** Whether a kind is told about at all: off is no pop-up and nothing in the inbox. */
+export function notificationOn(settings: NotificationSettings, kind: NotificationKind): boolean {
+  const by = NOTIFICATION_KIND_SWITCH[kind];
+  return by === null || settings.switches[by];
+}
 
 export const UpdateNotificationSettingsInput = z.object({
-  kinds: z.partialRecord(NotificationKind, z.boolean()).optional(),
+  switches: z.partialRecord(NotificationSwitch, z.boolean()).optional(),
 });
 export type UpdateNotificationSettingsInput = z.infer<typeof UpdateNotificationSettingsInput>;
 

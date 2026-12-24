@@ -979,7 +979,8 @@ requests belong to no task, so no machine holds them. The server decides every r
 | Other people's pull requests          | The project's                                                     |
 
 Any of those choices can be **Any machine**. `services/machines/workPlaces.ts` says what was chosen; `fleet/cortex/workWait.ts`
-(`workMachine`, `taskWorkMachine`) says where a run goes now. Nothing picks a machine for the owner: without a choice nothing runs, no
+(`workMachine`, `taskWorkMachine`) says where a run goes now. The only connected machine is every project's choice by itself
+([Fleet](fleet.md#choosing-a-machine-on-cortex)); between several nothing picks one for the owner: without a choice nothing runs, no
 run is recorded and the Automations page says **Choose a machine**. A project with neither a repository address nor
 [a folder on a machine](#projects-by-machine-and-folder), such as General, has none to choose, as no machine can clone it; a
 folder project's work, a task's included, goes to the folder's machine whatever was chosen, Any machine too.
@@ -1356,7 +1357,7 @@ notice says what happens (`remoteNotice` in `folderRemote.logic.ts`):
 | `apps/server/src/integrations/git/githubLogins.ts`                                          | Which login GitHub is reached with: the app or this computer's `gh`                    |
 | `apps/server/src/integrations/git/githubApp.ts`, `http/routes/githubApp.ts`                     | The GitHub App: the manifest flow, tokens, status                                      |
 | `apps/server/src/services/mergeClaims.ts`, `integrations/git/mergeBusy.ts`                      | One merge per task, and what else is at work on it                                     |
-| `apps/web/src/components/settings/IntegrationsSections.tsx`, `githubApp.logic.ts`           | GitHub in Settings (`GithubSection`)                                                   |
+| `apps/web/src/components/settings/GithubConnection.tsx`, `githubApp.logic.ts`           | GitHub in Settings (`GithubConnection`)                                                   |
 | `apps/web/src/components/settings/backup/CloudBackupSection.tsx`, `CloudBackupDialog.tsx`          | Both backups in Settings; the wording is in `cloudBackup.logic.ts`                     |
 | `apps/server/src/http/proxy.ts`                                                             | Which forwarding headers are believed                                                  |
 | `apps/server/src/http/routes/auth.ts`, `http/authCookies.ts`                                | Signing in and out, its pages and the two cookies                                      |

@@ -73,7 +73,7 @@ A task can link to:
   otherwise; and every 30 minutes once it is merged or closed. The row says when it was last checked, and its
   refresh button reads it now.
 - **GitHub issues**, with their state when imported (see [Importing issues](importing-issues.md)).
-- **Tickets** from the trackers you set up in **Settings → Source control & issues → Ticket systems**: Jira, Linear or your own.
+- **Tickets** from the trackers you set up in **Settings → Source control & issues**: Jira, Linear or your own.
   Each system has a key pattern (`[A-Z]+-\d+`), a URL pattern and a link template, and **Add** fills them in from
   a preset. Pasting a key or URL makes a link to it, and with **Link keys in titles** on, a key in a task's title is
   linked by itself. A key no system matches stays plain text.
@@ -160,13 +160,13 @@ Star a task on its card (the star shows when you hover it), choose **Mark as pri
 it moves to a **Priority** lane at the top of the board, above every project, whatever you are filtering. The lane
 shows priority tasks from all projects in their usual columns, each with its project's name; drag a card between
 columns there to change its status (finished tasks go back to their own project), or onto its own project's lane to take it off the lane. Sail starts priority
-tasks first. Turn the lane off in Settings → Appearance; priority tasks then stay in their own lanes.
+tasks first.
 
 The pin button in the lane's header keeps it under the column headers while you scroll. Once you have scrolled
 past the top, a pinned lane shows each card on one line (number, project, title and whether it has a PR, is blocked or
 needs you), takes at most a share of the window and scrolls inside itself past that, so it doesn't push the rest of
 the board out of view; scroll back to the top and it returns to normal. Choose how much of the window it may take
-(Small 20%, Medium 30%, Large 45%) under **Pinned lane height** in Settings → Appearance.
+(Small 20%, Medium 30%, Large 45%) under **Pinned lane height** in Settings → General.
 
 To see only what is in progress, tick **In progress, all projects** in the filter menu.
 
@@ -191,7 +191,7 @@ it with `update_task`, but only when you give them a date.
 Open a task from search, the Needs attention list, a notification, a relation, an epic's tasks or a `#42` in a task's
 text, and the board slides to its card and flashes it. A folded project or epic opens first. A card the filters hide is
 not shown: the panel opens and your filters stay as they are. Clicking a card on the board never moves it. Turn the
-sliding off in Settings → Appearance (**Scroll to a task when opening it**); with reduced motion on in your
+sliding off in Settings → General (**Scroll to a task when opening it**); with reduced motion on in your
 system, the board jumps instead.
 
 To get back to the card of the task that is open, use **Jump to card** in the panel's header (also first in its **⋯**
@@ -298,8 +298,8 @@ task, and works in the project's own folder since planning writes no code.
 Cortex can't start the planning thread or session itself yet, since no one machine has all the tasks: choose **Copy
 planning prompt** and paste it into an agent on a computer with the project.
 
-The agent follows the built-in planning skill. To use one of your own, pick it under **Settings → Tasks → Planning**,
-or for one project under **Settings → Projects → This project's overrides**.
+The agent follows the built-in planning skill. To use one of your own, pick it under **Settings → Tasks → Planning skill**,
+or for one project under **Settings → Projects → Planning and review**.
 
 ## The task window
 
@@ -328,8 +328,7 @@ first. Point at it to open the list with names, then click a section to jump to 
 means something there needs a look, and empty sections are dimmed. A collapsed section you jump to opens until you open
 another task; your own collapse choices stay as they were.
 
-To keep the list from opening, turn off **Open the task's side nav on hover** in Settings → Appearance: each
-icon then shows its name in a tooltip. To hide the strip, turn off **Show side nav** in **Customize sections**.
+To hide the strip, turn off **Show side nav** in **Customize sections**.
 
 ## Your layout
 

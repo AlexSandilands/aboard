@@ -47,18 +47,62 @@ export interface DeliveryContext {
   focused: boolean;
   /** This tab is the one browser notifications come from. */
   deliveringTab: boolean;
-  permission: NotificationPermission | "unsupported";
+  permission: PopupPermission;
+  /** The Pop-ups switch of this device. */
+  popups: boolean;
 }
 
+/** What the browser says of pop-ups. `insecure`: it only allows them on https or localhost, and says "denied" there. */
+export type PopupPermission = NotificationPermission | "unsupported" | "insecure";
+
 /**
- * Where an OS popup for a new notification should show, if anywhere. Nothing pops up while the user is looking at the
+ * Where an OS popup for a new notification should show, if anywhere. Nothing pops up with this device's switch off, or while the user is looking at the
  * board (the bell has it). The desktop app uses the shell; a browser tab uses the Notification API once permitted,
  * and only the one delivering tab does, so several tabs don't each pop up the same thing.
  */
 export function deliveryTarget(c: DeliveryContext): DeliveryTarget | null {
-  if (c.focused) return null;
+  if (!c.popups || c.focused) return null;
   if (c.desktop) return "desktop";
   return c.deliveringTab && c.permission === "granted" ? "browser" : null;
+}
+
+/** The Pop-ups row: on only when pop-ups really show, and what to do when the browser stands in the way. */
+export function popupsView({
+  desktop,
+  permission,
+  popups,
+}: Pick<DeliveryContext, "desktop" | "permission" | "popups">): {
+  on: boolean;
+  /** Nothing the switch could do. */
+  disabled: boolean;
+  /** Switching it on asks the browser first. */
+  asks: boolean;
+  note: string | null;
+} {
+  const plain = { on: popups, disabled: false, asks: false, note: null };
+  if (desktop) return plain;
+  switch (permission) {
+    case "granted":
+      return plain;
+    case "default":
+      return {
+        on: false,
+        disabled: false,
+        asks: true,
+        note: "Switch it on and your browser asks whether to allow them.",
+      };
+    case "denied":
+      return {
+        on: false,
+        disabled: true,
+        asks: false,
+        note: "Your browser blocks them. Click the icon left of the address, allow notifications, then reload.",
+      };
+    case "insecure":
+      return { on: false, disabled: true, asks: false, note: "Browsers only show them on an https address." };
+    case "unsupported":
+      return { on: false, disabled: true, asks: false, note: "This browser can't show them." };
+  }
 }
 
 // ── Which tab delivers ───────────────────────────────────────────────────

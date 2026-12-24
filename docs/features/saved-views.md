@@ -120,7 +120,7 @@ The open task isn't part of it.
   navigation, and the URL, a bookmark and a view can't drift apart.
 - **Filters left the persisted board view.** Needs attention, has PR, show archived and in-progress used to live in
   `board-view` in localStorage, and the search text in memory. They are URL params now; the persisted view keeps only
-  layout (collapse state, folded epics, the priority lane switch). A filter no longer outlives a reload on its own, but
+  layout (collapse state, folded epics, the priority lane's pinning). A filter no longer outlives a reload on its own, but
   a view (or the URL) brings it back. `migrateBoardView` drops the old keys.
 - **Views on the server, not per browser.** The task first suggested a per-browser preference like the layout ones.
   Views are work a person builds up and wants on every machine and in a backup, unlike a column's collapse state.

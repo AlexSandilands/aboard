@@ -31,7 +31,7 @@ function sourceFiles(dir: string, suffix: string, out: string[] = []): string[] 
 }
 
 // The element ids the settings components give to sub-sections, cards and rows: `id="board.data.backup"` or
-// id={`board.notifications.kind-${kind}`}. Only the words a setting's id starts with count.
+// id={`board.notifications.group-${id}`}. Only the words a setting's id starts with count.
 const SECTIONS = SETTINGS_PAGES.flatMap((page) => page.sections);
 const FIRST_WORDS = [...new Set(SECTIONS.map((section) => section.id.split(".")[0]!))].join("|");
 const ID_ATTRIBUTE = new RegExp(

@@ -13,8 +13,7 @@ import { Slider } from "~/components/ui/slider";
 import { Switch } from "~/components/ui/switch";
 import { useMediaQuery } from "~/hooks/useMediaQuery";
 import { cn } from "~/lib/utils";
-import { DEFAULT_PINNED_LANE_HEIGHT, PINNED_LANE_HEIGHTS, type PinnedLaneHeight } from "~/state/boardView.logic";
-import { useAppearance, useBoardView } from "~/state/ui";
+import { useAppearance } from "~/state/ui";
 import {
   CONTRAST,
   DEFAULT_APPEARANCE_PREFS,
@@ -41,11 +40,6 @@ export function AppearanceSection() {
         <ContrastRow />
         <GlassOpacityRow />
         <BannerRow />
-        <PriorityLaneRow />
-        <PinnedLaneHeightRow />
-        <ScrollToTaskRow />
-        <SideNavRow />
-        <SailCountdownRow />
       </SettingsSection>
       <SettingsSection title="Motion">
         <PanelAnimationsRow />
@@ -312,99 +306,6 @@ function WindowZoomRow() {
           onCheckedChange={(on) => setPrefs({ windowZoom: on })}
           aria-label="Zoom windows from their source"
         />
-      }
-    />
-  );
-}
-
-function ScrollToTaskRow() {
-  const scroll = useAppearance((s) => s.scrollToTask);
-  const setScroll = useAppearance((s) => s.setScrollToTask);
-  return (
-    <SettingsRow
-      id="board.appearance.scroll-to-task"
-      title="Scroll to a task when opening it"
-      description="Slide the board to the card. Off, only the panel opens."
-      control={<Switch checked={scroll} onCheckedChange={setScroll} aria-label="Scroll to a task when opening it" />}
-    />
-  );
-}
-
-function SideNavRow() {
-  const opens = useAppearance((s) => s.sideNavOpensOnHover);
-  const setPrefs = useAppearance((s) => s.setPrefs);
-  return (
-    <SettingsRow
-      id="board.appearance.side-nav"
-      title="Open the task's side nav on hover"
-      description="Point at the section icons beside a task to open them into a named list. Off, each icon has a tooltip."
-      control={
-        <Switch
-          checked={opens}
-          onCheckedChange={(on) => setPrefs({ sideNavOpensOnHover: on })}
-          aria-label="Open the task's side nav on hover"
-        />
-      }
-    />
-  );
-}
-
-function SailCountdownRow() {
-  const show = useBoardView((s) => s.showSailTimer);
-  const setShow = useBoardView((s) => s.setShowSailTimer);
-  return (
-    <SettingsRow
-      id="board.appearance.sail-countdown"
-      title="Sail countdown on lanes"
-      description="The lane's Sail pill counts down to Orchestrate's next check (Sail · 12m) while it is on in the project."
-      control={<Switch checked={show} onCheckedChange={setShow} aria-label="Sail countdown on lanes" />}
-    />
-  );
-}
-
-function PriorityLaneRow() {
-  const show = useBoardView((s) => s.showPriorityLane);
-  const setShow = useBoardView((s) => s.setShowPriorityLane);
-  return (
-    <SettingsRow
-      id="board.appearance.priority-lane"
-      title="Priority lane"
-      description="Priority tasks from every project, in a lane above the projects."
-      control={<Switch checked={show} onCheckedChange={setShow} aria-label="Priority lane" />}
-    />
-  );
-}
-
-function PinnedLaneHeightRow() {
-  const show = useBoardView((s) => s.showPriorityLane);
-  const height = useBoardView((s) => s.pinnedLaneHeight);
-  const setHeight = useBoardView((s) => s.setPinnedLaneHeight);
-  // A stored value that isn't a size reads as the default, as the lane itself does.
-  const shown = Object.hasOwn(PINNED_LANE_HEIGHTS, height) ? height : DEFAULT_PINNED_LANE_HEIGHT;
-  return (
-    <SettingsRow
-      id="board.appearance.pinned-lane-height"
-      title="Pinned lane height"
-      description="The most of the window the priority lane takes while pinned and scrolled."
-      control={
-        <Select
-          value={shown}
-          disabled={!show}
-          onValueChange={(next) => {
-            if (next) setHeight(next);
-          }}
-        >
-          <SelectTrigger size="sm" className="w-36 shrink-0" aria-label="Pinned lane height">
-            <SelectValue>{PINNED_LANE_HEIGHTS[shown].label}</SelectValue>
-          </SelectTrigger>
-          <SelectPopup align="end" alignItemWithTrigger={false}>
-            {(Object.keys(PINNED_LANE_HEIGHTS) as PinnedLaneHeight[]).map((key) => (
-              <SelectItem hideIndicator key={key} value={key}>
-                {PINNED_LANE_HEIGHTS[key].label} ({PINNED_LANE_HEIGHTS[key].vh}% of the window)
-              </SelectItem>
-            ))}
-          </SelectPopup>
-        </Select>
       }
     />
   );

@@ -18,7 +18,7 @@ const PROJECT_KEY = String.raw`[A-Z][A-Z0-9_]+-\d+`;
  * Prefixes of standards, encodings and identifiers that look like keys ("UTF-8", "SHA-256", "CVE-2024-1"), left out
  * of the presets' key patterns so they are never taken for issues.
  */
-const NOT_PROJECTS = "AES|CVE|CWE|ECMA|GPT|HMAC|HTTP|IEC|IEEE|ISO|MD|RFC|RSA|SHA|TLS|UTF|WCAG";
+export const NOT_PROJECT_KEYS = "AES|CVE|CWE|ECMA|GPT|HMAC|HTTP|IEC|IEEE|ISO|MD|RFC|RSA|SHA|TLS|UTF|WCAG";
 
 export const JIRA_PRESET_INSTRUCTIONS = [
   "Read the issue with the Jira tool you have: fetch it by its key. Only read, never create, edit, comment on or transition anything.",
@@ -33,7 +33,7 @@ export const TICKET_SYSTEM_PRESETS: readonly TicketSystemPreset[] = [
     system: {
       id: "jira",
       name: "Jira",
-      keyPattern: String.raw`(?!(?:${NOT_PROJECTS})-)` + PROJECT_KEY,
+      keyPattern: String.raw`(?!(?:${NOT_PROJECT_KEYS})-)` + PROJECT_KEY,
       urlPattern: String.raw`^https?://.+/browse/(${PROJECT_KEY})(?:[/?#]|$)`,
       linkTemplate: "https://your-site.atlassian.net/browse/{key}",
       autoLink: false,
@@ -47,7 +47,7 @@ export const TICKET_SYSTEM_PRESETS: readonly TicketSystemPreset[] = [
     system: {
       id: "linear",
       name: "Linear",
-      keyPattern: String.raw`(?!(?:${NOT_PROJECTS})-)[A-Z][A-Z0-9]+-\d+`,
+      keyPattern: String.raw`(?!(?:${NOT_PROJECT_KEYS})-)[A-Z][A-Z0-9]+-\d+`,
       urlPattern: String.raw`^https://linear\.app/[^/]+/issue/([A-Z][A-Z0-9]+-\d+)(?:[/?#]|$)`,
       linkTemplate: "https://linear.app/your-workspace/issue/{key}",
       autoLink: false,

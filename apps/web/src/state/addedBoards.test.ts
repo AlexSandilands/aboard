@@ -25,13 +25,15 @@ vi.mock("~/lib/api", async (original) => ({ ...(await original<object>()), api }
 /** A browser: its storage, which can be full, and its open tabs, each told of what the others store. */
 function browser({ full = false } = {}) {
   const data = new Map<string, string>();
-  const tabs: Map<string, (event: object) => void>[] = [];
+  const tabs: ((event: object) => void)[][] = [];
   return {
     data,
     /** Opens the page anew in a tab of its own. */
     page: async () => {
-      const heard = new Map<string, (event: object) => void>();
-      const tell = (key: string) => tabs.forEach((tab) => tab !== heard && tab.get("storage")?.({ key }));
+      // Several modules may listen, as in a real window.
+      const heard: ((event: object) => void)[] = [];
+      const tell = (key: string) =>
+        tabs.forEach((tab) => tab !== heard && tab.forEach((listener) => listener({ key })));
       const localStorage = {
         get length() {
           return data.size;
@@ -50,7 +52,9 @@ function browser({ full = false } = {}) {
       };
       const window = {
         localStorage,
-        addEventListener: (type: string, listener: (event: object) => void) => void heard.set(type, listener),
+        addEventListener: (type: string, listener: (event: object) => void) => {
+          if (type === "storage") heard.push(listener);
+        },
       };
       vi.stubGlobal("window", window);
       vi.resetModules();

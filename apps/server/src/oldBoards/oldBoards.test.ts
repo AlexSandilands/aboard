@@ -121,6 +121,7 @@ function history(ctx: MovingContext, taskId: string, projectId: string) {
     }),
     taskId,
   );
+  ctx.services.approvals.seal();
 }
 
 /**

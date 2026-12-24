@@ -15,7 +15,7 @@ import { Switch } from "~/components/ui/switch";
 import { skillOptions } from "~/components/review/review.logic";
 import { inheritDetail } from "~/components/models/choicePicker.logic";
 import { ModelChoicePicker } from "~/components/models/ModelChoicePicker";
-import { ReviewSkillSelect } from "~/components/settings/ReviewSettingsSection";
+import { ReviewSkillSelect } from "~/components/settings/ReviewSkillSelect";
 import {
   SETTINGS_PICKER_WIDTH,
   SETTINGS_TEXT_WIDTH,

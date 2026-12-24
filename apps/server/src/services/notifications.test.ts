@@ -26,7 +26,7 @@ function setup(now: () => Date = () => new Date("2026-10-01T12:00:00")) {
   const h = createTestHarness({ integrations: { now } });
   const s = h.services;
   // Sail updates are off by default; most of these tests use them as a plain kind.
-  s.settings.update({ notifications: { kinds: { sail_notice: true } } });
+  s.settings.update({ notifications: { switches: { news: true } } });
   const project = s.projects.create({ title: "Alpha", repository: "github.com/acme/alpha" });
   const task = s.tasks.create({
     projectId: project.id,
@@ -73,14 +73,15 @@ describe("notify", () => {
     expect(created()[0]).toMatchObject({ unread: 1 });
   });
 
-  it("drops a kind that is switched off, keeping the others", () => {
+  it("drops every kind of a group that is switched off, keeping the others", () => {
     const { s, prLink, inbox } = setup();
-    s.settings.update({ notifications: { kinds: { pr_checks_failing: false } } });
+    s.settings.update({ notifications: { switches: { pull_requests: false } } });
     s.links.setSnapshot(prLink.id, pr());
     s.links.setSnapshot(prLink.id, pr({ checks: "failing", headOid: "bbb" }));
     s.links.setSnapshot(prLink.id, pr({ checks: "failing", headOid: "bbb", reviewDecision: "changes_requested" }));
-    expect(inbox().map((n) => n.kind)).toEqual(["pr_changes_requested"]);
-    expect(s.settings.get().notifications.kinds).toMatchObject({ pr_checks_failing: false, thread_waiting: true });
+    expect(inbox()).toEqual([]);
+    s.notifications.notify({ kind: "sail_failed", title: "Failed", body: "", dedupeKey: "f" });
+    expect(inbox().map((n) => n.kind)).toEqual(["sail_failed"]);
   });
 
   it("reads one or all, and counts unread across the whole inbox", () => {
@@ -591,41 +592,34 @@ describe("what the inbox lists", () => {
   });
 });
 
-describe("defaults", () => {
-  it("turns Sail updates off and the rest on, until the user says otherwise, and keeps a saved switch across a later partial update", () => {
+describe("switches", () => {
+  it("start on but for the news, and a saved one stays as it is across a later partial update", () => {
     const h = setup();
     const s = h.s;
-    const fresh = createTestHarness().services.settings.get().notifications.kinds;
-    expect(fresh).toMatchObject({
-      sail_notice: false,
-      // News, not something that needs the user.
-      task_unblocked: false,
-      sail_failed: true,
-      review_finished: true,
-      thread_waited: true,
-      task_quiet: true,
+    const fresh = createTestHarness().services.settings.get().notifications;
+    expect(fresh.switches).toEqual({
+      needs_you: true,
+      pull_requests: true,
+      sail_trouble: true,
+      quiet: true,
+      news: false,
     });
-    expect(Object.values({ ...fresh, sail_notice: true, task_unblocked: true }).every(Boolean)).toBe(true);
 
-    // Saving one switch stores only that one, so the other kinds keep following the defaults.
-    s.settings.update({ notifications: { kinds: { suggestion: false } } });
-    expect(createRepos(h.db).settings.all().get("notifications")).toEqual({
-      kinds: { sail_notice: true, suggestion: false },
-    });
-    expect(s.settings.get().notifications.kinds).toMatchObject({
-      suggestion: false,
-      sail_notice: true,
-      thread_waiting: true,
-    });
+    // Saving one stores only that one, so the others keep following the defaults.
+    s.settings.update({ notifications: { switches: { quiet: false } } });
+    expect(createRepos(h.db).settings.all().get("notifications")).toEqual({ switches: { news: true, quiet: false } });
+    expect(s.settings.get().notifications.switches).toMatchObject({ quiet: false, news: true, needs_you: true });
   });
 
-  it("keeps a full record saved before the defaults changed", () => {
-    const h = createTestHarness();
-    createRepos(h.db).settings.set("notifications", {
-      kinds: Object.fromEntries(Object.keys(h.services.settings.get().notifications.kinds).map((k) => [k, true])),
+  it("can't silence what the backup did", () => {
+    const { s, inbox } = setup();
+    s.settings.update({
+      notifications: {
+        switches: { needs_you: false, pull_requests: false, sail_trouble: false, quiet: false, news: false },
+      },
     });
-    expect(h.services.settings.get().notifications).toMatchObject({
-      kinds: { sail_notice: true, thread_waiting: true },
-    });
+    s.notifications.notify({ kind: "backup_notice", title: "Set aside", body: "", dedupeKey: "b" });
+    s.notifications.notify({ kind: "agent_request", title: "Look", body: "", dedupeKey: "r" });
+    expect(inbox().map((n) => n.kind)).toEqual(["backup_notice"]);
   });
 });

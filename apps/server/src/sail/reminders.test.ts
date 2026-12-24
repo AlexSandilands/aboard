@@ -132,11 +132,11 @@ describe("reminders", () => {
     it("sends nothing while the setting is off, and reports what is still quiet once it is switched on", async () => {
       const { s, working, pass, sent, notes } = setup();
       const task = working();
-      s.settings.update({ notifications: { kinds: { task_quiet: false } } });
+      s.settings.update({ notifications: { switches: { quiet: false } } });
       await pass(30 * HOUR_MS);
       expect(sent("task_quiet")).toEqual([]);
       expect(notes(task.id)).toEqual([]);
-      s.settings.update({ notifications: { kinds: { task_quiet: true } } });
+      s.settings.update({ notifications: { switches: { quiet: true } } });
       await pass(31 * HOUR_MS);
       expect(sent("task_quiet")).toHaveLength(1);
     });
@@ -246,7 +246,7 @@ describe("reminders", () => {
       await h.pass(0);
       expect(h.sent("task_unblocked")).toEqual([]);
 
-      h.s.settings.update({ notifications: { kinds: { task_unblocked: true } } });
+      h.s.settings.update({ notifications: { switches: { news: true } } });
       await h.pass(1_000);
       expect(h.sent("task_unblocked")).toEqual([`#${dependent.number} is unblocked`]);
       expect(h.notes(dependent.id)).toEqual([`Unblocked: #${blocker.number} finished`]);
@@ -257,7 +257,7 @@ describe("reminders", () => {
     it("says nothing about blockers that finished long ago", async () => {
       const h = setup();
       const { blocker } = blocked(h);
-      h.s.settings.update({ notifications: { kinds: { task_unblocked: true } } });
+      h.s.settings.update({ notifications: { switches: { news: true } } });
       h.s.tasks.move(blocker.id, { status: "done" }, "agent");
       await h.pass(3 * 24 * HOUR_MS);
       expect(h.sent("task_unblocked")).toEqual([]);
