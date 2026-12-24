@@ -174,8 +174,8 @@ export function SailAutomationsTab() {
 }
 
 /**
- * What Sail is doing at a glance: running, paused or with nothing on; today's runs and spend; the limits in one
- * line; and Pause Sail.
+ * What Sail is doing at a glance: running, paused or with nothing on; today's runs and spend; how many run at
+ * once; and Pause Sail.
  */
 function StatusStrip({ overview, anyOn }: { overview: SailOverview; anyOn: boolean }) {
   const setPaused = useSetSailPaused();
@@ -183,20 +183,10 @@ function StatusStrip({ overview, anyOn }: { overview: SailOverview; anyOn: boole
   const { paused } = overview;
   // A machine running its own Sail that Pause Sail (or Resume) hasn't reached yet.
   const delivery = pauseDeliveryText(useSailMachines().data ?? [], paused);
-  // Under Preview everything the automations only record what they would do, so the strip mustn't say they run.
-  const state = paused
-    ? "Paused: no new runs start"
-    : !anyOn
-      ? "Nothing is on"
-      : overview.engine.dryRun
-        ? "Preview everything: nothing is done"
-        : "Running";
+  const state = paused ? "Paused: no new runs start" : anyOn ? "Running" : "Nothing is on";
   return (
     <SettingsGroup className="flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2.5 sm:px-4">
-      <StatusDot
-        tone={paused || (anyOn && overview.engine.dryRun) ? "warning" : anyOn ? "success" : "muted"}
-        label={state}
-      />
+      <StatusDot tone={paused ? "warning" : anyOn ? "success" : "muted"} label={state} />
       <span className="text-sm font-medium text-foreground">{state}</span>
       <span className="min-w-0 text-xs text-muted-foreground">
         {anyOn || paused

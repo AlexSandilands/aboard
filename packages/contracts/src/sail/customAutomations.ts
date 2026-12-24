@@ -1,6 +1,5 @@
 import { taskLabel } from "../taskNumbers.ts";
 import { z } from "zod";
-import { VARIABLE_NAME, variableHasValue } from "./automationVariables.ts";
 import { AgentHarness } from "../providers/agentSessions.ts";
 import { Requester } from "../access/approvals.ts";
 import { BRAND, brandEnv } from "../brand.ts";
@@ -8,6 +7,7 @@ import { INHERIT, ModelChoice } from "../providers/modelProfiles.ts";
 import type { OperationNeed } from "../operations.ts";
 import { requestNeeds, type RequestShapeId } from "../requestShapes.ts";
 import { localStamp, nextDue, WeeklySchedule } from "./recurring.ts";
+import { isInFileName, readsOtherwise, readScript, withoutComments } from "./scriptContext.ts";
 import { SkillBody, SkillName } from "../skillSync.ts";
 import { CustomToolRule, userMcpServers } from "../toolRules.ts";
 import { TaskStatus, type Project, type TaskLink, type TaskSummary } from "../schemas.ts";
@@ -256,6 +256,8 @@ export const AutomationProposal = z.object({
   note: z.string().default(""),
   /** The skill the file brought, kept in the board's skills on the owner's yes and named by the action then. */
   skill: z.object({ name: SkillName, body: SkillBody }).nullable().default(null),
+  /** Why it can't be applied as it is: an update found no one value for what it reads (db/variablesToInputs.ts). A new version can. */
+  blocked: z.string().optional(),
   by: Requester,
   at: z.string(),
 });
@@ -293,6 +295,18 @@ export const CustomAutomation = z.object({
   proposal: AutomationProposal.nullable().optional(),
   /** On a cloud board: the last yes the owner gave to something an agent wrote or asked for. */
   approval: AutomationApproval.nullable().optional(),
+  /**
+   * Why an update switched it off, somewhere or everywhere, until the user edits it or switches it on: it read automation
+   * variables, which are gone, and no one value could take their place (db/variablesToInputs.ts in the server).
+   */
+  offBecause: z.string().nullable().optional(),
+  /** It can't be switched on before the user has edited it: its script still reads variables, or an input has no value. */
+  offUntilEdited: z.boolean().optional(),
+  /**
+   * With `offUntilEdited`, for a script that may read variables in a way the update couldn't change: the names of those
+   * there were. Saving it doesn't settle it while the script may still read one.
+   */
+  goneVariables: z.array(z.string()).nullable().optional(),
   createdAt: z.string(),
   updatedAt: z.string(),
 });
@@ -341,8 +355,6 @@ export interface AutomationRequest {
   live: boolean;
   /** Why it can't be said yes to yet; null when it can. */
   refusal: string | null;
-  /** Projects it would skip, for want of a value for one of its variables. */
-  skips: string[];
   note: string;
   /** The skill a yes keeps in the board's skills, for the action to use; null when it brings none. */
   skill: { name: string; body: string } | null;
@@ -406,8 +418,6 @@ export interface CustomValues {
   project?: { id?: string; name: string; path: string | null; repoUrl?: string } | null;
   /** The automation's declared inputs by name: `{{inputs.<name>}}`, `<PREFIX>_INPUT_<NAME>` and stdin's `inputs`. */
   inputs?: Record<string, string>;
-  /** The variables in effect in the project (effectiveVariables): `{{vars.<name>}}`, `<PREFIX>_VAR_<NAME>`, stdin's `vars`. */
-  vars?: Record<string, string>;
   /** The check item an agent was started for, for `{{item}}` and `{{item.<field>}}`. Only a prompt reads it. */
   item?: CheckItem | null;
 }
@@ -433,22 +443,11 @@ export const CUSTOM_PLACEHOLDERS = [
 const PLACEHOLDER = /\{\{\s*([a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)*)\s*\}\}/gi;
 const KNOWN = new Set<string>(CUSTOM_PLACEHOLDERS.map((p) => p.key));
 const INPUT_PREFIX = "inputs.";
-const VARS_PREFIX = "vars.";
 const ITEM = "item";
 const ITEM_PREFIX = "item.";
 
 /** The environment variable an input reaches a command or script as, e.g. `ABOARD_INPUT_LOOK_BACK`. */
 export const inputEnvName = (name: string): string => brandEnv(`INPUT_${name.toUpperCase()}`);
-/** The environment variable a variable reaches a command or script as, e.g. `ABOARD_VAR_JIRA_KEY`. */
-export const variableEnvName = (name: string): string => brandEnv(`VAR_${name.toUpperCase()}`);
-
-/** The variable a `{{vars.<name>}}` placeholder names, or null. Only a single name: `vars.a.b` names nothing. */
-const varOfKey = (key: string): string | null => {
-  if (!key.startsWith(VARS_PREFIX)) return null;
-  const name = key.slice(VARS_PREFIX.length);
-  return name.includes(".") ? null : name;
-};
-
 /** Whether a placeholder reads the check's item: `{{item}}` or `{{item.<field>}}`. */
 const isItemKey = (key: string): boolean => key === ITEM || key.startsWith(ITEM_PREFIX);
 
@@ -487,9 +486,6 @@ export function renderCustomPrompt(template: string, values: CustomValues): stri
   return template.replace(PLACEHOLDER, (whole, key: string) => {
     if (KNOWN.has(key)) return valueOf(key, values);
     if (isItemKey(key)) return itemValue(key, values.item);
-    // A variable the project has no value for is empty here; the engine doesn't start a run that names one.
-    const variable = varOfKey(key);
-    if (variable !== null) return values.vars && Object.hasOwn(values.vars, variable) ? values.vars[variable]! : "";
     const input = key.startsWith(INPUT_PREFIX) ? key.slice(INPUT_PREFIX.length) : null;
     return input !== null && values.inputs && Object.hasOwn(values.inputs, input) ? values.inputs[input]! : whole;
   });
@@ -500,13 +496,12 @@ export const customEnvName = (env: string): string => brandEnv(env);
 
 /**
  * The variables a shell action, script or check gets on top of the server's environment (minus the board's own
- * variables): every placeholder's, then each input as `<PREFIX>_INPUT_<NAME>` and each variable as `<PREFIX>_VAR_<NAME>`.
+ * variables): every placeholder's, then each input as `<PREFIX>_INPUT_<NAME>`.
  */
 export function customShellEnv(values: CustomValues): Record<string, string> {
   return Object.fromEntries([
     ...CUSTOM_PLACEHOLDERS.map((p) => [customEnvName(p.env), valueOf(p.key, values)]),
     ...Object.entries(values.inputs ?? {}).map(([name, value]) => [inputEnvName(name), value]),
-    ...Object.entries(values.vars ?? {}).map(([name, value]) => [variableEnvName(name), value]),
   ]);
 }
 
@@ -523,14 +518,13 @@ export function describeScriptRun(script: Pick<CustomScript, "language" | "body"
 }
 
 /**
- * The JSON a script gets on stdin: what the environment variables carry, the automation's inputs and the project's
- * variables, as one object so a script in any language can read it without parsing the environment.
+ * The JSON a script gets on stdin: what the environment variables carry, the automation's inputs included, as one object
+ * so a script in any language can read it without parsing the environment.
  */
 export function customScriptContext(values: CustomValues): {
   automation: string;
   project: { id?: string; name: string; path: string | null; repoUrl: string } | null;
   inputs: Record<string, string>;
-  vars: Record<string, string>;
   task: NonNullable<CustomValues["task"]> | null;
   pr: { url: string } | null;
 } {
@@ -538,7 +532,6 @@ export function customScriptContext(values: CustomValues): {
     automation: values.automation,
     project: values.project ? { ...values.project, repoUrl: values.project.repoUrl ?? "" } : null,
     inputs: values.inputs ?? {},
-    vars: values.vars ?? {},
     task: values.task ?? null,
     pr: values.pr ?? null,
   };
@@ -707,8 +700,6 @@ export function customTaskMatches(
 
 /** What an action gets from where it runs, besides the project itself: resolved by the server per project. */
 export interface CustomScope {
-  /** The variables in effect in the project (effectiveVariables). */
-  vars?: Record<string, string>;
   /** `https://<host>/<repo>` from the project folder's `origin`; empty without one. */
   repoUrl?: string;
 }
@@ -725,7 +716,6 @@ export function customValues(
   return {
     automation: def.name,
     ...(def.action ? { inputs: Object.fromEntries(def.action.inputs.map((i) => [i.name, i.value])) } : {}),
-    vars: scope.vars ?? {},
     task: task ? { id: task.id, number: task.number, title: task.title, status: task.status } : null,
     pr: pr ? { url: pr.url } : null,
     project: project
@@ -733,59 +723,6 @@ export function customValues(
       : null,
     ...(data.item ? { item: data.item } : {}),
   };
-}
-
-/** Matches `<PREFIX>_VAR_<NAME>` in a body (any case: PowerShell's `$env:` names aren't case-sensitive). */
-const VAR_ENV_IN = new RegExp(`\\b${brandEnv("VAR_")}([A-Za-z0-9_]+)\\b`, "gi");
-/**
- * `vars.name` and `vars["name"]` (also `["vars"]["name"]`, as Python reads the JSON), but not `vars.get("name")`: a
- * method call is the script reading it as optional.
- */
-const VARS_DOT_IN = /\bvars\.([a-z][a-z0-9_]{0,39})\b(?!\s*\()/g;
-const VARS_INDEX_IN = /\bvars(?:["']\])?\[\s*["']([a-z][a-z0-9_]{0,39})["']\s*\]/g;
-
-/** The variable names a script or command body reads, best effort: what it plainly names, never what it builds. */
-function variablesInBody(body: string): string[] {
-  return [
-    ...[...body.matchAll(VAR_ENV_IN)].map((m) => m[1]!.toLowerCase()),
-    ...[...body.matchAll(VARS_DOT_IN)].map((m) => m[1]!),
-    ...[...body.matchAll(VARS_INDEX_IN)].map((m) => m[1]!),
-  ];
-}
-
-/**
- * The variables an action needs, in order, without repeats: the prompt's `{{vars.<name>}}`, and what its script, check
- * or command reads (variablesInBody). A project that has no value for one gets no run of it (missingVariables).
- */
-export function variablesNamedBy(action: CustomAction): string[] {
-  const names =
-    action.kind === "agent"
-      ? [
-          ...placeholdersIn(action.prompt).flatMap((key) => varOfKey(key) ?? []),
-          ...(action.check ? variablesInBody(action.check.body) : []),
-        ]
-      : variablesInBody(action.kind === "script" ? action.body : action.command);
-  return [...new Set(names)].filter((name) => VARIABLE_NAME.test(name));
-}
-
-/** The variables an action names that have no value in a project's variables, in the order it names them. */
-export const missingVariables = (action: CustomAction, vars: Record<string, string>): string[] =>
-  variablesNamedBy(action).filter((name) => !variableHasValue(vars, name));
-
-/**
- * What an automation's row says about projects missing a variable, or null: "Needs `jira_key` in: billing, aboard".
- * `missing` is each project's title with the names it lacks.
- */
-export function describeMissingVariables(missing: ReadonlyArray<{ project: string; names: string[] }>): string | null {
-  const lacking = missing.filter((m) => m.names.length > 0);
-  if (lacking.length === 0) return null;
-  // Grouped by the names, so ten projects missing the same variable read as one line.
-  const byNames = new Map<string, string[]>();
-  for (const { project, names } of lacking) {
-    const key = names.map((n) => `\`${n}\``).join(", ");
-    byNames.set(key, [...(byNames.get(key) ?? []), project]);
-  }
-  return [...byNames].map(([names, projects]) => `Needs ${names} in: ${projects.join(", ")}`).join("; ");
 }
 
 type AgentAction = Extract<CustomAction, { kind: "agent" }>;
@@ -996,12 +933,15 @@ export function checkCustomDefinition(def: Pick<CustomDefinition, "trigger" | "f
       (key) =>
         !KNOWN.has(key) &&
         !(action.check && isItemKey(key)) &&
-        varOfKey(key) === null &&
         !(key.startsWith(INPUT_PREFIX) && inputNames.includes(key.slice(INPUT_PREFIX.length))),
     );
     if (unknown) {
       if (isItemKey(unknown)) {
         return `The prompt names {{${unknown}}}, but only an agent with a check script has items`;
+      }
+      if (unknown.startsWith("vars.")) {
+        const name = unknown.slice("vars.".length);
+        return `The prompt names {{${unknown}}}, but there are no variables any more: give it an input, and read {{inputs.${name}}}`;
       }
       return unknown.startsWith(INPUT_PREFIX)
         ? `The prompt names {{${unknown}}}, but no input is called ${unknown.slice(INPUT_PREFIX.length)}`
@@ -1016,20 +956,49 @@ export function checkCustomDefinition(def: Pick<CustomDefinition, "trigger" | "f
     const named = placeholdersIn(action.command)[0];
     if (named) return notFilledIn(named, "Shell commands aren't", "them", false);
   }
+  const text = action.kind === "agent" ? (action.check?.body ?? "") : "body" in action ? action.body : action.command;
+  const language =
+    action.kind === "agent" ? (action.check?.language ?? "sh") : action.kind === "script" ? action.language : "sh";
+  const reads = readsVariables(text, language);
+  if (reads) {
+    const what = action.kind === "agent" ? "check script" : action.kind === "script" ? "script" : "command";
+    return `The ${what} reads variables, which are gone: give the automation an input, and read ${inputEnvName("<name>")}${
+      action.kind === "shell" ? "" : " (or ctx.inputs)"
+    }${reads === "perhaps" ? ". If vars is a name of your own there, call it something else" : ""}`;
+  }
   return null;
+}
+
+/** How a script or command read an automation variable, back when there were any, as the app wrote it. */
+const READS_VARIABLES = new RegExp(`\\b${brandEnv("VAR_")}|\\bctx\\s*(?:\\?\\.)?\\[\\s*["'\`]vars["'\`]`, "i");
+/** The same off what stdin was read into under another name: `data['vars']` and `data.get('vars')`. */
+const READS_BY_INDEX = [/[\w$)\]]\s*(?:\?\.)?\[\s*["'`]vars["'`]\s*\]/i, /\.get\(\s*["']vars["']/i];
+
+/**
+ * Whether a script reads an automation variable, and would find nothing: "perhaps" when it may be a name of its own.
+ * The update that converted stored ones (db/variablesToInputs.ts) leaves none of these behind that can be switched on.
+ */
+function readsVariables(text: string, language: CustomScriptLanguage): "yes" | "perhaps" | null {
+  const script = readScript(text, language);
+  const looked = withoutComments(script);
+  if (READS_VARIABLES.test(looked)) return "yes";
+  const members = [...looked.matchAll(/\.vars\b(?!\s*\()/gi)]
+    .filter(({ index }) => !isInFileName(script, index))
+    .map(({ index }) => looked.slice(0, index));
+  if (members.some((before) => /\bctx\s*\??$/i.test(before))) return "yes";
+  // In a shell a dot is one's name, and only jq reads with one.
+  const asMember = language !== "sh" && members.some((before) => /[\w$)\]]\s*\??$/.test(before));
+  return asMember || readsOtherwise(script) || READS_BY_INDEX.some((read) => read.test(looked)) ? "perhaps" : null;
 }
 
 /** Why a script or command can't name a placeholder, and what to read instead. */
 function notFilledIn(named: string, subject: string, them: string, isScript: boolean): string {
   const placeholder = CUSTOM_PLACEHOLDERS.find((p) => p.key === named)?.env;
-  const variable = varOfKey(named);
   const env = placeholder
     ? customEnvName(placeholder)
-    : variable !== null
-      ? variableEnvName(variable)
-      : named.startsWith(INPUT_PREFIX)
-        ? inputEnvName(named.slice(INPUT_PREFIX.length))
-        : null;
+    : named.startsWith(INPUT_PREFIX)
+      ? inputEnvName(named.slice(INPUT_PREFIX.length))
+      : null;
   return `${subject} filled in, so values can't be injected into ${them}: read ${
     env ? `the ${env} environment variable` : "the environment variables"
   }${isScript ? " (or the JSON on stdin)" : ""} instead of {{${named}}}`;
@@ -1040,7 +1009,7 @@ function notFilledIn(named: string, subject: string, them: string, isScript: boo
  * f-string escape, a template): only a name that is a placeholder was meant as one.
  */
 const scriptPlaceholder = (body: string): string | undefined =>
-  placeholdersIn(body).find((key) => KNOWN.has(key) || key.startsWith(INPUT_PREFIX) || varOfKey(key) !== null);
+  placeholdersIn(body).find((key) => KNOWN.has(key) || key.startsWith(INPUT_PREFIX));
 
 const STATUS_LABEL: Record<TaskStatus, string> = {
   backlog: "Backlog",

@@ -312,7 +312,7 @@ export const SailAutomation = z.object({
   key: z.string(),
   title: z.string(),
   description: z.string(),
-  /** Starts an agent, so it counts against the concurrency and daily caps and waits out quiet hours. */
+  /** Starts an agent, so it counts against the limit on agents at once. */
   needsAgent: z.boolean(),
   /** An epic can switch it on or off for its tasks. False for automations that don't act on tasks in an epic. */
   epicScope: z.boolean(),
@@ -324,8 +324,6 @@ export const SailAutomation = z.object({
   group: AutomationGroup.default("yours"),
   /** Why it can't be switched on yet ("Won't work until you fill in: Jira tools"), or null. */
   blocked: z.string().nullable().default(null),
-  /** Which projects it is on in won't run it for lack of a variable ("Needs `jira_key` in: billing"), or null. */
-  needs: z.string().nullable().default(null),
   fields: z.array(SailField),
   /** Every field's value when no scope sets it. */
   defaults: SailConfig,
@@ -361,8 +359,6 @@ export const SailScopeEntry = z.object({
 export type SailScopeEntry = z.infer<typeof SailScopeEntry>;
 
 // ── Engine ───────────────────────────────────────────────────────────────
-
-const ClockTime = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Use HH:MM (24-hour)");
 
 /**
  * Where an agent run goes. Auto: a T3 Code thread when T3 is connected, else headless. Terminal is no longer offered
@@ -401,8 +397,6 @@ export const ranWhere = (runner: string | null | undefined): string =>
  */
 export const SailAgentDefaults = z.object({
   runner: RunnerChoice,
-  /** Headless: `--max-budget-usd`, for Claude Code only (Codex, Copilot CLI and Antigravity have no cap). */
-  budgetUsd: z.number().positive().max(100),
   /** Headless: the run is stopped after this long. */
   timeoutMinutes: z
     .number()
@@ -419,25 +413,14 @@ export const AGENT_DEFAULT_KEYS = Object.keys(SailAgentDefaults.shape) as Readon
 
 export const DEFAULT_AGENT_DEFAULTS: SailAgentDefaults = {
   runner: "auto",
-  budgetUsd: 5,
   timeoutMinutes: 60,
   t3Access: "default",
 };
 
-/** Engine-wide limits. Caps and quiet hours apply only to automations that start an agent. */
+/** Engine-wide settings, which apply only to automations that start an agent. */
 export const SailEngineSettings = z.object({
   /** Agent runs at once. */
   maxConcurrent: z.number().int().min(1).max(10),
-  /** Agent runs started per day (local time); null is no cap. */
-  dailyRunCap: z.number().int().min(1).max(1000).nullable(),
-  /** Spend on agent runs per day, in USD; null is no cap. */
-  dailySpendCapUsd: z.number().positive().max(10_000).nullable(),
-  /** No agent runs start between `start` and `end` (local time, may wrap midnight) while on. Equal times are no window. */
-  quietHours: z.object({ enabled: z.boolean(), start: ClockTime, end: ClockTime }),
-  /** Preview everything: every automation records what would run, as skipped runs, and does nothing. */
-  dryRun: z.boolean(),
-  /** Days a finished headless run's worktree is kept when its PR hasn't merged; clean ones are then removed. */
-  worktreeRetentionDays: z.number().int().min(1).max(365),
   /**
    * What agent automations run with when no scope of theirs sets it. Review rounds, comment rounds and the fix
    * threshold were engine settings before 044_autopilot_agent_defaults moved them into Review PRs and Fix PRs.
@@ -448,28 +431,13 @@ export type SailEngineSettings = z.infer<typeof SailEngineSettings>;
 
 export const DEFAULT_SAIL_ENGINE: SailEngineSettings = {
   maxConcurrent: 1,
-  dailyRunCap: null,
-  dailySpendCapUsd: null,
-  quietHours: { enabled: false, start: "22:00", end: "07:00" },
-  dryRun: false,
-  worktreeRetentionDays: 7,
   agentDefaults: DEFAULT_AGENT_DEFAULTS,
 };
 
 export const UpdateSailEngineInput = SailEngineSettings.extend({
-  quietHours: SailEngineSettings.shape.quietHours.partial(),
   agentDefaults: SailAgentDefaults.partial(),
 }).partial();
 export type UpdateSailEngineInput = z.infer<typeof UpdateSailEngineInput>;
-
-/** Whether `minutes` past local midnight falls in the window. Equal ends are no window. */
-export function inQuietHours(quiet: SailEngineSettings["quietHours"], minutes: number): boolean {
-  if (!quiet.enabled || quiet.start === quiet.end) return false;
-  const toMinutes = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
-  const start = toMinutes(quiet.start);
-  const end = toMinutes(quiet.end);
-  return start < end ? minutes >= start && minutes < end : minutes >= start || minutes < end;
-}
 
 /**
  * Why a skipped run stopped short of its work for now, to be done again later. Shown as "Deferred", not as a plain
@@ -605,20 +573,18 @@ export const SailHintAction = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("flag_tasks"), label: z.string(), taskIds: z.array(z.string()).min(1) }),
   /** Hands an agent the failures to look into: copies this prompt. */
   z.object({ kind: z.literal("ask_agent"), label: z.string(), prompt: z.string() }),
-  /** Opens Agent controls. */
-  z.object({ kind: z.literal("open_limits"), label: z.string() }),
 ]);
 export type SailHintAction = z.infer<typeof SailHintAction>;
 
 /**
  * A rule-based suggestion for tuning an automation (no model reads anything), with one click to apply it. `id` names
  * the situation, so a dismissed hint comes back only when the situation changes (a new give-up, other tasks, a new
- * failure, another week or day). Applying one dismisses it too.
+ * failure, another week). Applying one dismisses it too.
  */
 export const SailHint = z.object({
   id: z.string(),
-  /** The automation it is about; null for Sail as a whole (a daily cap). */
-  automation: z.string().nullable(),
+  /** The automation it is about. */
+  automation: z.string(),
   tone: z.enum(["info", "warning", "danger"]),
   text: z.string(),
   action: SailHintAction,
@@ -630,8 +596,7 @@ export type SailHint = z.infer<typeof SailHint>;
 /**
  * Something in Sail only the user can sort out, for the Needs you list: a failed run still flagged on its task
  * (a task-less failure isn't flagged; its automation's row shows it),
- * an automation or a change an agent proposed, or an automation that can't run as set up (a tool slot or variable
- * missing).
+ * an automation or a change an agent proposed, or an automation that can't run as set up (a tool slot is empty).
  */
 export const SailNeed = z.discriminatedUnion("kind", [
   z.object({
@@ -655,7 +620,7 @@ export const SailNeed = z.discriminatedUnion("kind", [
     kind: z.literal("setup"),
     automation: z.string(),
     title: z.string(),
-    /** What is missing, as the automation's `blocked` or `needs` says it. */
+    /** What is missing, as the automation's `blocked` says it. */
     reason: z.string(),
   }),
   /**
@@ -707,7 +672,7 @@ export const SailOverview = z.object({
   /** Automations that are part of one in `automations` and so aren't listed there. */
   parts: z.array(SailAutomationPart).default([]),
   /**
-   * Since local midnight: real agent runs started (as the daily run cap counts them) and what runs cost. On a cloud
+   * Since local midnight: real agent runs started and what runs cost. On a cloud
    * server, what its machines' runs come to, for it starts none itself.
    */
   today: z.object({ agentRuns: z.number().int(), spendUsd: z.number() }),
@@ -731,10 +696,9 @@ export type SailOverview = z.infer<typeof SailOverview>;
 
 /**
  * Why Orchestrate's next slot in a project won't start a run, the first that applies: switched off there, Pause Sail,
- * no machine that can take it (a cloud server's; `OrchestrateState.wait` says why), quiet hours at the slot, a daily cap
- * reached, nothing to look at, or nothing new since its last look (`orchestrateChanged`).
+ * no machine that can take it (a cloud server's; `OrchestrateState.wait` says why), nothing to look at, or nothing new since its last look (`orchestrateChanged`).
  */
-export const OrchestrateHold = z.enum(["off", "paused", "machine", "quiet_hours", "daily_cap", "idle", "unchanged"]);
+export const OrchestrateHold = z.enum(["off", "paused", "machine", "idle", "unchanged"]);
 export type OrchestrateHold = z.infer<typeof OrchestrateHold>;
 
 /** Attention that is the user's to answer: an orchestrator can only wait on it. */
@@ -906,8 +870,6 @@ export const OrchestrateState = z.object({
   machineName: z.string().nullish(),
   /** Why that machine can't take a look now; null when it can. */
   wait: WorkWait.nullish(),
-  /** When quiet hours end where it runs ("07:00"), by that clock. */
-  quietUntil: z.string().optional(),
   /** Why that slot won't run; null when it will, if there is still something to look at by then. */
   hold: OrchestrateHold.nullable(),
   /** A run is queued or running in the project. */

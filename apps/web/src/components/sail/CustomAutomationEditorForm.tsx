@@ -7,7 +7,7 @@ import {
   useTurnOnCustomAutomation,
   useUpdateCustomAutomation,
 } from "~/state/customAutomations";
-import { useSailOverview, useBoard, useSettings } from "~/state/queries";
+import { useSailOverview, useBoard } from "~/state/queries";
 import {
   BUILDER_STEPS,
   firstProblem,
@@ -73,7 +73,6 @@ export function CustomAutomationEditorForm({
   const [error, setError] = useState<string | null>(null);
   const [scriptRead, setScriptRead] = useState(false);
   const board = useBoard().data;
-  const boardVariables = useSettings().data?.automationVariables ?? [];
   const create = useCreateCustomAutomation();
   const update = useUpdateCustomAutomation();
   const turnOn = useTurnOnCustomAutomation();
@@ -105,7 +104,6 @@ export function CustomAutomationEditorForm({
     projects,
     epics,
     tasks,
-    boardVariables,
     automation: customId ? automation : undefined,
   };
   const sentence = formSentence(shown, projects);

@@ -239,7 +239,6 @@ export function createTransferService(
       if (task.resolved_by_task_id && !repos.tasks.get(String(task.resolved_by_task_id))) {
         task.resolved_by_task_id = null;
       }
-      if (task.template_id && !repos.templates.get(String(task.template_id))) task.template_id = null;
       // Into its epic only if that epic is here, in the project it lands in.
       const epic = task.parent_id ? repos.tasks.get(String(task.parent_id)) : null;
       if (task.parent_id && (epic?.kind !== "epic" || epic.projectId !== targetProject || epic.archivedAt !== null)) {

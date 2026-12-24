@@ -1,7 +1,6 @@
 // How an automation is doing, on its detail and in Needs you: its week, the tuning hints read from it, and the
 // projects it paused itself in (docs/features/sail.md#health-and-hints).
 import { type SailAutoPause, type SailHint } from "@repo/contracts";
-import { useNavigate } from "@tanstack/react-router";
 import { AlertTriangleIcon, InfoIcon, PauseCircleIcon, XCircleIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { EditingControls } from "~/components/layout/OfflineBanner";
@@ -119,7 +118,6 @@ export interface HintTarget {
 /** Carries out a hint's one click. */
 export function useApplyHint() {
   const updateTask = useUpdateTask();
-  const navigate = useNavigate();
   const dismiss = useDismissHint();
   /** Applied: the hint has done its job, and comes back only if its situation does. */
   const applied = (hint: SailHint) => {
@@ -142,9 +140,6 @@ export function useApplyHint() {
         await copyFixPrompt(action.prompt, hint.done);
         // Handed over: until the next failure.
         dismiss.mutate(hint.id);
-        return;
-      case "open_limits":
-        void navigate({ to: "/settings/$page", params: { page: "agent-controls" } });
         return;
     }
   };

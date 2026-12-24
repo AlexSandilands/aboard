@@ -20,12 +20,12 @@ settings index.
 1. **Board.** The server's other open boards, or **New board…** with a name and a colour. The settings and
    the automations are the same on [every board](boards.md#what-the-boards-share), so a new board has them too.
 2. **Preview.** The dialog asks `POST /api/project-moves/preview` again on every choice and shows:
-   - what moves: tasks, epics, archived tasks, tasks in the trash, images, templates and recurring tasks;
+   - what moves: tasks, epics, archived tasks, tasks in the trash, images and recurring tasks;
    - what stands in the way, as warnings naming the tasks or machines;
    - the tasks that get a new number, with both numbers;
    - links to tasks of other projects that are dropped, and the Sail flags that go off with them;
    - tasks machines hold, which are taken back first;
-   - what the other board is given (label colours, templates) and what is switched off there.
+   - what the other board is given (label colours) and what is switched off there.
 3. **A project there that may be this one** (the same id or the same repository) is asked as a switch:
    **Put its tasks into "…"**. When the tasks can only go into it (the same id, or the same repository on
    Cortex, where a folder project's [noticed remote](cortex.md#projects-by-machine-and-folder) counts as its
@@ -40,7 +40,7 @@ has left the board.
 
 The table in the ADR lists it, except that [ADR 0050](../decisions/0050-the-boards-of-a-server-share-one-set-of-settings.md)
 changed what is copied. In short: the project and everything of its tasks move with their ids. General stays. The settings,
-automations, skills, machines and devices are the server's, so they are there already. Label colours and templates the
+automations, skills, machines and devices are the server's, so they are there already. Label colours the
 project uses are copied when the other board lacks them. Recurring tasks and the project's own Sail switches arrive off, and
 its own switches for custom automations in Preview; an automation that is on for every project goes on running for it. A task's fence counts ([Fleet](fleet.md#the-dispatch-fence)) go along, so the other board counts on from
 them. A board the task was on before keeps the higher of each count, and the board it left keeps its own as a floor, so

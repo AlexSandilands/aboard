@@ -29,6 +29,8 @@ import {
   type TicketSystem,
 } from "@repo/contracts";
 import type { Db } from "./database.ts";
+import { recurringOwnTask } from "./recurringOwnTask.ts";
+import { variablesToInputs } from "./variablesToInputs.ts";
 
 /** The digest automation's key, which the migrations before 092 (092_no_digest.sql drops it) still move. */
 const OLD_DIGEST = "digest";
@@ -49,6 +51,8 @@ export const CODE_MIGRATIONS: Readonly<Record<string, (db: Db) => void>> = {
   "049_custom_filters_to_scopes": customFiltersToScopes,
   "067_mcp_provider": mcpProvider,
   "069_sail_fleet_logbook_values": sailNames,
+  "109_recurring_own_task": recurringOwnTask,
+  "111_variables_to_inputs": variablesToInputs,
 };
 
 /**

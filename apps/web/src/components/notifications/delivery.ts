@@ -69,10 +69,9 @@ export function startTabCoordination(): () => void {
 }
 
 /** Shows the OS popup for a new notification, where `deliveryTarget` says one belongs. */
-export function deliverNotification(notification: InboxNotification, popup: boolean): void {
+export function deliverNotification(notification: InboxNotification): void {
   const bridge = desktopBridge();
   const target = deliveryTarget({
-    popup,
     desktop: bridge !== null,
     focused: document.hasFocus(),
     deliveringTab: isDeliveringTab(tabs, TAB_ID, holdsLock),

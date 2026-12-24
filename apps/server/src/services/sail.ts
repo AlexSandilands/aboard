@@ -13,7 +13,6 @@ import {
   automationHints,
   automationTitleOf,
   autoPauseReason,
-  engineHints,
   failureStreak,
   SAIL_FIX_PRS,
   SAIL_IMPROVE,
@@ -160,7 +159,6 @@ export const improvable = (a: Pick<Automation, "key" | "needsAgent">): boolean =
  */
 export const describeAutomation = (
   a: Automation,
-  needs: string | null = null,
   defaults: SailAutomation["defaults"] = a.defaults,
   improve = false,
 ): SailAutomation => ({
@@ -173,7 +171,6 @@ export const describeAutomation = (
   alwaysOn: a.alwaysOn ?? false,
   group: a.group ?? "yours",
   blocked: a.blocked ?? null,
-  needs,
   fields: a.fields,
   defaults,
   improve: improvable(a) ? improve : null,
@@ -197,7 +194,7 @@ export interface RecordRunInput {
   dryRun: boolean;
   /** The machine the run is sent to (`placement.sendsTo`). */
   sentTo?: RunMachine | null;
-  /** On a cloud server, the machine a task's run goes to with its task (`placement.countsOn`), whose caps it counts toward. */
+  /** On a cloud server, the machine a task's run goes to with its task (`placement.countsOn`), whose limit it counts toward. */
   ranOn?: string | null;
   /**
    * Whether the run starts an agent, from the automation the engine launches it with, which an edit during the pass
@@ -338,10 +335,9 @@ export interface SailService {
   settingChangedAt(automation: string, projectId?: string): string | null;
   /** Finished headless runs that made a worktree, oldest first. */
   finishedWithWorktree(): SailRun[];
-  /** Real agent runs started and spend since `since`, and agent runs going now. */
   /**
    * Agent runs started and spent since `since`, and agent runs going now: this server's own, or with `machineId` the
-   * ones replayed from that machine, so each machine's limits count only its own runs.
+   * ones replayed from that machine, so each machine's limit counts only its own runs.
    */
   usage(
     agentAutomations: readonly string[],
@@ -353,7 +349,7 @@ export interface SailService {
    * that machine, where it went with the task (ADR 0042). Null for this server's own.
    */
   workedOn(run: Pick<SailRun, "machine" | "sentTo" | "taskId">): string | null;
-  /** On a cloud server: the run's agent went to this machine with its task, so it counts toward the machine's caps. */
+  /** On a cloud server: the run's agent went to this machine with its task, so it counts toward the machine's limit. */
   ranOn(runId: string, machineId: string): void;
   /** On a cloud server: the machine a run's agent went to (`sentTo`, or what `ranOn` recorded), or null. */
   ranOnOf(run: Pick<SailRun, "id" | "sentTo">): string | null;
@@ -396,7 +392,7 @@ export interface SailService {
    * Lets the engine try a finished run's work again: a run that failed (a board restart strands runs as failed) or
    * was skipped. The run stays as history under a retired dedupe key (`retried:<id>:<key>`), so the automation no
    * longer sees it, and its attention flag is lifted. The next pass decides whether there is still work: switches,
-   * pause, quiet hours and the caps apply as usual.
+   * pause and the limit on agents at once apply as usual.
    */
   retry(runId: string, actor: string): SailRun;
   /**
@@ -548,6 +544,8 @@ export function createSailService(
     onEnabled?: (automation: string, projectIds: readonly string[]) => void;
     /** The same for epics with a setting of their own, when the automation turned on for their tasks. */
     onEpicEnabled?: (automation: string, epicIds: readonly string[]) => void;
+    /** The user switched an automation on, in any scope. */
+    onSwitchedOn?: (automation: string) => void;
     /**
      * These epics just got a setting of their own, so their tasks stop following the project's switch. Called before
      * onEpicEnabled, so an epic that was on through its project can carry over the project's state.
@@ -916,25 +914,6 @@ export function createSailService(
     return run;
   };
 
-  /** Which of the projects an automation is on in (or one of whose epics it is on in) won't run it, and why, or null. */
-  const needsOf = (automation: Automation): string | null => {
-    if (!automation.needs) return null;
-    const settings = repos.sailSettings.all();
-    const withEpicOn = new Set(
-      epicScoped(automation)
-        ? settings.flatMap((s) => {
-            if (s.scopeKind !== "epic" || !isOnMode(s.mode) || s.automation !== automation.key) return [];
-            const epic = repos.tasks.get(s.scopeId!);
-            return epic && countsAsScope(epic.id, epic.projectId) ? [epic.projectId] : [];
-          })
-        : [],
-    );
-    const on = repos.projects
-      .list()
-      .filter((p) => withEpicOn.has(p.id) || resolveSail(chainFor(settings, automation.key, p.id, null)).enabled);
-    return automation.needs(on);
-  };
-
   const runsOn = (run: SailRun, machineId: string): boolean =>
     run.machine?.id === machineId || run.sentTo?.id === machineId || repos.sailRuns.ranOn(run.id) === machineId;
 
@@ -954,7 +933,7 @@ export function createSailService(
         (r) =>
           // Each machine's limits count its own runs: one replayed from a machine, or sent to it, is that machine's. On
           // Cortex one of a task on a machine is that machine's too, by where the task is now, as the run goes on there;
-          // its agent runs nowhere else, so Cortex's own limits leave it out. Its caps go by `ran_on_id` (startedSince),
+          // its agent runs nowhere else, so Cortex's own limit leaves it out. What it started and spent goes by `ran_on_id` (startedSince),
           // which stays with the run once the task has left the machine.
           workedOn(r) === machineId &&
           !r.dryRun &&
@@ -1023,8 +1002,8 @@ export function createSailService(
     );
     // Nothing the user can set up unblocks one that needs a runner; its own row says why it is off.
     const setup = described.flatMap((a): SailNeed[] =>
-      !waiting.has(a.key) && !find(a.key)?.needsRunner && (a.blocked || a.needs)
-        ? [{ kind: "setup", automation: a.key, title: a.title, reason: (a.blocked ?? a.needs)! }]
+      !waiting.has(a.key) && !find(a.key)?.needsRunner && a.blocked
+        ? [{ kind: "setup", automation: a.key, title: a.title, reason: a.blocked }]
         : [],
     );
     // Other people's PRs Review PRs found clean that only the user can approve, while it still reviews them there: a row
@@ -1118,11 +1097,10 @@ export function createSailService(
     return Array.isArray(stored) ? stored.filter((v): v is string => typeof v === "string") : [];
   };
 
-  /** Every tuning hint the user hasn't dismissed: Sail-wide first, then each automation's that is on somewhere. */
-  const hints = (today: { agentRuns: number; spendUsd: number }): SailHint[] => {
-    const engine = loadSailEngine(repos);
+  /** Every tuning hint the user hasn't dismissed, for each automation that is on somewhere. */
+  const hints = (): SailHint[] => {
     const dismissed = new Set(dismissedHints());
-    const all = [...engineHints({ engine, today, date: localDate(core.now()) })];
+    const all: SailHint[] = [];
     for (const automation of deps.automations()) {
       // A part's hints would point at settings it doesn't have.
       if (automation.partOf) continue;
@@ -1251,12 +1229,7 @@ export function createSailService(
         .automations()
         .filter((automation) => !automation.partOf)
         .map((automation) =>
-          describeAutomation(
-            automation,
-            needsOf(automation),
-            defaultsOf(automation, engine.agentDefaults),
-            optedIn.has(automation.key),
-          ),
+          describeAutomation(automation, defaultsOf(automation, engine.agentDefaults), optedIn.has(automation.key)),
         );
       const parts = deps
         .automations()
@@ -1267,9 +1240,7 @@ export function createSailService(
         .automations()
         .filter((a) => a.needsAgent)
         .map((a) => a.key);
-      const { started, spendUsd } = usage(agents, startOfDay(core.now()));
-      // Cortex starts none itself, so what it says of today is what its machines did (a runner has none). Each one's caps
-      // are its own.
+      // Cortex starts none itself, so what it says of today is what its machines did (a runner has none).
       const everywhere = [null, ...repos.fleet.all().map((m) => m.id)].map((id) =>
         usage(agents, startOfDay(core.now()), id),
       );
@@ -1285,7 +1256,7 @@ export function createSailService(
         needsYou: needsYou(automations),
         autoPaused: autoPaused(),
         elsewhere: elsewhere(),
-        hints: hints({ agentRuns: started, spendUsd }),
+        hints: hints(),
         lastRuns: repos.sailRuns.latestFinished(),
         previewRuns: repos.sailRuns.dryRunCountsSince(new Date(core.now().getTime() - PREVIEW_WINDOW_MS).toISOString()),
       };
@@ -1311,7 +1282,6 @@ export function createSailService(
       const next = SailEngineSettings.safeParse({
         ...current,
         ...input,
-        quietHours: { ...current.quietHours, ...input.quietHours },
         agentDefaults: { ...current.agentDefaults, ...input.agentDefaults },
       });
       if (!next.success) throw new AppError("VALIDATION", "Invalid Sail settings", next.error.issues);
@@ -1414,6 +1384,7 @@ export function createSailService(
             updatedAt: core.stamp(),
           });
         }
+        if (isOnMode(mode) && mode !== own?.mode) deps.onSwitchedOn?.(key);
         fx.sail();
         startWhereSwitchedOn(automation, before, kind === "epic" ? scopeId : null);
       });
@@ -1815,8 +1786,8 @@ export function createSailService(
       return stranded.length;
     },
     setMachineLimits(machineId, input) {
-      const { reset, maxConcurrent, ...patch } = input;
-      const { limits: current, set } = machineLimitsOf(machineId);
+      const { reset, maxConcurrent } = input;
+      const { set } = machineLimitsOf(machineId);
       const shared = deps.sharedLimits?.ready() ? deps.sharedLimits : null;
       if (reset) {
         if (shared) shared.setTotals(machineId, null);
@@ -1827,15 +1798,9 @@ export function createSailService(
           });
         return machineLimitsOf(machineId);
       }
-      // Only what is set here becomes the machine's own: the rest goes on following Agent controls.
-      const { maxConcurrent: had, ...others } = set ?? {};
-      const number = maxConcurrent === undefined ? had : maxConcurrent;
-      const next = OwnSailLimitsSchema.safeParse({
-        ...others,
-        ...patch,
-        ...(number == null ? {} : { maxConcurrent: number }),
-        ...(patch.quietHours ? { quietHours: { ...current.quietHours, ...patch.quietHours } } : {}),
-      });
+      // Null puts it back on Agent controls' number; left out, it stays as it is.
+      const number = maxConcurrent === undefined ? set?.maxConcurrent : maxConcurrent;
+      const next = OwnSailLimitsSchema.safeParse(number == null ? {} : { maxConcurrent: number });
       if (!next.success) throw new AppError("VALIDATION", "Invalid Sail limits", next.error.issues);
       const own = Object.keys(next.data).length > 0 ? next.data : null;
       if (shared) shared.setTotals(machineId, own);

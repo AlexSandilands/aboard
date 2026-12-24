@@ -135,8 +135,7 @@ export function machineTaken(
 /**
  * How many more tasks a machine can start now, as far as the board knows: its limit, less what the board has taken of
  * it (machineTaken). On a machine that works for several boards, also the machine's limit for all of them, less what
- * the others have taken, with boards taking turns (roomOnMachine). Quiet hours and the daily caps are left to the
- * machine, which goes by its own clock: it then keeps at most this many waiting there.
+ * the others have taken, with boards taking turns (roomOnMachine).
  */
 export function machineRoom(services: Services, machineId: string, now: Date): number {
   return machineRoomOf(services, machineId, now).room;

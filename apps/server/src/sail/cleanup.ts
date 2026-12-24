@@ -9,7 +9,8 @@ import type { Services } from "../services/types.ts";
 import { SAIL_BRANCH_PREFIXES, deleteRunBranch, removeWorktree } from "./worktrees.ts";
 
 export const WORKTREE_CLEANUP_INTERVAL_MS = 60 * 60_000;
-const DAY_MS = 24 * 60 * 60_000;
+/** How long a finished headless run's worktree is kept while its PR hasn't merged. */
+export const WORKTREE_RETENTION_MS = 7 * 24 * 60 * 60_000;
 
 export interface WorktreeCleanup {
   /** One pass over finished headless runs; resolves when it is done. */
@@ -19,7 +20,7 @@ export interface WorktreeCleanup {
 }
 
 /**
- * Removes the worktrees of finished headless runs once the run is older than the engine's retention. A worktree with
+ * Removes the worktrees of finished headless runs once the run is over a week old. A worktree with
  * uncommitted changes is kept and logged once; removing it is the user's call. One whose work is in a merged PR goes
  * sooner, when Cortex tells the machine (runnerRelease's clean): a runner keeps no tasks, so it can't see the merge.
  * A run that did nothing there (skipped, or a second run of its automation on the task while another was going)
@@ -78,11 +79,10 @@ export function createWorktreeCleanup(deps: {
     }
   };
 
-  const isOld = (run: SailRun, retentionMs: number) => now() - Date.parse(run.finishedAt!) >= retentionMs;
+  const isOld = (run: SailRun) => now() - Date.parse(run.finishedAt!) >= WORKTREE_RETENTION_MS;
 
   const pass = async () => {
     const s = deps.services();
-    const retentionMs = s.sail.engine().worktreeRetentionDays * DAY_MS;
     /** Runs whose worktree is gone, by checkout: a stale entry may be left, and the branch may still be there. */
     const leftovers = new Map<string, SailRun[]>();
     for (const run of s.sail.finishedWithWorktree()) {
@@ -93,7 +93,7 @@ export function createWorktreeCleanup(deps: {
         if (checkout) leftovers.set(checkout, [...(leftovers.get(checkout) ?? []), run]);
         continue;
       }
-      const due = isOld(run, retentionMs);
+      const due = isOld(run);
       if (!due && run.status !== "skipped" && !overlapped(s, run)) continue;
       try {
         const outcome = await removeWorktree(runGit, path, { onlyEmpty: !due });
@@ -110,7 +110,7 @@ export function createWorktreeCleanup(deps: {
       try {
         // A worktree folder deleted by hand leaves its entry behind, and git won't delete a branch an entry has out.
         await runGit(["worktree", "prune"], checkout);
-        await deleteLeftoverBranches(s, checkout, runs, retentionMs);
+        await deleteLeftoverBranches(s, checkout, runs);
       } catch (error) {
         log.warn(`[sail] couldn't clean up the branches in ${checkout}: ${messageOf(error)}`);
       }
@@ -118,12 +118,7 @@ export function createWorktreeCleanup(deps: {
   };
 
   /** Deletes the leftover branches of these runs that are due (one `for-each-ref` finds the ones still there). */
-  const deleteLeftoverBranches = async (
-    s: Services,
-    checkout: string,
-    runs: readonly SailRun[],
-    retentionMs: number,
-  ) => {
+  const deleteLeftoverBranches = async (s: Services, checkout: string, runs: readonly SailRun[]) => {
     const refs = await runGit(
       ["for-each-ref", "--format=%(refname:short)", ...SAIL_BRANCH_PREFIXES.map((prefix) => `refs/heads/${prefix}`)],
       checkout,
@@ -140,7 +135,7 @@ export function createWorktreeCleanup(deps: {
       const name = basename(run.worktreePath!);
       const branch = SAIL_BRANCH_PREFIXES.map((prefix) => `${prefix}${name}`).find((b) => existing.has(b));
       if (!name.endsWith(`-${run.id.slice(0, 8)}`) || !branch) continue;
-      if (!isOld(run, retentionMs)) continue;
+      if (!isOld(run)) continue;
       const deleted = await deleteRunBranch(runGit, checkout, branch);
       if (deleted) logInfo(log, "sail", `deleted the branch ${branch}: its run's worktree is gone`);
     }

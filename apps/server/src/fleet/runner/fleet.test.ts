@@ -149,10 +149,10 @@ describe("a machine that connects", () => {
     await expect(line.askAnyway("findTask", { ref: task.id })).rejects.toThrow(/update/i);
   });
 
-  it("on another protocol version needs updating: nothing is exchanged with it but the update request", async () => {
+  it("on an older protocol version needs updating: nothing is exchanged with it but the update request", async () => {
     const { fleet, net, id, reasonOf } = await setup({ releaseUrl: "http://releases.test" });
     await fleet.check(id);
-    net.descriptor = (d) => ({ ...d, protocolVersion: MACHINE_PROTOCOL_VERSION + 1, version: "0.0.0-old" });
+    net.descriptor = (d) => ({ ...d, protocolVersion: MACHINE_PROTOCOL_VERSION - 1, version: "0.0.0-old" });
     const failed = { state: "failed", targetVersion: BRAND.version, error: "The download doesn't match its checksum" };
     net.updateAnswer = failed;
     net.sent.length = 0;
@@ -239,7 +239,7 @@ describe("a machine that connects", () => {
     net.descriptor = (d) => ({
       ...d,
       version: "0.0.0-old",
-      protocolVersion: MACHINE_PROTOCOL_VERSION + 1,
+      protocolVersion: MACHINE_PROTOCOL_VERSION - 1,
       updatesWithApp: true,
     });
     expect(await fleet.check(id)).toMatchObject({

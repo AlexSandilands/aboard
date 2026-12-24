@@ -26,7 +26,7 @@ export function toneOf(value: SdkValue): ChipTone | null {
   const key = value.stdin ?? "";
   if (key.startsWith("task.") || key.startsWith("pr.")) return "task";
   if (key.startsWith("project.") || key === "automation") return "project";
-  if (key.startsWith("inputs.") || key.startsWith("vars.")) return "own";
+  if (key.startsWith("inputs.")) return "own";
   return null;
 }
 

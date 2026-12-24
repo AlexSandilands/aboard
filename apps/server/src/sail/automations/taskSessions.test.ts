@@ -98,7 +98,7 @@ describe("Task sessions", () => {
     expect(sessions()).toHaveLength(1);
     const started = sessions()[0]!;
     expect(started.operation).toBe("taskRun");
-    // Only the runner choice: budget, timeout and model are the board's for task runs, not Orchestrate's own.
+    // Only the runner choice: timeout and model are the board's for task runs, not Orchestrate's own.
     expect(started.options).toEqual({ runner: "auto" });
     expect(started.label).toBe("Task sessions");
     expect(started.prompt).toContain(`Let's work on #${task.number} "Stalled"`);
@@ -155,7 +155,7 @@ describe("Task sessions", () => {
     expect(sessions()).toEqual([]);
   });
 
-  it("is held by pause, quiet hours and the daily run cap, and starts once they lift", async () => {
+  it("is held by pause and by a full machine, and starts once they lift", async () => {
     const { s, task, machine, ask, pass, on, sessions } = setup();
     on();
     ask();
@@ -163,23 +163,18 @@ describe("Task sessions", () => {
     await pass();
     expect(sessions()).toEqual([]);
     s.sail.setPaused(false);
-    // The session goes to the task's machine: its quiet hours and caps hold it.
-    s.sail.setMachineLimits(machine.id, { quietHours: { enabled: true, start: "13:00", end: "14:00" } });
-    await pass();
-    expect(sessions()).toEqual([]);
-    // One agent run on the machine today already uses up a cap of one.
-    s.sail.setMachineLimits(machine.id, { quietHours: { enabled: false }, dailyRunCap: 1 });
+    // The session goes to the task's machine, whose one slot an agent has.
+    s.sail.setMachineLimits(machine.id, { maxConcurrent: 1 });
     const used = s.sail.record({
       automation: SAIL_ORCHESTRATE,
-      candidate: { dedupeKey: "used-up", summary: "look", projectId: s.tasks.summary(task.id).projectId },
+      candidate: { dedupeKey: "busy", summary: "look", projectId: s.tasks.summary(task.id).projectId },
       dryRun: false,
-      ranOn: machine.id,
+      sentTo: { id: machine.id, name: machine.name },
     })!;
     s.sail.start(used.id);
-    s.sail.finish(used.id, {});
     await pass();
     expect(sessions()).toEqual([]);
-    s.sail.setMachineLimits(machine.id, { dailyRunCap: null });
+    s.sail.finish(used.id, {});
     await pass();
     expect(sessions()).toHaveLength(1);
   });

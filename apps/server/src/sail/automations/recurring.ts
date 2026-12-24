@@ -3,7 +3,7 @@ import {
   SAIL_RECURRING,
   latestDue,
   localStamp,
-  templateHasPlan,
+  renderRuleText,
   type RecurringRule,
   type TaskSummary,
 } from "@repo/contracts";
@@ -20,6 +20,9 @@ interface RecurringData {
   dueAt: string;
 }
 
+/** The plan of a task Sail is to start: what to do is in its details. */
+const RULE_PLAN = { phases: [{ title: "Do it", steps: [{ title: "Do what the details say" }] }] };
+
 /** The task the rule made last, while it is still open: not Done (so not closed either) and not archived. */
 const openTaskOf = (services: Services, rule: RecurringRule): TaskSummary | null => {
   if (!rule.lastTaskId) return null;
@@ -32,8 +35,7 @@ const openTaskOf = (services: Services, rule: RecurringRule): TaskSummary | null
 };
 
 /**
- * Makes a task from a template on a schedule, per project, with no agent: weekly dependency bumps, an audit, a
- * docs check. The rules are in `sail_recurring` (edited in Settings → Automations → Recurring tasks, every
+ * Makes a task on a schedule, per project, with no agent: weekly dependency bumps, an audit, a docs check. The rules are in `sail_recurring` (edited in Settings → Automations → Recurring tasks, every
  * project's or one picked there); a rule that is enabled runs, as the automation has no switch of its own.
  *
  * Each slot has its own dedupe key. A rule that was due while the board was off gets one task for the latest slot,
@@ -43,7 +45,7 @@ const openTaskOf = (services: Services, rule: RecurringRule): TaskSummary | null
 export const recurring = defineAutomation({
   key: SAIL_RECURRING,
   title: "Recurring tasks",
-  description: "Creates a task from a template on a schedule, such as a weekly dependency bump or audit.",
+  description: "Creates a task on a schedule, such as a weekly dependency bump or audit.",
   needsAgent: false,
   group: "upkeep",
   // Its candidates are per project, with no task, so no epic can hold one.
@@ -88,14 +90,14 @@ export const recurring = defineAutomation({
         services.recurring.handled(rule.id, { dueAt });
         return { status: "skipped", summary: `Skipped "${rule.name}": ${taskLabel(open)} is still open` };
       }
-      if (!rule.templateId) throw new Error(`The template of "${rule.name}" was deleted; pick another one`);
-      const template = services.templates.get(rule.templateId);
+      const context = { date: new Date(), project: services.projects.get(rule.projectId).title };
       const task = services.tasks.create({
         projectId: rule.projectId,
-        template: template.id,
-        // A template's plan is copied either way; Planned is where a task with a plan belongs.
-        status: templateHasPlan(template) ? "planned" : "backlog",
-        ...(rule.flagSail ? { sail: true } : {}),
+        title: renderRuleText(rule.taskTitle, context),
+        description: renderRuleText(rule.details, context),
+        labels: rule.labels,
+        // Sail starts only Planned tasks, and those need a plan.
+        ...(rule.flagSail ? { status: "planned", plan: RULE_PLAN, sail: true } : { status: "backlog" }),
         actor,
       });
       services.tasks.addNote(task.id, `Created by Sail from recurring rule ${rule.name}`, actor);

@@ -385,7 +385,7 @@ approve tasks and change what only the owner changes
 
 An approval is for a task, and a start is made of more than the task: the stored prompt of a custom hand-off, Sail's
 settings, the project's repository and checks, a machine's folders. So only a signed-in browser changes those, and a program's
-credential gets a 403 for a write to `/api/settings`, `/api/sail`, `/api/suggestions`, `/api/skill-sync`, `/api/skill-library`, `/api/templates`,
+credential gets a 403 for a write to `/api/settings`, `/api/sail`, `/api/suggestions`, `/api/skill-sync`, `/api/skill-library`,
 `/api/fleet`, `/api/projects/:id` and what is under it (recurring tasks apart: what they make waits for approval), and
 `/api/backup/restore-board`, which brings a backup's settings along (`OWNERS_WRITES` in `publicGuard.ts`). Reading them is
 open. A test lists every other route that writes, so a new one has to be put on one side or the other.
@@ -986,9 +986,8 @@ folder project's work, a task's included, goes to the folder's machine whatever 
 
 **Any machine picks per run**, as the run is recorded, with the [same pick](fleet.md#any-machine) as a task's (`pickForWork`,
 `pickMachine`): a machine that can do project work there now, with room by its limit, not nearly full; then always on first, the most
-free slots, the most spare processor and memory, the name. For an agent, a machine its own quiet hours or daily caps hold now is passed
-over too: unlike a task, which the machine's Sail starts by them, a sent run waits on the server for them, so it would sit there while
-another machine is free. A command or a script takes no slot. The engine records a run before the
+free slots, the most spare processor and memory, the name. For an agent, a machine with as
+many agents as its limit allows is passed over too. A command or a script takes no slot. The engine records a run before the
 next candidate is placed, so the runs of one pass spread over the machines. There is no go-ahead: the server sends the job in the same
 step as it picks. A task-triggered run of a task on Any machine with no machine yet picks one the same way.
 
@@ -996,7 +995,7 @@ step as it picks. A task-triggered run of a task on Any machine with no machine 
 (`schedule:<project>:<ISO>`), and a slot at or before the slot of the last scheduled run of the automation in the project never runs
 (`lastSlotRunAt` in `sail/custom.ts`), so a change of time zone, or a schedule a machine ran by itself before this version, never
 repeats one. A check script runs on the machine its slot picks (`checkOn`), and each item it prints is a run that picks its own.
-Orchestrate's slots go by the board's clock too; a machine's quiet hours and caps go by the machine's.
+Orchestrate's slots go by the board's clock too.
 
 **Waiting.** `workWait.ts` says why work doesn't run now: no machine, on Any machine none that can take it (the pick's reason), a
 machine that ran it by itself hasn't let go yet, or the machine is offline, outdated, not set up or signed out. A command or script only
@@ -1013,8 +1012,8 @@ Until then that work waits, so a slot never runs twice. Removing a machine frees
 **A run sent to a machine** (`fleet/cortex/remoteWork.ts`) is fixed to one machine as it is recorded (`sail_runs.sent_to_id`),
 which the run's row on the Automations page names. An agent goes there as a job the machine builds itself from the run's id (`runnerWork.ts`),
 behind the `projectWork` capability: a runner without it is asked to update. A shell command or script goes as a command with the
-run's id. The machine's limits, quiet hours and caps apply, by its clock, and both servers find a run that outlived a restart of
-either. They apply to the runs of a task on a machine too, which count toward it ([Fleet](fleet.md#tasks-on-a-machine-of-cortex)).
+run's id. The machine's limit applies, and both servers find a run that outlived a restart of
+either. It applies to the runs of a task on a machine too, which count toward it ([Fleet](fleet.md#tasks-on-a-machine-of-cortex)).
 
 **Orchestrate's tools** that read or change the board are called back through the runner's bridge
 ([Fleet](fleet.md#asking-the-board)). The machine sends the run's id, a tool and its arguments. `mcp/sentRunTools.ts` works out the rest
@@ -1069,7 +1068,9 @@ script really runs in it.
   an epic on by itself after its project takes the project's place. `services/switchHistory.ts` reads it from the switches.
   A switch left on in a project or epic that was archived counts up to then. Where it was last on, or is in Preview, in other boards' projects, the yes is given on each of
   those boards for its own.
-- **What couldn't work can't be switched on**: an empty tool slot, or a variable with no value in the projects it was asked for.
+- **What couldn't work can't be switched on**: an empty tool slot, or a script that still reads
+  [variables](sail.md#variables-before-they-were-inputs). Nor can one an update switched off (`offBecause`), until the user
+  has saved it on its page or switched it on there: the yes would put it back where it was with a value that may be wrong.
 - **A skill it brings** waits with the proposal, shown in full on the review page (`get_automation` names it), and the
   yes keeps it in the board's skills ([MCP](mcp.md#the-boards-skills)), where every machine gets it. Since every later
   session on every machine reads it, only the owner's yes on that page, where its text is, takes it: `approve_automation`
@@ -1081,8 +1082,7 @@ no tool switches an automation off. An automation that starts an agent on a task
 
 ### Time zone
 
-A cloud host's clock is usually UTC, so a board here has a time zone of its own (`AppSettings.timeZone`, Settings → Cortex → Time zone). It covers everything the server does by a local time: automations' schedules, recurring tasks, muted pop-ups, its
-own daily limits and where a day starts in Stats. Each machine goes by its own clock too, its quiet hours and daily caps included.
+A cloud host's clock is usually UTC, so a board here has a time zone of its own (`AppSettings.timeZone`, Settings → Cortex → Time zone). It covers everything the server does by a local time: automations' schedules, recurring tasks and where a day starts in Stats.
 
 - **The whole process switches** (`applyTimeZone` in `services/timeZone.ts` sets `process.env.TZ`): at the start, before
   anything reads a local time, and as a change is saved. Every `Date` then follows, so no code passes a zone along.
@@ -1320,7 +1320,7 @@ notice says what happens (`remoteNotice` in `folderRemote.logic.ts`):
 
 | Option                                                   | Why not chosen                                                                                                        |
 | -------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
-| Pass the time zone to everything that reads a local time | Slots, caps, quiet hours and Stats all use `Date`'s local methods; one missed would be wrong without a sign           |
+| Pass the time zone to everything that reads a local time | Slots and Stats all use                 `Date`'s local methods; one missed would be wrong without a sign           |
 | A time zone for each schedule                            | One owner, and one more thing to set for every rule                                                                   |
 | A Litestream container beside the server's               | Railway's volumes attach to one service, and everyone would have to set up a second one                               |
 | Trust any proxy's `X-Forwarded-For`                      | A client can start the list wherever the proxy adds to it. A short list of proxies known to replace it can be checked |

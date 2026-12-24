@@ -19,7 +19,7 @@ describe("searchSettings", () => {
   });
 
   it("ignores case and extra spaces", () => {
-    expect(ids("  QUIET   Hours ")[0]).toBe("sail.limits.quiet-hours");
+    expect(ids("  AGENT   Runs At once ")[0]).toBe("sail.limits.max-concurrent");
   });
 
   it("puts a title match before a keyword match, and that before a description match", () => {
@@ -34,25 +34,22 @@ describe("searchSettings", () => {
   });
 
   it("ranks a title that starts with the word above one that only contains it", () => {
-    const found = ids("budget");
-    const cap = found.indexOf("sail.limits.daily-spend-cap");
-    // "Daily spend cap" mentions no budget in its title: it is found by keyword, after the titled ones.
-    for (const titled of ["sail.limits.budget", "tasks.review.budget", "tasks.new-tasks.import-budget"]) {
-      expect(found.indexOf(titled)).toBeGreaterThanOrEqual(0);
-      expect(found.indexOf(titled)).toBeLessThan(cap);
-    }
+    const found = ids("timeout");
+    // The card with the defaults mentions no timeout in its title: it is found by keyword, after the titled one.
+    expect(found.indexOf("sail.limits.timeout")).toBeGreaterThanOrEqual(0);
+    expect(found.indexOf("sail.limits.timeout")).toBeLessThan(found.indexOf("sail.limits.agent-defaults"));
   });
 
   it("finds a setting by an alternative name", () => {
     expect(ids("dark mode")).toContain("board.appearance.theme");
-    expect(ids("do not disturb")).toContain("board.notifications.mute-quiet-hours");
+    expect(ids("parallel")).toContain("sail.limits.max-concurrent");
   });
 
   it("needs every word to match something", () => {
-    expect(ids("quiet hours")).toContain("sail.limits.quiet-hours");
-    expect(ids("quiet hours zzz")).toEqual([]);
+    expect(ids("where agents")).toContain("sail.limits.runner");
+    expect(ids("where agents zzz")).toEqual([]);
     // Words may match different fields: the setting's title and where it lives.
-    expect(ids("sail worktree")[0]).toBe("sail.limits.worktree-retention");
+    expect(ids("sail parallel")[0]).toBe("sail.limits.max-concurrent");
   });
 
   it("finds generated rows: notification kinds and model tiers", () => {
@@ -124,13 +121,13 @@ describe("moveResult", () => {
 
 describe("looksLikeQuestion", () => {
   it("takes a question mark or a question word with a few more words", () => {
-    expect(looksLikeQuestion("quiet hours?")).toBe(true);
+    expect(looksLikeQuestion("time limit?")).toBe(true);
     expect(looksLikeQuestion("How do I enable Copilot")).toBe(true);
     expect(looksLikeQuestion("where can I stop sail at night")).toBe(true);
   });
 
   it("leaves search words alone, even ones that start like a question", () => {
-    expect(looksLikeQuestion("quiet hours")).toBe(false);
+    expect(looksLikeQuestion("time limit")).toBe(false);
     expect(looksLikeQuestion("how")).toBe(false);
     expect(looksLikeQuestion("do not disturb")).toBe(false);
     expect(looksLikeQuestion("whenever")).toBe(false);
@@ -150,8 +147,8 @@ describe("askEntries", () => {
   it("sends every entry with its location, so the model can name any id", () => {
     const sent = askEntries(entries);
     expect(sent).toHaveLength(entries.length);
-    const quiet = sent.find((entry) => entry.id === "sail.limits.quiet-hours");
-    expect(quiet).toMatchObject({ title: "Quiet hours", location: "Sail › Agent controls" });
-    expect(quiet?.keywords).toContain("night");
+    const atOnce = sent.find((entry) => entry.id === "sail.limits.max-concurrent");
+    expect(atOnce).toMatchObject({ title: "Agent runs at once", location: "Sail › Agent controls" });
+    expect(atOnce?.keywords).toContain("parallel");
   });
 });

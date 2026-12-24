@@ -16,12 +16,11 @@ import { toastManager } from "~/components/ui/toast";
 import { Toggle, ToggleGroup } from "~/components/ui/toggle-group";
 import { useTestScript } from "~/state/customAutomations";
 import { useCopy } from "~/hooks/useCopy";
-import { useSettings } from "~/state/queries";
 import { testScriptRequest, withLanguage, type CustomForm } from "./customAutomations.logic";
 import { Choice, Field } from "./FormFields";
 import { ScriptEditor } from "./ScriptEditor";
 import { InsertChips, type Inserter } from "./InsertChips";
-import { insertChips, knownVariables } from "./insertChips.logic";
+import { insertChips } from "./insertChips.logic";
 import { SdkStatusBar } from "./SdkStatusBar";
 import { LanguageBadge } from "./sdkStyle";
 import {
@@ -68,12 +67,10 @@ export function ScriptField({
   const file = useRef<HTMLInputElement>(null);
   const { copied, copy } = useCopy("script");
   const inserter = useRef<Inserter | null>(null);
-  const boardVariables = useSettings().data?.automationVariables ?? [];
   const chips = insertChips({
     target: language,
     hasTask: form.triggerKind !== "schedule",
     inputs: form.inputs.map((i) => i.name),
-    variables: knownVariables(boardVariables, projects),
   });
   const insert = (text: string) => inserter.current?.insert(text);
 

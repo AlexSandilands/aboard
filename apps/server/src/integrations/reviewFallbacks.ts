@@ -53,7 +53,7 @@ export function machineWorktreeOf(
 }
 
 /** What a board review runs with, wherever it runs: the folder and the CLI are where it runs. */
-export type MachineReviewJob = Required<Pick<HeadlessJob, "provider" | "budgetUsd" | "model" | "prompt">> & {
+export type MachineReviewJob = Required<Pick<HeadlessJob, "provider" | "model" | "prompt">> & {
   effort: CliEffort | null;
 };
 
@@ -197,7 +197,6 @@ export function createReviewFallbacks(deps: {
       });
       const job: MachineReviewJob = {
         provider: resolved.provider,
-        budgetUsd: settings.headlessReviewBudgetUsd,
         model: resolved.model,
         effort: resolved.effort ?? null,
         prompt: headlessPrompt({

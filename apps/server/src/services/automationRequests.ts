@@ -2,12 +2,11 @@ import { createHash } from "node:crypto";
 import {
   ANY_MACHINE,
   awaitsFirstYes,
+  checkCustomDefinition,
   customAutomationId,
   customAutomationKey,
   customBlockedReason,
-  effectiveVariables,
   isOnMode,
-  missingVariables,
   type AutomationApproval,
   type AutomationRequest,
   type CustomAutomation,
@@ -251,26 +250,23 @@ export function createAutomationRequestsService(
       whole.has(projectId) ? [] : inEpics.filter((epic) => epic.projectId === projectId).map((epic) => epic.title);
     const projects = all.filter((p) => whole.has(p.id) || epicsOf(p.id).length > 0);
 
-    const board = deps.settings.get().automationVariables;
-    const lacking = projects.filter((p) => missingVariables(next.action, effectiveVariables(board, p)).length > 0);
     const running = others.filter((o) => o.has === "on" || o.has === "preview");
     const live = change !== null && (everywhere || own !== undefined || running.length > 0);
     const switches = !change || live;
     const blocked = switches ? customBlockedReason(next.action) : null;
-    const unset = [
-      ...new Set(lacking.flatMap((p) => missingVariables(next.action, effectiveVariables(board, p)))),
-    ].join(", ");
+    // Where an update switched it off, going back there would run it with a value that isn't that project's, or none. An
+    // edit clears it, and so does the switch on its page, which the reason is shown beside.
+    const unsettled =
+      !change && custom.offBecause
+        ? `An update changed what it runs with. Look at it on its page on the board, and save it there once it is right: ${custom.offBecause.replace(/\.$/, "")}`
+        : null;
     const refusal = elsewhere
       ? `It is for projects of the board "${elsewhere.name}": say yes to it there`
       : lost
         ? proposal
           ? "The projects it was asked for are archived or gone"
           : "Where it was on is archived or gone: switch it on where you want it in Settings → Automations"
-        : blocked
-          ? blocked
-          : switches && lacking.length > 0 && (!everywhere || lacking.length === projects.length)
-            ? `It reads variables with no value (${unset}) in ${lacking.map((p) => p.title).join(", ")}: set them in Settings → Agent controls first`
-            : null;
+        : (proposal?.blocked ?? unsettled ?? checkCustomDefinition(next) ?? blocked);
     const where = projects.map((p) => {
       const machine = machineIn(custom, next, p);
       const epics = epicsOf(p.id);
@@ -295,7 +291,6 @@ export function createAutomationRequestsService(
           everywhere,
           where.map((p) => [p.id, p.machineId, p.epics ?? null]),
           boards,
-          lacking.map((p) => p.id),
         ]),
       )
       .digest("base64url");
@@ -310,7 +305,6 @@ export function createAutomationRequestsService(
       boards,
       live,
       refusal,
-      skips: lacking.map((p) => p.title),
       note: proposal?.note ?? "",
       skill: proposal?.skill ?? null,
       by: proposal?.by ?? null,
@@ -389,12 +383,12 @@ export function createAutomationRequestsService(
         const kept = request.skill ? deps.skills.keepFromAutomation(request.skill, id) : null;
         const usingKept = <D extends Pick<CustomDefinition, "action">>(def: D): D =>
           kept && def.action.kind === "agent" ? { ...def, action: { ...def.action, skill: kept.name } } : def;
-        if (!change && kept) customAutomations.update(id, usingKept(definitionOf(custom)));
+        if (!change && kept) customAutomations.update(id, usingKept(definitionOf(custom)), { notTheirs: true });
         if (change) {
           // The pin goes first when it goes: an automation set off by tasks has none.
           const pins = request.next.trigger.kind === "schedule";
           if (!pins && custom.machineId) customAutomations.setMachine(id, null);
-          customAutomations.update(id, usingKept(request.next));
+          customAutomations.update(id, usingKept(request.next), { notTheirs: true });
           // One removed since it was asked for leaves it to each project's machine, as `machineIn` showed.
           if (pins && asked !== undefined)
             customAutomations.setMachine(id, asked && repos.fleet.get(asked) ? asked : null);

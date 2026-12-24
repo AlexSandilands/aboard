@@ -50,7 +50,7 @@ export interface Placement {
   sendsTo?(candidate: Candidate, automation: Automation): RunMachine | null;
   /**
    * In the cloud: the machine an agent run of a task's work goes to with its task (ADR 0042), the one holding it or the
-   * one it is set to run on, whose limits, quiet hours and caps hold it and which its run counts toward. A start counts,
+   * one it is set to run on, whose limit holds it and which its run counts toward. A start counts,
    * though it says it starts no agent here: it carries its agent there. Null when there is no machine yet (one picked on
    * Any machine is noted as the run is sent, `sail.ranOn`) or the run starts no agent.
    */
@@ -156,7 +156,7 @@ export function cloudPlacement(
   const resolve = (candidate: Candidate, automation: Automation): RunMachine | null | undefined => {
     const s = deps.services();
     const custom = customOf(s, automation.key) !== null;
-    // Recorded only, a failed check say, or a variable missing: nothing runs for it anywhere.
+    // Recorded only, a failed check say: nothing runs for it anywhere.
     if (candidate.startsNoAgent) return undefined;
     // Each machine reviews its own runs: the run waits for that machine, and goes nowhere else.
     if (automation.key === SAIL_IMPROVE) {

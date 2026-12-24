@@ -266,15 +266,14 @@ describe("auto-archive Done", () => {
     expect(archived(task.id)).toBe(true);
   });
 
-  it("only previews in dry-run, and does nothing while off", async () => {
-    const { s, project, done, pass, archived, turnOn } = setup();
+  it("only records what it would do in Preview, and does nothing while off", async () => {
+    const { s, project, done, pass, archived } = setup();
     const task = done();
     await pass(15);
     expect(archived(task.id)).toBe(false);
     expect(s.sail.runsForProject(project.id)).toEqual([]);
 
-    s.sail.updateEngine({ dryRun: true });
-    turnOn();
+    s.sail.setScope("project", project.id, SAIL_AUTO_ARCHIVE, { mode: "preview" });
     await pass(15);
     expect(archived(task.id)).toBe(false);
     expect(s.sail.runsForProject(project.id)).toMatchObject([

@@ -37,7 +37,7 @@ export function createAutomationPrompt({
     `Let's write a custom Sail automation for the ${BRAND.id} task board.`,
     boardLine(boardUrl),
     "",
-    `1. Ask me what should start it, what should happen and what must never happen. Ask when something is ambiguous; don't invent a Jira key, a channel or a repository (those are variables or inputs).`,
+    `1. Ask me what should start it, what should happen and what must never happen. Ask when something is ambiguous; don't invent a Jira key, a channel or a repository (those are inputs).`,
     `2. ${READ_SKILL_LINE}`,
     "3. Pick the lightest action that does the job: a script or command when a program can decide it, an agent only for judgement.",
     `4. Save it with draft_automation(automation, note) ${onBoardServer(mcpName)}. ${HANDOVER_LINE}`,

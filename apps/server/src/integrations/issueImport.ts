@@ -246,7 +246,6 @@ export function createIssueImporter(deps: {
             provider: resolved.provider,
             model: resolved.model,
             effort: resolved.effort ?? null,
-            budgetUsd: settings.issueImportBudgetUsd,
             prompt: importPrompt(
               source,
               s.labels.usage().map((l) => l.name),
@@ -338,7 +337,6 @@ export function createIssueImporter(deps: {
           provider: resolved.provider,
           model: resolved.model,
           effort: resolved.effort ?? null,
-          budgetUsd: s.settings.get().issueImportBudgetUsd,
           prompt: importPrompt(
             {
               kind: "ticket",

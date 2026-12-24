@@ -20,7 +20,6 @@ const request = (over: Partial<AutomationRequest> = {}): AutomationRequest => ({
   boards: [],
   live: false,
   refusal: null,
-  skips: [],
   note: "",
   by: null,
   at: null,
@@ -64,19 +63,17 @@ describe("requestPlaces", () => {
     });
   });
 
-  it("says what waits for a machine, what is skipped, and that a task's own machine wins", () => {
+  it("says what waits for a machine, and that a task's own machine wins", () => {
     const places = requestPlaces(
       request({
         everywhere: true,
         next: definition({ kind: "blocker_finished" }),
         projects: [{ id: "p", title: "Alpha", machineId: null, machineName: null }],
-        skips: ["Beta"],
       }),
     );
     expect(places.heading).toBe("In every project, ones you add later too:");
     expect(places.note).toBe(
-      "A task that is set to a machine has it run there instead. Without a machine it waits until you choose one. " +
-        "Skips Beta, for want of a variable's value.",
+      "A task that is set to a machine has it run there instead. Without a machine it waits until you choose one.",
     );
   });
 

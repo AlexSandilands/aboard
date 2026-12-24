@@ -100,23 +100,11 @@ describe("POST /api/sail/custom/test-script", () => {
     expect(s.runs[0]!.env[customEnvName("PROJECT_NAME")]).toBe("Alpha");
   });
 
-  it("gives the script the project's variables and its inputs as environment variables", async () => {
+  it("gives the script its inputs as environment variables, and the repository URL", async () => {
     const s = await setup();
-    s.h.services.settings.update({
-      automationVariables: [{ name: "team", value: "core" }],
-    });
-    s.h.services.projects.update(s.project.id, {
-      variables: [{ name: "jira_key", value: "ALP" }],
-    });
     await s.post(s.body({ inputs: { depth: "2" } }));
-    expect(s.runs[0]!.context).toMatchObject({
-      vars: { team: "core", jira_key: "ALP" },
-      project: { repoUrl: "https://github.com/acme/alpha" },
-    });
-    expect(s.runs[0]!.env).toMatchObject({
-      [customEnvName("VAR_JIRA_KEY")]: "ALP",
-      [customEnvName("INPUT_DEPTH")]: "2",
-    });
+    expect(s.runs[0]!.context).toMatchObject({ project: { repoUrl: "https://github.com/acme/alpha" } });
+    expect(s.runs[0]!.env).toMatchObject({ [customEnvName("INPUT_DEPTH")]: "2" });
   });
 
   it("gives an action a task's values when asked, and a check none", async () => {

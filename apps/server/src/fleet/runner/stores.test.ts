@@ -16,7 +16,7 @@ import { createSettingsRepo } from "../../db/repos/settings.ts";
 import { createSql } from "../../db/repos/sql.ts";
 import { startServer, type RunningServer } from "../../server.ts";
 import { CONNECTION_PAIRING_ID } from "./outward.ts";
-import { agentHold } from "../../sail/limits.ts";
+import { agentsFull } from "../../sail/limits.ts";
 import type { Services } from "../../services/types.ts";
 import { SAIL_MACHINE_TOTALS_KEY } from "../../services/sailKeys.ts";
 import { defaultRunGit, type RunGit } from "../../integrations/backup/backup.ts";
@@ -289,7 +289,7 @@ describe("a runner's stores", () => {
     const token = FROM_SERVER;
     await call(server, `/b/work1234${FLEET_STATUS_PATH}`, token);
     const [first, second] = server.contexts().map((ctx) => ctx.services);
-    const totals = { ...limitsOf(DEFAULT_SAIL_ENGINE), maxConcurrent: 2, dailyRunCap: 3 };
+    const totals = { ...limitsOf(DEFAULT_SAIL_ENGINE), maxConcurrent: 2 };
     const at = new Date();
     // Without the machine's limits (a board that is the server's only one) a store goes by its own alone.
     expect(second!.sail.machineShare(at)).toBeNull();
@@ -308,24 +308,18 @@ describe("a runner's stores", () => {
     const engine = (store: Services) => ({ ...store.sail.engine(), maxConcurrent: 2 });
 
     // One agent on the first board: the second still has room, and the machine one slot.
-    const one = start(first!, "one");
-    expect(second!.sail.machineShare(at)).toMatchObject({ active: 1, started: 1, waiting: 0 });
-    expect(agentHold(second!, engine(second!), at)).toBeNull();
+    start(first!, "one");
+    expect(second!.sail.machineShare(at)).toMatchObject({ active: 1, waiting: 0 });
+    expect(agentsFull(second!, engine(second!), at)).toBe(false);
     // Both slots taken across the two: neither starts another, though each board's own limit has room.
     const two = start(second!, "two");
-    expect(agentHold(first!, engine(first!), at)).toBe("concurrency");
-    expect(agentHold(second!, engine(second!), at)).toBe("concurrency");
+    expect(agentsFull(first!, engine(first!), at)).toBe(true);
+    expect(agentsFull(second!, engine(second!), at)).toBe(true);
 
     // A slot free again: either board may take it.
     second!.sail.finish(two.id, { status: "succeeded", summary: "done" });
-    expect(agentHold(first!, engine(first!), at)).toBeNull();
-    expect(agentHold(second!, engine(second!), at)).toBeNull();
-
-    // The day's runs count across the boards too: three started, the machine's cap.
-    first!.sail.finish(one.id, { status: "succeeded", summary: "done" });
-    const three = start(first!, "three");
-    first!.sail.finish(three.id, { status: "succeeded", summary: "done" });
-    expect(agentHold(second!, engine(second!), at)).toBe("daily run cap");
+    expect(agentsFull(first!, engine(first!), at)).toBe(false);
+    expect(agentsFull(second!, engine(second!), at)).toBe(false);
   });
 
   it("gives an agent's call at the machine's one address to the store of the board it names, and refuses an unclear one", async () => {

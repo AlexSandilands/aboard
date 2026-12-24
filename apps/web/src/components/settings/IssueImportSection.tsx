@@ -2,7 +2,6 @@ import type { AppSettings } from "@repo/contracts";
 import { operationTarget } from "~/components/models/operations.logic";
 import { Switch } from "~/components/ui/switch";
 import { useUpdateSettings } from "~/state/mutations";
-import { BlurInput } from "./shell/BlurInput";
 import { SettingsLink, SettingsRow, SettingsSection } from "./shell/settingsLayout";
 
 /**
@@ -37,28 +36,6 @@ export function IssueImportSection({ settings }: { settings: AppSettings }) {
           />
         }
       />
-      {settings.issueImportEnabled ? (
-        <SettingsRow
-          id="tasks.new-tasks.import-budget"
-          title="Budget per import"
-          description="The most one import may spend, in US dollars."
-          control={
-            <BlurInput
-              aria-label="Budget per import in US dollars"
-              size="sm"
-              className="sm:w-24"
-              inputMode="decimal"
-              value={String(settings.issueImportBudgetUsd)}
-              onSave={(next) => {
-                const amount = Number(next);
-                if (Number.isFinite(amount) && amount > 0 && amount <= 100) {
-                  updateSettings.mutate({ issueImportBudgetUsd: amount });
-                }
-              }}
-            />
-          }
-        />
-      ) : null}
     </SettingsSection>
   );
 }

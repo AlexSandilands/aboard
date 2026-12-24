@@ -78,8 +78,6 @@ export interface TaskRecord {
   /** An agent's standing request for the user's attention; null when none. */
   attentionRequest: AttentionRequest | null;
   suggestedModel: SuggestedModel | null;
-  /** The template it was created from; null for none, or once that template is deleted. */
-  templateId: string | null;
   /** An epic's delivery; null until someone chooses one (which delivers to main). */
   delivery: EpicDelivery | null;
   /** An epic's integration branch while it uses integration delivery. */
@@ -163,7 +161,6 @@ interface TaskRow {
   attention_requested_at: string | null;
   suggested_tier: ModelTier | null;
   suggested_reason: string | null;
-  template_id: string | null;
   delivery: EpicDelivery | null;
   integration_branch: string | null;
   integration_merged_at: string | null;
@@ -218,7 +215,6 @@ const toRecord = (r: TaskRow): TaskRecord => ({
       ? { message: r.attention_message, actor: r.attention_actor, requestedAt: r.attention_requested_at }
       : null,
   suggestedModel: r.suggested_tier ? { tier: r.suggested_tier, reason: r.suggested_reason } : null,
-  templateId: r.template_id,
   delivery: r.delivery,
   integrationBranch: r.integration_branch,
   integrationMergedAt: r.integration_merged_at,
@@ -269,7 +265,6 @@ const toRow = (t: TaskRecord): TaskRow => ({
   attention_requested_at: t.attentionRequest?.requestedAt ?? null,
   suggested_tier: t.suggestedModel?.tier ?? null,
   suggested_reason: t.suggestedModel?.reason ?? null,
-  template_id: t.templateId,
   delivery: t.delivery,
   integration_branch: t.integrationBranch,
   integration_merged_at: t.integrationMergedAt,

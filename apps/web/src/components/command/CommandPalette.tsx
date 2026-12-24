@@ -17,7 +17,6 @@ import {
   ImportIcon,
   InboxIcon,
   LayersIcon,
-  LayoutTemplateIcon,
   LightbulbIcon,
   ListTodoIcon,
   PlusIcon,
@@ -30,11 +29,9 @@ import { type KeyboardEvent, type ReactNode, useMemo, useState } from "react";
 import { AttachmentThumbs } from "~/components/attachments/AttachmentThumbs";
 import { MarkdownInput, type MarkdownKey, useMarkdownInput } from "~/components/editor/MarkdownInput";
 import { ProjectFavicon } from "~/components/project/ProjectFavicon";
-import { followTemplate, prefillFrom, templatesFor, templateRequest } from "~/components/templates/templates.logic";
 import { Button } from "~/components/ui/button";
 import { CommandDialog, CommandDialogPopup } from "~/components/ui/command";
 import { Kbd, KbdGroup } from "~/components/ui/kbd";
-import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "~/components/ui/select";
 import { Switch } from "~/components/ui/switch";
 import { toastManager } from "~/components/ui/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
@@ -42,7 +39,7 @@ import { useTheme } from "~/hooks/useTheme";
 import { desktopBridge } from "~/lib/desktopBridge";
 import { ApiError } from "~/lib/api";
 import { useCreateTask } from "~/state/mutations";
-import { useArchivedTasks, useBoard, useMovedTasks, useSettings, useTemplates } from "~/state/queries";
+import { useArchivedTasks, useBoard, useMovedTasks, useSettings } from "~/state/queries";
 import { type PaletteIntent, useDialogs, usePalette, usePanel } from "~/state/ui";
 import {
   DESKTOP_ONLY_SECTIONS,
@@ -315,16 +312,12 @@ function PaletteBody({ intent }: { intent: PaletteIntent }) {
   const descriptionInput = useMarkdownInput({ taskId: null, value: description, onChange: setDescription });
   const [highlighted, setHighlighted] = useState<string | null>(null);
   const [generation, setGeneration] = useState(0);
-  // The template a new task starts from, and the title and description it last filled in (see followTemplate).
-  const [templateId, setTemplateId] = useState<string | null>(null);
-  const [applied, setApplied] = useState({ title: "", description: "" });
   // A manual task is a to-do for a person: it needs no plan, so the planned flow skips the plan editor.
   const [manual, setManual] = useState(false);
 
   const addProject = useAddProject();
   const newGeneralTask = useNewGeneralTask();
   const createTask = useCreateTask();
-  const templates = useTemplates().data;
   // A typed path is a folder on one of the board's machines, which lists it: Cortex has no folders of its own.
   const [browseMachine, setBrowseMachine] = useState<string | null>(null);
   const browse = useFolderBrowse(query, browseMachine, view.kind === "browse");
@@ -340,7 +333,6 @@ function PaletteBody({ intent }: { intent: PaletteIntent }) {
     setStack((current) => [...current, next]);
     setQuery(initialQueryFor(next));
     setDescription("");
-    resetTemplate();
     setHighlighted(null);
   }
 
@@ -349,23 +341,7 @@ function PaletteBody({ intent }: { intent: PaletteIntent }) {
     setStack((current) => current.slice(0, -1));
     setQuery("");
     setDescription("");
-    resetTemplate();
     setHighlighted(null);
-  }
-
-  function resetTemplate(): void {
-    setTemplateId(null);
-    setApplied({ title: "", description: "" });
-  }
-
-  /** Picks the template for the new task and pre-fills the title and description it brings, unless they were edited. */
-  function pickTemplate(id: string | null): void {
-    const template = id ? availableTemplates.find((t) => t.id === id) : undefined;
-    const filled = template && titleProject ? prefillFrom(template, titleProject) : { title: "", description: "" };
-    setTemplateId(template?.id ?? null);
-    setApplied(filled);
-    setQuery((current) => followTemplate(current, applied.title, filled.title));
-    setDescription((current) => followTemplate(current, applied.description, filled.description));
   }
 
   /** Replaces the query and remounts the input so Base UI drops its highlight. */
@@ -464,21 +440,14 @@ function PaletteBody({ intent }: { intent: PaletteIntent }) {
     if (!title || createTask.isPending || descriptionInput.uploading) return;
     const { flow, projectId, epicId } = view;
     const issue = issueImportRow(title, flow, ticketSystems);
-    // An import takes its details from the issue, so the template (and its plan) stays out of it.
-    const template = issue ? undefined : availableTemplates.find((t) => t.id === templateId);
-    const { fields: templateFields, planFromTemplate } = templateRequest(template, flow);
     // An import is a task too: the issue fills in its text, not what kind of work it is.
     const asManual = manual && flow !== "epic";
     createTask.mutate(
       {
         projectId,
-        // Blank text is sent as "" with a template, so clearing its pre-filled description sticks.
-        ...(issue
-          ? { sourceUrl: issue.sourceUrl }
-          : { title, description: normalizeDescription(description) ?? (template ? "" : undefined) }),
+        ...(issue ? { sourceUrl: issue.sourceUrl } : { title, description: normalizeDescription(description) }),
         ...(flow === "epic" ? { kind: "epic" as const } : {}),
         ...(epicId ? { epicId } : {}),
-        ...templateFields,
         ...(asManual ? { manual: true, ...(flow === "planned" ? { status: "planned" as const } : {}) } : {}),
       },
       {
@@ -487,14 +456,14 @@ function PaletteBody({ intent }: { intent: PaletteIntent }) {
           if (flow === "planned") {
             closePalette();
             void navigate({ to: "/", search: (prev) => ({ ...boardSearchFrom(prev), task: task.id }) }).then(() =>
-              planFromTemplate || asManual ? undefined : usePanel.getState().requestPlanEditor(),
+              asManual ? undefined : usePanel.getState().requestPlanEditor(),
             );
             return;
           }
           toastManager.add({
             type: "success",
             title: flow === "epic" ? "Epic created" : "Added to Backlog",
-            description: `${taskLabel(task)} ${task.title}${issue ? " · fetching details" : ""}${template ? ` · from ${template.name}` : ""}`,
+            description: `${taskLabel(task)} ${task.title}${issue ? " · fetching details" : ""}`,
             actionProps: { children: "Open", onClick: () => openTask(task.id) },
           });
           if (keepOpen) {
@@ -827,15 +796,6 @@ function PaletteBody({ intent }: { intent: PaletteIntent }) {
   const titleProject = view.kind === "title" ? projectById.get(view.projectId) : undefined;
   const titleEpic = view.kind === "title" && view.epicId ? tasks.find((t) => t.id === view.epicId) : undefined;
   const importRow = view.kind === "title" ? issueImportRow(query, view.flow, ticketSystems) : null;
-  const availableTemplates =
-    view.kind === "title" && view.flow !== "epic" && templates ? templatesFor(templates, view.projectId) : [];
-  const templateItems = [
-    { value: "none", label: "No template" },
-    ...availableTemplates.map((t) => ({
-      value: t.id,
-      label: t.projectId ? `${t.name} · ${titleProject?.title ?? "project"}` : t.name,
-    })),
-  ];
 
   function handleKeyDown(event: KeyboardEvent<HTMLInputElement>): void {
     if (event.key === "Backspace" && query === "" && isSubmenu) {
@@ -1001,26 +961,6 @@ function PaletteBody({ intent }: { intent: PaletteIntent }) {
             />
           ) : (
             <div className="space-y-2 px-4 pb-3">
-              {availableTemplates.length > 0 ? (
-                <Select
-                  items={templateItems}
-                  value={templateId ?? "none"}
-                  // A template replaces the description, which would drop an image still uploading into it.
-                  disabled={descriptionInput.uploading}
-                  onValueChange={(value) => pickTemplate(value === "none" ? null : value)}
-                >
-                  <SelectTrigger size="sm" aria-label="Template" icon={<LayoutTemplateIcon className="size-3.5" />}>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectPopup>
-                    {templateItems.map((item) => (
-                      <SelectItem key={item.value} value={item.value}>
-                        {item.label}
-                      </SelectItem>
-                    ))}
-                  </SelectPopup>
-                </Select>
-              ) : null}
               {view.flow !== "epic" ? (
                 <div className="flex items-center gap-2 px-1 text-xs text-muted-foreground">
                   <Switch size="sm" checked={manual} aria-label="Manual task" onCheckedChange={(on) => setManual(on)} />

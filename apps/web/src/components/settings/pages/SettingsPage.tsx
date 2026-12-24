@@ -30,8 +30,6 @@ import { SettingsSubsection } from "../shell/settingsLayout";
 import { SuggestionsSection } from "../SuggestionsSection";
 import { isSettingsPage, pageInstead, type SettingsPageId } from "../shell/settingsNav.logic";
 import { useSettingsSetup } from "../shell/useSettingsSetup";
-import { TemplatesSection } from "../TemplatesSection";
-import { ModelPricesSection } from "../ModelPricesSection";
 import { TicketSystemsSection } from "../TicketSystemsSection";
 import { ProjectSettingsPage } from "./ProjectSettingsPage";
 
@@ -93,7 +91,6 @@ function pageContent(page: Exclude<SettingsPageId, "projects" | "cortex">): Reac
     case "tasks":
       return (
         <EditingControls className="space-y-8">
-          <TemplatesSection />
           <SettingsSubsection id="tasks.review">
             <WithSettings>{(settings) => <ReviewSettingsSection settings={settings} />}</WithSettings>
           </SettingsSubsection>
@@ -129,9 +126,6 @@ function pageContent(page: Exclude<SettingsPageId, "projects" | "cortex">): Reac
               <>
                 <Models />
                 <OperationsSection blocked={activeProviderIds(settings).length === 0} />
-                <SettingsSubsection id="integrations.model-prices">
-                  <ModelPricesSection settings={settings} />
-                </SettingsSubsection>
               </>
             )}
           </WithSettings>

@@ -264,7 +264,7 @@ describe("what a machine says of its free slots", () => {
       fleet.heartbeat("engine-device", load);
       return fleet.reading(engine.id)?.reading.freeSlots;
     };
-    // This board's store there is in its quiet hours; another board's has room.
+    // This board's store there has no slot free; another board's has room.
     expect(said({ ...LOAD, freeSlots: 3, byBoard: { [FIRST_STORE]: 0, k3f9x2ab: 3 } })).toBe(0);
     // No store of this board there yet: it says nothing for it, and the board's room decides.
     expect(said({ ...LOAD, freeSlots: 3, byBoard: { k3f9x2ab: 3 } })).toBeUndefined();
@@ -305,46 +305,6 @@ describe("what a machine says of its free slots", () => {
     const holder = s.holds.get(task.id)!.machineId;
     const other = holder === machine.id ? spare.machine.id : machine.id;
     expect(pickFor(s, fleet, tasks[1]!.id, new Date())).toMatchObject({ machineId: other });
-  });
-
-  it("passes over a machine Sail's daily cap or quiet hours hold there, but not for the user's own start", async () => {
-    // The quiet window below leaves out 23:59, and the caps start again at midnight: keep to midday.
-    vi.useFakeTimers({ toFake: ["Date"] });
-    vi.setSystemTime(new Date(2026, 9, 17, 12, 0));
-    const { board, machine, project, task, addSpare } = await setup();
-    const s = board.services;
-    const spare = await addSpare();
-    const { fleet } = board.integrations;
-    s.sail.setMachineLimits(machine.id, { maxConcurrent: 3, dailyRunCap: 1 });
-    s.sail.setMachineLimits(spare.machine.id, { maxConcurrent: 3, dailyRunCap: 1 });
-    // A start Cortex ran on each machine today, of another task, which counts toward its cap there.
-    const ranOn = (machineId: string, title: string) => {
-      const other = asOwner(() => s.tasks.create({ projectId: project.id, title, plan: PLAN }));
-      const run = s.sail.record({
-        automation: SAIL_START_PLANNED,
-        candidate: { dedupeKey: `start:${other.id}`, summary: "start", taskId: other.id },
-        dryRun: false,
-        ranOn: machineId,
-      })!;
-      s.sail.start(run.id);
-      s.sail.finish(run.id, { status: "succeeded" });
-    };
-    ranOn(machine.id, "Earlier");
-    expect(pickFor(s, fleet, task.id, new Date())).toMatchObject({ machineId: spare.machine.id });
-    ranOn(spare.machine.id, "Earlier there");
-    const none = pickFor(s, fleet, task.id, new Date());
-    expect(none.machineId).toBeNull();
-    expect(none.reason).toContain("daily run cap");
-    // The user's session isn't Sail's: its limits don't hold it.
-    expect(pickFor(s, fleet, task.id, new Date(), undefined, { byHand: true }).machineId).not.toBeNull();
-    // Quiet hours all day on the first machine, its cap lifted: still passed over, and the task waits.
-    s.sail.setMachineLimits(machine.id, {
-      dailyRunCap: null,
-      quietHours: { enabled: true, start: "00:00", end: "23:59" },
-    });
-    const quiet = pickFor(s, fleet, task.id, new Date());
-    expect(quiet.machineId).toBeNull();
-    expect(quiet.reason).toContain("quiet hours");
   });
 
   it("doesn't skip a machine for the free slots of a stale reading", async () => {

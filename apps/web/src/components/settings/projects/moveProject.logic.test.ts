@@ -39,7 +39,6 @@ const preview = (more: Partial<ProjectMovePreview> = {}): ProjectMovePreview => 
     archived: 0,
     deleted: 0,
     images: 0,
-    templates: 0,
     recurring: 0,
   },
   missingImages: 0,
@@ -47,7 +46,7 @@ const preview = (more: Partial<ProjectMovePreview> = {}): ProjectMovePreview => 
   sailFlagsOff: [],
   renumbered: [],
   existing: null,
-  copied: { labels: [], templates: [] },
+  copied: { labels: [] },
   switchedOff: { recurring: 0, switches: 0 },
   takenBack: [],
   ...more,
@@ -108,7 +107,6 @@ describe("the preview", () => {
             archived: 2,
             deleted: 1,
             images: 4,
-            templates: 0,
             recurring: 1,
           },
         }),
@@ -153,7 +151,7 @@ describe("the preview", () => {
             otherProject: "web",
           },
         ],
-        copied: { labels: ["ui"], templates: ["Bug"] },
+        copied: { labels: ["ui"] },
         switchedOff: { recurring: 2, switches: 0 },
         missingImages: 1,
       }),
@@ -169,7 +167,7 @@ describe("the preview", () => {
       },
       {
         title: "“Personal” is given what it doesn't have.",
-        items: ["Label colours: ui", "Templates: Bug"],
+        items: ["Label colours: ui"],
       },
       {
         title: "Switched off there until you turn them on.",
@@ -180,7 +178,7 @@ describe("the preview", () => {
   });
 
   it("names a new board as the new board", () => {
-    const [note] = previewNotes(preview({ to: null, copied: { labels: ["ui"], templates: [] } }));
+    const [note] = previewNotes(preview({ to: null, copied: { labels: ["ui"] } }));
     expect(note?.title).toBe("The new board is given what it doesn't have.");
   });
 });

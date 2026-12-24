@@ -21,9 +21,6 @@ import {
   type AutomationApproval,
   type AutomationBundle,
   type AutomationProposal,
-  type AutomationVariable,
-  variableHasValue,
-  variablesNamedBy,
   type CustomAutomation,
   type CustomDefinition,
   type ImportedAutomation,
@@ -32,6 +29,7 @@ import {
   type TestScriptResult,
 } from "@repo/contracts";
 import { nowIso } from "../db/database.ts";
+import { stillReadsVariables } from "../db/variablesToInputs.ts";
 import { AppError, notFound } from "../errors.ts";
 import type { RepoUrls } from "../integrations/git/gitRemote.ts";
 import type { RunScript } from "../integrations/scriptRunner.ts";
@@ -73,8 +71,12 @@ export interface CustomAutomationsService {
   ): CustomAutomation;
   /** Takes what waits away, or records the yes that took it; nothing else of the automation changes. */
   setProposal(id: string, patch: { proposal: null; approval?: AutomationApproval }): CustomAutomation;
-  /** A changed trigger or filters arm it again, so events before the change don't fire. */
-  update(id: string, input: UpdateCustomAutomationInput): CustomAutomation;
+  /**
+   * A changed trigger or filters arm it again, so events before the change don't fire. It is the user's own save, which
+   * settles what an update left them to look at (`offBecause`), unless its script may still read variables, or it is
+   * `notTheirs`: a change they only said yes to.
+   */
+  update(id: string, input: UpdateCustomAutomationInput, opts?: { notTheirs?: boolean }): CustomAutomation;
   /** Its switches go with it; its runs stay as history. */
   delete(id: string): void;
   /**
@@ -96,19 +98,12 @@ export interface CustomAutomationsService {
   testScript(input: TestScriptInput): Promise<TestScriptResult>;
   /**
    * Ignores events before now in these scopes (project ids, or `epicArmKey(epicId)`): the automation was just
-   * switched on there, or Sail resumed. Other scopes keep events they haven't acted on yet (held for quiet hours
-   * or a cap).
+   * switched on there, or Sail resumed. Other scopes keep events they haven't acted on yet (held while no agent
+   * is free).
    */
   rearm(id: string, scopeKeys: readonly string[]): void;
-  /**
-   * Variables changed: each automation that names one starts afresh in the projects (and their epics with an arming
-   * of their own) that lacked one of its variables before and have them all now, so what happened while a value was
-   * missing doesn't all fire at once. `before` and `after` are each project's effective variables.
-   */
-  rearmWhereFilled(
-    before: ReadonlyMap<string, Record<string, string>>,
-    after: ReadonlyMap<string, Record<string, string>>,
-  ): void;
+  /** The user switched it on somewhere, so why an update had switched it off (`offBecause`) is history. */
+  switchedOn(id: string): void;
   /**
    * These epics now have a setting of their own, so their tasks no longer read the project's arming time. Carry it
    * over to the epic (the later of the project's and any the epic has), so an epic that was already on keeps the
@@ -130,7 +125,6 @@ export function createCustomAutomationsService(
     runScript: RunScript;
     taskSummary: (id: string) => TaskSummary;
     repoUrl: RepoUrls;
-    boardVariables: () => readonly AutomationVariable[];
     /** On a cloud server: the machine a script's test runs on (testScript.ts). */
     testOn?: Parameters<typeof createTestScript>[0]["machineFor"];
     notifications?: NotificationsService;
@@ -146,7 +140,6 @@ export function createCustomAutomationsService(
     project: (id) => repos.projects.get(id),
     task: deps.taskSummary,
     repoUrl: deps.repoUrl,
-    boardVariables: deps.boardVariables,
     ...(deps.testOn ? { machineFor: deps.testOn } : {}),
   });
 
@@ -408,6 +401,14 @@ export function createCustomAutomationsService(
           armedProjects: {},
           machineId: trigger.kind === "schedule" ? machineId : null,
           proposal: { ...rest, projectIds, definition: null },
+          // Still the user's to look at: a correction may have kept the very value that is wrong.
+          ...(target?.offBecause
+            ? {
+                offBecause: target.offBecause,
+                offUntilEdited: target.offUntilEdited,
+                goneVariables: target.goneVariables,
+              }
+            : {}),
           createdAt: target?.createdAt ?? now,
           updatedAt: now,
         };
@@ -440,7 +441,7 @@ export function createCustomAutomationsService(
         return next;
       });
     },
-    update(id, input) {
+    update(id, input, { notTheirs = false } = {}) {
       const patch = UpdateCustomAutomationInput.parse(input);
       return core.write((fx) => {
         const current = get(id);
@@ -456,15 +457,18 @@ export function createCustomAutomationsService(
         );
         const now = nowIso();
         // Under another trigger, or over tasks it didn't cover, what happened before isn't what the user asked to act
-        // on. Nor when it needs other variables: projects it skipped for lack of one would act on everything held.
+        // on.
         const rearmed =
           JSON.stringify(def.trigger) !== JSON.stringify(current.trigger) ||
-          JSON.stringify(def.filters) !== JSON.stringify(current.filters) ||
-          JSON.stringify(variablesNamedBy(def.action)) !== JSON.stringify(variablesNamedBy(current.action));
+          JSON.stringify(def.filters) !== JSON.stringify(current.filters);
+        // Saved with a script that may still read variables, it would find nothing, so it stays off.
+        const unsettled =
+          notTheirs || (current.goneVariables != null && stillReadsVariables(def.action, current.goneVariables));
         const next: CustomAutomation = {
           ...current,
           ...def,
           ...(rearmed ? { armedAt: now, armedProjects: {} } : {}),
+          ...(unsettled ? {} : { offBecause: null, offUntilEdited: false, goneVariables: null }),
           updatedAt: now,
         };
         repos.sailCustom.update(next);
@@ -520,34 +524,9 @@ export function createCustomAutomationsService(
       });
     },
 
-    rearmWhereFilled(before, after) {
-      for (const custom of repos.sailCustom.all()) {
-        const named = variablesNamedBy(custom.action);
-        if (named.length === 0) continue;
-        const filled = [...after].flatMap(([projectId, vars]) =>
-          named.some((n) => !variableHasValue(before.get(projectId) ?? {}, n)) &&
-          named.every((n) => variableHasValue(vars, n))
-            ? [projectId]
-            : [],
-        );
-        if (filled.length === 0) continue;
-        // An epic with a setting or arming of its own reads its own time instead of the project's, so it starts afresh too.
-        const key = customAutomationKey(custom.id);
-        const epicIds = new Set([
-          ...repos.sailSettings
-            .all()
-            .filter((s) => s.scopeKind === "epic" && s.automation === key && s.scopeId)
-            .map((s) => s.scopeId!),
-          ...Object.keys(custom.armedProjects)
-            .filter((k) => k.startsWith(epicArmKey("")))
-            .map((k) => k.slice(epicArmKey("").length)),
-        ]);
-        const epics = [...epicIds].filter((epicId) => {
-          const epic = repos.tasks.get(epicId);
-          return epic !== null && filled.includes(epic.projectId);
-        });
-        service.rearm(custom.id, [...filled, ...epics.map(epicArmKey)]);
-      }
+    switchedOn(id) {
+      const current = repos.sailCustom.get(id);
+      if (current?.offBecause) core.write(() => repos.sailCustom.update({ ...current, offBecause: null }));
     },
 
     inheritEpicArming(id, epicIds) {

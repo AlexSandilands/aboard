@@ -11,7 +11,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { AppContext } from "../app.ts";
 import { joinBoard } from "../fleet/runner/join.ts";
-import { agentHold } from "../sail/limits.ts";
+import { agentsFull } from "../sail/limits.ts";
 import { openServerStore } from "./store.ts";
 import { boardsServer, stopServers, type BoardsServer } from "../test/boards.ts";
 import { TEST_SIGN_IN } from "../test/harness.ts";
@@ -253,17 +253,13 @@ describe("the clock of a cloud server", TIMEOUT, () => {
       services.recurring.list(services.projects.list().find((p) => p.title === "Alpha")!.id)[0]!.lastDueAt;
     const dueOf = (s: BoardsServer, i: number) => cursor(s.host.contexts()[i]!);
     for (const { services } of first.host.contexts()) {
-      const template = services.templates.create({
-        name: "Bump",
-        titlePattern: "Bump {{date}}",
-      });
       const project = services.projects.create({
         title: "Alpha",
         repository: "github.com/o/alpha",
       });
       services.recurring.create(project.id, {
         name: "Daily",
-        templateId: template.id,
+        taskTitle: "Bump {{date}}",
         schedule: { kind: "weekly", days: [1], time: "09:00" },
       });
     }
@@ -336,9 +332,9 @@ describe("the agents of a computer", TIMEOUT, () => {
     expect(main!.sail.agentsElsewhere()).toBe(1);
     expect(personal!.sail.agentsElsewhere()).toBe(0);
     const at = new Date();
-    expect(agentHold(main!, { ...main!.sail.engine(), maxConcurrent: 1 }, at)).toBe("concurrency");
-    expect(agentHold(main!, { ...main!.sail.engine(), maxConcurrent: 2 }, at)).toBeNull();
+    expect(agentsFull(main!, { ...main!.sail.engine(), maxConcurrent: 1 }, at)).toBe(true);
+    expect(agentsFull(main!, { ...main!.sail.engine(), maxConcurrent: 2 }, at)).toBe(false);
     personal!.sail.finish(run.id, { status: "succeeded", summary: "done" });
-    expect(agentHold(main!, { ...main!.sail.engine(), maxConcurrent: 1 }, at)).toBeNull();
+    expect(agentsFull(main!, { ...main!.sail.engine(), maxConcurrent: 1 }, at)).toBe(false);
   });
 });

@@ -136,7 +136,7 @@ how it runs as an automation: [sail.md](sail.md#automations).
   placed (`mcp.test.ts`), and it runs on any provider with run tools, Codex included. It has no `add_to_backlog`:
   it reads transcripts and notes that agents and people wrote, and a task it created could be flagged for Sail.
 - **The limits.** The agent is told `maxSuggestions` and `targets`, but a tool can't count or filter, so after the run
-  (and also when it fails, times out or runs out of budget) `SuggestionsService.limitRun` holds it to them, on Cortex,
+  (and also when it fails or times out) `SuggestionsService.limitRun` holds it to them, on Cortex,
   once the machine's job has ended. The run's board slice pins its actor (`runTools.board.actor`: every write is
   recorded under it, whatever `actor` the agent passes) as
   `improve-automations:<first 8 of the run id>`, and only the open suggestions under that actor are looked at, so
@@ -152,7 +152,7 @@ how it runs as an automation: [sail.md](sail.md#automations).
   it) gives that one back, if nothing else is open for the target. Its `suggestion` notification has already been
   sent. The run's summary says how many it kept and dropped.
 - **The owner decides.** Nothing a run suggests is applied until the user accepts it under Settings › Skills › Suggestions.
-- **The `improve` operation** (Deep tier by default) is the model's setting; `modelChoice`, `budgetUsd` and
+- **The `improve` operation** (Deep tier by default) is the model's setting; `modelChoice` and
   `timeoutMinutes` are its runner options.
 
 ## Decisions

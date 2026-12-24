@@ -17,7 +17,7 @@ import type { HeadlessExecutor, HeadlessRunJob } from "../../integrations/agents
 import type { RunModelUsage } from "../../integrations/usage/runUsage.ts";
 
 // An operation that runs an agent on this machine for Cortex (docs/features/fleet.md#jobs-without-a-task): Cortex
-// writes the prompt and picks the provider, model and budget; the machine runs its own headless CLI in the operation's
+// writes the prompt and picks the provider and model; the machine runs its own headless CLI in the operation's
 // folder, under the request shape's lockdown, and answers with what the agent returned and what it used. The board
 // reviewer's round is one; a project's checklist proposal, a ticket import and its summary build on it too.
 
@@ -31,7 +31,8 @@ export interface AgentOperationJob<T = unknown> {
   model: string | null;
   /** As `--effort` takes it; absent or null keeps the CLI's default. */
   effort?: CliEffort | null;
-  budgetUsd: number;
+  /** A small fixed limit, where the operation has one (a checklist's draft). */
+  budgetUsd?: number;
   /** The request shape whose access and lockdown the run takes (`requestLockdown`), as Cortex resolved its provider. */
   shape: RequestShapeId;
   timeoutMs: number;
@@ -124,7 +125,7 @@ async function runOnExecutor(executor: HeadlessExecutor, run: AgentRun): Promise
   const input: AgentArgsInput = {
     ...requestLockdown(run.shape),
     ephemeral: true,
-    budgetUsd: run.budgetUsd,
+    ...(run.budgetUsd === undefined ? {} : { budgetUsd: run.budgetUsd }),
     sessionId: "",
     model: run.model,
     effort: run.effort ?? null,

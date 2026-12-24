@@ -1,6 +1,5 @@
-import { taskLabel, taskShortUrl, type Project, type TaskDetail, type TaskSummary } from "@repo/contracts";
+import { taskLabel, taskShortUrl, type Project, type TaskSummary } from "@repo/contracts";
 import { boardUrl } from "~/lib/boardAddress";
-import { useQueryClient } from "@tanstack/react-query";
 import {
   ArchiveIcon,
   ArchiveRestoreIcon,
@@ -8,7 +7,6 @@ import {
   CheckIcon,
   CircleCheckBigIcon,
   CopyIcon,
-  FilePlus2Icon,
   FolderInputIcon,
   GroupIcon,
   LinkIcon,
@@ -31,7 +29,6 @@ import { dockTaskWindow } from "./taskWindowExit";
 import { useJumpToTask, useOpenTask, useSelectedTaskId, useTaskExpanded } from "~/components/board/boardNavigation";
 import { useShortcutLabel } from "~/components/layout/useKeybindings";
 import { ProjectFavicon } from "~/components/project/ProjectFavicon";
-import { draftFromTask } from "~/components/templates/templates.logic";
 import {
   MenuItem,
   MenuItemLabel,
@@ -41,10 +38,9 @@ import {
   MenuSubPopup,
   MenuSubTrigger,
 } from "~/components/ui/menu";
-import { toastManager } from "~/components/ui/toast";
 import { cn } from "~/lib/utils";
 import { useDismissAttention, useReopenEpic, useResolveTask, useUpdateTask } from "~/state/mutations";
-import { fetchTaskDetail, useBoard } from "~/state/queries";
+import { useBoard } from "~/state/queries";
 import { useDialogs, usePalette } from "~/state/ui";
 import { epicOptions } from "./epic.logic";
 import { epicOpenTasks } from "./resolution.logic";
@@ -100,12 +96,10 @@ export interface MenuPins {
 
 /**
  * The items of a task's menu: the panel's More menu and the card context menu share them. Needs only a summary, since
- * cards have no more; Save as template fetches the rest when picked (the panel passes the detail it has). Render it
- * inside any menu popup. The close-as and delete dialogs are the app's (see TaskMenuDialogs), so they outlive the menu.
+ * cards have no more. Render it inside any menu popup. The close-as and delete dialogs are the app's (see TaskMenuDialogs), so they outlive the menu.
  */
 export function TaskMenuItems({
   task,
-  detail,
   projects,
   onOpenPlanEditor,
   onDeleted,
@@ -114,7 +108,6 @@ export function TaskMenuItems({
   omit,
 }: {
   task: TaskSummary;
-  detail?: TaskDetail;
   projects: ReadonlyArray<Project>;
   onOpenPlanEditor: () => void;
   /** Runs when deleting is confirmed, e.g. the panel closing itself. */
@@ -128,7 +121,6 @@ export function TaskMenuItems({
   const { mutate: updateTask } = useUpdateTask();
   const { mutate: resolveTask } = useResolveTask();
   const { mutate: dismissAttention } = useDismissAttention();
-  const queryClient = useQueryClient();
   const actions = useTaskMenuActions(task, onOpenPlanEditor);
   const deleteShortcut = useShortcutLabel("task.delete");
   const board = useBoard().data;
@@ -150,19 +142,6 @@ export function TaskMenuItems({
     if (open.length > 0) {
       useDialogs.getState().openCloseEpic({ epic: task, open, resolution: "wont_do", by: null });
     } else resolveTask({ id: task.id, resolution: "wont_do" });
-  };
-
-  const saveAsTemplate = async () => {
-    try {
-      const full = detail ?? (await fetchTaskDetail(queryClient, task.id));
-      useDialogs.getState().openTemplateDraft(draftFromTask(full));
-    } catch (error) {
-      toastManager.add({
-        type: "error",
-        title: "Couldn't open the template",
-        description: error instanceof Error ? error.message : String(error),
-      });
-    }
   };
 
   return (
@@ -259,12 +238,6 @@ export function TaskMenuItems({
             </MenuItem>
           </MenuSubPopup>
         </MenuSub>
-      )}
-      {isEpic ? null : (
-        <MenuItem onClick={() => void saveAsTemplate()}>
-          <FilePlus2Icon />
-          Save as template…
-        </MenuItem>
       )}
       {item("archive")}
       <MenuSeparator />

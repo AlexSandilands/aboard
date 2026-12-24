@@ -294,12 +294,11 @@ Once the server is up, point the desktop app at it. The app shows one Cortex, an
 ### Its time zone
 
 The first time you open the board, it takes your browser's time zone and says so once. Your automations' schedules,
-Orchestrate's checks, recurring tasks, muted pop-ups, the board's own daily limits and the days in Stats go by it. Change it under **Settings → Cortex → Time zone**.
+Orchestrate's checks, recurring tasks and the days in Stats go by it. Change it under **Settings → Cortex → Time zone**.
 
 - It stays the same when you travel. Times then show with the zone's name, such as "Mondays at 09:00 (Europe/London)",
   and the setting offers the zone your browser is in, with **Use it**.
 - After a change, schedules carry on from that moment: nothing runs twice, and a time the clock jumped over is skipped.
-- Each machine's own quiet hours and daily caps go by that machine's clock.
 
 ## Connecting an agent
 
@@ -419,7 +418,7 @@ The server runs no agent, command or script itself. [Sail](sail.md) works on you
   such as General, can't have one.
 - **Waiting for laptop** means the machine is off or can't take the work. It is done once when the machine is back, however many
   times it was missed, and no other machine does it meanwhile. On Any machine, it waits only until any machine can take it.
-- **Schedules go by the board's time zone**, whichever machine runs them. A machine's quiet hours go by its own clock.
+- **Schedules go by the board's time zone**, whichever machine runs them.
 - **Other people's pull requests** are read and answered by the server's GitHub App, so it has to be installed on the
   repository. The review itself runs on the machine. The ones that need you show under **Needs you** on the server.
 - **Run it now** on a script and Orchestrate's **Run now** work from the server too, and run on the machine.

@@ -676,7 +676,6 @@ describe("a custom run() driver works at every call site", { timeout: PROCESS_TE
       cli: null,
       cwd: "/repo",
       prompt: "review claude",
-      budgetUsd: 1.5,
       model: "sonnet",
       addDirs: ["/data/shots/1"],
     });
@@ -685,7 +684,6 @@ describe("a custom run() driver works at every call site", { timeout: PROCESS_TE
       cli: null,
       cwd: "/repo",
       prompt: "review codex",
-      budgetUsd: 1.5,
       model: "gpt-5.5",
       addDirs: ["/data/shots/1", "/data/shots/2"],
     });

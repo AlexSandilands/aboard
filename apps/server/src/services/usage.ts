@@ -4,7 +4,6 @@ import {
   EMPTY_TOKEN_USAGE,
   estimateCostUsd,
   MODEL_PRICES_AS_OF,
-  ModelPriceOverrides,
   type PriceSource,
   type PriceTable,
   totalTokens,
@@ -134,7 +133,7 @@ export interface UsageService {
   attributed(fromDay: string, toDay: string): AttributedUsage[];
   /** Where prices come from now: LiteLLM's fetched list or the built-in table. */
   prices(): PriceSource;
-  /** Cost of rows in the board's price table and the user's overrides; null when the model has no price. */
+  /** Cost of rows in the board's price table; null when the model has no price. */
   rowCost(row: Pick<UsageRow, "model" | "tokens" | "reportedCostUsd" | "source">): number | null;
   /** Stops the deferred card refreshes (shutdown, tests). */
   stop(): void;
@@ -452,13 +451,11 @@ export function createUsageService(
     return out;
   };
 
-  const overrides = () => ModelPriceOverrides.safeParse(repos.settings.get("modelPriceOverrides") ?? {}).data ?? {};
-  /** One price lookup per read: the user's overrides and the fetched table, if any. */
+  /** One price lookup per read, with the fetched table, if any. */
   type Pricer = (model: string | null, tokens: UsageRow["tokens"]) => number | null;
   const pricer = (): Pricer => {
-    const own = overrides();
     const { table } = modelPrices();
-    return (model, tokens) => estimateCostUsd(model, tokens, own, table);
+    return (model, tokens) => estimateCostUsd(model, tokens, table);
   };
 
   const rowCost: UsageService["rowCost"] = (row) =>
@@ -557,9 +554,8 @@ export function createUsageService(
     const task = repos.tasks.getAny(taskId);
     if (!task) return null;
     const links = repos.links.forTasks([taskId]).map(toLink);
-    const own = overrides();
     const { table, source: prices } = modelPrices();
-    const price: Pricer = (model, tokens) => estimateCostUsd(model, tokens, own, table);
+    const price: Pricer = (model, tokens) => estimateCostUsd(model, tokens, table);
     const result: TaskUsageRow[] = [];
     const shown = new Set<string>();
     const others = (list: Array<{ id: string; number: number }>) =>

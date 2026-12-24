@@ -1,37 +1,33 @@
-import { brandEnv, CustomAction, variablesNamedBy } from "@repo/contracts";
+import { brandEnv } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
-import { applyInsert, insertChips, knownVariables, readValue } from "./insertChips.logic";
+import { applyInsert, insertChips, readValue } from "./insertChips.logic";
 
 const labels = (chips: ReturnType<typeof insertChips>) => chips.map((c) => c.label);
 
 describe("insertChips", () => {
   it("inserts placeholders into a prompt, with the item only for a check's agent", () => {
-    const chips = insertChips({ target: "prompt", inputs: ["days"], variables: ["jira_key"] });
-    expect(labels(chips)).toEqual(["project", "task", "pr.url", "automation", "vars", "inputs"]);
+    const chips = insertChips({ target: "prompt", inputs: ["days"] });
+    expect(labels(chips)).toEqual(["project", "task", "pr.url", "automation", "inputs"]);
     expect(chips.find((c) => c.label === "project")?.options.map((o) => o.text)).toContain("{{project.repo_url}}");
-    expect(chips.find((c) => c.label === "vars")?.options[0]?.text).toBe("{{vars.jira_key}}");
     expect(chips.find((c) => c.label === "inputs")?.options[0]?.text).toBe("{{inputs.days}}");
-    const checking = insertChips({ target: "prompt", inputs: [], variables: [], hasTask: false, checking: true });
-    expect(labels(checking)).toEqual(["project", "automation", "vars", "item"]);
+    const checking = insertChips({ target: "prompt", inputs: [], hasTask: false, checking: true });
+    expect(labels(checking)).toEqual(["project", "automation", "item"]);
   });
 
   it("reads code values from ctx, naming the environment variable as the other way", () => {
-    const chips = insertChips({ target: "python", inputs: [], variables: ["jira_key"] });
+    const chips = insertChips({ target: "python", inputs: ["jira_key"] });
     const repo = chips.find((c) => c.label === "project")?.options.find((o) => o.label === "Repository URL");
     expect(repo).toEqual({
       label: "Repository URL",
       text: "ctx['project']['repoUrl']",
       also: `env: ${brandEnv("PROJECT_REPO_URL")}`,
     });
-    expect(chips.find((c) => c.label === "vars")?.options[0]?.text).toBe("ctx['vars']['jira_key']");
+    expect(chips.find((c) => c.label === "inputs")?.options[0]?.text).toBe("ctx['inputs']['jira_key']");
   });
 
-  it("leaves out the task and PR for a schedule, and explains an empty vars chip", () => {
-    const chips = insertChips({ target: "sh", inputs: [], variables: [], hasTask: false });
-    expect(labels(chips)).toEqual(["project", "automation", "vars"]);
-    const vars = chips.find((c) => c.label === "vars");
-    expect(vars?.options).toEqual([]);
-    expect(vars?.empty).toBeTruthy();
+  it("leaves out the task and PR for a schedule, and the inputs when it has none", () => {
+    const chips = insertChips({ target: "sh", inputs: [], hasTask: false });
+    expect(labels(chips)).toEqual(["project", "automation"]);
   });
 });
 
@@ -48,25 +44,6 @@ describe("readValue", () => {
   it("doesn't fail on a task without a pull request", () => {
     expect(readValue("node", "pr.url", brandEnv("PR_URL"))).toBe("ctx.pr?.url");
     expect(readValue("python", "pr.url", brandEnv("PR_URL"))).toBe("(ctx['pr'] or {}).get('url', '')");
-  });
-
-  it("reads a variable so that the automation counts it as needed", () => {
-    for (const language of ["node", "python", "powershell", "sh"] as const) {
-      const body = readValue(language, "vars.jira_key", brandEnv("VAR_JIRA_KEY"));
-      const action = CustomAction.parse({ kind: "script", language, body });
-      expect(variablesNamedBy(action)).toEqual(["jira_key"]);
-    }
-  });
-});
-
-describe("knownVariables", () => {
-  it("merges the board's and every project's names, once each, sorted", () => {
-    expect(
-      knownVariables(
-        [{ name: "team" }, { name: "jira_key" }],
-        [{ variables: [{ name: "jira_key" }, { name: "env" }] }],
-      ),
-    ).toEqual(["env", "jira_key", "team"]);
   });
 });
 

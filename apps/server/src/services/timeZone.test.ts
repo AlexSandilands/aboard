@@ -51,8 +51,7 @@ function setup() {
   });
   engines.push(engine);
   const project = s.projects.create({ title: "Alpha", repository: "github.com/o/alpha" });
-  const template = s.templates.create({ name: "Bump", titlePattern: "Bump {{date}}" });
-  const rule = s.recurring.create(project.id, { name: "Daily bump", templateId: template.id, schedule: daily });
+  const rule = s.recurring.create(project.id, { name: "Daily bump", taskTitle: "Bump {{date}}", schedule: daily });
   const pass = async (when: Date) => {
     vi.setSystemTime(when);
     await engine.pass();
@@ -69,7 +68,7 @@ function setup() {
     vi.setSystemTime(when);
     s.settings.update({ timeZone: zone });
   };
-  return { ...h, s, project, template, rule, pass, made, due, moveTo };
+  return { ...h, s, project, rule, pass, made, due, moveTo };
 }
 
 describe("a cloud server's clock", () => {
@@ -165,10 +164,10 @@ describe("schedules after the time zone changed", () => {
   });
 
   it("runs what hadn't run yet at its hour on the clock that went back", async () => {
-    const { s, project, template, pass, moveTo } = setup();
+    const { s, project, pass, moveTo } = setup();
     vi.setSystemTime(utc(12, 11));
     // Noon in London: its 9:00 has passed there, but not in New York.
-    const late = s.recurring.create(project.id, { name: "Late", templateId: template.id, schedule: daily });
+    const late = s.recurring.create(project.id, { name: "Late", taskTitle: "Bump {{date}}", schedule: daily });
     moveTo(NEW_YORK, utc(12, 11, 5));
     expect(s.recurring.list(project.id).find((r) => r.id === late.id)?.nextDueAt).toBe(utc(12, 13).toISOString());
     await pass(utc(12, 13));

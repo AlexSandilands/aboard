@@ -118,16 +118,6 @@ export const fromClockIn = (zone: string, clock: Date): Date =>
     ),
   );
 
-/** Minutes since midnight on the zone's clock. */
-export const minuteOfDayIn = (zone: string, at: Date): number =>
-  Math.floor((((shownAt(zone, at.getTime()) % DAY_MS) + DAY_MS) % DAY_MS) / 60_000);
-
-/** The instant the zone's day at `at` began. */
-export const startOfDayIn = (zone: string, at: Date): Date => {
-  const shown = shownAt(zone, at.getTime());
-  return new Date(instantOf(zone, Math.floor(shown / DAY_MS) * DAY_MS));
-};
-
 /**
  * The slots of an every-N-minutes schedule around `at`, counted from midnight on the zone's clock: the latest one at or
  * before it, and the first one after it. As instants, so the hour a clock repeats has its slots twice, and the one it

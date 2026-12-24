@@ -110,10 +110,8 @@ busy machine); now the longest block is under 10 ms.
 Worked out when read, never stored: tokens × a price per million tokens, keyed by model name only (so Copilot or T3
 running a known model is priced the same way). Prices come from, in order:
 
-1. The user's `modelPriceOverrides` setting (`PATCH /api/settings`; exported in backups). The settings page has no
-   field for it yet. An override wins outright.
-2. LiteLLM's price list, fetched once a day (below), unless the `modelPriceFetch` setting is off.
-3. The built-in table in `packages/contracts/src/providers/modelPricing.ts` (`MODEL_PRICES`), the offline fallback: the
+1. LiteLLM's price list, fetched once a day (below).
+2. The built-in table in `packages/contracts/src/providers/modelPricing.ts` (`MODEL_PRICES`), the offline fallback: the
    standard-tier list prices from Anthropic's, OpenAI's and Google's pricing pages on `MODEL_PRICES_AS_OF`. Update the
    entries and that date together.
 
@@ -131,7 +129,7 @@ Long-context rates (Haiku 5.5 past 100K-token prompts, OpenAI past 272K, Gemini 
 since a transcript doesn't give a request's prompt size, so very long prompts are underestimated. Models no source
 lists (Codex's `codex-auto-review`) stay unpriced.
 
-Past usage is repriced at the current prices whenever it's read: a price change, a new fetch or an override applies to
+Past usage is repriced at the current prices whenever it's read: a price change or a new fetch applies to
 old rows too. A model with no price shows its tokens and "no price", never $0. The UI marks estimates with `~` and
 calls them API-equivalent: a subscription may cost less. A cost a run reported itself is shown as reported, without
 the `~`. The panel's and the stats page's footnotes say where the prices came from (`TaskUsage.prices`,
@@ -142,9 +140,8 @@ the `~`. The panel's and the stats page's footnotes say where the prices came fr
 `integrations/usage/modelPrices.ts` fetches `model_prices_and_context_window.json` from BerriAI/litellm on
 raw.githubusercontent.com, falling back to the same file through `api.github.com` (`Accept:
 application/vnd.github.raw+json`), with a 10-second timeout. It checks hourly whether the list is a day old and
-fetches then, only while the pollers run; Settings › Models › Model prices has Refresh now
-(`POST /api/model-prices/refresh`), at most once a minute, and a failed fetch waits at least a minute before the next.
-Calls in flight are shared. `GET /api/model-prices` gives the status.
+fetches then, only while the pollers run; a failed fetch waits at least a minute before the next.
+Calls in flight are shared. There is nothing to set: no route, no setting and no price of the user's own.
 
 - **What is read.** Only entries whose `litellm_provider` is `anthropic`, `openai` or `gemini`: their own list prices,
   the ones the built-in table uses. Azure, Bedrock and reseller entries list the same models at other prices and are
@@ -159,11 +156,10 @@ Calls in flight are shared. `GET /api/model-prices` gives the status.
   atomically and re-parsed on start, so a restart or being offline still has prices and a parser fix applies without
   a fetch. A response with no usable entries never replaces it. It isn't backed up: it can be fetched again.
 - **Status.** `fresh`: fetched by this server run. `cached`: read from disk, or the last fetch failed and the copy is
-  still used. `unavailable`: nothing was ever fetched, so the built-in table prices. `off`: `modelPriceFetch` is off,
-  so nothing is fetched and no fetched price is used.
+  still used. `unavailable`: nothing was ever fetched, so the built-in table prices.
 - **Tests and the sandbox.** The fetcher and clock are injected; only `integrations/index.ts` passes the real `fetch`,
   and the test harness passes one that always fails. The sandbox seeds a small list with the current time
-  (`seedModelPrices`), and its pollers are off, so it never fetches unless Refresh now is pressed.
+  (`seedModelPrices`), and its pollers are off, so it never fetches.
 
 ### Attribution
 
@@ -230,16 +226,17 @@ name, which the panel shows as "on devbox", and they are priced on the board lik
 - **Prices are fetched from LiteLLM.** #152 shipped with a hand-kept table and no network access; it went stale within
   a month (missing models, a cache-read rate twice the real one) and providers announce price changes ahead. #155
   reversed that on purpose: LiteLLM's list is fetched daily, as T3 Code does, with the built-in table kept as the
-  offline fallback and a setting to turn the fetch off. Only first-party entries are read, unlike T3 Code's merging of
+  offline fallback. Only first-party entries are read, unlike T3 Code's merging of
   every provider's aliases, which would drop models a reseller lists without a cache rate.
+- **No prices of the user's own.** There was a setting to override a price and one to turn the fetch off. Both were
+  removed: prices keep themselves up to date, and the built-in table covers being offline.
 
 ## Code map
 
 | What                                         | Where                                                                                    |
 | -------------------------------------------- | ---------------------------------------------------------------------------------------- |
 | Types, price table, estimate, LiteLLM parser | `packages/contracts/src/usage.ts`, `modelPricing.ts`                                     |
-| Fetching LiteLLM's list, its cache, status   | `apps/server/src/integrations/usage/modelPrices.ts`; routes in `http/routes/system.ts`         |
-| Settings row                                 | `apps/web/src/components/settings/ModelPricesSection.tsx`                                |
+| Fetching LiteLLM's list, its cache, status   | `apps/server/src/integrations/usage/modelPrices.ts`                                              |
 | Tables                                       | `apps/server/src/db/migrations/050_session_usage.sql`, `db/repos/sessionUsage.ts`        |
 | Incremental file reading                     | `apps/server/src/integrations/usage/usageFiles.ts`                                             |
 | Finding a session's files, the path cache    | `apps/server/src/integrations/usage/usageLocator.ts`                                           |

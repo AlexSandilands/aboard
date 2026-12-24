@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import { AUTOMATION_SDK_SCOPE, AUTOMATION_SDK_SNIPPETS } from "./automationSdk.ts";
-import { AutomationVariables, effectiveVariables } from "./automationVariables.ts";
 import { brandEnv } from "../brand.ts";
 import { nextPrChanges, type PrSnapshot } from "../schemas.ts";
 import {
@@ -23,11 +22,7 @@ import {
   describeScriptRun,
   describeShellRun,
   latestHourlySlot,
-  describeMissingVariables,
   inputEnvName,
-  missingVariables,
-  variableEnvName,
-  variablesNamedBy,
   latestMinutesSlot,
   nextMinutesSlot,
   parseCheckOutput,
@@ -93,7 +88,6 @@ describe("a script action", () => {
       automation: "Ping",
       project: { name: "Alpha", path: "/work/alpha", repoUrl: "" },
       inputs: {},
-      vars: {},
       task: { id: "t1", number: 42, title: "Fix it", status: "review" },
       pr: { url: "https://github.com/o/r/pull/1" },
     });
@@ -496,96 +490,18 @@ describe("check scripts", () => {
   });
 });
 
-describe("variables", () => {
-  const agent = (prompt: string, check?: string) =>
-    CustomAction.parse({
-      kind: "agent",
-      prompt,
-      ...(check ? { check: { language: "python", body: check } } : {}),
-    });
-  const script = (body: string) => CustomAction.parse({ kind: "script", language: "python", body });
-  const shell = (command: string) => CustomAction.parse({ kind: "shell", command });
-
-  it("validates names, values and repeats", () => {
-    expect(AutomationVariables.safeParse([{ name: "jira_key", value: "ABC" }]).success).toBe(true);
-    expect(AutomationVariables.parse([{ name: "jira_key" }])).toEqual([{ name: "jira_key", value: "" }]);
-    expect(AutomationVariables.safeParse([{ name: "Jira", value: "x" }]).success).toBe(false);
-    expect(AutomationVariables.safeParse([{ name: "9a", value: "x" }]).success).toBe(false);
-    expect(
-      AutomationVariables.safeParse([
-        { name: "a", value: "1" },
-        { name: "a", value: "2" },
-      ]).success,
-    ).toBe(false);
-  });
-
-  it("lets a project's value win over the board's, including a blank one", () => {
-    const board = [
-      { name: "jira_key", value: "BRD" },
-      { name: "team", value: "core" },
-    ];
-    expect(effectiveVariables(board, { variables: [{ name: "jira_key", value: "BILL" }] })).toEqual({
-      jira_key: "BILL",
-      team: "core",
-    });
-    expect(effectiveVariables(board, null)).toEqual({ jira_key: "BRD", team: "core" });
-    const blanked = effectiveVariables(board, { variables: [{ name: "team", value: "" }] });
-    expect(missingVariables(shell(`echo $${variableEnvName("team")}`), blanked)).toEqual(["team"]);
-  });
-
-  it("finds the variables a prompt, check, script or command names", () => {
-    expect(variablesNamedBy(agent("Use {{vars.jira_key}} and {{ vars.team }}, not {{vars.a.b}}"))).toEqual([
-      "jira_key",
-      "team",
-    ]);
-    expect(variablesNamedBy(agent("Go", 'k = ctx["vars"]["board_id"]'))).toEqual(["board_id"]);
-    expect(
-      variablesNamedBy(
-        script(
-          [
-            `import os; os.environ["${brandEnv("VAR_JIRA_KEY")}"]`,
-            "ctx.vars.team",
-            "vars['owner']",
-            'vars.get("optional")',
-          ].join("\n"),
-        ),
-      ),
-    ).toEqual(["jira_key", "team", "owner"]);
-    expect(variablesNamedBy(shell(`echo $env:${brandEnv("var_Region")} \${${brandEnv("VAR_ZONE")}}`))).toEqual([
-      "region",
-      "zone",
-    ]);
-    expect(variablesNamedBy(shell("echo hi"))).toEqual([]);
-  });
-
-  it("fills {{vars.x}} in a prompt once, a missing one empty, and passes them to scripts", () => {
-    const withVars: CustomValues = { ...values, vars: { jira_key: "{{task.title}}" } };
-    expect(renderCustomPrompt("[{{vars.jira_key}}] [{{vars.none}}]", withVars)).toBe("[{{task.title}}] []");
-    expect(customShellEnv({ ...withVars, inputs: { look_back: "7" } })).toMatchObject({
-      [variableEnvName("jira_key")]: "{{task.title}}",
-      [inputEnvName("look_back")]: "7",
-    });
-    expect(variableEnvName("jira_key")).toBe(brandEnv("VAR_JIRA_KEY"));
-    expect(customScriptContext(withVars).vars).toEqual({ jira_key: "{{task.title}}" });
-  });
-
+describe("where an action runs", () => {
   it("gives the repository URL as a placeholder, a variable and on stdin", () => {
     const v = customValues(
       { name: "x" },
       { id: "p", title: "Alpha", workspaceRoot: "/a" },
       null,
       {},
-      {
-        repoUrl: "https://github.com/acme/app",
-        vars: { k: "v" },
-      },
+      { repoUrl: "https://github.com/acme/app" },
     );
     expect(renderCustomPrompt("{{project.repo_url}}", v)).toBe("https://github.com/acme/app");
     expect(customShellEnv(v)[brandEnv("PROJECT_REPO_URL")]).toBe("https://github.com/acme/app");
-    expect(customScriptContext(v)).toMatchObject({
-      project: { repoUrl: "https://github.com/acme/app" },
-      vars: { k: "v" },
-    });
+    expect(customScriptContext(v)).toMatchObject({ project: { repoUrl: "https://github.com/acme/app" } });
     expect(customScriptContext(customValues({ name: "x" }, { title: "B", workspaceRoot: null }, null)).project).toEqual(
       {
         id: undefined,
@@ -596,28 +512,90 @@ describe("variables", () => {
     );
   });
 
-  it("accepts {{vars.x}} in a prompt and refuses it in a script or command", () => {
+  it("refuses {{vars.x}} in a prompt, saying what took the place of variables, and any input in a command", () => {
     const trigger = CustomTrigger.parse({ kind: "blocker_finished" });
     const filters = { labels: [], epicTasks: true };
-    expect(checkCustomDefinition({ trigger, filters, action: agent("Key {{vars.jira_key}}") })).toBeNull();
-    expect(checkCustomDefinition({ trigger, filters, action: script("print({{vars.jira_key}})") })).toMatch(
-      variableEnvName("jira_key"),
+    const agent = CustomAction.parse({ kind: "agent", prompt: "Key {{vars.jira_key}}" });
+    expect(checkCustomDefinition({ trigger, filters, action: agent })).toMatch(
+      /there are no variables any more: give it an input, and read \{\{inputs\.jira_key\}\}/,
     );
-    expect(checkCustomDefinition({ trigger, filters, action: shell("echo {{inputs.days}}") })).toMatch(
-      inputEnvName("days"),
-    );
+    const shell = CustomAction.parse({ kind: "shell", command: "echo {{inputs.days}}" });
+    expect(checkCustomDefinition({ trigger, filters, action: shell })).toMatch(inputEnvName("days"));
   });
 
-  it("says which projects need which variables", () => {
-    expect(describeMissingVariables([])).toBeNull();
-    expect(
-      describeMissingVariables([
-        { project: "billing", names: ["jira_key"] },
-        { project: "aboard", names: ["jira_key"] },
-        { project: "ok", names: [] },
-        { project: "web", names: ["jira_key", "team"] },
-      ]),
-    ).toBe("Needs `jira_key` in: billing, aboard; Needs `jira_key`, `team` in: web");
+  it("refuses a script, check script or command that reads a variable, which would find nothing", () => {
+    const filters = { labels: [], epicTasks: true };
+    const problem = (action: unknown, trigger: unknown = { kind: "blocker_finished" }) =>
+      checkCustomDefinition({ trigger: CustomTrigger.parse(trigger), filters, action: CustomAction.parse(action) });
+    const script = (language: string, body: string) => problem({ kind: "script", language, body });
+    expect(script("python", "k = ctx['vars']['jira_key']")).toMatch(/The script reads variables, which are gone/);
+    expect(script("node", "const k = ctx.vars?.jira_key;")).toMatch(/or ctx\.inputs/);
+    expect(problem({ kind: "shell", command: "echo $" + brandEnv("VAR_JIRA_KEY") })).toMatch(/The command reads/);
+    const check = { language: "python", body: "print(ctx['vars']['a'])", timeoutSeconds: 60 };
+    const hourly = { kind: "schedule", schedule: { kind: "hourly", everyHours: 1 } };
+    expect(problem({ kind: "agent", prompt: "Do {{item.key}}", check }, hourly)).toMatch(/The check script reads/);
+    expect(script("node", "const k = ctx[`vars`].key;")).toMatch(/The script reads variables/);
+    // Off what it parsed stdin into, it is no file, whatever the variable was called.
+    expect(script("node", 'const data = JSON.parse(readFileSync(0, "utf8"));\nrun(data.vars.env);')).toMatch(
+      /The script reads variables/,
+    );
+    // Nor is it one in code, but it is in a string or a shell's words.
+    expect(script("node", "run(config.vars.env);")).toMatch(/The script reads variables/);
+    expect(script("node", "run('ctx.vars.yml');")).toBeNull();
+    expect(problem({ kind: "shell", command: "ansible-playbook -e @ctx.vars.yml" })).toBeNull();
+    expect(script("sh", "jq .name x.json; cp prod.vars.yml .vars.yml; cat .vars | wc -l")).toBeNull();
+    expect(script("sh", 'jq . "$dir/app.vars" "$name.vars" "$name.vars.yml"; jq . \'prod.vars.yml\'')).toBeNull();
+    expect(script("sh", "jq '{vars: 1}'")).toBeNull();
+    expect(script("node", "const x = { vars: 1 }; cache[vars] = { id };")).toBeNull();
+    expect(script("sh", "jq --argjson vars '{}' '{id, $vars, more: $vars}'")).toBeNull();
+    expect(script("node", "run(ctx.inputs.key); // was ctx.vars.key")).toBeNull();
+    // A script's own names aren't variables.
+    expect(script("node", "const vars = 1; vars.x; process.env." + brandEnv("VARIANT"))).toBeNull();
+    expect(script("python", "print(vars(args), 'group_vars')")).toBeNull();
+    expect(script("sh", "ansible-playbook -e @prod.vars.yml && . ./.vars")).toBeNull();
+    expect(script("sh", "cat .vars.yml")).toBeNull();
+    expect(script("python", "run(['ansible-playbook', '-e', '@prod.vars.yml'])")).toBeNull();
+  });
+
+  it.each([
+    ["python", "data = json.loads(raw)\nprint(data['vars']['key'])"],
+    ["python", 'print(json.load(sys.stdin)["vars"].get("key"))'],
+    ["python", "print(data.get('vars', {}).get('jira_key'))"],
+    ["node", "const k = context.vars.key;"],
+    ["node", "const k = context?.vars?.key;"],
+    ["node", "const { task, vars } = context;"],
+    ["node", "const { vars: { region } } = ctx;"],
+    ["node", "const { task: { links: { pr } }, 'vars': v = {} } = ctx;"],
+    ["node", "let vars; ({ vars } = ctx);"],
+    ["node", "const go = ({ vars: { region } }) => region;"],
+    ["node", "function go({ task, vars }) { return vars; }"],
+    ["powershell", "$k = $data.vars.key"],
+    ["sh", "key=$(jq -r '.vars.key')"],
+    ["sh", "jq -r '.vars | .region'"],
+    ["sh", "jq -r '{vars} | .[] | .key'"],
+    ["sh", "jq -r '{id, vars}'"],
+    ["sh", "jq -r .vars"],
+    ["sh", "jq -r \\\n  --arg sep 'a|b' \\\n  .vars.region"],
+    ["sh", "jq -r '. as $data | $data.vars | .region'"],
+    ["sh", "jq -r '. as $data | $data.vars.region'"],
+    ["sh", "jq -r '. as $data | $data.vars.env'"],
+    ["sh", 'jq -r ". as \\$data | \\$data.vars.region"'],
+    ["sh", "jq -r '. as {$vars} | $vars.region'"],
+    ["sh", "jq -r '. as {vars: $v} | $v.region'"],
+    ["sh", "jq -nr 'input.vars.region'"],
+    ["sh", "FILTER='. as $d | $d.vars.region'\njq -r \"$FILTER\""],
+    ["python", "run(['jq', '-r', '. as $d | $d.vars.region'])"],
+    ["sh", `jq -r '.["vars"].key'`],
+    ["python", "run(['jq', '-r', '.vars | .region'])"],
+    ["powershell", "$ctx | Select-Object -ExpandProperty vars"],
+    ["powershell", "($ctx | select vars).vars.key"],
+    ["powershell", "$ctx | ForEach-Object vars"],
+  ])("refuses a read whatever the script calls what it was sent, in %s: %s", (language, body) => {
+    const trigger = CustomTrigger.parse({ kind: "blocker_finished" });
+    const action = CustomAction.parse({ kind: "script", language, body });
+    expect(checkCustomDefinition({ trigger, filters: { labels: [], epicTasks: true }, action })).toMatch(
+      /reads variables, which are gone.*If vars is a name of your own there, call it something else$/,
+    );
   });
 });
 
@@ -644,9 +622,7 @@ describe("the SDK reference's text", () => {
     }
     for (const snippets of Object.values(AUTOMATION_SDK_SNIPPETS)) {
       expect(snippets.some((s) => s.roles.includes("check"))).toBe(true);
-      // The variables a snippet reads are the ones variablesNamedBy finds: optional reads aren't counted.
-      const all = snippets.map((s) => s.code).join("\n");
-      expect(variablesNamedBy(CustomAction.parse({ kind: "shell", command: all }))).toEqual(["jira_key"]);
+      expect(snippets.map((s) => s.code).join("\n")).not.toMatch(/\bvars\b|_VAR_/);
     }
     expect(AUTOMATION_SDK_SNIPPETS.sh.map((s) => s.code).join("\n")).toContain(`${brandEnv("INPUT_DAYS")}:-7}`);
   });

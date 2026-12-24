@@ -1,8 +1,6 @@
 import {
   INHERIT,
   customAgentPrompt,
-  effectiveVariables,
-  type AutomationVariable,
   customScriptContext,
   customShellEnv,
   customValues,
@@ -34,7 +32,6 @@ export function createTestScript(deps: {
   project: (id: string) => Project | null;
   task: (id: string) => TaskSummary;
   repoUrl: RepoUrls;
-  boardVariables: () => readonly AutomationVariable[];
   now?: () => number;
   /**
    * On a cloud server, which has no folder of its own: the machine the test runs on, for the signed-in owner only.
@@ -59,10 +56,8 @@ export function createTestScript(deps: {
     }
     // A check has no task, like the scheduled agent it belongs to; an action may be given one to read its values.
     const task = input.role === "action" && input.taskId ? deps.task(input.taskId) : null;
-    // The project's variables and repository URL, as a real run gets them. A variable the draft names that has no
-    // value here is simply absent: a test runs anyway, where a real run would be skipped.
+    // The project's repository URL, as a real run gets it.
     const scope = {
-      vars: effectiveVariables(deps.boardVariables(), project),
       repoUrl: sentTo
         ? project.repository
           ? `https://${project.repository}`

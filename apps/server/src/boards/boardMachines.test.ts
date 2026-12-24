@@ -12,7 +12,7 @@ import { git } from "../test/gitRepo.ts";
 import { withoutProcesses } from "../test/harness.ts";
 import { LOCAL_SIGN_IN, serverConfig } from "../test/serverConfig.ts";
 import { machineRoom } from "../sail/capacity.ts";
-import { dailyCapHold, machineAgentHold } from "../sail/limits.ts";
+import { machineAgentsFull } from "../sail/limits.ts";
 import { asOwner } from "../test/signIn.ts";
 import { asRequester } from "../services/requester.ts";
 import { SERVER_DB_FILE } from "./onDisk.ts";
@@ -610,26 +610,20 @@ describe("a machine of a server with several boards", { timeout: 30_000 }, () =>
     });
 
     // Set on one board, they are the machine's on every board.
-    main.services.sail.setMachineLimits(machine.id, {
-      maxConcurrent: 3,
-      dailyRunCap: 20,
-    });
+    main.services.sail.setMachineLimits(machine.id, { maxConcurrent: 3 });
     expect(other.services.sail.machineLimits(machine.id)).toMatchObject({
       own: true,
-      limits: { maxConcurrent: 3, dailyRunCap: 20 },
+      limits: { maxConcurrent: 3 },
     });
 
     // The machine is told them as what each board's runs go by, and as the machine's for all of them.
     const config = other.services.sail.machineConfig(machine.id);
     expect(config.engine).toMatchObject({ maxConcurrent: 3 });
-    expect(config.machineTotals).toMatchObject({ maxConcurrent: 3, dailyRunCap: 20 });
+    expect(config.machineTotals).toMatchObject({ maxConcurrent: 3 });
 
-    // Only those: what wasn't set for it still follows Agent controls.
-    main.services.sail.updateEngine({ dailySpendCapUsd: 12, dailyRunCap: 50, maxConcurrent: 4 });
-    expect(other.services.sail.machineLimits(machine.id)).toMatchObject({
-      own: true,
-      limits: { maxConcurrent: 3, dailyRunCap: 20, dailySpendCapUsd: 12 },
-    });
+    // What is set for it no longer follows Agent controls.
+    main.services.sail.updateEngine({ maxConcurrent: 4 });
+    expect(other.services.sail.machineLimits(machine.id)).toMatchObject({ own: true, limits: { maxConcurrent: 3 } });
 
     // Without a number of its own it follows Agent controls again, and what is changed there.
     expect(main.services.sail.setMachineLimits(machine.id, { reset: true }).own).toBe(false);
@@ -654,10 +648,7 @@ describe("a machine of a server with several boards", { timeout: 30_000 }, () =>
       expect(found?.connection).toBe("connected");
       return found!;
     });
-    main.sail.setMachineLimits(machine.id, {
-      maxConcurrent: 2,
-      dailyRunCap: 3,
-    });
+    main.sail.setMachineLimits(machine.id, { maxConcurrent: 2 });
     const at = new Date();
 
     // What the machine's own Sail runs for a board, as the board read it from the machine's log.
@@ -688,24 +679,21 @@ describe("a machine of a server with several boards", { timeout: 30_000 }, () =>
 
     expect(machineRoom(other, machine.id, at)).toBe(2);
     runOn(main, "one");
-    expect(other.sail.machineShareOn(machine.id, at)).toMatchObject({
-      active: 1,
-      started: 1,
-    });
+    expect(other.sail.machineShareOn(machine.id, at)).toMatchObject({ active: 1 });
     expect(machineRoom(other, machine.id, at)).toBe(1);
-    expect(machineAgentHold(other, machine.id, at)).toBeNull();
+    expect(machineAgentsFull(other, machine.id, at)).toBe(false);
     runOn(main, "two");
     // The main board's two fill it, though the side board has none there.
     expect(machineRoom(other, machine.id, at)).toBe(0);
-    expect(machineAgentHold(other, machine.id, at)).toBe("concurrency");
+    expect(machineAgentsFull(other, machine.id, at)).toBe(true);
 
     other.sail.setMachineLimits(machine.id, { maxConcurrent: 4 });
     expect(machineRoom(other, machine.id, at)).toBe(2);
     runOn(other, "three");
-    // The day's runs count across both boards: three started, the machine's cap, though the main board started two.
-    expect(machineAgentHold(main, machine.id, at)).toBe("daily run cap");
-    // As Orchestrate's own check of the caps finds, which a full slot doesn't hide.
-    expect(dailyCapHold(main, main.sail.machineLimits(machine.id).limits, at, machine.id)).toBe("daily run cap");
+    // Three of its four are taken, whichever board took them.
+    expect(machineRoom(other, machine.id, at)).toBe(1);
+    expect(machineRoom(main, machine.id, at)).toBe(1);
+    expect(machineAgentsFull(main, machine.id, at)).toBe(false);
   });
 });
 

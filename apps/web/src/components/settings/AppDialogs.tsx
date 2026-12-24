@@ -5,7 +5,6 @@ import { T3LaunchDialog } from "~/components/handoff/T3LaunchDialog";
 import { TaskMenuDialogs } from "~/components/task/TaskMenuDialogs";
 import { MergePrDialog } from "~/components/merge/MergePrDialog";
 import { SessionWarningDialog } from "~/components/sessions/SessionWarningDialog";
-import { TemplateDraftDialog } from "~/components/templates/TemplateDraftDialog";
 import { ViewDialog } from "~/components/views/ViewDialog";
 
 /** App-level dialogs driven by useDialogs(). Mounted once at the root. */
@@ -17,7 +16,6 @@ export function AppDialogs() {
       <PlanTasksDialog />
       <MergePrDialog />
       <SessionWarningDialog />
-      <TemplateDraftDialog />
       <ImagePreviewDialog />
       <ViewDialog />
       <TaskMenuDialogs />

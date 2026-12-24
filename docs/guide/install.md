@@ -78,7 +78,7 @@ On Windows, run `aboard-server --cortex` in a terminal for Cortex on this machin
 ## Bringing your old boards into Cortex
 
 If this computer had a board before Cortex, bring its boards in once, keeping everything: tasks, plans, the Logbook,
-epics, images, templates, saved views, automations, Sail's run history, notifications and usage. Every board in the old
+epics, images, saved views, automations, Sail's run history, notifications and usage. Every board in the old
 folder comes, archived ones too, archived. The old folder is only read: nothing in it changes.
 
 **Cortex on this computer.** If an older version still runs the old board server, stop it first: quit that app, or

@@ -6,7 +6,6 @@ import {
   type NotificationGroup,
   type NotificationList,
 } from "@repo/contracts";
-import { BROWSER_CLOCK, clockPhrase, type BoardClock } from "~/lib/boardClock.logic";
 
 /** The inbox keeps this many in the cache, the same as the server's default page. */
 const INBOX_LIMIT = 100;
@@ -42,8 +41,6 @@ export const bellText = badgeText;
 export type DeliveryTarget = "desktop" | "browser";
 
 export interface DeliveryContext {
-  /** The server's verdict: false during quiet hours. */
-  popup: boolean;
   /** Running inside the desktop app (the preload bridge exists). */
   desktop: boolean;
   /** This window is the one the user is looking at. */
@@ -59,7 +56,7 @@ export interface DeliveryContext {
  * and only the one delivering tab does, so several tabs don't each pop up the same thing.
  */
 export function deliveryTarget(c: DeliveryContext): DeliveryTarget | null {
-  if (!c.popup || c.focused) return null;
+  if (c.focused) return null;
   if (c.desktop) return "desktop";
   return c.deliveringTab && c.permission === "granted" ? "browser" : null;
 }
@@ -94,14 +91,4 @@ export function reduceTabs(state: TabState, message: TabMessage): TabState {
 
 export function isDeliveringTab(state: TabState, me: string, holdsLock: boolean): boolean {
   return state.current === me || (state.current === null && holdsLock);
-}
-
-/** The window the mute setting follows, in words; Sail's settings own it. Pop-ups go by the board's clock. */
-export function describeQuietHours(
-  quiet: { enabled: boolean; start: string; end: string },
-  clock: BoardClock = BROWSER_CLOCK,
-): string {
-  if (!quiet.enabled || quiet.start === quiet.end)
-    return "Quiet hours are off in Sail's settings, so nothing is muted yet.";
-  return `Quiet hours are ${quiet.start} to ${quiet.end}${clock.timeZone ? ` in ${clockPhrase(clock)}` : ""} (set in Sail's settings).`;
 }

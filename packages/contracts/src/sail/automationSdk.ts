@@ -1,11 +1,5 @@
 import { brandEnv } from "../brand.ts";
-import {
-  CUSTOM_PLACEHOLDERS,
-  customEnvName,
-  inputEnvName,
-  variableEnvName,
-  type CustomScriptLanguage,
-} from "./customAutomations.ts";
+import { CUSTOM_PLACEHOLDERS, customEnvName, inputEnvName, type CustomScriptLanguage } from "./customAutomations.ts";
 
 // What a custom automation's script or command can read, and how, per language (docs/features/sail.md#the-script-editor).
 // The editor's status line and reference sheet show it, and the authoring skill can quote the same text, so the two never disagree.
@@ -33,7 +27,7 @@ const STDIN_PATH: Record<string, string> = {
   "automation.name": "automation",
 };
 
-/** Every value an action is given. `<name>` stands for an input's or a variable's own name. */
+/** Every value an action is given. `<name>` stands for an input's own name. */
 export const AUTOMATION_SDK_SCOPE: readonly SdkValue[] = [
   ...CUSTOM_PLACEHOLDERS.map((p) => ({
     what: p.label,
@@ -42,7 +36,6 @@ export const AUTOMATION_SDK_SCOPE: readonly SdkValue[] = [
     stdin: STDIN_PATH[p.key] ?? null,
   })),
   { what: "An input", prompt: "{{inputs.<name>}}", env: inputEnvName("<name>"), stdin: "inputs.<name>" },
-  { what: "A variable", prompt: "{{vars.<name>}}", env: variableEnvName("<name>"), stdin: "vars.<name>" },
   { what: "A check's item (its agent only)", prompt: "{{item.<field>}}", env: null, stdin: null },
 ];
 
@@ -54,11 +47,10 @@ export interface SdkSnippet {
   code: string;
 }
 
-const VAR = variableEnvName("jira_key");
 const INPUT = inputEnvName("days");
 const NAME = brandEnv("PROJECT_NAME");
 
-/** The snippets per language: reading the context, a variable, an input, printing a check's items and failing a run. */
+/** The snippets per language: reading the context, an input, printing a check's items and failing a run. */
 export const AUTOMATION_SDK_SNIPPETS: Record<CustomScriptLanguage, readonly SdkSnippet[]> = {
   python: [
     {
@@ -73,13 +65,9 @@ export const AUTOMATION_SDK_SNIPPETS: Record<CustomScriptLanguage, readonly SdkS
       ].join("\n"),
     },
     {
-      title: "A variable and an input",
+      title: "Inputs",
       roles: ["action", "check"],
-      code: [
-        "key = ctx['vars']['jira_key']  # needed: no run where it has no value",
-        "team = ctx['vars'].get('team', '')  # optional: .get() isn't counted as needed",
-        "days = int(ctx['inputs']['days'])",
-      ].join("\n"),
+      code: ["key = ctx['inputs']['jira_key']", "days = int(ctx['inputs']['days'])"].join("\n"),
     },
     {
       title: "Print the items for agents",
@@ -103,12 +91,9 @@ export const AUTOMATION_SDK_SNIPPETS: Record<CustomScriptLanguage, readonly SdkS
       ].join("\n"),
     },
     {
-      title: "A variable and an input",
+      title: "Inputs",
       roles: ["action", "check"],
-      code: [
-        "const key = ctx.vars.jira_key; // needed: no run where it has no value",
-        'const days = Number(ctx.inputs.days ?? "7");',
-      ].join("\n"),
+      code: ["const key = ctx.inputs.jira_key;", 'const days = Number(ctx.inputs.days ?? "7");'].join("\n"),
     },
     {
       title: "Print the items for agents",
@@ -132,11 +117,9 @@ export const AUTOMATION_SDK_SNIPPETS: Record<CustomScriptLanguage, readonly SdkS
       ].join("\n"),
     },
     {
-      title: "A variable and an input",
+      title: "Inputs",
       roles: ["action", "check"],
-      code: ["$key = $ctx.vars.jira_key  # needed: no run where it has no value", "$days = [int]$ctx.inputs.days"].join(
-        "\n",
-      ),
+      code: ["$key = $ctx.inputs.jira_key", "$days = [int]$ctx.inputs.days"].join("\n"),
     },
     {
       title: "Print the items for agents",
@@ -160,9 +143,9 @@ export const AUTOMATION_SDK_SNIPPETS: Record<CustomScriptLanguage, readonly SdkS
       ].join("\n"),
     },
     {
-      title: "A variable and an input",
+      title: "Inputs",
       roles: ["action", "check"],
-      code: [`key="$${VAR}"  # needed: no run where it has no value`, `days="$\{${INPUT}:-7}"`].join("\n"),
+      code: [`key="$${inputEnvName("jira_key")}"`, `days="$\{${INPUT}:-7}"`].join("\n"),
     },
     {
       title: "Print the items for agents",
@@ -196,9 +179,5 @@ export const AUTOMATION_SDK_RULES: readonly SdkRule[] = [
   {
     title: "Values, not code",
     text: "Nothing is filled into the code itself: values arrive only through the environment and the JSON on stdin, so a task title can't change what runs.",
-  },
-  {
-    title: "Variables",
-    text: 'A variable it names (vars.x, vars["x"] or the environment variable) must have a value in a project for it to run there; vars.get("x") reads one as optional.',
   },
 ];

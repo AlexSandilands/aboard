@@ -18,7 +18,7 @@ export type { TaskSessionRequest };
 /** How long after a session was asked for on a task another one is refused. */
 export const TASK_SESSION_COOLDOWN_MS = 60 * 60_000;
 
-/** How long a request waits for its run (held by quiet hours, a cap, or the concurrency limit) before it is dropped. */
+/** How long a request waits for its run (held by the limit on agents at once) before it is dropped. */
 export const TASK_SESSION_REQUEST_TTL_MS = 2 * 60 * 60_000;
 
 /** How long after a request its run can be retried (retry_sail_run frees its key, and the request runs again). */
@@ -76,8 +76,8 @@ export interface RequestTaskSessionInput {
 
 /**
  * Orchestrate's requests for a new agent session on a task (docs/features/sail.md#task-sessions). The tool records
- * one; the Task sessions automation turns each into one Sail run, under the engine's switches, pause, quiet hours
- * and caps.
+ * one; the Task sessions automation turns each into one Sail run, under the engine's switches, pause and limit
+ * on agents at once.
  */
 export interface TaskSessionsService {
   /** Records a request, or throws CONFLICT with the reason the session can't start. */

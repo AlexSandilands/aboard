@@ -37,7 +37,6 @@ export function applySettingsPatch(settings: AppSettings, input: UpdateSettingsI
   if (modelTiers) next.modelTiers = { ...settings.modelTiers, ...modelTiers };
   if (notifications) {
     next.notifications = {
-      muteInQuietHours: notifications.muteInQuietHours ?? settings.notifications.muteInQuietHours,
       kinds: { ...settings.notifications.kinds, ...notifications.kinds },
     };
   }
