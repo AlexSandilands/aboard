@@ -1,5 +1,5 @@
 import { taskLabel, type BackedUpBoard, type BackupCommit, type BackupDiffTask, type MovedAway } from "@repo/contracts";
-import { momentLabel } from "./backups.logic";
+import { momentLabel, starterMakesWay } from "./backups.logic";
 
 /** A board to restore, by its folder: the ones on Cortex first, and for the others where they are. */
 export const boardChoices = (boards: readonly BackedUpBoard[]): Array<{ value: string; label: string }> =>
@@ -29,6 +29,19 @@ export function timeChoices(
   });
 }
 
+/** The backup to restore from: the one picked, else the latest there is. */
+export const chosenCommit = (picked: string, commits: readonly BackupCommit[]): string =>
+  picked || (commits[0]?.commit ?? "");
+
+/**
+ * Whether what is chosen can be restored. The whole of a board that is here only once the backup was compared with it, as
+ * that is what tells which tasks would come back twice (`compared`: read now, for this backup).
+ */
+export const canRestore = (
+  what: "tasks" | "board",
+  { here, compared, picked }: { here: boolean; compared: boolean; picked: number },
+): boolean => (what === "tasks" ? picked > 0 : !here || compared);
+
 /** Why a task can't be picked; null when it can. */
 export const taskHeldBack = ({ movedAway, projectOnBoard, projectName }: BackupDiffTask): string | null =>
   movedAway
@@ -44,8 +57,14 @@ export function movedAwayNote(moved: MovedAway): string {
 }
 
 /** What restoring a whole board does. What the boards share only goes back with the only one (ADR 0050). */
-export function wholeBoardLine(name: string, { here, others }: { here: boolean; others: boolean }): string {
-  if (!here) return `${name} is added as a board of its own, as it was then. The boards you have don't change.`;
+export function wholeBoardLine(
+  name: string,
+  { here, others, replacesStarter }: { here: boolean; others: boolean; replacesStarter: boolean },
+): string {
+  if (!here) {
+    const rest = replacesStarter ? starterMakesWay(1) : "The boards you have don't change.";
+    return `${name} is added as a board of its own, as it was then. ${rest}`;
+  }
   return others
     ? `${name} goes back to how it was then. Anything newer on it is replaced. A copy of how it is now is kept first, and your other boards don't change.`
     : `${name} goes back to how it was then, and Cortex's settings and automations with it. Anything newer is replaced. A copy of how it is now is kept first.`;

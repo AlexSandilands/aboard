@@ -2,7 +2,7 @@ import { execFile } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { BackupManifest, BRAND, type BackupCommit } from "@repo/contracts";
+import { BackupManifest, BRAND, type BackupCommit, type BackupHistory } from "@repo/contracts";
 import { AppError } from "../../errors.ts";
 import { DUMP_ENTRIES } from "../../services/backup/files.ts";
 import { isBackupRepo, isFlatDump, machineFolders, writeRepoIndex } from "../../services/backup/repo.ts";
@@ -15,8 +15,8 @@ import type { Logger } from "../util.ts";
 const GIT_TIMEOUT_MS = 2 * 60_000;
 /** Files a host adds to a new repo (GitHub's "Add a README"), which don't make it someone else's repo. */
 export const REPO_BOILERPLATE = /^(readme|license|licence)(\.[\w.]+)?$|^\.git(ignore|attributes)$/i;
-/** How many of a board's backups the restore window offers. */
-const HISTORY_LIMIT = 200;
+/** How many of a board's backups the restore window gets at a time. */
+const HISTORY_PAGE = 200;
 /** A commit as the restore window sends it: a hash or HEAD, never something git would read as an option. */
 const COMMIT_REF = /^(HEAD|[0-9a-f]{4,64})$/i;
 
@@ -101,7 +101,7 @@ export function createBackupClone({ dir, runGit, log }: { dir: string; runGit: R
     rmSync(left("index.lock"), { force: true });
     if (existsSync(left("rebase-merge")) || existsSync(left("rebase-apply"))) await git("rebase", "--abort");
     await git("reset", "--hard", "--quiet");
-    await git("clean", "-fdq");
+    await git("clean", "-fdxq");
   };
 
   /** Clones `remote`, or points the clone there is at it. Refuses a repository that holds something else. */
@@ -134,10 +134,19 @@ export function createBackupClone({ dir, runGit, log }: { dir: string; runGit: R
       ? []
       : ["-c", `user.name=${BRAND.name}`, "-c", `user.email=${BRAND.id}@localhost`];
 
-  /** Commits everything that changed. Returns whether anything had. */
-  const commitAll = async (message: string | ((changes: readonly string[]) => string)): Promise<boolean> => {
-    await git("add", "-A");
-    const changes = (await git("status", "--porcelain")).split("\n").filter(Boolean);
+  /**
+   * Commits everything that changed but the folders `except`. Returns whether anything had. Forced, as a .gitignore in the
+   * repository, or the computer's own, would leave out a board's folder or its images without a word.
+   */
+  const commitAll = async (
+    message: string | ((changes: readonly string[]) => string),
+    except: readonly string[] = [],
+  ): Promise<boolean> => {
+    await git("add", "--all", "--force", "--", ".", ...except.map((folder) => `:(top,literal,exclude)${folder}`));
+    // Staged ones alone: a folder left out can still differ.
+    const changes = (await git("status", "--porcelain", "--untracked-files=no"))
+      .split("\n")
+      .filter((line) => /^[^ ]/.test(line));
     if (changes.length === 0) return false;
     const text = typeof message === "string" ? message : message(changes);
     await git(...(await identity()), "commit", "--quiet", "-m", text);
@@ -214,10 +223,13 @@ export function createBackupClone({ dir, runGit, log }: { dir: string; runGit: R
     await commitAll(`Move the backup into ${folder}/`);
   };
 
-  /** Puts a folder back as it was last committed: a board that failed halfway leaves nothing half-written. */
+  /**
+   * Puts a folder back as it was last committed, after a board that failed halfway. Where that fails too, the next run
+   * clears it (`tidy`): this one leaves it out of its commit either way.
+   */
   const discard = async (folder: string): Promise<void> => {
     await runGit(["checkout", "--quiet", "HEAD", "--", folder], dir);
-    await runGit(["clean", "-fdq", "--", folder], dir);
+    await runGit(["clean", "-fdxq", "--", folder], dir);
   };
 
   /** Whose folder a commit has, by its manifest; null when that doesn't say, or there is none. */
@@ -281,11 +293,20 @@ export function createBackupClone({ dir, runGit, log }: { dir: string; runGit: R
     return null;
   };
 
-  /** The commits that saved a board, newest first. */
-  const history = async (folder: string, limit = HISTORY_LIMIT): Promise<BackupCommit[]> => {
+  /**
+   * The commits that saved a board, newest first: a page of them, those `before` the last one of the page before. Named by
+   * that commit, not counted, as a run in between puts new ones on top.
+   */
+  const history = async (
+    folder: string,
+    { limit = HISTORY_PAGE, before }: { limit?: number; before?: string | undefined } = {},
+  ): Promise<BackupHistory> => {
     const found: BackupCommit[] = [];
+    // One more than the page tells whether there are earlier ones. A later page reads them all, to find where it starts.
+    const enough = before ? Infinity : limit + 1;
     const add = async (...args: string[]) => {
-      const lines = await git("log", `-n${limit + 10}`, "--format=%H%x1f%h%x1f%cI%x1f%s", ...args);
+      const most = before ? [] : [`-n${enough + 10}`];
+      const lines = await git("log", ...most, "--format=%H%x1f%h%x1f%cI%x1f%s", ...args);
       for (const line of lines.split("\n").filter(Boolean)) {
         const [commit = "", shortCommit = "", at = "", subject = ""] = line.split("\x1f");
         if (MOVED_FOLDER.test(subject)) continue;
@@ -293,12 +314,14 @@ export function createBackupClone({ dir, runGit, log }: { dir: string; runGit: R
       }
     };
     for (const { place, since, until } of await placesOf(folder)) {
-      if (found.length >= limit) break;
+      if (found.length >= enough) break;
       // The root's dump entries stand for the flat dump that was moved into this folder.
       await add(until ? `${until}^` : "HEAD", `^${since}`, "--", ...(place ? [place] : DUMP_ENTRIES));
       await add("--no-walk", since);
     }
-    return found.slice(0, limit);
+    const from = before ? found.findIndex(({ commit }) => commit === before) + 1 : 0;
+    if (before && from === 0) throw new AppError("NOT_FOUND", "The backups changed on GitHub: open this again");
+    return { commits: found.slice(from, from + limit), more: found.length > from + limit };
   };
 
   /**

@@ -333,6 +333,28 @@ export const DeployKeyCheck = z.object({
 });
 export type DeployKeyCheck = z.infer<typeof DeployKeyCheck>;
 
+/**
+ * `POST /api/backup/connect`: backs up with the key made last from now on. Nothing goes to a repository that anybody can
+ * read, or that GitHub doesn't say is private, unless its owner was told so and goes on.
+ */
+export const ConnectBackupInput = z.object({
+  /** The key its owner was shown, which is for one repository: another one made since isn't what they agreed to. */
+  publicKey: z.string().min(1),
+  /** What they were told and go on with: that it is public, or that it can't be told whether it is. */
+  evenIf: z.enum(["public", "unknown"]).nullable().default(null),
+});
+export type ConnectBackupInput = z.infer<typeof ConnectBackupInput>;
+
+/** What the owner of a repository has to agree to before anything goes there; null when it is private. */
+export const openTo = (isPublic: boolean | null): ConnectBackupInput["evenIf"] =>
+  isPublic === null ? "unknown" : isPublic ? "public" : null;
+
+/** Whether what its owner agreed to covers how the repository turns out to be. */
+export const agreedTo = (evenIf: ConnectBackupInput["evenIf"], isPublic: boolean | null): boolean => {
+  const open = openTo(isPublic);
+  return open === null || open === evenIf || evenIf === "public";
+};
+
 /** Sorts what GitHub says to a key that can't push into what its owner has to do. */
 export function deployKeyFailure(message: string): Exclude<DeployKeyCheck["status"], "ready"> {
   if (/marked as read.only/i.test(message)) return "read_only";
@@ -367,6 +389,11 @@ export const Backups = z.object({
   boards: z.number().int(),
   /** How many the next backup saves for the first time. */
   waiting: z.number().int(),
+  /**
+   * Whether the only board here is the empty one Cortex started with. Boards brought back can take its place, and their
+   * settings that of Cortex's own, which may be set by then (`BringBackInput.replaceStarter`).
+   */
+  starter: z.boolean(),
 });
 export type Backups = z.infer<typeof Backups>;
 
@@ -398,6 +425,14 @@ export const BackupCommit = z.object({
   subject: z.string(),
 });
 export type BackupCommit = z.infer<typeof BackupCommit>;
+
+/** `GET /api/backup/history`: a board's backups, newest first, a page at a time (`before`: the last one of the page before). */
+export const BackupHistory = z.object({
+  commits: z.array(BackupCommit),
+  /** Whether there are earlier ones. */
+  more: z.boolean(),
+});
+export type BackupHistory = z.infer<typeof BackupHistory>;
 
 /** A task's number in a backup: `42`, or `"E7"` for one a connected machine numbered (see `taskNumberValue`). */
 export const BackupTaskNumber = z.union([z.number().int().positive(), z.string().regex(/^[A-Z][A-Z0-9]{0,2}\d+$/)]);
@@ -463,7 +498,16 @@ export const RestoreTasksResult = z.object({
 });
 export type RestoreTasksResult = z.infer<typeof RestoreTasksResult>;
 
+/**
+ * Whether boards that come take the place of the untouched starter board, and their settings that of Cortex's: only when
+ * the window said so (`Backups.starter`). Otherwise they come beside it, and what is set in Cortex stays.
+ */
+const ReplaceStarter = z.object({ replaceStarter: z.boolean().default(false) });
+
 /** `POST /api/backup/restore-board`: the whole board as it was. One that isn't on Cortex is added as a board. */
+export const RestoreBoardInput = BackupSource.extend(ReplaceStarter.shape);
+export type RestoreBoardInput = z.infer<typeof RestoreBoardInput>;
+
 export const RestoreBoardResult = z.object({
   board: z.object({ id: z.string(), name: z.string() }),
   /** Whether it was added, rather than put in place of the board that is here. */
@@ -474,7 +518,7 @@ export const RestoreBoardResult = z.object({
 export type RestoreBoardResult = z.infer<typeof RestoreBoardResult>;
 
 /** `POST /api/backup/bring-back`: adds each as a board of its own, as it was last saved. All of them, or none. */
-export const BringBackInput = z.object({ folders: z.array(z.string().min(1)).min(1).max(100) });
+export const BringBackInput = ReplaceStarter.extend({ folders: z.array(z.string().min(1)).min(1).max(100) });
 export type BringBackInput = z.infer<typeof BringBackInput>;
 
 export const BringBackResult = z.object({ boards: z.array(z.object({ id: z.string(), name: z.string() })) });

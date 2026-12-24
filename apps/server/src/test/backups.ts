@@ -2,7 +2,14 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { BACKUPS_PATH, BRAND, type Backups, type DeployKey, type ListedBoard } from "@repo/contracts";
+import {
+  BACKUPS_PATH,
+  BRAND,
+  type Backups,
+  type ConnectBackupInput,
+  type DeployKey,
+  type ListedBoard,
+} from "@repo/contracts";
 import type { Config } from "../config.ts";
 import type { IntegrationOverrides } from "../integrations/deps.ts";
 import { boardsServer, stopServers, type BoardsServer } from "./boards.ts";
@@ -66,10 +73,10 @@ export function backupsOf(s: BoardsServer, github: Github) {
     view: () => s.json<Backups>(BACKUPS_PATH),
     run: () => post<Backups>("run"),
     /** Connects a repository as the dialog does, its key pasted into GitHub in between. */
-    async connect(repository = REPO): Promise<Backups> {
-      const key = await post<DeployKey>("key", { repository });
-      github.addKey(repository, key.publicKey);
-      return post<Backups>("connect");
+    async connect(repository = REPO, evenIf: ConnectBackupInput["evenIf"] = null): Promise<Backups> {
+      const { publicKey } = await post<DeployKey>("key", { repository });
+      github.addKey(repository, publicKey);
+      return post<Backups>("connect", { publicKey, evenIf });
     },
     files: (repository = REPO) => git(remote(repository), "ls-tree", "-r", "--name-only", "main").split("\n"),
     folders: (repository = REPO) =>

@@ -1,16 +1,26 @@
 import {
   BACKUPS_PATH,
   type BackedUpBoard,
-  type BackupCommit,
   type BackupDiff,
+  type BackupHistory,
   type Backups,
   type BackupSource,
+  type BringBackInput,
   type BringBackResult,
+  type RestoreBoardInput,
   type RestoreBoardResult,
   type RestoreTasksInput,
   type RestoreTasksResult,
 } from "@repo/contracts";
-import { queryOptions, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import {
+  infiniteQueryOptions,
+  queryOptions,
+  useInfiniteQuery,
+  useMutation,
+  useQuery,
+  useQueryClient,
+  type QueryClient,
+} from "@tanstack/react-query";
 import { api } from "~/lib/api";
 import { goToBoard, useBoards } from "./boards";
 import { queryKeys } from "./queryKeys";
@@ -61,22 +71,34 @@ export const backedUpBoardsQuery = queryOptions({
 
 const query = (source: BackupSource) => new URLSearchParams({ ...source }).toString();
 
-/** The backups of the board in a folder, newest first. */
-export const useBackupHistory = (folder: string) =>
-  useQuery({
+/** The backups of the board in a folder, newest first, a page at a time. */
+export const backupHistoryQuery = (folder: string) =>
+  infiniteQueryOptions({
     queryKey: [...queryKeys.backupRepository, "history", folder],
-    queryFn: ({ signal }) => api<BackupCommit[]>(`${BACKUPS_PATH}/history?${query({ folder })}`, { signal }),
+    queryFn: ({ pageParam, signal }) => {
+      const page = new URLSearchParams({ folder, ...(pageParam ? { before: pageParam } : {}) });
+      return api<BackupHistory>(`${BACKUPS_PATH}/history?${page.toString()}`, { signal });
+    },
+    initialPageParam: "",
+    getNextPageParam: ({ commits, more }) => (more ? commits.at(-1)?.commit : undefined),
+    select: ({ pages }) => pages.flatMap(({ commits }) => commits),
     enabled: folder !== "",
+    // Every hour has a new backup, which nothing tells the page of. Kept, an old list would offer its first as the latest.
+    staleTime: 0,
+    gcTime: 0,
   });
+export const useBackupHistory = (folder: string) => useInfiniteQuery(backupHistoryQuery(folder));
 
 /** How a backup differs from its board now; only for one that is on Cortex. */
-export const useBackupDiff = (folder: string, commit: string, enabled: boolean) =>
-  useQuery({
+export const backupDiffQuery = (folder: string, commit: string, enabled: boolean) =>
+  queryOptions({
     queryKey: [...queryKeys.backupRepository, "diff", folder, commit],
     queryFn: ({ signal }) => api<BackupDiff>(`${BACKUPS_PATH}/diff?${query({ folder, commit })}`, { signal }),
     enabled: enabled && folder !== "" && commit !== "",
     staleTime: 0,
   });
+export const useBackupDiff = (folder: string, commit: string, enabled: boolean) =>
+  useQuery(backupDiffQuery(folder, commit, enabled));
 
 export function useRestoreTasks() {
   const client = useQueryClient();
@@ -103,7 +125,7 @@ export function useRestoreBoard() {
   const client = useQueryClient();
   const current = useBoards().data?.current;
   return useMutation({
-    mutationFn: (source: BackupSource) => post<RestoreBoardResult>("restore-board", source),
+    mutationFn: (input: RestoreBoardInput) => post<RestoreBoardResult>("restore-board", input),
     onSuccess: ({ added, board }) => (added ? boardsCame(client, current, board.id) : undefined),
     onSettled: () => forgetRepository(client),
   });
@@ -113,7 +135,7 @@ export function useBringBack() {
   const client = useQueryClient();
   const current = useBoards().data?.current;
   return useMutation({
-    mutationFn: (folders: string[]) => post<BringBackResult>("bring-back", { folders }),
+    mutationFn: (input: BringBackInput) => post<BringBackResult>("bring-back", input),
     onSuccess: ({ boards }) => boardsCame(client, current, boards[0]!.id),
     onSettled: () => forgetRepository(client),
   });

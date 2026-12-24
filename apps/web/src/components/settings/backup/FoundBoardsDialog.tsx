@@ -18,13 +18,22 @@ import { useNow } from "~/hooks/useNow";
 import { backedUpBoardsQuery, useBringBack } from "~/state/backups";
 import { useBringingSail } from "~/state/boardFiles";
 import { SailWillPause } from "../boards/boardsComing";
-import { foundWords, goneBoards, savedLine } from "./backups.logic";
+import { foundWords, goneBoards, savedLine, starterMakesWay } from "./backups.logic";
 
 /**
  * Offers the boards of the repository that aren't on Cortex: deleted ones, or another computer's. After `connecting` the
  * repository, or from Restore.
  */
-export function FoundBoardsDialog({ connecting, onClose }: { connecting: boolean; onClose: () => void }) {
+export function FoundBoardsDialog({
+  connecting,
+  starter,
+  onClose,
+}: {
+  connecting: boolean;
+  /** Whether the only board here is the empty one Cortex started with. */
+  starter: boolean;
+  onClose: () => void;
+}) {
   const boards = useQuery(backedUpBoardsQuery);
   const bring = useBringBack();
   const sail = useBringingSail(bring.isPending);
@@ -32,6 +41,10 @@ export function FoundBoardsDialog({ connecting, onClose }: { connecting: boolean
   const [left, setLeft] = useState<ReadonlySet<string>>(new Set());
   const found = boards.data ? goneBoards(boards.data) : [];
   const picked = found.filter(({ folder }) => !left.has(folder));
+  // An archived board can't open in its place. As it was asked for while they come: that takes the starter board away.
+  const replaceStarter = bring.isPending
+    ? bring.variables.replaceStarter
+    : starter && picked.some(({ archived }) => !archived);
   const now = useNow(60_000);
   const words = foundWords(found.length, connecting);
   const toggle = (folder: string) =>
@@ -42,7 +55,7 @@ export function FoundBoardsDialog({ connecting, onClose }: { connecting: boolean
     });
   const go = () =>
     bring.mutate(
-      picked.map(({ folder }) => folder),
+      { folders: picked.map(({ folder }) => folder), replaceStarter },
       {
         onSuccess: ({ boards: came }) => {
           toastManager.add({
@@ -89,6 +102,11 @@ export function FoundBoardsDialog({ connecting, onClose }: { connecting: boolean
           ) : boards.error ? null : (
             <Spinner />
           )}
+          {replaceStarter ? (
+            <Alert variant="warning">
+              <AlertDescription>{starterMakesWay(picked.length)}</AlertDescription>
+            </Alert>
+          ) : null}
           {found.length > 0 && sail !== "paused" ? <SailWillPause /> : null}
           {(bring.error ?? boards.error) ? (
             <Alert variant="error">

@@ -1,4 +1,12 @@
-import { BACKUPS_PATH, BackupSource, BringBackInput, DeployKeyInput, RestoreTasksInput } from "@repo/contracts";
+import {
+  BACKUPS_PATH,
+  BackupSource,
+  BringBackInput,
+  ConnectBackupInput,
+  DeployKeyInput,
+  RestoreBoardInput,
+  RestoreTasksInput,
+} from "@repo/contracts";
 import type { Hono } from "hono";
 import { z } from "zod";
 import type { AppContext } from "../../app.ts";
@@ -44,7 +52,7 @@ export function registerBackupRoutes(app: Hono, ctx: AppContext): void {
   );
   app.post(
     `${BACKUPS_PATH}/connect`,
-    handle(async (c) => c.json(await backup().connect())),
+    handle(async (c) => c.json(await backup().connect(await parseBody(c, ConnectBackupInput)))),
   );
   app.delete(
     `${BACKUPS_PATH}/repository`,
@@ -60,7 +68,10 @@ export function registerBackupRoutes(app: Hono, ctx: AppContext): void {
   );
   app.get(
     `${BACKUPS_PATH}/history`,
-    handle(async (c) => c.json(await backup().history(parseQuery(c, z.object({ folder: z.string() })).folder))),
+    handle(async (c) => {
+      const { folder, before } = parseQuery(c, z.object({ folder: z.string(), before: z.string().optional() }));
+      return c.json(await backup().history(folder, before));
+    }),
   );
   app.get(
     `${BACKUPS_PATH}/diff`,
@@ -72,10 +83,10 @@ export function registerBackupRoutes(app: Hono, ctx: AppContext): void {
   );
   app.post(
     `${BACKUPS_PATH}/restore-board`,
-    handle(async (c) => c.json(await backup().restoreBoard(await parseBody(c, BackupSource), ownerAsking(c)))),
+    handle(async (c) => c.json(await backup().restoreBoard(await parseBody(c, RestoreBoardInput), ownerAsking(c)))),
   );
   app.post(
     `${BACKUPS_PATH}/bring-back`,
-    handle(async (c) => c.json(await backup().bringBack((await parseBody(c, BringBackInput)).folders, ownerAsking(c)))),
+    handle(async (c) => c.json(await backup().bringBack(await parseBody(c, BringBackInput), ownerAsking(c)))),
   );
 }

@@ -10,6 +10,7 @@ import {
   NEW_REPOSITORY_URL,
   onlyPlace,
   savedLine,
+  starterMakesWay,
 } from "./backups.logic";
 
 const NOW = new Date("2026-12-24T15:00:00");
@@ -31,7 +32,7 @@ const failed = (lastError: string, lastSuccessAt: string | null = "2026-12-23T18
 });
 const now = (over: Partial<Backups>, place = "this computer") =>
   backupNow(
-    { bucket: null, repository, status: GOOD, unread: [], boards: 3, waiting: 0, ...over },
+    { bucket: null, repository, status: GOOD, unread: [], boards: 3, waiting: 0, starter: false, ...over },
     { place, now: NOW, locale: "en-GB" },
   );
 
@@ -214,6 +215,11 @@ describe("boards found in the repository", () => {
     expect(savedLine({ ...board, tasks: 0, savedBy: null, archived: true }, NOW, "en-GB")).toBe(
       "No tasks · Saved 21 December · Archived",
     );
+  });
+
+  it("say what they replace on a Cortex that has only the board it started with", () => {
+    expect(starterMakesWay(1)).toMatch(/makes way for it, and Cortex's settings and automations are replaced/);
+    expect(starterMakesWay(2)).toContain("makes way for them");
   });
 
   it("are offered by how many there are", () => {

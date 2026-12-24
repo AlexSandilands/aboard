@@ -3,12 +3,14 @@ import { hostname } from "node:os";
 import { join } from "node:path";
 import { setImmediate as nextTurn } from "node:timers/promises";
 import {
+  agreedTo,
   backupFailure,
   backupFolderName,
   githubRepositoryOf,
   machineNameFrom,
   type Backups,
   type BucketStatus,
+  type ConnectBackupInput,
   type DeployKey,
   type DeployKeyCheck,
 } from "@repo/contracts";
@@ -47,8 +49,11 @@ export interface CortexBackup extends Restoring {
   deployKey(repository: string): DeployKey;
   /** Whether the next key can push to its repository. */
   check(): Promise<DeployKeyCheck>;
-  /** Backs up with the next key from now on, starting now. Refuses a key that can't push. */
-  connect(): Promise<Backups>;
+  /**
+   * Backs up with the next key from now on, starting now. Refuses a key that can't push, and a repository that isn't
+   * private as far as its owner was told.
+   */
+  connect(input: ConnectBackupInput): Promise<Backups>;
   /** Stops backing up, and forgets the keys and the clone. What is on GitHub stays. */
   disconnect(): Promise<void>;
   start(): void;
@@ -137,8 +142,12 @@ export function createCortexBackup(
     return starter && !folders[starter] ? starter : null;
   };
 
-  /** Writes every board, each on its own: one that can't be read keeps its last backup, and the rest go on. */
-  const writeBoards = async (): Promise<void> => {
+  /**
+   * Writes every board, each on its own: one that can't be read keeps its last backup, and the rest go on. Returns the
+   * folders of those that failed, which may hold half of one.
+   */
+  const writeBoards = async (): Promise<string[]> => {
+    const halfway: string[] = [];
     const { unread: before, folders: kept } = state();
     const folders = { ...kept };
     const unread: typeof before = {};
@@ -158,12 +167,16 @@ export function createCortexBackup(
         const why = messageOf(error);
         log.warn(`[backup] couldn't back up ${board.name}: ${why}`);
         unread[id] = { since: before[id]?.since ?? now().toISOString(), error: why };
-        if (used) await clone.discard(used);
+        if (used) {
+          halfway.push(used);
+          await clone.discard(used);
+        }
       }
     }
     patch({ unread, folders });
     const failed = Object.values(unread);
     if (failed.length > 0 && failed.length === all.length) throw new Error(`No board can be read: ${failed[0]!.error}`);
+    return halfway;
   };
 
   /** Tells every board's inbox once the backup has failed for a day, and takes that back when it works again. */
@@ -199,9 +212,9 @@ export function createCortexBackup(
       // Offline, the run still commits here; the next one pushes it.
       error = await clone.pull();
       await clone.moveFlat(() => backupFolderName({ id: "old-board", name: "Old board" }, clone.names()));
-      await writeBoards();
+      const halfway = await writeBoards();
       writeRepoIndex(clone.dir);
-      await clone.commitAll(commitMessage);
+      await clone.commitAll(commitMessage, halfway);
       if (error === null) await clone.push();
     } catch (cause) {
       error ??= messageOf(cause);
@@ -272,6 +285,7 @@ export function createCortexBackup(
       unread: all.flatMap(({ id, name }) => (unread[id] ? [{ id, name, ...unread[id], saved: id in folders }] : [])),
       boards: repository ? saved.length : all.length,
       waiting: repository ? all.filter(({ id }) => !(id in folders) && !(id in unread) && id !== starter).length : 0,
+      starter: host.moving.untouchedStarter() !== null,
     };
   };
 
@@ -308,15 +322,30 @@ export function createCortexBackup(
 
     check,
 
-    async connect() {
+    async connect({ publicKey, evenIf }) {
       host.refuseWhileLeaving("A repository can't be connected");
       const key = nextKey();
+      const shown = () => {
+        if (nextKey().publicKey === publicKey) return;
+        throw new AppError("CONFLICT", "Another repository was chosen meanwhile: choose this one again");
+      };
+      shown();
       const found = await check();
+      shown();
       if (found.status !== "ready") {
         throw new AppError("CONFLICT", `${key.repository} can't be backed up to yet: ${found.message}`);
       }
       if (found.content === "other") {
         throw new AppError("CONFLICT", `${key.repository} holds something else: choose an empty repository`);
+      }
+      // The page checked before it asked, but what counts is how the repository is now.
+      if (!agreedTo(evenIf, found.public)) {
+        throw new AppError(
+          "CONFLICT",
+          found.public
+            ? `${key.repository} is public, so anybody could read your boards in it. Nothing was sent`
+            : `GitHub didn't say whether ${key.repository} is private. Nothing was sent`,
+        );
       }
       await inFlight;
       const again = state().repository === key.repository;

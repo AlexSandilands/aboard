@@ -1,8 +1,11 @@
 import {
+  agreedTo,
   BACKUPS_PATH,
   backupFailure,
   githubRepositoryOf,
+  openTo,
   type Backups,
+  type ConnectBackupInput,
   type DeployKey,
   type DeployKeyCheck,
 } from "@repo/contracts";
@@ -19,7 +22,7 @@ import { useCopy } from "~/hooks/useCopy";
 import { api } from "~/lib/api";
 import { backedUpBoardsQuery, forgetRepository } from "~/state/backups";
 import { queryKeys } from "~/state/queries";
-import { goneBoards, keyProblem, NEW_REPOSITORY_URL, PUBLIC_REPOSITORY, type Verdict } from "./backups.logic";
+import { goneBoards, keyProblem, NEW_REPOSITORY_URL, OPEN_REPOSITORY, type Verdict } from "./backups.logic";
 
 const post = <T,>(path: string, body: unknown) => api<T>(`${BACKUPS_PATH}/${path}`, { method: "POST", body });
 
@@ -48,14 +51,14 @@ export function ConnectBackupDialog({
   const makeKey = useMutation({ mutationFn: (repository: string) => post<DeployKey>("key", { repository }) });
   const key = makeKey.data;
   const connect = useMutation({
-    mutationFn: async ({ evenPublic }: { evenPublic: boolean }) => {
+    mutationFn: async (agreed: ConnectBackupInput) => {
       if (!connected) {
         const checked = await post<DeployKeyCheck>("check", {});
         setCheck(checked);
-        // A public one gets nothing before its owner has said so.
-        if (keyProblem(checked) || (checked.public && !evenPublic)) return null;
+        // One that may not be private gets nothing before its owner has said so. Cortex holds it to that too.
+        if (keyProblem(checked) || !agreedTo(agreed.evenIf, checked.public)) return null;
       }
-      const backups = await post<Backups>(connected ? "run" : "connect", {});
+      const backups = await (connected ? post<Backups>("run", {}) : post<Backups>("connect", agreed));
       setConnected(true);
       queryClient.setQueryData(queryKeys.backups, backups);
       forgetRepository(queryClient);
@@ -91,8 +94,8 @@ export function ConnectBackupDialog({
 
   const busy = connect.isPending;
   const problem = check && keyProblem(check);
-  /** All that is left is its owner's word that a public repository is meant. */
-  const isPublic = check?.public === true && !problem;
+  /** All that is left is its owner's word that a repository is meant that is public, or may be. */
+  const warnOf = check && !problem ? openTo(check.public) : null;
 
   let step: ReactNode;
   if (!key && !replacing) {
@@ -191,8 +194,8 @@ export function ConnectBackupDialog({
             <Problem tone="error" message={connect.error.message} />
           ) : problem ? (
             <Problem {...problem} />
-          ) : isPublic ? (
-            <Problem tone="warning" message={PUBLIC_REPOSITORY} />
+          ) : warnOf ? (
+            <Problem tone="warning" message={OPEN_REPOSITORY[warnOf]} />
           ) : null}
         </DialogPanel>
         <DialogFooter>
@@ -215,14 +218,12 @@ export function ConnectBackupDialog({
               Back
             </Button>
           )}
-          <Button size="sm" disabled={busy} onClick={() => connect.mutate({ evenPublic: isPublic })}>
-            {busy
-              ? "Backing up…"
-              : isPublic
-                ? "Back up anyway"
-                : problem || connect.error
-                  ? "Try again"
-                  : "Back up now"}
+          <Button
+            size="sm"
+            disabled={busy}
+            onClick={() => connect.mutate({ publicKey: key.publicKey, evenIf: warnOf })}
+          >
+            {busy ? "Backing up…" : warnOf ? "Back up anyway" : problem || connect.error ? "Try again" : "Back up now"}
           </Button>
         </DialogFooter>
       </>

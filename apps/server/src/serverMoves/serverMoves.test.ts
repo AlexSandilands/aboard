@@ -229,7 +229,8 @@ describe("moving the whole server to another Cortex", () => {
     const post = { method: "POST", json: {} };
     const key = await atOld.json<DeployKey>("/api/backup/key", { method: "POST", json: { repository: "kay/backup" } });
     github.addKey("kay/backup", key.publicKey);
-    expect((await atOld.json<Backups>("/api/backup/connect", post)).status.lastError).toBeNull();
+    const connect = { method: "POST", json: { publicKey: key.publicKey } };
+    expect((await atOld.json<Backups>("/api/backup/connect", connect)).status.lastError).toBeNull();
 
     await startMove(atOld, atNew, fresh.now().server.url);
     await until(atOld, "verifying");

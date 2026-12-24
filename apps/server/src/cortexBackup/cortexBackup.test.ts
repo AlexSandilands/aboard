@@ -6,7 +6,7 @@ import {
   BOARDS_PATH,
   BRAND,
   machineNameFrom,
-  type BackupCommit,
+  type BackupHistory,
   type DeployKey,
   type ListedBoard,
 } from "@repo/contracts";
@@ -22,6 +22,7 @@ import {
   REPO,
   tempDir,
 } from "../test/backups.ts";
+import { defaultRunGit } from "../integrations/backup/backup.ts";
 import { createTestHarness, TEST_SIGN_IN } from "../test/harness.ts";
 import { PROCESS_TEST_TIMEOUT } from "../test/timeouts.ts";
 
@@ -30,6 +31,10 @@ import { PROCESS_TEST_TIMEOUT } from "../test/timeouts.ts";
 afterEach(endBackups);
 
 const HOUR = 60 * 60_000;
+const PNG = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+  "base64",
+);
 /** A clock a test moves on. */
 function clock() {
   let at = Date.parse("2026-12-01T09:00:00.000Z");
@@ -119,6 +124,95 @@ describe("the backup of every board", { timeout: PROCESS_TEST_TIMEOUT }, () => {
     expect(b.folders()).toEqual(["main"]);
   });
 
+  it("goes on after a first run that had nothing to commit in an empty repository", async () => {
+    const b = await backupServer();
+    b.github.createRepository(REPO);
+    const { backup } = contextOf(b.s, (await b.s.list())[0]!).services;
+    const dump = vi.spyOn(backup, "dump").mockImplementation(() => {
+      throw new Error("database disk image is malformed");
+    });
+    expect((await b.connect()).status.lastError).toContain("No board can be read");
+    expect(git(b.github.folderOf(REPO), "branch", "--all")).toBe("");
+    dump.mockRestore();
+    expect((await b.run()).status.lastError).toBeNull();
+    expect(b.folders()).toEqual(["main"]);
+  });
+
+  it("saves what the repository's .gitignore would leave out", async () => {
+    const b = await backupServer();
+    b.github.createRepository(REPO);
+    pushTo(b.github, REPO, (work) => writeFileSync(join(work, ".gitignore"), "build/\n*.png\n"));
+    const [main] = (await b.s.list()) as [ListedBoard];
+    addTask(b.s, await b.s.add("Build"), "Ship it");
+    const { id: taskId } = addTask(b.s, main, "Look");
+    const image = { taskId, filename: "shot.png", mime: "image/png", bytes: PNG };
+    contextOf(b.s, main).services.attachments.upload(image);
+    expect((await b.connect()).status.lastError).toBeNull();
+    expect(b.folders()).toEqual(["build", "main"]);
+    expect(b.files().filter((file) => file.startsWith("build/tasks/"))).toHaveLength(1);
+    expect(b.files().filter((file) => file.endsWith(".png"))).toHaveLength(1);
+
+    // What a killed run left there is cleared, ignored or not.
+    writeFileSync(join(b.s.config.homeDir, "git-backup", "build", "half.png"), "");
+    await b.run();
+    expect(b.files()).not.toContain("build/half.png");
+  });
+
+  it("commits nothing of a board that failed halfway, though its folder can't be put back", async () => {
+    let stuck = false;
+    const b = await backupServer({
+      overrides: {
+        backupGit: (args, cwd, env) =>
+          stuck && args.includes("--") && ["checkout", "clean"].includes(args[0]!)
+            ? Promise.resolve({ code: 1, stdout: "", stderr: "Permission denied" })
+            : defaultRunGit(args, cwd, env),
+      },
+    });
+    b.github.createRepository(REPO);
+    const [main] = (await b.s.list()) as [ListedBoard];
+    const broken = await b.s.add("Broken");
+    const kept = addTask(b.s, broken, "Kept");
+    await b.connect();
+    const remote = b.github.folderOf(REPO);
+    const before = git(remote, "rev-parse", "main:broken");
+
+    contextOf(b.s, broken).services.tasks.update(kept.id, { title: "Changed" }, "ui");
+    const added = await b.s.add("New");
+    // The images are what is written last: a folder in place of one fails that.
+    const images = [kept, addTask(b.s, added, "New")].map(({ id: taskId }, i) => {
+      const board = [broken, added][i]!;
+      const image = { taskId, filename: "shot.png", mime: "image/png", bytes: PNG };
+      const { id } = contextOf(b.s, board).services.attachments.upload(image);
+      return join(b.s.host.moving.attachmentsDirOf(board.id), taskId, `${id}.png`);
+    });
+    for (const image of images) {
+      rmSync(image);
+      mkdirSync(image);
+    }
+    addTask(b.s, main, "Saved");
+    stuck = true;
+    const view = await b.run();
+    expect(view.status.lastError).toBeNull();
+    expect(view.unread.map(({ name, saved }) => [name, saved])).toEqual([
+      ["Broken", true],
+      ["New", false],
+    ]);
+    // Half of each is there, and none of it was committed.
+    expect(git(join(b.s.config.homeDir, "git-backup"), "status", "--porcelain")).toMatch(/broken\/[^]*new\//);
+    expect(git(remote, "rev-parse", "main:broken")).toBe(before);
+    expect(b.folders()).toEqual(["broken", "main"]);
+    expect(b.log()[0]).toBe("Back up: 1 added");
+
+    stuck = false;
+    for (const image of images) {
+      rmSync(image, { recursive: true });
+      writeFileSync(image, PNG);
+    }
+    expect(await b.run()).toMatchObject({ unread: [], status: { lastError: null } });
+    expect(b.folders()).toEqual(["broken", "main", "new"]);
+    expect(git(remote, "rev-parse", "main:broken")).not.toBe(before);
+  });
+
   it("keeps the last backup of a board it can't read, says which, and saves the rest", async () => {
     const time = clock();
     const b = await backupServer({ overrides: { now: time.now } });
@@ -186,7 +280,7 @@ describe("the backup of every board", { timeout: PROCESS_TEST_TIMEOUT }, () => {
     const two = await backupServer({ github: one.github });
     const key = await two.post<DeployKey>("key", { repository: REPO });
     one.github.addKey(REPO, key.publicKey);
-    await two.post("connect");
+    await two.post("connect", { publicKey: key.publicKey });
     await two.s.add("Trips");
     await one.s.add("Trips");
     // It can still fetch, so its commit stays behind while the other's goes ahead.
@@ -353,7 +447,7 @@ describe("connecting a repository", { timeout: PROCESS_TEST_TIMEOUT }, () => {
     // Opening the dialog again doesn't make the pasted key worthless.
     expect((await b.post<DeployKey>("key", { repository: REPO })).publicKey).toBe(publicKey);
     expect(await b.post("check")).toMatchObject({ status: "key_missing", public: true });
-    await expect(b.post("connect")).rejects.toThrow("Permission denied");
+    await expect(b.post("connect", { publicKey })).rejects.toThrow("Permission denied");
 
     b.github.addKey(REPO, publicKey, { readOnly: true });
     expect(await b.post("check")).toMatchObject({ status: "read_only", content: null });
@@ -363,6 +457,38 @@ describe("connecting a repository", { timeout: PROCESS_TEST_TIMEOUT }, () => {
     expect(await b.post("check")).toEqual({ status: "ready", message: null, content: "empty", public: true });
     // Checking pushes nothing.
     expect(git(b.github.folderOf(REPO), "branch", "--all")).toBe("");
+  });
+
+  it("sends nothing to a repository that isn't private until its owner agreed to that", async () => {
+    const b = await backupServer();
+    b.github.createRepository(REPO);
+    b.github.createRepository("kay/other");
+    const sent = () => git(b.github.folderOf(REPO), "branch", "--all");
+    const { publicKey } = await b.post<DeployKey>("key", { repository: REPO });
+    b.github.addKey(REPO, publicKey);
+
+    // GitHub doesn't say: held until its owner goes on without knowing.
+    b.github.keepSilent(true);
+    expect(await b.post("check")).toMatchObject({ status: "ready", public: null });
+    await expect(b.post("connect", { publicKey })).rejects.toThrow("didn't say whether");
+    // It turns out to be public, which is more than they agreed to.
+    b.github.keepSilent(false);
+    b.github.makePublic(REPO);
+    await expect(b.post("connect", { publicKey, evenIf: "unknown" })).rejects.toThrow("is public");
+    // Nor does a yes count for a key they weren't shown.
+    await expect(b.post("connect", { publicKey: "ssh-ed25519 other", evenIf: "public" })).rejects.toThrow(
+      "Another repository",
+    );
+    expect(sent()).toBe("");
+    expect((await b.view()).repository).toBeNull();
+
+    expect(await b.post("connect", { publicKey, evenIf: "public" })).toMatchObject({
+      repository: { name: REPO, public: true },
+      status: { lastError: null },
+    });
+    expect(sent()).not.toBe("");
+    b.github.keepSilent(true);
+    expect((await b.connect("kay/other", "unknown")).repository).toMatchObject({ name: "kay/other", public: null });
   });
 
   it("takes a repository with a README, and refuses one with something else in it", async () => {
@@ -387,8 +513,8 @@ describe("connecting a repository", { timeout: PROCESS_TEST_TIMEOUT }, () => {
     const b = await backupServer();
     b.github.createRepository(REPO);
     await b.connect();
-    await b.post("key", { repository: REPO });
-    await expect(b.post("connect")).rejects.toThrow("Permission denied");
+    const { publicKey } = await b.post<DeployKey>("key", { repository: REPO });
+    await expect(b.post("connect", { publicKey })).rejects.toThrow("Permission denied");
     expect((await b.run()).status.lastError).toBeNull();
   });
 
@@ -495,7 +621,10 @@ describe("the server on another computer", { timeout: PROCESS_TEST_TIMEOUT }, ()
     renameSync(join(b.s.config.homeDir, "git-backup"), join(tempDir(), "gone"));
     const next = await backupServer({ github: b.github, config: b.s.config });
     // Before its first backup there, too, it can say what there is.
-    expect(await next.s.json<BackupCommit[]>(`${BACKUPS_PATH}/history?folder=personal`)).toHaveLength(1);
+    expect(await next.s.json<BackupHistory>(`${BACKUPS_PATH}/history?folder=personal`)).toMatchObject({
+      commits: { length: 1 },
+      more: false,
+    });
     expect((await next.run()).status.lastError).toBeNull();
     expect(b.folders()).toEqual(["main", "personal"]);
     expect(b.log()).toHaveLength(1);

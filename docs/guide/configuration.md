@@ -64,7 +64,8 @@ up, and the page names it.
 
 ### Restore
 
-**Restore…** brings things back while Cortex keeps running. Pick a board and one of its backups, then either:
+**Restore…** brings things back while Cortex keeps running. Pick a board and one of its backups (**Show earlier ones** goes further back
+than the latest 200), then either:
 
 - **Some tasks**: the tasks deleted or changed since that backup. Tick the ones you want back; a changed task is replaced
   by the backup's version.
@@ -75,7 +76,8 @@ up, and the page names it.
 **Boards that aren't here.** When the repository has boards that aren't on this Cortex, deleted ones or another computer's,
 you are asked whether to bring them back: right after connecting it, and in the Restore window later. Tick the ones you want.
 Each is added as a board of its own, as it was last saved, and is backed up into a new folder from then on. Sail pauses on every
-board, so nothing starts before you have looked. Backups the app made before Cortex work too.
+board, so nothing starts before you have looked. On a new Cortex they take the place of the empty board it starts with, and
+replace its settings and automations with their own; the window says so first. Backups the app made before Cortex work too.
 
 If each of your boards had a backup of its own before, the first board's repository is used for all of them now. The other
 repositories stay on GitHub, and you can connect one again to bring boards back from it.

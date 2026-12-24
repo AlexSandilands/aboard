@@ -138,12 +138,12 @@ export interface BoardBringing {
   importUpload(id: string, by: Requester): Promise<BroughtBoards>;
   /**
    * Builds boards of the backup repository here (cortexBackup/restore.ts), all of them or none, and returns them in the
-   * same order. The starter board makes way for them while it is untouched. `done` gets their ids in the write that makes
-   * them stay.
+   * same order. With `replaceStarter` the starter board makes way for them, while it is untouched. `done` gets their ids in
+   * the write that makes them stay.
    */
   bringSaved(
     boards: readonly BoardToBring[],
-    by: Requester,
+    how: { by: Requester; replaceStarter: boolean },
     done: (ids: string[]) => void,
   ): Promise<Array<{ id: string; name: string }>>;
   /** Sets folders that waited for their runner, and forgets old uploads. */
@@ -740,7 +740,7 @@ export function createBoardBringing(
       return { id, parts: meta.parts, missing: missingOf(dir, meta.parts) };
     },
 
-    bringSaved: (boards, by, done) =>
+    bringSaved: (boards, { by, replaceStarter }, done) =>
       inTurn(async () => {
         const { boards: built } = await journaled(
           (journal) =>
@@ -750,7 +750,7 @@ export function createBoardBringing(
               log,
               runners: [],
               from: "cortex",
-              replaceStarter: true,
+              replaceStarter,
               ...journal,
               ...testCrash,
             }),

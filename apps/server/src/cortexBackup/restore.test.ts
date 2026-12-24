@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -6,8 +7,8 @@ import {
   BOARDS_PATH,
   SAIL_START_PLANNED,
   type BackedUpBoard,
-  type BackupCommit,
   type BackupDiff,
+  type BackupHistory,
   type BringBackResult,
   type ListedBoard,
   type RestoreBoardResult,
@@ -16,6 +17,7 @@ import {
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { boardConfig } from "../boards/folders.ts";
 import { addTask, backupServer, contextOf, endBackups, git, pushTo, REPO } from "../test/backups.ts";
+import { testEnv } from "../test/gitEnv.ts";
 import { PROCESS_TEST_TIMEOUT } from "../test/timeouts.ts";
 
 // Bringing back what is in the repository, from every layout a released version wrote (docs/features/backup.md).
@@ -23,14 +25,18 @@ import { PROCESS_TEST_TIMEOUT } from "../test/timeouts.ts";
 afterEach(endBackups);
 
 type Server = Awaited<ReturnType<typeof backupServer>>;
-const restoring = ({ s, post }: Server) => ({
+const restoring = ({ s, post, view }: Server) => ({
   boards: () => s.json<BackedUpBoard[]>(`${BACKUPS_PATH}/boards`),
-  history: (folder: string) => s.json<BackupCommit[]>(`${BACKUPS_PATH}/history?folder=${folder}`),
+  history: async (folder: string) => (await s.json<BackupHistory>(`${BACKUPS_PATH}/history?folder=${folder}`)).commits,
+  page: (folder: string, before = "") =>
+    s.json<BackupHistory>(`${BACKUPS_PATH}/history?folder=${folder}${before && `&before=${before}`}`),
   diff: (folder: string, commit: string) =>
     s.json<BackupDiff>(`${BACKUPS_PATH}/diff?folder=${folder}&commit=${commit}`),
   tasks: (json: unknown) => post<RestoreTasksResult>("restore-tasks", json),
   board: (json: unknown) => post<RestoreBoardResult>("restore-board", json),
-  bringBack: (...folders: string[]) => post<BringBackResult>("bring-back", { folders }),
+  /** As the window does, which says whether the starter board makes way. */
+  bringBack: async (...folders: string[]) =>
+    post<BringBackResult>("bring-back", { folders, replaceStarter: (await view()).starter }),
   refusal: async (path: string, json: unknown) => {
     const response = await s.request(`${BACKUPS_PATH}/${path}`, { method: "POST", json });
     return [response.status, ((await response.json()) as { error: { message: string } }).error.message];
@@ -220,6 +226,7 @@ describe("backups a released version made", { timeout: PROCESS_TEST_TIMEOUT }, (
 });
 
 const ACME = { id: "acme", name: "Acme", autoLink: false, importTools: [], importInstructions: "" };
+const MINE = { ...ACME, id: "mine", name: "Mine" };
 
 describe("restoring", { timeout: PROCESS_TEST_TIMEOUT }, () => {
   /** Two boards, backed up, then changed. */
@@ -369,6 +376,100 @@ describe("restoring", { timeout: PROCESS_TEST_TIMEOUT }, () => {
     await next.run();
     await b.run();
     expect(b.folders()).toEqual(["home", "home-2", "main", "main-2"]);
+  });
+
+  it("keeps the empty board and what is set in Cortex, unless the owner was told they go", async () => {
+    const { b, main } = await changed();
+    contextOf(b.s, main).services.settings.update({ ticketSystems: [ACME] });
+    await b.run();
+    /** An empty Cortex its owner has set up already. */
+    const setUp = async () => {
+      const next = await backupServer({ github: b.github });
+      contextOf(next.s, (await next.s.list())[0]!).services.settings.update({ ticketSystems: [MINE] });
+      await next.connect();
+      expect((await next.view()).starter).toBe(true);
+      const systems = (board: { id: string }) => contextOf(next.s, board).services.settings.get().ticketSystems;
+      return { next, systems };
+    };
+    for (const [path, what] of [
+      ["bring-back", { folders: ["home"] }],
+      ["restore-board", { folder: "home" }],
+    ] as const) {
+      const { next, systems } = await setUp();
+      const starter = next.s.host.defaultId();
+      await next.post(path, what);
+      const boards = await next.s.list();
+      expect(boards.map((x) => x.name)).toEqual(["Main", "Home"]);
+      expect(boards[0]!.id).toBe(starter);
+      expect(boards.map(systems)).toEqual([[MINE], [MINE]]);
+      expect((await next.view()).starter).toBe(false);
+    }
+    const { next, systems } = await setUp();
+    await next.post("restore-board", { folder: "home", replaceStarter: true });
+    const boards = await next.s.list();
+    expect(boards.map((x) => x.name)).toEqual(["Home"]);
+    expect(boards.map(systems)).toEqual([[ACME]]);
+  });
+
+  it("restores nothing while the server moves away", async () => {
+    const { b, r, home, milk, earlier } = await changed();
+    const moves = b.s.host.serverMoves!;
+    vi.spyOn(moves, "leaving").mockReturnValue(true);
+    vi.spyOn(moves.sender, "goingTo").mockReturnValue({ address: "https://new", done: false, rollingBack: false });
+    const source = { folder: "home", commit: earlier };
+    expect(await r.refusal("restore-tasks", { ...source, numbers: [milk.number] })).toEqual([
+      409,
+      expect.stringContaining("Tasks can't be restored"),
+    ]);
+    expect((await r.refusal("restore-board", source))[0]).toBe(409);
+    expect(titles(b, home)).toEqual(["Buy eggs", "Buy oat milk"]);
+  });
+
+  it("gives the backups a page at a time, back to the first and across a folder's names", async () => {
+    const b = await backupServer();
+    const r = restoring(b);
+    releasedRepository(b, "last");
+    const remote = b.github.folderOf(REPO);
+    const tip = git(remote, "rev-parse", "main");
+    // Enough of them on top of what the released app left for its own to be on the second page.
+    const commits = Array.from({ length: 203 }, (_, i) =>
+      [
+        "commit refs/heads/main",
+        `committer t <t@example.com> ${1_900_000_000 + i} +0000`,
+        `data ${`Back up ${i}`.length}\nBack up ${i}`,
+        ...(i === 0 ? [`from ${tip}`] : []),
+        "M 100644 inline work-laptop/note.txt",
+        `data ${String(i).length}\n${i}`,
+        "",
+      ].join("\n"),
+    );
+    execFileSync("git", ["fast-import", "--quiet"], { cwd: remote, input: commits.join("\n"), env: testEnv() });
+    await b.connect();
+
+    const first = await r.page("work-laptop");
+    expect(first).toMatchObject({ more: true, commits: { length: 200 } });
+    expect(first.commits[0]!.subject).toBe("Back up 202");
+    // A backup in between moves nothing along.
+    pushTo(b.github, REPO, (work) => writeFileSync(join(work, "work-laptop", "note.txt"), "new"));
+    await b.run();
+    const second = await r.page("work-laptop", first.commits.at(-1)!.commit);
+    expect(second.more).toBe(false);
+    expect(second.commits.map((commit) => commit.subject)).toEqual([
+      "Back up 2",
+      "Back up 1",
+      "Back up 0",
+      "Back up board: 6 tasks changed",
+      "Back up board: settings and history",
+      "Back up board: 5 tasks changed, 1 added",
+      "Back up board: 1 task changed",
+      "Back up board: 5 added",
+    ]);
+    expect(await r.page("work-laptop", second.commits.at(-1)!.commit)).toEqual({ commits: [], more: false });
+    const gone = `${BACKUPS_PATH}/history?folder=work-laptop&before=${"0".repeat(40)}`;
+    expect((await b.s.request(gone)).status).toBe(404);
+
+    const { board } = await r.board({ folder: "work-laptop", commit: second.commits.at(-1)!.commit });
+    expect(told(b, board).tasks).toEqual(RELEASED.flat!.tasks);
   });
 
   it("brings back all of them or none", async () => {

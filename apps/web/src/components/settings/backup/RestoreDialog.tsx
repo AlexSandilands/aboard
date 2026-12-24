@@ -1,7 +1,7 @@
 import type { BackupTaskNumber, RestoreTasksResult } from "@repo/contracts";
 import { useQuery } from "@tanstack/react-query";
 import { type ReactNode, useState } from "react";
-import { Alert, AlertDescription } from "~/components/ui/alert";
+import { Alert, AlertAction, AlertDescription } from "~/components/ui/alert";
 import { Button } from "~/components/ui/button";
 import {
   Dialog,
@@ -24,12 +24,14 @@ import {
   useRestoreBoard,
   useRestoreTasks,
 } from "~/state/backups";
-import { useBringingSail } from "~/state/boardFiles";
+import { readNow, useBringingSail } from "~/state/boardFiles";
 import { useBoards } from "~/state/boards";
 import { SailWillPause } from "../boards/boardsComing";
 import { goneBoards } from "./backups.logic";
 import {
   boardChoices,
+  canRestore,
+  chosenCommit,
   firstChoice,
   movedAwayBoards,
   movedAwayWarning,
@@ -40,9 +42,12 @@ import {
 
 /** Brings something back from the backup: of which board, from when, and what. */
 export function RestoreDialog({
+  starter,
   onFound,
   onClose,
 }: {
+  /** Whether the only board here is the empty one Cortex started with. */
+  starter: boolean;
   /** To bring back boards that aren't on Cortex, several at once. */
   onFound: () => void;
   onClose: () => void;
@@ -58,7 +63,7 @@ export function RestoreDialog({
   const folder = chosen || (boards.data ? firstChoice(boards.data, list?.current) : "");
   const board = boards.data?.find((b) => b.folder === folder);
   const history = useBackupHistory(folder);
-  const commit = time || history.data?.[0]?.commit || "";
+  const commit = chosenCommit(time, history.data ?? []);
   const here = board !== undefined && board.boardId !== null;
   const diff = useBackupDiff(folder, commit, here);
   const restoreTasks = useRestoreTasks();
@@ -68,6 +73,11 @@ export function RestoreDialog({
   // One that isn't here has nothing to put single tasks back on.
   const what = here ? tab : "board";
   const readOnly = here && board.archived;
+  const compared = readNow(diff);
+  // An archived board can't open in its place. As it was asked for while it comes: that takes the starter board away.
+  const replaceStarter = restoreBoard.isPending
+    ? restoreBoard.variables.replaceStarter
+    : starter && board !== undefined && !here && !board.archived;
   const gone = boards.data ? goneBoards(boards.data).length : 0;
   const error = boards.error ?? history.error ?? (here ? diff.error : null) ?? restoreTasks.error ?? restoreBoard.error;
 
@@ -86,16 +96,19 @@ export function RestoreDialog({
   const go = () => {
     const source = { folder, commit };
     if (what === "board") {
-      return restoreBoard.mutate(source, {
-        onSuccess: ({ board: { name }, added, safetyCopy }) => {
-          toastManager.add({
-            type: "success",
-            title: added ? `${name} is back` : `${name} is back as it was`,
-            ...(safetyCopy ? { description: `How it was before is kept at ${safetyCopy}` } : {}),
-          });
-          onClose();
+      return restoreBoard.mutate(
+        { ...source, replaceStarter },
+        {
+          onSuccess: ({ board: { name }, added, safetyCopy }) => {
+            toastManager.add({
+              type: "success",
+              title: added ? `${name} is back` : `${name} is back as it was`,
+              ...(safetyCopy ? { description: `How it was before is kept at ${safetyCopy}` } : {}),
+            });
+            onClose();
+          },
         },
-      });
+      );
     }
     setRefused([]);
     restoreTasks.mutate(
@@ -127,12 +140,7 @@ export function RestoreDialog({
           {gone > 0 ? (
             <p className="text-xs text-muted-foreground">
               {gone === 1 ? "1 board in the backup isn't here now." : `${gone} boards in the backup aren't here now.`}{" "}
-              <button
-                type="button"
-                className="cursor-pointer rounded-sm text-foreground/80 underline underline-offset-2 outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
-                disabled={busy}
-                onClick={onFound}
-              >
+              <button type="button" className={LINK_CLASS} disabled={busy} onClick={onFound}>
                 {gone === 1 ? "Bring it back…" : "Bring them back…"}
               </button>
             </p>
@@ -160,6 +168,19 @@ export function RestoreDialog({
               }}
             />
           </div>
+          {history.hasNextPage ? (
+            <p className="text-xs text-muted-foreground">
+              These are the latest {history.data?.length} backups.{" "}
+              <button
+                type="button"
+                className={LINK_CLASS}
+                disabled={busy || history.isFetching}
+                onClick={() => void history.fetchNextPage()}
+              >
+                {history.isFetchingNextPage ? "Getting earlier ones…" : "Show earlier ones"}
+              </button>
+            </p>
+          ) : null}
           {here && !readOnly ? (
             <ToggleGroup
               aria-label="What to restore"
@@ -182,9 +203,21 @@ export function RestoreDialog({
             <Note>{board.name} is archived, so it is read-only. Restore it on the Boards page first.</Note>
           ) : what === "board" ? (
             <>
-              <Note>{wholeBoardLine(board.name, { here, others: (list?.boards.length ?? 1) > 1 })}</Note>
+              <Note>
+                {wholeBoardLine(board.name, {
+                  here,
+                  others: (list?.boards.length ?? 1) > 1,
+                  replacesStarter: replaceStarter,
+                })}
+              </Note>
               {here && diff.data?.tasks.some((task) => task.movedAway) ? (
                 <Note>{movedAwayWarning(movedAwayBoards(diff.data.tasks))}</Note>
+              ) : null}
+              {here && !compared && !diff.error ? (
+                <p className="flex items-center gap-2 text-muted-foreground">
+                  <Spinner className="size-4" />
+                  Comparing the backup with the board…
+                </p>
               ) : null}
               {!here && sail !== "paused" ? <SailWillPause /> : null}
             </>
@@ -236,6 +269,13 @@ export function RestoreDialog({
           {error ? (
             <Alert variant="error">
               <AlertDescription className="break-words">{error.message}</AlertDescription>
+              {error === diff.error ? (
+                <AlertAction>
+                  <Button size="xs" variant="outline" disabled={diff.isFetching} onClick={() => void diff.refetch()}>
+                    {diff.isFetching ? "Trying again…" : "Try again"}
+                  </Button>
+                </AlertAction>
+              ) : null}
             </Alert>
           ) : null}
         </DialogPanel>
@@ -246,7 +286,9 @@ export function RestoreDialog({
           <Button
             size="sm"
             variant={what === "board" && here ? "destructive" : "default"}
-            disabled={busy || readOnly || !board || !commit || (what === "tasks" && picked.size === 0)}
+            disabled={
+              busy || readOnly || !board || !commit || !canRestore(what, { here, compared, picked: picked.size })
+            }
             onClick={go}
           >
             {busy
@@ -264,6 +306,9 @@ export function RestoreDialog({
     </Dialog>
   );
 }
+
+const LINK_CLASS =
+  "cursor-pointer rounded-sm text-foreground/80 underline underline-offset-2 outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring";
 
 const Note = ({ children }: { children: ReactNode }) => (
   <p className="rounded-xl border border-warning/30 bg-warning/8 px-3 py-2.5 text-sm break-words">{children}</p>

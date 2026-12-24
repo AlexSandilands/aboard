@@ -37,6 +37,7 @@ export function createGithubSsh(root: string) {
   const script = join(root, "ssh.mjs");
   const save = () => writeFileSync(statePath, JSON.stringify(state));
   const publicRepositories = new Set<string>();
+  let silent = false;
   mkdirSync(folder, { recursive: true });
   writeFileSync(script, SSH);
   save();
@@ -46,6 +47,7 @@ export function createGithubSsh(root: string) {
     ssh: [process.execPath, script, statePath].map((part) => `"${part.replaceAll("\\", "/")}"`).join(" "),
     /** For `backupFetch`: whether a repository is public. */
     fetch: ((url: string) => {
+      if (silent) return Promise.reject(new Error("timed out"));
       const [, repository] = /^https:\/\/github\.com\/(.+)\.git\//.exec(url)!;
       return Promise.resolve(new Response("", { status: publicRepositories.has(repository!) ? 200 : 401 }));
     }) as typeof fetch,
@@ -55,6 +57,11 @@ export function createGithubSsh(root: string) {
       execFileSync("git", init, { cwd: folderOf(repository), env: testEnv() });
       if (opts.public) publicRepositories.add(repository);
     },
+    /** Whether it says nothing to who asks if a repository is public, though git still works. */
+    keepSilent(value: boolean) {
+      silent = value;
+    },
+    makePublic: (repository: string) => publicRepositories.add(repository),
     /** Pastes a public key into the repository's deploy keys. */
     addKey(repository: string, publicKey: string, opts: { readOnly?: boolean } = {}) {
       state.keys[publicKey.split(" ")[1]!] = { repository, readOnly: opts.readOnly ?? false };

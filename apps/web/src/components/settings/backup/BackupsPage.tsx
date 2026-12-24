@@ -49,9 +49,11 @@ export function BackupsPage() {
           onClose={close}
         />
       ) : null}
-      {open === "restore" ? <RestoreDialog onFound={() => setOpen("found")} onClose={close} /> : null}
+      {open === "restore" ? (
+        <RestoreDialog starter={backups.data.starter} onFound={() => setOpen("found")} onClose={close} />
+      ) : null}
       {open === "found" || open === "found-connecting" ? (
-        <FoundBoardsDialog connecting={open === "found-connecting"} onClose={close} />
+        <FoundBoardsDialog connecting={open === "found-connecting"} starter={backups.data.starter} onClose={close} />
       ) : null}
       <ConfirmDialog
         open={open === "disconnect"}

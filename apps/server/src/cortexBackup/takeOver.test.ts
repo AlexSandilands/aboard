@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { BACKUPS_PATH, type BackupCommit, type ListedBoard } from "@repo/contracts";
+import { BACKUPS_PATH, type BackupHistory, type ListedBoard } from "@repo/contracts";
 import { afterEach, describe, expect, it } from "vitest";
 import { boardConfig } from "../boards/folders.ts";
 import { openDatabase, transaction, type Db } from "../db/database.ts";
@@ -125,7 +125,7 @@ describe("the first start after boards had backups of their own", { timeout: PRO
     expect(await b.run()).toMatchObject({ status: { lastError: null }, unread: [] });
     expect(b.folders()).toEqual(["cortex", "personal"]);
     expect(b.read("personal/manifest.json")).toMatchObject({ machineName: "cortex", board: { name: "Personal" } });
-    const history = await b.s.json<BackupCommit[]>(`${BACKUPS_PATH}/history?folder=cortex`);
+    const { commits: history } = await b.s.json<BackupHistory>(`${BACKUPS_PATH}/history?folder=cortex`);
     expect(history.map((c) => c.subject)).toEqual(["Back up: 1 added", "Back up board: 1 added"]);
   });
 

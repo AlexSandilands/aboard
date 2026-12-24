@@ -2,6 +2,8 @@ import type { BackedUpBoard, BackupDiffTask, MovedAway } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
 import {
   boardChoices,
+  canRestore,
+  chosenCommit,
   firstChoice,
   movedAwayBoards,
   movedAwayNote,
@@ -79,10 +81,37 @@ describe("what to restore", () => {
   });
 
   it("says what the whole board does to what is here", () => {
-    expect(wholeBoardLine("Home", { here: true, others: true })).toContain("your other boards don't change");
+    expect(wholeBoardLine("Home", { here: true, others: true, replacesStarter: false })).toContain(
+      "your other boards don't change",
+    );
     // The only board brings what the boards share with it.
-    expect(wholeBoardLine("Home", { here: true, others: false })).toContain("Cortex's settings and automations");
-    expect(wholeBoardLine("Home", { here: false, others: true })).toContain("added as a board of its own");
+    expect(wholeBoardLine("Home", { here: true, others: false, replacesStarter: false })).toContain(
+      "Cortex's settings and automations",
+    );
+    const added = { here: false, others: true, replacesStarter: false };
+    expect(wholeBoardLine("Home", added)).toMatch(/added as a board of its own.*The boards you have don't change/);
+    // On a new Cortex the empty board goes, and what was set there with it.
+    const replacing = wholeBoardLine("Home", { ...added, others: false, replacesStarter: true });
+    expect(replacing).toContain("Cortex's settings and automations are replaced");
+    expect(replacing).not.toContain("don't change");
+  });
+
+  it("starts on the latest backup, and stays on one that was picked as new ones come", () => {
+    const commits = (...shas: string[]) =>
+      shas.map((commit) => ({ commit, shortCommit: commit, committedAt: "2026-12-24T14:05:40", subject: "" }));
+    expect(chosenCommit("", [])).toBe("");
+    expect(chosenCommit("", commits("b", "a"))).toBe("b");
+    expect(chosenCommit("", commits("c", "b", "a"))).toBe("c");
+    expect(chosenCommit("a", commits("c", "b", "a"))).toBe("a");
+  });
+
+  it("replaces a whole board only once the backup was compared with it", () => {
+    expect(canRestore("board", { here: true, compared: false, picked: 0 })).toBe(false);
+    expect(canRestore("board", { here: true, compared: true, picked: 0 })).toBe(true);
+    // There is nothing to compare one with that isn't here.
+    expect(canRestore("board", { here: false, compared: false, picked: 0 })).toBe(true);
+    expect(canRestore("tasks", { here: true, compared: true, picked: 0 })).toBe(false);
+    expect(canRestore("tasks", { here: true, compared: true, picked: 1 })).toBe(true);
   });
 
   it("holds back a task that has no project to go to", () => {

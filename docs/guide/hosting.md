@@ -532,7 +532,7 @@ It would otherwise begin an empty board in its place.
 
 1. Start a new server and [connect the same repository](#backing-up-to-github), with the new key it shows.
 2. It says which boards the repository has. Leave them ticked and click **Bring back**. The empty board a new server starts
-   with makes way for them.
+   with makes way for them, and the settings and automations saved with them replace any you have made on the new server.
 3. Add your devices and machines again, and choose each project's folder. Then resume Sail: it is paused if it was on.
 
 The boards are backed up into new folders from then on. The old ones stay in the repository; delete them on GitHub once you

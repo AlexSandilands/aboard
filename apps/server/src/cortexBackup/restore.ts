@@ -7,13 +7,15 @@ import {
   nextBoardColor,
   repositoryAddressOf,
   type BackedUpBoard,
-  type BackupCommit,
   type BackupDiff,
+  type BackupHistory,
   type BackupSource,
   type BoardDump,
+  type BringBackInput,
   type BringBackResult,
   type MigrationExtras,
   type Requester,
+  type RestoreBoardInput,
   type RestoreBoardResult,
   type RestoreTasksInput,
   type RestoreTasksResult,
@@ -39,16 +41,16 @@ const NO_EXTRAS: MigrationExtras = { tables: {}, settings: [] };
 export interface Restoring {
   /** The boards in the repository, as of the clone's last pull. */
   boards(): Promise<BackedUpBoard[]>;
-  /** The backups of the board in a folder, newest first. */
-  history(folder: string): Promise<BackupCommit[]>;
+  /** The backups of the board in a folder, newest first: a page of them, those `before` a commit. */
+  history(folder: string, before?: string): Promise<BackupHistory>;
   /** How a backup differs from the board it is of. */
   diff(source: BackupSource): Promise<BackupDiff>;
   /** Puts tasks from a backup back on their board, each on its own; one failing doesn't stop the rest. */
   restoreTasks(input: RestoreTasksInput, actor: string): Promise<RestoreTasksResult>;
   /** Puts a board back as it was, in place of the one here, or beside the others when it isn't here. */
-  restoreBoard(source: BackupSource, by: Requester): Promise<RestoreBoardResult>;
+  restoreBoard(input: RestoreBoardInput, by: Requester): Promise<RestoreBoardResult>;
   /** Adds boards as they were last saved: all of them, or none. */
-  bringBack(folders: readonly string[], by: Requester): Promise<BringBackResult>;
+  bringBack(input: BringBackInput, by: Requester): Promise<BringBackResult>;
 }
 
 /** A board's dump as a commit has it, with the folder it was read from. */
@@ -174,12 +176,12 @@ export function createRestoring(
   const add = async (
     repository: string,
     boards: ReadonlyArray<{ folder: string; board: BoardToBring }>,
-    by: Requester,
+    { by, replaceStarter }: { by: Requester; replaceStarter: boolean },
   ): Promise<Array<{ id: string; name: string }>> => {
     if (!host.bringing) throw new AppError("NOT_FOUND", "This server doesn't bring boards in");
     const added = await host.bringing.bringSaved(
       boards.map((b) => b.board),
-      by,
+      { by, replaceStarter },
       (ids) => {
         const broughtBack = Object.fromEntries(
           Object.entries(readBackupState(store)?.broughtBack ?? {}).filter(([, id]) => store.boards.get(id)),
@@ -204,7 +206,7 @@ export function createRestoring(
           colors.push(saved.color);
           const board = instanceId ? boards.get(instanceId) : undefined;
           const made = broughtBack[broughtKey(repository, folder)];
-          const [last] = await clone.history(folder, 1);
+          const [last] = (await clone.history(folder, { limit: 1 })).commits;
           return {
             folder,
             // The name it has now, for one that is here: that is how the owner knows it.
@@ -221,9 +223,9 @@ export function createRestoring(
       );
     },
 
-    async history(folder) {
+    async history(folder, before) {
       await known(folder);
-      return clone.history(folder);
+      return clone.history(folder, { before });
     },
 
     diff: (source) =>
@@ -235,6 +237,7 @@ export function createRestoring(
 
     restoreTasks: (input, actor) =>
       withSaved(input, ({ dump, path }) => {
+        host.refuseWhileLeaving("Tasks can't be restored");
         const { backup } = liveBoard(input.folder).ctx.services;
         const results = input.numbers.map((number): RestoreTasksResult["results"][number] => {
           try {
@@ -253,13 +256,14 @@ export function createRestoring(
         return { results };
       }),
 
-    restoreBoard: (source, by) =>
+    restoreBoard: ({ replaceStarter, ...source }, by) =>
       withSaved(source, async (saved) => {
         host.refuseWhileLeaving("A board can't be restored");
         const { folder } = source;
         if (!boardOf(folder)) {
           const colors = store.boards.all().map((b) => b.color);
-          const [added] = await add(await deps.ready(), [{ folder, board: toBring(saved, folder, colors) }], by);
+          const board = toBring(saved, folder, colors);
+          const [added] = await add(await deps.ready(), [{ folder, board }], { by, replaceStarter });
           return { board: added!, added: true, safetyCopy: null };
         }
         const board = liveBoard(folder);
@@ -270,7 +274,7 @@ export function createRestoring(
         return { board: { id: board.id, name: board.name }, added: false, safetyCopy };
       }),
 
-    async bringBack(folders, by) {
+    async bringBack({ folders, replaceStarter }, by) {
       const repository = await deps.ready();
       return clone.withTree("HEAD", async (tree) => {
         const there = machineFolders(tree);
@@ -285,7 +289,7 @@ export function createRestoring(
           if (same) throw new AppError("CONFLICT", `"${same}" is on Cortex already`);
           return { folder, board: toBring(readSaved(join(tree, folder)), folder, colors) };
         });
-        return { boards: await add(repository, boards, by) };
+        return { boards: await add(repository, boards, { by, replaceStarter }) };
       });
     },
   };

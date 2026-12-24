@@ -5,6 +5,7 @@ import {
   type BackedUpBoard,
   type Backups,
   type BucketStatus,
+  type ConnectBackupInput,
   type DeployKeyCheck,
   type SessionInfo,
 } from "@repo/contracts";
@@ -164,6 +165,17 @@ export function imagesLeft({ images }: BucketStatus): string | null {
 
 export const PUBLIC_REPOSITORY =
   "This repository is public: anybody can read your boards in it. Make it private on GitHub, under Settings → General.";
+
+/** What the owner is told, and has to go on with, before anything goes to a repository that may not be private. */
+export const OPEN_REPOSITORY: Record<NonNullable<ConnectBackupInput["evenIf"]>, string> = {
+  public: PUBLIC_REPOSITORY,
+  unknown:
+    "GitHub didn't say whether this repository is private. If it is public, anybody can read your boards in it. Look on GitHub first.",
+};
+
+/** What boards brought back do to a Cortex that has only the empty board it started with. */
+export const starterMakesWay = (boards: number): string =>
+  `The empty board you started with makes way for ${boards === 1 ? "it" : "them"}, and Cortex's settings and automations are replaced by the backup's.`;
 
 /** GitHub's page for a new repository, filled in: private, and named after the product. */
 export const NEW_REPOSITORY_URL = `https://github.com/new?${new URLSearchParams({

@@ -200,13 +200,17 @@ board. A run:
    anyway. A backup that was pushed and has since been taken off GitHub isn't pushed again.
 3. **Moves a flat backup** into a folder, in a commit of its own ([The repository](#the-repository)).
 4. **Writes every board** into its folder, one after the other, with the server answering in between.
-5. **Commits once**, only if something changed (`Back up: 2 tasks changed, 1 added`), and pushes.
+5. **Commits once**, only if something changed (`Back up: 2 tasks changed, 1 added`), and pushes. It adds files that a
+   `.gitignore` names too (`git add --force`), the repository's or the computer's own, or a rule such as `build/` or `*.png`
+   would leave out a board's folder or its images while the run says all is well.
 
 - **Which boards:** all of them, archived ones too, but none that a [move of the server](server-moves.md) took elsewhere. The
   empty board a new Cortex starts with gets no folder while the repository has other boards': it makes way for those
   [brought back](#boards-that-arent-here). While the server moves away, nothing runs.
 - **A board that can't be read** doesn't stop the rest. Its folder stays as it was last saved, and the status names the board
-  and since when. A run in which no board could be read has failed.
+  and since when. A run in which no board could be read has failed. One that fails halfway through its folder is put back,
+  and its folder is left out of the commit in any case (`except` in `commitAll`), so half a board is never saved over its last
+  good backup, also when git can't put it back.
 - **What is kept** between runs is in `server.sqlite` (`cortexBackup/state.ts`), so it survives a restart and comes along when
   the server moves: the repository, the last good run, since when it fails and why, the boards that couldn't be read, each
   board's folder, and which boards were brought back from which folder. The key is beside it in the server's
@@ -265,7 +269,7 @@ owner, reading included, since it holds every task of every board:
 | `POST …/run`               | Backs up now. A failure is in the status it returns                                                                                              |
 | `POST …/key` (`{repository}`) | Makes the next key, or returns the one still waiting for that repository                                                                      |
 | `POST …/check`             | Says whether that key can push: `ready`, `key_missing`, `read_only`, `not_found` or `error`, what the repository holds, and whether it is public |
-| `POST …/connect`           | Checks again, uses that key from now on and runs the first backup                                                                                |
+| `POST …/connect` (`publicKey`, `evenIf`) | Checks again, uses that key from now on and runs the first backup                                                                  |
 | `DELETE …/repository`      | Stops backing up, and forgets the keys and the clone. The repository keeps its backups                                                           |
 
 - **The check** is a `git push --dry-run` to a branch that doesn't exist (`githubKeys.ts`). GitHub refuses a read-only key
@@ -276,8 +280,11 @@ owner, reading included, since it holds every task of every board:
 - **git runs apart from the computer's own setup** (`deployKey.ts`): no git config or logins but the key, SSH only, and
   GitHub's host keys pinned in the code, so another server can't pose as GitHub. The private key is on disk only while a
   command runs, in the temp folder.
-- **A public repository** works once the user has said **Back up anyway**; nothing is sent before. Cortex asks GitHub as a
-  stranger would when it checks the key and after each backup, so one made public later is noticed too.
+- **A public repository** works once the user has said **Back up anyway**; nothing is sent before. So does one of which
+  GitHub didn't say whether it is private. The server holds to that itself (`agreedTo` in contracts): `connect` names the key
+  the user was shown, which is for one repository, and what they went on with (`evenIf`: `public` or `unknown`), and is
+  refused when its own last check finds more than that. Cortex asks GitHub as a stranger would when it checks the key and
+  after each backup, so one made public later is noticed too.
 
 ### Restoring
 
@@ -287,11 +294,11 @@ bring back, while the server runs.
 | Route                                              | What it does                                                                                   |
 | -------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
 | `GET /api/backup/boards`                           | The boards in the repository as of the last pull, and which of them are on Cortex              |
-| `GET …/history?folder=`                            | The last 200 commits that saved a board                                                        |
+| `GET …/history?folder=&before=`                    | The commits that saved a board, newest first, 200 at a time: those `before` the last one of the page before |
 | `GET …/diff?folder=&commit=`                       | The tasks of a backup that its board lacks, or has with other contents; one in the trash counts as lacking (events don't count) |
 | `POST …/restore-tasks` (`folder`, `commit`, `numbers`) | Puts tasks back, each on its own: one failing doesn't stop the rest                        |
-| `POST …/restore-board` (`folder`, `commit`)        | Puts the whole board back, or adds it when it isn't on Cortex                                  |
-| `POST …/bring-back` (`folders`)                    | Adds boards that aren't on Cortex as they were last saved: all of them, or none                |
+| `POST …/restore-board` (`folder`, `commit`, `replaceStarter`) | Puts the whole board back, or adds it when it isn't on Cortex                       |
+| `POST …/bring-back` (`folders`, `replaceStarter`)  | Adds boards that aren't on Cortex as they were last saved: all of them, or none                |
 
 - **Which board a folder is of** goes by the id in its manifest. An older manifest has no name, so its folder's name is shown.
 - **Reading a commit.** `history` follows the folder's manifest (`git log --follow`) to the names it had before and to the flat
@@ -312,6 +319,8 @@ bring back, while the server runs.
   publishes `board.reset`, and open boards refetch everything ([live-sync](live-sync.md)). It is synchronous from the VACUUM
   to the commit, so no scheduler tick or request writes in between; an agent run already going carries on against the restored
   board.
+- **The window waits** for the comparison with the board (`diff`) before it restores the whole of one that is here, as that
+  tells which tasks [would come back twice](#moving-a-project-to-another-board). One that failed can be tried again.
 - **An archived board** is read-only, so neither is done to it: restore it under Boards first.
 
 #### Boards that aren't here
@@ -326,10 +335,13 @@ halfway. So:
 - **Each is a new board**, with an id and a folder of its own from the next backup on. Two computers therefore never write to
   one folder. The folder it came from stays, and Cortex remembers what was made from it (`broughtBack`), so it isn't offered
   again while that board is here.
-- **The untouched starter board makes way** for them.
+- **The untouched starter board makes way** for them, when the window said so. It counts as untouched with settings, Sail's
+  switches or automations already set, which the first board's then replace. So the windows warn of both while `starter` in
+  `GET /api/backup` is true, and send `replaceStarter` with it. Without that the boards come beside the starter board, and
+  what is set stays.
 - **Sail pauses** for every board when it is on here or in a board that comes, and the window says so.
-- **The shared settings** come with the first board only, and only onto a Cortex nobody has set up
-  ([ADR 0050](../decisions/0050-the-boards-of-a-server-share-one-set-of-settings.md)).
+- **The shared settings** come with the first board only, and only when the starter board makes way or nobody has set up
+  this Cortex ([ADR 0050](../decisions/0050-the-boards-of-a-server-share-one-set-of-settings.md)).
 - An archived board comes back archived.
 
 #### A board from before Cortex
