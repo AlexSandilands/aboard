@@ -125,6 +125,35 @@ export function followBoardReads(queryClient: QueryClient): {
   };
 }
 
+/**
+ * Reads what `devices.changed` refetches once more when that was missed during its first read. Invalidating a query that
+ * has no data yet joins the read under way, whose answer may be from before the change, and these never go stale: a
+ * device would stay without the permission it was just given, or keep showing the one it lost. `missed` is for the event
+ * and for a reconnect, before their caller invalidates.
+ */
+export function followDeviceReads(queryClient: QueryClient): { missed(): void; stop(): void } {
+  const cache = queryClient.getQueryCache();
+  const older = new Set<string>();
+  const stop = cache.subscribe(({ type, query }) => {
+    if (type === "removed") older.delete(query.queryHash);
+    if (type !== "updated" || query.state.fetchStatus !== "idle" || !older.delete(query.queryHash)) return;
+    // One that failed says so itself, and the next try is new enough.
+    if (query.state.status !== "error") {
+      void queryClient.invalidateQueries({ queryKey: query.queryKey, exact: true });
+    }
+  });
+  return {
+    missed() {
+      for (const queryKey of EVENT_REFETCHES["devices.changed"] ?? []) {
+        for (const { queryHash, state } of cache.findAll({ queryKey })) {
+          if (state.fetchStatus === "fetching" && state.data === undefined) older.add(queryHash);
+        }
+      }
+    },
+    stop,
+  };
+}
+
 /** The stream closed: the board itself may be gone (deleted, archived), which only the boards list says. */
 export async function refetchAfterStreamClosed(queryClient: QueryClient): Promise<void> {
   await queryClient.invalidateQueries({ queryKey: queryKeys.boards });

@@ -1,7 +1,13 @@
 import type { BoardEvent } from "@repo/contracts";
 import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import { describe, expect, it } from "vitest";
-import { EVENT_REFETCHES, RECONNECT_REFETCHES, followBoardReads, refetchAfterStreamClosed } from "./liveSync.logic";
+import {
+  EVENT_REFETCHES,
+  RECONNECT_REFETCHES,
+  followBoardReads,
+  followDeviceReads,
+  refetchAfterStreamClosed,
+} from "./liveSync.logic";
 import { queryKeys } from "./queryKeys";
 
 const covered = (key: ReadonlyArray<unknown>) =>
@@ -148,6 +154,77 @@ describe("followBoardReads", () => {
     reads[1]!("new title");
     await settle();
     expect(client.getQueryData(queryKeys.board)).toBe("new title");
+    done();
+  });
+});
+
+describe("followDeviceReads", () => {
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+  type Session = { canManage: boolean };
+
+  /** The session with an observer, as the page has, whose reads the test answers one by one. */
+  function session(initial?: Session) {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+    if (initial) client.setQueryData(queryKeys.session, initial);
+    const reads: Array<{ land: (value: Session) => void; fail: (error: Error) => void }> = [];
+    const observer = new QueryObserver<Session>(client, {
+      queryKey: queryKeys.session,
+      queryFn: () => new Promise<Session>((land, fail) => reads.push({ land, fail })),
+    });
+    const unsubscribe = observer.subscribe(() => {});
+    const follow = followDeviceReads(client);
+    /** As useBoardEvents does for the event. */
+    const changed = async () => {
+      follow.missed();
+      for (const queryKey of EVENT_REFETCHES["devices.changed"]!) void client.invalidateQueries({ queryKey });
+      await settle();
+    };
+    const canManage = () => client.getQueryData<Session>(queryKeys.session)?.canManage;
+    const done = () => {
+      follow.stop();
+      unsubscribe();
+      client.clear();
+    };
+    return { reads, changed, canManage, done };
+  }
+
+  it.each([
+    ["allowed", false, true],
+    ["no longer allowed", true, false],
+  ])("ends with what is so now when the device is %s during the first read", async (_, before, after) => {
+    const { reads, changed, canManage, done } = session();
+    await changed();
+    await changed();
+    expect(reads).toHaveLength(1);
+    reads[0]!.land({ canManage: before });
+    await settle();
+    expect(reads).toHaveLength(2);
+    reads[1]!.land({ canManage: after });
+    await settle();
+    expect(canManage()).toBe(after);
+    expect(reads).toHaveLength(2);
+    done();
+  });
+
+  it("adds no read when nothing changed, nor to the one a change starts once it is loaded", async () => {
+    const first = session();
+    first.reads[0]!.land({ canManage: true });
+    await settle();
+    expect(first.reads).toHaveLength(1);
+    await first.changed();
+    first.reads[1]!.land({ canManage: false });
+    await settle();
+    expect(first.canManage()).toBe(false);
+    expect(first.reads).toHaveLength(2);
+    first.done();
+  });
+
+  it("leaves a first read that failed to Try again", async () => {
+    const { reads, changed, done } = session();
+    await changed();
+    reads[0]!.fail(new Error("no server"));
+    await settle();
+    expect(reads).toHaveLength(1);
     done();
   });
 });

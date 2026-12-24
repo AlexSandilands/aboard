@@ -53,7 +53,13 @@ import { boardKnown } from "~/lib/boardAddress";
 import { clockOf, type BoardClock } from "~/lib/boardClock.logic";
 import { snapshotCardRects } from "~/components/board/cardMotion";
 import { applyBoardEvent, eventMovesCards } from "./boardReducer";
-import { EVENT_REFETCHES, RECONNECT_REFETCHES, followBoardReads, refetchAfterStreamClosed } from "./liveSync.logic";
+import {
+  EVENT_REFETCHES,
+  RECONNECT_REFETCHES,
+  followBoardReads,
+  followDeviceReads,
+  refetchAfterStreamClosed,
+} from "./liveSync.logic";
 import { isOffline, useConnection } from "./connection";
 import { type ManageState, OFFLINE_GRACE_MS, SILENCE_MS, manageState, reconnectDelay } from "./connection.logic";
 import { withPendingSettingsWrites } from "./settingsWrites";
@@ -704,6 +710,7 @@ export function useBoardEvents() {
     let silenceTimer: ReturnType<typeof setTimeout> | undefined;
     const connection = useConnection.getState();
     const boardReads = followBoardReads(queryClient);
+    const deviceReads = followDeviceReads(queryClient);
 
     const lost = () => {
       connection.send("lost");
@@ -724,11 +731,13 @@ export function useBoardEvents() {
       if (wasOffline) {
         // Away for longer than a blink: anything may have changed, the lists no event covers included.
         boardReads.resync();
+        deviceReads.missed();
         void queryClient.invalidateQueries();
       } else if (connectedOnce) {
         // Down for a blink: any event may have been missed, so everything an event keeps fresh is read again. The
         // stream also ends when its board is archived, restored or deleted, which the boards list says.
         boardReads.resync();
+        deviceReads.missed();
         for (const queryKey of RECONNECT_REFETCHES) void queryClient.invalidateQueries({ queryKey });
       }
       connectedOnce = true;
@@ -742,6 +751,7 @@ export function useBoardEvents() {
         board ? applyBoardEvent(board, event) : board,
       );
       boardReads.heard(event);
+      if (event.type === "devices.changed") deviceReads.missed();
       for (const queryKey of EVENT_REFETCHES[event.type] ?? []) void queryClient.invalidateQueries({ queryKey });
       // The server pairs every task.upserted with a task.detail_changed, so detail only listens to the latter.
       if (event.type === "task.detail_changed") {
@@ -830,6 +840,7 @@ export function useBoardEvents() {
     return () => {
       stopped = true;
       boardReads.stop();
+      deviceReads.stop();
       window.removeEventListener("offline", onOffline);
       window.removeEventListener("online", onOnline);
       clearTimeout(retryTimer);
