@@ -273,6 +273,7 @@ export const registerAutomationTools: ToolRegistrar = (server, { services, ctx }
         const custom = customOf(services, args.automation);
         const request = services.automationRequests.get(custom.id);
         const lines = [listLine(services, custom), ""];
+        if (custom.offBecause) lines.push(`After an update, the user has to check it: ${custom.offBecause}`, "");
         if (request) lines.push(...requestText(ctx, request), "");
         if (request?.kind === "change") {
           lines.push("The version asked for:", ...definitionText(request.next), "");

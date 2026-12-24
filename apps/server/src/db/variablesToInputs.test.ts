@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { brandEnv, checkCustomDefinition, CustomAction, CustomTrigger } from "@repo/contracts";
 import { type Db, migrate, openDatabase } from "./database.ts";
+import { createSailCustomRepo } from "./repos/sailCustom.ts";
+import { createSql } from "./repos/sql.ts";
 
 const AT = "2026-12-01T09:00:00.000Z";
 const dbs: Db[] = [];
@@ -152,6 +154,31 @@ describe("a variable an automation reads", () => {
       prompt: "{{inputs.days}} {{inputs.days_2}}",
       inputs: [own, input("days_2", "Days", "3")],
     });
+  });
+
+  it.each([
+    ["for the board", { constructor: "BRD" }, {}],
+    ["in its project only", {}, { constructor: "BRD" }],
+  ])("may be called constructor, set %s", (_where, board: Values, own: Values) => {
+    const b = boardWith(board, { Api: own });
+    b.custom(agent("Say {{vars.constructor}} and {{vars.constructor}}"));
+    b.on("", "on");
+    const { because, modes } = b.read();
+    expect(createSailCustomRepo(createSql(b.db)).get("c1")!.action).toMatchObject({
+      prompt: "Say {{inputs.constructor}} and {{inputs.constructor}}",
+      inputs: [input("constructor", "Constructor", "BRD")],
+    });
+    expect({ because, modes }).toEqual({ because: null, modes: { board: "on" } });
+  });
+
+  it("called constructor has no value where it has none", () => {
+    const b = boardWith({}, { Api: { constructor: "API" }, Blog: {} });
+    b.custom(agent("Say {{vars.constructor}}"));
+    b.on("", "on");
+    const { action, because, modes } = b.read();
+    expect(action.inputs).toEqual([input("constructor", "Constructor", "API")]);
+    expect(modes).toEqual({ board: "on", blog: "off" });
+    expect(because).toContain("`constructor` was `API` and not set in Blog.");
   });
 
   it("leaves an automation that reads none as it was, and takes the variables away", () => {
@@ -391,6 +418,7 @@ describe("a change that waits for a yes", () => {
     const { proposal, because } = b.read();
     expect(proposal.definition.action).toEqual(action);
     expect(proposal.note).toMatch(/its script reads them in a way .* Ask for a version that reads inputs instead\./);
+    expect(proposal.blocked).toMatch(/its script reads them in a way .* Ask for a version that reads inputs instead$/);
     expect(because).toBeNull();
   });
 
@@ -398,7 +426,7 @@ describe("a change that waits for a yes", () => {
     const b = boardWith({}, { Api: { key: "ONE" }, Blog: { key: "TWO" } });
     b.custom(agent("Say {{vars.key}}"), { definition: null, note: "" });
     expect(b.read().proposal.note).toBe(
-      "Variables are gone, and `key` had a different value in each project. Fill in its input once this is applied. `key` was `ONE` in Api and `TWO` in Blog.",
+      "Variables are gone, and `key` had a different value in each project. Fill in its input before you say yes. `key` was `ONE` in Api and `TWO` in Blog.",
     );
   });
 });

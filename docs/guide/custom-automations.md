@@ -332,7 +332,8 @@ automation reads became one of its inputs, holding the value it had for all proj
 shared. In a project where the value was another one, or there was none, the automation was switched off. One whose
 script reads its variables in a way that couldn't be changed safely was switched off everywhere: change the script to
 read `inputs`, then switch it back on. The automation's page says what happened and what the other values were, until you
-edit it or switch it on, so note them down first if you want an automation for each value.
+edit it or switch it on, so note them down first if you want an automation for each value. Until then you can't switch it
+on by saying yes to your connector, nor on its review page: open it with **Edit**, check it and save it.
 
 ## Commands and scripts run on your machine
 

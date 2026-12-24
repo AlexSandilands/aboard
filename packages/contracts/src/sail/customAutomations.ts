@@ -255,6 +255,8 @@ export const AutomationProposal = z.object({
   note: z.string().default(""),
   /** The skill the file brought, kept in the board's skills on the owner's yes and named by the action then. */
   skill: z.object({ name: SkillName, body: SkillBody }).nullable().default(null),
+  /** Why no yes can be given to it as it is: an update couldn't convert it (db/variablesToInputs.ts). A new version can. */
+  blocked: z.string().optional(),
   by: Requester,
   at: z.string(),
 });
@@ -947,20 +949,41 @@ export function checkCustomDefinition(def: Pick<CustomDefinition, "trigger" | "f
     if (named) return notFilledIn(named, "Shell commands aren't", "them", false);
   }
   const text = action.kind === "agent" ? (action.check?.body ?? "") : "body" in action ? action.body : action.command;
-  if (READS_VARIABLES.test(text)) {
+  const language =
+    action.kind === "agent" ? (action.check?.language ?? "sh") : action.kind === "script" ? action.language : "sh";
+  const reads = readsVariables(text, language);
+  if (reads) {
     const what = action.kind === "agent" ? "check script" : action.kind === "script" ? "script" : "command";
     return `The ${what} reads variables, which are gone: give the automation an input, and read ${inputEnvName("<name>")}${
       action.kind === "shell" ? "" : " (or ctx.inputs)"
-    }`;
+    }${reads === "perhaps" ? ". If vars is a name of your own there, call it something else" : ""}`;
   }
   return null;
 }
 
-/** How a script or command read an automation variable, back when there were any: it would find nothing now. */
+/** How a script or command read an automation variable, back when there were any, as the app wrote it. */
 const READS_VARIABLES = new RegExp(
   `\\b${brandEnv("VAR_")}|\\bctx\\s*(?:\\??\\.vars\\b(?!\\s*\\()|\\[\\s*["']vars["'])`,
   "i",
 );
+/** The same off what stdin was read into under another name: `data['vars']`, and `const { vars } = data`. */
+const READS_BY_INDEX = [
+  /[\w$)\]]\s*(?:\?\.)?\[\s*["']vars["']\s*\]/i,
+  /\b(?:const|let|var)\s*\{[^{}]*\bvars\b[^{}]*\}\s*=/,
+];
+/** `context.vars.key`. In a shell a dot is a file's name (`prod.vars.yml`), and only jq reads one: `.vars.key`. */
+const READS_AS_MEMBER = /[\w$)\]]\s*\??\.vars\b(?!\s*\()/i;
+const READS_IN_JQ = /(?<![\w/)\]}.])\.vars(?:\.[a-z_]|\[)/;
+
+/**
+ * Whether a script reads an automation variable, and would find nothing: "perhaps" when it may be a name of its own.
+ * The update that converted stored ones (db/variablesToInputs.ts) leaves none of these behind.
+ */
+function readsVariables(text: string, language: CustomScriptLanguage): "yes" | "perhaps" | null {
+  if (READS_VARIABLES.test(text)) return "yes";
+  const others = [...READS_BY_INDEX, language === "sh" ? READS_IN_JQ : READS_AS_MEMBER];
+  return others.some((read) => read.test(text)) ? "perhaps" : null;
+}
 
 /** Why a script or command can't name a placeholder, and what to read instead. */
 function notFilledIn(named: string, subject: string, them: string, isScript: boolean): string {

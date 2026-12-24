@@ -1911,11 +1911,16 @@ it too:
   counts as one.
 - `offBecause` on the automation says why it was switched off, and what the values were that its inputs don't hold, as
   they are gone from everywhere else. Its page shows it until the user edits the automation or switches it on.
+  `get_automation` shows it too, and until then no yes switches the automation on
+  ([Cortex](cortex.md#automations-agents-write)): it would go back on where it was, with a value that isn't that project's.
 - A proposed change has no switches of its own, so the same text goes at the top of its note, which the user reads
-  before saying yes.
+  before saying yes. One whose script couldn't be converted gets `proposal.blocked` as well, and can't be applied: a new
+  version takes its place.
 
-An automation, a file or a draft that reads a variable as they were documented (`{{vars.x}}`, `ctx.vars`, `ctx["vars"]`,
-`<PREFIX>_VAR_X`) can't be saved, and is told to use an input (`checkCustomDefinition`).
+An automation, a file or a draft that reads a variable (`{{vars.x}}`, `ctx.vars`, `ctx["vars"]`, `<PREFIX>_VAR_X`) can't be
+saved, and is told to use an input (`checkCustomDefinition`). A script may have read stdin into any name, so `data["vars"]`,
+`context.vars`, `const { vars } = context` and jq's `.vars.x` are refused too; if `vars` is a name of the script's own
+there, it needs another one.
 
 #### Check scripts
 

@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import {
   ANY_MACHINE,
   awaitsFirstYes,
+  checkCustomDefinition,
   customAutomationId,
   customAutomationKey,
   customBlockedReason,
@@ -253,13 +254,19 @@ export function createAutomationRequestsService(
     const live = change !== null && (everywhere || own !== undefined || running.length > 0);
     const switches = !change || live;
     const blocked = switches ? customBlockedReason(next.action) : null;
+    // Where an update switched it off, going back there would run it with a value that isn't that project's, or none. An
+    // edit clears it, and so does the switch on its page, which the reason is shown beside.
+    const unsettled =
+      !change && custom.offBecause
+        ? `An update changed what it runs with. Look at it on its page on the board, and save it there once it is right: ${custom.offBecause.replace(/\.$/, "")}`
+        : null;
     const refusal = elsewhere
       ? `It is for projects of the board "${elsewhere.name}": say yes to it there`
       : lost
         ? proposal
           ? "The projects it was asked for are archived or gone"
           : "Where it was on is archived or gone: switch it on where you want it in Settings → Automations"
-        : blocked;
+        : (proposal?.blocked ?? unsettled ?? checkCustomDefinition(next) ?? blocked);
     const where = projects.map((p) => {
       const machine = machineIn(custom, next, p);
       const epics = epicsOf(p.id);

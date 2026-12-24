@@ -112,20 +112,22 @@ function convert(
 ): {
   action: Action;
   reads: Map<string, boolean>;
-  names: Values;
+  names: Map<string, string>;
   unsafe: string | null;
 } {
   const inputs = action.inputs ?? [];
   const taken = new Set(inputs.map((input) => input.name));
   const reads = new Map<string, boolean>();
-  const names: Values = {};
+  // Not an object: `constructor` is a name a variable could have.
+  const names = new Map<string, string>();
   const rename: Rename = (name, needed) => {
     reads.set(name, needed || (reads.get(name) ?? false));
-    if (names[name]) return names[name];
+    const named = names.get(name);
+    if (named) return named;
     let next = name;
     for (let n = 2; taken.has(next); n += 1) next = `${name.slice(0, NAME_MAX - `_${n}`.length)}_${n}`;
     taken.add(next);
-    names[name] = next;
+    names.set(name, next);
     return next;
   };
   let next: Action;
@@ -158,7 +160,9 @@ function convert(
   return { action: next, reads, names, unsafe };
 }
 
-const has = (values: Values, name: string): boolean => Object.hasOwn(values, name);
+/** A variable's value, or undefined: only one that was set, never what every object has (`constructor`). */
+const valueIn = (values: Values, name: string): string | undefined =>
+  Object.hasOwn(values, name) ? values[name] : undefined;
 const isBlank = (value: string | undefined): boolean => value === undefined || value.trim() === "";
 
 /** A variable's label as an input: `jira_key` is "Jira key". */
@@ -228,8 +232,11 @@ interface Settled {
   were: string[];
 }
 
-/** What the user has to know, of an automation (then it is off there) or of a change that waits for a yes; or null. */
-function whatIsWrong(unsafe: string | null, settled: Settled, proposed: boolean): string | null {
+/**
+ * What the user has to know, or null: of an automation (then it is off there), or of what waits for a yes, a `change` to
+ * one or a `new` one.
+ */
+function whatIsWrong(unsafe: string | null, settled: Settled, proposed: "change" | "new" | null): string | null {
   const { several, none, other, were } = settled;
   const say = (text: string) => [text, ...were].join(" ");
   if (unsafe !== null) {
@@ -243,8 +250,9 @@ function whatIsWrong(unsafe: string | null, settled: Settled, proposed: boolean)
       ...(several.length > 0 ? [`${quoted(several)} had a different value in each project`] : []),
       ...(none.length > 0 ? [`${quoted(none)} had no value`] : []),
     ].join(", and ");
-    const then = proposed ? "once this is applied" : "then switch it on";
-    return say(`Variables are gone, and ${why}. Fill in ${its(missing)}${proposed ? " " : ", "}${then}.`);
+    const then =
+      proposed === "change" ? " once this is applied" : proposed ? " before you say yes" : ", then switch it on";
+    return say(`Variables are gone, and ${why}. Fill in ${its(missing)}${then}.`);
   }
   if (other.length === 0) return null;
   const where = listed(other.map((project) => project.title));
@@ -276,7 +284,10 @@ export function variablesToInputs(db: Db): void {
   const now = new Date().toISOString();
   const everyName = [...new Set([board, ...projects.map((p) => p.values)].flatMap((values) => Object.keys(values)))];
   const allWere = everyName.map((name) => {
-    const valueOf: ValueOf = (values) => (isBlank(values[name]) ? null : values[name]!);
+    const valueOf: ValueOf = (values) => {
+      const value = valueIn(values, name);
+      return isBlank(value) ? null : value!;
+    };
     const value = valueOf(board);
     const differ = projects.filter((p) => valueOf(p.values) !== value);
     return value === null && differ.length === 0 ? `\`${name}\` was blank.` : wasText(name, value, differ, valueOf);
@@ -305,7 +316,11 @@ export function variablesToInputs(db: Db): void {
     );
 
     /** What the variables an action reads come to as inputs, which hold one value each. */
-    const settle = (reads: ReadonlyMap<string, boolean>, names: Values, unsafe: string | null): Settled => {
+    const settle = (
+      reads: ReadonlyMap<string, boolean>,
+      names: ReadonlyMap<string, string>,
+      unsafe: string | null,
+    ): Settled => {
       const among = runsIn.length > 0 ? runsIn : projects;
       const inputs: Input[] = [];
       const several: string[] = [];
@@ -314,8 +329,10 @@ export function variablesToInputs(db: Db): void {
       const were: string[] = [];
       for (const [name, needed] of reads) {
         // A read that can do without takes a blank value for one, and none for none.
-        const valueOf: ValueOf = (values) =>
-          (needed ? isBlank(values[name]) : !has(values, name)) ? null : values[name]!;
+        const valueOf: ValueOf = (values) => {
+          const value = valueIn(values, name);
+          return needed && isBlank(value) ? null : (value ?? null);
+        };
         const distinct = (of: readonly Project[]) => [
           ...new Set(of.map((p) => valueOf(p.values)).filter((value) => value !== null)),
         ];
@@ -331,7 +348,7 @@ export function variablesToInputs(db: Db): void {
         }
         // One that isn't there, and is read as if it may not be, goes on doing without.
         if (value === null && !needed && found.length === 0) continue;
-        inputs.push({ name: names[name]!, label: labelOf(name), type: "text", default: "", value: value ?? "" });
+        inputs.push({ name: names.get(name)!, label: labelOf(name), type: "text", default: "", value: value ?? "" });
       }
       return {
         inputs,
@@ -373,6 +390,7 @@ export function variablesToInputs(db: Db): void {
     const proposal = parsed(row.proposal_json) as {
       definition?: { action?: Action } | null;
       note?: string;
+      blocked?: string;
     } | null;
     const warn = (warning: string | null) => {
       if (proposal && warning) proposal.note = [warning, proposal.note?.trim()].filter(Boolean).join("\n\n");
@@ -382,16 +400,20 @@ export function variablesToInputs(db: Db): void {
       const found = settle(change.reads, change.names, change.unsafe);
       if (!change.unsafe) {
         proposal.definition.action = { ...change.action, inputs: [...(change.action.inputs ?? []), ...found.inputs] };
+      } else {
+        // The note can be read past, and this would run without the values it reads. A new version takes its place.
+        proposal.blocked = `Variables are gone, and ${change.unsafe}. Ask for a version that reads inputs instead`;
       }
-      warn(whatIsWrong(change.unsafe, found, true));
+      warn(whatIsWrong(change.unsafe, found, "change"));
     } else if (proposal) {
-      // A new automation that waits for its first yes: the change is the automation itself.
-      warn(whatIsWrong(converted.unsafe, settled, true));
+      // A new automation that waits for its first yes: the change is the automation itself, whose `off_because` holds the
+      // yes back until the user has edited it.
+      warn(whatIsWrong(converted.unsafe, settled, "new"));
     }
     db.prepare("UPDATE sail_custom SET action_json = ?, proposal_json = ?, off_because = ? WHERE id = ?").run(
       JSON.stringify(next),
       proposal ? JSON.stringify(proposal) : null,
-      whatIsWrong(converted.unsafe, settled, false),
+      whatIsWrong(converted.unsafe, settled, null),
       row.id,
     );
   }

@@ -535,7 +535,25 @@ describe("where an action runs", () => {
     const hourly = { kind: "schedule", schedule: { kind: "hourly", everyHours: 1 } };
     expect(problem({ kind: "agent", prompt: "Do {{item.key}}", check }, hourly)).toMatch(/The check script reads/);
     // A script's own names aren't variables.
-    expect(script("node", "config.vars.x; const vars = 1; process.env." + brandEnv("VARIANT"))).toBeNull();
+    expect(script("node", "const vars = 1; vars.x; process.env." + brandEnv("VARIANT"))).toBeNull();
+    expect(script("python", "print(vars(args), 'group_vars')")).toBeNull();
+    expect(script("sh", "ansible-playbook -e @prod.vars.yml && . ./.vars")).toBeNull();
+  });
+
+  it.each([
+    ["python", "data = json.load(sys.stdin)\nprint(data['vars']['key'])"],
+    ["python", 'print(json.load(sys.stdin)["vars"].get("key"))'],
+    ["node", "const k = context.vars.key;"],
+    ["node", "const k = context?.vars?.key;"],
+    ["node", "const { task, vars } = context;"],
+    ["powershell", "$k = $data.vars.key"],
+    ["sh", "key=$(jq -r '.vars.key')"],
+  ])("refuses a read whatever the script calls what it was sent, in %s: %s", (language, body) => {
+    const trigger = CustomTrigger.parse({ kind: "blocker_finished" });
+    const action = CustomAction.parse({ kind: "script", language, body });
+    expect(checkCustomDefinition({ trigger, filters: { labels: [], epicTasks: true }, action })).toMatch(
+      /reads variables, which are gone.*If vars is a name of your own there, call it something else$/,
+    );
   });
 });
 
