@@ -355,7 +355,7 @@ function BoardsCard({ list }: { list: BoardList }) {
   );
 }
 
-/** Settings › Server › Boards: the boards of this server (docs/features/boards.md#the-boards-page). */
+/** Settings › Boards: the boards of this server (docs/features/boards.md#the-boards-page). */
 export function BoardsSection() {
   const boards = useBoards();
   const [making, setMaking] = useState(false);

@@ -199,7 +199,7 @@ export function createLaunchHandOver(deps: {
       project.workspaceRoot || project.repository
         ? fleet.checkouts(machine.id)?.find((c) => c.projectId === project.id)
         : undefined;
-    const projects = `Settings › Fleet › ${machine.name} › Projects`;
+    const projects = `Settings › Cortex › ${machine.name} › Projects`;
     if (checkout?.state === "not-set-up") {
       throw new AppError(
         "CONFLICT",

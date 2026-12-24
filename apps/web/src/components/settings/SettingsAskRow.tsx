@@ -42,7 +42,7 @@ export function SettingsAskRow({
   /** Click or Enter: asks, tries again after a failure, or goes to the setting. */
   onActivate: () => void;
   onHover: () => void;
-  /** Opens `status.setUp`: the provider's CLI path, or Settings → Agents → Providers. */
+  /** Opens `status.setUp`: the provider's CLI path, or Settings → Providers. */
   onSetUp: () => void;
   /** The machines it can run on; with more than one, the row offers to pick. */
   machines: readonly { id: string; name: string }[];

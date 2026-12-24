@@ -1,4 +1,4 @@
-// Settings › Agents › Providers on each machine: what each machine's card says of where it stands and of each provider
+// Settings › Providers, on each machine: what each machine's card says of where it stands and of each provider
 // there, from the reports Cortex keeps (`GET /api/fleet/providers`, docs/features/plan-limits.md).
 import {
   PROVIDERS,

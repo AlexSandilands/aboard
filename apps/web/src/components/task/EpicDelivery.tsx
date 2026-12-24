@@ -86,7 +86,7 @@ export function EpicDeliveryControl({ epic }: { epic: EpicLike }) {
       {ready === false && value !== "integration" ? (
         <p className="text-2xs text-muted-foreground">
           An integration branch is made on GitHub, which this server isn&apos;t signed in to: Settings says how, under
-          Integrations › GitHub.
+          Source control &amp; issues › GitHub.
         </p>
       ) : null}
       {locked ? (

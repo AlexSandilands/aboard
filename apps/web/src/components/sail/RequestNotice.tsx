@@ -27,7 +27,7 @@ export function RequestNotice({ custom }: { custom: CustomAutomation }) {
             variant="outline"
             onClick={() =>
               void navigate({
-                to: "/settings/sail/custom/$customId/review",
+                to: "/settings/automations/custom/$customId/review",
                 params: { customId: custom.id },
                 state: FROM_SETTINGS_LIST,
               })

@@ -110,7 +110,7 @@ export async function machineT3Catalog(
 ): Promise<T3ModelCatalog> {
   const ready = machines.filter(machineT3Ready);
   if (ready.length === 0) {
-    throw needsRunner("Reading T3 Code's models", "Connect T3 Code on one of your machines, under Settings › Fleet.");
+    throw needsRunner("Reading T3 Code's models", "Connect T3 Code on one of your machines, under Settings › Cortex.");
   }
   let first: unknown = null;
   for (const machine of ready) {

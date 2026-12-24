@@ -67,5 +67,10 @@ export function createSailSettingsRepo(sql: Sql) {
         automation,
       );
     },
+    /** Every scope's row for it: the automation is gone. */
+    deleteAll(automation: string): void {
+      sql.run("DELETE FROM sail_settings WHERE automation = ?", automation);
+    },
   };
 }
+export type SailSettingsRepo = ReturnType<typeof createSailSettingsRepo>;

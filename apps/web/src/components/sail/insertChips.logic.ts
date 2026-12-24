@@ -92,7 +92,7 @@ export function insertChips({
     label: "vars",
     tone: "own",
     options: variables.map((name) => option(target, name, `{{vars.${name}}}`, variableEnvName(name), `vars.${name}`)),
-    empty: "No variables yet: add them in Settings → Sail, or on a project.",
+    empty: "No variables yet: add them in Settings → Agent controls, or on a project.",
   });
   if (inputs.length > 0) {
     chips.push({

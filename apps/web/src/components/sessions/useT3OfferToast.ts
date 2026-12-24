@@ -24,7 +24,7 @@ export function useT3OfferToast() {
       const details = error instanceof ApiError ? error.details : null;
       if (!MachineT3Offer.safeParse(details).success) return null;
       const hold = queryClient.getQueryData<BoardSnapshot>(queryKeys.board)?.tasks.find((t) => t.id === taskId)?.hold;
-      // The machines are read only on the Fleet page; a recent read is enough to tell whether T3 Code is connected.
+      // The machines are read only on the Cortex page; a recent read is enough to tell whether T3 Code is connected.
       let machines: FleetResponse | null = null;
       try {
         machines = await queryClient.fetchQuery({
@@ -33,7 +33,7 @@ export function useT3OfferToast() {
           staleTime: 10_000,
         });
       } catch {
-        // Not known: the action connects it, where the Fleet page says how it stands.
+        // Not known: the action connects it, where the Cortex page says how it stands.
       }
       const offer = MachineT3Offer.parse(details);
       return t3OfferAction(

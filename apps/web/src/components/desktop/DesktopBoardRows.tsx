@@ -8,7 +8,7 @@ import { choiceOf, cortexHost, listProblem, pickerOptions, shownValue } from "./
 import type { DesktopBoardsControl } from "./useDesktopBoards";
 
 /**
- * Settings › Desktop app's board rows: which of Cortex's boards the app shows, and how the app stands with that Cortex
+ * Settings › General › Desktop app's board rows: which of Cortex's boards the app shows, and how the app stands with that Cortex
  * (docs/features/desktop.md#boards-on-a-cortex). The tray has the same list.
  */
 export function DesktopBoardRows({ control }: { control: DesktopBoardsControl }) {

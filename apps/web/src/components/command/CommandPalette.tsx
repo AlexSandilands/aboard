@@ -39,11 +39,18 @@ import { Switch } from "~/components/ui/switch";
 import { toastManager } from "~/components/ui/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { useTheme } from "~/hooks/useTheme";
+import { desktopBridge } from "~/lib/desktopBridge";
 import { ApiError } from "~/lib/api";
 import { useCreateTask } from "~/state/mutations";
 import { useArchivedTasks, useBoard, useMovedTasks, useSettings, useTemplates } from "~/state/queries";
 import { type PaletteIntent, useDialogs, usePalette, usePanel } from "~/state/ui";
-import { settingsPaletteEntries } from "~/components/settings/shell/settingsNav.logic";
+import {
+  DESKTOP_ONLY_SECTIONS,
+  FIRST_SETTINGS_PAGE,
+  isPageShown,
+  settingsPaletteEntries,
+} from "~/components/settings/shell/settingsNav.logic";
+import { useSettingsSetup } from "~/components/settings/shell/useSettingsSetup";
 import { useShortcutLabel } from "~/components/layout/useKeybindings";
 import { useOpenSettings } from "~/components/settings/shell/settingsNavigation";
 import { useOpenStats } from "~/components/stats/useOpenStats";
@@ -268,6 +275,7 @@ function PaletteBody({ intent }: { intent: PaletteIntent }) {
   const lastProjectId = usePalette((s) => s.lastProjectId);
   const setLastProjectId = usePalette((s) => s.setLastProjectId);
   const openSettingsPage = useOpenSettings();
+  const settingsSetup = useSettingsSetup();
   const openStats = useOpenStats();
   const newTaskShortcut = useShortcutLabel("idea.new");
   const settingsShortcut = useShortcutLabel("settings.open");
@@ -376,7 +384,7 @@ function PaletteBody({ intent }: { intent: PaletteIntent }) {
     if (next === "" && view.kind === "browse") popView();
   }
 
-  function openSettings(target = "board"): void {
+  function openSettings(target?: string): void {
     closePalette();
     openSettingsPage(target);
   }
@@ -660,16 +668,17 @@ function PaletteBody({ intent }: { intent: PaletteIntent }) {
               setTheme(resolvedTheme === "dark" ? "light" : "dark");
             },
           },
-          // Sub-sections only once the user types, so the list without a query stays short.
+          // Sections only once the user types, so the list without a query stays short.
           ...settingsPaletteEntries()
-            .filter((entry) => entry.isGroup || query.trim())
+            .filter((entry) => isPageShown(entry.page, settingsSetup) && (entry.isPage || query.trim()))
+            .filter((entry) => desktopBridge() || !DESKTOP_ONLY_SECTIONS.has(entry.target))
             .map((entry): PaletteItem => ({
               value: `settings:${entry.target}`,
               title: entry.title,
               searchTerms: entry.searchTerms,
               icon: <SettingsIcon className={ITEM_ICON_CLASS} />,
-              // The shortcut opens Settings at its first page, which is Board.
-              shortcut: entry.target === "board" ? (settingsShortcut ?? undefined) : undefined,
+              // The shortcut opens Settings at its first page.
+              shortcut: entry.target === FIRST_SETTINGS_PAGE ? (settingsShortcut ?? undefined) : undefined,
               run: () => openSettings(entry.target),
             })),
         ];

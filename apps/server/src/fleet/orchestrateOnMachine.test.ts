@@ -178,7 +178,7 @@ describe("Orchestrate from a cloud server", () => {
     expect(state()).toMatchObject({ hold: "machine", wait: { reason: "no-machine" } });
     expect(() => requestOrchestrateRun(board.services, project.id, new Date())).toThrow("choose one first");
 
-    // Its own machine on the Sail page stands over the project's, which has none here.
+    // Its own machine on the Automations page stands over the project's, which has none here.
     asOwner(() => board.services.workPlaces.setOrchestrateMachine(project.id, machine.id));
     // Its slots go by the board's clock, not the machine's (ADR 0044).
     board.services.settings.update({ timeZone: "Asia/Tokyo" });

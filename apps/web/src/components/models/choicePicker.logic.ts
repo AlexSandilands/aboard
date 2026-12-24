@@ -136,7 +136,7 @@ export const findScanned = (
 ): AgentModel | undefined => (model ? scannedModels(scanned, harness).find((m) => m.value === model) : undefined);
 
 /**
- * Why a provider can't be picked here, or null: it isn't added or is switched off in Settings → Agents → Providers, or it
+ * Why a provider can't be picked here, or null: it isn't added or is switched off in Settings → Providers, or it
  * can't do what the operation needs.
  */
 export function providerDisabledReason(
@@ -148,8 +148,8 @@ export function providerDisabledReason(
     return `Only ${harnessLabel(input.lockedProvider)} models can be picked here.`;
   }
   const setting = input.settings.providers.find((p) => p.id === harness);
-  if (!setting) return `${label} isn't added. Add it in Settings → Agents → Providers.`;
-  if (!setting.enabled) return `${label} is switched off in Settings → Agents → Providers.`;
+  if (!setting) return `${label} isn't added. Add it in Settings → Providers.`;
+  if (!setting.enabled) return `${label} is switched off in Settings → Providers.`;
   if (!input.op) return null;
   if (!HEADLESS_HARNESSES.includes(harness)) return `${label} can't run the board's operations yet.`;
   const needs = [...new Set([...OPERATIONS[input.op].needs, ...(input.needs ?? [])])];
@@ -157,7 +157,7 @@ export function providerDisabledReason(
   if (needs.includes("userMcp")) {
     const mcp = mcpProviderOf(mcpContext(input), input.settings);
     if (!mcp) {
-      return `${OPERATIONS[input.op].label} uses your own MCP servers: choose the provider that runs them in Settings → Agents → Providers.`;
+      return `${OPERATIONS[input.op].label} uses your own MCP servers: choose the provider that runs them in Settings → Providers.`;
     }
     if (mcp.provider !== harness) {
       return `It uses your own MCP servers, which run on ${harnessLabel(mcp.provider)} (${mcp.where}).`;

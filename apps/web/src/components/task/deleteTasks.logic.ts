@@ -8,7 +8,7 @@ export function deleteConfirmText(
 ): { title: string; description: string; confirmLabel: string } {
   const one = tasks.length === 1 ? tasks[0]! : null;
   const days = `${retentionDays} day${retentionDays === 1 ? "" : "s"}`;
-  const restore = `You can restore ${one ? "it" : "them"} from Settings → Recently deleted for ${days}.`;
+  const restore = `You can restore ${one ? "it" : "them"} from Settings → Tasks → Recently deleted for ${days}.`;
   return {
     title: one ? `Delete ${taskLabel(one)}?` : `Delete ${tasks.length} tasks?`,
     description: one

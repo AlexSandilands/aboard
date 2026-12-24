@@ -12,8 +12,7 @@ import type { AppContext } from "../../app.ts";
 import { actorOf, handle, parseBody, parseQuery } from "../respond.ts";
 
 /**
- * Git backup status, the repo's machine folders, "Back up now", and restoring from the backup repo's commits (Settings →
- * Board → Data → Restore). Putting one task back from a backup file is the CLI's (restore-task), with the server stopped.
+ * Git backup status, the repo's machine folders, "Back up now", and restoring from the backup repo's commits (Settings → Backups → Restore). Putting one task back from a backup file is the CLI's (restore-task), with the server stopped.
  */
 export function registerBackupRoutes(app: Hono, { integrations }: AppContext): void {
   app.get(

@@ -20,6 +20,14 @@ describe("RECONNECT_REFETCHES", () => {
     for (const keys of Object.values(EVENT_REFETCHES)) for (const key of keys) expect(covered(key)).toBe(true);
   });
 
+  it("reads an open automation's request again when another board is renamed or archived", async () => {
+    const queryClient = new QueryClient();
+    const request = [...queryKeys.customAutomations, "a1", "request"];
+    queryClient.setQueryData(request, { version: "Personal" });
+    for (const queryKey of EVENT_REFETCHES["boards.changed"]!) await queryClient.invalidateQueries({ queryKey });
+    expect(queryClient.getQueryState(request)?.isInvalidated).toBe(true);
+  });
+
   it("covers the board, every task's detail and the boards list", () => {
     expect(covered(queryKeys.board)).toBe(true);
     expect(covered(queryKeys.task("t1"))).toBe(true);

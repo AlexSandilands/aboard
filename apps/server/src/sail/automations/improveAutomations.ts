@@ -116,7 +116,7 @@ export function improveSkillText(
 ): { name: string; text: string } {
   if (skill.source === "builtin") return { name: BUILTIN_IMPROVE_SKILL_NAME, text: BUILTIN_IMPROVE_SKILL_BODY };
   const held = skills.find(skill.name);
-  if (!held) throw new Error(`the board holds no skill called ${skill.name} (Settings › Agents › Skills)`);
+  if (!held) throw new Error(`the board holds no skill called ${skill.name} (Settings › Skills)`);
   return { name: held.name, text: held.body };
 }
 
@@ -206,7 +206,7 @@ export function improveSkills(services: Services, projectId: string, automations
  * the user opted in ("Let machines suggest improvements", `SailService.improveOptIns`) in the window. It reads what
  * happened there (runs, failures, review rounds, transcripts where it needs them), seeing only that machine's runs and
  * sessions, and suggests at most `maxSuggestions` rewrites of those automations' prompts and the skills agents run
- * with, through suggest_change. The user accepts or rejects each in Settings → Suggestions; nothing is changed here.
+ * with, through suggest_change. The user accepts or rejects each in Settings → Skills → Suggestions; nothing is changed here.
  * Off until switched on. It runs headless, served only the board tools for reading and suggesting, and `limitRun`
  * holds it to its cap and targets after the fact, since a tool can't count.
  */
@@ -217,7 +217,7 @@ export const improveAutomations = defineAutomation({
     "Every week, each machine that ran an automation you asked to have improved reads how its runs went there " +
     "(review rounds, failed runs, stalls and the transcripts that explain them) and suggests a few evidence-backed " +
     "rewrites of that automation's prompt and the skills agents run with. Nothing changes until you accept a " +
-    "suggestion under Settings → Suggestions.",
+    "suggestion under Settings → Skills → Suggestions.",
   needsAgent: true,
   group: "upkeep",
   // A schedule per project, with no task, so an epic has nothing to switch.
@@ -275,7 +275,7 @@ export const improveAutomations = defineAutomation({
         f.key === "modelChoice"
           ? {
               ...f,
-              help: "From Agents → Operations unless set here.",
+              help: "From Models → Operations unless set here.",
               info: "Inherit: the board's model for Improve automations, by default the Deep tier.",
             }
           : f,

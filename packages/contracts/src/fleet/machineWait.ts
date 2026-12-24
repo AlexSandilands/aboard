@@ -57,7 +57,7 @@ export function machineWait(
   if (machine.worksHere === false) {
     return {
       reason: "not-for-board",
-      detail: `${name} doesn't work for this board; switch it on under Settings → Server → Fleet`,
+      detail: `${name} doesn't work for this board; switch it on under Settings → Cortex`,
     };
   }
   if (machine.connection === "needs-update" || (machine.connection === "connected" && machine.runsSail === false)) {
@@ -77,7 +77,7 @@ export function machineWait(
   }
   // Every run would fail on it: the machine goes by the board's providers, not by what is installed there.
   if (providersInUse?.length === 0) {
-    return { reason: "no-provider", detail: "No provider is switched on in Settings → Agents" };
+    return { reason: "no-provider", detail: "No provider is switched on in Settings → Providers" };
   }
   if (noProviderWorks(machine, providersInUse)) {
     // With T3 Code alone in use there is no login to fix: what stops its threads is the reason.

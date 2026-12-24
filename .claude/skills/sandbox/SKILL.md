@@ -20,7 +20,7 @@ data dir, seeded from code. One command does all of it; don't rebuild it by hand
   front. Use it for anything: web, server or contracts changes, and anything that writes.
 - **Cloud sign-in:** add `--stand-in`. The Cortex as in the cloud: everything needs a credential, and there is no
   runner. You click **Sign in** and pick **Sign in as the owner** (a stand-in for WorkOS), adding an agent under
-  Settings → Integrations → Devices for `curl` and `/mcp`. Its guard answers its own address only, so Vite can't stand
+  Settings → Sign-in & devices for `curl` and `/mcp`. Its guard answers its own address only, so Vite can't stand
   in front: the Cortex serves a build of the web app made at the start (no hot reload: start again after a web change),
   `url` is the Cortex's and `webPort` is null. Not combinable with `--runner`, `--desktop` or `--live`.
 - **Desktop:** `pnpm sandbox --desktop [--seed ...]`. The sandbox plus the Electron shell attached to its Cortex, with
@@ -71,7 +71,7 @@ runner, on a made-up machine "Workstation" that never connects.
   `sandbox-probe` post that prints what a hostile piece can and can't do (open it at `/social`).
 - `stats`: the showcase board with twelve weeks of finished tasks and Sail runs, for the stats page (`/stats`).
   No PRs, sessions or review rounds are backdated, so those charts stay flat.
-- `sail`: the showcase board with Sail set up for Settings → Sail: five automations on for the board
+- `sail`: the showcase board with Sail set up for Settings → Automations: five automations on for the board
   in dry run (so no agent ever starts), a failed run, an agent's draft and a custom automation with an empty tool slot.
 - `crowded`: the `sail` board plus eighteen empty projects, past the eight Where it runs shows without a search
   box, so its rows scroll and it shows the search.

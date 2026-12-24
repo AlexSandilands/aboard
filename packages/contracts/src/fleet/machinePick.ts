@@ -128,7 +128,7 @@ function reasonOf(winner: PickCandidate, next: PickCandidate | undefined): strin
 
 /**
  * Why none of `skipped` can take the task, in a sentence: each reason once, with the machines it holds for named after it
- * where it doesn't name them itself ("No provider is switched on in Settings → Agents (engine, devbox)").
+ * where it doesn't name them itself ("No provider is switched on in Settings → Providers (engine, devbox)").
  */
 function noneReason(skipped: Array<{ name: string; detail: string }>): string {
   if (skipped.length === 0) return "no machine works for this board yet";

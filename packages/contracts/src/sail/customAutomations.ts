@@ -335,6 +335,8 @@ export interface AutomationRequest {
   /** Where it runs (a change) or would be switched on, and on which machine there. `everywhere` covers later projects. */
   everywhere: boolean;
   projects: AutomationRequestProject[];
+  /** The server's other boards in whose projects it runs, or would, too: by name, as only their own pages list those. */
+  boards: string[];
   /** Whether a change is to one that is on somewhere, so it takes effect at once. */
   live: boolean;
   /** Why it can't be said yes to yet; null when it can. */

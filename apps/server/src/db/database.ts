@@ -180,36 +180,65 @@ function describeThrown(thrown: unknown): string {
   }
 }
 
-/** Runs `fn` in a transaction. Nested calls join the outer transaction. */
-export function transaction<T>(db: Db, fn: () => T): T {
-  const depth = depths.get(db) ?? 0;
-  if (depth > 0) return fn();
+/** A write somebody opened by hand, to end when another database's does. */
+export interface OpenTransaction {
+  /** Throws when it can't, and then `rollback` is still to be called. */
+  commit(): void;
+  /** Runs what `onRollback` registered; does nothing once it has ended. */
+  rollback(): void;
+}
+
+/**
+ * Opens a write on `db` for the caller to end: `transaction` does it around a function, and a board's write that touches
+ * what every board shares does it on the server's database, to commit it right after its own (services/core.ts). One
+ * open already is joined, and ends as that one does.
+ */
+export function openTransaction(db: Db): OpenTransaction {
+  if ((depths.get(db) ?? 0) > 0) return { commit: () => {}, rollback: () => {} };
   db.exec("BEGIN IMMEDIATE");
   depths.set(db, 1);
   undos.set(db, []);
+  let ended = false;
+  const end = () => {
+    ended = true;
+    depths.delete(db);
+    undos.delete(db);
+  };
+  return {
+    commit() {
+      db.exec("COMMIT");
+      end();
+    },
+    rollback() {
+      if (ended) return;
+      const undoing = undos.get(db) ?? [];
+      // The write is over: an undo that writes starts a write of its own rather than joining one that is gone.
+      end();
+      // SQLite may have rolled back by itself already (a full disk): rolling back again would throw over the cause.
+      if (db.isTransaction) db.exec("ROLLBACK");
+      // Latest first, so each puts back what was there before it; one that fails leaves the others to run.
+      for (const undo of undoing.reverse()) {
+        try {
+          undo();
+        } catch (failed) {
+          console.warn(`[db] couldn't undo what a rolled-back write changed: ${describeThrown(failed)}`);
+        }
+      }
+    },
+  };
+}
+
+/** Runs `fn` in a transaction. Nested calls join the outer transaction. */
+export function transaction<T>(db: Db, fn: () => T): T {
+  if ((depths.get(db) ?? 0) > 0) return fn();
+  const open = openTransaction(db);
   try {
     const result = fn();
-    db.exec("COMMIT");
+    open.commit();
     return result;
   } catch (error) {
-    const undoing = undos.get(db) ?? [];
-    undos.delete(db);
-    // SQLite may have rolled back by itself already (a full disk): rolling back again would throw over the cause.
-    if (db.isTransaction) db.exec("ROLLBACK");
-    // The write is over: an undo that writes starts a write of its own rather than joining one that is gone.
-    depths.delete(db);
-    // Latest first, so each puts back what was there before it; one that fails leaves the others to run.
-    for (const undo of undoing.reverse()) {
-      try {
-        undo();
-      } catch (failed) {
-        console.warn(`[db] couldn't undo what a rolled-back write changed: ${describeThrown(failed)}`);
-      }
-    }
+    open.rollback();
     throw error;
-  } finally {
-    depths.delete(db);
-    undos.delete(db);
   }
 }
 

@@ -1,4 +1,4 @@
-// What Settings → Board → Desktop app says about the desktop app's updates, from the shell's update state.
+// What Settings → General → Desktop app says about the desktop app's updates, from the shell's update state.
 import type { DesktopUpdateState } from "@repo/contracts";
 
 export type UpdateBadgeTone = "success" | "info" | "error" | "outline";

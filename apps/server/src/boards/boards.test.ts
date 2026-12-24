@@ -101,7 +101,7 @@ describe("the boards of a server", TIMEOUT, () => {
     });
   });
 
-  it("keeps tasks, numbers, settings, images and live updates apart", async () => {
+  it("keeps tasks, numbers, views, images and live updates apart", async () => {
     const s = await boardsServer();
     const personal = await s.add("Personal");
     const at = `/b/${personal.id}`;
@@ -123,10 +123,12 @@ describe("the boards of a server", TIMEOUT, () => {
 
     await s.json(`${at}/api/settings`, {
       method: "PATCH",
-      json: { autoReview: true },
+      json: { trashRetentionDays: 3, savedViews: [{ id: "v", name: "Mine", filters: {} }] },
     });
-    expect((await s.json<AppSettings>("/api/settings")).autoReview).toBe(false);
-    expect((await s.json<AppSettings>(`${at}/api/settings`)).autoReview).toBe(true);
+    const [ours, its] = [await s.json<AppSettings>("/api/settings"), await s.json<AppSettings>(`${at}/api/settings`)];
+    expect([ours.savedViews.length, its.savedViews.length]).toEqual([0, 1]);
+    // One of the settings every board shares (ADR 0050).
+    expect([ours.trashRetentionDays, its.trashRetentionDays]).toEqual([3, 3]);
 
     const png = Buffer.from(
       "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
@@ -178,57 +180,28 @@ describe("the boards of a server", TIMEOUT, () => {
     ]);
   });
 
-  it("gives a new board the settings of the one it is made from, with Sail and the backup off", async () => {
+  it("makes a board with the settings and the Sail of every other, and a name and a backup of its own", async () => {
     const s = await boardsServer();
     await s.json("/api/settings", {
       method: "PATCH",
-      json: {
-        autoReview: true,
-        t3Token: "secret",
-        backupEnabled: true,
-        trashRetentionDays: 3,
-        machineName: "desk",
-      },
+      json: { autoReview: true, t3Token: "secret", backupEnabled: true, machineName: "desk" },
     });
-    await s.json("/api/sail/engine", {
-      method: "PATCH",
-      json: { maxConcurrent: 4, dryRun: true },
-    });
+    await s.json("/api/sail/engine", { method: "PATCH", json: { maxConcurrent: 4, dryRun: true } });
     const services = () => s.host.contexts().map((ctx) => ctx.services);
-    services()[0]!.sail.setScope("board", null, "start_planned", {
-      mode: "on",
-    });
-    expect(services()[0]!.sail.modes()).not.toEqual([]);
-    const handoff = {
-      name: "Ask",
-      prompt: "",
-      target: "claude-code",
-      skipDialog: false,
-      model: "inherit",
-      workspace: "current",
-    } as const;
-    services()[0]!.settings.update({
-      customHandoffs: [
-        { ...handoff, id: "everywhere", projectIds: null },
-        { ...handoff, id: "one-project", projectIds: ["of-the-first-board"] },
-      ],
-    });
+    services()[0]!.sail.setScope("board", null, "start_planned", { mode: "on" });
     const { id } = await s.add("Personal");
 
-    const settings = await s.json<AppSettings>(`/b/${id}/api/settings`);
-    expect(settings).toMatchObject({
+    expect(await s.json<AppSettings>(`/b/${id}/api/settings`)).toMatchObject({
       autoReview: true,
       t3TokenSet: true,
-      trashRetentionDays: 3,
       // Its folder in the backup repo, beside the first board's.
       machineName: "desk-personal",
       machineNameIsDefault: true,
       backupEnabled: false,
     });
-    expect(settings.customHandoffs.map((h) => h.id)).toEqual(["everywhere"]);
-    const sail = services()[1]!.sail;
-    expect(sail.engine()).toMatchObject({ maxConcurrent: 4, dryRun: false });
-    expect(sail.modes()).toEqual([]);
+    const { sail } = services()[1]!;
+    expect(sail.engine()).toMatchObject({ maxConcurrent: 4, dryRun: true });
+    expect(sail.modes()).toMatchObject([{ scopeKind: "board", automation: "start_planned", mode: "on" }]);
   });
 
   it("runs the others when one can't be opened, and says why at its address", async () => {

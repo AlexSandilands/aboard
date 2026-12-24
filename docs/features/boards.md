@@ -1,10 +1,13 @@
 # Boards
 
-Board task: #E2. Why it is built this way: [ADR 0033](../decisions/0033-a-server-holds-several-boards.md).
+Board tasks: #E2, and #22 for the shared settings. Why it is built this way:
+[ADR 0033](../decisions/0033-a-server-holds-several-boards.md) and
+[ADR 0050](../decisions/0050-the-boards-of-a-server-share-one-set-of-settings.md).
 
 Cortex, on a computer or in the cloud, holds as many boards as its owner makes. Each has its own projects, tasks and
-numbers, settings, Sail, notifications, machines and images. Sign-in, devices, the time zone and the list of boards are
-the server's. With one board nothing shows that there could be more, apart from the **Boards** page in Settings.
+numbers, notifications and images. The settings, Sail, the skills, the machines, sign-in, devices and the time zone are the
+server's: one for all of its boards. With one board nothing shows that there could be more, apart from the **Boards** page
+in Settings.
 
 ## How it works
 
@@ -12,7 +15,7 @@ the server's. With one board nothing shows that there could be more, apart from 
 
 | Where                                   | What                                                                                                                                             |
 | --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `<data dir>/server.sqlite`              | The list of boards, devices, machines (ADR 0038), the server's settings (`SERVER_SETTINGS`) and the journal of [project moves](project-moves.md) |
+| `<data dir>/server.sqlite`              | The list of boards, devices, machines (ADR 0038), [what the boards share](#what-the-boards-share) and the journal of [project moves](project-moves.md) |
 | `<data dir>/data.sqlite`, and beside it | The first board: the one the server had before it could hold several                                                                             |
 | `<data dir>/boards/<id>/`               | Every other board, with the same files                                                                                                           |
 
@@ -22,11 +25,39 @@ by itself.
 `server.sqlite` has migrations of its own, numbered by `PRAGMA user_version` (`db/serverDatabase.ts`). A newer version's
 file stops the start, and so does a list that can't be read: starting without it would lose boards.
 
-The first board's database keeps a copy of the devices and the server's settings, for a version from before this
+The first board's database keeps a copy of the devices and the settings of `SERVER_SETTINGS`, for a version from before this
 (`boards/mirror.ts`). The copy also notes what it held, so the next start can tell what an older version changed.
 
 A project moves from one board to another whole, with its tasks, and the board it leaves keeps a pointer per task
 ([Moving a project](project-moves.md), ADR 0040). It is the one thing that writes to two boards.
+
+### What the boards share
+
+One set of settings, for every board: the keys `SETTING_OWNERS` (`services/settingOwners.ts`) gives to `shared`, Sail's
+switches for every project, the custom automations and the skills. They are in `server.sqlite` alone (`settings`,
+`sail_settings`, `sail_custom`, `skills`), and no board keeps a copy. What names a board's own projects or tasks is the
+board's: saved views, templates, label colours, a project's and an epic's Sail switches, and the backup's setup.
+
+- **Reading and writing.** Services use their board's repos as for a task. `withShared` (`services/sharedRepos.ts`), which
+  `createContext` puts around the repos of a board with a server, sends each call to the database that has the row. A
+  runner, and a test of one board, has one database, which holds all of it.
+- **One transaction.** The first shared write in a `core.write` opens the server's beside the board's. It is
+  committed right after the board's, and both are rolled back when anything throws.
+- **The other boards follow.** What was written is noted (`SharedChange`), and after the commit the host has every other
+  open board follow it (`tellOthers` in `boards/host.ts`, `services.shared.follow`): the board publishes
+  [`settings.changed`](live-sync.md) and the other events its pages listen for, starts what was switched on from now, and
+  drops what it kept of an automation or a skill that is gone. An archived board only publishes the same events
+  (`core.announce`), and writes nothing.
+- **A board that didn't run then** catches up when it starts (`catchUp`): the server counts each time something was switched
+  on (`sailSwitches`), a board notes the count it followed (`sailFollowed`), and one that is behind starts its schedules
+  afresh. Until it has caught up it notes nothing: the boards start one after another, and one tells the next of its own.
+- **An archived board's** Settings page is read-only, the shared settings on it too. They are changed on any other board.
+
+**The first start with shared settings** takes the first board's, archived or not, for all of them, once (`cutOver` in
+`boards/takeShared.ts`, noted as `settingsShared`). The rows the boards have of their own stay in their databases, and
+nothing reads them. A board [brought in](board-moves.md#what-it-keeps) replaces the shared settings when it takes the
+untouched starter board's place, or when that board is still untouched and nobody has set anything here (`sharedIsSet`),
+and otherwise only adds automations and skills.
 
 ### The boards of a running server
 
@@ -44,7 +75,8 @@ read-only, and the agents at work for the other boards. A runner, and a test of 
 - **Deleted**: its folder goes at once, or at the next start if a file is in use. Its machines' credentials are revoked.
   Its copies in a cloud server's [bucket](cortex.md#several-boards) go after seven days.
 
-`boards.changed` is published on every board when the list changes.
+`boards.changed` is published on every board when the list changes, and refetches Sail's overview and the custom
+automations too, whose lines and requests name the other boards.
 
 ### Addresses
 
@@ -90,7 +122,7 @@ one, as after archiving the first, it moves itself to `/b/<id>/`.
 
 ### The Boards page
 
-**Settings → Server → Boards** (`components/settings/boards/`), below Devices. Each row says the
+**Settings → Boards** (`components/settings/boards/`). Each row says the
 board's name, its state and how many tasks it has (`boardFacts`); where it is stored, its folder, and when it was made
 and last used are behind its info (`BoardDetails`). `boardActions` decides which
 buttons a row has and the server checks again, so a refusal (agents at work, the last active board) shows in the
@@ -98,7 +130,7 @@ row that asked. A delete is typed, and the question says what goes and which cop
 
 **New board** suggests the first colour no board has (`nextBoardColor`), and opens the board it made.
 
-A machine's card on the Fleet page has which boards it works for and each one's own limits (`MachineBoardsPart`,
+A machine's card on the Cortex page has which boards it works for and each one's own limits (`MachineBoardsPart`,
 `machineBoards.logic.ts`, [a machine for several boards](fleet.md#a-machine-for-several-boards), ADR 0038).
 
 A board a move of the whole server archived ([Moving the server](server-moves.md)) carries `moved` (`{state, to, at}`)
@@ -112,7 +144,7 @@ ways.
 | Route                          |                                                                                                            |
 | ------------------------------ | ---------------------------------------------------------------------------------------------------------- |
 | `GET /api/boards`              | Every board with its folder, task count, dates and state; `current` is the one asked                       |
-| `POST /api/boards`             | Makes one with the settings of the board asked, Sail and the backup off                                    |
+| `POST /api/boards`             | Makes an empty one, with its backup off. What the boards share is on it at once                            |
 | `PATCH /api/boards/:id`        | Name and colour                                                                                            |
 | `POST /api/boards/:id/archive` | Refused for the last active board and while agents are at work for it, whoever started them                |
 | `POST /api/boards/:id/restore` | Also tries a board again that couldn't be opened                                                           |
@@ -134,7 +166,7 @@ deleted board's own database never is.
 
 ### What is done once
 
-The installed skills, the sweep of temp folders, the price list, who `gh` is signed in as, the process's clock and the
+The sweep of temp folders, the price list, who `gh` is signed in as, the process's clock and the
 limits on wrong join codes and failed sign-ins are the server's. The stall monitor is one board's, and another takes over
 when that one is archived (`integrations/loopMonitor.ts`). `agentHold` counts the agents at work on every board against each board's own limit, as they share a computer.
 A change of time zone starts the schedules (recurring tasks) of every board again (`boards/zone.ts`); a
@@ -144,7 +176,11 @@ board that was archived meanwhile catches up when it is restored.
 
 - Module-level state is shared by every board: key it by `Services` or by board.
 - Anything that leaves a board names it once there are several: `boardLabel` in `boards/label.ts`.
-- A new setting isn't copied to a new board unless `COPIED_SETTINGS` takes it in (`boards/copySettings.ts`).
+- A new setting says whose it is in `settingOwners.ts`, or it doesn't compile. It is shared unless it names a board's own
+  projects or tasks. Another key of `settings` is listed there too, which a test checks.
+- A column added to `sail_settings`, `sail_custom` or `skills` is added to the server's table as well, in
+  `db/serverDatabase.ts`: a test compares the two.
+- Write what is shared through `ctx.services`, never by a repo of `server.sqlite`: only then do the other boards hear of it.
 - In the web app, use `onBoard` for an address the browser asks, `boardUrl` for one that leaves the page, `pagePath` to read
   the page's own, and `boardStorageKey` for what is remembered about the board rather than the user.
 - An archived board refuses a change before it starts: the routes in `registerBoardRules`, every tool that isn't in
@@ -155,8 +191,8 @@ board that was archived meanwhile catches up when it is restored.
 
 ## Tests
 
-`boards/boards.test.ts` and `boards/shared.test.ts` start whole servers on temp data dirs (`test/boards.ts`), and
-`boards.logic.test.ts` covers what the web app makes of the list. `pnpm sandbox --boards` starts a server with a board to
+`boards/boards.test.ts`, `boards/shared.test.ts` and, for the shared settings, `boards/sharedSettings.test.ts` start whole
+servers on temp data dirs (`test/boards.ts`), and `boards.logic.test.ts` covers what the web app makes of the list. `pnpm sandbox --boards` starts a server with a board to
 switch to, an archived one and one that can't be opened, with `local` sign-in or with `--stand-in`.
 
 ## Code map
@@ -172,7 +208,10 @@ switch to, an archived one and one that can't be opened, with `local` sign-in or
 | `apps/server/src/boards/types.ts`                      | What a board knows of its server (`AppContext.server`)                                                |
 | `apps/server/src/boards/boardMachines.ts`, `machineShare.ts` | The server's machines, each board's row of them, and one machine's limits across every board         |
 | `apps/server/src/boards/mirror.ts`                     | The first board's copy of what is the server's, for older versions                                    |
-| `apps/server/src/boards/copySettings.ts`               | `COPIED_SETTINGS`, what a new board takes from another                                                |
+| `apps/server/src/services/settingOwners.ts`            | Whose each setting is: every board's, the board's, the server's                                       |
+| `apps/server/src/services/sharedRepos.ts`, `shared.ts` | A board's repos with what is shared read from the server's; following what another board changed      |
+| `apps/server/src/boards/takeShared.ts`                 | The first board's settings becoming every board's, and those of a board brought in                    |
+| `apps/server/src/boards/copySettings.ts`               | `COPIED_SETTINGS`, what a runner's store of a board takes from its first one                          |
 | `apps/server/src/boards/label.ts`                      | `boardLabel`                                                                                          |
 | `apps/server/src/boards/zone.ts`                       | The server's time zone, passed to each board's schedules                                              |
 | `apps/server/src/boards/bucketCopies.ts`               | What of the bucket belongs to no board there: the list's copy, deleted boards' copies                 |

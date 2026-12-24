@@ -176,7 +176,7 @@ describe("customHandoffModel", () => {
   it("warns when a custom model has nothing for the target", () => {
     const onT3 = customHandoffModel(handoff({ model: { profile: "codex61" } }), planned, settings);
     expect(onT3.warning).toBe(
-      "Codex 6.1 has no T3 Code model in Settings → Agents → Models, so the thread starts on T3 Code's default model.",
+      "Codex 6.1 has no T3 Code model in Settings → Models, so the thread starts on T3 Code's default model.",
     );
     const onCodex = customHandoffModel(handoff({ target: "codex", model: { profile: "codex61" } }), planned, settings);
     expect(onCodex).toMatchObject({ cliModel: "gpt-6.1", warning: null });

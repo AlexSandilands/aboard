@@ -74,11 +74,12 @@ longer in use or that the board no longer has, or a text that changed since the 
 
 Statuses: `open`, `accepted`, `rejected`, `stale`, `superseded`. A decided suggestion records who decided, when,
 and an `outcome` line (what was written, or why it went stale). Every change publishes `suggestions.changed` with the
-open count, and the web app refetches the list.
+open count, and the web app refetches the list. So does a change to a skill, a custom automation or which of them is
+used, on any board of the server, since an open suggestion may be out of date with it.
 
 ### The Settings section
 
-**Settings → Tasks → Suggestions** (`apps/web/src/components/settings/SuggestionsSection.tsx`) lists the open
+**Settings → Skills → Suggestions** (`apps/web/src/components/settings/SuggestionsSection.tsx`) lists the open
 suggestions, with the open count beside the section in the settings list. Each shows the agent's rationale (Markdown,
 without images), the evidence (`#N` opens the task, http(s) URLs open in a new tab, anything else is text), notes on
 what accepting does (a built-in skill is saved as the user's own, the board's skill changes for every machine), and a line diff
@@ -97,7 +98,7 @@ that writes suggestions on a schedule. User-facing: [guide/sail.md](../guide/sai
 how it runs as an automation: [sail.md](sail.md#automations).
 
 - **Opt-in, per automation.** It reviews only the automations the user switched **Let machines suggest
-  improvements** on for, on each one's page (Settings › Sail). The switch is off by default and is there for every
+  improvements** on for, on each one's page (Settings › Automations). The switch is off by default and is there for every
   automation that starts an agent, built-in or custom (`improvable` in `services/sail.ts`; not Improve itself). The
   keys are one board setting, `sailImprove` (`SAIL_IMPROVE_KEY`, backed up with the other exported settings), read
   through `SailService.improveOptIns`; a deleted custom automation drops out. `PUT /api/sail/improve/:automation`
@@ -150,7 +151,7 @@ how it runs as an automation: [sail.md](sail.md#automations).
   (not a verdict of the user's). A rejected suggestion that had replaced the target's open one (`suggest` supersedes
   it) gives that one back, if nothing else is open for the target. Its `suggestion` notification has already been
   sent. The run's summary says how many it kept and dropped.
-- **The owner decides.** Nothing a run suggests is applied until the user accepts it under Settings › Suggestions.
+- **The owner decides.** Nothing a run suggests is applied until the user accepts it under Settings › Skills › Suggestions.
 - **The `improve` operation** (Deep tier by default) is the model's setting; `modelChoice`, `budgetUsd` and
   `timeoutMinutes` are its runner options.
 

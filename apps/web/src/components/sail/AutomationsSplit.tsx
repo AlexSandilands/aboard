@@ -1,4 +1,4 @@
-// Settings → Sail → Automations: every automation in one list down the left, grouped, each with its switch, and
+// Settings → Automations: every automation in one list down the left, grouped, each with its switch, and
 // the picked one's detail on the right (the Providers page's split card). Built-ins switched off stay in the list,
 // dimmed; custom automations are listed once, under Yours.
 import {
@@ -81,6 +81,7 @@ import { Switch } from "~/components/ui/switch";
 import { cn } from "~/lib/utils";
 import { inheritDetail } from "~/components/models/choicePicker.logic";
 import { operationTarget } from "~/components/models/operations.logic";
+import { useSeveralBoards } from "~/state/boards";
 import { useDeleteCustomAutomation } from "~/state/customAutomations";
 import { useReadOnly } from "~/state/connection";
 import { useBoardClock, useSailOverview, useSailProjectScopes, useBoard } from "~/state/queries";
@@ -97,11 +98,13 @@ import {
   agentSummary,
   groupAutomations,
   isOffEverywhere,
+  liveElsewhereText,
   onInProjectsText,
   rowSubline,
   selectedAutomation,
   splitAgentFields,
   statusLine,
+  staysOnText,
   switchState,
   type AutomationReach,
   type RowSubline,
@@ -158,12 +161,13 @@ export interface ListedAutomation extends AutomationItem {
 }
 
 /**
- * The board's mode from a list row's switch, the detail header's Switch on/off and its Mode row. Turning it on from
- * off is Everywhere, so the project rows Only in… left are dropped with it and a later off really is off; any other
- * choice is the board's own row (Off saves Inherit, as before).
+ * The mode for all projects, from a list row's switch, the detail header's Switch on/off and its Mode row. Turning it
+ * on from off is Everywhere, so the project rows Only in… left are dropped with it and a later off really is off; any
+ * other choice is the row for all projects (Off saves Inherit, as before).
  *
- * Switching off (`switchOff`) asks first when projects or epics set their own On, since switching off only the board
- * leaves them running: Off everywhere clears them, Board only keeps them. `dialog` is that question, to render.
+ * Switching off (`switchOff`) asks first when projects or epics set their own On, since switching off only the rest
+ * leaves them running: Off everywhere clears them, Keep theirs on keeps them. It asks too when another board's projects
+ * do, which nothing here clears, so that nobody takes it for stopped. `dialog` is that question, to render.
  */
 function useBoardMode(item: ListedAutomation): {
   set: (mode: SailMode) => void;
@@ -199,7 +203,7 @@ function useBoardMode(item: ListedAutomation): {
     // Until the scopes load it can't tell whether projects set their own On, so it doesn't guess (the controls wait too).
     switchOff: () => {
       if (!input) return;
-      if (ownOn > 0) setAsking(true);
+      if (ownOn > 0 || item.reach.elsewhere.length > 0) setAsking(true);
       else set("off");
     },
     dialog: (
@@ -209,9 +213,10 @@ function useBoardMode(item: ListedAutomation): {
         title={item.automation.title}
         projects={own?.projects.map((p) => p.title) ?? []}
         epics={own?.epics.length ?? 0}
+        elsewhere={item.reach.elsewhere}
         boardOn={boardOn}
         onEverywhere={offEverywhere}
-        onBoardOnly={() => set("off")}
+        onRestOnly={() => set("off")}
       />
     ),
   };
@@ -219,8 +224,9 @@ function useBoardMode(item: ListedAutomation): {
 
 /**
  * Asked when switching off an automation that projects or epics set On themselves: Off everywhere clears their own
- * On; Board only switches off the board's and leaves them running. A board that is already off has nothing to switch
- * off on its own, so only Off everywhere is offered.
+ * On; Keep theirs on switches off the rest and leaves them running. With the rest off already, only Off everywhere is
+ * offered. What other boards' projects set On themselves stays on, which it
+ * says; with nothing here to clear, that is all it says.
  */
 function SwitchOffDialog({
   open,
@@ -228,48 +234,58 @@ function SwitchOffDialog({
   title,
   projects,
   epics,
+  elsewhere,
   boardOn,
   onEverywhere,
-  onBoardOnly,
+  onRestOnly,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   title: string;
   projects: string[];
   epics: number;
+  elsewhere: AutomationReach["elsewhere"];
   boardOn: boolean;
   onEverywhere: () => void;
-  onBoardOnly: () => void;
+  onRestOnly: () => void;
 }) {
   const where = [
     ...(projects.length > 0 ? [projects.length <= 3 ? projects.join(", ") : `${projects.length} projects`] : []),
     ...(epics > 0 ? [epics === 1 ? "1 epic" : `${epics} epics`] : []),
   ].join(" and ");
+  const staysOn = staysOnText(elsewhere);
+  const everywhere = staysOn ? "Off everywhere else" : "Off everywhere";
   const done = (fn: () => void) => () => {
     fn();
     onOpenChange(false);
   };
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogPopup showCloseButton={false} className="max-w-sm">
+      <DialogPopup showCloseButton={false} className="max-w-md">
         <DialogHeader>
           <DialogTitle>Switch off {title}?</DialogTitle>
           <DialogDescription>
-            {where} {projects.length + epics === 1 ? "sets its" : "set their"} own On, which beats the board.{" "}
-            {boardOn
-              ? "Off everywhere clears that too; Board only switches off the board's and leaves them running."
-              : "Off everywhere clears that, so it runs nowhere."}
+            {staysOn}{" "}
+            {where ? (
+              <>
+                {where} {projects.length + epics === 1 ? "sets its" : "set their"} own On, which beats the mode for all
+                projects.{" "}
+                {boardOn
+                  ? `${everywhere} clears that too; Keep theirs on switches off only the rest.`
+                  : `${everywhere} clears that${staysOn ? "." : ", so it runs nowhere."}`}
+              </>
+            ) : null}
           </DialogDescription>
         </DialogHeader>
         <DialogFooter>
           <DialogClose render={<Button variant="ghost" />}>Cancel</DialogClose>
-          {boardOn ? (
-            <Button variant="outline" onClick={done(onBoardOnly)}>
-              Board only
+          {boardOn && where ? (
+            <Button variant="outline" onClick={done(onRestOnly)}>
+              Keep theirs on
             </Button>
           ) : null}
-          <Button variant="destructive" onClick={done(onEverywhere)}>
-            Off everywhere
+          <Button variant="destructive" onClick={done(where ? onEverywhere : onRestOnly)}>
+            {where ? everywhere : "Switch off"}
           </Button>
         </DialogFooter>
       </DialogPopup>
@@ -307,8 +323,8 @@ export function AutomationsSplit({
   const selected = ordered.find((i) => i.automation.key === selectedKey) ?? null;
   const select = (automation: string | undefined) =>
     void navigate({
-      to: "/settings/$group",
-      params: { group: "sail" },
+      to: "/settings/$page",
+      params: { page: "automations" },
       search: automation ? { automation } : {},
       replace: true,
     });
@@ -413,8 +429,8 @@ function ListRow({
                 size="sm"
                 aria-label={
                   state === "mixed"
-                    ? `${automation.title}: off for the board, ${onInProjectsText(reach)}`
-                    : `${automation.title} on for the board`
+                    ? `${automation.title}: ${onInProjectsText(reach)}, off for the rest`
+                    : `${automation.title} in all projects`
                 }
                 checked={on}
                 mixed={state === "mixed"}
@@ -490,11 +506,19 @@ function AutomationDetail({
   const switchless = automation.alwaysOn;
   const off = !switchless && isOffEverywhere(reach);
   const mixed = !switchless && switchState(reach) === "mixed";
+  // Off for all projects, and on in some by their own switch, this board's or another's.
+  const inSome = !switchless && !off && !reach.board;
+  const liveElsewhere = liveElsewhereText(reach);
+  const severalBoards = useSeveralBoards();
   const checkScript = hasCheckScript(custom);
   // Its notice says why it is off.
   const waiting = custom ? awaitsFirstYes(custom) : false;
   const editCustom = (id: string) =>
-    void navigate({ to: "/settings/sail/custom/$customId", params: { customId: id }, state: FROM_SETTINGS_LIST });
+    void navigate({
+      to: "/settings/automations/custom/$customId",
+      params: { customId: id },
+      state: FROM_SETTINGS_LIST,
+    });
   const field = (f: (typeof automation.fields)[number]) => (
     <AutomationField
       key={f.key}
@@ -517,8 +541,8 @@ function AutomationDetail({
           <span className="flex items-center gap-1.5">
             {switchless ? null : (
               <StatusDot
-                tone={off ? "muted" : preview && !mixed ? "warning" : "success"}
-                label={off ? "Off" : mixed ? "On in some projects" : preview ? "Preview" : "On"}
+                tone={off ? "muted" : preview && !inSome ? "warning" : "success"}
+                label={off ? "Off" : inSome ? "On in some projects" : preview ? "Preview" : "On"}
               />
             )}
             <span className="truncate">{switchless ? "Each rule has its own switch" : statusLine(reach, preview)}</span>
@@ -600,33 +624,41 @@ function AutomationDetail({
             id={`sail.automations.${automation.key}.board`}
             title={
               <>
-                Mode <span className="text-muted-foreground">· for the board</span>
+                Mode <span className="text-muted-foreground">· for all projects</span>
               </>
             }
             description={
-              !on && mixed ? (
+              !on && inSome ? (
                 <>
-                  <span className="font-medium text-foreground">Off for the board.</span> {onInProjectsText(reach)},{" "}
-                  {reach.projects.length === 1 ? "which sets its own" : "which set their own"}.{" "}
-                  <button
-                    type="button"
-                    className="cursor-pointer text-foreground underline underline-offset-2 hover:text-primary disabled:cursor-not-allowed disabled:opacity-64"
-                    disabled={pending || !board.ready || readOnly}
-                    onClick={board.offEverywhere}
-                  >
-                    Turn off everywhere
-                  </button>
+                  <span className="font-medium text-foreground">Off, except where a project sets its own.</span>{" "}
+                  {onInProjectsText(reach)}.{" "}
+                  {mixed ? (
+                    <button
+                      type="button"
+                      className="cursor-pointer text-foreground underline underline-offset-2 hover:text-primary disabled:cursor-not-allowed disabled:opacity-64"
+                      disabled={pending || !board.ready || readOnly}
+                      onClick={board.offEverywhere}
+                    >
+                      {reach.elsewhere.length > 0 ? "Turn off on this board" : "Turn off everywhere"}
+                    </button>
+                  ) : null}
                 </>
               ) : (
-                modeDescription(boardSwitchValue(entry.mode) as "off" | "preview" | "on", automation, checkScript)
+                [
+                  modeDescription(boardSwitchValue(entry.mode) as "off" | "preview" | "on", automation, checkScript),
+                  preview && liveElsewhere ? `${liveElsewhere}, which set their own.` : null,
+                  severalBoards ? "This is for the projects of every board." : null,
+                ]
+                  .filter(Boolean)
+                  .join(" ")
               )
             }
             infoLabel="More about Mode"
-            info="The board's own setting: a project or epic that sets its own beats it. Off: nothing runs. Preview: each time it would act, a run marked Preview is recorded instead; no agent starts and nothing on the board or on GitHub changes. A custom automation's check script is the exception: it runs for real. New, imported and drafted automations save in Preview."
+            info="A project or epic that sets its own mode beats this one. Off: nothing runs. Preview: each time it would act, a run marked Preview is recorded instead; no agent starts and nothing on the board or on GitHub changes. A custom automation's check script is the exception: it runs for real. New, imported and drafted automations save in Preview."
             control={
               <EditingControls>
                 <ModeSwitch
-                  label={`${automation.title} for the board`}
+                  label={`${automation.title} in all projects`}
                   modes={BOARD_MODES}
                   value={boardSwitchValue(entry.mode)}
                   disabled={pending || (!on && !board.ready)}
@@ -729,7 +761,7 @@ function AutomationDetail({
 
 /**
  * Improve automations' opt-in (docs/features/suggestions.md#the-improve-automation): each machine that ran this
- * automation reviews its own runs of it and suggests changes, which wait for the user in Settings › Suggestions.
+ * automation reviews its own runs of it and suggests changes, which wait for the user in Settings › Skills › Suggestions.
  */
 function ImproveSection({ automation, improve }: { automation: SailAutomation; improve: boolean }) {
   const setImprove = useSetImprove();
@@ -738,7 +770,7 @@ function ImproveSection({ automation, improve }: { automation: SailAutomation; i
       <SettingsRow
         id={`sail.automations.${automation.key}.improve`}
         title="Let machines suggest improvements"
-        description="Each week Improve automations, where it is on, has every machine that ran this automation review its own runs of it and suggest changes to its prompt and skills. Nothing changes until you accept one in Settings › Suggestions."
+        description="Each week Improve automations, where it is on, has every machine that ran this automation review its own runs of it and suggest changes to its prompt and skills. Nothing changes until you accept one in Settings › Skills › Suggestions."
         control={
           <Switch
             aria-label={`Let machines suggest improvements to ${automation.title}`}
@@ -757,12 +789,12 @@ type FieldLineProps<F> = {
   entry: SailScopeEntry;
   rejected: number;
   onConfig: ConfigUpdate;
-  /** Limits & safety's agent defaults, what the agent's fields are when not set here. */
+  /** The agent defaults of Agent controls, what the agent's fields are when not set here. */
   agentDefaults: Partial<SailAgentDefaults>;
 } & F;
 
 /**
- * The agent's model as one line: where it comes from (Agents → Operations, for runs of this kind), what that resolves
+ * The agent's model as one line: where it comes from (Models → Operations, for runs of this kind), what that resolves
  * to, and Override. Overriding, or once set here, it is the model picker with a ↶ the whole time, its way back out.
  */
 function ModelLine({
@@ -798,7 +830,7 @@ function ModelLine({
       title="Model"
       description={
         <>
-          From <SettingsLink to={operationTarget(op)}>Agents → Operations</SettingsLink> unless set here.
+          From <SettingsLink to={operationTarget(op)}>Models → Operations</SettingsLink> unless set here.
         </>
       }
       infoLabel="More about Model"
@@ -814,7 +846,7 @@ function ModelLine({
 }
 
 /**
- * Runner, budget, timeout and T3 access as one line: the board's defaults from Limits & safety, or how many are set
+ * Runner, budget, timeout and T3 access as one line: the defaults from Agent controls, or how many are set
  * here, with what they come to now. Override opens a row per field; a field's ↶ shows only while it differs from its
  * default and resets that field alone, and the line's ↶ Reset puts them all back and closes it.
  */
@@ -830,7 +862,7 @@ function AgentDefaultsLine({
   const changed = fields.filter((f) => fieldChanged(automation, f, entry.config, agentDefaults));
   const open = overriding || changed.length > 0;
   const summary = agentSummary(fields, entry.effectiveConfig);
-  const limits = <SettingsLink to="sail.limits.agent-defaults">Limits &amp; safety</SettingsLink>;
+  const limits = <SettingsLink to="sail.limits.agent-defaults">Agent controls</SettingsLink>;
   const resetAll = () => {
     onConfig((current) => fields.reduce((config, f) => withConfigValue(config, f.key, undefined), current));
     setOverriding(false);
@@ -855,7 +887,7 @@ function AgentDefaultsLine({
             <Button
               size="xs"
               variant="outline"
-              title={`Put all ${fields.length} back to Limits & safety`}
+              title={`Put all ${fields.length} back to Agent controls`}
               onClick={resetAll}
             >
               <Undo2Icon />
@@ -1032,7 +1064,7 @@ function OwnSettingsRow({
   return (
     <SettingsRow
       title={project.title}
-      description={`Sets its own ${label}, which apply there over the board's.`}
+      description={`Sets its own ${label}, which apply there over those for all projects.`}
       control={
         <EditingControls>
           <Button

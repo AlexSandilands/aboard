@@ -228,7 +228,7 @@ export function NeedsVariablesWarning({ needs, custom = true }: { needs: string;
         {custom ? (
           <>
             It doesn&apos;t run in those projects until the variable has a value there: set it in the project&apos;s
-            settings, or for every project under Settings → Sail → Limits &amp; safety → Variables.
+            settings, or for every project under Settings → Agent controls → Variables.
           </>
         ) : (
           <>

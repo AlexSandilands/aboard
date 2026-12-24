@@ -78,6 +78,11 @@ export interface CustomAutomationsService {
   /** Its switches go with it; its runs stay as history. */
   delete(id: string): void;
   /**
+   * Drops this board's own switches of automations that are gone, and its epics' of ones that run on a schedule by now:
+   * another board deleted or changed them, which sees only its own.
+   */
+  sweepSwitches(): void;
+  /**
    * Pins a scheduled automation to a connected machine, whose Sail then runs it there (null: the board). Throws
    * VALIDATION for one without a schedule (a task's automation runs where the task is), NOT_FOUND for an unknown
    * machine.
@@ -479,11 +484,25 @@ export function createCustomAutomationsService(
     delete(id) {
       core.write((fx) => {
         get(id);
-        // The table's trigger deletes its settings rows.
+        // Its switches go with it; other boards sweep their own (`sweepSwitches`).
         repos.sailCustom.delete(id);
         // A skill it brought stays, as the user's: other automations or sessions may use it.
         deps.skills.forgetAutomation(id);
         deps.notifications?.resolve({ keyPrefix: `automation_request:${id}:` });
+        fx.sail();
+      });
+    },
+
+    sweepSwitches() {
+      const triggers = new Map(repos.sailCustom.all().map((c) => [customAutomationKey(c.id), c.trigger.kind]));
+      const gone = repos.sailSettings.all().filter(({ scopeKind, automation }) => {
+        if (scopeKind === "board" || customAutomationId(automation) === null) return false;
+        const trigger = triggers.get(automation);
+        return trigger === undefined || (trigger === "schedule" && scopeKind === "epic");
+      });
+      if (gone.length === 0) return;
+      core.write((fx) => {
+        for (const row of gone) repos.sailSettings.delete(row.scopeKind, row.scopeId, row.automation);
         fx.sail();
       });
     },

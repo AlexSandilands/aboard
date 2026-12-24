@@ -588,7 +588,7 @@ function MachineList({ data, onAdd }: { data: FleetResponse; onAdd: () => void }
 }
 
 /**
- * Settings › Server › Fleet: the computers the server runs tasks on, and the one place they are listed and added
+ * Settings › Cortex: the computers the server runs tasks on, and the one place they are listed and added
  * (docs/features/fleet.md#the-fleet-page). One row per machine that opens to what it can do, its boards, trust and
  * name; a machine that needs something opens by itself.
  */

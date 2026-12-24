@@ -461,7 +461,7 @@ describe("resolveOperationModel: picking a provider", () => {
     expect(resolveOperationModel("customTask", { task: task("light"), needs: ["userMcp"] }, settings())).toEqual({
       ok: false,
       reason:
-        "Custom automations on a task uses your own MCP servers, and more than one provider is switched on: choose the one that runs them in Settings → Agents → Providers.",
+        "Custom automations on a task uses your own MCP servers, and more than one provider is switched on: choose the one that runs them in Settings → Providers.",
     });
   });
 
@@ -469,11 +469,11 @@ describe("resolveOperationModel: picking a provider", () => {
     expect(resolveOperationModel("ask", {}, settings({ providers: on("copilot-cli") }))).toEqual({
       ok: false,
       reason:
-        "Ask needs a provider that can return structured output and run with no tools; add one in Settings → Agents → Providers.",
+        "Ask needs a provider that can return structured output and run with no tools; add one in Settings → Providers.",
     });
     expect(resolveOperationModel("launch", {}, settings({ providers: [] }))).toEqual({
       ok: false,
-      reason: "New sessions needs a provider; add one in Settings → Agents → Providers.",
+      reason: "New sessions needs a provider; add one in Settings → Providers.",
     });
   });
 
@@ -508,7 +508,7 @@ describe("resolveOperationModel: picking a provider", () => {
     ).toEqual({
       ok: false,
       reason:
-        "Custom automations without a task is set to run gpt-5.5 on Codex, but it uses your own MCP servers, which run on Claude Code (set in Settings → Agents → Providers).",
+        "Custom automations without a task is set to run gpt-5.5 on Codex, but it uses your own MCP servers, which run on Claude Code (set in Settings → Providers).",
     });
     // A typed model on a relaxed provider runs, with its note.
     const pr = resolveOperationModel(
@@ -593,7 +593,7 @@ describe("the provider for the user's own MCP servers", () => {
     expect(mcpProviderOf({}, settings({ mcpProvider: "claude-code" }))).toEqual({
       provider: "claude-code",
       from: "board",
-      where: "set in Settings → Agents → Providers",
+      where: "set in Settings → Providers",
     });
     expect(mcpProviderOf({}, settings({ providers: on("codex") }))).toEqual({
       provider: "codex",
@@ -616,7 +616,7 @@ describe("the provider for the user's own MCP servers", () => {
     expect(r).toMatchObject({ ok: true, provider: "claude-code", model: "opus" });
     expect(r).toMatchObject({
       note: expect.stringContaining(
-        "prefers Codex, but your own MCP servers run on Claude Code (set in Settings → Agents → Providers)",
+        "prefers Codex, but your own MCP servers run on Claude Code (set in Settings → Providers)",
       ),
     });
   });
@@ -625,12 +625,12 @@ describe("the provider for the user's own MCP servers", () => {
     expect(ticket({})).toEqual({
       ok: false,
       reason:
-        "Issue import uses your own MCP servers, and more than one provider is switched on: choose the one that runs them in Settings → Agents → Providers.",
+        "Issue import uses your own MCP servers, and more than one provider is switched on: choose the one that runs them in Settings → Providers.",
     });
     expect(ticket({ mcpProvider: "antigravity" })).toEqual({
       ok: false,
       reason:
-        "Issue import uses your own MCP servers, which run on Antigravity (set in Settings → Agents → Providers), and Antigravity isn't added and switched on in Settings → Agents → Providers.",
+        "Issue import uses your own MCP servers, which run on Antigravity (set in Settings → Providers), and Antigravity isn't added and switched on in Settings → Providers.",
     });
     expect(ticket({}, { mcpProvider: { provider: "antigravity", set: "on the ticket system Jira" } })).toMatchObject({
       ok: false,
@@ -641,7 +641,7 @@ describe("the provider for the user's own MCP servers", () => {
     ).toEqual({
       ok: false,
       reason:
-        "Issue import is set to run haiku on Claude Code, but it uses your own MCP servers, which run on Codex (set in Settings → Agents → Providers).",
+        "Issue import is set to run haiku on Claude Code, but it uses your own MCP servers, which run on Codex (set in Settings → Providers).",
     });
     // With no provider at all, the usual refusal.
     expect(ticket({ providers: [], mcpProvider: "codex" })).toMatchObject({

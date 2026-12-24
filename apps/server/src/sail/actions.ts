@@ -525,7 +525,7 @@ export function createSailRunner(deps: {
           : model.explicit
             ? "It is a model for a CLI provider, which T3 Code doesn't run."
             : model.profile && !model.profile.setting.t3
-              ? "It has no T3 Code model in Settings → Agents → Models."
+              ? "It has no T3 Code model in Settings → Models."
               : null,
       ),
       unavailable: described ? (why: string) => t3Note(why) : null,

@@ -44,9 +44,13 @@ export const EVENT_REFETCHES: Partial<Record<EventType, ReadonlyArray<QueryKey>>
   "fleet.changed": [queryKeys.fleet, ["machinePick"], [...queryKeys.sail, "fleet"], queryKeys.machineProviders],
   "machineProviders.changed": [queryKeys.machineProviders, queryKeys.agentModels, ["providers", "mcpServers"]],
   "skills.changed": [queryKeys.skillLibrary, [...queryKeys.fleet, "skills"], ["skills"]],
-  "boards.changed": [queryKeys.boards],
+  // An automation's line, and what an agent asks for on one, name the other boards whose projects have it on themselves,
+  // those that aren't archived.
+  "boards.changed": [queryKeys.boards, queryKeys.sail, queryKeys.customAutomations],
   // What a machine is ready for goes by the providers in use.
   "providers.changed": [queryKeys.agentModels, queryKeys.machineProviders, queryKeys.fleet],
+  // Written in another window, or on another board of the server: most settings are one for all of them.
+  "settings.changed": [queryKeys.settings],
   "time_zone.changed": [["stats"]],
 };
 
@@ -56,8 +60,6 @@ const RECONNECT_EXTRA: ReadonlyArray<QueryKey> = [
   // Every task's detail: task.detail_changed names one.
   ["task"],
   queryKeys.sailScopeAll,
-  // A board's time zone, and every setting written elsewhere.
-  queryKeys.settings,
 ];
 
 /** Drops keys another key in the list already covers as a prefix. */

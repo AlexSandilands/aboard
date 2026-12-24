@@ -7,7 +7,7 @@ import { createBoardAndRunner } from "../../test/boardAndRunner.ts";
 import { signInBrowser } from "../../test/signIn.ts";
 
 // Cortex sends each connected machine the board's skills as `skills.sync`, and keeps what it answered for the Fleet
-// card and Settings › Agents › Skills (docs/features/mcp.md#the-boards-skills).
+// card and Settings › Skills (docs/features/mcp.md#the-boards-skills).
 
 const SKILL = "---\nname: triage\ndescription: Triage defects\n---\nLook at each defect.";
 

@@ -88,7 +88,9 @@ export function VariablesEditor({
                   <code className="font-mono">{variableEnvName(row.name.trim())}</code> in a script
                 </>
               ) : null}
-              {replaces ? ` · overrides the board's ${replaces.value ? `"${replaces.value}"` : "empty value"}` : ""}
+              {replaces
+                ? ` · overrides ${replaces.value ? `"${replaces.value}"` : "nothing"}, the value for all projects`
+                : ""}
               {inherited && row.name.trim() && row.value.trim() === ""
                 ? " · empty here, so automations that need it skip this project"
                 : ""}
@@ -98,7 +100,7 @@ export function VariablesEditor({
       })}
       {fromBoard.length > 0 ? (
         <div className="flex flex-col gap-1">
-          <span className="text-2xs font-medium text-foreground/70">From the board</span>
+          <span className="text-2xs font-medium text-foreground/70">For all projects</span>
           {fromBoard.map((v) => (
             <div key={v.name} className="flex items-center justify-between gap-2 text-xs">
               <span className="min-w-0 truncate">

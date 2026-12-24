@@ -540,9 +540,8 @@ either differs from its folder (`skills/aboard/`, `skills/aboard-automations/`).
 
 ### The board's skills
 
-Cortex holds the skills every machine's agents get, and sends them to the machines; nobody copies a skill by hand
-(`apps/server/src/services/skills.ts`, `fleet/cortex/skillSyncs.ts`; [ADR 0047](../decisions/0047-machines-are-the-source-of-truth-for-their-activity.md)). Settings › Agents ›
-Skills lists them.
+Cortex holds the skills every machine's agents get, one set for [every board](boards.md#what-the-boards-share), and sends them to the machines; nobody copies a skill by hand
+(`apps/server/src/services/skills.ts`, `fleet/cortex/skillSyncs.ts`; [ADR 0047](../decisions/0047-machines-are-the-source-of-truth-for-their-activity.md)). Settings › Skills lists them.
 
 - **Built in:** the shipped skills (`SHIPPED_SKILLS`) and the planning and review skills (`BUILTIN_PLAN_SKILL_BODY`,
   `BUILTIN_REVIEW_SKILL_BODY` with the descriptions in `boardSkills.ts`), read from contracts at runtime by
@@ -554,8 +553,7 @@ Skills lists them.
   is pointed at it. Brought again, the automation's own skill (by `automation_id`, under either name) is replaced in
   place. Deleting the automation leaves the skill, the owner's now.
 
-Those two live in the board's `skills` table (migration 091; a project move copies the skills its automations
-brought). Each machine can have a skill **off** or give it **its own text** (`machine_skills`; the board's text,
+Those two live in the `skills` table of `server.sqlite`. Each machine can have a skill **off** or give it **its own text** (`machine_skills`, kept with each board; the skill's own text,
 the default, is no row). The service checks a name and the text once its frontmatter names it (64 characters, 100,000;
 no name Windows keeps for a device, such as `con` or `nul`, for the skill or a file beside it, as every machine writes
 them: `windowsReservedName`) and holds at most `SKILLS_SYNC_MAX` (200) skills, built-ins included, what one sync sends. A stored row a machine

@@ -188,7 +188,7 @@ describe("the first run", () => {
   });
 
   it("opens Settings marked as the first run's, which the row reads to take the starter board's place", () => {
-    expect(OLD_BOARDS_FIRST_RUN_PATH).toBe(`settings/server?from=${FIRST_RUN_FROM}#server.boards.old-bring`);
+    expect(OLD_BOARDS_FIRST_RUN_PATH).toBe(`settings/boards?from=${FIRST_RUN_FROM}#server.boards.old-bring`);
   });
 
   it("follows an export of the old boards to a file", () => {

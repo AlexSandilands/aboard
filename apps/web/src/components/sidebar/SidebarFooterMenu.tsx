@@ -56,7 +56,7 @@ export function SidebarFooterMenu() {
   return (
     <SidebarFooter>
       <SidebarMenu className="flex-row items-center">
-        <SidebarUtilityItem icon={<SettingsIcon />} label="Settings" onClick={() => openSettings("board")} />
+        <SidebarUtilityItem icon={<SettingsIcon />} label="Settings" onClick={() => openSettings()} />
         <SidebarUtilityItem icon={<BarChart3Icon />} label="Stats" onClick={() => void openStats()} />
         <SidebarUtilityItem
           icon={resolvedTheme === "dark" ? <SunIcon /> : <MoonIcon />}

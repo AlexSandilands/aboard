@@ -108,7 +108,7 @@ export function machineHint(ctx: AppContext, task: TaskSummary): string | null {
   if (machines.length === 0) {
     return (
       "No machine: this board runs nothing itself and no machine is connected to it, so nothing can run the task. The " +
-      "user connects one in Settings, Fleet."
+      "user connects one in Settings → Cortex."
     );
   }
   return (

@@ -63,7 +63,7 @@ export function useSettingsScope(): {
   return { project, projects, setScope };
 }
 
-/** "Settings for [All projects ▾]": the scope sentence at the top of the Projects page, which picks the project shown. */
+/** "Settings for [a project ▾]": the scope sentence at the top of the Projects page, which picks the project shown. */
 export function SettingsScopeSentence() {
   const { project, projects, setScope } = useSettingsScope();
   return (
@@ -118,6 +118,7 @@ interface ScopeOption {
 }
 
 const ALL = "";
+const ALL_LABEL = "All projects";
 
 function OptionIcon({ project }: { project: Project | null }) {
   return project ? (
@@ -129,20 +130,18 @@ function OptionIcon({ project }: { project: Project | null }) {
 
 /**
  * The project picker: a menu up to six projects, a searchable combobox past that. Its first choice, null, is All
- * projects unless `allLabel` names it otherwise (the board's own values, say).
+ * projects.
  */
 export function ProjectPicker({
   project,
   projects,
   onChange,
-  allLabel = "All projects",
   ariaLabel = "Project",
   withAll = true,
 }: {
   project: Project | null;
   projects: ReadonlyArray<Project>;
   onChange: (projectId: string | null) => void;
-  allLabel?: string;
   ariaLabel?: string;
   /** Whether null is a choice: not where one project is always shown. */
   withAll?: boolean;
@@ -150,9 +149,9 @@ export function ProjectPicker({
   const [query, setQuery] = useState("");
   const searchable = usesScopeSearch(projects.length);
   const value = project?.id ?? ALL;
-  const label = project?.title ?? allLabel;
+  const label = project?.title ?? ALL_LABEL;
   const choices: ScopeOption[] = [
-    ...(withAll ? [{ value: ALL, label: allLabel, project: null }] : []),
+    ...(withAll ? [{ value: ALL, label: ALL_LABEL, project: null }] : []),
     ...projects.map((p) => ({ value: p.id, label: p.title, project: p })),
   ];
   const pick = (next: string) => onChange(next === ALL ? null : next);

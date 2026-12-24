@@ -92,7 +92,7 @@ ticked. It builds the same files as a normal release, but reaches only:
 
 | Install                              | Gets pre-releases when                                                                     |
 | ------------------------------------ | ------------------------------------------------------------------------------------------ |
-| Windows installer, AppImage          | **Get Insiders updates** is on in Settings → Desktop app ([desktop](desktop.md#insiders))  |
+| Windows installer, AppImage          | **Get Insiders updates** is on in Settings → General → Desktop app ([desktop](desktop.md#insiders))  |
 | .deb, .rpm, tarball                  | The same switch: they are told of the rc, as of any release                                |
 | pacman                               | The `aboard-insiders` package is installed instead of `aboard` ([below](#the-pacman-repo)) |
 | The cloud server's image             | Its own version is asked for (`:1.5.0-rc.1`). `latest` stays where it is                   |

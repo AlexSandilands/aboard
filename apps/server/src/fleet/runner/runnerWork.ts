@@ -110,7 +110,7 @@ export function createT3Blocker(deps: {
       return `its T3 Code couldn't say whether it has ${project.title} (${messageOf(error)})`;
     }
     if (!found) {
-      return `its T3 Code has no project for ${project.title}; add it under Settings › Fleet, in its Projects`;
+      return `its T3 Code has no project for ${project.title}; add it under Settings › Cortex, in its Projects`;
     }
     return deps.agentMcp ? deps.agentMcp() : null;
   };
@@ -407,7 +407,7 @@ export function createRunnerWork(deps: {
     if (known?.workspaceRoot) return known;
     throw new AppError(
       "CONFLICT",
-      `${copied.title} isn't set up on ${machineName()}, so nothing runs for it here: choose its folder under Settings › Fleet`,
+      `${copied.title} isn't set up on ${machineName()}, so nothing runs for it here: choose its folder under Settings › Cortex`,
     );
   };
 

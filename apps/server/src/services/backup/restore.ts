@@ -24,6 +24,8 @@ import { EXPORTED_SETTINGS, RETIRED_EXPORTED_SETTINGS, SERVER_COPY_KEY } from ".
 import { THIS_COMPUTERS } from "../../boards/copySettings.ts";
 import { dumpBoard, dumpMigrationExtras } from "./dump.ts";
 import { copyAttachmentFiles } from "./files.ts";
+import { insertRows } from "./rows.ts";
+import { replaceSharedRows, SHARED_EXPORTED, sharedRowsIn, sharedRowsOf } from "./shared.ts";
 
 /** Restore order: parents before children (foreign keys are deferred anyway, but this reads as the schema does). */
 const TABLES = [
@@ -136,26 +138,6 @@ export function broughtBy(bundle: TaskBundle): TaskOrigin {
   }
   const by = currentRequester() ?? { kind: "board" as const, id: null, name: null };
   return { ...by, cameFrom: TaskOrigin.safeParse(said).data?.cameFrom ?? null };
-}
-
-/** Inserts `row` into `table`, checking its keys against the table's columns (they go into the SQL). */
-export function insertRows(db: Db, table: string, rows: readonly BackupRow[]): void {
-  const columns = new Set(
-    (db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>).map((c) => c.name),
-  );
-  const statements = new Map<string, ReturnType<Db["prepare"]>>();
-  for (const row of rows) {
-    const keys = Object.keys(row);
-    const unknown = keys.find((k) => !columns.has(k));
-    if (unknown) throw new AppError("VALIDATION", `Backup has an unknown column ${table}.${unknown}`);
-    const sql = `INSERT INTO ${table} (${keys.join(", ")}) VALUES (${keys.map(() => "?").join(", ")})`;
-    let stmt = statements.get(sql);
-    if (!stmt) {
-      stmt = db.prepare(sql);
-      statements.set(sql, stmt);
-    }
-    stmt.run(...Object.values(row));
-  }
 }
 
 /** Tables the dump doesn't hold (notifications, Sail runs) whose rows point at rows the load removed. */
@@ -435,14 +417,23 @@ export interface LiveRestoreResult {
  * and every table the dump holds is wiped and loaded in one transaction with the same checks as restoreBoard;
  * the machine's own settings (the backup setup, the T3 token, Sail's pause) stay. It runs synchronously, so
  * nothing else on the server (the scheduler, a request) writes in between. The caller publishes board.reset.
+ *
+ * `server` has what every board shares (ADR 0050), when that isn't `db`. The backup's replaces it only as `alone`, for a
+ * server's only board: with others there, those would change with a restore of this one.
  */
-export function restoreBoardLive(db: Db, dump: BoardDump, now: Date = new Date()): LiveRestoreResult {
+export function restoreBoardLive(
+  db: Db,
+  dump: BoardDump,
+  now: Date = new Date(),
+  server: { db: Db; alone: boolean } | null = null,
+): LiveRestoreResult {
   const current = upgradeDump(dump);
   const main = (db.prepare("PRAGMA database_list").all() as Array<{ name: string; file: string }>).find(
     (d) => d.name === "main",
   );
   const safetyCopy = main?.file ? beforeRestorePath(main.file, now) : null;
   if (safetyCopy) db.prepare("VACUUM INTO ?").run(safetyCopy);
+  if (safetyCopy && server?.alone) keepShared(safetyCopy, server.db);
   const kept = (db.prepare("SELECT key, value_json FROM settings ORDER BY key").all() as BackupRow[]).filter(
     (r) => !EXPORTED_SETTINGS.has(String(r.key)) && !RETIRED_EXPORTED_SETTINGS.has(String(r.key)),
   );
@@ -472,11 +463,30 @@ export function restoreBoardLive(db: Db, dump: BoardDump, now: Date = new Date()
   db.exec("PRAGMA foreign_keys = OFF");
   try {
     // One transaction, the board and what its machines are to be told alike: never the one without the other.
-    transaction(db, () => replaceLive(db, current, kept, had, linksBefore, now));
+    const replace = () => transaction(db, () => replaceLive(db, current, kept, had, linksBefore, now));
+    if (server?.alone) {
+      transaction(server.db, () => {
+        replaceSharedRows(server.db, sharedRowsIn(current), SHARED_EXPORTED);
+        replace();
+      });
+    } else replace();
   } finally {
     db.exec("PRAGMA foreign_keys = ON");
   }
   return { counts: current.manifest.counts, safetyCopy };
+}
+
+/**
+ * Puts what every board shares into the copy of a board kept from before a restore that replaces both, so the copy has all
+ * that was replaced.
+ */
+export function keepShared(copyPath: string, server: Db): void {
+  const copy = openDatabase(copyPath);
+  try {
+    replaceSharedRows(copy, sharedRowsOf(server), SHARED_EXPORTED);
+  } finally {
+    copy.close();
+  }
 }
 
 function replaceLive(

@@ -19,7 +19,7 @@ import { CustomHandoffWorkspace, HandoffTarget, TaskLink, type CustomHandoff, ty
 import { StartSessionResult } from "./providers/sessionLaunch.ts";
 import { linkBranches } from "./taskBranches.ts";
 
-// Custom hand-offs: the user's saved prompts in a task's hand-off menu (Settings → Agents → Custom hand-offs). Each
+// Custom hand-offs: the user's saved prompts in a task's hand-off menu (Settings → Custom hand-offs). Each
 // starts a T3 Code thread or a CLI session, through the launch dialog filled in or at once. The schema is in
 // schemas.ts (the settings hold the list); this file renders a prompt, says which hand-offs a task offers and what
 // model one runs on. See docs/features/agent-handoff.md#custom-hand-offs.
@@ -178,12 +178,12 @@ export function customHandoffModel(
       : "the thread starts on T3 Code's default model";
     const named = describeChoice(resolved) ?? "The model";
     if (resolved.source !== "automation") {
-      warning = `This hand-off's model no longer exists in Settings → Agents → Models, so it starts on the task's own model.`;
+      warning = `This hand-off's model no longer exists in Settings → Models, so it starts on the task's own model.`;
     } else if (resolved.explicit && resolved.explicit.provider !== harness) {
       warning = `${named} is typed for ${AGENT_HARNESSES[resolved.explicit.provider].label}, so ${fallback}. Pick another model, or start ${AGENT_HARNESSES[resolved.explicit.provider].label} instead.`;
     } else if (resolved.profile && (harness ? !cliModel : !resolved.profile.setting.t3)) {
       const what = resolved.profile.tier ? `The ${resolved.profile.name} tier` : resolved.profile.name;
-      warning = `${what} has no ${targetName} model in Settings → Agents → Models, so ${fallback}.`;
+      warning = `${what} has no ${targetName} model in Settings → Models, so ${fallback}.`;
     }
   }
   return { resolved, cliModel, cliEffort, warning };

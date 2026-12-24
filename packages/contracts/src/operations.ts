@@ -516,7 +516,7 @@ export function readOperationModels(stored: unknown): OperationModels {
 export interface OperationSettings extends ModelSettings {
   operationModels: OperationModels;
   providers: readonly ProviderSetting[];
-  /** The provider that runs requests using the user's own MCP servers, board-wide (Settings → Agents → Providers). */
+  /** The provider that runs requests using the user's own MCP servers, board-wide (Settings → Providers). */
   mcpProvider?: AgentHarness | null | undefined;
 }
 
@@ -549,7 +549,7 @@ export interface McpProviderChoice {
 }
 
 /** Where the board-wide choice is made. */
-export const MCP_PROVIDER_SETTING = "Settings → Agents → Providers";
+export const MCP_PROVIDER_SETTING = "Settings → Providers";
 
 /**
  * The provider for a request that uses the user's own MCP servers (ADR 0022): the override (a ticket system's, an
@@ -610,7 +610,7 @@ export function resolveOperationChoice(
       const profile = settings.modelProfiles.find((p) => p.id === choice.profile);
       if (profile) return { profile: customProfile(profile), explicit: null, source, label: null, note: note() };
       notes.push(
-        `The model "${choice.profile}" set for ${info.label} no longer exists in Settings → Agents → Models, so the next setting was used.`,
+        `The model "${choice.profile}" set for ${info.label} no longer exists in Settings → Models, so the next setting was used.`,
       );
       continue;
     }
@@ -783,7 +783,7 @@ export function resolveOperationModel(
     if (!active.includes(provider)) {
       return {
         ok: false,
-        reason: `${info.label} is set to run ${model} on ${harnessLabel(provider)}, which isn't added and switched on in Settings → Agents → Providers.`,
+        reason: `${info.label} is set to run ${model} on ${harnessLabel(provider)}, which isn't added and switched on in Settings → Providers.`,
       };
     }
     const missing = missingNeeds(provider, needs);
@@ -805,7 +805,7 @@ export function resolveOperationModel(
   if (capable.length === 0) {
     const wanted = needs.filter((n) => NEED_CAPABILITY[n] !== null);
     const can = wanted.length > 0 ? ` that can ${listWords(wanted.map((n) => NEED_WORDS[n]))}` : "";
-    return { ok: false, reason: `${info.label} needs a provider${can}; add one in Settings → Agents → Providers.` };
+    return { ok: false, reason: `${info.label} needs a provider${can}; add one in Settings → Providers.` };
   }
 
   let provider: AgentHarness;
@@ -818,16 +818,14 @@ export function resolveOperationModel(
       );
     } else if (preferred) {
       const why = !active.includes(preferred)
-        ? "isn't added and switched on in Settings → Agents → Providers"
+        ? "isn't added and switched on in Settings → Providers"
         : `can't ${listWords(missingNeeds(preferred, needs).map((n) => NEED_WORDS[n]))}`;
       notes.push(`${named} prefers ${harnessLabel(preferred)}, which ${why}, so ${harnessLabel(provider)} ran it.`);
     }
   }
   const on = profileModelOn(profile, provider);
   if (!on && (profile.setting.t3 || Object.values(profile.setting.cli ?? {}).some(Boolean))) {
-    notes.push(
-      `${named} has no ${harnessLabel(provider)} model in Settings → Agents → Models, so the CLI's default ran.`,
-    );
+    notes.push(`${named} has no ${harnessLabel(provider)} model in Settings → Models, so the CLI's default ran.`);
   }
   return done(provider, on?.model ?? null, on?.effort ?? null);
 }

@@ -373,7 +373,7 @@ export interface MintedRunTools {
  * and never has to revoke them.
  */
 export interface DriverRunJob {
-  /** The provider's CLI path from Settings → Agents → Providers; null looks it up on PATH. */
+  /** The provider's CLI path from Settings → Providers; null looks it up on PATH. */
   cli: string | null;
   cwd: string;
   /** Folders outside `cwd` the run may read (e.g. a task's screenshot folders). Always present (empty when none). */

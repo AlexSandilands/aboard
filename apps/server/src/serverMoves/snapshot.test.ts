@@ -38,7 +38,7 @@ async function snapshotOfTwoBoards() {
   const project = ctx.services.projects.create({ title: "App" });
   const task = ctx.services.tasks.create({ projectId: project.id, title: "Do it" });
   ctx.services.attachments.upload({ taskId: task.id, filename: "shot.png", mime: "image/png", bytes: PNG });
-  const side = await s.host.create({ name: "Side", color: 200 }, s.host.defaultId());
+  const side = await s.host.create({ name: "Side", color: 200 });
   const sideCtx = s.host.moving.contextOf(side.id)!;
   sideCtx.services.tasks.create({ projectId: sideCtx.services.projects.create({ title: "Notes" }).id, title: "Two" });
   const boards = s.host.store.boards.all().map((record) => ({

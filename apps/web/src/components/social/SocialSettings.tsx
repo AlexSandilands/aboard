@@ -11,7 +11,7 @@ const REVEAL_CLICKS = 5;
 const REVEAL_WINDOW_MS = 3000;
 
 /**
- * The version line at the foot of the Board settings page, which hides the agents' social network: clicking it five
+ * The version line at the foot of Settings → General, which hides the agents' social network: clicking it five
  * times shows its switch and a way to the feed. Once it's on, the section stays in view. Its ids sit outside the
  * settings groups, so search never finds it.
  */

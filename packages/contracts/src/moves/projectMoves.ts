@@ -95,12 +95,10 @@ export const ProjectMovePreview = z.object({
   renumbered: z.array(z.object({ taskId: z.string(), title: z.string(), from: z.string(), to: z.string() })),
   /** A project there that may be this one. `required`: the tasks can only go into it. */
   existing: z.object({ id: z.string(), title: z.string(), why: SameProjectWhy, required: z.boolean() }).nullable(),
-  /** What the other board is given because it lacks it: label colours, templates, custom automations (in Preview). */
-  copied: z.object({ labels: z.array(z.string()), templates: z.array(z.string()), automations: z.array(z.string()) }),
+  /** What the other board is given because it lacks it: label colours, templates. */
+  copied: z.object({ labels: z.array(z.string()), templates: z.array(z.string()) }),
   /** What is switched off there: its recurring tasks, its own Sail switches. */
   switchedOff: z.object({ recurring: z.number().int(), switches: z.number().int() }),
-  /** Models and skills the project or its tasks name that the other board doesn't have: its defaults are used. */
-  fallbacks: z.array(z.string()),
   /** Tasks a machine holds, which are taken back first. */
   takenBack: z.array(z.string()),
 });

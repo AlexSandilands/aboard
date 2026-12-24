@@ -123,7 +123,7 @@ describe("connecting an app", () => {
     expect(confirmHtml).not.toContain("every board");
   });
 
-  it("signs the owner in, asks, and gives the app a connection of its own on the Devices page", async () => {
+  it("signs the owner in, asks, and gives the app a connection of its own on the Sign-in & devices page", async () => {
     const h = cortex();
     const { location, confirmHtml } = await authorizeInBrowser(h);
     expect(confirmHtml).toContain("Test App");
@@ -436,7 +436,7 @@ describe("renewing", () => {
     expect((await mcp(h, tokens.access_token)).status).toBe(401);
   });
 
-  it("ends at once when the owner revokes it on the Devices page", async () => {
+  it("ends at once when the owner revokes it on the Sign-in & devices page", async () => {
     const h = cortex();
     const tokens = await connectApp(h);
     const owner = await signInBrowser(h);

@@ -92,7 +92,7 @@ export function TaskOperationPicker({
   const detail = inheritDetail(op, { task, automation: [automationModel] }, settings);
   const t3Reason = t3Ready
     ? null
-    : "Connect T3 Code on one of your machines under Settings → Fleet to pick its models.";
+    : "Connect T3 Code on one of your machines under Settings → Cortex to pick its models.";
   return (
     <ModelChoicePicker
       op={op}

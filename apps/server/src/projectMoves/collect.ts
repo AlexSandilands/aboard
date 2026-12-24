@@ -1,4 +1,3 @@
-import { customAutomationKey, CUSTOM_AUTOMATION_PREFIX } from "@repo/contracts";
 import type { SQLInputValue } from "node:sqlite";
 import type { Db } from "../db/database.ts";
 import { AppError } from "../errors.ts";
@@ -59,10 +58,6 @@ export interface ProjectRows {
   boardTemplates: Row[];
   /** Label colours of its tasks' labels. */
   labelColors: Row[];
-  /** Custom automations switched on, or in Preview, for it. */
-  customAutomations: Row[];
-  /** The skills those automations brought. */
-  automationSkills: Row[];
   crossLinks: CrossLink[];
 }
 
@@ -136,7 +131,6 @@ export function collectProject(db: Db, projectId: string): ProjectRows {
     projectId,
     T,
   );
-  const custom = customInUse(db, projectId, switches);
   const labels = byTask("task_labels", "task_id, label");
 
   return {
@@ -183,38 +177,8 @@ export function collectProject(db: Db, projectId: string): ProjectRows {
       `SELECT * FROM label_colors WHERE label ${IN} ORDER BY label`,
       JSON.stringify([...new Set(labels.map((l) => String(l.label)))]),
     ),
-    customAutomations: custom,
-    automationSkills: all(
-      db,
-      `SELECT * FROM skills WHERE automation_id ${IN} ORDER BY name`,
-      JSON.stringify(custom.map((r) => String(r.id))),
-    ),
     crossLinks,
   };
-}
-
-/**
- * Custom automations that act on the project: switched on or in Preview for it or one of its epics, or for the whole
- * board while it doesn't say otherwise.
- */
-function customInUse(db: Db, projectId: string, switches: readonly Row[]): Row[] {
-  const working = (mode: unknown) => mode === "on" || mode === "preview";
-  const own = new Map(
-    switches
-      .filter((s) => s.scope_kind === "project" && s.scope_id === projectId)
-      .map((s) => [String(s.automation), s.mode]),
-  );
-  const keys = new Set(switches.filter((s) => working(s.mode)).map((s) => String(s.automation)));
-  for (const s of all(db, "SELECT automation, mode FROM sail_settings WHERE scope_kind = 'board'")) {
-    const key = String(s.automation);
-    if (working(s.mode) && (own.get(key) ?? "inherit") === "inherit") keys.add(key);
-  }
-  const ids = [...keys]
-    .filter((k) => k.startsWith(CUSTOM_AUTOMATION_PREFIX))
-    .map((k) => k.slice(CUSTOM_AUTOMATION_PREFIX.length));
-  return all(db, `SELECT * FROM sail_custom WHERE id ${IN} ORDER BY created_at, id`, JSON.stringify(ids)).filter((r) =>
-    keys.has(customAutomationKey(String(r.id))),
-  );
 }
 
 /**

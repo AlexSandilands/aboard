@@ -40,7 +40,7 @@ import { Callout, Hint } from "../fleet/parts";
 import { CommandSnippet, SettingsRow, SettingsSection } from "../shell/settingsLayout";
 import { fileProblem, leftOutLine, oldBoardsRow, openedByFirstRun, sizeLine } from "./boardFiles.logic";
 
-// Settings › Server › Boards on Cortex (docs/features/board-moves.md#migrating-into-cortex): the boards of the
+// Settings › Boards on Cortex (docs/features/board-moves.md#migrating-into-cortex): the boards of the
 // board server this computer ran before Cortex, brought in from its folder, and board files, exported from one Cortex or
 // that folder and imported into another.
 
@@ -93,7 +93,7 @@ function Leftovers({ machines, worktrees }: Pick<OldFolderReport, "machines" | "
       {machines.length > 0 ? (
         <div className="flex flex-col gap-1.5">
           <p className="font-medium">Machines</p>
-          <p className="text-xs text-muted-foreground">Run this on each, with a code from Fleet › Add machine.</p>
+          <p className="text-xs text-muted-foreground">Run this on each, with a code from Cortex › Add machine.</p>
           {machines.map((machine) => (
             <div key={machine.name} className="flex flex-col gap-1">
               <span className="truncate text-xs" title={machine.name}>
@@ -170,7 +170,7 @@ function Brought({ brought }: { brought: BroughtBoards }) {
           </li>
         ))}
       </ul>
-      <Hint>Sail is paused on each: turn it on in Automations once you have looked the board over.</Hint>
+      <Hint>Sail is paused on every board: turn it on in Automations once you have looked these over.</Hint>
       <Leftovers machines={brought.machines} worktrees={brought.worktrees} />
     </div>
   );
@@ -285,7 +285,7 @@ function OldBoardsSection() {
           description={
             data
               ? // A refusal has a box of its own below.
-                `${data.report.refusal ? "" : `${oldFolderSummary(data.report)} `}The folder is only read, and each board comes with Sail paused.${fromFirstRun ? STARTER_MAKES_WAY : ""}`
+                `${data.report.refusal ? "" : `${oldFolderSummary(data.report)} `}The folder is only read, and Sail pauses on every board.${fromFirstRun ? STARTER_MAKES_WAY : ""}`
               : row === "failed"
                 ? null
                 : "Reading its folder…"
@@ -501,7 +501,7 @@ function ImportRow() {
     <SettingsRow
       id="server.boards.import"
       title="Import a board file"
-      description={`A ${BOARD_FILE_EXTENSION} file from another Cortex or the board server you ran before. Sail starts paused.`}
+      description={`A ${BOARD_FILE_EXTENSION} file from another Cortex or the board server you ran before. Sail pauses on every board.`}
       control={
         <>
           <input

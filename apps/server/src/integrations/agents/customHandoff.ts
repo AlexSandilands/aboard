@@ -25,7 +25,7 @@ import { AppError } from "../../errors.ts";
 import type { Services } from "../../services/types.ts";
 import type { TaskThreadInput, TaskThreadLaunch } from "../t3/t3.ts";
 
-// Starting a custom hand-off (Settings → Agents → Custom hand-offs) without its dialog: the saved prompt rendered for
+// Starting a custom hand-off (Settings → Custom hand-offs) without its dialog: the saved prompt rendered for
 // the task, on the saved model and workspace, as a T3 Code thread or a CLI session. With the dialog, the browser
 // sends the same launch the built-in entries do. See docs/features/agent-handoff.md#custom-hand-offs.
 
@@ -56,14 +56,14 @@ function unavailable(handoff: CustomHandoff, task: TaskSummary, settings: AppSet
     return `${taskLabel(task)} is a manual task: it is for people to do, so no agent session is started on it`;
   if (task.archivedAt) return `${taskLabel(task)} is archived`;
   if (handoff.projectIds && !handoff.projectIds.includes(task.projectId)) {
-    return `“${handoff.name}” isn't shown on this task's project (Settings → Agents → Custom hand-offs)`;
+    return `“${handoff.name}” isn't shown on this task's project (Settings → Custom hand-offs)`;
   }
   const harness = handoffTargetHarness(handoff.target);
   const label = harness ? AGENT_HARNESSES[harness].label : "T3 Code";
   // Cortex has no agent of its own to add: a thread starts in the T3 Code of the machine with the task, and a CLI
   // session on that machine, which says when it hasn't got the CLI (inTheCloud checks there is one).
   if (!settings.handoffMenus[handoff.target]) {
-    return `${label} is hidden from the hand-off menus in Settings → Agents → Providers`;
+    return `${label} is hidden from the hand-off menus in Settings → Providers`;
   }
   return null;
 }

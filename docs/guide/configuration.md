@@ -35,7 +35,7 @@ listens on port 4318 by default: [which address agents use](connect-agents.md).
 
 Once a day the board downloads [LiteLLM](https://github.com/BerriAI/litellm)'s model price list from GitHub, to
 estimate what agents' tokens would cost at API prices. Nothing about you or your board is sent. Turn it off in
-**Settings → Integrations → Model prices**; estimates then use the prices built into the board. The last list fetched
+**Settings → Models → Model prices**; estimates then use the prices built into the board. The last list fetched
 is kept in `~/.aboard-cortex/model-prices.json`, so being offline still has prices.
 
 ## Who gets in
@@ -47,7 +47,7 @@ agents, is let in as you, with no token, and nothing from another computer is. C
 
 ## Backup and restore
 
-Each board is one SQLite file in Cortex's data folder. Back it up under **Settings → Board → Data → Backup**, on each
+Each board is one SQLite file in Cortex's data folder. Back it up under **Settings → Backups**, on each
 board if you have [several](boards.md#backups):
 
 - **GitHub**: **Connect…** backs the board up to a private repository of yours every hour, signing in with a deploy
@@ -68,12 +68,14 @@ folder of the repository under **Machine** (this board's own by default) and a c
   changed task is replaced by the backup's version.
 - **Whole board**: replaces the board with the backup, after you type RESTORE. The board as it was is copied
   beside the database first (`data.sqlite.before-restore-<time>`). This board's own setup (the backup's repository and key,
-  Sail's pause) stays. Restoring another folder asks whether this is the same board on a new server, in which case
+  Sail's pause) stays. With [several boards](boards.md), so do the settings, automations and skills, archived boards
+  counted: they are every board's, and a backup of one brings them back only on a server with no other. The dialog says
+  which it will be. Restoring another folder asks whether this is the same board on a new server, in which case
   this board takes that folder over and backs up into it, or a new board, which keeps backing up to its own folder.
 
 ### Working across machines
 
-To take tasks over from another board or server that backs up to the same repository, open **Settings → Board → Data
+To take tasks over from another board or server that backs up to the same repository, open **Settings → Backups
 → Move tasks…** on the board they should go to, and pick the other one's folder (the list says how old its last
 backup is: anything done there since isn't in it). The task list
 starts on open work, newest first: done tasks, tasks archived there and ones that can't come over are hidden until

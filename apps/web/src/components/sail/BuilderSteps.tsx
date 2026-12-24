@@ -787,7 +787,7 @@ function McpProviderField({ form, onChange }: { form: CustomForm; onChange: (pro
       <Field
         label="Provider for your MCP servers"
         hint="Its tools name a server of yours, so the agent runs on this provider. Set the server up in its CLI."
-        info="The board never installs a server. Set it up yourself in that provider's CLI; the board's choice is in Settings → Agents → Providers."
+        info="The board never installs a server. Set it up yourself in that provider's CLI; the board's choice is in Settings → Providers."
       >
         <Select
           items={items}
@@ -820,8 +820,7 @@ function McpProviderField({ form, onChange }: { form: CustomForm; onChange: (pro
       ) : !runsOn ? (
         <Alert variant="warning">
           <AlertDescription>
-            No provider runs your own MCP servers yet: choose one here or in Settings → Agents → Providers, or its runs
-            refuse.
+            No provider runs your own MCP servers yet: choose one here or in Settings → Providers, or its runs refuse.
           </AlertDescription>
         </Alert>
       ) : null}

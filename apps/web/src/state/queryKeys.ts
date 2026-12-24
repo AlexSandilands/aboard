@@ -22,7 +22,7 @@ export const queryKeys = {
   t3LaunchOptions: (taskId: string) => ["t3LaunchOptions", taskId] as const,
   t3Models: ["t3Models"] as const,
   skills: (projectId: string | null) => ["skills", projectId] as const,
-  /** The board's skills, Settings › Agents › Skills (state/skills.ts). */
+  /** The board's skills, Settings › Skills (state/skills.ts). */
   skillLibrary: ["skillLibrary"] as const,
   sail: ["sail"] as const,
   /** Every scope's query, for invalidation. */

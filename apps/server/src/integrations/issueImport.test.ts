@@ -304,7 +304,7 @@ describe("issue import", () => {
     const issueTask = await run(create(GH_URL).id);
     expect(issueTask).toMatchObject({ title: issue.title, import: { status: "done" } });
     expect(jobs).toHaveLength(0);
-    expect(warnings.some((w) => w.includes("Settings → Agents → Providers"))).toBe(true);
+    expect(warnings.some((w) => w.includes("Settings → Providers"))).toBe(true);
   });
 
   it("summarises a GitHub issue on a Codex model typed for it, and reads a ticket there too", async () => {
@@ -454,7 +454,7 @@ describe("issue import", () => {
     const noTool = await none.run(none.create("PROJ-7").id);
     expect(noTool.import).toMatchObject({
       status: "failed",
-      error: "Add import tools to Jira in Settings → Integrations → Ticket systems",
+      error: "Add import tools to Jira in Settings → Source control & issues → Ticket systems",
     });
     expect(none.jobs).toEqual([]);
     expect(none.listed).toEqual([]);
@@ -691,7 +691,7 @@ describe("issue import", () => {
     expect((await run(create("PROJ-8").id)).import).toMatchObject({
       status: "failed",
       error:
-        "The machine chosen to import its tickets isn't one of your machines any more: pick another in Settings → Integrations → Ticket systems",
+        "The machine chosen to import its tickets isn't one of your machines any more: pick another in Settings → Source control & issues → Ticket systems",
     });
   });
 

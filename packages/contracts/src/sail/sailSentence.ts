@@ -10,7 +10,7 @@ import { SAIL_MERGE_EPIC_PRS } from "../delivery.ts";
 import { SAIL_FIX_PRS, SAIL_REVIEW_PRS, resolvePrReviewers } from "../reviews/prReview.ts";
 import { SAIL_RECURRING, WEEKDAY_NAMES } from "./recurring.ts";
 
-// One sentence per automation, read from its effective config, for the top of its detail in Settings → Sail:
+// One sentence per automation, read from its effective config, for the top of its detail in Settings → Automations:
 // what it watches for and what it does, in the words the user would use. Pure, so the web and tests share it.
 
 const AUTO_ARCHIVE = "auto_archive";
@@ -79,7 +79,7 @@ export function automationSentence(
     case SAIL_ORCHESTRATE:
       return `Every ${plural(num(config, "everyMinutes", 30), "minute")}, if a project has work in flight, an agent looks it over: nudges or restarts stalled threads, retries failed runs, lists what's ready to merge and flags what needs you.`;
     case SAIL_IMPROVE:
-      return `Every ${WEEKDAY_NAMES[Number(str(config, "weekday", "1"))] ?? "Monday"} at ${str(config, "time", "07:00")}${options.zone ? ` (${options.zone})` : ""}, an agent reads the last ${plural(num(config, "lookBackDays", 7), "day")} of runs, failures and review rounds and suggests up to ${plural(num(config, "maxSuggestions", 3), "change")} to the prompts and skills agents run with. Nothing changes until you accept it in Settings → Suggestions.`;
+      return `Every ${WEEKDAY_NAMES[Number(str(config, "weekday", "1"))] ?? "Monday"} at ${str(config, "time", "07:00")}${options.zone ? ` (${options.zone})` : ""}, an agent reads the last ${plural(num(config, "lookBackDays", 7), "day")} of runs, failures and review rounds and suggests up to ${plural(num(config, "maxSuggestions", 3), "change")} to the prompts and skills agents run with. Nothing changes until you accept it in Settings → Skills → Suggestions.`;
     case SAIL_REVIEW_PRS: {
       const rounds = `, up to ${plural(num(config, "rounds", 3), "round")} per PR`;
       const drafts = config.reviewDrafts === true ? " (drafts too)" : "";

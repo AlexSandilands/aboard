@@ -52,7 +52,7 @@ const returnHost = (redirectUri: string): string => {
  * Who `GET /api/session` says is calling: a board's, and an unavailable board's too (boards/front.ts). This answer is an
  * agent's first use, if it had none, and the guard ends its limit right after: so it says the limit is gone (m44).
  */
-export function sessionOf(c: Context, config: Pick<AppContext["config"], "signIn">): SessionInfo {
+export function sessionOf(c: Context, config: Pick<AppContext["config"], "signIn" | "bind">): SessionInfo {
   const device = deviceOf(c)!;
   const agent = device.kind === "client" || device.kind === "connector";
   return {
@@ -60,6 +60,7 @@ export function sessionOf(c: Context, config: Pick<AppContext["config"], "signIn
     owner: device.kind === "browser",
     local: isLocalOwner(device),
     signIn: config.signIn?.provider.kind ?? null,
+    network: config.bind !== "loopback",
   };
 }
 

@@ -1,7 +1,6 @@
 import { machineReadiness, pushName, type Machine, type MachineProjectT3 } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
 import {
-  resetLimitsLabel,
   removeMachineText,
   TRUST_LEVELS,
   asSentence,
@@ -466,22 +465,6 @@ describe("removeMachineText", () => {
     expect(text).not.toMatch(/uninstall/);
     expect(text).toMatch(/joins again/);
     expect(removeMachineText(machine({ updatesWithApp: true }))).not.toMatch(/uninstall/);
-  });
-});
-
-describe("resetLimitsLabel", () => {
-  const board = (id: string, name: string, isDefault: boolean) => ({ id, name, isDefault });
-  it("names the default board, whose limits a reset takes, from a page on another board", () => {
-    // The page is on Personal, capped; Main, the default, isn't. The reset is Main's, for every board.
-    const list = { current: "personal", boards: [board("main", "Main", true), board("personal", "Personal", false)] };
-    expect(resetLimitsLabel(list, true)).toBe("Use Main's limits for every board");
-  });
-
-  it("says the default board when its name isn't known, and drops every board with one", () => {
-    expect(resetLimitsLabel(undefined, true)).toBe("Use the default board's limits for every board");
-    expect(resetLimitsLabel({ current: "main", boards: [board("main", "Main", true)] }, false)).toBe(
-      "Use Main's limits",
-    );
   });
 });
 

@@ -67,6 +67,16 @@ export function createNotificationsRepo(sql: Sql) {
     hasKey(dedupeKey: string): boolean {
       return sql.get("SELECT 1 FROM notifications WHERE dedupe_key = ?", dedupeKey) !== undefined;
     },
+    /** The dedupe keys of the unread ones that start with `prefix`. */
+    unreadKeys(prefix: string): string[] {
+      return sql
+        .all<{ dedupe_key: string }>(
+          "SELECT dedupe_key FROM notifications WHERE read_at IS NULL AND substr(dedupe_key, 1, length(?)) = ?",
+          prefix,
+          prefix,
+        )
+        .map((row) => row.dedupe_key);
+    },
     insert(n: InboxNotification, dedupeKey: string): void {
       sql.insert("notifications", {
         id: n.id,

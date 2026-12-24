@@ -85,7 +85,7 @@ describe("the list's and the editor's lines", () => {
 
   it("counts only the projects that still exist", () => {
     expect(handoffProjectsLabel(["p1", "p2"], projects)).toBe("2 projects");
-    expect(handoffProjectsLabel(["gone"], projects)).toBe("No project");
+    expect(handoffProjectsLabel(["gone"], projects)).toBe("No project of this board");
     expect(handoffProjectsLabel(null, projects)).toBe("All projects");
   });
 });

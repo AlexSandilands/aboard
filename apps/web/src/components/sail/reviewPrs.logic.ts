@@ -60,7 +60,7 @@ export function sourceOn(scopes: ReviewPrsScopes, id: string, source: ReviewSour
 }
 
 /** Whether a source runs for projects that follow the board: what the All projects row means for new ones. */
-const boardSourceOn = (scopes: ReviewPrsScopes, source: ReviewSource): boolean =>
+export const boardSourceOn = (scopes: ReviewPrsScopes, source: ReviewSource): boolean =>
   isOn(boardState(scopes.input.board)) && boardSource(scopes, source);
 
 const rowSources = (scopes: ReviewPrsScopes, id: string): Sources => ({

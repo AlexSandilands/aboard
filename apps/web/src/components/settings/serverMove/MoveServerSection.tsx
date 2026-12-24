@@ -61,7 +61,7 @@ import {
   type SignInForm,
 } from "./serverMove.logic";
 
-// Settings › Server › Move server (docs/features/server-moves.md#from-the-owners-side): the whole Cortex, every board
+// Settings › Cortex › Move server (docs/features/server-moves.md#from-the-owners-side): the whole Cortex, every board
 // with its devices and machines, to a joined machine or to an empty Cortex at its address, with a week to move back.
 // The server's, so it works while every board is archived for the move.
 

@@ -202,7 +202,7 @@ export function createRunnerT3Projects(deps: {
 
     missingSentence(project) {
       // The board may call this machine by another name, and prefixes it ("On engine: …"), so the sentence names none.
-      const where = "Settings › Fleet, in this machine's Projects";
+      const where = "Settings › Cortex, in this machine's Projects";
       return project.t3ProjectId
         ? `${project.title}'s project in T3 Code here was removed; add it again under ${where}`
         : `${project.title} isn't a project in T3 Code here yet; add it under ${where}`;

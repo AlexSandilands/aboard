@@ -1,4 +1,4 @@
-// Pure helpers for Settings → Agents: the Models list (tiers, then custom models), which of its items a settings
+// Pure helpers for Settings → Models and the other pages about agents: the Models list (tiers, then custom models), which of its items a settings
 // target names, the line under each, and what the T3 Code row shows while its models can't be picked.
 import { AgentHarness, MODEL_TIERS, ModelTier, type ModelProfile, type ModelTierSetting } from "@repo/contracts";
 import { FAVORITES_TAB, type PickerModel, type PickerRow } from "~/components/models/modelPicker.logic";

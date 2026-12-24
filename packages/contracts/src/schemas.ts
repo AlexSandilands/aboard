@@ -913,8 +913,10 @@ export const BoardEvent = z.discriminatedUnion("type", [
   z.object({ type: z.literal("providers.changed"), providers: ProviderSettings }),
   /** A connected machine's report of its agent CLIs, models or plan limits was read again (machineProviders.ts). */
   z.object({ type: z.literal("machineProviders.changed"), machineId: z.string() }),
-  /** One of the board's skills was added, changed or removed, or a machine's choice for one (Settings › Agents › Skills). */
+  /** One of the board's skills was added, changed or removed, or a machine's choice for one (Settings › Skills). */
   z.object({ type: z.literal("skills.changed") }),
+  /** Something shown in Settings changed, here or on another board of the server; clients read the settings again. */
+  z.object({ type: z.literal("settings.changed") }),
   /** A cloud board's time zone was set: its times show in it, in every window. */
   z.object({ type: z.literal("time_zone.changed"), timeZone: TimeZone }),
   /** The whole board was replaced (restored from a backup); clients refetch everything. */
@@ -1156,7 +1158,7 @@ export const DeleteTasksResult = z.object({
 });
 export type DeleteTasksResult = z.infer<typeof DeleteTasksResult>;
 
-/** A task in the trash, for Settings → Recently deleted. */
+/** A task in the trash, for Settings → Tasks → Recently deleted. */
 export const TrashedTask = z.object({
   id: z.string(),
   number: z.number().int(),
@@ -1216,7 +1218,7 @@ export const CustomHandoffWorkspace = z.enum(["new_worktree", "task_worktree", "
 export type CustomHandoffWorkspace = z.infer<typeof CustomHandoffWorkspace>;
 
 /**
- * A saved prompt in the tasks' hand-off menus (Settings → Agents → Custom hand-offs): what it starts, where, on which
+ * A saved prompt in the tasks' hand-off menus (Settings → Custom hand-offs): what it starts, where, on which
  * model, and whether it starts at once or opens the launch dialog filled in. See docs/features/agent-handoff.md.
  */
 export const CustomHandoff = z.object({
@@ -1276,7 +1278,7 @@ export const AppSettings = z
     /** Let the board run a headless reviewer when no agent picks a round up. */
     headlessReviewEnabled: z.boolean(),
     /**
-     * The providers the user added (Settings → Agents → Providers), each with its switch and CLI path. One that isn't here is
+     * The providers the user added (Settings → Providers), each with its switch and CLI path. One that isn't here is
      * offered nowhere but the Add provider dialog.
      */
     providers: ProviderSettings,

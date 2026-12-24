@@ -1,4 +1,4 @@
-// Settings → Agents → Custom hand-offs: the user's saved prompts for the tasks' hand-off menus. The same split card as
+// Settings → Custom hand-offs: the user's saved prompts for the tasks' hand-off menus. The same split card as
 // Providers and Models: the hand-offs down the left in menu order (drag to reorder), the selected one's editor on the
 // right. Every edit saves as it is made. See docs/features/agent-handoff.md#custom-hand-offs.
 import {

@@ -7,7 +7,7 @@ does in one sentence, switch it on or off, **Edit** it, **Export** it or **Delet
 
 ## Setting one up
 
-**Settings → Sail → + Add automation → Start from scratch**. The same dialog has **Recipes** (small ready-made
+**Settings → Automations → + Add automation → Start from scratch**. The same dialog has **Recipes** (small ready-made
 automations that open for you to read and import, in Preview), **Import a file** and **Ask an agent**.
 
 The builder takes it in five steps: **When → Do → Details → Where → Review & try**. Each step shows only what the
@@ -227,9 +227,8 @@ everyone who can write the text it reads is someone you trust. The editor warns,
 ## Variables
 
 Variables are values your automations read that differ by project, so one automation works everywhere without
-branching on the project's name: a Jira key, a team, a board id. Set them for every project under **Settings →
-Sail → Limits & safety → Variables**, and override them for one project on the same page by picking that project
-in the section's menu, where you also see the board's value each override replaces.
+branching on the project's name: a Jira key, a team, a board id. Set them for every project under **Settings → Agent controls → Variables**, and override them for one project on the same page by picking that project
+in the section's menu, where you also see the value for all projects each override replaces.
 
 | Where           | How to read `jira_key`                                                   |
 | --------------- | ------------------------------------------------------------------------ |
@@ -328,7 +327,7 @@ You can ask an agent connected to the board to write an automation for you: "eve
 defects in Jira", "when a PR merges, run the release notes script". The agent saves it on the board switched off, and
 it runs nothing until you say yes ([Automations an agent writes](hosting.md#automations-an-agent-writes)):
 
-1. Open **Settings → Sail**. It is under **Needs you**, with who wrote it.
+1. Open **Settings → Automations**. It is under **Needs you**, with who wrote it.
 2. Click **Review** and read all of it: when it runs, its whole prompt, command or script, and on which machine.
    **Edit** opens it in the builder first; **Delete** drops it.
 3. Click **Switch on**. A command or script needs the same "I've read it" switch as an import first. If it was

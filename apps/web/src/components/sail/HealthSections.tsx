@@ -144,7 +144,7 @@ export function useApplyHint() {
         dismiss.mutate(hint.id);
         return;
       case "open_limits":
-        void navigate({ to: "/settings/sail/limits" });
+        void navigate({ to: "/settings/$page", params: { page: "agent-controls" } });
         return;
     }
   };

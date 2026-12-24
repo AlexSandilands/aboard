@@ -1,13 +1,13 @@
-// The project picker of the settings pages: "Settings for [All projects ▾]" at the top of the Projects page, kept in the
+// The project picker of the settings pages: "Settings for [a project ▾]" at the top of the Projects page, kept in the
 // URL as `?project=` (after T3 Code's settings scope, MIT, see NOTICE), and the same picker inside a section that lists
 // one project's things (Sail's variables and recurring tasks).
-import type { SettingsGroupId } from "./settingsNav.logic";
+import type { SettingsPageId } from "./settingsNav.logic";
 
 /** The pages that show the scope sentence: only Projects, which holds what a project sets for itself. */
-export const SCOPED_GROUPS: ReadonlySet<SettingsGroupId> = new Set(["project"]);
+const SCOPED_PAGES: ReadonlySet<SettingsPageId> = new Set(["projects"]);
 
-export const isScopedGroup = (group: SettingsGroupId | null | undefined): boolean =>
-  group != null && SCOPED_GROUPS.has(group);
+export const isScopedPage = (page: SettingsPageId | null | undefined): boolean =>
+  page != null && SCOPED_PAGES.has(page);
 
 /** Up to this many projects the scope is a menu; past it, a combobox with a search box. */
 export const SCOPE_MENU_MAX = 6;
