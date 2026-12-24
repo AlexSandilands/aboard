@@ -1,6 +1,6 @@
 // Settings → Custom hand-offs: the user's saved prompts for the tasks' hand-off menus. The same split card as
-// Providers and Models: the hand-offs down the left in menu order (drag to reorder), the selected one's editor on the
-// right. Every edit saves as it is made. See docs/features/agent-handoff.md#custom-hand-offs.
+// Skills: the hand-offs down the left in menu order (drag to reorder), coloured by what each starts, and the selected
+// one's editor on the right, with its prompt behind a button. Every edit saves as it is made. See docs/features/agent-handoff.md#custom-hand-offs.
 import {
   CUSTOM_HANDOFF_PLACEHOLDERS,
   CUSTOM_HANDOFFS_MAX,
@@ -17,15 +17,27 @@ import { closestCenter, DndContext, type DragEndEvent } from "@dnd-kit/core";
 import { restrictToParentElement, restrictToVerticalAxis } from "@dnd-kit/modifiers";
 import { SortableContext, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { ChevronDownIcon, GripVerticalIcon, PlusIcon, StarIcon, ZapIcon } from "lucide-react";
+import { ChevronDownIcon, FileTextIcon, GripVerticalIcon, PlusIcon } from "lucide-react";
 import { useRef, useState } from "react";
 import { HandoffTargetIcon } from "~/components/handoff/CustomHandoffMenu";
 import { ModelChoicePicker } from "~/components/models/ModelChoicePicker";
+import { InsertChips, type Inserter } from "~/components/sail/InsertChips";
+import type { InsertChip } from "~/components/sail/insertChips.logic";
+import { ScriptEditor } from "~/components/sail/ScriptEditor";
 import { offeredHandoffTargets, shownProviders } from "../providers.logic";
 import { ConfirmDialog } from "~/components/task/ConfirmDialog";
 import { useSortableSensors } from "~/components/task/ManagedSections";
 import { Button } from "~/components/ui/button";
-import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "~/components/ui/empty";
+import {
+  Dialog,
+  DialogClose,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogPanel,
+  DialogPopup,
+  DialogTitle,
+} from "~/components/ui/dialog";
 import { Menu, MenuCheckboxItem, MenuPopup, MenuSeparator, MenuTrigger } from "~/components/ui/menu";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "~/components/ui/select";
 import { Switch } from "~/components/ui/switch";
@@ -37,10 +49,9 @@ import { BlurInput } from "../shell/BlurInput";
 import {
   createHandoffEdits,
   handoffDoes,
+  handoffGist,
   handoffOfTarget,
   handoffProjectsLabel,
-  handoffSummary,
-  insertPlaceholder,
   nextHandoffId,
   saveHandoffEdit,
   selectedHandoff,
@@ -49,12 +60,21 @@ import {
 } from "../customHandoffs.logic";
 import {
   SETTINGS_PICKER_WIDTH,
-  SettingsGroup,
+  SettingsNote,
   SettingsRow,
   SettingsSectionHeader,
   SettingsSubsection,
 } from "../shell/settingsLayout";
-import { CONTROL_PICKER, DetailBody, DetailHeader, DetailSection, SplitCard, SplitListAction } from "./SplitCard";
+import {
+  CONTROL_PICKER,
+  DetailBody,
+  DetailHeader,
+  DetailSection,
+  SplitCard,
+  SplitList,
+  SplitListAction,
+  SplitListItem,
+} from "./SplitCard";
 
 /** What the section reads, so a change elsewhere doesn't re-render it. */
 export type HandoffsSettings = Pick<
@@ -112,33 +132,11 @@ export function CustomHandoffsSection({ settings }: { settings: HandoffsSettings
     <SettingsSubsection id="agents.handoffs">
       <section className="space-y-2.5">
         <SettingsSectionHeader title="Custom hand-offs" />
-        {handoffs.length === 0 || !selected ? (
-          <SettingsGroup>
-            <Empty size="compact" className="min-h-0 gap-3 py-8 md:p-8">
-              <EmptyHeader>
-                <EmptyMedia variant="icon">
-                  <StarIcon />
-                </EmptyMedia>
-                <EmptyTitle>No custom hand-offs yet</EmptyTitle>
-                <EmptyDescription>
-                  Save a prompt you send often, like “run this task's worktree in a sandbox”. It shows in every task's
-                  hand-off menu and starts a thread or a session, through the usual dialog filled in or straight away.
-                </EmptyDescription>
-              </EmptyHeader>
-              <EmptyContent>
-                <Button size="sm" variant="outline" onClick={add}>
-                  <PlusIcon />
-                  Add hand-off
-                </Button>
-              </EmptyContent>
-            </Empty>
-          </SettingsGroup>
-        ) : (
-          <SplitCard
-            wideList
-            list={
-              <div aria-label="Custom hand-offs, in menu order" className="[&>*+*]:border-t [&>*+*]:border-border/50">
-                <div role="listbox" aria-label="Custom hand-offs" className="[&>*+*]:border-t [&>*+*]:border-border/50">
+        <SplitCard
+          list={
+            <div className="[&>*+*]:border-t [&>*+*]:border-border/50">
+              {handoffs.length > 0 ? (
+                <SplitList label="Custom hand-offs, in menu order">
                   <DndContext
                     sensors={sensors}
                     collisionDetection={closestCenter}
@@ -150,24 +148,25 @@ export function CustomHandoffsSection({ settings }: { settings: HandoffsSettings
                         <HandoffRow
                           key={handoff.id}
                           handoff={handoff}
-                          summary={handoffSummary(handoff, settings.modelProfiles, projects)}
-                          selected={handoff.id === selected.id}
+                          selected={handoff.id === selected?.id}
                           onSelect={() => setPicked(handoff.id)}
                         />
                       ))}
                     </SortableContext>
                   </DndContext>
-                </div>
-                <SplitListAction
-                  icon={<PlusIcon className="size-4 shrink-0" />}
-                  label={full ? `Add hand-off (${CUSTOM_HANDOFFS_MAX} at most)` : "Add hand-off"}
-                  disabled={full}
-                  onClick={add}
-                />
-              </div>
-            }
-          >
-            {/* Keyed per hand-off, so a field left mid-edit doesn't carry its draft into the next one's field. */}
+                </SplitList>
+              ) : null}
+              <SplitListAction
+                icon={<PlusIcon className="size-4 shrink-0" />}
+                label={full ? `Add hand-off (${CUSTOM_HANDOFFS_MAX} at most)` : "Add hand-off"}
+                disabled={full}
+                onClick={add}
+              />
+            </div>
+          }
+        >
+          {selected ? (
+            // Keyed per hand-off, so a field left mid-edit doesn't carry its draft into the next one's field.
             <HandoffEditor
               key={selected.id}
               handoff={selected}
@@ -176,22 +175,44 @@ export function CustomHandoffsSection({ settings }: { settings: HandoffsSettings
               save={(patch) => save({ kind: "change", id: selected.id, patch })}
               remove={() => save({ kind: "remove", id: selected.id })}
             />
-          </SplitCard>
-        )}
+          ) : (
+            <SettingsNote>Save a prompt you send often, and start it from any task's hand-off menu.</SettingsNote>
+          )}
+        </SplitCard>
       </section>
     </SettingsSubsection>
   );
 }
 
-/** One hand-off in the list: a grip to drag it by, what it starts, its name over a summary, and how it starts. */
+/** The colour a hand-off's tile takes from what it starts; the ones without their own are plain. */
+const TILE: Partial<Record<CustomHandoff["target"], string>> = {
+  "t3-code": "bg-info/12 dark:bg-info/20",
+  "claude-code": "bg-warning/14 dark:bg-warning/20",
+  antigravity: "bg-success/12 dark:bg-success/20",
+};
+
+function HandoffTile({ target, large = false }: { target: CustomHandoff["target"]; large?: boolean }) {
+  return (
+    <span
+      aria-hidden
+      className={cn(
+        "inline-flex shrink-0 items-center justify-center rounded-lg",
+        large ? "size-10" : "size-7",
+        TILE[target] ?? "bg-foreground/8 dark:bg-foreground/12",
+      )}
+    >
+      <HandoffTargetIcon target={target} className={large ? "size-5 sm:size-5" : "size-4 sm:size-4"} />
+    </span>
+  );
+}
+
+/** One hand-off in the list: what it starts, its name over how it starts, and a grip to drag it by. */
 function HandoffRow({
   handoff,
-  summary,
   selected,
   onSelect,
 }: {
   handoff: CustomHandoff;
-  summary: string;
   selected: boolean;
   onSelect: () => void;
 }) {
@@ -201,52 +222,30 @@ function HandoffRow({
   return (
     <div
       ref={setNodeRef}
-      id={`agents.handoffs.${handoff.id}`}
       style={{ transform: CSS.Translate.toString(transform), transition }}
-      className={cn(
-        "relative flex scroll-mt-4 items-center pe-3 transition-colors sm:pe-4",
-        selected ? "bg-accent/60" : "hover:bg-muted/25",
-        isDragging && "z-10 bg-card shadow-md",
-      )}
+      className={cn("relative", isDragging && "z-10 bg-card shadow-md")}
     >
-      <button
-        type="button"
-        ref={setActivatorNodeRef}
-        aria-label={`Reorder ${handoff.name}`}
-        title="Drag to reorder"
-        className="flex h-11 w-7 shrink-0 cursor-grab touch-none items-center justify-center text-muted-foreground/60 outline-none hover:text-foreground focus-visible:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring active:cursor-grabbing"
-        {...attributes}
-        {...listeners}
-      >
-        <GripVerticalIcon aria-hidden className="size-3.5" />
-      </button>
-      <button
-        type="button"
-        role="option"
-        aria-selected={selected}
-        className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 py-3 text-left outline-none focus-visible:bg-muted/25"
-        onClick={onSelect}
-      >
-        <HandoffTargetIcon target={handoff.target} className="size-4 sm:size-4" />
-        <span className="min-w-0 flex-1">
-          {/* How it starts sits on the name's line, so the summary under it keeps the row's whole width. */}
-          <span className="flex items-center gap-2">
-            <span className="min-w-0 flex-1 truncate text-sm text-foreground">{handoff.name}</span>
-            <span
-              className={cn(
-                "inline-flex shrink-0 items-center gap-1 rounded-full border px-1.5 py-px text-2xs whitespace-nowrap",
-                handoff.skipDialog ? "border-primary/60 text-primary" : "border-input text-muted-foreground",
-              )}
-            >
-              {handoff.skipDialog ? <ZapIcon aria-hidden className="size-2.5" /> : null}
-              {handoff.skipDialog ? "No dialog" : "Dialog"}
-            </span>
-          </span>
-          <span className="block truncate text-xs text-muted-foreground" title={summary}>
-            {summary}
-          </span>
-        </span>
-      </button>
+      <SplitListItem
+        id={`agents.handoffs.${handoff.id}`}
+        icon={<HandoffTile target={handoff.target} />}
+        title={handoff.name}
+        subtitle={handoff.skipDialog ? "Starts at once" : "Opens the dialog"}
+        selected={selected}
+        onSelect={onSelect}
+        trailing={
+          <button
+            type="button"
+            ref={setActivatorNodeRef}
+            aria-label={`Reorder ${handoff.name}`}
+            title={`${handoffTargetLabel(handoff.target)}. Drag to reorder.`}
+            className="-me-1.5 flex h-9 w-6 shrink-0 cursor-grab touch-none items-center justify-center rounded-md text-muted-foreground/60 outline-none hover:text-foreground focus-visible:text-foreground focus-visible:ring-2 focus-visible:ring-ring active:cursor-grabbing"
+            {...attributes}
+            {...listeners}
+          >
+            <GripVerticalIcon aria-hidden className="size-3.5" />
+          </button>
+        }
+      />
     </div>
   );
 }
@@ -281,7 +280,7 @@ function HandoffEditor({
         onConfirm={remove}
       />
       <DetailHeader
-        icon={<HandoffTargetIcon target={handoff.target} className="size-6 sm:size-6" />}
+        icon={<HandoffTile target={handoff.target} large />}
         title={handoff.name}
         subtitle={handoffDoes(handoff)}
         actions={
@@ -334,13 +333,7 @@ function HandoffEditor({
             </Select>
           }
         />
-        <SettingsRow
-          title="Prompt"
-          description="The first message. A placeholder is filled in for the task it starts on."
-          info="{{task}} is the task's reference: its number and title, its link on the board and the get_task call that reads it. Without {{task}} in the prompt, that reference goes at the top, so the agent always knows which task it is on. {{task.branch}} is the branch of the task's pull request or thread, when it has one."
-        >
-          <PromptField value={handoff.prompt} onSave={(prompt) => save({ prompt })} />
-        </SettingsRow>
+        <PromptRow handoff={handoff} onSave={(prompt) => save({ prompt })} />
       </DetailSection>
       <DetailSection title="Launch">
         <SettingsRow
@@ -393,7 +386,7 @@ function HandoffEditor({
           <SettingsRow
             title="Model"
             description={handoff.skipDialog ? "Used for every launch." : "Picked in the dialog when it opens."}
-            info="Task's model runs each task on what a plain hand-off of it would: a custom model one of its labels picks, else its suggested tier. A tier or a custom model uses the model set for it in Models above."
+            info="Task's model runs each task on what a plain hand-off of it would: a custom model one of its labels picks, else its suggested tier. A tier or a custom model uses the model set for it in Models."
             status={
               warning ? (
                 <span role="note" className="text-warning-foreground">
@@ -432,65 +425,90 @@ function HandoffEditor({
   );
 }
 
-/**
- * The prompt, saved when the field is left, with the placeholders as chips under it: a chip puts its placeholder in at
- * the caret (over the selection) and saves at once.
- */
-function PromptField({ value, onSave }: { value: string; onSave: (next: string) => void }) {
-  const [draft, setDraft] = useState(value);
-  const [seen, setSeen] = useState(value);
-  // The saved prompt changed under the field (another window): shown, unless this one holds an unsaved edit.
-  if (value !== seen) {
-    setSeen(value);
-    if (draft === seen) setDraft(value);
-  }
-  const field = useRef<HTMLTextAreaElement>(null);
-  const insert = (placeholder: string) => {
-    const el = field.current;
-    const next = insertPlaceholder(
-      draft,
-      el?.selectionStart ?? draft.length,
-      el?.selectionEnd ?? draft.length,
-      placeholder,
-    );
-    setDraft(next.text);
-    onSave(next.text);
-    // After the render that puts the text in, or the caret would land at the end.
-    requestAnimationFrame(() => {
-      el?.focus();
-      el?.setSelectionRange(next.caret, next.caret);
-    });
+const PROMPT_CHIPS: readonly InsertChip[] = CUSTOM_HANDOFF_PLACEHOLDERS.map((text) => {
+  const label = text.replace(/[{}]/g, "");
+  return { label, tone: "task", options: [{ label, text, also: null }] };
+});
+
+/** What the prompt asks for, in a line or two, with the whole of it behind Edit. */
+function PromptRow({ handoff, onSave }: { handoff: CustomHandoff; onSave: (prompt: string) => void }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <SettingsRow
+        title="Prompt"
+        description={
+          <span className="line-clamp-2">
+            {handoffGist(handoff.prompt) || "Nothing yet, so the agent only gets the task."}
+          </span>
+        }
+        control={
+          <Button size="sm" variant="outline" aria-label="Edit the prompt" onClick={() => setOpen(true)}>
+            <FileTextIcon />
+            Edit
+          </Button>
+        }
+      />
+      <PromptDialog handoff={handoff} open={open} onOpenChange={setOpen} onSave={onSave} />
+    </>
+  );
+}
+
+function PromptDialog({
+  handoff,
+  open,
+  onOpenChange,
+  onSave,
+}: {
+  handoff: CustomHandoff;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  onSave: (prompt: string) => void;
+}) {
+  // What the user typed; null shows the prompt as it is saved, a change made elsewhere meanwhile too.
+  const [draft, setDraft] = useState<string | null>(null);
+  const inserter = useRef<Inserter>(null);
+  const text = draft ?? handoff.prompt;
+  const show = (next: boolean) => {
+    if (!next) setDraft(null);
+    onOpenChange(next);
   };
   return (
-    <div className="mt-3 space-y-2">
-      <textarea
-        ref={field}
-        aria-label="Prompt"
-        spellCheck={false}
-        value={draft}
-        placeholder="{{task}}&#10;&#10;What the agent should do."
-        onChange={(event) => setDraft(event.target.value)}
-        onBlur={() => {
-          if (draft !== value) onSave(draft);
-        }}
-        className="field-sizing-content block max-h-96 min-h-32 w-full resize-y rounded-lg border border-input bg-background px-3 py-2 font-mono text-xs leading-relaxed text-foreground shadow-xs/5 outline-none placeholder:text-muted-foreground/60 focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/24 focus-visible:ring-inset dark:bg-input/32"
-      />
-      <div role="group" aria-label="Insert a placeholder" className="flex flex-wrap items-center gap-1">
-        <span className="me-1 text-xs text-muted-foreground">Insert</span>
-        {CUSTOM_HANDOFF_PLACEHOLDERS.map((placeholder) => (
-          <button
-            key={placeholder}
-            type="button"
-            // Keeps the field's focus and selection, so the placeholder lands where the caret was.
-            onMouseDown={(event) => event.preventDefault()}
-            onClick={() => insert(placeholder)}
-            className="cursor-pointer rounded-md border border-border/70 bg-muted/40 px-1.5 py-px font-mono text-2xs text-foreground/80 outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+    <Dialog open={open} onOpenChange={show}>
+      <DialogPopup className="max-w-3xl">
+        <DialogHeader>
+          <div className="flex items-center gap-3">
+            <HandoffTile target={handoff.target} />
+            <DialogTitle>{handoff.name}</DialogTitle>
+          </div>
+          <DialogDescription>
+            The first message the agent gets. Without {"{{task}}"} in it, the task's reference goes at the top.
+          </DialogDescription>
+        </DialogHeader>
+        <DialogPanel>
+          <ScriptEditor
+            language="markdown"
+            label={`${handoff.name} prompt`}
+            value={text}
+            onChange={setDraft}
+            inserter={inserter}
+            header={<InsertChips chips={PROMPT_CHIPS} onInsert={(value) => inserter.current?.insert(value)} />}
+          />
+        </DialogPanel>
+        <DialogFooter>
+          <DialogClose render={<Button variant="ghost" />}>Cancel</DialogClose>
+          <Button
+            disabled={text === handoff.prompt}
+            onClick={() => {
+              onSave(text);
+              show(false);
+            }}
           >
-            {placeholder}
-          </button>
-        ))}
-      </div>
-    </div>
+            Save
+          </Button>
+        </DialogFooter>
+      </DialogPopup>
+    </Dialog>
   );
 }
 
