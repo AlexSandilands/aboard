@@ -101,9 +101,18 @@ function Status({ backups, onOpen }: { backups: Backups; onOpen: (what: Open) =>
         }
         control={
           action === "run" ? (
-            <Button size="sm" variant="outline" disabled={running} onClick={() => run.mutate()}>
+            <Button size="sm" variant="outline" disabled={running} onClick={() => run.mutate(null)}>
               {running ? "Backing up…" : "Back up now"}
             </Button>
+          ) : action === "confirm" ? (
+            <>
+              <Button size="sm" variant="outline" disabled={running} onClick={() => onOpen("connect")}>
+                Connect another…
+              </Button>
+              <Button size="sm" disabled={running} onClick={() => run.mutate(backups.repository!.held)}>
+                {running ? "Backing up…" : "Back up anyway"}
+              </Button>
+            </>
           ) : action === "replace" ? (
             <Button size="sm" onClick={() => onOpen("replace")}>
               Replace the key…
@@ -132,6 +141,8 @@ function WhereItGoes({
   // On the owner's computer nothing sets a bucket, so it isn't named as something missing.
   const hosted = (useSessionInfo().data?.signIn ?? "local") !== "local";
   const bucketError = bucket && bucketProblem(bucket);
+  // While that holds the backup up, the status says it, with what to do.
+  const isOpen = repository?.public && !repository.held;
   return (
     <SettingsSection title="Where it goes">
       {bucket || hosted ? (
@@ -173,9 +184,9 @@ function WhereItGoes({
                 </a>
               }
               note={
-                repository.public || problem ? (
+                isOpen || problem ? (
                   <div className="mt-2 flex flex-col gap-2">
-                    {repository.public ? (
+                    {isOpen ? (
                       <Alert variant="warning">
                         <AlertDescription>{PUBLIC_REPOSITORY}</AlertDescription>
                       </Alert>

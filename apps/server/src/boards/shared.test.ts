@@ -146,6 +146,10 @@ describe("the devices of a cloud server", TIMEOUT, () => {
         ["GET", "/api/board-files"],
         ["GET", "/api/board-files/export"],
         ["POST", "/api/board-files/import"],
+        ["GET", BACKUPS_PATH],
+        ["GET", `${BACKUPS_PATH}/boards`],
+        ["GET", `${BACKUPS_PATH}/history?folder=main`],
+        ["GET", `${BACKUPS_PATH}/diff?folder=main&commit=HEAD`],
         ["POST", `${BACKUPS_PATH}/run`],
         ["POST", `${BACKUPS_PATH}/key`],
         ["POST", `${BACKUPS_PATH}/check`],
@@ -162,6 +166,7 @@ describe("the devices of a cloud server", TIMEOUT, () => {
         expect(await refused.text()).toMatch(/can(?:'|&#39;)t manage Cortex/);
       }
       expect((await manager.request(`${at}${allow}`)).status).not.toBe(403);
+      expect((await manager.request(`${at}${BACKUPS_PATH}`)).status).toBe(200);
       expect((await other.request(`${at}/api/board`)).status).toBe(200);
       expect(await read<BoardList>(other.request(`${at}${BOARDS_PATH}`))).toMatchObject({ canManage: false });
     }

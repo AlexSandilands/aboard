@@ -274,13 +274,13 @@ public half, and the user adds that to the repository once with **Allow write ac
 alone, and deleting it on GitHub cuts Cortex off.
 
 Everything is under `/api/backup` (`http/routes/backup.ts`), the same at every board's address and closed to all but the
-owner, reading included, since it holds every task of every board. Whatever changes something also takes a device that
-[can manage Cortex](cortex.md#who-can-manage-cortex), as the page itself does:
+owner at a device that [can manage Cortex](cortex.md#who-can-manage-cortex), reading included, since it holds every task of
+every board, deleted ones too:
 
 | Route                      | What it does                                                                                                                                     |
 | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `GET /api/backup`          | How both backups are doing, and the repository                                                                                                   |
-| `POST …/run`               | Backs up now. A failure is in the status it returns                                                                                              |
+| `POST …/run` (`evenIf`)    | Backs up now. A failure is in the status it returns. `evenIf` answers a backup that is [held](#a-public-repository-at-the-update) |
 | `POST …/key` (`{repository}`) | Makes the next key, or returns the one still waiting for that repository                                                                      |
 | `POST …/check`             | Says whether that key can push: `ready`, `key_missing`, `read_only`, `not_found` or `error`, what the repository holds, and whether it is public |
 | `POST …/connect` (`publicKey`, `evenIf`) | Checks again, uses that key from now on and runs the first backup                                                                  |
@@ -298,7 +298,8 @@ owner, reading included, since it holds every task of every board. Whatever chan
   GitHub didn't say whether it is private. The server holds to that itself (`agreedTo` in contracts): `connect` names the key
   the user was shown, which is for one repository, and what they went on with (`evenIf`: `public` or `unknown`), and is
   refused when its own last check finds more than that. Cortex asks GitHub as a stranger would when it checks the key and
-  after each backup, so one made public later is noticed too.
+  after each backup, so one made public later is noticed too. A repository taken over at the update is
+  [asked about](#a-public-repository-at-the-update) by the same rule.
 
 ### Restoring
 
@@ -380,6 +381,10 @@ sealed again as the server's, and the board loses its own only once the server's
 stop, with a line in the log; their repositories stay on GitHub, and can be connected again and restored from. Every board
 keeps the folder it had. Stopped at any point, the next start goes on.
 
+A board had its folder's name before its first push, which may have failed. So a folder counts as backed up (`folders`) only when
+the board's own clone shows it on GitHub with the board's `instanceId` (`wasPushed`); any other is one of the `unpushed` until a
+push gets there.
+
 The first board's clone goes on as the server's, and the others' are deleted, but only when GitHub has every commit in them.
 A clone with backups that were never pushed, or that git can't read, is moved to `<data dir>/unpushed-backups/<board id>`, as
 [the server's own](#the-backup-to-github) would be, with a line in the log that says where.
@@ -389,12 +394,29 @@ each start tries again. Its connection becomes the server's if none has been mad
 
 A key that can't be read, as the cookie secret changed, stays where it is, and the page asks for a new one.
 
+#### A public repository at the update
+
+The repository taken over was chosen for one board, and now every board would go there. So the take-over marks it
+(`toConfirm` in `state.ts`), and while it is marked each run, by the hour, by **Back up now** or for Restore, first asks GitHub
+whether it is public (`askFirst` in `cortexBackup/index.ts`), before it touches the clone:
+
+- **Private:** the mark goes, and the backup goes on without a question. That is also how it goes on by itself, within the hour,
+  once the owner made it private.
+- **Public:** nothing is sent, and the status says that backups are paused (`repository.held`), with **Back up anyway** and
+  **Connect another…**.
+- **GitHub doesn't say**, such as offline: held too, with a warning of its own, as `connect` does. Each run asks again.
+
+**Back up anyway** sends what the owner was shown (`evenIf`) with `POST …/run`, and the server compares that with what GitHub
+says then (`agreedTo`): a yes to "it didn't say" doesn't cover a repository that turns out to be public. The mark and the answer
+are kept over a restart. The mark goes with the first backup that gets there, and when a repository is connected, which asks by
+itself. A held backup counts as failing, so a day of it sends the `backup_notice`, in its own words.
+
 ### The page
 
 Settings → Backups (`BackupsPage.tsx`) is the same on every board, and works on an archived one too.
 
 - **Status** comes first: when the last backup worked, or what is wrong in a sentence, with the one button that helps (**Back
-  up now**, **Replace the key…** or **Connect GitHub…**). GitHub speaks before the bucket, since it is what can be restored
+  up now**, **Replace the key…** or **Connect GitHub…**; two when it is [held](#a-public-repository-at-the-update)). GitHub speaks before the bucket, since it is what can be restored
   from. All wording is in `backups.logic.ts` (`backupNow`), and why a run failed in `backupFailure` (contracts), which the
   notification uses too.
 - **Where it goes**: the storage bucket, which is set where Cortex is hosted and only shown here, and the repository. The bucket

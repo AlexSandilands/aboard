@@ -54,7 +54,7 @@ describe("a device that can't manage Cortex", () => {
     for (const path of [`${DEVICES_PATH}/`, "/api//devices", "/api/%64evices", "/API/devices", "/api/x/../devices"]) {
       expect([path, (await other.request(path)).status]).not.toEqual([path, 200]);
     }
-    for (const path of ["/api/board", "/api/settings", "/api/sail", "/api/fleet", "/api/backup"]) {
+    for (const path of ["/api/board", "/api/settings", "/api/sail", "/api/fleet"]) {
       expect([path, (await other.request(path)).status]).not.toEqual([path, 403]);
     }
   });

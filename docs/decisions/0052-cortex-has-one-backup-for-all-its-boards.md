@@ -1,6 +1,6 @@
 # 0052 Cortex has one backup for all its boards
 
-Status: Accepted. Decided with the owner on 2026-12-24 (Alex).
+Status: Accepted. Decided with the owner on 2026-12-24 (Alex), and what happens to a public repository at the update on 2026-12-25.
 
 Changes [0033](0033-a-server-holds-several-boards.md) and [0050](0050-the-boards-of-a-server-share-one-set-of-settings.md),
 which left each board a backup of its own.
@@ -30,9 +30,15 @@ another's had nobody left to use it.
 - **Moving tasks between machines through the backup goes.** A project moves between boards whole (0040).
 - **At the update the first board's connection becomes the server's**, or the first one found. Others stop, and their
   repositories stay as they are.
+- **When that repository is public, the update stops and asks.** It was chosen for one board, and the others would become public
+  with it, for good. The connection stays, but nothing is sent, by the hour or by hand, until the owner connects a private
+  repository or clicks **Back up anyway**. The server holds to that by the rule connecting has, so it also waits while GitHub
+  doesn't say whether the repository is private; that case follows from the rule and wasn't decided by itself. A private one
+  goes on without a question.
 - **The bucket stays apart.** It is set where Cortex is hosted, copies the databases as they change, and starts a lost server
   again by itself. The page shows how it is doing.
-- **Only the owner reaches any of it**, reading included, as it holds every task of every board.
+- **Only the owner reaches any of it**, at a device that can manage Cortex (0051), reading included, as it holds every task of
+  every board, deleted ones too.
 
 ## Consequences
 
@@ -43,6 +49,7 @@ another's had nobody left to use it.
 - `/api/backup/*` is the server's, answered at every board's address. A board has no backup settings.
 - Two servers may share a repository, so nothing may write outside its own boards' folders but `backup.json`, whose bytes are
   the same for all.
+- After the update the boards may have no new backup until the owner looks. A day of that is told like any failure.
 - Going back to an older version leaves its boards without a backup until each is connected again.
 
 ## Alternatives considered
@@ -53,4 +60,5 @@ another's had nobody left to use it.
 | One folder for the whole server, `server.sqlite` included | Existing backups would need another reader, and a board couldn't be restored by itself |
 | Go on in the folder a board was brought back from | Two computers would write to one folder whenever the first isn't gone after all |
 | Ask at the update which repository to keep | A question for the few with two, whose answer Connect gives them any time |
+| Go on with a public repository at the update, and warn afterwards | What was pushed is public by then, and stays in the history |
 | Tell of every failed run | A laptop is offline every evening |

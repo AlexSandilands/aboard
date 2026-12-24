@@ -8,12 +8,14 @@ import {
   backupFolderName,
   githubRepositoryOf,
   machineNameFrom,
+  openTo,
   type Backups,
   type BoardDump,
   type BucketStatus,
   type ConnectBackupInput,
   type DeployKey,
   type DeployKeyCheck,
+  type OpenRepository,
 } from "@repo/contracts";
 import type { BoardHost } from "../boards/host.ts";
 import type { BoardSummary, ReadableBoard } from "../boards/types.ts";
@@ -49,8 +51,11 @@ const KEPT_NOTICE = "backup_notice:kept:";
 
 export interface CortexBackup extends Restoring {
   view(): Backups;
-  /** Backs up now, joining a run in progress. A failure is recorded in the status, not thrown. */
-  run(): Promise<Backups>;
+  /**
+   * Backs up now, joining a run in progress. A failure is recorded in the status, not thrown. `evenIf` is what the owner
+   * goes on with when the backup is held.
+   */
+  run(evenIf?: OpenRepository | null): Promise<Backups>;
   /** Makes the next key for a repository, or returns the one that waits to be used there. */
   deployKey(repository: string): DeployKey;
   /** Whether the next key can push to its repository. */
@@ -275,7 +280,7 @@ export function createCortexBackup(
   /** Tells a board's inbox once the backup has failed for a day, and takes that back when it works again. */
   const tellBoard = ({ archived, ctx, name }: ReadableBoard): void => {
     if (archived) return;
-    const { failing, lastSuccessAt } = state();
+    const { failing, lastSuccessAt, toConfirm } = state();
     const { notifications } = ctx.services;
     const day = (at: string) => new Date(at).toLocaleDateString("en-GB", { day: "numeric", month: "long" });
     try {
@@ -287,7 +292,7 @@ export function createCortexBackup(
         kind: "backup_notice",
         title: "Your boards aren't being backed up",
         body:
-          `The backup to GitHub has failed since ${day(failing.since)}. ${backupFailure(failing.error)} ` +
+          `The backup to GitHub ${toConfirm?.asks ? "has been paused" : "has failed"} since ${day(failing.since)}. ${backupFailure(failing.error)} ` +
           (lastSuccessAt ? `The last good one is from ${day(lastSuccessAt)}.` : "None has worked yet."),
         dedupeKey: key,
       });
@@ -299,7 +304,23 @@ export function createCortexBackup(
     for (const board of host.readable()) tellBoard(board);
   };
 
-  const runOnce = async (repository: string): Promise<void> => {
+  /**
+   * What the owner has to go on with before anything is sent to a repository that became every board's at the update; null
+   * when it may be. The same rule as `connect`'s, asked at each run until it is settled.
+   */
+  const askFirst = async (repository: string): Promise<OpenRepository | null> => {
+    if (!state().toConfirm) return null;
+    const isOpen = await askPublic(repository);
+    // As it is now: they may have answered while GitHub was asked.
+    const { toConfirm } = state();
+    if (!toConfirm) return null;
+    const asks = agreedTo(toConfirm.evenIf, isOpen) ? null : openTo(isOpen);
+    patch({ toConfirm: isOpen === false ? null : { ...toConfirm, asks } });
+    return asks;
+  };
+
+  /** Writes every board into the clone and pushes it. Returns what went wrong, or null. */
+  const saveAll = async (repository: string): Promise<string | null> => {
     let error: string | null = null;
     try {
       await clone.prepare(remoteOf(repository));
@@ -325,17 +346,24 @@ export function createCortexBackup(
     } catch (cause) {
       error ??= messageOf(cause);
     }
+    return error;
+  };
+
+  const runOnce = async (repository: string): Promise<void> => {
+    const asks = await askFirst(repository);
+    if (state().repository !== repository) return;
+    const error = asks ? heldLine(repository, asks) : await saveAll(repository);
     // Disconnected, or connected to another one, while it ran: how it went is about neither.
     if (state().repository !== repository) return;
     const at = now().toISOString();
     lastRunAt = at;
-    if (error === null) patch({ lastSuccessAt: at, failing: null });
+    if (error === null) patch({ lastSuccessAt: at, failing: null, toConfirm: null });
     else {
       log.warn(`[backup] ${error}`);
       patch({ failing: { since: state().failing?.since ?? at, error } });
     }
     tell();
-    void askPublic(repository);
+    if (!asks) void askPublic(repository);
   };
 
   /** One at a time; a second one asked for joins the first. */
@@ -366,7 +394,7 @@ export function createCortexBackup(
   };
 
   const view = (): Backups => {
-    const { repository, lastSuccessAt, failing, unread, folders } = state();
+    const { repository, lastSuccessAt, failing, unread, folders, toConfirm } = state();
     const all = boards();
     const saved = all.filter(({ id }) => id in folders);
     const starter = repository ? leftOut() : null;
@@ -379,6 +407,7 @@ export function createCortexBackup(
             keysUrl: keysUrlOf(repository),
             keyReadable: keys.inUse() !== null,
             public: publicNow?.repository === repository ? publicNow.value : null,
+            held: toConfirm?.asks ?? null,
           }
         : null,
       status: {
@@ -396,7 +425,7 @@ export function createCortexBackup(
   };
 
   const noFolders = { folders: {}, unpushed: {} };
-  const forgetRuns = { lastSuccessAt: null, failing: null, unread: {}, ...noFolders };
+  const forgetRuns = { toConfirm: null, lastSuccessAt: null, failing: null, unread: {}, ...noFolders };
 
   return {
     ...createRestoring(host, {
@@ -414,8 +443,14 @@ export function createCortexBackup(
     }),
     view,
 
-    async run() {
+    async run(evenIf) {
       host.refuseWhileLeaving("Nothing is backed up");
+      const { toConfirm } = state();
+      if (evenIf && toConfirm) {
+        patch({ toConfirm: { ...toConfirm, evenIf } });
+        // One under way may have been held already.
+        await inFlight;
+      }
       await backUp();
       return view();
     },
@@ -463,7 +498,7 @@ export function createCortexBackup(
       if (!sameBackup) dropClone(before, { gone: again });
       keys.promote(key);
       if (!again) lastRunAt = null;
-      patch({ repository: key.repository, ...(again ? (sameBackup ? {} : noFolders) : forgetRuns) });
+      patch({ repository: key.repository, toConfirm: null, ...(again ? (sameBackup ? {} : noFolders) : forgetRuns) });
       await backUp();
       return view();
     },
@@ -494,6 +529,11 @@ export function createCortexBackup(
     },
   };
 }
+
+/** Why a backup is held, for the log, the notification and whoever wants to restore meanwhile. */
+const heldLine = (repository: string, asks: OpenRepository): string =>
+  `${asks === "public" ? `The repository ${repository} is public` : `GitHub didn't say whether ${repository} is private`}, ` +
+  "so nothing is sent there until you say so in Settings → Backups.";
 
 /** Whether a board's dump has nothing but what a new board starts with. */
 function isAsNew({ manifest: _manifest, counters: _counters, settings, projects, ...rest }: BoardDump): boolean {

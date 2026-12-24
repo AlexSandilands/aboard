@@ -27,7 +27,7 @@ const bucketOf = (
   },
   images: { copied: 3, waiting: 0, missing: 0, lastCopiedAt: null, error: null, ...over.images },
 });
-const repository = { name: "kay/b", url: "", keysUrl: "", keyReadable: true, public: false };
+const repository = { name: "kay/b", url: "", keysUrl: "", keyReadable: true, public: false, held: null };
 const status = { running: false, lastRunAt: null, lastSuccessAt: null, lastError: null, failingSince: null };
 const GOOD = { ...status, lastRunAt: "2026-12-24T14:38:00", lastSuccessAt: "2026-12-24T14:38:00" };
 const failed = (lastError: string, lastSuccessAt: string | null = "2026-12-23T18:05:00") => ({
@@ -131,6 +131,16 @@ describe("the status with a bucket", () => {
       title: "The last backup failed",
       line: "The storage bucket has a problem. The last good copy is from 4 minutes ago.",
     });
+  });
+
+  it("says that backups wait for the owner, and that the bucket goes on, before why the last one didn't run", () => {
+    const held = (open: "public" | "unknown") => ({ ...repository, held: open });
+    const paused = now({ bucket: bucketOf(), repository: held("public"), status: failed("It is public", null) });
+    expect(paused).toMatchObject({ tone: "warning", title: "Backups are paused", action: "confirm" });
+    expect(paused.line).toMatch(/^Your boards would all go to kay\/b now\. It is public, .* still up to date\.$/);
+    expect(now({ repository: held("unknown") }).line).toContain("GitHub didn't say whether it is private");
+    // Going on wouldn't help without a key.
+    expect(now({ repository: { ...held("public"), keyReadable: false } }).action).toBe("replace");
   });
 
   it("says that the bucket still works while GitHub fails, and only then", () => {

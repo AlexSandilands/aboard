@@ -1,3 +1,4 @@
+import { OpenRepository } from "@repo/contracts";
 import { z } from "zod";
 import type { ServerStore } from "../boards/store.ts";
 
@@ -24,7 +25,7 @@ const BackupState = z.object({
    * says which of two.
    */
   folders: z.record(z.string(), z.string()).default({}),
-  /** The folders of boards in commits of the clone that no push has got to GitHub yet, by id. */
+  /** The folders of boards that aren't known to be on GitHub, by id: in commits of the clone no push has got there yet. */
   unpushed: z.record(z.string(), z.string()).default({}),
   /** Each board's `instanceId`, by id: what a manifest says of its owner, kept for when the board itself can't. */
   instances: z.record(z.string(), z.string()).default({}),
@@ -32,6 +33,11 @@ const BackupState = z.object({
   broughtBack: z.record(z.string(), z.string()).default({}),
   /** The board whose own backup became this one, as the server was updated (takeOver.ts). */
   takenFrom: z.string().nullable().default(null),
+  /**
+   * Set while its owner never agreed to that repository for every board: nothing goes there unless it is private, or they go
+   * on (`evenIf`) with what they are asked (`asks`, null until GitHub was). Gone once it is private or a backup got there.
+   */
+  toConfirm: z.object({ asks: OpenRepository.nullable(), evenIf: OpenRepository.nullable() }).nullable().default(null),
 });
 export type BackupState = z.infer<typeof BackupState>;
 

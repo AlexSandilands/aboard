@@ -14,7 +14,7 @@ import {
   type SecretsService,
 } from "../services/access/secrets.ts";
 import { CLONE_FOLDER, patchBackupState, readBackupState, SAVED_BY_FILE, type BackupState } from "./state.ts";
-import { letGoOfClone } from "./unpushed.ts";
+import { letGoOfClone, wasPushed } from "./unpushed.ts";
 
 // Before there was one backup for all of Cortex, each board had its own: a repository, a key and a clone. The first start
 // on this version makes the first board's the server's, or the first there is when that one has none, and stops the
@@ -77,13 +77,21 @@ export function takeOverBackups(
     const chosen = connected.find(({ board }) => board.first) ?? connected[0];
     if (chosen && !readBackupState(store)) {
       copyKey(chosen.secrets, server);
+      const repository = chosen.repository!;
+      // A board had its folder's name before its first backup, which may never have got there.
+      const folders: Record<string, string> = {};
+      const unpushed: Record<string, string> = {};
+      for (const { board, folder, instanceId, repository: its } of connected) {
+        if (!folder || its !== repository) continue;
+        const there = instanceId !== null && wasPushed(board.clone, { repository, folder, instanceId });
+        (there ? folders : unpushed)[board.id] = folder;
+      }
       patchBackupState(store, {
-        repository: chosen.repository,
-        folders: Object.fromEntries(
-          connected.flatMap(({ board, folder, repository }) =>
-            folder && repository === chosen.repository ? [[board.id, folder]] : [],
-          ),
-        ),
+        repository,
+        folders,
+        unpushed,
+        // Its owner chose it for one board: whether the others may go there is asked before they do.
+        toConfirm: { asks: null, evenIf: null },
         instances: Object.fromEntries(
           own.flatMap(({ board, instanceId }) => (instanceId ? [[board.id, instanceId]] : [])),
         ),

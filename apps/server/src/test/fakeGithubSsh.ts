@@ -62,6 +62,7 @@ export function createGithubSsh(root: string) {
       silent = value;
     },
     makePublic: (repository: string) => publicRepositories.add(repository),
+    makePrivate: (repository: string) => publicRepositories.delete(repository),
     /** Pastes a public key into the repository's deploy keys. */
     addKey(repository: string, publicKey: string, opts: { readOnly?: boolean } = {}) {
       state.keys[publicKey.split(" ")[1]!] = { repository, readOnly: opts.readOnly ?? false };

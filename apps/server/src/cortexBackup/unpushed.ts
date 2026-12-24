@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, renameSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { BackupManifest, githubRepositoryOf } from "@repo/contracts";
 import { childEnvironment, GIT_LOCATION_VARS } from "../integrations/childEnv.ts";
 
 /** In the data dir: clones with backups that GitHub doesn't have, once nothing backs up to them any more. */
@@ -28,16 +29,36 @@ export function letGoOfClone(
 }
 
 /** Whether GitHub has every commit of a clone, as of its last fetch or push. Where git can't say, it isn't known to. */
-function onGithub(clone: string, gone: boolean): boolean {
+const onGithub = (clone: string, gone: boolean): boolean =>
+  ask(clone, "rev-list", "--count", "--branches", ...(gone ? [] : ["--not", "--remotes"]))?.trim() === "0";
+
+/** Whether `repository` had the board `instanceId` in `folder` when its clone last fetched or pushed. */
+export function wasPushed(
+  clone: string,
+  { repository, folder, instanceId }: { repository: string; folder: string; instanceId: string },
+): boolean {
+  if (!existsSync(join(clone, ".git"))) return false;
+  // It may still be of the repository before.
+  const origin = githubRepositoryOf(ask(clone, "remote", "get-url", "origin") ?? "");
+  if (!origin || `${origin.owner}/${origin.repo}` !== repository) return false;
+  try {
+    const manifest = ask(clone, "show", `@{u}:${folder}/manifest.json`);
+    return manifest !== null && BackupManifest.parse(JSON.parse(manifest)).instanceId === instanceId;
+  } catch {
+    return false;
+  }
+}
+
+/** What git says about a clone, at once; null when it can't. */
+function ask(clone: string, ...args: string[]): string | null {
   const env = childEnvironment({ GIT_TERMINAL_PROMPT: "0" });
   for (const key of GIT_LOCATION_VARS) delete env[key];
-  const pushed = gone ? [] : ["--not", "--remotes"];
-  const { status, stdout } = spawnSync("git", ["rev-list", "--count", "--branches", ...pushed], {
+  const { status, stdout } = spawnSync("git", args, {
     cwd: clone,
     env,
     encoding: "utf8",
     timeout: 10_000,
     windowsHide: true,
   });
-  return status === 0 && stdout.trim() === "0";
+  return status === 0 ? stdout : null;
 }

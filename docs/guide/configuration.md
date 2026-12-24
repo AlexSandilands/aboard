@@ -57,6 +57,10 @@ Cortex, every board and new ones included. It says first when the last backup wo
 - **Storage bucket**: a copy of the whole server in S3-compatible storage, within seconds of each change. It is set where
   Cortex is [hosted](hosting.md#the-bucket).
 
+Before this, each board had a backup of its own. At the update, the first board's repository becomes the one for all boards. If
+that repository is public, or GitHub doesn't say whether it is private, Cortex sends nothing and the page says **Backups are
+paused**. Make the repository private on GitHub, connect another one, or click **Back up anyway**.
+
 If no backup to GitHub has worked for a day, you get a notification. If one board can't be read, the others are still backed
 up, and the page names it.
 

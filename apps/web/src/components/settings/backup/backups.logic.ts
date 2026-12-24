@@ -5,8 +5,8 @@ import {
   type BackedUpBoard,
   type Backups,
   type BucketStatus,
-  type ConnectBackupInput,
   type DeployKeyCheck,
+  type OpenRepository,
   type SessionInfo,
 } from "@repo/contracts";
 
@@ -66,8 +66,8 @@ export interface BackupNow {
   line: string;
   /** What else is wrong while the backup itself works: boards it left out. */
   notes: string[];
-  /** What the button does: the one thing there is to do about it. */
-  action: "run" | "replace" | "connect" | null;
+  /** What the button does: the one thing there is to do about it. `confirm` is the owner's to choose, beside another repository. */
+  action: "run" | "replace" | "connect" | "confirm" | null;
 }
 
 /** Whether GitHub turned away the key itself, which only another key helps with. */
@@ -143,6 +143,20 @@ export function backupNow(
   const error = repository.keyReadable
     ? lastError && backupFailure(lastError)
     : "The key can't be read any more, because Cortex's cookie secret changed.";
+  // What the bucket still does while nothing gets to GitHub.
+  const meanwhile =
+    bucket && !bucketError
+      ? [lacks ? `The bucket isn't known to have ${lacks} yet.` : "The bucket is still up to date."]
+      : [];
+  if (repository.keyReadable && repository.held) {
+    return {
+      tone: "warning",
+      title: "Backups are paused",
+      line: [`Your boards would all go to ${repository.name} now. ${HELD[repository.held]}`, ...meanwhile].join(" "),
+      notes,
+      action: "confirm",
+    };
+  }
   if (error) {
     return {
       tone: "warning",
@@ -150,9 +164,7 @@ export function backupNow(
       line: [
         error,
         good ? `The last good one is from ${dayWords(good, now, locale)}.` : "None has worked yet.",
-        ...(bucket && !bucketError
-          ? [lacks ? `The bucket isn't known to have ${lacks} yet.` : "The bucket is still up to date."]
-          : []),
+        ...meanwhile,
       ].join(" "),
       notes,
       action: !repository.keyReadable || needsKey(lastError ?? "") ? "replace" : "run",
@@ -190,10 +202,18 @@ export const PUBLIC_REPOSITORY =
   "This repository is public: anybody can read your boards in it. Make it private on GitHub, under Settings → General.";
 
 /** What the owner is told, and has to go on with, before anything goes to a repository that may not be private. */
-export const OPEN_REPOSITORY: Record<NonNullable<ConnectBackupInput["evenIf"]>, string> = {
+export const OPEN_REPOSITORY: Record<OpenRepository, string> = {
   public: PUBLIC_REPOSITORY,
   unknown:
     "GitHub didn't say whether this repository is private. If it is public, anybody can read your boards in it. Look on GitHub first.",
+};
+
+/** Why nothing goes to a repository that became every board's at the update, and what its owner can do. */
+const HELD: Record<OpenRepository, string> = {
+  public:
+    "It is public, so anybody could read them. Nothing is sent until you make it private on GitHub, connect a private one, or back up anyway.",
+  unknown:
+    "GitHub didn't say whether it is private. If it is public, anybody could read them, so look on GitHub first. Nothing is sent until you back up anyway, or GitHub says that it is private.",
 };
 
 /** What boards brought back do to a Cortex that has only the empty board it started with. */

@@ -336,6 +336,10 @@ export const DeployKeyCheck = z.object({
 });
 export type DeployKeyCheck = z.infer<typeof DeployKeyCheck>;
 
+/** What the owner of a repository that may not be private is told, and goes on with: that it is, or that nobody can tell. */
+export const OpenRepository = z.enum(["public", "unknown"]);
+export type OpenRepository = z.infer<typeof OpenRepository>;
+
 /**
  * `POST /api/backup/connect`: backs up with the key made last from now on. Nothing goes to a repository that anybody can
  * read, or that GitHub doesn't say is private, unless its owner was told so and goes on.
@@ -343,17 +347,20 @@ export type DeployKeyCheck = z.infer<typeof DeployKeyCheck>;
 export const ConnectBackupInput = z.object({
   /** The key its owner was shown, which is for one repository: another one made since isn't what they agreed to. */
   publicKey: z.string().min(1),
-  /** What they were told and go on with: that it is public, or that it can't be told whether it is. */
-  evenIf: z.enum(["public", "unknown"]).nullable().default(null),
+  /** What they were told and go on with. */
+  evenIf: OpenRepository.nullable().default(null),
 });
 export type ConnectBackupInput = z.infer<typeof ConnectBackupInput>;
 
+/** `POST /api/backup/run`: backs up now. `evenIf` is the owner's answer to a backup that is `held`. */
+export const RunBackupInput = z.object({ evenIf: OpenRepository.nullable().default(null) });
+
 /** What the owner of a repository has to agree to before anything goes there; null when it is private. */
-export const openTo = (isPublic: boolean | null): ConnectBackupInput["evenIf"] =>
+export const openTo = (isPublic: boolean | null): OpenRepository | null =>
   isPublic === null ? "unknown" : isPublic ? "public" : null;
 
 /** Whether what its owner agreed to covers how the repository turns out to be. */
-export const agreedTo = (evenIf: ConnectBackupInput["evenIf"], isPublic: boolean | null): boolean => {
+export const agreedTo = (evenIf: OpenRepository | null, isPublic: boolean | null): boolean => {
   const open = openTo(isPublic);
   return open === null || open === evenIf || evenIf === "public";
 };
@@ -383,6 +390,11 @@ export const Backups = z.object({
       /** False when the key was sealed with another cookie secret: the backup stops until it is replaced. */
       keyReadable: z.boolean(),
       public: z.boolean().nullable(),
+      /**
+       * Why nothing is sent there: it became the backup of every board at the update, isn't known to be private, and its
+       * owner hasn't gone on with that yet (`RunBackupInput`). Null when backups go on.
+       */
+      held: OpenRepository.nullable(),
     })
     .nullable(),
   status: BackupStatus,

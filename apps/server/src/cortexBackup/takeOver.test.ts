@@ -1,15 +1,16 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { BACKUPS_PATH, type BackupHistory, type ListedBoard } from "@repo/contracts";
-import { afterEach, describe, expect, it } from "vitest";
+import { BACKUPS_PATH, type BackupHistory, type Backups, type ListedBoard } from "@repo/contracts";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { boardConfig } from "../boards/folders.ts";
 import { openDatabase, transaction, type Db } from "../db/database.ts";
 import { createRepos } from "../db/repos/index.ts";
+import type { IntegrationOverrides } from "../integrations/deps.ts";
 import { createKeyPair } from "../integrations/backup/deployKey.ts";
 import { BOARD_SECRETS_SALT, createSealedStore } from "../services/access/secrets.ts";
 import { writeDumpDir } from "../services/backup/files.ts";
 import { writeRepoIndex } from "../services/backup/repo.ts";
-import { addTask, backupServer, contextOf, endBackups, git, pushTo, REPO } from "../test/backups.ts";
+import { addTask, backupServer, backupsOf, contextOf, endBackups, git, pushTo, REPO } from "../test/backups.ts";
 import type { BoardsServer } from "../test/boards.ts";
 import type { createGithubSsh } from "../test/fakeGithubSsh.ts";
 import { LOCAL_SIGN_IN } from "../test/serverConfig.ts";
@@ -25,6 +26,8 @@ interface Own {
   board: ListedBoard;
   repository: string;
   folder: string;
+  /** Its first push failed: what it saved is in its clone alone. */
+  neverPushed?: boolean;
 }
 
 const configOf = (s: BoardsServer, { id }: ListedBoard) => {
@@ -40,22 +43,26 @@ const secretsIn = (db: Db, cookieSecret = LOCAL_SIGN_IN.cookieSecret) =>
   );
 
 /** Backs a board up as it did by itself: its folder in the repository, a clone of its own, its settings and its key. */
-function ownBackup(s: BoardsServer, github: Github, { board, repository, folder }: Own, cookieSecret?: string): void {
+function ownBackup(s: BoardsServer, github: Github, own: Own, cookieSecret?: string): void {
+  const { board, repository, folder, neverPushed } = own;
   const ctx = contextOf(s, board);
   const { dbPath, homeDir } = configOf(s, board);
   const dump = ctx.services.backup.dump();
   dump.manifest = { ...dump.manifest, instanceId: ctx.instanceId, machineName: folder };
-  pushTo(
-    github,
-    repository,
-    (work) => {
-      mkdirSync(join(work, folder));
-      writeDumpDir(join(work, folder), dump);
-      writeRepoIndex(work);
-    },
-    "Back up board: 1 added",
-  );
-  git(homeDir, "clone", "--quiet", github.folderOf(repository), join(homeDir, "backup"));
+  const fill = (work: string) => {
+    mkdirSync(join(work, folder));
+    writeDumpDir(join(work, folder), dump);
+    writeRepoIndex(work);
+  };
+  const clone = join(homeDir, "backup");
+  if (!neverPushed) pushTo(github, repository, fill, "Back up board: 1 added");
+  git(homeDir, "clone", "--quiet", github.folderOf(repository), clone);
+  git(clone, "remote", "set-url", "origin", `git@github.com:${repository}.git`);
+  if (neverPushed) {
+    fill(clone);
+    git(clone, "add", "-A");
+    git(clone, "-c", "user.name=Kay", "-c", "user.email=kay@localhost", "commit", "--quiet", "-m", "Back up board");
+  }
   const key = createKeyPair("backup");
   github.addKey(repository, key.publicKey);
   const db = openDatabase(dbPath);
@@ -110,7 +117,8 @@ async function before(backups: (boards: ListedBoard[]) => Own[], cookieSecret?: 
     personal,
     /** Personal's database. */
     dbPath,
-    start: () => backupServer({ github: b.github, config: b.s.config }),
+    start: (overrides?: IntegrationOverrides) =>
+      backupServer({ github: b.github, config: b.s.config, ...(overrides ? { overrides } : {}) }),
   };
 }
 
@@ -291,5 +299,163 @@ describe("the first start after boards had backups of their own", { timeout: PRO
     expect((await right.view()).repository).toMatchObject({ keyReadable: true });
     expect((await right.run()).status.lastError).toBeNull();
     expect(leftOf(right.s, old.main)).toEqual(NOTHING);
+  });
+});
+
+describe("a folder a board was given before the update", { timeout: PROCESS_TEST_TIMEOUT }, () => {
+  it("doesn't count as a backup when its first push never worked", async () => {
+    const old = await before(([main, personal]) => [
+      { board: main!, repository: REPO, folder: "cortex" },
+      { board: personal!, repository: REPO, folder: "home", neverPushed: true },
+    ]);
+    const b = await old.start();
+    expect(await b.view()).toMatchObject({ boards: 1, waiting: 1 });
+    await b.s.stop();
+    const bytes = readFileSync(old.dbPath);
+    writeFileSync(old.dbPath, "not a database".repeat(1000));
+    old.github.removeKeys();
+    const next = await old.start();
+    const failed = await next.run();
+    expect(failed.status.lastError).toContain("Permission denied");
+    expect(failed).toMatchObject({ boards: 1, unread: [{ name: "Personal", saved: false }] });
+    await next.s.stop();
+
+    // Once a backup works it is there, in a folder named as any new board's.
+    writeFileSync(old.dbPath, bytes);
+    const works = await old.start();
+    await works.connect();
+    expect(await works.view()).toMatchObject({ boards: 2, waiting: 0, status: { lastError: null } });
+    expect(works.folders()).toEqual(["cortex", "personal"]);
+  });
+
+  it("doesn't count when it is another board's on GitHub, or the clone is of another repository", async () => {
+    const old = await before(([main, personal]) => [
+      { board: main!, repository: REPO, folder: "cortex" },
+      { board: personal!, repository: REPO, folder: "home" },
+    ]);
+    const { homeDir } = boardConfig(old.s.config, { id: old.personal.id, first: false });
+    git(join(homeDir, "backup"), "remote", "set-url", "origin", "git@github.com:kay/before.git");
+    const db = openDatabase(boardConfig(old.s.config, { id: old.main.id, first: true }).dbPath);
+    createRepos(db).settings.set("instanceId", "another");
+    db.close();
+    expect(await (await old.start()).view()).toMatchObject({ boards: 0, waiting: 2 });
+  });
+});
+
+describe("a repository taken over that isn't known to be private", { timeout: PROCESS_TEST_TIMEOUT }, () => {
+  const HOUR = 60 * 60_000;
+  /** Main's own backup was in REPO, and `then` says how GitHub is at the first start after the update. */
+  const taken = async (then: (github: Github) => void) => {
+    const old = await before(([main]) => [{ board: main!, repository: REPO, folder: "cortex" }]);
+    then(old.github);
+    let at = Date.parse("2026-12-01T09:00:00.000Z");
+    const overrides = { now: () => new Date(at) };
+    const tip = () => git(old.github.folderOf(REPO), "rev-parse", "main");
+    const was = tip();
+    return {
+      ...old,
+      b: await old.start(overrides),
+      pass: (ms: number) => (at += ms),
+      sent: () => tip() !== was,
+    };
+  };
+  const goOn = (b: { post: <T>(path: string, json?: unknown) => Promise<T> }, evenIf: string) =>
+    b.post<Backups>("run", { evenIf });
+
+  it("gets nothing while it is public, by the hour, on Back up now or after a restart, until its owner goes on", async () => {
+    const { b, github, sent, pass } = await taken((g) => g.makePublic(REPO));
+    /** The run the schedule starts by itself, soon after the server does. */
+    const byItself = async (s: BoardsServer) => {
+      const backup = s.host.backup!;
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
+      try {
+        backup.start();
+        vi.advanceTimersByTime(20_000);
+        expect(backup.view().status.running).toBe(true);
+      } finally {
+        backup.stop();
+        vi.useRealTimers();
+      }
+      await vi.waitFor(() => expect(backup.view().status.running).toBe(false));
+    };
+    await byItself(b.s);
+    expect(sent()).toBe(false);
+    const held = { repository: { name: REPO, held: "public" }, boards: 1, waiting: 1 };
+    expect(await b.view()).toMatchObject(held);
+    expect((await b.view()).status).toMatchObject({ lastSuccessAt: null, failingSince: "2026-12-01T09:00:00.000Z" });
+    expect(await b.run()).toMatchObject(held);
+    // That GitHub might not say is less than what it does say.
+    expect(await goOn(b, "unknown")).toMatchObject(held);
+
+    const s = await b.s.restart();
+    const again = backupsOf(s, github);
+    expect(await again.view()).toMatchObject(held);
+    pass(25 * HOUR);
+    await byItself(s);
+    expect(sent()).toBe(false);
+    // As with any backup that hasn't worked for a day.
+    const notices = () =>
+      s.host
+        .readable()
+        .flatMap(({ ctx }) => ctx.services.notifications.list({ kind: "backup_notice" }).items)
+        .filter((n) => n.readAt === null);
+    expect(notices()).toHaveLength(2);
+    expect(notices()[0]!.body).toContain(
+      `has been paused since 1 December. The repository ${REPO} is public, so nothing is sent there`,
+    );
+
+    expect(await goOn(again, "public")).toMatchObject({
+      repository: { held: null },
+      status: { lastError: null, failingSince: null },
+      boards: 2,
+    });
+    expect(again.folders()).toEqual(["cortex", "personal"]);
+    expect(notices()).toEqual([]);
+    // Settled: nobody is asked again.
+    addTask(s, (await s.list())[0]!, "Later");
+    expect(await again.run()).toMatchObject({ repository: { held: null, public: true }, status: { lastError: null } });
+  });
+
+  it("goes on by itself once it is private", async () => {
+    const { b, github, sent } = await taken((g) => g.makePublic(REPO));
+    expect((await b.run()).repository?.held).toBe("public");
+    github.makePrivate(REPO);
+    expect(await b.run()).toMatchObject({ repository: { held: null }, status: { lastError: null } });
+    expect(sent()).toBe(true);
+  });
+
+  it("is held while GitHub doesn't say, and an answer to that doesn't cover a public one", async () => {
+    const { b, github, sent } = await taken((g) => g.keepSilent(true));
+    expect((await b.run()).repository?.held).toBe("unknown");
+    // They go on, but nothing gets there, and by the next run GitHub says that it is public.
+    github.removeKeys();
+    expect(await goOn(b, "unknown")).toMatchObject({ repository: { held: null } });
+    github.keepSilent(false);
+    github.makePublic(REPO);
+    expect((await b.run()).repository?.held).toBe("public");
+    expect(sent()).toBe(false);
+
+    const other = await taken((g) => g.keepSilent(true));
+    expect(await other.b.run()).toMatchObject({ repository: { held: "unknown" } });
+    expect(await goOn(other.b, "unknown")).toMatchObject({ repository: { held: null }, status: { lastError: null } });
+    expect(other.sent()).toBe(true);
+  });
+
+  it("is let go of for a private one, or without a backup at all", async () => {
+    const { b, github, sent } = await taken((g) => g.makePublic(REPO));
+    await b.run();
+    github.createRepository("kay/private");
+    expect(await b.connect("kay/private")).toMatchObject({
+      repository: { name: "kay/private", held: null },
+      status: { lastError: null },
+      boards: 2,
+    });
+    expect(sent()).toBe(false);
+
+    const off = await taken((g) => g.makePublic(REPO));
+    await off.b.run();
+    await off.b.s.request(`${BACKUPS_PATH}/repository`, { method: "DELETE" });
+    expect(await off.b.view()).toMatchObject({ repository: null, status: { lastError: null } });
+    expect(off.sent()).toBe(false);
   });
 });

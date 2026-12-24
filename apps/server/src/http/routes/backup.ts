@@ -6,6 +6,7 @@ import {
   DeployKeyInput,
   RestoreBoardInput,
   RestoreTasksInput,
+  RunBackupInput,
 } from "@repo/contracts";
 import type { Hono } from "hono";
 import { z } from "zod";
@@ -18,8 +19,8 @@ import { actorOf, handle, noContent, parseBody, parseQuery } from "../respond.ts
 
 /**
  * The backup of every board (docs/features/backup.md): how it is doing, "Back up now", the GitHub repository it goes to,
- * and what it can bring back. The same at every board's address, and the owner's alone, reading included: it holds every
- * task of every board. Putting one task back from a backup file is the CLI's (restore-task), with the server stopped.
+ * and what it can bring back. The same at every board's address, and only for the owner at a device that can manage Cortex
+ * (managePaths.ts), reading included: it holds every task of every board. Putting one task back from a backup file is the CLI's (restore-task), with the server stopped.
  */
 export function registerBackupRoutes(app: Hono, ctx: AppContext): void {
   const server = ctx.server;
@@ -39,7 +40,7 @@ export function registerBackupRoutes(app: Hono, ctx: AppContext): void {
   );
   app.post(
     `${BACKUPS_PATH}/run`,
-    handle(async (c) => c.json(await backup().run())),
+    handle(async (c) => c.json(await backup().run((await parseBody(c, RunBackupInput)).evenIf))),
   );
 
   app.post(

@@ -7,6 +7,7 @@ import {
   type BackupSource,
   type BringBackInput,
   type BringBackResult,
+  type OpenRepository,
   type RestoreBoardInput,
   type RestoreBoardResult,
   type RestoreTasksInput,
@@ -37,11 +38,11 @@ export const useBackups = () =>
     refetchInterval: ({ state }) => (state.data?.status.running ? 1000 : 15_000),
   });
 
-/** Backs up now. */
+/** Backs up now: given why the backup is held, although it is. */
 export function useRunBackup() {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: () => post<Backups>("run"),
+    mutationFn: (evenIf: OpenRepository | null) => post<Backups>("run", { evenIf }),
     onSuccess: (backups) => {
       client.setQueryData(queryKeys.backups, backups);
       forgetRepository(client);
