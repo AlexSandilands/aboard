@@ -20,10 +20,10 @@ import { createMachineToolCaller } from "../mcp/server.ts";
 import { connectForm, createFakeGithubApp } from "../test/fakeGithubApp.ts";
 import { createTestHarness } from "../test/harness.ts";
 import type { RedirectSignIn } from "../integrations/signIn/types.ts";
-import { signInBrowser, testBrowser } from "../test/signIn.ts";
+import { browserWith, signInBrowser, testBrowser } from "../test/signIn.ts";
 import { UNUSED_CREDENTIAL_MS } from "../services/access/devices.ts";
 import type { SignInConfig } from "../signInConfig.ts";
-import { LOCAL_SIGN_IN } from "../test/serverConfig.ts";
+import { LOCAL_SIGN_IN, TEST_SIGN_IN } from "../test/serverConfig.ts";
 import { asRequester } from "../services/requester.ts";
 
 const HOST = "board.example.com";
@@ -35,6 +35,102 @@ const PUBLIC_SIGN_IN: SignInConfig = {
   origin: ORIGIN,
   cookieSecret: "a cookie secret that only tests use",
 };
+
+/** The writes of a Cortex by who may make them (`sorts every route`), a task's own left out. */
+const AGENTS_WRITE = [
+  "POST /api/attachments",
+  "POST /api/integrations/t3/connect",
+  "POST /api/integrations/t3/import",
+  "POST /api/integrations/t3/import-projects",
+  "POST /api/integrations/t3/test",
+  "POST /api/projects",
+  "POST /api/projects/:id/recurring",
+  "POST /api/tasks",
+];
+const OWNER_WRITES_ANYWHERE = [
+  "DELETE /api/fleet/:id/projects/:projectId/clone",
+  "DELETE /api/github-app",
+  "DELETE /api/projects/:id",
+  "DELETE /api/session/ask",
+  "DELETE /api/skill-library/:name",
+  "PATCH /api/projects/:id",
+  "PATCH /api/settings",
+  "POST /api/fleet/:id/check",
+  "POST /api/fleet/:id/project-checks",
+  "POST /api/fleet/:id/projects/:projectId/check",
+  "POST /api/fleet/:id/projects/:projectId/clone",
+  "POST /api/fleet/:id/projects/:projectId/t3",
+  "POST /api/fleet/:id/readiness",
+  "POST /api/fleet/:id/t3/connect",
+  "POST /api/fleet/providers/rescan",
+  "POST /api/projects/:id/checklist/generate",
+  "POST /api/projects/:id/checklist/run",
+  "POST /api/projects/general",
+  "POST /api/projects/reorder",
+  "POST /api/sail/auto-pauses/resume",
+  "POST /api/sail/pause",
+  "POST /api/sail/resume",
+  "POST /api/sail/runs/:id/dismiss",
+  "POST /api/sail/runs/:id/retry",
+  "POST /api/session/ask",
+  "POST /api/settings/ask",
+  "POST /api/settings/time-zone",
+  "POST /api/skill-library",
+  "POST /api/skill-sync/:machineId/sync",
+  "POST /api/suggestions/:id/accept",
+  "POST /api/suggestions/:id/reject",
+  "PUT /api/fleet/:id/cli-path",
+  "PUT /api/fleet/:id/projects/:projectId",
+  "PUT /api/projects/:id/checklist",
+  "PUT /api/skill-library/:name",
+  "PUT /api/skill-sync/:machineId/skills/:name",
+];
+const MANAGERS_WRITE = [
+  "DELETE /api/backup/cloud",
+  "DELETE /api/devices/:id",
+  "DELETE /api/devices/:id/ask",
+  "DELETE /api/fleet/:id",
+  "DELETE /api/fleet/:id/fixes/:fix",
+  "DELETE /api/fleet/join-codes/:id",
+  "DELETE /api/passkeys/:id",
+  "DELETE /api/sail/custom/:id",
+  "DELETE /api/sail/custom/:id/request",
+  "PATCH /api/devices/:id",
+  "PATCH /api/fleet/:id",
+  "PATCH /api/passkeys/:id",
+  "PATCH /api/sail/custom/:id",
+  "PATCH /api/sail/engine",
+  "POST /api/backup/cloud/check",
+  "POST /api/backup/cloud/connect",
+  "POST /api/backup/cloud/key",
+  "POST /api/backup/import-tasks",
+  "POST /api/backup/restore-board",
+  "POST /api/backup/restore-tasks",
+  "POST /api/backup/run",
+  "POST /api/devices",
+  "POST /api/devices/sign-out-others",
+  "POST /api/fleet/:id/fixes",
+  "POST /api/fleet/:id/replace",
+  "POST /api/fleet/:id/update",
+  "POST /api/fleet/join-codes",
+  "POST /api/projects/:id/recurring",
+  "POST /api/sail/custom",
+  "POST /api/sail/custom/:id/approve",
+  "POST /api/sail/custom/import",
+  "POST /api/sail/custom/test-script",
+  "POST /api/sail/hints/dismiss",
+  "POST /api/sail/orchestrate/:id/run",
+  "POST /api/sail/runs/delete",
+  "PUT /api/devices/:id/can-manage",
+  "PUT /api/fleet/:id/trust",
+  "PUT /api/sail/board/:automation",
+  "PUT /api/sail/custom/:id/machine",
+  "PUT /api/sail/fleet/:id/limits",
+  "PUT /api/sail/improve/:automation",
+  "PUT /api/sail/orchestrate/:id/machine",
+  "PUT /api/sail/projects/:id/:automation",
+  "PUT /api/sail/projects/:id/epics/:epicId/:automation",
+];
 
 beforeEach(() => {
   vi.spyOn(console, "info").mockImplementation(() => {});
@@ -217,32 +313,45 @@ describe("a cloud server's guard", () => {
     expect(await status("/fleet/status")).toBe(404);
   });
 
+  it("sorts every route that writes by who may: agents, the owner anywhere, or a device that can manage Cortex", async () => {
+    const h = createTestHarness({ role: "cortex", signIn: { ...TEST_SIGN_IN, provider: { kind: "passkey" } } });
+    const manager = h.services.devices.add({ kind: "browser", name: "first" });
+    const other = h.services.devices.add({ kind: "browser", name: "second" });
+    expect([manager.device.canManage, other.device.canManage]).toEqual([true, false]);
+    const tasks = /^\/api\/(?:tasks|phases|steps|links|recurring|notifications|labels|demo)\//;
+    const routes = h.app.routes.filter(
+      ({ method, path }) =>
+        !["ALL", "GET"].includes(method) && !path.includes("*") && path.startsWith("/api/") && !tasks.test(path),
+    );
+    // One caller at a time, as the one that can manage Cortex signs the other out on the way.
+    const mayUse = async (
+      ask: (path: string, init: { method: string; json: object }) => Response | Promise<Response>,
+    ) => {
+      const open = new Set<string>();
+      for (const { method, path } of routes) {
+        const url = path.replace(/:\w+(\{[^}]*\})?/g, "x");
+        const res = await ask(url, { method, json: {} });
+        expect([path, res.status]).not.toEqual([path, 401]);
+        if (res.status !== 403) open.add(`${method} ${path}`);
+      }
+      return open;
+    };
+    const agents = await mayUse(h.request);
+    const anywhere = await mayUse((await browserWith(h, other.token)).request);
+    const managing = await mayUse((await browserWith(h, manager.token)).request);
+
+    // A route added later shows up in one of these three. Is it something a start is made of? Then it isn't an agent's.
+    // Is it on a Server page of Settings, or a setting of Sail's? Then it takes a device that can manage Cortex.
+    expect([...agents].toSorted()).toEqual(AGENTS_WRITE);
+    // A rule an agent writes makes tasks that wait for approval, and one the owner writes makes approved ones.
+    expect([...agents].filter((r) => !anywhere.has(r))).toEqual(["POST /api/projects/:id/recurring"]);
+    expect([...anywhere].filter((r) => !agents.has(r)).toSorted()).toEqual(OWNER_WRITES_ANYWHERE);
+    expect([...managing].filter((r) => !anywhere.has(r)).toSorted()).toEqual(MANAGERS_WRITE);
+    expect(routes.map((r) => `${r.method} ${r.path}`).filter((r) => !managing.has(r))).toEqual([]);
+  });
+
   it("leaves what a start is made of to the owner's browser", async () => {
     const h = createTestHarness({ role: "cortex" });
-    const open = new Set<string>();
-    const tasks = /^\/api\/(?:tasks|phases|steps|links|recurring|notifications|labels|demo)\//;
-    for (const { method, path } of h.app.routes) {
-      if (["ALL", "GET"].includes(method) || path.includes("*") || !path.startsWith("/api/") || tasks.test(path)) {
-        continue;
-      }
-      const res = await h.request(path.replace(/:\w+(\{[^}]*\})?/g, "x"), { method, json: {} });
-      if (res.status !== 403) open.add(`${method} ${path}`);
-    }
-    // A route added later shows up here: is it something a start is made of?
-    expect([...open].toSorted()).toEqual([
-      "POST /api/attachments",
-      "POST /api/backup/import-tasks",
-      "POST /api/backup/restore-tasks",
-      "POST /api/backup/run",
-      "POST /api/integrations/t3/connect",
-      "POST /api/integrations/t3/import",
-      "POST /api/integrations/t3/import-projects",
-      "POST /api/integrations/t3/test",
-      "POST /api/projects",
-      "POST /api/projects/:id/recurring",
-      "POST /api/tasks",
-    ]);
-
     // The stored prompt of a hand-off the owner starts with one click, and Sail's own switch.
     const handoff = { json: { customHandoffs: [] }, method: "PATCH" };
     expect((await h.request("/api/settings", handoff)).status).toBe(403);

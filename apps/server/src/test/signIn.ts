@@ -1,6 +1,7 @@
 import { SIGN_IN_PATH } from "@repo/contracts";
 import { STAND_IN_PATH, type StandInAccount } from "../integrations/signIn/standIn.ts";
 import { markThroughServe } from "../integrations/signIn/serveSocket.ts";
+import { sessionCookieFor } from "../http/authCookies.ts";
 import { asRequester } from "../services/requester.ts";
 import type { createTestHarness } from "./harness.ts";
 
@@ -74,6 +75,25 @@ export async function signInBrowser(h: Harness) {
   const browser = testBrowser(h);
   const res = await browser.request(await browser.callback());
   if (res.status !== 302) throw new Error(`Signing in answered ${res.status}`);
+  return browser;
+}
+
+/** A browser holding the credential `token`, on a server that signs in some other way than the stand-in. */
+export async function browserWith(h: Harness & Pick<ReturnType<typeof createTestHarness>, "config">, token: string) {
+  const browser = testBrowser(h);
+  const { name, value } = await sessionCookieFor(h.config.signIn!, token, new Date(Date.now() + 60_000).toISOString());
+  browser.cookies.set(name, value);
+  return browser;
+}
+
+const managing = new WeakMap<object, ReturnType<typeof signInBrowser>>();
+
+/** The first browser signed in to `h`, which can manage Cortex (ADR 0051): the same one each time it is asked for. */
+export function managingBrowser(h: Harness): ReturnType<typeof signInBrowser> {
+  const known = managing.get(h.app);
+  if (known) return known;
+  const browser = signInBrowser(h);
+  managing.set(h.app, browser);
   return browser;
 }
 

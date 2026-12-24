@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BRAND } from "@repo/contracts";
 import { afterEach, describe, expect, it } from "vitest";
+import { BEFORE_CAN_MANAGE } from "../test/oldServerDatabase.ts";
 import { openServerDatabase, SERVER_SCHEMA_VERSION } from "./serverDatabase.ts";
 
 const dirs: string[] = [];
@@ -40,9 +41,10 @@ describe("the server database", () => {
     const db = openServerDatabase(path);
     db.exec("ALTER TABLE machines ADD COLUMN boards_json TEXT; ALTER TABLE machines ADD COLUMN boards_at TEXT;");
     db.exec("DROP TABLE trust_lowerings; ALTER TABLE devices DROP COLUMN replaces;");
+    db.exec(BEFORE_CAN_MANAGE);
     db.exec(BEFORE_ONE_SWITCH);
     db.exec("DROP TABLE sail_custom; DROP TABLE sail_settings; DROP TABLE skills;");
-    db.exec(`PRAGMA user_version = ${SERVER_SCHEMA_VERSION - 6}`);
+    db.exec(`PRAGMA user_version = ${SERVER_SCHEMA_VERSION - 7}`);
     db.close();
 
     const columns = machineColumns(path);
@@ -57,6 +59,7 @@ describe("the server database", () => {
     dirs.push(dir);
     const path = join(dir, "server.sqlite");
     const db = openServerDatabase(path);
+    db.exec(BEFORE_CAN_MANAGE);
     db.exec(BEFORE_ONE_SWITCH);
     const at = "2026-12-01T00:00:00.000Z";
     for (const { id, archived } of boards) {
@@ -77,7 +80,7 @@ describe("the server database", () => {
     for (const column of ["off_because", "off_until_edited", "gone_variables_json"]) {
       db.exec(`ALTER TABLE sail_custom DROP COLUMN ${column}`);
     }
-    db.exec(`PRAGMA user_version = ${SERVER_SCHEMA_VERSION - 3}`);
+    db.exec(`PRAGMA user_version = ${SERVER_SCHEMA_VERSION - 4}`);
     db.close();
     const after = openServerDatabase(path);
     try {
@@ -98,5 +101,29 @@ describe("the server database", () => {
     ).toEqual({ every: false, some: true, none: true });
     // One board alone had no switch, so what it had set before didn't count.
     expect(afterOneSwitch([{ id: "home" }], { alone: ["home"] })).toEqual({ alone: true });
+  });
+
+  it("lets the browsers signed in at the update manage Cortex, and nothing else", () => {
+    const dir = mkdtempSync(join(tmpdir(), `${BRAND.id}-server-db-`));
+    dirs.push(dir);
+    const path = join(dir, "server.sqlite");
+    const db = openServerDatabase(path);
+    db.exec(BEFORE_CAN_MANAGE);
+    for (const kind of ["browser", "client", "connector", "runner"]) {
+      db.prepare("INSERT INTO devices (id, kind, name, secret_hash, created_at) VALUES (?, ?, ?, 'x', ?)").run(
+        kind,
+        kind,
+        kind,
+        "2026-12-01T00:00:00.000Z",
+      );
+    }
+    db.exec(`PRAGMA user_version = ${SERVER_SCHEMA_VERSION - 1}`);
+    db.close();
+    const after = openServerDatabase(path);
+    try {
+      expect(after.prepare("SELECT id FROM devices WHERE can_manage = 1").all()).toEqual([{ id: "browser" }]);
+    } finally {
+      after.close();
+    }
   });
 });

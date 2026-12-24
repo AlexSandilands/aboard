@@ -154,6 +154,8 @@ describe("signing in with Tailscale", () => {
   it("asks the owner on the confirm page before an app connects: Tailscale can't ask them to sign in again", async () => {
     const h = tailnet();
     const browser = deviceAs(h, OWNER);
+    const signingIn = await browser.request(SIGN_IN_PATH);
+    await browser.request(signingIn.headers.get("location")!);
     const started = await browser.request(`${AUTHORIZE_PATH}?${authorizeQuery({ resource: `${ORIGIN}/mcp` })}`);
     expect(started.status).toBe(302);
     const back = await browser.request(started.headers.get("location")!);
@@ -161,7 +163,9 @@ describe("signing in with Tailscale", () => {
     const confirm = await browser.request(CONNECT_CONFIRM_PATH);
     expect(confirm.status).toBe(200);
     expect(await confirm.text()).toContain('name="decision" value="allow"');
-    // Nothing is connected, and no browser signed in, until the owner says so there.
-    expect(h.services.devices.list().filter((d) => d.kind !== "client")).toEqual([]);
+    // Nothing is connected until the owner says so there, and no other browser was signed in.
+    expect(h.services.devices.list().filter((d) => d.kind !== "client")).toEqual([
+      expect.objectContaining({ kind: "browser", canManage: true }),
+    ]);
   });
 });

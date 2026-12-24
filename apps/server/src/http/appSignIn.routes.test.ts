@@ -88,6 +88,22 @@ describe("signing the desktop app in through the browser", () => {
     expect(h.services.devices.list().filter((d) => d.kind === "browser")).toHaveLength(2);
   });
 
+  it("gives an app that can't manage Cortex, which says which machine's runner it is beside", async () => {
+    const h = cloud();
+    const browser = await signInBrowser(h);
+    const { secret, fields } = appRequest();
+    const runner = "0b8f1f4e-2d4c-4d6b-9a0e-1f2a3b4c5d6e";
+    const code = (await answer(browser, { ...fields, runner })).searchParams.get("code")!;
+    const { device } = AppSignInSession.parse(await (await trade(testBrowser(h), code, secret)).json());
+    expect(h.services.devices.list().find((d) => d.id === device.id)?.canManage).toBe(false);
+    expect(h.services.devices.appsOf()).toEqual(new Map([[device.id, runner]]));
+    // Its word alone, which the page that asks carries along as text.
+    const odd = await browser.request(
+      `${APP_SIGN_IN_PATH}?${new URLSearchParams({ ...fields, runner: "<b>" }).toString()}`,
+    );
+    expect(await odd.text()).not.toContain("<b>");
+  });
+
   it("sends a browser that isn't signed in to sign in first, and back to the question", async () => {
     const h = cloud();
     const { link } = appRequest();
@@ -189,7 +205,7 @@ describe("the codes", () => {
     const late = codes.issue({ challenge, computer: "bridge" });
     const early = codes.issue({ challenge, computer: "bridge" });
     now = APP_SIGN_IN_CODE_MS - 1;
-    expect(codes.redeem(early, secret)).toEqual({ computer: "bridge" });
+    expect(codes.redeem(early, secret)).toEqual({ computer: "bridge", runner: null });
     now = APP_SIGN_IN_CODE_MS;
     expect(codes.redeem(late, secret)).toBeNull();
   });

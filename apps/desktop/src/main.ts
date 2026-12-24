@@ -368,18 +368,21 @@ const runnerUrl = (): string | null => {
   return serverSetup === "elsewhere" ? server.url : `http://127.0.0.1:${runner.port}`;
 };
 
+/** This computer's runner's instance id; null before it first started. */
+function runnerInstanceId(): string | null {
+  try {
+    return readFileSync(join(runner.home, "instance-id"), "utf8").trim() || null;
+  } catch {
+    return null;
+  }
+}
+
 /** This computer's runner when the app shows a Cortex: inside this computer's Cortex, or the app's own (ownRunner.ts). */
 const ownRunner = createOwnRunner({
   url: runnerUrl,
   problem: () => localProblem,
   fetch: localFetch,
-  instanceId: () => {
-    try {
-      return readFileSync(join(runner.home, "instance-id"), "utf8").trim() || null;
-    } catch {
-      return null;
-    }
-  },
+  instanceId: runnerInstanceId,
   connect: (args) => runBundleCommand(bundle, ["connect", ...args], runnerEnv()),
   ownCortexUrl: localCortexUrl(process.env),
 });
@@ -741,6 +744,7 @@ async function startSignIn(): Promise<void> {
     attempt = await signInThroughBrowser({
       cortexUrl,
       computer: hostname(),
+      runner: runnerInstanceId(),
       appName: productName,
       openBrowser: (url) => void shell.openExternal(url),
       fetch: plainFetch,

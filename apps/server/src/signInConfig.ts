@@ -1,4 +1,4 @@
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { join } from "node:path";
 import { SIGN_IN_CALLBACK_PATH, brandEnv, type SignInKind } from "@repo/contracts";
 import { z } from "zod";
@@ -240,6 +240,17 @@ export function loadProxy(env: NodeJS.ProcessEnv): TrustedProxy {
 export function publicOrigin(signIn: Pick<SignInConfig, "origin">, port: number): string {
   return signIn.origin ?? `http://127.0.0.1:${port}`;
 }
+
+/**
+ * A short name for the sign-in setup browsers' cookies are good under: the secret and the owner they are signed with
+ * (http/authCookies.ts) and the address they are sent to. A device from another setup is still on the list, but its
+ * cookie opens nothing here (ADR 0051). Too short to try secrets against.
+ */
+export const sessionMark = ({ cookieSecret, ownerEmail, origin }: Omit<SignInConfig, "provider">): string =>
+  createHash("sha256")
+    .update(JSON.stringify([cookieSecret, ownerEmail, origin]))
+    .digest("hex")
+    .slice(0, 8);
 
 const newCookieSecret = () => randomBytes(32).toString("base64url");
 

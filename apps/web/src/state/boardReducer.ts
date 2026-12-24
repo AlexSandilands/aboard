@@ -55,6 +55,8 @@ export function applyBoardEvent(board: BoardSnapshot, event: BoardEvent): BoardS
     case "machineProviders.changed":
     // The server's list of boards, read apart from any board; useBoardEvents refetches it.
     case "boards.changed":
+    // Who may do what is the session's and the devices page's; useBoardEvents refetches both.
+    case "devices.changed":
     // A restore replaced the whole board; useBoardEvents refetches everything, the snapshot included.
     case "board.reset":
       return board;
@@ -83,6 +85,7 @@ export function eventChangesBoard(event: BoardEvent): boolean {
     case "fleet.changed":
     case "machineProviders.changed":
     case "boards.changed":
+    case "devices.changed":
     // useBoardEvents reads everything again for it.
     case "board.reset":
       return false;

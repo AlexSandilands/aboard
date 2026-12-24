@@ -2,24 +2,33 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { BRAND, PASSKEY_NEW_PATH, brandEnv } from "@repo/contracts";
 import { SERVER_DB_FILE } from "../boards/onDisk.ts";
-import { openServerStore } from "../boards/store.ts";
+import { openServerStore, type ServerStore } from "../boards/store.ts";
 import { defaultHomeDir } from "../config.ts";
 import { recordedPublicUrl } from "../serverFile.ts";
+import { createDevicesService, type DevicesService } from "../services/access/devices.ts";
 import { SETUP_CODE_MS, createPasskeysService } from "../services/access/passkeys.ts";
 
 // `<id>-server sign-in setup`: a one-time link that adds a passkey to a Cortex that signs in with them
-// (docs/features/cortex.md#passkeys, ADR 0041). It writes the server's database directly, so making one takes a shell
-// on the server's computer, and no request can: the first passkey, or the way back in when every passkey is lost.
+// (docs/features/cortex.md#passkeys, ADR 0041). `sign-in devices` lists where the owner is signed in, and `sign-in allow`
+// lets one of them manage Cortex (ADR 0051), for when none that can is at hand. They write the server's database directly,
+// so they take a shell on the server's computer, and no request can do them.
 
 export const SIGN_IN_USAGE = `Usage:
-  ${BRAND.id}-server sign-in setup        print a one-time link that adds a passkey (${brandEnv("HOME")}: the server's data folder)`;
+  ${BRAND.id}-server sign-in setup        print a one-time link that adds a passkey
+  ${BRAND.id}-server sign-in devices      list where you're signed in, and which can manage Cortex
+  ${BRAND.id}-server sign-in allow <id>   let one of those devices manage Cortex
+
+They use the server's data folder: ${brandEnv("HOME")}, or this computer's own.`;
 
 /** Runs a `sign-in` command on the Cortex's data folder and returns the exit code. */
 export function runSignInCommand(
   args: readonly string[],
   { env = process.env, out = console.log }: { env?: NodeJS.ProcessEnv; out?: (line: string) => void } = {},
 ): number {
-  if (args.length !== 1 || args[0] !== "setup") {
+  const [command, id] = args;
+  const known =
+    (args.length === 1 && (command === "setup" || command === "devices")) || (args.length === 2 && command === "allow");
+  if (!known) {
     out(SIGN_IN_USAGE);
     return 2;
   }
@@ -33,12 +42,19 @@ export function runSignInCommand(
     return 1;
   }
   const store = openServerStore(path);
-  let code: string;
   try {
-    code = createPasskeysService({ server: store, now: () => new Date() }, { rpName: BRAND.name }).issueSetupCode();
+    if (command === "setup") return printSetupLink(store, homeDir, out);
+    const devices = createDevicesService({ server: store, now: () => new Date() });
+    return command === "devices" ? listDevices(devices, out) : allowDevice(devices, id!, out);
   } finally {
     store.close();
   }
+}
+
+type Out = (line: string) => void;
+
+function printSetupLink(store: ServerStore, homeDir: string, out: Out): number {
+  const code = createPasskeysService({ server: store, now: () => new Date() }, { rpName: BRAND.name }).issueSetupCode();
   // After `#`, which a browser never sends: the code stays out of every log between it and the server.
   const link = `${PASSKEY_NEW_PATH}#code=${code}`;
   const publicUrl = recordedPublicUrl(homeDir);
@@ -49,5 +65,40 @@ export function runSignInCommand(
       "yourself, on the device that is to hold the passkey: whoever opens it first can sign in as the owner.",
   );
   if (!publicUrl) out("The server hasn't said its address yet: start it, or put its address in front of the path.");
+  return 0;
+}
+
+const browsersOf = (devices: DevicesService) => devices.list().filter((d) => d.kind === "browser");
+
+const when = (at: string | null) => (at ? at.slice(0, 16).replace("T", " ") + " UTC" : "never");
+
+function listDevices(devices: DevicesService, out: Out): number {
+  const browsers = browsersOf(devices);
+  if (browsers.length === 0) {
+    out(`You're signed in nowhere. The first device to sign in can manage Cortex.`);
+    return 0;
+  }
+  const asking = new Set(devices.asks().map((ask) => ask.id));
+  for (const { id, name, canManage, lastUsedAt } of browsers) {
+    const state = canManage ? "can manage" : asking.has(id) ? "asks to manage" : "can't manage";
+    out(`${id}  ${state.padEnd(14)}  last used ${when(lastUsedAt)}  ${name}`);
+  }
+  out("");
+  out(
+    browsers.some((d) => d.canManage)
+      ? `Let another one manage Cortex: ${BRAND.id}-server sign-in allow <id>`
+      : `None can manage Cortex, so the next to sign in can. Or: ${BRAND.id}-server sign-in allow <id>`,
+  );
+  return 0;
+}
+
+function allowDevice(devices: DevicesService, id: string, out: Out): number {
+  const found = browsersOf(devices).find((d) => d.id === id);
+  if (!found) {
+    out(`You aren't signed in on a device with the id "${id}". \`sign-in devices\` lists them.`);
+    return 1;
+  }
+  const device = devices.setCanManage(found.id, true);
+  out(`${device.name} can manage Cortex. Reload the page there if it is open.`);
   return 0;
 }

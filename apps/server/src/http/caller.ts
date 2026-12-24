@@ -21,6 +21,7 @@ export const LOCAL_OWNER: Device = {
   createdAt: new Date(0).toISOString(),
   lastUsedAt: null,
   expiresAt: null,
+  canManage: true,
 };
 
 export const isLocalOwner = (device: Device | null): boolean => device?.id === LOCAL_OWNER.id;
@@ -48,6 +49,12 @@ export function ownerAtBrowser(c: Context): boolean {
   const device = deviceOf(c);
   return device?.kind === "browser" && (!isLocalOwner(device) || fromPage(c));
 }
+
+/**
+ * Whether the caller can manage Cortex (ADR 0051): the owner at a browser, on a device that was allowed to. The guard reads
+ * the device at each request, so it is as it is now. Beside `ownerAtBrowser`, never in its place: a program is no browser.
+ */
+export const canManage = (c: Context): boolean => ownerAtBrowser(c) && deviceOf(c)!.canManage;
 
 /** By context, not by request: a body limit puts another request in its place (hono/body-limit). */
 const callers = new WeakMap<Context, Caller>();

@@ -17,6 +17,7 @@ import { boardsForLitestream, boardsToRestore, replicateConfig, restoreConfig, s
 //   health              whether it answers: the image's health check
 //   litestream <args>   Litestream with the bucket's config, to look at a backup or restore one by hand
 //   sign-in setup       a one-time link that adds a passkey (docs/features/cortex.md#passkeys)
+//   sign-in devices     where the owner is signed in, and which can manage Cortex; sign-in allow <id> lets one
 
 const LITESTREAM = "/usr/local/bin/litestream";
 const SERVER = fileURLToPath(new URL("./cortex.mjs", import.meta.url));
@@ -124,7 +125,10 @@ function start(command: string | undefined, args: string[], given: NodeJS.Proces
     // As the server's user, after dropRoot: a database file root wrote beside it would be one the server can't open.
     process.exit(runSignInCommand(args, { env }));
   }
-  if (command !== undefined) fail(`unknown command "${command}" (health, litestream <arguments>, sign-in setup)`);
+  if (command !== undefined)
+    fail(
+      `unknown command "${command}" (health, litestream <arguments>, sign-in setup, sign-in devices, sign-in allow <id>)`,
+    );
 
   if (isEphemeral(dataDir)) {
     console.warn(

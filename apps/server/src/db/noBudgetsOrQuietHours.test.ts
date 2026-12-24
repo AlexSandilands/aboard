@@ -5,6 +5,7 @@ import { BRAND } from "@repo/contracts";
 import { afterEach, describe, expect, it } from "vitest";
 import { type Db, migrate, openDatabase } from "./database.ts";
 import { openServerDatabase, SERVER_SCHEMA_VERSION } from "./serverDatabase.ts";
+import { BEFORE_CAN_MANAGE } from "../test/oldServerDatabase.ts";
 
 const AT = "2026-12-01T09:00:00.000Z";
 const undo: Array<() => void> = [];
@@ -188,7 +189,8 @@ describe("a server whose boards share their settings already", () => {
         created_at: AT,
       });
     }
-    before.exec(`PRAGMA user_version = ${SERVER_SCHEMA_VERSION - 1}`);
+    before.exec(BEFORE_CAN_MANAGE);
+    before.exec(`PRAGMA user_version = ${SERVER_SCHEMA_VERSION - 2}`);
     before.close();
 
     const db = openServerDatabase(path);
