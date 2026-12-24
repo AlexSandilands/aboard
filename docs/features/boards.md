@@ -122,13 +122,21 @@ one, as after archiving the first, it moves itself to `/b/<id>/`.
 
 ### The Boards page
 
-**Settings → Boards** (`components/settings/boards/`). Each row says the
-board's name, its state and how many tasks it has (`boardFacts`); where it is stored, its folder, and when it was made
-and last used are behind its info (`BoardDetails`). `boardActions` decides which
-buttons a row has and the server checks again, so a refusal (agents at work, the last active board) shows in the
-row that asked. A delete is typed, and the question says what goes and which copies stay.
+**Settings → Boards** (`components/settings/boards/`) is one list (`ListRow` in `settings/shell/listRows.tsx`): the
+boards that run, then the archived ones folded away, unless the page is on one. A row says how many tasks the board has
+and when it was last used, or when it was archived (`boardFacts`). It has one button (`mainAction`: **Open**,
+**Restore**, or **Try again** for a board that couldn't be opened, whose error is under its line), and the rest is in its
+menu: **Name and colour…**, **Download as a file** ([board files](board-moves.md#board-files)), **Copy folder path**,
+**Archive…** and **Delete…**, and **Open** for an archived board, to read it.
 
-**New board** suggests the first colour no board has (`nextBoardColor`), and opens the board it made.
+`boardActions` decides what a row offers and the server checks again. A refusal (agents at work, a name taken) shows in
+the window that asked, which stays open while its request runs, as closed it would lose the answer. **Archive…** is
+disabled on the last board that runs, and says why. A delete is typed, and the question says what goes and which copies
+stay (`deleteText`).
+
+**New board…** suggests the first colour no board has (`nextBoardColor`), and opens the board it made. **Add from a
+file…** beside it, and the line above the list for boards from before Cortex, are
+[boards coming in](board-moves.md#from-the-owners-side).
 
 A machine's card on the Cortex page has which boards it works for and each one's own limits (`MachineBoardsPart`,
 `machineBoards.logic.ts`, [a machine for several boards](fleet.md#a-machine-for-several-boards), ADR 0038).

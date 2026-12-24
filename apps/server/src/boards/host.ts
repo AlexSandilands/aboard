@@ -13,6 +13,7 @@ import {
   nextBoardColor,
   taskLabel,
   typedBoardName,
+  type BringingSail,
   type ListedBoard,
   type TaskLink,
 } from "@repo/contracts";
@@ -39,6 +40,7 @@ import { applySwitch } from "../serverMoves/staged.ts";
 import { createProjectMoves, type ProjectMoves } from "../projectMoves/index.ts";
 import { createAppSignInCodes, type AppSignInCodes } from "../services/access/appSignIn.ts";
 import { SAIL_PAUSED_KEY } from "../services/sailKeys.ts";
+import { sailOnBoard, sailSwitchedOn } from "../services/sailOn.ts";
 import { noSharedChange, type SharedChange } from "../services/sharedRepos.ts";
 import { createFailureLimit, type FailureLimit } from "../services/access/failureLimit.ts";
 import { applyTimeZone, storedTimeZone } from "../services/timeZone.ts";
@@ -159,10 +161,13 @@ export interface MovingBoards {
    * What boards a bring made have of what every board shares (ADR 0050), inside the write that commits the bring: the
    * settings of the first of them become everyone's when they take the starter board's place (`starter`, its id), or
    * when it is still untouched and nobody has set anything here. Otherwise they add their automations, switched off, and
-   * their skills. Sail pauses, so nothing starts on them before the owner has looked. Returns what tells the boards
-   * here, for once that is committed.
+   * their skills. Sail pauses on every board when it is on, here or on one of them, so nothing starts before the owner has
+   * looked: with that write, so a bring that fails leaves it as it was. Returns what tells the boards here, for once
+   * that is committed.
    */
   shareSettings(ids: readonly string[], made: { starter: string | null }): () => void;
+  /** Whether Sail is on for any board that runs here, and not paused: what a bring would pause. */
+  sailState(): BringingSail;
   /** The bring that listed it is done: the board answers and starts. */
   release(id: string): Promise<void>;
   /** Takes a board a bring holds off the list again, and its files: only that bring's, or the next start's undo. */
@@ -292,6 +297,10 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
       const ctx = runtimes.get(record.id)?.ctx;
       return ctx && record.archivedAt === null ? [{ record, ctx }] : [];
     });
+  const sailState = (): BringingSail => {
+    if (store.settings.get(SAIL_PAUSED_KEY) === true) return "paused";
+    return sailSwitchedOn(store.db) || running().some(({ ctx }) => sailOnBoard(ctx.db)) ? "on" : "off";
+  };
   const atWork = (ctx: BoardContext): number => agentsAtWork(ctx.services, new Date());
   const changed = (): void => {
     for (const { ctx } of runtimes.values()) ctx?.bus.publish({ type: "boards.changed" });
@@ -672,12 +681,16 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
       const brought = ids
         .flatMap((id) => store.boards.get(id) ?? [])
         .toSorted((a, b) => Number(a.archivedAt !== null) - Number(b.archivedAt !== null));
+      const before = sailState();
+      let pauses = before !== "off";
       const untouchedId = untouchedStarter()?.id ?? null;
       let first = untouchedId !== null && (untouchedId === starter || !sharedIsSet(store));
       const added = new Set<string>();
       for (const record of brought) {
         const db = openDatabase(boardConfig(config, record).dbPath);
         try {
+          // Looked at first: adding what it brought switches some of it off.
+          pauses ||= sailOnBoard(db);
           if (first) takeShared(store, db);
           else addShared(store, db, added);
           first = false;
@@ -685,7 +698,7 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
           db.close();
         }
       }
-      store.settings.set(SAIL_PAUSED_KEY, true);
+      if (pauses) store.settings.set(SAIL_PAUSED_KEY, true);
       return () =>
         tellOthers(null, {
           ...noSharedChange(),
@@ -696,6 +709,7 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
           automations: true,
         });
     },
+    sailState,
     release: (id) =>
       inTurn(() => {
         if (!held.delete(id) || !store.boards.get(id)) return;

@@ -56,10 +56,11 @@ follows the machine. When the machine is full, the boards take turns.
 
 ## The Boards page
 
-**Settings → Boards** lists every board with how many tasks it has; its info button says when it was made and
-last used, and the folder it is stored in. Click a board's dot to change its colour, or the pencil to rename it.
+**Settings → Boards** lists every board with how many tasks it has and when it was last used. **Open** goes to a board.
+The rest is in its **⋯** menu: **Name and colour…**, **Download as a file**, **Copy folder path** (where the server keeps
+it), **Archive…** and **Delete…**.
 
-**Archive…** puts away a board you are done with. It stays in the list, grayed out, and you can still open and read it,
+**Archive…** puts away a board you are done with. It goes under **Archived** at the end of the list, and its menu can still open it to read,
 but nothing runs on it and nothing can be changed. Its machines disconnect. **Restore** brings it back as it was. You
 can't archive your last board, or one that agents are at work for.
 
@@ -104,10 +105,12 @@ A single board doesn't move between servers. Instead:
 
 - To bring in the boards your computer had before Cortex, see
   [Bringing your old boards into Cortex](install.md#bringing-your-old-boards-into-cortex).
-- To copy a board to another Cortex, open **Settings → Boards → Board files**, pick the board under
-  **Export** and click **Download**. On the other server, click **Import…** under **Import a board file** and choose the
-  file. The board here keeps running: archive or delete it once you use the copy. Each project's folder is chosen again
-  there.
+- To copy a board to another Cortex, open its **⋯** menu in **Settings → Boards** and choose **Download as a file**. On
+  the other server, click **Add from a file…** in **Settings → Boards** and choose the file: it shows the boards in it
+  before anything is uploaded. If Sail is on, on either side, it pauses there on every board until you resume it. The board
+  here keeps running: archive or delete it once you use the copy. Each project's folder is chosen again there. Anyone with
+  the file can read the board's tasks.
+- To copy every board in one file, use **Download everything** in **Settings → Backups**.
 - To move everything, every board with your devices and machines, [move the server](hosting.md#moving-your-server).
 
 ## Backups

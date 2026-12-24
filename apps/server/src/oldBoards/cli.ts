@@ -102,7 +102,7 @@ export async function exportOldFolder(
 /** The lines that say where a file is and how to import it. */
 export const importLines = (path: string, header: BoardFileHeader): string[] => [
   `Wrote ${header.boards.length} board(s) to ${path}.`,
-  `On your Cortex, open ${BOARDS_SETTINGS_PLACE} › Import a board file and choose that file.`,
+  `On your Cortex, open ${BOARDS_SETTINGS_PLACE} › Add from a file and choose that file.`,
   "It holds the boards' whole history and this computer's T3 Code token: keep it private, and delete it once it is",
   "imported.",
 ];

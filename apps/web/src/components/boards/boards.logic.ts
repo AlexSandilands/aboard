@@ -47,25 +47,19 @@ export const boardGroups = ({ boards }: Pick<BoardList, "boards">): BoardGroups 
 const taskCountLabel = (count: number): string =>
   count === 0 ? "No tasks" : `${count.toLocaleString()} task${count === 1 ? "" : "s"}`;
 
-/** What is known of a board, each part a short phrase. What can't be read is left out. */
-/** A board's row on the Boards page: its count of tasks, and where it went or when it was archived. */
-export function boardFacts(board: Pick<ListedBoard, "taskCount" | "archivedAt" | "moved">, locale?: string): string[] {
-  return [
-    ...(board.taskCount === null ? [] : [taskCountLabel(board.taskCount)]),
-    ...(board.moved
-      ? [board.moved.state === "moving" ? `Moving to ${board.moved.to}` : `Moved to ${board.moved.to}`]
-      : board.archivedAt
-        ? [`Archived ${dayLabel(board.archivedAt, locale)}`]
-        : []),
-  ];
-}
-
-/** What is known of a board beyond its row, one click deeper: when it was made and last used. */
-export function boardDates(board: Pick<ListedBoard, "createdAt" | "lastUsedAt">, locale?: string): string[] {
-  return [
-    `Created ${dayLabel(board.createdAt, locale)}`,
-    board.lastUsedAt ? `Last used ${formatRelativeTimeLabel(board.lastUsedAt)}` : "Not used yet",
-  ];
+/** A board's line on the Boards page: its tasks, then where it went, when it was archived, or when it was last used. */
+export function boardFacts(
+  board: Pick<ListedBoard, "taskCount" | "archivedAt" | "moved" | "lastUsedAt">,
+  locale?: string,
+): string[] {
+  const when = board.moved
+    ? `${board.moved.state === "moving" ? "Moving" : "Moved"} to ${board.moved.to}`
+    : board.archivedAt
+      ? `Archived ${dayLabel(board.archivedAt, locale)}`
+      : board.lastUsedAt
+        ? `Last used ${formatRelativeTimeLabel(board.lastUsedAt)}`
+        : "Not used yet";
+  return [...(board.taskCount === null ? [] : [taskCountLabel(board.taskCount)]), when];
 }
 
 /** Where a moved board went: a link when it is an address, else the computer's name. */
@@ -82,14 +76,17 @@ export function movedLine(moved: BoardMove, locale?: string): string {
 export const movedRestoreWarning = (moved: BoardMove): string =>
   `This board moved to ${moved.to}. Turned back on, it carries on from where it was when it moved, and changes on either copy don't reach the other. Sail pauses on every board.`;
 
-/** Where its files are: on the server at `host`. */
-export const boardPlace = (host: string): string => `Stored on ${host}, in`;
-
 /** What can be done with a board, for whoever may manage them. */
 export interface BoardActions {
   open: boolean;
+  /** Its name and colour. An archived one is read-only. */
+  edit: boolean;
+  /** As a file, which one that can't be read has nothing to put in. */
+  download: boolean;
   /** Not for the last one: a server without a board that runs is of no use. */
   archive: boolean;
+  /** It is that last one, so its menu says why it can't be archived. */
+  lastOpen: boolean;
   restore: boolean;
   /** One that couldn't be opened is tried again. */
   retry: boolean;
@@ -103,13 +100,20 @@ export function boardActions(board: ListedBoard, { boards, current, canManage }:
   const moving = board.moved?.state === "moving";
   return {
     open: board.id !== current && board.error === null,
+    edit: canManage && !archived,
+    download: canManage && board.error === null,
     archive: canManage && board.state === "open" && others,
+    lastOpen: canManage && board.state === "open" && !others,
     // Not while the server moves away, which refuses it: cancelling or rolling back the move turns it on.
     restore: canManage && archived && !moving,
     retry: canManage && board.state === "failed",
     delete: canManage && board.state !== "open" && others && !moving,
   };
 }
+
+/** The one thing a board's row has a button for; the rest is in its menu, opening an archived board to read it too. */
+export const mainAction = (can: BoardActions): "retry" | "restore" | "open" | null =>
+  can.retry ? "retry" : can.restore ? "restore" : can.open ? "open" : null;
 
 /** What deleting a board takes along, asked before it is done. `bucket` is whether the server copies its boards to one. */
 export function deleteText(
@@ -150,12 +154,3 @@ export function nameProblem(
 
 export const newBoardColor = ({ boards }: { boards: readonly Pick<ListedBoard, "color">[] }): number =>
   nextBoardColor(boards.map(({ color }) => color));
-
-/**
- * What a board's row shows after the user asks for `want` (null to close): one confirmation at a time, toggled by its
- * button. While its request runs it stays, so it can't be closed and opened again to send a second one.
- */
-export function nextRowAction<T extends string>(doing: T | null, want: T | null, busy: boolean): T | null {
-  if (busy) return doing;
-  return want === doing ? null : want;
-}

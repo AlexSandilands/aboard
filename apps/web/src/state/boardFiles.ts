@@ -2,6 +2,7 @@ import {
   BOARD_FILES_PATH,
   OLD_BOARDS_PATH,
   OLD_BOARDS_SETTINGS_PATH,
+  type BoardFilesView,
   type BoardUpload,
   type BroughtBoards,
   type DismissOldBoardsInput,
@@ -10,7 +11,7 @@ import {
 } from "@repo/contracts";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toastManager } from "~/components/ui/toast";
-import { bringBody, partRange } from "~/components/settings/boards/boardFiles.logic";
+import { bringBody, partRange, uploadParts } from "~/components/settings/boards/boardFiles.logic";
 import { api, ApiError, apiBytes } from "~/lib/api";
 import { toBoard } from "~/lib/boardAddress";
 import { queryKeys } from "./queries";
@@ -30,8 +31,8 @@ export function useOldBoards(enabled = true) {
 
 /**
  * `replaceStarter`: the desktop's first run asked for this bring, which takes the place of the starter board while it is
- * untouched. The page may be that board's, gone once the bring is done: it opens the same row again at the address of no
- * board, which is the first board brought, where the bring's result shows.
+ * untouched. The page may be that board's, gone once the bring is done: it opens the same line again at the address of no
+ * board, which is the first board brought, where what is left shows.
  */
 export function useBringOldBoards({ replaceStarter = false } = {}) {
   const client = useQueryClient();
@@ -44,10 +45,12 @@ export function useBringOldBoards({ replaceStarter = false } = {}) {
     onSuccess: () => {
       if (replaceStarter) location.assign(`${location.origin}/${OLD_BOARDS_SETTINGS_PATH}`);
     },
-    onSettled: () => {
-      void client.invalidateQueries({ queryKey: queryKeys.oldBoards });
-      void client.invalidateQueries({ queryKey: queryKeys.boards });
-    },
+    // Held until the folder is read again, so its window goes straight on to what is left.
+    onSettled: () =>
+      Promise.all([
+        client.invalidateQueries({ queryKey: queryKeys.oldBoards }),
+        client.invalidateQueries({ queryKey: queryKeys.boards }),
+      ]),
   });
 }
 
@@ -72,33 +75,26 @@ export function useDismissOldBoards() {
   const client = useQueryClient();
   return useMutation({
     mutationFn: (input: DismissOldBoardsInput) => api<void>(`${OLD_BOARDS_PATH}/dismiss`, { body: input }),
-    onError: (error) => toastManager.add({ type: "error", title: "Couldn't dismiss this", description: error.message }),
     // Refused for a line the page didn't show: it shows it now. Held until it is read again, so the button
     // stays off until the section goes.
     onSettled: () => client.invalidateQueries({ queryKey: queryKeys.oldBoards }),
   });
 }
 
+/** What adding boards would do to Sail, asked as their window opens. */
+export function useBringingSail(enabled: boolean) {
+  return useQuery({
+    queryKey: queryKeys.boardFiles,
+    queryFn: ({ signal }) => api<BoardFilesView>(BOARD_FILES_PATH, { signal }),
+    enabled,
+    // Any board's switches change it, which this page doesn't hear of.
+    staleTime: 0,
+  }).data?.sail;
+}
+
 /** Where a board file of one board, or of every board, downloads from. */
 export const exportHref = (boardId: string | null): string =>
   toBoard(`${BOARD_FILES_PATH}/export${boardId ? `?board=${encodeURIComponent(boardId)}` : ""}`);
-
-/** A part that fails on the way (not refused) is sent again this many times before the upload gives up. */
-const PART_TRIES = 3;
-
-async function sendPart(id: string, index: number, file: File, signal: AbortSignal): Promise<BoardUpload> {
-  const { start, end } = partRange(index, file.size);
-  for (let attempt = 1; ; attempt += 1) {
-    try {
-      return await apiBytes<BoardUpload>(`${BOARD_FILES_PATH}/${id}/parts/${index}`, file.slice(start, end), {
-        signal,
-      });
-    } catch (error) {
-      const refused = error instanceof ApiError && error.status >= 400 && error.status < 500;
-      if (refused || signal.aborted || attempt >= PART_TRIES) throw error;
-    }
-  }
-}
 
 /** Uploads a board file in parts, saying how far it has got, then builds its boards. */
 export function useImportBoardFile() {
@@ -118,13 +114,19 @@ export function useImportBoardFile() {
         body: { bytes: file.size, name: file.name },
         signal,
       });
-      let sent = 0;
-      for (const index of upload.missing) {
-        await sendPart(upload.id, index, file, signal);
-        sent += 1;
-        onProgress(sent / upload.missing.length);
-      }
-      return api<BroughtBoards>(`${BOARD_FILES_PATH}/${upload.id}/import`, { method: "POST", signal });
+      await uploadParts({
+        missing: upload.missing,
+        send: (index) => {
+          const { start, end } = partRange(index, file.size);
+          const path = `${BOARD_FILES_PATH}/${upload.id}/parts/${index}`;
+          return apiBytes<BoardUpload>(path, file.slice(start, end), { signal });
+        },
+        refused: (error) => error instanceof ApiError && error.status >= 400 && error.status < 500,
+        onProgress,
+        signal,
+      });
+      // From here it can't be cancelled: the server builds the boards whether or not the page still listens.
+      return api<BroughtBoards>(`${BOARD_FILES_PATH}/${upload.id}/import`, { method: "POST" });
     },
     onSettled: () => void client.invalidateQueries({ queryKey: queryKeys.boards }),
   });

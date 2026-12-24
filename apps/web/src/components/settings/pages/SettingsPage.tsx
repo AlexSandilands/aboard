@@ -21,7 +21,6 @@ import { GithubSection } from "../IntegrationsSections";
 import { IssueImportSection } from "../IssueImportSection";
 import { KeybindingsSection } from "../KeybindingsSection";
 import { BoardsSection } from "../boards/BoardsSection";
-import { BoardFilesSection } from "../boards/BoardFilesSection";
 import { DevicesSection } from "../devices/DevicesSection";
 import { FleetSection } from "../fleet/FleetSection";
 import { MoveServerSection } from "../serverMove/MoveServerSection";
@@ -197,7 +196,6 @@ function pageContent(page: Exclude<SettingsPageId, "projects">): ReactNode {
         <EditingControls ofServer className="space-y-8">
           <SettingsSubsection id="server.boards">
             <BoardsSection />
-            <BoardFilesSection />
           </SettingsSubsection>
         </EditingControls>
       );
