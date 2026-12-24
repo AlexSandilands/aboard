@@ -7,7 +7,7 @@ import {
   machineChoices,
   moveActions,
   moveFraction,
-  offersAlwaysOn,
+  moveHeadline,
   platformName,
   serverCounts,
   startBlock,
@@ -156,14 +156,7 @@ describe("platformName", () => {
   });
 });
 
-describe("offers and choices", () => {
-  it("offers an always-on machine only for a server on this computer with a machine that can take it", () => {
-    const can = [machine("engine", null)];
-    expect(offersAlwaysOn({ onThisComputer: true, machines: can })).toBe(true);
-    expect(offersAlwaysOn({ onThisComputer: false, machines: can })).toBe(false);
-    expect(offersAlwaysOn({ onThisComputer: true, machines: [machine("old", "update it")] })).toBe(false);
-  });
-
+describe("choices", () => {
   it("lists the machines that can take it first", () => {
     const list = machineChoices({ machines: [machine("old", "update it"), machine("engine", null)] });
     expect(list.map((m) => m.name)).toEqual(["engine", "old"]);
@@ -179,6 +172,18 @@ describe("offers and choices", () => {
 
 describe("a move under way", () => {
   const at = (stage: ServerMoveView["stage"]) => ({ stage, progress: null, to: "engine" });
+
+  it("says on the page what it is, and that the boards are read-only only while they are", () => {
+    expect(moveHeadline(at("allowing"))).toEqual({
+      title: "Moving Cortex to engine",
+      line: "Waiting for you to allow it on engine.",
+    });
+    expect(moveHeadline({ ...at("copying"), progress: { done: 12, total: 40 } }).line).toBe(
+      "Copying, 12 of 40 parts. Your boards are read-only until it's done.",
+    );
+    expect(moveHeadline(at("verifying")).title).toBe("Cortex runs on engine now");
+    expect(moveHeadline(at("failed")).title).toBe("The move to engine didn't finish");
+  });
 
   it("says where it stands", () => {
     expect(stageLine(at("allowing"))).toBe("Waiting for you to allow it on engine");

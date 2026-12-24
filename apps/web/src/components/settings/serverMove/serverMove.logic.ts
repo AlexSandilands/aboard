@@ -161,11 +161,6 @@ export function machineChoices(preview: Pick<ServerMovePreview, "machines">): Se
   return [...preview.machines].sort((a, b) => Number(a.why !== null) - Number(b.why !== null));
 }
 
-/** Whether to offer putting the server on another machine: it runs here, and a machine that could take it has joined. */
-export function offersAlwaysOn(preview: Pick<ServerMovePreview, "onThisComputer" | "machines">): boolean {
-  return preview.onThisComputer && preview.machines.some((m) => m.why === null);
-}
-
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 /** "2 boards, 140 tasks, 3 devices, 1 machine, 12 images". */
@@ -213,6 +208,42 @@ export function stageLine(move: Pick<ServerMoveView, "stage" | "progress" | "to"
       return "Cancelled";
     default:
       return UNDER_WAY[move.stage] ?? move.stage;
+  }
+}
+
+/** The stages in which every board here is archived for the move. */
+const READ_ONLY: ReadonlySet<ServerMoveStage> = new Set([
+  "archiving",
+  "copying",
+  "building",
+  "switching",
+  "confirming",
+]);
+
+/** The Cortex page's line about a move: what it is, and where it stands. */
+export function moveHeadline(move: Pick<ServerMoveView, "stage" | "progress" | "to">): { title: string; line: string } {
+  const { stage, to } = move;
+  switch (stage) {
+    case "verifying":
+      return {
+        title: `Cortex runs on ${to} now`,
+        line: "Check that your boards are there, then finish. Until then you can go back.",
+      };
+    case "rolling-back":
+      return { title: "Bringing Cortex back here", line: `${stageLine(move)}.` };
+    case "done":
+      return { title: `Cortex moved to ${to}`, line: "The copy here is archived and read-only." };
+    case "rolled-back":
+      return { title: "Cortex is here again", line: "Every board is on, as it was." };
+    case "failed":
+      return { title: `The move to ${to} didn't finish`, line: "Every board here is on again, as it was." };
+    case "cancelled":
+      return { title: `The move to ${to} was cancelled`, line: "Every board here is on, as it was." };
+    default:
+      return {
+        title: `Moving Cortex to ${to}`,
+        line: `${stageLine(move)}.${READ_ONLY.has(stage) ? " Your boards are read-only until it's done." : ""}`,
+      };
   }
 }
 

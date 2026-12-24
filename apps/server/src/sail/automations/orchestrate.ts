@@ -123,7 +123,7 @@ function lookPlace(services: Services, projectId: string, at: LookAt | null = nu
     any: named.any,
     zone: here.zone,
     limitsZone: services.fleet.get(machineId).timeZone ?? here.zone,
-    limits: services.sail.machineLimits(machineId).here,
+    limits: services.sail.machineLimits(machineId).limits,
   };
 }
 

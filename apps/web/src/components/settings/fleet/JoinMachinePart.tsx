@@ -84,12 +84,12 @@ function Outcome({ step, onClose }: { step: JoinStep; onClose: () => void }) {
         </p>
         <p className="text-muted-foreground">
           {replaced
-            ? "The new install has its name, prefix, settings and tasks. Set up its projects and sign its agents in on its card in the Fleet."
+            ? "The new install has its name, settings and tasks. Pick it on this page to see what it still needs."
             : step.again
-              ? "The server knows this install: it kept its name, prefix and tasks."
+              ? "The server knows this install: it kept its name, settings and tasks."
               : replaces
                 ? `This server already has ${/^[aeiou]/i.test(replaces.name) ? "an" : "a"} “${replaces.name}”, and this isn't the same install, so it got a name of its own.`
-                : "Set up its projects and sign its agents in on its card in the Fleet."}
+                : "Pick it on this page to see what it still needs."}
         </p>
       </div>
       {machine && !replaced ? (

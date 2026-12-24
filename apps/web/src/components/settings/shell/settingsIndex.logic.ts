@@ -572,21 +572,7 @@ const WRITTEN: ReadonlyArray<Draft> = [
     "The issue trackers whose keys and URLs become links, and whose tickets can be imported as tasks.",
     ["jira", "linear", "issue key", "ticket", "link template", "key pattern", "import tools", "preset"],
   ),
-  // Cortex › Fleet
-  draft("server.fleet.list", "Fleet", "The computers the server runs tasks on, for every board.", [
-    "machines",
-    "remote machine",
-    "runner",
-    "tailscale",
-    "add machine",
-    "join code",
-    "logins",
-    "update",
-    "works for",
-    "boards",
-    "limits per board",
-    "quiet hours",
-  ]),
+  // Cortex › Machines
   draft("server.fleet.add", "Add machine", "Join a computer to the server with a code.", [
     "join",
     "join code",
@@ -601,7 +587,7 @@ const WRITTEN: ReadonlyArray<Draft> = [
   draft(
     "server.fleet.this-computer",
     "Use this computer",
-    "Let this board run tasks on the computer this app runs on, with its runner. The app asks you first.",
+    "Run agents on the computer this app runs on too. The app asks you before it joins.",
     ["desktop app", "this computer", "runner", "join", "cortex", "laptop"],
   ),
   // Sign-in & devices
@@ -631,15 +617,9 @@ const WRITTEN: ReadonlyArray<Draft> = [
   ),
   // Cortex › Move server
   draft(
-    "server.fleet.always-on",
-    "Put your server on an always-on machine",
-    "When your server runs on this computer and a machine that could run it has joined: move it there.",
-    ["always on", "move server", "sleep", "another machine", "migrate"],
-  ),
-  draft(
     "server.moves.move",
     "Move this server",
-    "Every board, with its devices and machines, to a machine that joined it or to an empty Cortex you installed. Your machines follow it.",
+    "Every board, with its devices and machines, to a machine that joined it, such as one that is always on, or to an empty Cortex you installed. Your machines follow it.",
     ["migrate", "always on", "another machine", "new host", "tailscale", "passkey", "transfer", "copy"],
   ),
   draft(

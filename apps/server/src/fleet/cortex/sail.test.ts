@@ -102,6 +102,26 @@ describe("Sail on a machine", () => {
     ]);
   });
 
+  it("puts a machine's number back on the board's without lifting its cap or its quiet hours", async () => {
+    const { board, machine } = await setup();
+    const { sail } = board.services;
+    const quietHours = { enabled: true, start: "20:00", end: "08:00" };
+    const kept = { dailySpendCapUsd: 5, quietHours };
+    sail.setMachineLimits(machine.id, { maxConcurrent: 3, ...kept });
+
+    expect(sail.setMachineLimits(machine.id, { maxConcurrent: null })).toMatchObject({
+      set: kept,
+      limits: { maxConcurrent: sail.engine().maxConcurrent, ...kept },
+    });
+    expect(sail.machineLimits(machine.id).set).not.toHaveProperty("maxConcurrent");
+    expect(board.integrations.sailSync.machines()[0]!.ownLimits).toEqual(["dailySpendCapUsd", "quietHours"]);
+
+    // With nothing left of its own, it has no limits of its own.
+    sail.setMachineLimits(machine.id, { reset: true });
+    sail.setMachineLimits(machine.id, { maxConcurrent: 2 });
+    expect(sail.setMachineLimits(machine.id, { maxConcurrent: null })).toMatchObject({ set: null, own: false });
+  });
+
   it("carries Pause Sail and the machine's own limits, and says whether they arrived", async () => {
     const { board, runner, machine, sync, link } = await setup();
     // The machine has the board's Sail as it is.
@@ -111,7 +131,12 @@ describe("Sail on a machine", () => {
 
     await link(false);
     board.services.sail.setPaused(true);
-    expect(board.integrations.sailSync.machines()).toMatchObject([{ pauseDelivered: false, ownLimits: true }]);
+    expect(board.integrations.sailSync.machines()).toMatchObject([
+      { pauseDelivered: false, ownLimits: ["maxConcurrent"] },
+    ]);
+    // Its own number only: the other limits still come from the board's.
+    board.services.sail.updateEngine({ dailyRunCap: 7 });
+    expect(board.services.sail.machineLimits(machine.id).limits).toMatchObject({ maxConcurrent: 3, dailyRunCap: 7 });
 
     await link(true);
     await sync();

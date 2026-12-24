@@ -538,7 +538,7 @@ export function createProjectMoves(
    * The project's folder on each machine that had one set up for it, set up for the board it moved to, then forgotten
    * for the board it left, whose store there would otherwise still claim the folder (an agent's call that names only
    * the folder would be refused as being for two boards). Machines that can't be reached keep it for the old board
-   * only: the folder is chosen again there, in the machine's card.
+   * only: the folder is chosen again there, in the project's settings.
    */
   const carryFolders = async (
     from: BoardContext,
@@ -561,7 +561,7 @@ export function createProjectMoves(
         try {
           await to.integrations.machineProjects.set(machine.id, targetProject, path);
         } catch (error) {
-          carried = `${messageOf(error)} Choose its folder there again, under Settings › Cortex › ${machine.name} › Projects.`;
+          carried = `${messageOf(error)} Choose its folder there again, under Settings › Projects.`;
         }
       }
       // Forgotten either way: the project is gone from the old board, and the folder must not stay that board's there.

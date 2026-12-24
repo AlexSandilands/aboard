@@ -667,9 +667,9 @@ models and hand-offs are each a row in a list, however many there are:
 
 - **Providers** (`agents.providers`, `agents/CloudProvidersSection.tsx`): a switch per offered provider, with its
   blurb and, once on, what it can't be held to (`providerNotes`): the agents the machines use for the board's tasks.
-  The CLIs, their paths and logins are each machine's, on its card on the Cortex page. The board's provider
+  The CLIs, their paths and logins are each machine's: the paths under **On each machine** below, the logins on the Cortex page. The board's provider
   editors (Add provider, a CLI path, the MCP entry and skill rows, Re-check) went with the board role and aren't on
-  Cortex: a machine's CLIs are set on its card. An `agents.providers.<id>.<row>` target still sets
+  Cortex: a machine's CLIs are set under **On each machine**. An `agents.providers.<id>.<row>` target still sets
   `?provider=<id>`, which nothing reads now.
 - **Models** (`agents.models`, `agents/ModelsSection.tsx`): the tiers, then the custom models, on the left
   (`agents.models.tiers.<tier>`, `agents.models.custom.<id>`), each with its description or the models it runs
@@ -711,7 +711,8 @@ split card takes `detailOpen` there: under 48rem it shows the list or the detail
 **All automations** link back (`SplitBack`). What the tabs and **Agent controls** (`sail.limits`) hold is in
 [sail.md](sail.md#the-ui).
 
-**Cortex** holds the machines ([Fleet](fleet.md#the-fleet-page)), the time zone and Move server. Move server, Sign-in &
+**Cortex** is one page for Cortex and its machines, as a map or a list ([Fleet](fleet.md#the-cortex-page)), with the time
+zone and Move server among Cortex's own settings. Move server, Sign-in &
 devices and Boards are the server's, so they work on an archived board; the machines don't, so no join code is made from
 one. Every other page of an archived board is read-only (`EditingControls`).
 

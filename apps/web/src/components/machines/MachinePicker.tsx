@@ -1,6 +1,6 @@
 import type { Machine } from "@repo/contracts";
 import { useEffect, useMemo } from "react";
-import { useThisComputerInstanceId } from "~/components/settings/fleet/ThisComputerRow";
+import { useThisComputerInstanceId } from "~/components/settings/fleet/thisComputer";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "~/components/ui/select";
 import { Spinner } from "~/components/ui/spinner";
 import { useNow } from "~/hooks/useNow";

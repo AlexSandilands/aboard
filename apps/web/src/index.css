@@ -1978,3 +1978,126 @@ html[data-task-docking] [data-panel-contents] > * {
     translate: 3px 0;
   }
 }
+
+/* The Cortex page's map (components/settings/cortex/). Its light, halo and orbits always move: the page is a living
+   picture of the server, and a deliberate exception to nothing repainting without end. They stop while the map is out of
+   sight or the window is hidden, and stand still under prefers-reduced-motion. */
+.cortex-stage,
+.cortex-sky,
+.cortex-light,
+.cortex-halo,
+.cortex-ring {
+  /* The theme's accent, never darker than a light can be. */
+  --glow: oklch(from var(--primary) max(l, 0.6) calc(c * 1.2) h);
+}
+
+/* The canvas carries the colours it draws with as its own, so the theme's formulas come out worked out. */
+.cortex-sky {
+  color: var(--glow);
+  outline-color: var(--muted-foreground);
+  border: 0 solid var(--space);
+}
+
+.cortex-stage {
+  --space: color-mix(in oklab, var(--background) 82%, var(--glow) 5%);
+  background: var(--space);
+  touch-action: none;
+  cursor: grab;
+
+  @variant dark {
+    --space: color-mix(in oklab, #040509 94%, var(--glow));
+  }
+}
+
+.cortex-stage[data-dragging],
+.cortex-stage[data-dragging] * {
+  cursor: grabbing;
+}
+
+/* Everything on the map is placed by the camera, which sets `translate` (useMapCamera). */
+.cortex-at {
+  position: absolute;
+  left: 0;
+  top: 0;
+}
+
+.cortex-at > * {
+  translate: -50% -50%;
+}
+
+.cortex-light {
+  background: var(--glow);
+  box-shadow: 0 0 8px 1px color-mix(in srgb, var(--glow) 65%, transparent);
+}
+
+.cortex-light-resting {
+  opacity: 0.42;
+  box-shadow: none;
+}
+
+.cortex-card {
+  background-color: var(--popover);
+}
+
+.cortex-halo {
+  background: radial-gradient(
+    circle,
+    color-mix(in srgb, var(--glow) 44%, transparent) 0%,
+    color-mix(in srgb, var(--glow) 15%, transparent) 40%,
+    transparent 68%
+  );
+}
+
+.cortex-ring {
+  background: conic-gradient(
+    from 0deg,
+    transparent 0 12%,
+    color-mix(in srgb, var(--glow) 75%, white) 30%,
+    transparent 48% 62%,
+    color-mix(in srgb, var(--glow) 60%, transparent) 78%,
+    transparent 92%
+  );
+  mask: radial-gradient(farthest-side, transparent calc(100% - 1.5px), #000 calc(100% - 1px));
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .cortex-halo {
+    animation: cortex-breathe 7s ease-in-out infinite;
+  }
+  .cortex-ring {
+    animation: cortex-turn 26s linear infinite;
+  }
+  .cortex-arrive {
+    animation: cortex-arrive 180ms ease-out;
+  }
+}
+
+.cortex-still .cortex-halo,
+.cortex-still .cortex-ring {
+  animation-play-state: paused;
+}
+
+@keyframes cortex-breathe {
+  0%,
+  100% {
+    transform: scale(0.93);
+    opacity: 0.62;
+  }
+  50% {
+    transform: scale(1.06);
+    opacity: 0.95;
+  }
+}
+
+@keyframes cortex-turn {
+  to {
+    transform: rotate(1turn);
+  }
+}
+
+@keyframes cortex-arrive {
+  from {
+    opacity: 0;
+    scale: 0.9;
+  }
+}

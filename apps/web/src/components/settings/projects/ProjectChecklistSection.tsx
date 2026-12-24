@@ -373,11 +373,11 @@ function ChecklistBody({ project, view }: { project: Project; view: ProjectCheck
           !listed
             ? "None yet."
             : !listed.enabled
-              ? "Off: no check runs, and machine cards show none of this project's."
+              ? "Off: no check runs, and no machine shows any of this project's."
               : drafts > 0
                 ? `${drafts} proposed by the agent from the repository. Nothing runs until you accept it.`
                 : view.machines.length === 0
-                  ? "Set the project up on a machine (its Providers tab under Cortex) for them to run there."
+                  ? "Set up the project's folder on a machine, on this page, for them to run there."
                   : `Last run: ${checksRan}.`
         }
         control={

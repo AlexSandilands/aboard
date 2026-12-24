@@ -10,7 +10,7 @@ import {
   customAutomationKey,
   effectiveVariables,
   epicArmKey,
-  type SailLimits,
+  type OwnSailLimits,
   type MachineProjectState,
   type NotifyInput,
   type ServerRole,
@@ -182,10 +182,7 @@ export interface ServiceDeps {
     /** The wrong join codes every board here counts together. */
     wrongCodes: FailureLimit;
     /** The server's machines, which work for every board here (ADR 0038). */
-    machines?: Pick<
-      SharedMachines,
-      "changedOn" | "ready" | "limitsOf" | "setTotals" | "sharesSessions" | "setSharesSessions" | "canShareSessions"
-    >;
+    machines?: Pick<SharedMachines, "changedOn" | "ready" | "limitsOf" | "setTotals" | "switches">;
     /** Moves of projects between the boards here: where a task that went is now (ADR 0040). */
     projectMoves?: () => Pick<ProjectMoves, "whereIs">;
   };
@@ -433,16 +430,7 @@ export function createServices(deps: ServiceDeps): Services {
     machinesShared: () => shared?.machines?.ready() ?? false,
   });
   const sharedMachines = shared?.machines;
-  const fleet = createFleetService(
-    core,
-    sharedMachines
-      ? {
-          of: (machineId) => sharedMachines.sharesSessions(machineId),
-          set: (machineId, on) => sharedMachines.setSharesSessions(machineId, on),
-          settable: (machineId) => sharedMachines.canShareSessions(machineId),
-        }
-      : undefined,
-  );
+  const fleet = createFleetService(core, sharedMachines?.switches);
   const machineTrust = createMachineTrustService({
     devices,
     fleet,
@@ -474,8 +462,8 @@ export function createServices(deps: ServiceDeps): Services {
       ? {
           sharedLimits: {
             ready: () => sharedMachines.ready(),
-            of: (machineId: string) => sharedMachines.limitsOf(machineId, shared.boardId),
-            setTotals: (machineId: string, limits: SailLimits | null) => sharedMachines.setTotals(machineId, limits),
+            of: (machineId: string) => sharedMachines.limitsOf(machineId),
+            setTotals: (machineId: string, limits: OwnSailLimits | null) => sharedMachines.setTotals(machineId, limits),
           },
         }
       : {}),

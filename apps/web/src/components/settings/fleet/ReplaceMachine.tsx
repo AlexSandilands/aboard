@@ -44,7 +44,7 @@ export function ReplaceMachineCallout({
     <Callout tone="warning">
       <p>
         <strong className="font-semibold">Replace the old {old.name}?</strong> This machine, now {machine.name}, takes
-        its name, prefix, settings and tasks. The old install can&apos;t connect to this board any more.
+        its name, settings and tasks. The old install can&apos;t connect to this board any more.
       </p>
       {started.length > 0 ? (
         <div className="flex flex-col gap-1">
@@ -64,7 +64,7 @@ export function ReplaceMachineCallout({
       {tasks && started.length + planned.length === 0 ? <p>The old {old.name} holds no unfinished tasks.</p> : null}
       <p>
         <strong className="font-semibold">You set up again</strong> each project&apos;s folder, the agents&apos; logins
-        and T3 Code. They were on the old install only, and the machine&apos;s card lists what is missing.
+        and T3 Code. They were on the old install only, and the machine&apos;s settings list what is missing.
       </p>
       <div className="flex items-start gap-2.5">
         <input

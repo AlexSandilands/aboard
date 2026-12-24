@@ -24,8 +24,9 @@ A machine always connects to the board, never the other way round, so it works f
 
 The window then says which machine has joined. Not the one you meant? Click **Remove** there.
 
-**In the desktop app**, showing a board that runs elsewhere, the Fleet has a row for this computer: click **Use this
-computer**, and the app asks you before this computer's runner joins that board. A runner works for one board at a time.
+**In the desktop app**, showing a board that runs elsewhere, the page asks **Run agents on this computer too?** at the top:
+click **Use this computer**, and the app asks you before this computer joins. A computer works for one Cortex at a time.
+If this one already works for another, the line names it and has the command that ends that.
 
 ## A machine that connects by itself
 
@@ -62,7 +63,7 @@ Plain `http` is refused on an ordinary home network, since the machine's credent
 ### A machine you wiped or reinstalled
 
 The board sees a new machine and calls it "engine 2", beside the old "engine". To give it the old one's place, click
-**Replace the old engine** in the window, or later on the machine's row. You can do so once the board has heard nothing
+**Replace the old engine** in the window, or later **Replace the old one…** in the machine's status. You can do so once the board has heard nothing
 from the old one for five minutes.
 
 |                         |                                                                                                                                                  |
@@ -74,28 +75,51 @@ from the old one for five minutes.
 Replace a machine only when its old install is gone. If it is another computer that happens to have the same name, keep
 both.
 
-## What a machine's row shows
+## The Cortex page
 
-Each machine is one line: a coloured dot, its name and prefix, how it is connected, and its version. Click it to
-open it. A machine that needs something from you opens by itself.
+**Settings → Cortex** shows Cortex and every machine connected to it. Pick Cortex or a machine, and its settings show
+below. Browsers and phones aren't here: they are under **Sign-in & devices**.
 
-| The row says     | What it means                                                                                                                                                                                                       |
-| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Connected        | The board can talk to it. It also says how many runs are going                                                                                                                                                      |
-| Can't be reached | The machine isn't connected right now. The board keeps trying, and **Try now** tries at once. The machine carries on with its tasks meanwhile. After five minutes its tasks [need you](#when-a-machine-disconnects) |
-| Needs updating   | It runs a version the board can't talk to. Nothing is exchanged until it has updated                                                                                                                                |
-| Not paired       | It no longer works for this board. Choose **Add machine** and run the `connect` command on it again                                                                                                                 |
+- **Map** has Cortex in the middle, saying where it runs, with its machines around it. Drag to move around, and scroll over
+  the map to zoom. With many machines each is a light, which becomes a box as you zoom in.
+- **List** has the same machines in a column. The page remembers which you chose on each device; a phone always gets the
+  list.
+- **From nine machines** there is a search (name, note or system) and filters: **Working**, **Needs attention** and
+  **Offline**. On the map the others dim; the funnel takes them off it instead.
 
-### Boards
+Under each machine's name is how it is:
 
-On a server with several boards, an open machine has a table: the machine's limits first, then each board with a switch
-and the limits it sets for itself. See [Several boards](boards.md#machines).
+| It says                                   | What it means                                                                                                                                                           |
+| ----------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Ready                                     | Connected, with everything it needs                                                                                                                                     |
+| 2 agents running                          | At work                                                                                                                                                                 |
+| What is wrong, or "3 things to fix"       | It needs something from you: pick it to see [what](#what-needs-fixing)                                                                                                  |
+| No new work                               | You switched off [Takes new work](#its-settings)                                                                                                                        |
+| Offline                                   | It isn't connected right now. It connects again by itself, and **Try now** tries at once. After five minutes its tasks [need you](#when-a-machine-disconnects)            |
+| Needs an update                           | It runs a version the board can't talk to. Nothing is exchanged until it has [updated](#version-and-updates)                                                             |
+| Access revoked                            | It no longer works for this board. **Add it again…** gives you the command to run on it                                                                                 |
+
+### Its settings
+
+- **Name** is yours to change.
+- **Note** says what the machine is good for, such as "strong GPU". It shows where you pick a machine, and agents can read
+  it. It doesn't change where anything runs.
+- **Takes new work**: off, the machine finishes what it has and then rests. It counts for every board. Which machine a
+  project's tasks run on is the project's own [Runs on](#choosing-where-a-task-runs).
+- **Agents at once** is the number from **Settings → Agent controls**, until you change it here for this machine only. It
+  shows once you have two machines.
+- **Tasks its agents create**: whether they wait for you, go to Backlog, or can start by themselves
+  ([trusting a machine](hosting.md#trusting-a-machine)).
+- **Share session history** lets agents on your other machines read past sessions here.
+
+**On this machine** says which agents are signed in there, how many projects are set up and whether T3 Code is connected,
+and takes you to where each is set.
 
 ### Projects
 
 A task runs on a machine in **that project's folder on the machine**, which you choose. The machine never clones a
-project by itself. Open the machine's row: **Projects** lists each of this board's projects that has a
-git repository, with its folder there or **Not set up**. **Set up…** offers two ways:
+project by itself. Open **Settings → Projects** and pick the project: a project with a git repository has a row for each
+machine, **Folder on <machine>**, with its folder there or **Not set up**. **Set up…** offers two ways:
 
 - **Use a folder** that is already a clone of the project there. Type its path (`~/code/app` works); the machine
   checks it as you type, and suggests the clones of the same repository it finds in its home folder. It has to be
@@ -105,46 +129,43 @@ git repository, with its folder there or **Not set up**. **Set up…** offers tw
 
 Agents work in worktrees made from that folder, and a custom automation's command or script runs in the folder itself,
 so it is the same project you open there in T3 Code or a terminal. **Use another folder…** moves the project, once the
-machine holds none of its tasks. The same row is in Settings › Projects as **Folder on <machine>**. A project
+machine holds none of its tasks. A project
 with no repository needs no folder: it is a folder on one machine already.
 
 Until a project is set up on a machine, its tasks can't run there: the board says so and points you here. If the folder
 is later moved or deleted, the row says **Folder missing**; set it up again.
 
-### Ready for
+### What needs fixing
 
-A machine's **Providers** tab starts with one line that says whether the machine can run the board's
-work, then a list of just what needs you, each with the command that fixes it and a
-button to copy it. **Show all checks** lists everything that was checked.
+A machine's **Status** is one line that says how it is, then only what needs you, each with its fix. A button beside it
+shows the checks that passed, and **Check now** checks again.
 
-- **Headless runs** (Sail and automations) need the machine's own logins, not this one's: `claude` and `codex`,
-  `gh` for pull requests, and `git push`. Once the machine has a project, `git push` is checked for each project with a
-  dry run to the URL its checkout pushes to: an `https` remote needs a credential helper there (`gh auth setup-git`)
-  even when an SSH key works.
+- **Agents that run by themselves** (Sail and automations) need the machine's own logins, not this computer's: `claude`
+  and `codex`, `gh` for pull requests, and `git push`. Once the machine has a project, `git push` is checked for each
+  project with a dry run to the URL its checkout pushes to: an `https` remote needs a credential helper there
+  (`gh auth setup-git`) even when an SSH key works.
 - **T3 Code threads** need T3 Code running on the machine and connected to it ([below](#t3-code-on-the-machine)).
-- **CLI sessions** need `tmux` and each CLI you use there. A missing one comes with the command for that machine's
-  system, such as `sudo pacman -S tmux`, `sudo apt install tmux` or `brew install tmux` (for Antigravity's `agy`,
-  Google's own installer, `curl -fsSL https://antigravity.google/cli/install.sh | bash`).
+- **Terminal sessions** need `tmux` and each CLI you use there.
 
 Only the providers something would run there are checked: one you added but don't use there (hidden from the hand-off
-menu and not used by any automation) is left out, and the card says so.
+menu and not used by any automation) is left out.
 
-Where the board can help, a check has a **Fix** button, and its arrow lists every way to fix it, each saying what it
-does or why it can't:
+What there is to do about a problem depends on what it needs:
 
-- **Fix** runs the check's own command on the machine and checks again. It is offered only for commands that need no
-  password, browser or `sudo`: Homebrew installs, installing a CLI with npm or Google's installer for `agy`, and
-  `gh auth setup-git` once `gh` is logged in there. If it fails, its output shows under the check.
-- **Fix with agent** has Claude Code on the machine try what Fix can't, without `sudo` (installing into your home
-  folder, say), with a small budget, then checks again. It is offered only where Claude Code is logged in on the
+- **A button** (**Install Codex**, **Fix it**) runs the usual command on the machine and checks again. It is offered only
+  for commands that need no password, browser or `sudo`: Homebrew installs, installing a CLI with npm or Google's
+  installer for `agy`, and `gh auth setup-git` once `gh` is logged in there. If it fails, its output shows under the
+  problem.
+- **Let Claude Code try** has Claude Code on the machine try what the button can't, without `sudo` (installing into your
+  home folder, say), with a small budget, then checks again. It is offered only where Claude Code is logged in on the
   machine and becoming root there asks for a password: where `sudo` or `doas` works without one (for any command), or
   your user is in the `docker` group, an agent could run anything as root, so the board doesn't offer it. On Linux
   it also needs `setpriv` (part of util-linux), which starts the agent so that `sudo` can't work for it at all.
-- **Copy command** copies the command for you to run on the machine.
+- **A command to copy** is for you to run on the machine, such as `sudo pacman -S tmux`. Logins that open a browser or ask
+  for a password (`claude`, `codex login`, `gh auth login`) and anything that needs `sudo` stay yours: the board checks
+  again within a minute, or now with **Check now**.
 
-Logins that open a browser or ask for a password (`claude`, `codex login`, `gh auth login`) and anything that needs
-`sudo` stay yours: run them yourself, and the board checks again within a minute, or now with **Check now**. **Stop**
-ends a fix that is still running.
+**Stop** ends a fix that is still running.
 
 ### What each project needs there
 
@@ -157,12 +178,11 @@ A project can need more than the machine's own tools: a pnpm or Node version, a 
   They show dashed, marked **Proposed**, with the exact program, what it must print and the fix. **Nothing runs until
   you accept it.** **Accept**, **Edit** or **Discard** each one, or **Add a check** of your own.
 - **The board runs the accepted checks** on every machine the project is set up on, every 10 minutes, whenever you
-  save, and on the machine card's **Check now**. A check only asks a tool on that machine's PATH for its version
+  save, and on a machine's **Check now**. A check only asks a tool on that machine's PATH for its version
   (`pnpm --version`, `go version`) or a package manager for one setting (`npm config get prefix`), run without a shell:
   it never installs anything (not even the pnpm a project pins) and never runs the project's code. Each check shows a
   badge per machine.
-- **On the machine's card**, each project's row says how its checks stand ("2 of 3 checks pass"), with every check
-  behind **Show checks**, and a check that fails joins **Needs you** with its fix to copy and the folder to run it in.
+- **On the Cortex page**, a machine's **Projects** line says how many of its projects' checks fail, and takes you to them.
 - **Propose again** has an agent read the repository again, on a connected machine where the project is set up. When
   the project's lockfiles, version files or CI workflows change in a machine's folder, the page says the checklist may
   be out of date; it never changes by itself. Proposing again keeps the checks you accepted and replaces only the
@@ -180,21 +200,21 @@ A project can need more than the machine's own tools: a pnpm or Node version, a 
   new review rather than vouching for itself with its own version ([Review PRs](sail.md#review-prs)). The page shows its last run: on which machine and PR, whether it passed, and
   the end of its output when it failed.
 - The agent's run uses **Project checklists** in Settings › Models (the light tier unless you choose another)
-  and its cost shows in Usage. Turn the checklist off with its switch to stop the checks and hide them from the cards.
+  and its cost shows in Usage. Turn the checklist off with its switch to stop the checks and hide them.
 
 ### T3 Code on the machine
 
 T3 Code threads for a task start in the machine's own T3 Code, and open in your T3 Code app when that machine is
-connected to it. Run T3 Code on the machine (the desktop app's SSH environment for it counts), then connect it here: open
-the machine, and under **T3 Code on the machine** paste a pairing link. The info icon there has the steps: in the T3
+connected to it. Run T3 Code on the machine (the desktop app's SSH environment for it counts), then connect it here: pick
+the machine on the Cortex page, click **T3 Code** and paste a pairing link. The window has the steps: in the T3
 Code desktop app, switch to the machine's environment, open Settings → Connections there and create a link that allows
 "Operate tasks" (or threads can't be started), then paste it and press **Connect**. On the machine itself,
 `t3 auth pairing create --ttl 10m` prints a token that works too. A T3 server the desktop app started over SSH stops
-when the app disconnects, and the badge then reads **Not running**; `t3 service install` (or `t3 up`) on the machine
+when the app disconnects, and the machine then says T3 Code isn't running; `t3 service install` (or `t3 up`) on the machine
 keeps one running.
 
 Threads go in the project T3 Code there has for the project's folder, so they sit with the threads you start yourself.
-Under each set-up folder in **Projects**, a line says whether T3 Code there has it: **In T3 Code on
+Under each folder you set up in **Settings → Projects**, a line says whether T3 Code there has it: **In T3 Code on
 <machine>** (it finds the folder itself, or another clone of the same repository you already opened there), or **Not in
 T3 Code** with **Add**, which makes the project in T3 Code for you. Nothing is added without you. Until it is, the
 hand-off menu's **New T3 Code thread on <machine>** is off and says why.
@@ -204,20 +224,17 @@ hand-off menu's **New T3 Code thread on <machine>** is off and says why.
 The board keeps each machine on its own version. When the board is updated, it asks the machine to update too, and
 the machine does so once its runs have finished. **Update now** doesn't wait, which ends the runs in flight.
 
-- If an update fails, the machine stays on the version it had, the row says why, and **Try again** asks once more.
+- If an update fails, the machine stays on the version it had, its status says why, and **Try again** asks once more.
 - A machine that is _newer_ than the board is left alone. Update the board instead.
 - A runner you started by hand, not with the install command, can't update itself. Run the install command on it again.
-- The runner inside the board on this computer updates when the app does. If it falls behind, the row says so: update
+- The runner inside the board on this computer updates when the app does. If it falls behind, its status says so: update
   the app on that machine.
 
-### Name and prefix
+### Its letter
 
-The name is yours to change. The prefix is one to three letters or digits, suggested from the name. It shows in front
-of the number of a task that runs on the machine, like **E**182, so each machine has its own. Tasks that machines of
-older versions numbered themselves carry it in their number, like `#E7`, and then it can't be changed.
-
-You can also give a machine a **note**, such as "strong GPU". It shows where you pick a machine, and agents can read it.
-It doesn't change where anything runs.
+Each machine has a prefix of one to three letters or digits, which the board takes from its name. It shows in front of
+the number of a task that runs there, like **E**182. Tasks that machines of older versions numbered themselves carry it in
+their number, like `#E7`.
 
 ## Choosing where a task runs
 
@@ -259,23 +276,22 @@ its panel says where it is: **On devbox**.
   in your T3 app like any other, once T3 Code there is connected and has the project, and a CLI there has an MCP server
   pointing at the runner, on port 4318 ([which address to use](connect-agents.md)), so the agent can read its task.
   Until then the run goes headless, and its detail says why.
-- **Each machine has its own limits.** On the machine's card in **Settings → Cortex**, the **Limits** tab sets
-  how many runs it may have at once, its daily caps and its quiet hours. Until you do, it goes by the board's, which
-  are in **Settings → Agent controls**.
+- **How many agents run at once** is set in **Settings → Agent controls** for every machine, and under
+  [Agents at once](#its-settings) for one of them.
 - **Reviews happen there too.** The board's reviewer runs on the machine, by your review settings; the findings show
   in the task's panel as usual.
 - **A custom automation's command or script** runs on the machine, in the project's folder there, as the user the runner
   runs as. The run says "on devbox".
 - **Sessions and tokens** of work on the machine show on the task: a session's status, its tokens (marked "on devbox"
   in Usage) and, for agents, its transcript. Agents on your other machines can read that transcript too, to audit how
-  a task went. To keep a machine's sessions to itself, switch off **Share session history with every board** on its card's **Trust** tab. Whoever
+  a task went. To keep a machine's sessions to itself, switch off **Share session history** in its settings. Whoever
   owns the machine can also keep them there whatever the board says: `aboard-server share-sessions off` on the machine
   (`on` shares them again, and with no argument it says how both switches are). Nothing on the board can turn that
-  one back on, and its card then says it is off on the machine. Either switch stops its transcripts being read from
+  one back on, and its settings then say it is off on the machine. Either switch stops its transcripts being read from
   elsewhere, Improve runs included; the board still gets each session's status, title and token counts.
 - **New Claude Code, Codex or Antigravity sessions** from the hand-off menu start on the machine, in `tmux`, so they
   keep going with no terminal open; attach to them on the machine. They need `tmux` and the CLI installed there. The
-  hand-off menu shows a session that can't open there greyed, with what's missing and a link to the machine's card.
+  hand-off menu shows a session that can't open there greyed, with what's missing and a link to the machine's settings.
 - **Archiving, deleting and moving it** to another project happen at once, as on any task.
 
 **When the machine can't be reached**, the chip reads **devbox · offline**, the card's letter is greyed and struck
@@ -345,7 +361,7 @@ by an older version, run `aboard-server service install` once more first.
 
 ## Removing a machine
 
-Open the machine and click **Remove machine…**. The board tells the runner to stop connecting, takes back the tasks it
+Pick the machine on the Cortex page and click **Remove…**. The board tells the runner to stop connecting, takes back the tasks it
 held and forgets it. The runner stays installed on the machine; to remove that too, run this there:
 
 ```sh

@@ -315,7 +315,7 @@ each row says what it resolves to now.
 A headless run runs on a provider you switched on in Settings → Providers: the model's preferred one (the
 **Preferred** radio under a provider's column for each tier and custom model in Settings → Models) when it can
 do the job, else the first in the Providers list that can and has a model for it. So a `codex61` label can mean Codex in
-T3 Code and headless alike. The CLI has to be installed and signed in on the machine: its card under Settings → Cortex says which are ready. The run is given the board's MCP server by itself. A run that uses an MCP
+T3 Code and headless alike. The CLI has to be installed and signed in on the machine: its status under Settings → Cortex says which are ready. The run is given the board's MCP server by itself. A run that uses an MCP
 server of your own (a custom automation whose tools or slots name one) goes to the provider the automation chose for
 itself, else the only provider switched on, on the model's model for that provider (or the CLI's default when it has
 none), and the run says why; with several providers on and none chosen, it fails and says so, rather than running

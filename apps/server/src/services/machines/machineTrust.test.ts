@@ -204,7 +204,7 @@ describe("what a machine's agents make", () => {
     const task = make(engine.id, { status: "planned", sail: true });
     expect(task.status).toBe("backlog");
     expect(() => asMachine(engine.id, () => services.tasks.move(task.id, { status: "planned" }, "agent"))).toThrow(
-      "is Trusted: the user moves its tasks to Planned",
+      "go to Backlog, and the user moves them to Planned",
     );
     asOwner(() => services.tasks.move(task.id, { status: "planned", approving: gate(task.id).version! }, "user"));
     expect(notStartable(services.tasks.summary(task.id))).toBeNull();
@@ -249,7 +249,7 @@ describe("what a machine's agents make", () => {
     trust(other.id, "full");
     const task = make(engine.id, { sail: true });
     expect(() => asMachine(other.id, () => services.tasks.move(task.id, { status: "planned" }, "agent"))).toThrow(
-      "which is Trusted: the user moves it to Planned",
+      "whose tasks go to Backlog: the user moves it to Planned",
     );
     // Nor by the owner's connector, which is told to send the user to the board.
     expect(() =>
@@ -321,7 +321,7 @@ describe("trust taken back", () => {
       services.tasks.create({ projectId: planned.id, title: "Moved", plan, status: "backlog" }),
     );
     expect(() => asRequester(caller, () => services.tasks.move(made.id, { status: "planned" }, "claude"))).toThrow(
-      "is Trusted",
+      "go to Backlog",
     );
   });
 

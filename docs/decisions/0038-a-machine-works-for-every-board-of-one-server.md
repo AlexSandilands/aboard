@@ -8,7 +8,10 @@ the boards on a machine" and the `manageBoards` capability are gone, and the tit
 change log stays on purpose: Cortex still reads it for the notifications the machine raised and settings sync
 ([Fleet](../features/fleet.md#the-change-log)). A runner runs no Sail engine of its own any more
 ([0044](0044-cortex-decides-every-run-of-work-without-a-task.md)), so the runs and PR reviews it logs are only those
-from before that, still read until they drain
+from before that, still read until they drain. Since #26 a
+machine has one switch, Takes new work, and one set of limits, for every board: the switch and the ceilings per board
+under "The server's machines" are gone, with `machine_boards`. Boards still take turns when the machine is full
+([Fleet](../features/fleet.md#a-machine-for-several-boards))
 
 Amends [0015](0015-machine-api-auth.md) and [0027](0027-runners-connect-outward.md) (one board per runner becomes one
 server per runner), [0017](0017-board-hosts-a-runner.md) (the hosted runner's one store, and the board it won't work for)

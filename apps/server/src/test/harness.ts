@@ -49,6 +49,9 @@ const NO_READINESS = {
   shell: "/bin/false",
 };
 
+/** A runner that can't tell what sort of computer it is on, so no test depends on the developer's. */
+const NO_KIND = { platform: "freebsd" } satisfies NonNullable<IntegrationOverrides["runnerHost"]>["kind"];
+
 /**
  * A runner's login checks find none of the CLIs, so each reads `missing` and nothing starts. The real ones run
  * `gh auth status` and `ssh -T git@github.com`, which spent the account's GitHub rate limit and made the tests depend
@@ -66,6 +69,7 @@ export function withoutProcesses(integrations: IntegrationOverrides = {}): Integ
     ...integrations,
     runnerHost: {
       readiness: NO_READINESS,
+      kind: NO_KIND,
       ...integrations.runnerHost,
       logins: { ...NO_LOGINS, ...integrations.runnerHost?.logins },
     },

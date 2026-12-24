@@ -1,4 +1,12 @@
-import type { SailLimits, SailMachine, SailPlace, CustomAutomation, UpdateSailLimitsInput } from "@repo/contracts";
+import {
+  SAIL_LIMIT_KEYS,
+  type CustomAutomation,
+  type OwnSailLimits,
+  type SailLimits,
+  type SailMachine,
+  type SailPlace,
+  type UpdateSailLimitsInput,
+} from "@repo/contracts";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toastManager } from "~/components/ui/toast";
 import { api } from "~/lib/api";
@@ -31,19 +39,23 @@ const errorToast = (title: string) => (error: unknown) =>
     description: error instanceof Error ? error.message : String(error),
   });
 
-/** Changes a machine's own limits, or with `reset` puts it back on the board's. */
+/** Changes a machine's own limits; `maxConcurrent: null` puts that one back on the board's. */
 export function useUpdateMachineLimits(machineId: string) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (input: UpdateSailLimitsInput) =>
-      api<{ limits: SailLimits; own: boolean }>(`/api/sail/fleet/${enc(machineId)}/limits`, {
+      api<{ limits: SailLimits; set: OwnSailLimits | null }>(`/api/sail/fleet/${enc(machineId)}/limits`, {
         method: "PUT",
         body: input,
       }),
     // The reply is the machine's whole limits: shown at once, so a second press of + counts from it.
-    onSuccess: ({ limits, own }) =>
+    onSuccess: ({ limits, set }) =>
       queryClient.setQueryData<SailMachine[]>(sailMachinesKey, (machines) =>
-        machines?.map((m) => (m.id === machineId ? { ...m, limits, ownLimits: own } : m)),
+        machines?.map((m) =>
+          m.id === machineId
+            ? { ...m, limits, ownLimits: SAIL_LIMIT_KEYS.filter((key) => set?.[key] !== undefined) }
+            : m,
+        ),
       ),
     onError: errorToast("Couldn't save the machine's limits"),
   });

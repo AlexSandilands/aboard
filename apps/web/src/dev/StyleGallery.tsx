@@ -191,12 +191,12 @@ function sampleMachine(id: string, over: Partial<Machine> = {}): Machine {
     lastSeenAt: SAMPLE_UPDATED_AT,
     createdAt: SAMPLE_STARTED_AT,
     replaces: null,
-    worksHere: true,
+    takesWork: true,
+    kind: null,
     shareSessions: true,
     machineSharesSessions: true,
     trust: "ask",
     thisComputer: false,
-    boards: null,
     ...over,
   };
 }

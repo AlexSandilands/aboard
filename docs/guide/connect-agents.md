@@ -71,7 +71,7 @@ that only your computer may know, such as an alias from your SSH config: the pro
 ## Antigravity
 
 Switch **Antigravity** on in **Settings → Providers** for Google's `agy` CLI. Each machine finds `agy` on its
-PATH (it never runs the `antigravity` command, which is the Antigravity app), and its card under **Settings → Cortex** says whether it is ready there. Register the server with the `agy mcp add` line above.
+PATH (it never runs the `antigravity` command, which is the Antigravity app), and the machine's status under **Settings → Cortex** says whether it is ready there. Register the server with the `agy mcp add` line above.
 
 **New Antigravity session…** in a task's hand-off menu starts `agy` with the task's prompt on the machine that runs the
 task ([Terminal sessions](hosting.md#terminal-sessions)). agy picks its own conversation id, so the session links
