@@ -1,13 +1,26 @@
 // The Cortex map: Cortex as the fixture in the middle, its machines around it. Drag to move, zoom in, and a light turns
 // into the machine's box. What moves means something: light runs along a line while agents are working there.
 import { MaximizeIcon, MinusIcon, PlusIcon } from "lucide-react";
-import { type KeyboardEvent, memo, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  type Dispatch,
+  type KeyboardEvent,
+  memo,
+  type MouseEvent,
+  type ReactNode,
+  type SetStateAction,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { Button } from "~/components/ui/button";
 import { cn } from "~/lib/utils";
 import { MachineTile, Orb, STATUS_DOT } from "./look";
 import type { MachineSearch } from "./MachineSearch";
 import { CARDS_UP_TO, CORTEX, matches, type CortexHome, type MachineView } from "./machines.logic";
-import { constellation, fan, type MapLayout, narrowed as few, nextStop, tabStop } from "./mapLayout.logic";
+import { constellation, fan, type MapLayout, narrowed as few, nearestSpot, nextStop, tabStop } from "./mapLayout.logic";
 import { type Level, useMapCamera } from "./useMapCamera";
 import { orbScale, useMapSky } from "./useMapSky";
 
@@ -69,6 +82,23 @@ export function CortexMap({
     [layout, machines, lit, cards, focus, agents],
   );
   const still = useMapSky(stage, camRef, movedRef, scene);
+
+  // In a ref: a new function each time a machine changes would draw all of them again.
+  const drawn = useRef(scene);
+  useLayoutEffect(() => {
+    drawn.current = scene;
+  }, [scene]);
+  /** The machine the pointer means when it is on the one with `id`. Enter, and a box, mean their own. */
+  const pointed = useCallback(
+    (e: MouseEvent<HTMLElement>, id: string) => {
+      if (e.currentTarget.dataset.boxed !== undefined || (e.type === "click" && e.detail === 0)) return id;
+      const from = stage.current!.getBoundingClientRect();
+      const { k, x, y } = camRef.current;
+      const spot = { x: (e.clientX - from.left - x) / k, y: (e.clientY - from.top - y) / k };
+      return drawn.current.machines[nearestSpot(drawn.current.layout.spots, spot)]?.id ?? id;
+    },
+    [camRef],
+  );
 
   // The search's Enter: go there.
   const flown = useRef(flyingTo);
@@ -147,6 +177,7 @@ export function CortexMap({
                 stop={i === stop}
                 onSelect={onSelect}
                 onHover={setHover}
+                pointed={pointed}
               />
             </div>
           ))}
@@ -311,14 +342,19 @@ const Star = memo(function Star({
   stop,
   onSelect,
   onHover,
+  pointed,
 }: NodeProps & {
   cell: number;
   level: Level;
   near: boolean;
   dim: boolean;
   stop: boolean;
-  onHover: (id: string | null) => void;
+  onHover: Dispatch<SetStateAction<string | null>>;
+  pointed: (e: MouseEvent<HTMLElement>, id: string) => string;
 }) {
+  const point = (e: MouseEvent<HTMLElement>) => onHover(pointed(e, machine.id));
+  // Only its own: a press takes the focus from the last one picked, and must not send the one pressed to the back.
+  const blur = () => onHover((id) => (id === machine.id ? null : id));
   const boxed = level === "boxes" && near;
   const size =
     Math.max(5, Math.min(12, cell * 0.34)) + (machine.state === "attention" ? 2 : 0) + (level === "far" ? 0 : 3);
@@ -333,11 +369,13 @@ const Star = memo(function Star({
       aria-pressed={selected}
       aria-label={`${machine.name}, ${machine.line}`}
       tabIndex={stop ? 0 : -1}
-      onClick={() => onSelect(machine.id)}
-      onMouseEnter={() => onHover(machine.id)}
+      onClick={(e) => onSelect(pointed(e, machine.id))}
+      // The one pointed at comes to the front (z-10), so its own button then has the pointer.
+      onMouseEnter={point}
+      onMouseMove={point}
       onMouseLeave={() => onHover(null)}
-      onFocus={() => onHover(machine.id)}
-      onBlur={() => onHover(null)}
+      onFocus={(e) => e.currentTarget.matches(":focus-visible") && onHover(machine.id)}
+      onBlur={blur}
       className={cn(
         "group absolute flex cursor-pointer items-center justify-center outline-none transition-opacity duration-300 motion-reduce:transition-none",
         boxed ? "rounded-xl focus-visible:ring-2 focus-visible:ring-ring" : "rounded-full",

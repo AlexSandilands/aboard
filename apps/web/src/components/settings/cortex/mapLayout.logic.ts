@@ -243,3 +243,14 @@ export function nextStop(lit: readonly boolean[], from: number, by: number): num
   }
   return from;
 }
+
+/** The light a point on the map is for: the closest, as the places to click them overlap where they sit close together. */
+export function nearestSpot(spots: readonly Spot[], { x, y }: Spot): number {
+  let best = -1;
+  let least = Infinity;
+  spots.forEach((s, i) => {
+    const far = (s.x - x) ** 2 + (s.y - y) ** 2;
+    if (far < least) [best, least] = [i, far];
+  });
+  return best;
+}

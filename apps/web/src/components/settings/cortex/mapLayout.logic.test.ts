@@ -8,6 +8,7 @@ import {
   fan,
   type MapLayout,
   narrowed,
+  nearestSpot,
   nextStop,
   type Spot,
   tabStop,
@@ -149,6 +150,20 @@ describe("the constellation", () => {
       ...spots.map((a, i) => Math.min(...spots.slice(i + 1).map((b) => Math.hypot(a.x - b.x, a.y - b.y)), Infinity)),
     );
     expect(nearest).toBeGreaterThan(5);
+  });
+});
+
+describe("pointing at a light", () => {
+  it("means that light at its centre and a little beside it, however close the next one is", () => {
+    for (const width of [560, 846]) {
+      const { spots } = constellation(400, width);
+      const wrong = spots.filter((s, i) => {
+        const closest = Math.min(...spots.map((o) => (o === s ? Infinity : Math.hypot(o.x - s.x, o.y - s.y))));
+        const by = closest * 0.49;
+        return [s, { x: s.x + by, y: s.y }, { x: s.x, y: s.y - by }].some((p) => nearestSpot(spots, p) !== i);
+      });
+      expect(wrong).toEqual([]);
+    }
   });
 });
 

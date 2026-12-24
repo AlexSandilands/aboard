@@ -404,7 +404,8 @@ cloud (`cortexHome`, from `cortexOn` in the response and whether the browser is 
   their name. Close in the lights are boxes, from where the closest two have room for theirs (`boxesAt`), and a line shows
   only from the last box in its way to its own (`clearStretches`), so none runs behind another.
 - **Drawing.** Each machine is a DOM button, so it takes the pointer, the keyboard and a screen reader. The sky, the lines,
-  the light on them and Cortex itself are one canvas (`useMapSky.ts`, `drawCore.ts`). It stops while the map is out of
+  the light on them and Cortex itself are one canvas (`useMapSky.ts`, `drawCore.ts`). Lights are easier to hit than they
+  are big, so far out those places overlap: the closest light to the pointer is the one meant (`nearestSpot`). It stops while the map is out of
   sight and stands still with reduced motion.
 - **The camera** (`useMapCamera.ts`): dragging moves the map, and the wheel or a pinch zooms at the pointer until the
   lights become cards. The page scrolls as usual when the pointer is off the map. The camera writes each machine's
