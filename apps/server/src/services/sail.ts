@@ -723,9 +723,14 @@ export function createSailService(
 
   const ownOn = (): Map<string, { preview: boolean }> => {
     const on = new Map<string, { preview: boolean }>();
+    const own = repos.sailSettings.all().filter((s) => s.scopeKind !== "board");
+    // Those on for real first: the first that counts then says it for its automation. This is read after every write
+    // (`tellOwnSwitches`), so it looks up no more projects than that takes.
+    const rows = [...own.filter((s) => s.mode === "on"), ...own.filter((s) => s.mode === "preview")];
+    if (rows.length === 0) return on;
     const all = deps.automations();
-    for (const s of repos.sailSettings.all()) {
-      if (s.scopeKind === "board" || !isOnMode(s.mode)) continue;
+    for (const s of rows) {
+      if (on.has(s.automation)) continue;
       const automation = all.find((a) => a.key === s.automation);
       if (!automation || automation.partOf) continue;
       const epic = s.scopeKind === "epic" ? repos.tasks.get(s.scopeId!) : null;
@@ -733,7 +738,7 @@ export function createSailService(
         continue;
       const project = repos.projects.get(epic ? epic.projectId : s.scopeId!);
       if (!project || project.archivedAt !== null) continue;
-      on.set(s.automation, { preview: s.mode === "preview" && on.get(s.automation)?.preview !== false });
+      on.set(s.automation, { preview: s.mode === "preview" });
     }
     return on;
   };

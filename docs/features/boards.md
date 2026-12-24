@@ -74,7 +74,8 @@ read-only, and the agents at work for the other boards. A runner, and a test of 
 - **Deleted**: its folder goes at once, or at the next start if a file is in use. Its machines' credentials are revoked.
   Its copies in a cloud server's [bucket](cortex.md#several-boards) go after seven days.
 
-`boards.changed` is published on every board when the list changes.
+`boards.changed` is published on every board when the list changes, and refetches Sail's overview too, whose lines name
+the other boards.
 
 ### Addresses
 

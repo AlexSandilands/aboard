@@ -174,6 +174,40 @@ describe("Sail on a server with several boards", TIMEOUT, () => {
     expect(elsewhere()).toEqual([]);
   });
 
+  it("tells the other boards when what their projects have on changes without a switch being written", async () => {
+    const { s, main, side } = await twoBoards();
+    const { sail, projects, tasks } = servicesOf(s, side);
+    const [one, two] = [project(s, side, "One"), project(s, side, "Two")];
+    const epic = tasks.create({ projectId: two.id, title: "Epic", kind: "epic" } as never);
+    sail.setScope("project", one.id, "start_planned", { mode: "on" });
+    sail.setScope("epic", epic.id, "auto_archive", { mode: "on" }, two.id);
+    const heard = heardOn(contextOf(s, main));
+    const told = (write: () => unknown) => {
+      heard.length = 0;
+      write();
+      return heard.filter((type) => type === "sail.changed").length;
+    };
+    expect(told(() => projects.update(one.id, { archived: true }))).toBe(1);
+    expect(told(() => projects.update(one.id, { archived: false }))).toBe(1);
+    expect(told(() => tasks.delete([epic.id], {}, "user"))).toBe(1);
+    expect(told(() => tasks.restore([epic.id], "user"))).toBe(1);
+    expect(told(() => projects.delete(one.id))).toBe(1);
+    expect(servicesOf(s, main).sail.overview().elsewhere).toEqual([
+      { automation: "auto_archive", board: "Side", preview: false },
+    ]);
+    // Neither does a project with no switch of its own, nor anything else on that board.
+    expect(told(() => projects.update(two.id, { title: "Three" }))).toBe(0);
+    expect(told(() => tasks.create({ projectId: two.id, title: "Task" }))).toBe(0);
+    // A backup restored there is written past `core.write`.
+    expect(
+      told(() => {
+        const { db, bus } = contextOf(s, side);
+        createRepos(db).sailSettings.delete("epic", epic.id, "auto_archive");
+        bus.publish({ type: "board.reset" });
+      }),
+    ).toBe(1);
+  });
+
   it("pauses on every board, and starts them all afresh when that is lifted", async () => {
     const { s, main, side } = await twoBoards();
     const at = project(s, side, "Tool");

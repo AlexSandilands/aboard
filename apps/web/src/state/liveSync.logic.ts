@@ -44,7 +44,8 @@ export const EVENT_REFETCHES: Partial<Record<EventType, ReadonlyArray<QueryKey>>
   "fleet.changed": [queryKeys.fleet, ["machinePick"], [...queryKeys.sail, "fleet"], queryKeys.machineProviders],
   "machineProviders.changed": [queryKeys.machineProviders, queryKeys.agentModels, ["providers", "mcpServers"]],
   "skills.changed": [queryKeys.skillLibrary, [...queryKeys.fleet, "skills"], ["skills"]],
-  "boards.changed": [queryKeys.boards],
+  // An automation's line names the other boards whose projects have it on themselves, those that aren't archived.
+  "boards.changed": [queryKeys.boards, queryKeys.sail],
   // What a machine is ready for goes by the providers in use.
   "providers.changed": [queryKeys.agentModels, queryKeys.machineProviders, queryKeys.fleet],
   // Written in another window, or on another board of the server: most settings are one for all of them.

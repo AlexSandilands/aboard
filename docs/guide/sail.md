@@ -10,8 +10,8 @@ auto-merge on for that task.
 ## Switching automations on
 
 **Quick setup** is the fastest start. With nothing on, **Settings → Automations** opens on it under **Enable Sail** (it's also behind **+ Add
-automation → Quick setup**). Pick a level and read the list, which says exactly what it would switch on for the whole
-board:
+automation → Quick setup**). Pick a level and read the list, which says exactly what it would switch on for all
+projects, on every [board](boards.md):
 
 - **Notify**: stuck-task reminders, a note when a blocker finishes, and archiving old Done tasks. No agent
   starts and nothing is merged.
@@ -58,18 +58,19 @@ Review PRs found clean but left for you to approve (**Open PR**), an automation 
 your yes (**Review**), and an automation that can't run until you fill in a tool, a variable or a setting (**Fix**).
 
 Then every automation, in a list down the left grouped as **Ship work**, **Pull requests**, **Upkeep** and
-**Yours** (the ones you made or imported). Each row has the automation's switch for the whole board and says where
-it's on and how its last run went, led by anything the switch can't show: **Preview**, **Paused** in a project, or
+**Yours** (the ones you made or imported). Each row has the automation's switch for all projects, which
+[every board shares](boards.md), and says where it's on and how its last run went, led by anything the switch can't show: **Preview**, **Paused** in a project, or
 **Last run failed**. One that is off everywhere is greyed out but stays in the list, so you can switch it on. A
-project's own setting beats the board's, so when the board is off but some projects switched it on themselves, the
-switch sits half way and the row says "On in 5 projects"; switching it off then asks whether to turn it off
-everywhere (clearing those projects' own On) or only for the board. When a project of another
-[board](boards.md) switched it on itself, the row says "On in projects of Personal": switching it off here leaves that
-one on, so switch it off on that board. Click a row to see it on the right:
+project's own setting beats that switch, so when it is off but some projects switched the automation on themselves, the
+switch sits half way and the row says "On in 5 projects". Switching off an automation that some projects have on
+themselves asks first: **Off everywhere** clears their own On too, **Keep theirs on** switches off only the rest. When
+projects of another board switched it on themselves, the row says "On in projects of Personal", also while it is in
+**Preview** here: switching it off here leaves those on, so switch it off on that board. Click a row to see it on the right:
 
 - one sentence saying what it does with your settings ("Every weekday at 09:00, write a plain list of what changed
   on the board"), and **All runs**;
-- **Mode**: **Off**, **Preview** or **On** for the board (see [Trying one out with Preview](#trying-one-out-with-preview)).
+- **Mode**: **Off**, **Preview** or **On** for all projects, those of your other [boards](boards.md) too (see
+  [Trying one out with Preview](#trying-one-out-with-preview)).
   When projects set their own On it says so, with **Turn off everywhere**;
 - **Where it runs**: a table with a row for each project under **All projects**. A row's switch turns the automation
   on or off there; the switch on **All projects** shows what the rows add up to, sitting half way when they differ. A
@@ -88,8 +89,8 @@ one on, so switch it off on that board. Click a row to see it on the right:
   **↶ Reset** on the group puts all of them back. Advanced's heading counts what you've changed ("Agent · 2 changed").
   The longer explanation of a setting is behind the ⓘ by its name.
 
-The switch on each row turns the automation on or off for the board (there's nothing above the board to inherit from, so an
-automation you haven't switched on is off). Where it runs in each project is set in the automation's detail, under
+The switch on each row turns the automation on or off for all projects, on every board; an automation you haven't
+switched on is off. Where it runs in each project is set in the automation's detail, under
 **Where it runs**, or in the lane's pill. When a project sets some of an automation's settings for itself, the detail
 lists it under **Projects' own settings** with **Clear own settings**. On a phone the list and an automation take turns: tap a row, and **All
 automations** takes you back.
@@ -416,7 +417,7 @@ It has two targets:
   with the one that just landed waits for a fix instead of merging. Example: #4 Fix currency rounding is flagged
   Auto-merge; once its pull request is ready it merges into main and #4 goes to Done.
 
-Switch it on for the board, a project or an epic in **Settings → Automations → Merge ready PRs**, and **Into main** there
+Switch it on for all projects, one project or an epic in **Settings → Automations → Merge ready PRs**, and **Into main** there
 too.
 
 ### Integration branches
@@ -489,7 +490,7 @@ It works through tools the board serves to that run alone: a few of the board's 
 and CI, which the board reads for it. It has no `gh` and no network, so it runs the same on Claude Code and Codex.
 It never edits code, and runs only while the project has work going on, so an idle project costs nothing. Add your own rules in **Extra instructions** (for example, "hold anything that changes
 the board's layout for me to check"): they're added to its prompt and win where they differ. Each run leaves a
-handover for the next, so it remembers what it's waiting on. Switch it on per project or for the board; it counts
+handover for the next, so it remembers what it's waiting on. Switch it on per project or for all of them; it counts
 against the agent limits below.
 
 It also skips a check when nothing has changed since its last look, so flags you haven't got to yet don't cost a run

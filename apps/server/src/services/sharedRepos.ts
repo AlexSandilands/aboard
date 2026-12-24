@@ -1,11 +1,4 @@
-import {
-  customAutomationKey,
-  isOnMode,
-  type AutomationVariable,
-  type SailMode,
-  type SailScopeKind,
-  type SailSetting,
-} from "@repo/contracts";
+import { customAutomationKey, isOnMode, type AutomationVariable, type SailSetting } from "@repo/contracts";
 import type { Repos } from "../db/repos/index.ts";
 import type { SailCustomRepo } from "../db/repos/sailCustom.ts";
 import type { SailSettingsRepo } from "../db/repos/sailSettings.ts";
@@ -135,31 +128,19 @@ export function withShared(own: Repos, server: SharedRepos, changing: () => Shar
     if (!change.switched.has(automation)) change.switched.set(automation, before);
     return before;
   };
-  /** A project's or an epic's own switch going on or off: the other boards say where else an automation is on. */
-  const noteOwnSwitch = (kind: SailScopeKind, id: string | null, automation: string, mode: SailMode): void => {
-    const before = own.sailSettings.forScope(kind, id).find((s) => s.automation === automation);
-    if ((before?.mode ?? "inherit") !== mode && (isOnMode(mode) || isOnMode(before?.mode ?? "inherit")))
-      changing().sail = true;
-  };
   const sailSettings: SailSettingsRepo = {
     // In the order one table has them: board rows sort before those of epics and projects.
     all: () => [...server.sailSettings.all(), ...own.sailSettings.all().filter((s) => s.scopeKind !== "board")],
     forScope: (kind, id) => (kind === "board" ? server : own).sailSettings.forScope(kind, id),
     upsert(setting) {
-      if (setting.scopeKind !== "board") {
-        noteOwnSwitch(setting.scopeKind, setting.scopeId, setting.automation, setting.mode);
-        return own.sailSettings.upsert(setting);
-      }
+      if (setting.scopeKind !== "board") return own.sailSettings.upsert(setting);
       const before = noteSwitch(setting.automation);
       // Going from Preview to On starts it too (`SailService.setScope`); an edit of its settings doesn't.
       if (isOnMode(setting.mode) && setting.mode !== before?.mode) switched();
       server.sailSettings.upsert(setting);
     },
     delete(kind, id, automation) {
-      if (kind !== "board") {
-        noteOwnSwitch(kind, id, automation, "inherit");
-        return own.sailSettings.delete(kind, id, automation);
-      }
+      if (kind !== "board") return own.sailSettings.delete(kind, id, automation);
       noteSwitch(automation);
       server.sailSettings.delete(kind, id, automation);
     },

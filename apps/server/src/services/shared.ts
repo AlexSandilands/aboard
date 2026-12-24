@@ -91,3 +91,24 @@ export function createSharedService(
     },
   };
 }
+
+/**
+ * Calls `tell` whenever where this board's projects and epics have an automation on themselves has changed, which the
+ * other boards show ("On in projects of Personal"). Compared after each write instead of noted where a switch is
+ * written: a project archived or deleted, or an epic brought back, changes it as well.
+ */
+export function tellOwnSwitches(core: Core, sail: Pick<SailService, "ownOn">, tell: () => void): void {
+  const now = () => JSON.stringify([...sail.ownOn()].sort(([a], [b]) => a.localeCompare(b)));
+  let told = now();
+  const compare = () => {
+    const on = now();
+    if (on === told) return;
+    told = on;
+    tell();
+  };
+  core.afterCommit(compare);
+  // A project moved here or away and a restored backup are written past `core.write`.
+  core.bus.subscribe((event) => {
+    if (event.type === "board.reset") compare();
+  });
+}

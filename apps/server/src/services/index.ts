@@ -72,8 +72,8 @@ import { createTaskSessionsService } from "./taskSessions.ts";
 import { taskRunsOn } from "./machines/runOn.ts";
 import { createReviewsService } from "./reviews.ts";
 import { createSettingsService } from "./settings.ts";
-import { createSharedService } from "./shared.ts";
-import type { SharedChange } from "./sharedRepos.ts";
+import { createSharedService, tellOwnSwitches } from "./shared.ts";
+import { noSharedChange, type SharedChange } from "./sharedRepos.ts";
 import { createSkillSyncService, type HarnessHomes } from "./skillSync.ts";
 import { createSkillsService } from "./skills.ts";
 import { createSocialService } from "./social.ts";
@@ -618,6 +618,9 @@ export function createServices(deps: ServiceDeps): Services {
     projectFolders: createProjectFoldersService(core),
     usage,
   };
+  if (shared?.others) {
+    tellOwnSwitches(core, sail, () => shared.sharedChanged({ ...noSharedChange(), sail: true }));
+  }
   // Trust lowered while this board was archived, or a sweep cut short, is put right as it opens (M40). An archived
   // board can't be written: it opens anew when it is restored, and is checked then.
   if (!shared?.readOnly()) approvals.recheckTrust();

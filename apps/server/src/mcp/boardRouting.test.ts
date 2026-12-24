@@ -408,4 +408,31 @@ describe("get_automation on a server with several boards", TIMEOUT, () => {
     );
     expect(await tool(s, "get_automation", {}, `/b/${personal.id}/mcp`)).toMatch(/; on$/m);
   });
+
+  it("leaves out an archived project's switch, in the list as in what a change asks for", async () => {
+    const { s, main, personal, work, home, homeProject } = await twoBoards();
+    const notes = {
+      name: "Notes",
+      trigger: { kind: "status_change", to: "done" },
+      filters: { labels: [], excludeLabels: [] },
+      action: { kind: "shell", command: "true" },
+    };
+    const { id } = work.customAutomations.create(notes as never);
+    const key = `custom:${id}`;
+    work.sail.setScope("board", null, key, { mode: "inherit" });
+    home.sail.setScope("project", homeProject.id, key, { mode: "on" });
+    work.automationRequests.propose({
+      replaces: id,
+      automation: { ...notes, action: { kind: "shell", command: "ls" } },
+    });
+    const read = (board: string) => tool(s, "get_automation", { automation: key }, `/b/${board}/mcp`);
+    expect(await read(main.id)).toContain('- projects of the board "Personal"');
+    expect(work.automationRequests.get(id)).toMatchObject({ live: true, boards: ["Personal"] });
+
+    home.projects.update(homeProject.id, { archived: true });
+    expect(await read(main.id)).not.toContain("Personal");
+    expect(work.automationRequests.get(id)).toMatchObject({ live: false, boards: [] });
+    for (const board of [main, personal])
+      expect(await tool(s, "get_automation", {}, `/b/${board.id}/mcp`)).toMatch(/; off; a change to it waits/);
+  });
 });

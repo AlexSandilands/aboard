@@ -90,12 +90,14 @@ export function createAutomationRequestsService(
   const { customAutomations, sail } = deps;
 
   const concerns: AutomationRequestsService["concerns"] = (custom) => {
-    const own = repos.sailSettings
-      .all()
-      .filter((s) => s.automation === customAutomationKey(custom.id) && s.scopeKind !== "board");
-    if (own.some((s) => isOnMode(s.mode))) return "on";
+    const key = customAutomationKey(custom.id);
+    if (sail.ownOn().has(key)) return "on";
+    const own = repos.sailSettings.all().filter((s) => s.automation === key && s.scopeKind !== "board");
     const asked = custom.proposal?.definition === null ? custom.proposal.projectIds : [];
-    return asked.some((id) => repos.projects.get(id)) || own.some((s) => s.lastOnMode) ? "asked" : null;
+    // A row that is on and doesn't count, an archived project's, asks for nothing either.
+    return asked.some((id) => repos.projects.get(id)) || own.some((s) => s.lastOnMode && !isOnMode(s.mode))
+      ? "asked"
+      : null;
   };
 
   /** The epics the automation's switches count for, by id: one archived, or any for a schedule, has no say. */

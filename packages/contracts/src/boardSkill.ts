@@ -564,7 +564,7 @@ A value that doesn't exist (a schedule has no task) is empty in a prompt and the
 
 These keep an automation reusable, so it needn't be edited for each project or person.
 
-- **Variables** (\`{{vars.jira_key}}\`) are values the **user** sets per project, or for the whole board, under Settings → Agent controls → Variables: a Jira key, a team, a board id. You can't set or read them. Just name
+- **Variables** (\`{{vars.jira_key}}\`) are values the **user** sets per project, or for all projects, under Settings → Agent controls → Variables: a Jira key, a team, a board id. You can't set or read them. Just name
   the one you need. **An automation that names a variable doesn't run in a project with no value for it**, so say in
   your \`note\` which variables to set; the result also lists the projects that have none. Only some reads
   count as optional (so they never block a project): \`.get("team", "")\` in Python and a destructure with a default in

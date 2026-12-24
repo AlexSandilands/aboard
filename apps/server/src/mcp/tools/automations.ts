@@ -139,22 +139,24 @@ const requestText = (ctx: ToolContext["ctx"], request: AutomationRequest): strin
 
 /** One line of the list: what it is, whether it is on, and what waits. */
 const listLine = (services: Services, custom: CustomAutomation): string => {
-  const modes = services.sail.modes().filter((m) => m.automation === customAutomationKey(custom.id));
+  const key = customAutomationKey(custom.id);
+  const everywhere = services.sail.modes().find((m) => m.scopeKind === "board" && m.automation === key)?.mode;
+  const own = services.sail.ownOn().get(key);
   const state = awaitsFirstYes(custom)
     ? "off, waiting for the user's first yes"
-    : modes.some((m) => m.mode === "on")
+    : everywhere === "on" || own?.preview === false
       ? "on"
-      : modes.some((m) => m.mode === "preview")
+      : everywhere === "preview" || own
         ? "in Preview: it records what it would do"
         : "off";
   // By those projects' own switches, which this board doesn't list and can't change.
-  const elsewhere = services.sail.elsewhere().filter((e) => e.automation === customAutomationKey(custom.id));
+  const elsewhere = services.sail.elsewhere().filter((e) => e.automation === key);
   const there =
     elsewhere.length > 0
       ? `; ${elsewhere.every((e) => e.preview) ? "in Preview" : "on"} in projects of ${boardsNamed(elsewhere.map((e) => e.board))}`
       : "";
   const change = custom.proposal?.definition ? "; a change to it waits for the user's yes" : "";
-  return `- ${custom.name} (${customAutomationKey(custom.id)}): ${describeCustomTrigger(custom.trigger)}; ${state}${there}${change}`;
+  return `- ${custom.name} (${key}): ${describeCustomTrigger(custom.trigger)}; ${state}${there}${change}`;
 };
 
 export const registerAutomationTools: ToolRegistrar = (server, { services, ctx }) => {

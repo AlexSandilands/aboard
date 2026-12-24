@@ -30,13 +30,7 @@ export function VariablesSection() {
       title="Variables"
       headerAction={
         projects.length > 0 ? (
-          <ProjectPicker
-            project={project}
-            projects={projects}
-            onChange={setPicked}
-            allLabel="Board"
-            ariaLabel="Variables for"
-          />
+          <ProjectPicker project={project} projects={projects} onChange={setPicked} ariaLabel="Variables for" />
         ) : null
       }
     >
@@ -46,8 +40,8 @@ export function VariablesSection() {
         <SettingsRow
           id="sail.limits.variables.list"
           title={`Variables for ${project.title}`}
-          description="Override the board's variables here, or add ones only this project's automations read."
-          info={`An empty value overrides the board's with nothing, so automations that need it skip this project. ${NO_SECRETS}`}
+          description="Override the variables for all projects here, or add ones only this project's automations read."
+          info={`An empty value overrides the one for all projects with nothing, so automations that need it skip this project. ${NO_SECRETS}`}
         >
           <div className="mt-2">
             <VariablesEditor
@@ -70,7 +64,7 @@ export function VariablesSection() {
           <div className="mt-2">
             <VariablesEditor
               key={variablesKey(variables)}
-              idPrefix="Board"
+              idPrefix="All projects"
               variables={variables}
               saving={update.isPending}
               onSave={(automationVariables) => update.mutate({ automationVariables })}

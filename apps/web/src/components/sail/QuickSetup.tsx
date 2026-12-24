@@ -60,7 +60,7 @@ export function QuickSetup({
       <div>
         <h3 className="text-sm font-medium text-foreground">{title}</h3>
         <p className="mt-0.5 text-xs text-muted-foreground">
-          It switches the matching automations on, once, for the whole board. Nothing remembers the choice.
+          It switches the matching automations on, once, for all projects. Nothing remembers the choice.
         </p>
       </div>
       <div role="group" aria-label="Quick setup level" className="grid gap-2 @min-[28rem]:grid-cols-3">
