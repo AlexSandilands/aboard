@@ -95,7 +95,15 @@ export const MachineFrame = z.discriminatedUnion("type", [
     headers: FrameHeaders,
   }),
   // `board`: the server's id for the board the ask is for; null for the board the machine knows the server by.
-  z.object({ type: z.literal("ask"), id: FrameId, board: z.string().nullable(), method: z.string().min(1).max(64) }),
+  // `chosen`: the machine asks which board an agent's call is for (`chooseBoard`) before it sends it, so null means that
+  // board alone, and no other in its place once it is gone. Missing from a machine before `chooseBoard`.
+  z.object({
+    type: z.literal("ask"),
+    id: FrameId,
+    board: z.string().nullable(),
+    method: z.string().min(1).max(64),
+    chosen: z.boolean().optional(),
+  }),
 ]);
 export type MachineFrame = z.infer<typeof MachineFrame>;
 

@@ -59,9 +59,10 @@ export interface Outward {
   /**
    * Asks the server for `board` (null: the board it knows the server by), waiting up to `timeoutMs`. Rejects with
    * `CortexUnreachableError` while there is no connection to a server that takes asks, or it drops or doesn't answer in
-   * time, and with the server's own refusal otherwise.
+   * time, and with the server's own refusal otherwise. `chosen`: this machine has the server choose the board of its
+   * agents' calls first, so null is never answered by another board than the one meant.
    */
-  ask(board: string | null, method: string, params: unknown, timeoutMs: number): Promise<unknown>;
+  ask(board: string | null, method: string, params: unknown, timeoutMs: number, chosen?: boolean): Promise<unknown>;
   /** Whether the server connected now answers which board a call is for (`chooseBoard`); null while none takes asks. */
   choosesBoard(): boolean | null;
   /**
@@ -410,7 +411,7 @@ export function createOutward(deps: OutwardDeps): Outward {
     }),
     board: () => target?.board ?? null,
     cortex: () => (target?.cortex ? { url: target.url, board: target.board, downSince } : null),
-    ask(board, method, params, timeoutMs) {
+    ask(board, method, params, timeoutMs, chosen = false) {
       const open = asker;
       if (!open && otherProtocol && otherProtocol === socket && socket.readyState === socket.OPEN) {
         return Promise.reject(
@@ -438,7 +439,8 @@ export function createOutward(deps: OutwardDeps): Outward {
         }, timeoutMs);
         timer.unref();
         open.waiting.set(id, { resolve, reject, timer });
-        open.ws.send(encodeFrame({ type: "ask", id, board, method } satisfies MachineFrame, body));
+        const head: MachineFrame = { type: "ask", id, board, method, ...(chosen ? { chosen } : {}) };
+        open.ws.send(encodeFrame(head, body));
       });
     },
     choosesBoard: () => asker?.choosesBoard ?? null,

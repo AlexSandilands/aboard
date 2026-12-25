@@ -330,9 +330,9 @@ export function chooseBoard(
 }
 
 /**
- * The board of a call an agent on the machine `machineId` made that no task decided there (`chooseBoard`, asked over its
- * connection): by the rules above, for a board that runs, as the machine reaches no other. `matched` are the boards that
- * run whose store on the machine has what the call names.
+ * The board of a call an agent on the machine `machineId` made (`chooseBoard`, asked over its connection): by the rules
+ * above, for a board that runs, as the machine reaches no other. `matched` are the boards that run whose store on the
+ * machine has what the call names.
  */
 export function chooseBoardForMachine(
   boards: Boards,
@@ -340,8 +340,9 @@ export function chooseBoardForMachine(
   { tool, tasks, place }: ChooseBoardParams,
   matched: readonly string[],
 ): { boardId: string } | Refused {
-  // A folder of the user's on this machine says more than the repository it is a checkout of, which boards may share.
-  if (matched.length === 1) return { boardId: matched[0]! };
+  // A folder of the user's on this machine says more than the repository it is a checkout of, which boards may share. A
+  // task the call names says more than either, and may be another board's.
+  if (tasks.length === 0 && matched.length === 1) return { boardId: matched[0]! };
   const { folder, projectId } = place;
   const repository = folder?.origin ?? place.repository;
   const onMachine: ProjectRef = {

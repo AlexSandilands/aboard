@@ -166,8 +166,8 @@ export function createSharedMachines(deps: SharedMachinesDeps): SharedMachines {
   };
 
   /**
-   * Which board a call an agent on the machine made is for, when no task it names decided it there (`chooseBoard`):
-   * asked of the server, as the board the machine first joined may be gone (docs/features/fleet.md).
+   * Which board a call an agent on the machine made is for (`chooseBoard`): asked of the server, as the board the
+   * machine first joined may be gone (docs/features/fleet.md).
    */
   const chooseFor = (instanceId: string, name: string, params: ChooseBoardParams): ChooseBoardReply => {
     const running = deps.running();
@@ -210,7 +210,7 @@ export function createSharedMachines(deps: SharedMachinesDeps): SharedMachines {
     },
     ...(deps.asks
       ? {
-          ask: async ({ device, instanceId, connection }, boardId, method, params) => {
+          ask: async ({ device, instanceId, connection, chosen }, boardId, method, params) => {
             if (method === "chooseBoard") return chooseFor(instanceId, device.name, ChooseBoardParams.parse(params));
             const running = deps.running();
             const knownAs = repo.byInstance(instanceId)?.knownAs ?? null;
@@ -220,7 +220,8 @@ export function createSharedMachines(deps: SharedMachinesDeps): SharedMachines {
               // look like one of two boards', its own store's and the first's.
               if (method === "findTask") return null;
               // A machine from before `chooseBoard` sends what names no board here. While one board runs, and none that
-              // couldn't be opened may be the one meant, it is that one's.
+              // couldn't be opened may be the one meant, it is that one's. What was chosen for the board that is gone (it
+              // went since) is for no other: a number names another task there.
               const why = goneAs(knownAs);
               const onlyOne =
                 running.length === 1 &&
@@ -228,7 +229,7 @@ export function createSharedMachines(deps: SharedMachinesDeps): SharedMachines {
                   .boards()
                   .all()
                   .some((b) => b.state === "failed");
-              if (!onlyOne) {
+              if (chosen || !onlyOne) {
                 throw new Error(
                   `The board this machine first joined ${why}: name a task or a project of another board`,
                 );

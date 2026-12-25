@@ -28,7 +28,7 @@ import { ASK_WITHIN_MS, CortexUnreachableError, unavailable, type CortexLink } f
 import { namedFolder } from "./namedFolder.ts";
 import { createSessionSharingFile } from "./sessionSharing.ts";
 import type { RunnerScope } from "./types.ts";
-import { matchedStores, routeAmongStores, routeByTasks, type RoutedStore, type StoreRoute } from "./route.ts";
+import { matchedStores, routeAmongStores, type RoutedStore, type StoreRoute } from "./route.ts";
 import { callNames, fromBrowser, placeOf, toolCallOf, type CallNames, type ToolCall } from "../../http/toolCall.ts";
 import { createRepoGate } from "../../sail/repoGate.ts";
 import { removeWorktree, uncommittedWork, worktreesUnder } from "../../sail/worktrees.ts";
@@ -168,7 +168,8 @@ export function createRunnerStores(deps: RunnerStoresDeps): RunnerStores {
         url: cortex.url,
         board: cortex.board,
         downSince: () => outward.cortex()?.downSince ?? null,
-        ask: (method, params, timeoutMs = ASK_WITHIN_MS) => outward.ask(boardId, method, params, timeoutMs),
+        ask: (method, params, timeoutMs = ASK_WITHIN_MS) =>
+          outward.ask(boardId, method, params, timeoutMs, outward.choosesBoard() !== false),
         choosesBoard: () => outward.choosesBoard(),
         epoch: () => outward.epoch(),
       };
@@ -356,8 +357,9 @@ export function createRunnerStores(deps: RunnerStoresDeps): RunnerStores {
   };
 
   /**
-   * The store of a call that no task decides, as Cortex says: only it knows which boards run, and what each has. Asked
-   * with the project the call names, its folder as this machine reads it, and which stores have it.
+   * The store of a call, as Cortex says: only it knows which boards run, and what each has, those with no store here
+   * among them. Asked with the tasks the call names, its project, its folder as this machine reads it, and which stores
+   * have it.
    */
   async function chosenByCortex(cortex: CortexLink, call: ToolCall, names: CallNames): Promise<StoreRoute> {
     const { projectId, workspacePath, repository } = placeOf(call.args);
@@ -416,8 +418,8 @@ export function createRunnerStores(deps: RunnerStoresDeps): RunnerStores {
     const cortex = first.runner?.cortex() ?? null;
     // Null while it is down, which the ask then says.
     const chooses = cortex !== null && cortex.choosesBoard() !== false;
-    // With the first store alone, only Cortex can say that a call is another board's. One about a task stays its.
-    if (stores.size === 0 && (!chooses || call === "batch" || callNames(call.args).tasks.length > 0)) return null;
+    // With the first store alone, only Cortex can say that a call is another board's.
+    if (stores.size === 0 && !chooses) return null;
     // Each call in a batch may be for another board, and the first store's answer would guess, as the board server's would.
     if (call === "batch") {
       return Response.json({
@@ -433,9 +435,7 @@ export function createRunnerStores(deps: RunnerStoresDeps): RunnerStores {
         result: { content: [{ type: "text", text }], isError: true },
       });
     const names = callNames(call.args);
-    const route = chooses
-      ? ((await routeByTasks(names, routedStores())) ?? (await chosenByCortex(cortex, call, names)))
-      : await routeAmongStores(names, routedStores());
+    const route = chooses ? await chosenByCortex(cortex, call, names) : await routeAmongStores(names, routedStores());
     if (route.to !== "store") return refused(route.message);
     if (route.boardId === null) return null;
     if (dropping.has(route.boardId)) return refused(`${BEING_REMOVED}.`);

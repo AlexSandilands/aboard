@@ -7,9 +7,9 @@ import type { Services } from "../../services/types.ts";
 
 // Agents on a machine that works for several boards call one address, the runner's own (ADR 0038). A call that names a
 // task, a folder or a project of one board's store is that store's; one that names work of several is refused with the
-// ids, never guessed, as two boards can both have a #12. A store of a Cortex keeps no copies (ADR 0042), so which tasks it
-// has is asked of Cortex for its board; and when no task decides, Cortex says which board it is (`chooseBoard`), as only it
-// knows which boards run and what each has. `routeAmongStores` is for a Cortex from before that.
+// ids, never guessed, as two boards can both have a #12. For a tool call Cortex says which board it is (`chooseBoard`), as
+// only it knows which boards run and what each has. `routeAmongStores` is for a Cortex from before that, and for a task's
+// REST route: a store of a Cortex keeps no copies (ADR 0042), so which tasks it has is asked of Cortex for its board.
 
 /** A store, as the router reads it. */
 export interface RoutedStore {
@@ -87,10 +87,7 @@ const one = (candidates: ReadonlySet<RoutedStore>, what: string): Settled | null
 };
 
 /** The store of the tasks a call names; null when it names none that any of the stores' boards has. */
-export async function routeByTasks(
-  names: Pick<CallNames, "tasks">,
-  stores: readonly RoutedStore[],
-): Promise<Settled | null> {
+async function routeByTasks(names: Pick<CallNames, "tasks">, stores: readonly RoutedStore[]): Promise<Settled | null> {
   const byTasks = new Set<RoutedStore>();
   for (const ref of names.tasks) {
     const asked = await Promise.all(stores.map(async (store) => ({ store, answer: await taskIn(store, ref) })));

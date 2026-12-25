@@ -322,11 +322,9 @@ where the prompt is sent (`integrations/t3/t3.ts`), copied (`forThisBoard` in th
 that machine, which works for one board.
 
 A machine works for every board of its server ([ADR 0038](../decisions/0038-a-machine-works-for-every-board-of-one-server.md)),
-and its agents keep one address: a tool call goes to the board of the task it names (asked of Cortex, `findTask`),
-and one that names no task to the board Cortex chooses by the rules above (`chooseBoard`,
-[fleet.md](fleet.md#a-machine-for-several-boards)), after a project or folder set up on the machine for one board alone. A
-number two boards share is refused with both ids, as is one while a board can't say whether it has it
-(`fleet/runner/route.ts`). A machine's tools have no `board` argument, so a refusal there asks for a task or project
+and its agents keep one address: a tool call goes to the board Cortex chooses by the rules above (`chooseBoard`,
+[fleet.md](fleet.md#a-machine-for-several-boards)), except that one that names no task goes first by a project or folder
+set up on the machine for one board alone. A machine's tools have no `board` argument, so a refusal there asks for a task or project
 (`NAME_ONE` in `mcp/boardRouting.ts`).
 `PASS_THROUGH_INSTRUCTIONS` and the shipped skill say so. No tool manages boards, on the server or on a machine.
 
