@@ -542,7 +542,8 @@ A server with [several boards](boards.md) has each of them in the bucket, and th
 | `<ABOARD_BUCKET_PATH>-boards/<id>/data.sqlite/`, `…/images/` | Every other board and its images                                        |
 
 - **Copying.** Litestream watches the `boards` folder (`replicateConfig`), so a board made while the server runs is copied
-  without a restart.
+  without a restart. Litestream gives up on a new database that is locked as it appears, until its file is written again, so
+  the server writes the file of one Litestream hasn't got once a minute (`offerToLitestream`).
 - **Bringing back.** The list comes first, then each board on it, archived ones too (`restoreConfig`, as Litestream only
   restores what its config names). One whose copy can't be read stops the start, and the log says which. One the bucket has no copy
   of is a warning, and the Boards page shows that it couldn't be opened. Without a list in the bucket, the bucket is from

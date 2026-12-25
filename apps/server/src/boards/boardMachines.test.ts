@@ -202,6 +202,34 @@ describe("a machine of a server with several boards", { timeout: 30_000 }, () =>
     await until(() => expect(inbox(other)).toEqual(["Side board's run failed"]));
   });
 
+  it("is followed to its new connection by a board that had tried the old one", async () => {
+    // Without the pollers, as a sandbox runs: each board's link starts the first time it is asked for.
+    const server = await start({ pollers: false });
+    const side = (await server.boards!.create({ name: "Side", color: 3 })).id;
+    const runner = await start({ role: "runner" });
+    const machine = server.ctx.services.fleet.add({
+      instanceId: runner.ctx.instanceId,
+      name: "engine",
+      routes: [{ kind: "socket", deviceId: "gone" }],
+    });
+    const boards = [server.ctx, boardCtx(server, side)];
+    for (const { integrations } of boards) {
+      await integrations.fleet.request(machine.id, "/fleet/status").catch(() => {});
+      await until(() =>
+        expect(integrations.fleet.list().machines[0]).toMatchObject({
+          connection: "unreachable",
+          error: expect.stringContaining("revoked"),
+        }),
+      );
+    }
+    createConnectionFile((runner.ctx.config as Config).homeDir).write({
+      url: server.url,
+      token: (await credential(server)).token,
+      board: { instanceId: server.ctx.instanceId, name: "board" },
+    });
+    for (const ctx of boards) await until(() => expect(machinesOn(ctx)[0]?.connection).toBe("connected"));
+  });
+
   it("is online on the Devices list of every board, an archived one too, by the one connection they share", async () => {
     const server = await start({});
     const home = server.boards!.defaultId();

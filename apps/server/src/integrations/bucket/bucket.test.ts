@@ -1,6 +1,7 @@
-import { existsSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { BRAND } from "@repo/contracts";
 import { afterEach, describe, expect, it } from "vitest";
 import { createFakeBucket, TEST_BUCKET } from "../../test/fakeBucket.ts";
@@ -308,6 +309,27 @@ describe("the copy of the database", () => {
     expect(bucket.status().database).toMatchObject({ lastCopiedAt: "2026-12-14T10:00:10.000Z" });
     expect(bucket.status().database.error).toContain("haven't reached the bucket");
     expect(existsSync(local)).toBe(true);
+  });
+
+  it("is offered to Litestream again until it has it, by a write of the file that changes nothing", async () => {
+    const { bucket, dataDir, dbPath, wait } = setup();
+    const db = new DatabaseSync(dbPath);
+    db.exec(
+      "PRAGMA journal_mode = WAL; CREATE TABLE t (x); INSERT INTO t VALUES (1); PRAGMA wal_checkpoint(TRUNCATE);",
+    );
+    const old = new Date("2026-01-01T00:00:00Z");
+    const written = async () => {
+      utimesSync(dbPath, old, old);
+      wait(MINUTE);
+      await bucket.pass();
+      return statSync(dbPath).mtimeMs !== old.getTime();
+    };
+    expect(await written()).toBe(true);
+    expect(await written()).toBe(true);
+    expect(db.prepare("SELECT x FROM t").all()).toEqual([{ x: 1 }]);
+    mkdirSync(join(dataDir, ".data.sqlite-litestream", "ltx", "0"), { recursive: true });
+    expect(await written()).toBe(false);
+    db.close();
   });
 
   it("says when the bucket can't be read", async () => {
