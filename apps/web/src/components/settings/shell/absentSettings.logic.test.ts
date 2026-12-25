@@ -1,4 +1,10 @@
-import { type GithubStatus, type MachineBoardAccess, OFFERED_PROVIDERS, type OldBoardsView } from "@repo/contracts";
+import {
+  type DeviceList,
+  type GithubStatus,
+  type MachineBoardAccess,
+  OFFERED_PROVIDERS,
+  type OldBoardsView,
+} from "@repo/contracts";
 import { describe, expect, it } from "vitest";
 import { absentSettings, type ServerFacts } from "./absentSettings.logic";
 import { settingsIndex } from "./settingsIndex.logic";
@@ -13,6 +19,16 @@ const boardAccess = [
 ] as MachineBoardAccess[];
 const switched = (enabled: boolean) => OFFERED_PROVIDERS.map((id) => ({ id, enabled }));
 
+/** This browser, unless `current` is null, with the others and what else has a credential. */
+const devices = (current: string | null, ...others: object[]) =>
+  ({
+    current,
+    devices: [
+      ...(current ? [{ id: current, kind: "browser", askedAt: null, createdAt: "2026-12-01T00:00:00.000Z" }] : []),
+      ...others.map((other, i) => ({ id: `d${i}`, askedAt: null, createdAt: "2026-12-02T00:00:00.000Z", ...other })),
+    ],
+  }) as DeviceList;
+
 const facts = (over: Partial<ServerFacts> = {}): ServerFacts => ({
   signIn: "local",
   backups: { bucket: null },
@@ -21,7 +37,8 @@ const facts = (over: Partial<ServerFacts> = {}): ServerFacts => ({
   github: undefined,
   providers: switched(true),
   boardAccess,
-  anyMachine: true,
+  devices: devices("here", { kind: "browser" }),
+  machines: 2,
   thisComputer: false,
   ...over,
 });
@@ -80,8 +97,8 @@ describe("absentSettings", () => {
   });
 
   it("leaves out the machines' rows until the first machine joins, and keeps what is the app's own", () => {
-    const none = absentSettings(facts({ boardAccess: [], anyMachine: false }));
-    const joined = absentSettings(facts());
+    const none = absentSettings(facts({ boardAccess: [], machines: 0 }));
+    const joined = absentSettings(facts({ machines: 1 }));
     for (const row of ["claude-code.cli-path", "codex.cli-path", "antigravity.cli-path", "t3-code.connection"])
       expect([row, none.has(`agents.providers.${row}`), joined.has(`agents.providers.${row}`)]).toEqual([
         row,
@@ -90,6 +107,29 @@ describe("absentSettings", () => {
       ]);
     for (const row of ["codex", "codex.handoff-menus", "t3-code", "t3-code.open-links-in", "t3-code.agent-threads"])
       expect([row, none.has(`agents.providers.${row}`)]).toEqual([row, false]);
+  });
+
+  it("leaves out a project's Runs on until there are two machines to choose from", () => {
+    const hidden = (machines: number) => absentSettings(facts({ machines })).has("project.general.run-on");
+    expect([0, 1, 2].map(hidden)).toEqual([true, true, false]);
+  });
+
+  it("has where the owner is signed in, and Sign out everywhere else, only as the page does", () => {
+    const shown = (list: DeviceList | undefined) => {
+      const ids = absentSettings(facts({ devices: list }));
+      return { list: !ids.has("server.devices.list"), signOut: !ids.has("server.devices.sign-out-others") };
+    };
+    const none = { list: false, signOut: false };
+    expect(shown(undefined)).toEqual(none);
+    // Nobody signs in on this computer's own Cortex: an app and a machine are no browser sessions.
+    expect(shown(devices(null, { kind: "client" }, { kind: "runner", machine: null }))).toEqual(none);
+    expect(shown(devices("here", { kind: "client" }))).toEqual({ list: true, signOut: false });
+    expect(shown(devices("here", { kind: "browser" }))).toEqual({ list: true, signOut: true });
+    // One that asks to manage Cortex is signed in too.
+    expect(shown(devices("here", { kind: "browser", askedAt: "2026-12-03T00:00:00.000Z" }))).toEqual({
+      list: true,
+      signOut: true,
+    });
   });
 
   it("has the line of the move there is, and no second move beside it", () => {
@@ -107,7 +147,7 @@ describe("absentSettings", () => {
     const ids = new Set(settingsIndex().map((entry) => entry.id));
     const all = [
       ...absentSettings(facts()),
-      ...absentSettings(facts({ providers: switched(false), anyMachine: false })),
+      ...absentSettings(facts({ providers: switched(false), machines: 0, devices: undefined })),
     ];
     expect(all.filter((id) => !ids.has(id))).toEqual([]);
   });

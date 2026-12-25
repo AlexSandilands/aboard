@@ -1,6 +1,7 @@
 import {
   type Backups,
   type CurrentServerMove,
+  type DeviceList,
   type GithubStatus,
   type MachineBoardAccess,
   OFFERED_PROVIDERS,
@@ -10,6 +11,7 @@ import {
   type SessionInfo,
 } from "@repo/contracts";
 import { oldBoardsState } from "../boards/boardFiles.logic";
+import { deviceGroups, signedInCounts } from "../devices/devices.logic";
 import { ghInUse } from "../githubApp.logic";
 
 /** What is known of the server so far; undefined where it hasn't said. */
@@ -21,8 +23,9 @@ export interface ServerFacts {
   github: GithubStatus | undefined;
   providers: readonly Pick<ProviderSetting, "id" | "enabled">[] | undefined;
   boardAccess: readonly MachineBoardAccess[] | undefined;
-  /** Whether any machine has joined. */
-  anyMachine: boolean;
+  devices: Pick<DeviceList, "devices" | "current"> | undefined;
+  /** How many machines have joined. */
+  machines: number;
   /** Whether the Cortex page offers this computer. */
   thisComputer: boolean;
 }
@@ -39,10 +42,12 @@ export function absentSettings({
   github,
   providers,
   boardAccess,
-  anyMachine,
+  devices,
+  machines,
   thisComputer,
 }: ServerFacts): ReadonlySet<string> {
   const old = oldBoardsState(oldBoards);
+  const signedIn = devices && signedInCounts(deviceGroups(devices), devices.current);
   const arrived = move?.arrived;
   // One line at most, as MoveLine picks it.
   const line = move?.move
@@ -60,13 +65,17 @@ export function absentSettings({
     "server.moves.arrived": line === "arrived",
     "server.moves.moved-away": line === "moved-away",
     "server.fleet.this-computer": thisComputer,
+    "server.devices.list": (signedIn?.all ?? 0) > 0,
+    "server.devices.sign-out-others": (signedIn?.others ?? 0) > 0,
     "integrations.github.gh": ghInUse(github) !== null,
+    // With one machine there is nothing to choose between.
+    "project.general.run-on": machines > 1,
   };
   // A switched-off provider's page has only its switch and its machines, which each have a row there.
   for (const id of OFFERED_PROVIDERS) {
     const on = providers?.some((p) => p.id === id && p.enabled) ?? false;
     const row = `agents.providers.${id}`;
-    shown[PROVIDERS[id].cli ? `${row}.cli-path` : `${row}.connection`] = anyMachine;
+    shown[PROVIDERS[id].cli ? `${row}.cli-path` : `${row}.connection`] = machines > 0;
     shown[`${row}.handoff-menus`] = on;
     if (id === "t3-code") {
       shown[`${row}.open-links-in`] = on;
