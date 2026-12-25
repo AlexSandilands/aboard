@@ -500,7 +500,8 @@ couldn't save what the board's welcome said in memory, and warns). The runner lo
 `connect stop` ends it and forgets the credential. The
 command works on the runner `HOME` and `PORT` name, else the one `RUNNER_HOME` and `RUNNER_PORT` do, else the default
 (`runnerCommandConfig` in `config.ts`); `setup` always connects the service's runner, which doesn't go by `RUNNER_HOME`.
-`connect status` and `connect stop` never make the folder or open the runner's database.
+What `connect` and `setup` tell the user to run next names the folder (`HOME` set to it) when the plain command, or the
+service, would go to another runner (`connectCommand`, `howToStart`). `connect status` and `connect stop` never make the folder or open the runner's database.
 
 **A script** can make the credential itself (`POST /api/devices {"kind":"runner","name":"…"}`, or **Make a credential by
 hand** on the [Sign-in & devices page](cortex.md#the-devices-page)) and pipe its `token` into `connect <address>`. The machine has

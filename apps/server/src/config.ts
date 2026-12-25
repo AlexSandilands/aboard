@@ -194,13 +194,20 @@ interface ConfigSource {
  * `--runner`, else the one `RUNNER_HOME` and `RUNNER_PORT` do, as for this computer's Cortex.
  */
 export function runnerCommandConfig(env: NodeJS.ProcessEnv = process.env): Config {
-  const given = (key: string) => Boolean(env[brandEnv(key)]?.trim());
   return loadConfig(env, ["--runner"], {
-    homeVar: !given("HOME") && given("RUNNER_HOME") ? "RUNNER_HOME" : "HOME",
-    portVar: !given("PORT") && given("RUNNER_PORT") ? "RUNNER_PORT" : "PORT",
+    homeVar: runnerCommandHomeVar(env),
+    portVar: !isGiven(env, "PORT") && isGiven(env, "RUNNER_PORT") ? "RUNNER_PORT" : "PORT",
     createHome: false,
   });
 }
+
+const isGiven = (env: NodeJS.ProcessEnv, key: string) => Boolean(env[brandEnv(key)]?.trim());
+const runnerCommandHomeVar = (env: NodeJS.ProcessEnv) =>
+  !isGiven(env, "HOME") && isGiven(env, "RUNNER_HOME") ? "RUNNER_HOME" : "HOME";
+
+/** The data dir `runnerCommandConfig` picks, also one it would refuse. */
+export const runnerCommandHome = (env: NodeJS.ProcessEnv = process.env): string =>
+  env[brandEnv(runnerCommandHomeVar(env))]?.trim() || defaultHomeDir("runner");
 
 /**
  * Env vars are prefixed with the product id, e.g. `ABOARD_HOME`. `--runner` among `argv` picks the runner role.

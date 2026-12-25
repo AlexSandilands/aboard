@@ -2,10 +2,11 @@ import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { BRAND, DEFAULT_RUNNER_PORT, brandEnv } from "@repo/contracts";
+import { BRAND, DEFAULT_RUNNER_PORT, MACHINE_PROTOCOL_VERSION, SERVER_LAUNCHER_NAME, brandEnv } from "@repo/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { defaultHomeDir, runnerCommandConfig } from "../config.ts";
+import { defaultHomeDir, runnerCommandConfig, serviceConfigs, type Config } from "../config.ts";
 import { createConnectionFile } from "../fleet/runner/connectionFile.ts";
+import { runSetupCommand } from "../osService/setup.ts";
 import { runConnectCommand } from "./connect.ts";
 
 // Which runner's folder `connect` works on. What it does with a board is in fleet/runner/outward.test.ts.
@@ -26,6 +27,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
   rmSync(user, { recursive: true, force: true });
 });
 
@@ -92,5 +94,68 @@ describe("connect status and connect stop", () => {
     expect(createConnectionFile(usual).read()?.board.name).toBe("Real");
     // Nothing opened a runner's store in either.
     for (const home of [named, usual]) expect(existsSync(join(home, "data.sqlite"))).toBe(false);
+  });
+});
+
+describe("what connect and setup say to run next, with only RUNNER_HOME set", () => {
+  let named: string;
+  beforeEach(() => {
+    named = join(user, "named");
+    vi.stubEnv(brandEnv("RUNNER_HOME"), named);
+    vi.stubEnv(brandEnv("RUNNER_PORT"), "5002");
+  });
+
+  /** Connects to a board that takes any credential, with no runner running. */
+  const connectTo = (config: Config) => {
+    const info = {
+      id: BRAND.id,
+      protocolVersion: MACHINE_PROTOCOL_VERSION,
+      board: { instanceId: randomUUID(), name: "Work" },
+      device: { id: randomUUID(), name: "engine" },
+    };
+    vi.stubGlobal("fetch", async () => Response.json(info));
+    return runConnectCommand(["http://127.0.0.1:1"], {
+      config,
+      readSecret: () => Promise.resolve({ secret: "id.secret", shown: false }),
+      out: (line) => void said.push(line),
+    });
+  };
+
+  it("starts the runner that was connected, not the background service's", async () => {
+    expect(await connectTo(runnerCommandConfig())).toBe(0);
+    expect(createConnectionFile(named).read()?.board.name).toBe("Work");
+    expect(said.join("\n")).toContain(
+      `\`${SERVER_LAUNCHER_NAME} --runner\`, with ${brandEnv("HOME")} set to ${named} and ${brandEnv("PORT")} to 5002`,
+    );
+    expect(said.join("\n")).not.toContain("service install");
+  });
+
+  it("still names the service for the service's own runner", async () => {
+    vi.stubEnv(brandEnv("RUNNER_HOME"), undefined);
+    expect(await connectTo(runnerCommandConfig())).toBe(0);
+    expect(said.join("\n")).toContain(`\`${SERVER_LAUNCHER_NAME} service install\` starts it`);
+  });
+
+  it("ends the service runner's connection, not the one in RUNNER_HOME", async () => {
+    const usual = defaultHomeDir("runner", user);
+    createConnectionFile(named).write(connection("Test"));
+    createConnectionFile(usual).write({ ...connection("Real"), url: "https://cortex.example.com" });
+    const stop = `\`${SERVER_LAUNCHER_NAME} connect stop\` with ${brandEnv("HOME")} set to ${usual}`;
+
+    expect(await runSetupCommand(["this-machine"])).toBe(1);
+    expect(said.join("\n")).toContain("works for Real");
+    expect(said.join("\n")).toContain(stop);
+
+    // As setup runs connect.
+    said.length = 0;
+    expect(await connectTo(serviceConfigs().runner)).toBe(1);
+    expect(said.join("\n")).toContain("another board (Real)");
+    expect(said.join("\n")).toContain(stop);
+
+    // And following it does that.
+    vi.stubEnv(brandEnv("HOME"), usual);
+    expect(await runConnectCommand(["stop"])).toBe(0);
+    expect(createConnectionFile(usual).read()).toBeNull();
+    expect(createConnectionFile(named).read()?.board.name).toBe("Test");
   });
 });

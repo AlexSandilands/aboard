@@ -33,6 +33,7 @@ function fakeSetup(overrides: Partial<SetupDeps> & { answers?: string[]; connect
       return 0;
     },
     connectedTo: () => null,
+    disconnect: "`connect stop`",
     cortexPort: 4319,
     ...rest,
   };
