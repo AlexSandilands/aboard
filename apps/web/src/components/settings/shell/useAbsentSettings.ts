@@ -1,14 +1,17 @@
 import type { AppSettings } from "@repo/contracts";
+import { useLocation } from "@tanstack/react-router";
 import { useMemo } from "react";
 import { useBackups } from "~/state/backups";
 import { useOldBoards } from "~/state/boardFiles";
+import { useBoards } from "~/state/boards";
 import { useDevices } from "~/state/devices";
 import { useBoardAccess, useFleet } from "~/state/fleet";
 import { useGithubStatus } from "~/state/githubApp";
-import { useCanManage, useSessionInfo, useSettingsSelect } from "~/state/queries";
+import { useCanManage, usePageProject, useSessionInfo, useSettingsSelect } from "~/state/queries";
 import { useCurrentServerMove } from "~/state/serverMoves";
 import { useThisComputerLineShown } from "../fleet/thisComputer";
 import { absentSettings } from "./absentSettings.logic";
+import { projectKept } from "./settingsNav.logic";
 
 const selectProviders = ({ providers }: AppSettings) => providers;
 
@@ -26,6 +29,9 @@ export function useAbsentSettings(enabled: boolean): ReadonlySet<string> {
   const providers = useSettingsSelect(selectProviders);
   const boardAccess = useBoardAccess(enabled).data;
   const machines = useFleet(enabled).data?.machines.length ?? 0;
+  // A result opens the project the page shows, or its first from another page, which may lack what others have.
+  const project = usePageProject(useLocation({ select: (location) => projectKept("projects", location) }));
+  const boards = useBoards().data;
   const thisComputer = useThisComputerLineShown(asks);
   return useMemo(
     () =>
@@ -39,8 +45,25 @@ export function useAbsentSettings(enabled: boolean): ReadonlySet<string> {
         boardAccess,
         devices,
         machines,
+        project,
+        boards,
         thisComputer,
       }),
-    [signIn, backups, old, error, move, github, githubError, providers, boardAccess, devices, machines, thisComputer],
+    [
+      signIn,
+      backups,
+      old,
+      error,
+      move,
+      github,
+      githubError,
+      providers,
+      boardAccess,
+      devices,
+      machines,
+      project,
+      boards,
+      thisComputer,
+    ],
   );
 }

@@ -840,8 +840,8 @@ redirect.
   the two-second wait for a page that is still opening. A URL hash never falls back. The index's titles
   are the rendered labels; what else a row is called goes in its keywords, and `within` says what it belongs to where the label
   alone doesn't (an automation's "Model"). A section and its row of the same name show once, as the row. Rows a page only shows
-  while there is something to them (the bucket, old boards, a server move, this computer, its `gh`, a switched-on provider's own settings, a provider's command or pairing once a machine has joined, a project's Runs on once two have,
-  where you're signed in, and Sign out everywhere else with another place to sign out) are left out by
+  while there is something to them (the bucket, old boards, a server move, this computer, its `gh`, a switched-on provider's own settings, a provider's command or pairing once a machine has joined, where you're signed in, and Sign out everywhere else with another place to sign out, and what only some projects have:
+  `projectSettings`, which the Projects page renders by too, for the project the result would open, the one on the page or else the first) are left out by
   `useAbsentSettings`, which asks the server only while something is typed, and for what is on the Server pages, Backups
   and Sign-in & devices only on a device that can manage Cortex. Results can so come and go under the
   highlight: `activeOption` keeps one picked by hand, and else starts again. A provider's own result leads to its switch in

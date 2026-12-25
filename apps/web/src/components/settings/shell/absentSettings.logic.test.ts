@@ -4,6 +4,7 @@ import {
   type MachineBoardAccess,
   OFFERED_PROVIDERS,
   type OldBoardsView,
+  type Project,
 } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
 import { absentSettings, type ServerFacts } from "./absentSettings.logic";
@@ -29,6 +30,10 @@ const devices = (current: string | null, ...others: object[]) =>
     ],
   }) as DeviceList;
 
+const repository = { workspaceRoot: null, repository: "github.com/acme/shop", onMachine: null } as Project;
+const folder = { ...repository, repository: null, onMachine: { machineId: "m1", folder: "/notes" } } as Project;
+const neither = { ...repository, repository: null } as Project;
+
 const facts = (over: Partial<ServerFacts> = {}): ServerFacts => ({
   signIn: "local",
   backups: { bucket: null },
@@ -39,6 +44,8 @@ const facts = (over: Partial<ServerFacts> = {}): ServerFacts => ({
   boardAccess,
   devices: devices("here", { kind: "browser" }),
   machines: 2,
+  project: { project: repository, general: false },
+  boards: { canManage: true },
   thisComputer: false,
   ...over,
 });
@@ -48,6 +55,7 @@ describe("absentSettings", () => {
     expect([...absentSettings(facts())].sort()).toEqual([
       "board.data.backup-bucket",
       "integrations.github.gh",
+      "project.general.on-machine",
       "server.boards.old",
       "server.fleet.this-computer",
       "server.moves.arrived",
@@ -114,6 +122,26 @@ describe("absentSettings", () => {
     expect([0, 1, 2].map(hidden)).toEqual([true, true, false]);
   });
 
+  it("has of a project's settings only what the project it would open has", () => {
+    const shown = (project: ServerFacts["project"], canManage = true) => {
+      const ids = absentSettings(facts({ project, boards: { canManage } }));
+      return ["general.on-machine", "general.repository", "general.run-on", "checks", "danger-zone.move"].filter(
+        (id) => !ids.has(`project.${id}`),
+      );
+    };
+    const always = ["general.repository", "checks", "danger-zone.move"];
+    expect(shown({ project: repository, general: false }).sort()).toEqual([...always, "general.run-on"].sort());
+    expect(shown({ project: folder, general: false }).sort()).toEqual([...always, "general.on-machine"].sort());
+    expect(shown({ project: neither, general: false })).toEqual([
+      "general.on-machine",
+      "general.repository",
+      "danger-zone.move",
+    ]);
+    expect(shown({ project: neither, general: true })).toEqual([]);
+    expect(shown({ project: repository, general: false }, false)).not.toContain("danger-zone.move");
+    expect(shown(null)).toEqual([]);
+  });
+
   it("has where the owner is signed in, and Sign out everywhere else, only as the page does", () => {
     const shown = (list: DeviceList | undefined) => {
       const ids = absentSettings(facts({ devices: list }));
@@ -147,7 +175,7 @@ describe("absentSettings", () => {
     const ids = new Set(settingsIndex().map((entry) => entry.id));
     const all = [
       ...absentSettings(facts()),
-      ...absentSettings(facts({ providers: switched(false), machines: 0, devices: undefined })),
+      ...absentSettings(facts({ providers: switched(false), machines: 0, devices: undefined, project: null })),
     ];
     expect(all.filter((id) => !ids.has(id))).toEqual([]);
   });

@@ -5,7 +5,7 @@ import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { EditingControls } from "~/components/layout/OfflineBanner";
 import { ProjectFavicon } from "~/components/project/ProjectFavicon";
 import { ConfirmDialog } from "~/components/task/ConfirmDialog";
-import { machineUsable, runsOnMachines } from "~/components/task/runOn.logic";
+import { machineUsable } from "~/components/task/runOn.logic";
 import { Button } from "~/components/ui/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "~/components/ui/collapsible";
 import { toastManager } from "~/components/ui/toast";
@@ -28,13 +28,13 @@ import {
 import { useSplitScroll } from "../agents/useSplitScroll";
 import { ProjectPlanSkillRow } from "../PlanSkillRows";
 import { MoveProjectDialog } from "../projects/MoveProjectDialog";
-import { canMoveProject } from "../projects/moveProject.logic";
 import { ProjectChecklistSection } from "../projects/ProjectChecklistSection";
 import { MachineFolderRow } from "../projects/ProjectMachineFolderRow";
 import { ProjectOnMachineRow } from "../projects/ProjectOnMachineRow";
 import { ProjectRepositoryRow } from "../projects/ProjectRepositoryRow";
 import { ProjectReviewerRow } from "../projects/ProjectReviewerRow";
 import { ProjectRunOnRow } from "../projects/ProjectRunOnRow";
+import { projectSettings } from "../projects/projectSettings.logic";
 import { useArchivedProjects, useUnarchiveProject } from "../projects/useArchivedProjects";
 import { ProjectReviewSkillRow } from "../ReviewSettingsSection";
 import { BlurInput } from "../shell/BlurInput";
@@ -146,11 +146,7 @@ export function ProjectSettingsPage() {
                 onBack={back}
                 onArchive={() => archive(project)}
                 onDelete={() => remove(project)}
-                onMove={
-                  boards && canMoveProject(boards, project.id === board.data.generalProjectId)
-                    ? (target) => setMoving({ project, board: target })
-                    : null
-                }
+                onMove={(target) => setMoving({ project, board: target })}
               />
             ) : (
               <SettingsNote>No projects yet.</SettingsNote>
@@ -304,7 +300,7 @@ function ProjectDetail({
   onBack,
   onArchive,
   onDelete,
-  onMove,
+  onMove: move,
 }: {
   project: Project;
   /** Whether it is the project for work that isn't code, which has a repository only if it was given one. */
@@ -314,7 +310,7 @@ function ProjectDetail({
   onArchive: () => void;
   onDelete: () => void;
   /** With the board to offer first: null when it can't move to another board. */
-  onMove: ((board?: string) => void) | null;
+  onMove: (board?: string) => void;
 }) {
   const settings = useSettings().data;
   const board = useBoard().data;
@@ -325,8 +321,9 @@ function ProjectDetail({
   const [pickingIcon, setPickingIcon] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const tasks = board?.tasks.filter((t) => t.projectId === project.id).length ?? 0;
-  // A folder on a machine is chosen in its own row (ProjectOnMachineRow), not set up on each machine.
-  const placed = runsOnMachines(project) && !project.onMachine;
+  const boards = useBoards().data;
+  const has = projectSettings(project, { general, machines: joined.length, boards });
+  const onMove = has.move ? move : null;
   const about = general
     ? "Work that isn't code"
     : project.repository
@@ -382,7 +379,7 @@ function ProjectDetail({
                 </>
               }
             />
-            {project.onMachine || (!project.repository && !general) ? (
+            {has.onMachine ? (
               <ProjectOnMachineRow
                 key={project.onMachine ? `${project.onMachine.machineId}:${project.onMachine.folder}` : "none"}
                 project={project}
@@ -390,16 +387,13 @@ function ProjectDetail({
                 onMove={onMove}
               />
             ) : null}
-            {/* General has none unless it was given one, which can still be changed or taken off. */}
-            {general && !project.repository ? null : (
-              <ProjectRepositoryRow key={project.repository} project={project} />
-            )}
+            {has.repository ? <ProjectRepositoryRow key={project.repository} project={project} /> : null}
             {/* One machine: its folder is all there is to say about where it runs. */}
-            {placed && joined.length === 1 && machines[0] ? (
+            {has.placed && joined.length === 1 && machines[0] ? (
               <MachineFolderRow project={project} machine={machines[0]} title="Folder" />
             ) : null}
           </DetailSection>
-          {placed && joined.length > 1 ? (
+          {has.runOn ? (
             <DetailSection title="Where it runs">
               <ProjectRunOnRow project={project} />
               {machines.map((machine) => (
@@ -420,7 +414,7 @@ function ProjectDetail({
             </DetailSection>
           </SettingsSubsection>
         ) : null}
-        <ProjectChecklistSection project={project} />
+        {has.checks ? <ProjectChecklistSection project={project} /> : null}
         <SettingsSubsection id="project.danger-zone">
           <DetailSection title="Archive or delete">
             <SettingsRow

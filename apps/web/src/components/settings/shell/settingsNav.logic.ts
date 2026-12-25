@@ -1,5 +1,6 @@
 // Pure helpers for the settings page: its pages under their headings, the sections each shows, where old targets
 // moved, and the provider or automation a target picks.
+import { isScopedPage } from "./settingsScope.logic";
 import {
   NOTIFICATION_KIND_SWITCH,
   NotificationKind,
@@ -832,3 +833,12 @@ export function settingsPaletteEntries(): SettingsPaletteEntry[] {
     ]),
   );
 }
+
+/**
+ * The project a move to `page` keeps when it isn't told one. Only the Projects page has a project: opened from elsewhere
+ * it shows the first, and a move within it keeps the one it shows. (The run history's `?project=` is its own filter.)
+ */
+export const projectKept = (
+  page: SettingsPageId,
+  { pathname, search }: { pathname: string; search: { project?: string } },
+): string | undefined => (isScopedPage(page) && pageOfPath(pathname) === page ? search.project : undefined);

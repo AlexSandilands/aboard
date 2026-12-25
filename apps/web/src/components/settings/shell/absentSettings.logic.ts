@@ -1,11 +1,13 @@
 import {
   type Backups,
+  type BoardList,
   type CurrentServerMove,
   type DeviceList,
   type GithubStatus,
   type MachineBoardAccess,
   OFFERED_PROVIDERS,
   type OldBoardsView,
+  type Project,
   PROVIDERS,
   type ProviderSetting,
   type SessionInfo,
@@ -13,6 +15,7 @@ import {
 import { oldBoardsState } from "../boards/boardFiles.logic";
 import { deviceGroups, signedInCounts } from "../devices/devices.logic";
 import { ghInUse } from "../githubApp.logic";
+import { projectSettings } from "../projects/projectSettings.logic";
 
 /** What is known of the server so far; undefined where it hasn't said. */
 export interface ServerFacts {
@@ -26,6 +29,9 @@ export interface ServerFacts {
   devices: Pick<DeviceList, "devices" | "current"> | undefined;
   /** How many machines have joined. */
   machines: number;
+  /** The project the Projects page would open on, and whether it is General. */
+  project: { project: Project; general: boolean } | null;
+  boards: Pick<BoardList, "canManage"> | undefined;
   /** Whether the Cortex page offers this computer. */
   thisComputer: boolean;
 }
@@ -44,10 +50,13 @@ export function absentSettings({
   boardAccess,
   devices,
   machines,
+  project,
+  boards,
   thisComputer,
 }: ServerFacts): ReadonlySet<string> {
   const old = oldBoardsState(oldBoards);
   const signedIn = devices && signedInCounts(deviceGroups(devices), devices.current);
+  const has = project && projectSettings(project.project, { general: project.general, machines, boards });
   const arrived = move?.arrived;
   // One line at most, as MoveLine picks it.
   const line = move?.move
@@ -68,8 +77,13 @@ export function absentSettings({
     "server.devices.list": (signedIn?.all ?? 0) > 0,
     "server.devices.sign-out-others": (signedIn?.others ?? 0) > 0,
     "integrations.github.gh": ghInUse(github) !== null,
-    // With one machine there is nothing to choose between.
-    "project.general.run-on": machines > 1,
+    "project.general.on-machine": has?.onMachine ?? false,
+    "project.general.repository": has?.repository ?? false,
+    "project.general.run-on": has?.runOn ?? false,
+    "project.checks": has?.checks ?? false,
+    "project.checks.enabled": has?.checks ?? false,
+    "project.checks.list": has?.checks ?? false,
+    "project.danger-zone.move": has?.move ?? false,
   };
   // A switched-off provider's page has only its switch and its machines, which each have a row there.
   for (const id of OFFERED_PROVIDERS) {
