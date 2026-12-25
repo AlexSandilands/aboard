@@ -76,7 +76,7 @@ const refJson = (c: ClassifiedLink, window?: string | null, role?: "followup"): 
 const movedMachine = (stored: LinkMachine | undefined, now: LinkMachine | undefined): LinkMachine | null =>
   now && (now.id !== stored?.id || now.name !== stored.name) ? now : null;
 
-/** A stored snapshot's title: null when it has none, as an older version's or a failed read's may not. */
+/** A thread snapshot's title; null for none. Stored JSON isn't checked, and a title is no reason to lose a status. */
 const titleIn = (snapshot: unknown): string | null => {
   const title = (snapshot as { title?: unknown } | null)?.title;
   return typeof title === "string" ? title.trim() || null : null;

@@ -326,7 +326,7 @@ function SessionRow({
         <HarnessIcon harness={link.ref.harness} className="size-4" />
         {/* Where it runs and its status go on a second line when the name would be cut short beside them. */}
         <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2.5 gap-y-2">
-          <PanelLabel className="min-w-44 flex-1">{name ?? `${harness} session`}</PanelLabel>
+          <PanelLabel className="flex-auto">{name ?? `${harness} session`}</PanelLabel>
           <span className="flex max-w-full min-w-0 items-center gap-2.5">
             {link.ref.machine ? (
               // On a machine the folder joins its name, so the row says which checkout there it works in.
