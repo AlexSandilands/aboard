@@ -127,6 +127,23 @@ const isFleetPath = (path: string): boolean => path.startsWith("/fleet/") || pat
 const notFound = (message: string): Response =>
   Response.json({ error: { code: "NOT_FOUND", message } }, { status: 404 });
 
+/** The board a call names, by name or id; null for none. */
+const boardNamedBy = (call: ToolCall): string | null =>
+  (typeof call.args.board === "string" && call.args.board.trim()) || null;
+
+/** The refusal of a call that names a board to a server from before that, which would go by the rest of the call. */
+const cantTakeBoard = (server: string): string =>
+  `CONFLICT: ${server} runs a version that can't take board from an agent on a machine, so nothing was done. ` +
+  "Ask the user to update it, or leave board out and name the project by its projectId or the task by its id.";
+
+/** The refusal of tool calls sent together: the server they reach would guess the board of each. */
+const refusedBatch = (): Response =>
+  Response.json({
+    jsonrpc: "2.0",
+    id: null,
+    error: { code: -32600, message: "Send one tool call at a time: each may be for another board." },
+  });
+
 const BEING_REMOVED = "This machine's store of that board is being removed: the board was deleted";
 const beingRemoved = (): Response =>
   Response.json({ error: { code: "CONFLICT", message: BEING_REMOVED } }, { status: 409 });
@@ -405,10 +422,11 @@ export function createRunnerStores(deps: RunnerStoresDeps): RunnerStores {
     const matched =
       asNamed.length === 0 && folder ? matchedStores({ ...names, paths: [folder.path] }, routedStores()) : asNamed;
     const machine = first.services.settings.get().machineName;
+    const wanted = boardNamedBy(call);
     try {
       const params: ChooseBoardParams = {
         tool: call.name,
-        ...(typeof call.args.board === "string" ? { board: call.args.board } : {}),
+        ...(wanted ? { board: wanted } : {}),
         tasks: [...names.tasks],
         place: {
           ...(projectId ? { projectId } : {}),
@@ -418,9 +436,9 @@ export function createRunnerStores(deps: RunnerStoresDeps): RunnerStores {
         matched: matched.map((store) => store.boardId),
       };
       const reply = ChooseBoardReply.parse(await cortex.ask("chooseBoard", params));
-      return "refused" in reply
-        ? { to: "refused", message: reply.refused }
-        : { to: "store", boardId: reply.store, line: reply.line };
+      if ("refused" in reply) return { to: "refused", message: reply.refused };
+      if (wanted && !reply.byBoard) return { to: "refused", message: cantTakeBoard(cortex.board.name) };
+      return { to: "store", boardId: reply.store, line: reply.line };
     } catch (error) {
       // Never a guess instead: the call may be for a board the first store isn't.
       const message =
@@ -437,14 +455,15 @@ export function createRunnerStores(deps: RunnerStoresDeps): RunnerStores {
 
   /**
    * The refusal of a call at one board's own address that names another as `board`, which must not end up here, as
-   * Cortex refuses it (`routeCall`); null for any other.
+   * Cortex refuses it (`routeCall`), and of calls sent together, which may; null for any other.
    */
-  async function namesAnotherBoard(boardId: string, request: Request): Promise<Response | null> {
+  async function refusedAtBoard(boardId: string, request: Request): Promise<Response | null> {
     const call = await toolCallOf(request);
+    if (call === "batch") return refusedBatch();
+    const wanted = call && boardNamedBy(call);
     const cortex = first.runner?.cortex() ?? null;
-    if (!call || call === "batch" || !cortex || cortex.choosesBoard() === false) return null;
-    const wanted = typeof call.args.board === "string" ? call.args.board.trim() : "";
-    if (!wanted || wanted.toLowerCase() === boardId) return null;
+    if (!wanted || wanted.toLowerCase() === boardId || !cortex) return null;
+    if (cortex.choosesBoard() === false) return refusedCall(call.id, cantTakeBoard(cortex.board.name));
     const route = await chosenByCortex(cortex, call, callNames(call.args));
     if (route.to !== "store") return refusedCall(call.id, route.message);
     if (route.boardId === boardId) return null;
@@ -480,16 +499,14 @@ export function createRunnerStores(deps: RunnerStoresDeps): RunnerStores {
     }
     // Null while it is down, which the ask then says.
     const chooses = cortex !== null && cortex.choosesBoard() !== false;
+    // What the stores have says nothing of a board's name, and the call would lose it on the way.
+    if (cortex && !chooses && call !== "batch" && boardNamedBy(call)) {
+      return refusedCall(call.id, cantTakeBoard(cortex.board.name));
+    }
     // With the first store alone, only Cortex can say that a call is another board's.
     if (stores.size === 0 && !chooses) return null;
     // Each call in a batch may be for another board, and the first store's answer would guess, as the board server's would.
-    if (call === "batch") {
-      return Response.json({
-        jsonrpc: "2.0",
-        id: null,
-        error: { code: -32600, message: "Send one tool call at a time: each may be for another board." },
-      });
-    }
+    if (call === "batch") return refusedBatch();
     const refused = (text: string): Response => refusedCall(call.id, text);
     const names = callNames(call.args);
     const route: StoreRoute & { line?: string | undefined } = chooses
@@ -567,11 +584,12 @@ export function createRunnerStores(deps: RunnerStoresDeps): RunnerStores {
       // for those its guard lets in.
       const refused = await refusedAtDoor(request, env);
       if (refused) return refused;
+      // Before the store is looked up: it may be removed while Cortex is asked, and only a call it has holds that up.
+      const elsewhere = request.method === "POST" && path === "/mcp" ? await refusedAtBoard(board, request) : null;
+      if (elsewhere) return elsewhere;
       if (dropping.has(board)) return beingRemoved();
       const store = open(board, false);
       if (!store) return notFound("This machine has no store of that board");
-      const elsewhere = request.method === "POST" && path === "/mcp" ? await namesAnotherBoard(board, request) : null;
-      if (elsewhere) return elsewhere;
       return answerBy(store, withPath(request, path), env);
     },
 

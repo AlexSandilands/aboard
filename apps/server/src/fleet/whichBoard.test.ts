@@ -76,8 +76,8 @@ async function joined(cloud: BoardsServer) {
     return { text: result.content.map((c) => c.text).join("\n"), isError: result.isError === true };
   };
   /** Several calls in one request: what the whole of it was answered with. */
-  const batch = async (...calls: Array<{ name: string; arguments: Record<string, unknown> }>) => {
-    const res = await fetch(`${runner.server.url}/mcp`, {
+  const batch = async (calls: Array<{ name: string; arguments: Record<string, unknown> }>, at = "/mcp") => {
+    const res = await fetch(`${runner.server.url}${at}`, {
       method: "POST",
       headers: { "content-type": "application/json", accept: "application/json, text/event-stream" },
       body: JSON.stringify(calls.map((params, id) => ({ jsonrpc: "2.0", id, method: "tools/call", params }))),
@@ -374,7 +374,7 @@ describe("an agent on a machine of a server with several boards", { timeout: PRO
     const got = refusal(await tool("add_note", { task: "#1", text: "Whose?" }));
     expect(got).toMatch(/^CONFLICT: #1 is a task on 2 boards/);
     for (const id of both) expect(got).toContain(id);
-    expect(await batch({ name: "add_note", arguments: { task: "#1", text: "Whose?" } })).toMatch(
+    expect(await batch([{ name: "add_note", arguments: { task: "#1", text: "Whose?" } }])).toMatch(
       /Send one tool call at a time/,
     );
     for (const [i, board] of [home, side].entries()) {
@@ -538,6 +538,76 @@ describe("an agent on a machine that names the board", { timeout: PROCESS_TEST_T
     expect((await tool("board_overview")).text).toMatch(new RegExp(`Board: ${homeName} \\(the default\\)$`));
     const archived = refusal(await tool("list_tasks", { board: "Side" }));
     expect(archived).toMatch(/^CONFLICT: .*"Side", which is archived.*The boards here: /);
+  });
+
+  it("is refused calls sent together at a board's own address, where one may name another board", async () => {
+    const { home, homeName, side, batch, contextOf } = await oneFolderOnTwoBoards();
+    const errand = { name: "add_to_backlog", arguments: { title: "Errand", general: true, board: homeName } };
+    expect(await batch([errand], `/b/${side}/mcp`)).toMatch(/Send one tool call at a time/);
+    for (const board of [home, side]) expect(titles(contextOf(board))).not.toContain("Errand");
+  });
+
+  it("is refused a named board by a Cortex from before the argument, never answered by another one", async () => {
+    const { app, home, homeName, side, ours, runner, tool, contextOf } = await oneFolderOnTwoBoards();
+    const outward = runner.server.ctx.outward!;
+    const ask = outward.ask.bind(outward);
+    // As that version does: it drops the board from the ask, and goes by the rest of the call.
+    const older = vi.spyOn(outward, "ask").mockImplementation(async (board, method, params, ...rest) => {
+      if (method !== "chooseBoard") return ask(board, method, params, ...rest);
+      const { board: _, ...known } = params as Record<string, unknown>;
+      return ask(board, method, known, ...rest);
+    });
+    const errand = { title: "Errand", projectId: ours.id };
+    const refusedByAll = async () => {
+      for (const [args, at] of [
+        [{ ...errand, board: "Side" }, "/mcp"],
+        [{ ...errand, board: homeName }, `/b/${side}/mcp`],
+      ] as const) {
+        expect(refusal(await tool("add_to_backlog", args, at))).toMatch(/^CONFLICT: .* can't take board/);
+      }
+      for (const board of [home, side]) expect(titles(contextOf(board))).not.toContain("Errand");
+    };
+    await refusedByAll();
+    // A call that names none goes as it did.
+    expect(refusal(await tool("list_tasks", { projectId: ours.id }))).toBeNull();
+    older.mockRestore();
+    withoutTheAsk(runner);
+    await refusedByAll();
+    expect(refusal(await tool("list_tasks", { workspacePath: app.main, board: "Side" }))).toMatch(/can't take board/);
+  });
+
+  it("is told its board's store is gone when that is removed while Cortex is asked about the call", async () => {
+    // Without the pollers, no board goes on calling the machine by itself.
+    const cloud = await cortex({ pollers: false });
+    const side = (await cloud.host.create({ name: "Side", color: 3 })).id;
+    const { runner, store, tool, contextOf } = await joined(cloud);
+    const { fleet } = contextOf(side).integrations;
+    await vi.waitFor(() => expect(fleet.list().machines[0]?.connection).toBe("connected"), SERVER_WAIT);
+    expect(refusal(await tool("list_tasks", { board: "Side" }))).toBeNull();
+    const outward = runner.server.ctx.outward!;
+    const ask = outward.ask.bind(outward);
+    const stillThere: boolean[] = [];
+    vi.spyOn(outward, "ask").mockImplementation(async (board, method, ...rest) => {
+      const answer = await ask(board, method, ...rest);
+      if (method === "chooseBoard") {
+        await vi.waitFor(() => fleet.dropStore(fleet.list().machines[0]!.id, side), SERVER_WAIT);
+        stillThere.push(store(side) !== undefined);
+      }
+      return answer;
+    });
+    const res = await fetch(`${runner.server.url}/b/${side}/mcp`, {
+      method: "POST",
+      headers: { "content-type": "application/json", accept: "application/json, text/event-stream" },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 7,
+        method: "tools/call",
+        params: { name: "list_tasks", arguments: { board: "Side" } },
+      }),
+    });
+    expect(stillThere).toEqual([false]);
+    expect(res.status).toBe(404);
+    expect(await res.text()).toContain("This machine has no store of that board");
   });
 
   it("is offered the board only while the server has several, as they come and go", async () => {

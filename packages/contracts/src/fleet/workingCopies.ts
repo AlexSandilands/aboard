@@ -318,10 +318,11 @@ export type ChooseBoardParams = z.infer<typeof ChooseBoardParams>;
 
 /**
  * The store of the board it is for (null: the machine's first), with the line that says which board the answer is from
- * while the server has several; or the refusal to answer the agent with.
+ * while the server has several; or the refusal to answer the agent with. `byBoard` says it went by the `board` the call
+ * names: a server from before that argument leaves it out, having gone by the rest of the call.
  */
 export const ChooseBoardReply = z.union([
-  z.object({ store: BoardId.nullable(), line: z.string().optional() }),
+  z.object({ store: BoardId.nullable(), line: z.string().optional(), byBoard: z.boolean().optional() }),
   z.object({ refused: z.string() }),
 ]);
 export type ChooseBoardReply = z.infer<typeof ChooseBoardReply>;

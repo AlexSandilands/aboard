@@ -2648,14 +2648,16 @@ it passes the call on. Which boards there are is Cortex's to say too, as the sto
 the runner asks (`boards`) when an agent connects or lists the tools, waits up to 5 seconds, and goes by the last answer
 while Cortex can't be reached. Only with several boards do its tools take `board` and its instructions name them. So a call finds its board also when the one the machine first joined is
 gone, as after a [first run that brings old boards in](board-moves.md). A Cortex that doesn't say `choosesBoard`
-isn't asked: the runner then goes by its own stores alone, else the first (`routeAmongStores` in `fleet/runner/route.ts`),
+isn't asked, and one from before `board` doesn't say in its answer that it went by it (`byBoard`): a call that names a `board`
+is refused with either, never sent on without it. For any other call the runner then goes by its own stores alone, else the first (`routeAmongStores` in `fleet/runner/route.ts`),
 where each store asks Cortex (`findTask`) which task a reference names. `/api/tasks/:ref` always goes that way. Cortex out of reach
 answers `UNAVAILABLE`. Every argument that names a task counts (`TASK_ARGUMENTS` in
 `http/toolCall.ts`, which Cortex's own board routing reads too): `task`, `tasks`, `epic`, `byTask`, `beforeTask`,
 `afterTask` and the `blockedBy` lists. A number two boards share is refused with both ids, unless the call also names a project only one of them has, and a
 folder two boards' projects share with both boards, never guessed: the agent passes `board`, or the project's `projectId`; so is a change by a number while a board couldn't be
 opened, as it may be that board's, or while an archived board has the number too. An id needs only the board that has it. A batch of tool calls is refused too, as each may be for another board. The front door
-runs the first store's guard before it looks, as that refusal names tasks. A run's own MCP address is its store's.
+runs the first store's guard before it looks, as that refusal names tasks. A run's own MCP address (`/b/<id>/mcp`) is its store's:
+a call there that names another board is refused, and so is a batch of tool calls (`refusedAtBoard`).
 
 **Replacing** a machine on one board replaces it on every board (`SharedMachines.replace`): refused while the new install
 holds tasks or has a run going for any board, and each other board then settles what the old install held for it as

@@ -189,7 +189,11 @@ export function createSharedMachines(deps: SharedMachinesDeps): SharedMachines {
     const chosen = running.find((b) => b.id === choice.boardId);
     if (!chosen) throw new Error(`There is no board ${choice.boardId} on this server that runs now`);
     const { line } = choice;
-    return { store: chosen.ctx.instanceId === machine.knownAs ? null : chosen.id, ...(line ? { line } : {}) };
+    return {
+      store: chosen.ctx.instanceId === machine.knownAs ? null : chosen.id,
+      ...(line ? { line } : {}),
+      ...(params.board?.trim() ? { byBoard: true } : {}),
+    };
   };
 
   /** The boards an agent that connects through a machine is told of (`boards`), while there are several. */
