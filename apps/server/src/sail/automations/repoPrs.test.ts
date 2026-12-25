@@ -306,7 +306,7 @@ describe("other people's PRs: approving", () => {
     // A disclosed small fix holds up no approval, but the reviewer sizes it itself and a risky one still counts.
     expect(request.prompt).toContain("A small, related fix that the PR mentions");
     expect(request.prompt).toContain("judge its size and risk from the diff");
-    expect(request.prompt).toContain("large, risky (a migration, security, what runs unattended), unrelated or not");
+    expect(request.prompt).toContain("large, risky (a migration, security, CI or deployment), unrelated or not");
     expect(t.reviews).toHaveLength(1);
     expect(t.reviews[0]!.event).toBe("approve");
     expect(t.reviews[0]!.body.startsWith(prReviewHeader())).toBe(true);
