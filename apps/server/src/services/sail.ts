@@ -187,6 +187,8 @@ export interface ResolvedAutomation {
   source: SailModeSource;
   /** Parsed over the automation's defaults; null when the stored config no longer parses. */
   config: AutomationConfig | null;
+  /** The scope whose own config has the key, the most specific one; a key left out is the automation's default. */
+  configSource: Readonly<Partial<Record<string, SailScopeKind>>>;
 }
 
 export interface RecordRunInput {
@@ -1212,13 +1214,17 @@ export function createSailService(
 
   const resolveAutomation: SailService["resolve"] = (automation, projectId, epicId = null) => {
     const epic = epicScoped(automation) && countsAsScope(epicId, projectId) ? epicId : null;
-    const resolved = resolveSail(chainFor(repos.sailSettings.all(), automation.key, projectId, epic));
+    const chain = chainFor(repos.sailSettings.all(), automation.key, projectId, epic);
+    const resolved = resolveSail(chain);
     const parsed = parseConfig(automation, resolved.config);
     return {
       enabled: automation.alwaysOn ? true : resolved.enabled,
       preview: automation.alwaysOn ? false : resolved.preview,
       source: resolved.source,
       config: parsed.success ? parsed.data : null,
+      configSource: Object.fromEntries(
+        chain.flatMap((s) => (s ? Object.keys(s.config).map((key) => [key, s.scopeKind]) : [])),
+      ),
     };
   };
 

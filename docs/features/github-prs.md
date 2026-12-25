@@ -134,6 +134,8 @@ query and mapping are `githubSnapshot.ts`):
 | `mergeState`       | GitHub's `mergeStateStatus`, lowercased (`clean`, `unstable`, `has_hooks`, `blocked`, `behind`, `dirty`, `draft`, `unknown`) |
 | `reviewDecision`   | `approved`, `changes_requested`, `review_required`, or none                                        |
 | `mergeable`        | `mergeable`, `conflicting`, `unknown`                                                              |
+| `baseRef`          | The branch it merges into                                                                          |
+| `defaultBranch`    | The repository's default branch, to say when a PR flagged **merge it** goes into another one        |
 | `autoMerge`        | The method auto-merge will use, or null when it's off                                             |
 | `mergeMethods`     | The repo's allowed methods (`merge`, `squash`, `rebase`)                                           |
 | `autoMergeAllowed` | Whether the repo allows auto-merge                                                                 |

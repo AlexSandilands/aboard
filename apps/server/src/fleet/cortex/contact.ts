@@ -23,6 +23,8 @@ export interface MachineContact {
   /** Marks the machines that have been quiet too long. Runs by itself once started. */
   look(): void;
   start(): void;
+  /** Writes down the machines' time online so far: before their board becomes read-only, as `stop` is then too late. Never throws. */
+  saveUptime(): void;
   stop(): void;
 }
 
@@ -91,8 +93,17 @@ export function createMachineContact(deps: {
     }
   };
 
+  const saveUptime = (): void => {
+    try {
+      noteUptime(now(), true);
+    } catch (error) {
+      log.warn(`[fleet] couldn't write down how long the machines were online: ${messageOf(error)}`);
+    }
+  };
+
   return {
     look,
+    saveUptime,
     heard(machineId) {
       heardAt.set(machineId, now());
       try {
@@ -122,11 +133,7 @@ export function createMachineContact(deps: {
     stop() {
       if (timer) clearInterval(timer);
       timer = null;
-      try {
-        noteUptime(now(), true);
-      } catch (error) {
-        log.warn(`[fleet] couldn't write down how long the machines were online: ${messageOf(error)}`);
-      }
+      saveUptime();
     },
   };
 }

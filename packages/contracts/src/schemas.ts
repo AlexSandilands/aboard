@@ -360,6 +360,8 @@ export const PrSnapshot = z.object({
   headRef: z.string().nullable(),
   /** The branch the PR merges into. Optional so snapshots stored before it was read still parse. */
   baseRef: z.string().nullable().optional(),
+  /** The repository's default branch. Optional, as `baseRef`. */
+  defaultBranch: z.string().optional(),
   updatedAt: IsoDate.nullable(),
   // Optional so snapshots stored by the gh poller, before merging existed, still parse.
   /** The method auto-merge is set to merge with, or null when auto-merge is off. */
@@ -838,6 +840,19 @@ export const TaskSummary = z.object({
 });
 export type TaskSummary = z.infer<typeof TaskSummary>;
 
+/**
+ * Why Sail isn't merging a task flagged for auto-merge. `reason` reads after a colon ("Not merging yet: its checks are
+ * pending"); `setting` is the switch that stops it, when one does. `orElse` is set when Sail won't merge it as it is, and
+ * says what would help besides the user merging it by hand ("change its base"): agents never merge by hand, so the web
+ * and get_task each word that for their reader.
+ */
+export const NotMerging = z.object({
+  reason: z.string(),
+  setting: z.enum(["pause_sail", "merge_ready_prs"]).nullable(),
+  orElse: z.string().optional(),
+});
+export type NotMerging = z.infer<typeof NotMerging>;
+
 export const TaskDetail = TaskSummary.extend({
   description: z.string().nullable(),
   planContext: z.string().nullable(),
@@ -851,6 +866,8 @@ export const TaskDetail = TaskSummary.extend({
   children: z.array(TaskSummary),
   /** Tokens and API-equivalent cost of its sessions, threads and board runs; null when none were read. */
   usage: TaskUsage.nullable(),
+  /** Set while the task is flagged for auto-merge, has an open PR and Sail isn't merging it. */
+  notMerging: NotMerging.optional(),
 });
 export type TaskDetail = z.infer<typeof TaskDetail>;
 

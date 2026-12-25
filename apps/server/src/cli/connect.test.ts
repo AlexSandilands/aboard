@@ -1,0 +1,161 @@
+import { randomUUID } from "node:crypto";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { BRAND, DEFAULT_RUNNER_PORT, MACHINE_PROTOCOL_VERSION, SERVER_LAUNCHER_NAME, brandEnv } from "@repo/contracts";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { defaultHomeDir, runnerCommandConfig, serviceConfigs, type Config } from "../config.ts";
+import { createConnectionFile } from "../fleet/runner/connectionFile.ts";
+import { runSetupCommand } from "../osService/setup.ts";
+import { runConnectCommand } from "./connect.ts";
+
+// Which runner's folder `connect` works on. What it does with a board is in fleet/runner/outward.test.ts.
+
+let user: string;
+const said: string[] = [];
+// The default folder is under the user's home: a throwaway one here, never the real one.
+beforeEach(() => {
+  user = mkdtempSync(join(tmpdir(), `${BRAND.id}-connect-`));
+  vi.stubEnv("HOME", user);
+  vi.stubEnv("USERPROFILE", user);
+  for (const key of ["HOME", "PORT", "RUNNER_HOME", "RUNNER_PORT", "BIND", "ROLE", "TOKEN"]) {
+    vi.stubEnv(brandEnv(key), undefined);
+  }
+  said.length = 0;
+  vi.spyOn(console, "log").mockImplementation((line: string) => void said.push(line));
+});
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+  rmSync(user, { recursive: true, force: true });
+});
+
+const connection = (name: string) => ({
+  url: "http://127.0.0.1:1",
+  token: "id.secret",
+  board: { instanceId: randomUUID(), name },
+});
+
+describe("the runner connect is about", () => {
+  const place = (vars: Record<string, string>) => {
+    const env = Object.fromEntries(Object.entries(vars).map(([key, value]) => [brandEnv(key), value]));
+    const { homeDir, port, role } = runnerCommandConfig(env);
+    expect(role).toBe("runner");
+    return { homeDir, port };
+  };
+
+  it("is the one HOME and PORT name, else RUNNER_HOME and RUNNER_PORT, else the default", () => {
+    const [plain, named] = [join(user, "plain"), join(user, "named")];
+    expect(place({ HOME: plain, PORT: "5001" })).toEqual({ homeDir: plain, port: 5001 });
+    expect(place({ RUNNER_HOME: named, RUNNER_PORT: "5002" })).toEqual({ homeDir: named, port: 5002 });
+    expect(place({ HOME: plain, PORT: "5001", RUNNER_HOME: named, RUNNER_PORT: "5002" })).toEqual({
+      homeDir: plain,
+      port: 5001,
+    });
+    expect(place({ HOME: " ", PORT: "", RUNNER_HOME: named, RUNNER_PORT: "5002" })).toEqual({
+      homeDir: named,
+      port: 5002,
+    });
+    expect(place({})).toEqual({ homeDir: defaultHomeDir("runner", user), port: DEFAULT_RUNNER_PORT });
+    expect(readdirSync(user)).toEqual([]);
+  });
+
+  it("names the variable that gave a folder no runner may open", () => {
+    const old = join(user, "old");
+    mkdirSync(old);
+    // A list of boards with none that opens is kept from a runner as an old board server's is.
+    writeFileSync(join(old, "server.sqlite"), "");
+    expect(() => place({ RUNNER_HOME: old })).toThrow(`Unset ${brandEnv("RUNNER_HOME")}`);
+    expect(() => place({ HOME: old })).toThrow(`Unset ${brandEnv("HOME")}`);
+  });
+});
+
+describe("connect status and connect stop", () => {
+  it("make no folder, with RUNNER_HOME or without", async () => {
+    for (const home of [undefined, join(user, "named")]) {
+      vi.stubEnv(brandEnv("RUNNER_HOME"), home);
+      expect(await runConnectCommand(["status"])).toBe(1);
+      expect(await runConnectCommand(["stop"])).toBe(0);
+      expect(await runConnectCommand([])).toBe(2);
+    }
+    expect(readdirSync(user)).toEqual([]);
+  });
+
+  it("read and end the connection in RUNNER_HOME, and leave the default folder's alone", async () => {
+    const [named, usual] = [join(user, "named"), defaultHomeDir("runner", user)];
+    createConnectionFile(named).write(connection("Test"));
+    createConnectionFile(usual).write(connection("Real"));
+    vi.stubEnv(brandEnv("RUNNER_HOME"), named);
+    await runConnectCommand(["status"]);
+    expect(said.join("\n")).toContain("Board: Test");
+    expect(await runConnectCommand(["stop"])).toBe(0);
+    expect(createConnectionFile(named).read()).toBeNull();
+    expect(createConnectionFile(usual).read()?.board.name).toBe("Real");
+    // Nothing opened a runner's store in either.
+    for (const home of [named, usual]) expect(existsSync(join(home, "data.sqlite"))).toBe(false);
+  });
+});
+
+describe("what connect and setup say to run next, with only RUNNER_HOME set", () => {
+  let named: string;
+  beforeEach(() => {
+    named = join(user, "named");
+    vi.stubEnv(brandEnv("RUNNER_HOME"), named);
+    vi.stubEnv(brandEnv("RUNNER_PORT"), "5002");
+  });
+
+  /** Connects to a board that takes any credential, with no runner running. */
+  const connectTo = (config: Config) => {
+    const info = {
+      id: BRAND.id,
+      protocolVersion: MACHINE_PROTOCOL_VERSION,
+      board: { instanceId: randomUUID(), name: "Work" },
+      device: { id: randomUUID(), name: "engine" },
+    };
+    vi.stubGlobal("fetch", async () => Response.json(info));
+    return runConnectCommand(["http://127.0.0.1:1"], {
+      config,
+      readSecret: () => Promise.resolve({ secret: "id.secret", shown: false }),
+      out: (line) => void said.push(line),
+    });
+  };
+
+  it("starts the runner that was connected, not the background service's", async () => {
+    expect(await connectTo(runnerCommandConfig())).toBe(0);
+    expect(createConnectionFile(named).read()?.board.name).toBe("Work");
+    expect(said.join("\n")).toContain(
+      `\`${SERVER_LAUNCHER_NAME} --runner\`, with ${brandEnv("HOME")} set to ${named} and ${brandEnv("PORT")} to 5002`,
+    );
+    expect(said.join("\n")).not.toContain("service install");
+  });
+
+  it("still names the service for the service's own runner", async () => {
+    vi.stubEnv(brandEnv("RUNNER_HOME"), undefined);
+    expect(await connectTo(runnerCommandConfig())).toBe(0);
+    expect(said.join("\n")).toContain(`\`${SERVER_LAUNCHER_NAME} service install\` starts it`);
+  });
+
+  it("ends the service runner's connection, not the one in RUNNER_HOME", async () => {
+    const usual = defaultHomeDir("runner", user);
+    createConnectionFile(named).write(connection("Test"));
+    createConnectionFile(usual).write({ ...connection("Real"), url: "https://cortex.example.com" });
+    const stop = `\`${SERVER_LAUNCHER_NAME} connect stop\` with ${brandEnv("HOME")} set to ${usual}`;
+
+    expect(await runSetupCommand(["this-machine"])).toBe(1);
+    expect(said.join("\n")).toContain("works for Real");
+    expect(said.join("\n")).toContain(stop);
+
+    // As setup runs connect.
+    said.length = 0;
+    expect(await connectTo(serviceConfigs().runner)).toBe(1);
+    expect(said.join("\n")).toContain("another board (Real)");
+    expect(said.join("\n")).toContain(stop);
+
+    // And following it does that.
+    vi.stubEnv(brandEnv("HOME"), usual);
+    expect(await runConnectCommand(["stop"])).toBe(0);
+    expect(createConnectionFile(usual).read()).toBeNull();
+    expect(createConnectionFile(named).read()?.board.name).toBe("Test");
+  });
+});

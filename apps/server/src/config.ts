@@ -118,6 +118,16 @@ export const isOwnComputer = ({
 }: Pick<Config, "role" | "signIn" | "localRunner">): boolean =>
   role === "cortex" && signIn?.provider.kind === "local" && Boolean(localRunner);
 
+/**
+ * What a server listens on, for its log. `host` is only the address callers on this computer are told: with `private`
+ * and `public` it listens on every interface.
+ */
+export function listeningOn({ bind, host }: Pick<Config, "bind" | "host">, port: number): string {
+  if (bind === "loopback") return `http://${host}:${port}`;
+  const callers = bind === "private" ? "for private networks only" : "behind its proxy";
+  return `every network interface, port ${port}, ${callers}`;
+}
+
 /** `config` with some of it replaced. Its port stays `config`'s own: one asked for as 0 is only known once the server listens. */
 export function configWith<C extends Pick<Config, "port">, O extends object>(config: C, own: O): C & O {
   return Object.defineProperty({ ...config, ...own }, "port", { get: () => config.port, enumerable: true });
@@ -172,11 +182,42 @@ const DEFAULT_PORTS: Record<ServerRole, number> = {
   cortex: DEFAULT_CORTEX_PORT,
 };
 
+/** Which variables name the data dir and the port, and whether the data dir is made. */
+interface ConfigSource {
+  homeVar?: "HOME" | "RUNNER_HOME";
+  portVar?: "PORT" | "RUNNER_PORT";
+  createHome?: boolean;
+}
+
+/**
+ * The runner a command on this computer is about, without making its folder: the one `HOME` and `PORT` name, as for
+ * `--runner`, else the one `RUNNER_HOME` and `RUNNER_PORT` do, as for this computer's Cortex.
+ */
+export function runnerCommandConfig(env: NodeJS.ProcessEnv = process.env): Config {
+  return loadConfig(env, ["--runner"], {
+    homeVar: runnerCommandHomeVar(env),
+    portVar: !isGiven(env, "PORT") && isGiven(env, "RUNNER_PORT") ? "RUNNER_PORT" : "PORT",
+    createHome: false,
+  });
+}
+
+const isGiven = (env: NodeJS.ProcessEnv, key: string) => Boolean(env[brandEnv(key)]?.trim());
+const runnerCommandHomeVar = (env: NodeJS.ProcessEnv) =>
+  !isGiven(env, "HOME") && isGiven(env, "RUNNER_HOME") ? "RUNNER_HOME" : "HOME";
+
+/** The data dir `runnerCommandConfig` picks, also one it would refuse. */
+export const runnerCommandHome = (env: NodeJS.ProcessEnv = process.env): string =>
+  env[brandEnv(runnerCommandHomeVar(env))]?.trim() || defaultHomeDir("runner");
+
 /**
  * Env vars are prefixed with the product id, e.g. `ABOARD_HOME`. `--runner` among `argv` picks the runner role.
  * `apps/cortex` picks its role with the env var.
  */
-export function loadConfig(env: NodeJS.ProcessEnv = process.env, argv: readonly string[] = []): Config {
+export function loadConfig(
+  env: NodeJS.ProcessEnv = process.env,
+  argv: readonly string[] = [],
+  { homeVar = "HOME", portVar = "PORT", createHome = true }: ConfigSource = {},
+): Config {
   const roleEnv = env[brandEnv("ROLE")];
   const parsedRole = ServerRole.safeParse(roleEnv || "cortex");
   if (!parsedRole.success)
@@ -190,19 +231,19 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, argv: readonly 
     throw new Error(`${brandEnv("BIND")}=public is for a cloud server; a ${role} has no sign-in to put before it`);
   }
   // Set but empty is unset: an empty folder would be wherever the server was started from.
-  const homeDir = env[brandEnv("HOME")]?.trim() || defaultHomeDir(role);
+  const givenHome = env[brandEnv(homeVar)]?.trim();
+  const homeDir = givenHome || defaultHomeDir(role);
   // A runner's store is a board database it upgrades: on the old board server's folder it would upgrade that board in
   // place, which Cortex only ever reads to bring its boards in.
-  const refused =
-    role === "runner" ? runnerRefusal(homeDir, brandEnv("HOME"), Boolean(env[brandEnv("HOME")]?.trim())) : null;
+  const refused = role === "runner" ? runnerRefusal(homeDir, brandEnv(homeVar), Boolean(givenHome)) : null;
   if (refused) throw new Error(refused);
   const cloud = role === "cortex" ? loadCloud(env, bindEnv, homeDir) : {};
   const localRunner = role === "cortex" ? loadLocalRunner(env, cloud.signIn!) : undefined;
-  mkdirSync(homeDir, { recursive: true });
+  if (createHome) mkdirSync(homeDir, { recursive: true });
   const local = role === "cortex" ? cloudHomes(homeDir) : localHomes(env);
   return {
     role,
-    port: portOf(env, "PORT", DEFAULT_PORTS[role]),
+    port: portOf(env, portVar, DEFAULT_PORTS[role]),
     webPort: portOf(env, "WEB_PORT", 5317),
     host: "127.0.0.1",
     bind: bindEnv,

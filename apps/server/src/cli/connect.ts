@@ -1,3 +1,5 @@
+import { mkdirSync } from "node:fs";
+import { relative } from "node:path";
 import { createInterface } from "node:readline/promises";
 import {
   BRAND,
@@ -7,10 +9,11 @@ import {
   MACHINE_PROTOCOL_VERSION,
   OutwardStatus,
   SERVER_LAUNCHER_NAME,
+  brandEnv,
   machineProtocolCompatible,
   type PairedBoard,
 } from "@repo/contracts";
-import { loadConfig, type Config } from "../config.ts";
+import { runnerCommandConfig, runnerCommandHome, serviceRunnerHome, type Config } from "../config.ts";
 import { createContext } from "../context.ts";
 import { instanceIdOf } from "../instance.ts";
 import { createConnectionFile, credentialId } from "../fleet/runner/connectionFile.ts";
@@ -38,6 +41,22 @@ export interface ConnectDeps {
   out: (line: string) => void;
   /** How long to wait for the running runner to connect. */
   waitMs?: number;
+}
+
+/** A `connect` command to tell the user to run on the runner in `homeDir`, which a plain one may not go to. */
+export function connectCommand(args: string, homeDir: string, env: NodeJS.ProcessEnv = process.env): string {
+  const command = `\`${SERVER_LAUNCHER_NAME} connect ${args}\``;
+  return relative(runnerCommandHome(env), homeDir) === ""
+    ? command
+    : `${command} with ${brandEnv("HOME")} set to ${homeDir}`;
+}
+
+/** How to start the runner in the config's folder, which the background service may not run. */
+function howToStart({ homeDir, port }: Config): string {
+  return relative(serviceRunnerHome(), homeDir) === ""
+    ? `It does so once the runner runs here: \`${SERVER_LAUNCHER_NAME} service install\` starts it.`
+    : `It does so once the runner in ${homeDir} runs, which isn't the background service's. Start it with ` +
+        `\`${SERVER_LAUNCHER_NAME} --runner\`, with ${brandEnv("HOME")} set to ${homeDir} and ${brandEnv("PORT")} to ${port}.`;
 }
 
 /** A refusal to say to the user, as it stands. */
@@ -130,16 +149,18 @@ async function connect(url: string, given: string | undefined, deps: ConnectDeps
   }
   if (!secret) {
     throw new ConnectError(
-      `No code given. Make one on the board under Add machine, then run \`${SERVER_LAUNCHER_NAME} connect ${url} <code>\`.`,
+      `No code given. Make one on the board under Add machine, then run ${connectCommand(`${url} <code>`, config.homeDir)}.`,
     );
   }
+  // Only now: `status` and `stop` never make the folder, nor does a call that ends before this.
+  mkdirSync(config.homeDir, { recursive: true });
   const { name } = thisMachine(config);
   const requireSameBoard = (instanceId: string): void => {
     const other = file.read()?.board;
     if (!other || other.instanceId === instanceId) return;
     throw new ConnectError(
       `This machine already works for another board (${other.name}), and a machine serves one. End that first: ` +
-        `\`${SERVER_LAUNCHER_NAME} connect stop\`.`,
+        `${connectCommand("stop", config.homeDir)}.`,
     );
   };
 
@@ -175,7 +196,7 @@ async function connect(url: string, given: string | undefined, deps: ConnectDeps
   for (;;) {
     seen = await runnerStatus(config);
     if (!seen) {
-      out(`It does so once the runner runs here: \`${SERVER_LAUNCHER_NAME} service install\` starts it.`);
+      out(howToStart(config));
       out("Start it within 10 minutes: a new credential that no machine has connected with by then stops working.");
       return 0;
     }
@@ -258,8 +279,9 @@ async function askForCode(): Promise<{ secret: string; shown: boolean }> {
   }
 }
 
-const defaultDeps = (): ConnectDeps => ({
-  config: loadConfig(process.env, ["--runner"]),
+/** `config`: the runner it is about, when the caller has chosen it; else the one the environment names. */
+export const defaultDeps = (config: Config = runnerCommandConfig()): ConnectDeps => ({
+  config,
   readSecret: askForCode,
   out: (line) => console.log(line),
 });

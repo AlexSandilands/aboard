@@ -497,7 +497,11 @@ survives, and the file isn't written again, so a read can't undo another process
 there is logged and tried again on the next read; the DACL is never made wider, though one that failed only at the
 check read back may already be restricted. The runner keeps a connection it
 couldn't save what the board's welcome said in memory, and warns). The runner looks at that file every 2 seconds, so it needs no restart. `connect status` says how the connection is and
-`connect stop` ends it and forgets the credential.
+`connect stop` ends it and forgets the credential. The
+command works on the runner `HOME` and `PORT` name, else the one `RUNNER_HOME` and `RUNNER_PORT` do, else the default
+(`runnerCommandConfig` in `config.ts`); `setup` always connects the service's runner, which doesn't go by `RUNNER_HOME`.
+What `connect` and `setup` tell the user to run next names the folder (`HOME` set to it) when the plain command, or the
+service, would go to another runner (`connectCommand`, `howToStart`). `connect status` and `connect stop` never make the folder or open the runner's database.
 
 **A script** can make the credential itself (`POST /api/devices {"kind":"runner","name":"…"}`, or **Make a credential by
 hand** on the [Sign-in & devices page](cortex.md#the-devices-page)) and pipe its `token` into `connect <address>`. The machine has
@@ -2291,7 +2295,8 @@ default, and a read is refused while either is off:
   from them. A machine that isn't on the server's list of machines (a second board's row for one that works for the
   first) can't be switched: `PATCH /api/fleet/:id` answers `CONFLICT` rather than leaving it sharing.
 - **The machine's own**, which only its owner sets, on the machine: `<id>-server share-sessions on|off`
-  (`cli/shareSessions.ts`; with no argument it prints both switches). It is a private file in the runner's data dir,
+  (`cli/shareSessions.ts`; with no argument it prints both switches). It works on the same runner as `connect`
+  (`runnerCommandConfig`), so with only `RUNNER_HOME` set it changes that runner's switch. It is a private file in the runner's data dir,
   `share-sessions.json` (`fleet/runner/sessionSharing.ts`), one for the machine and not per board, as
   `connection.json` is. No route, settings push or Fleet call writes it: the stores read it through
   `RunnerScope.sessionSharing`, which can only read. The runner reads it at every ask, so a change applies without a
