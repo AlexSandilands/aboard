@@ -10,10 +10,17 @@ import { startServer, type RunningServer } from "../server.ts";
 import type { ServerMoveHooks } from "../serverMoves/index.ts";
 import { withoutProcesses } from "../test/harness.ts";
 import { localCortexConfig, serverConfig } from "../test/serverConfig.ts";
+import { PROCESS_TEST_TIMEOUT } from "../test/timeouts.ts";
 import { createSupervisor, type SupervisorDeps } from "./supervisor.ts";
 import { writeSwitches } from "./switches.ts";
 
 // The background service with its real servers: the runner, and this computer's Cortex with a runner inside it.
+
+/**
+ * For a server to start or stop: each start makes its databases on disk, with every migration, and Cortex starts a runner
+ * too. A busy Windows runner has taken over 10 seconds for what takes it 2 otherwise (#349).
+ */
+const START_WAIT = { timeout: 30_000, interval: 50 } as const;
 
 const cleanups: Array<() => Promise<void> | void> = [];
 afterEach(async () => {
@@ -60,7 +67,7 @@ function service(
 const healthOf = async (server: RunningServer | null) =>
   server ? (((await (await fetch(`${server.url}/api/health`)).json()) as { role: string }).role ?? null) : null;
 
-describe("the background service", { timeout: 30_000 }, () => {
+describe("the background service", { timeout: PROCESS_TEST_TIMEOUT }, () => {
   it("runs the runner alone by default, and stops it when it is switched off", async () => {
     const { supervisor, set } = service(null);
     await supervisor.start();
@@ -69,7 +76,7 @@ describe("the background service", { timeout: 30_000 }, () => {
     expect(supervisor.cortex()).toBeNull();
 
     set({ runner: false });
-    await vi.waitFor(() => expect(supervisor.runner()).toBeNull(), 10_000);
+    await vi.waitFor(() => expect(supervisor.runner()).toBeNull(), START_WAIT);
     await expect(fetch(`${runner!.url}/api/health`)).rejects.toThrow("fetch failed");
   });
 
@@ -79,17 +86,17 @@ describe("the background service", { timeout: 30_000 }, () => {
     const alone = supervisor.runner()!;
 
     set({ runner: true, cortex: true });
-    await vi.waitFor(async () => expect(await healthOf(supervisor.cortex())).toBe("cortex"), 10_000);
+    await vi.waitFor(async () => expect(await healthOf(supervisor.cortex())).toBe("cortex"), START_WAIT);
     expect(supervisor.runner()).toBeNull();
     await expect(fetch(`${alone.url}/api/health`)).rejects.toThrow("fetch failed");
     // The runner inside it is on the service runner's data dir, and Cortex joined it to itself.
     const inside = supervisor.cortex()!.localRunner!;
-    await vi.waitFor(() => expect(inside.status().state).toBe("running"), 10_000);
+    await vi.waitFor(() => expect(inside.status().state).toBe("running"), START_WAIT);
     expect(inside.server()!.homeDir).toBe(runner.homeDir);
     expect(createConnectionFile(runner.homeDir).read()?.url).toContain(supervisor.cortex()!.url.replace(/\/$/, ""));
 
     set({ runner: true, cortex: false });
-    await vi.waitFor(async () => expect(await healthOf(supervisor.runner())).toBe("runner"), 10_000);
+    await vi.waitFor(async () => expect(await healthOf(supervisor.runner())).toBe("runner"), START_WAIT);
     expect(supervisor.cortex()).toBeNull();
   });
 
@@ -112,13 +119,13 @@ describe("the background service", { timeout: 30_000 }, () => {
     });
     await supervisor.start();
     set({ runner: true, cortex: true });
-    await vi.waitFor(async () => expect(await healthOf(supervisor.cortex())).toBe("cortex"), 10_000);
+    await vi.waitFor(async () => expect(await healthOf(supervisor.cortex())).toBe("cortex"), START_WAIT);
 
     hooks.stopHere!("https://board.example.com");
     expect(
       ServiceMovedNotice.parse(JSON.parse(readFileSync(join(runner.homeDir, SERVER_MOVED_FILE), "utf8"))),
     ).toMatchObject({ url: "https://board.example.com" });
-    await vi.waitFor(async () => expect(await healthOf(supervisor.runner())).toBe("runner"), 10_000);
+    await vi.waitFor(async () => expect(await healthOf(supervisor.runner())).toBe("runner"), START_WAIT);
     expect(supervisor.cortex()).toBeNull();
   });
 
@@ -128,10 +135,10 @@ describe("the background service", { timeout: 30_000 }, () => {
     const runnerHost = supervisor.runner()!.ctx.integrations.runnerHost;
     const runs = vi.spyOn(runnerHost, "machineWorkInFlight").mockReturnValue(1);
     set({ runner: true, cortex: true });
-    await vi.waitFor(() => expect(lines.join("\n")).toContain("the local Cortex starts when the runs"), 10_000);
+    await vi.waitFor(() => expect(lines.join("\n")).toContain("the local Cortex starts when the runs"), START_WAIT);
     expect(supervisor.cortex()).toBeNull();
     runs.mockReturnValue(0);
-    await vi.waitFor(async () => expect(await healthOf(supervisor.cortex())).toBe("cortex"), 10_000);
+    await vi.waitFor(async () => expect(await healthOf(supervisor.cortex())).toBe("cortex"), START_WAIT);
   });
 
   it("waits while the app's own Cortex has its data, and takes over when it ends", async () => {
@@ -144,7 +151,7 @@ describe("the background service", { timeout: 30_000 }, () => {
       1,
     );
     await app.close();
-    await vi.waitFor(async () => expect(await healthOf(supervisor.cortex())).toBe("cortex"), 10_000);
+    await vi.waitFor(async () => expect(await healthOf(supervisor.cortex())).toBe("cortex"), START_WAIT);
   });
 
   it("lets a part's runs end before it stops it, unless told to stop now", async () => {
@@ -153,14 +160,14 @@ describe("the background service", { timeout: 30_000 }, () => {
     const { runnerHost } = supervisor.runner()!.ctx.integrations;
     const runs = vi.spyOn(runnerHost, "workInFlight").mockReturnValue(1);
     set({ runner: false });
-    await vi.waitFor(() => expect(lines.at(-1)).toContain("stops when its runs have ended"), 10_000);
+    await vi.waitFor(() => expect(lines.at(-1)).toContain("stops when its runs have ended"), START_WAIT);
     expect(await healthOf(supervisor.runner())).toBe("runner");
     // Ending the local Cortex's is not ending the runner's.
     set({ runner: false, cortex: false, now: ["cortex"] });
     await new Promise((resolve) => setTimeout(resolve, 100));
     expect(await healthOf(supervisor.runner())).toBe("runner");
     set({ runner: false, now: ["runner"] });
-    await vi.waitFor(() => expect(supervisor.runner()).toBeNull(), 10_000);
+    await vi.waitFor(() => expect(supervisor.runner()).toBeNull(), START_WAIT);
     runs.mockRestore();
   });
 
@@ -184,16 +191,16 @@ describe("the background service", { timeout: 30_000 }, () => {
     expect(lines.filter((line) => line.includes("used by a newer version"))).toHaveLength(1);
 
     version(current);
-    await vi.waitFor(async () => expect(await healthOf(supervisor.cortex())).toBe("cortex"), 10_000);
+    await vi.waitFor(async () => expect(await healthOf(supervisor.cortex())).toBe("cortex"), START_WAIT);
   });
 
   it("goes on as it was when the switches can't be read", async () => {
     const { supervisor, runner, lines } = service({ cortex: true });
     await supervisor.start();
-    await vi.waitFor(async () => expect(await healthOf(supervisor.cortex())).toBe("cortex"), 10_000);
+    await vi.waitFor(async () => expect(await healthOf(supervisor.cortex())).toBe("cortex"), START_WAIT);
     mkdirSync(runner.homeDir, { recursive: true });
     writeFileSync(join(runner.homeDir, SERVICE_SWITCHES_FILE), "{ nonsense");
-    await vi.waitFor(() => expect(lines.at(-1)).toContain("the switches can't be read"), 10_000);
+    await vi.waitFor(() => expect(lines.at(-1)).toContain("the switches can't be read"), START_WAIT);
     expect(await healthOf(supervisor.cortex())).toBe("cortex");
     expect(supervisor.runner()).toBeNull();
   });
