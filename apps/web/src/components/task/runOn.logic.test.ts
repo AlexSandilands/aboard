@@ -599,21 +599,10 @@ describe("launchElsewhere", () => {
     offline: false,
   } as const;
 
-  it("hands a Backlog task to its machine for any session, saying so as a warning", () => {
+  it("says nothing for a Backlog task handed to its machine at launch: the chip names it", () => {
     for (const planning of [true, false]) {
-      expect(launchElsewhere(atLaunch, planning, "session", "#237")).toEqual({
-        blocker: null,
-        status: {
-          level: "warning",
-          headline: "This hands #237 to engine first.",
-          detail: "The session runs on engine, and the task stays there until you pull it back.",
-        },
-      });
+      expect(launchElsewhere(atLaunch, planning)).toEqual({ blocker: null, status: null });
     }
-    expect(launchElsewhere(atLaunch, false).status?.headline).toBe("This hands the task to engine first.");
-    expect(launchElsewhere(atLaunch, true, "t3").status?.detail).toBe(
-      "The thread runs on engine, and the task stays there until you pull it back.",
-    );
   });
 
   it("lets a planning thread on a Planned task run here, with a warning that it runs here", () => {
