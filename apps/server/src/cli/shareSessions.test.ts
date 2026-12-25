@@ -111,7 +111,8 @@ describe("share-sessions with only RUNNER_HOME set", () => {
     expect(createSessionSharingFile(named).read()).toBe(false);
     expect(runShareSessionsCommand(["on"])).toBe(0);
     expect(createSessionSharingFile(named).read()).toBe(true);
-    expect(readdirSync(user)).toEqual(["named"]);
+    // Not the whole home: on Windows, restricting the file starts PowerShell, which makes AppData there.
+    expect(existsSync(defaultHomeDir("runner", user))).toBe(false);
   });
 
   it("leaves the default folder's switch and store alone", () => {
