@@ -633,8 +633,15 @@ describe("a machine of a server with several boards", { timeout: 30_000 }, () =>
       const { fleet } = boardCtx(server, id).integrations;
       const request = fleet.request.bind(fleet);
       const asked = vi.fn<() => void>();
-      vi.spyOn(fleet, "request").mockImplementation((machineId, path, ...rest) => {
+      // One read goes through first: a board that couldn't read the log yet has said so, and says it only once.
+      let read = false;
+      vi.spyOn(fleet, "request").mockImplementation(async (machineId, path, ...rest) => {
         if (!path.startsWith(FLEET_CHANGES_PATH)) return request(machineId, path, ...rest);
+        if (!read) {
+          const answer = await request(machineId, path, ...rest);
+          read = true;
+          return answer;
+        }
         asked();
         return reading;
       });
