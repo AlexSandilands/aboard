@@ -24,12 +24,13 @@ const file = (filename: string, patch: string | null = "@@ -1,1 +1,2 @@\n+x", ov
 
 /**
  * GitHub's compares of a PR reviewed at `old` and now at `new`: `delta` between the two, `before` and `after` against the
- * base branch, which forked at `mergeBase` each time.
+ * base branch, which forked at `mergeBase` each time, and `base` what the base branch changed between those two.
  */
 function changes(input: {
   delta: File[] | GithubApiError;
   before?: File[];
   after?: File[];
+  base?: File[];
   status?: string;
   mergeBase?: [string, string];
 }) {
@@ -37,6 +38,7 @@ function changes(input: {
   const answers: Record<string, unknown> = {
     "old...new": input.delta instanceof Error ? input.delta : { status: input.status ?? "ahead", files: input.delta },
     "main...old": { status: "ahead", merge_base_commit: { sha: was }, files: input.before ?? [] },
+    [`${was}...${is}`]: { status: "ahead", files: input.base ?? [] },
     "main...new": { status: "ahead", merge_base_commit: { sha: is }, files: input.after ?? [] },
   };
   const rest = async (_at: unknown, path: string) => {
@@ -79,6 +81,7 @@ describe("changesSince", () => {
       before: [file("both.ts", "@@ -10,3 +10,4 @@\n+mine"), file("fixed.ts", "+a")],
       // The base's own lines moved the hunk, and nothing else.
       after: [file("both.ts", "@@ -14,3 +14,4 @@\n+mine"), file("fixed.ts", "+a\n+fix")],
+      base: [file("both.ts", "@@ -2 +2,2 @@\n+base"), file("elsewhere.ts", "+base"), file("logo.png", null)],
       delta: [file("both.ts", "+base"), file("elsewhere.ts", "+base"), file("logo.png", null), file("fixed.ts")],
     });
     expect(paths(result)).toEqual(["fixed.ts"]);
@@ -90,10 +93,44 @@ describe("changesSince", () => {
       mergeBase: ["fork", "main-now"],
       before: [file("both.ts", "+mine")],
       after: [file("both.ts", "+mine\n+fix")],
+      base: [file("both.ts", "+base")],
       delta: [file("both.ts", "+base\n+fix")],
     });
     expect(paths(result)).toEqual(["both.ts"]);
     expect(result).toMatchObject({ baseOnly: 0, baseMerged: true });
+  });
+
+  it("leaves out a base edit right beside the PR's own lines, which changes only what is around them", async () => {
+    const edit = "-const a = 1;\n+const a = 2;";
+    const result = await changes({
+      mergeBase: ["fork", "main-now"],
+      before: [file("a.ts", "@@ -1,3 +1,4 @@\n const a = 1;\n+mine();\n const b = 1;"), file("fixed.ts", "+a")],
+      after: [file("a.ts", "@@ -1,3 +1,4 @@\n const a = 2;\n+mine();\n const b = 1;"), file("fixed.ts", "+a\n+fix")],
+      base: [file("a.ts", `@@ -1,3 +1,3 @@\n${edit}\n const b = 1;`)],
+      delta: [file("a.ts", `@@ -1,4 +1,4 @@\n${edit}\n mine();\n const b = 1;`), file("fixed.ts", "+fix")],
+    });
+    expect(paths(result)).toEqual(["fixed.ts"]);
+    expect(result).toMatchObject({ baseOnly: 1, baseMerged: true });
+  });
+
+  it("shows a fix that leaves the file's own patch looking the same", async () => {
+    // The same line, moved from one repeated block to another.
+    const at = (line: number) => file("a.ts", `@@ -${line},2 +${line},3 @@\n {\n+x\n }`);
+    const move = "@@ -10,3 +10,2 @@\n {\n-x\n }\n@@ -50,2 +49,3 @@\n {\n+x\n }";
+    const heads = { before: [at(10), file("run.sh")], after: [at(50), file("run.sh")] };
+    // A change of mode alone comes without a patch.
+    const mode = file("run.sh", null, { additions: 0 });
+    const still = await changes({ ...heads, delta: [file("a.ts", move), mode] });
+    expect(paths(still)).toEqual(["a.ts", "run.sh"]);
+    expect(still).toMatchObject({ baseOnly: 0, baseMerged: false });
+
+    const merged = await changes({
+      ...heads,
+      mergeBase: ["fork", "main-now"],
+      base: [file("a.ts", "+base")],
+      delta: [file("a.ts", `+base\n${move}`), mode],
+    });
+    expect(paths(merged)).toEqual(["a.ts", "run.sh"]);
   });
 
   it("shows new, removed and renamed files, and one GitHub serves no diff for", async () => {
@@ -138,7 +175,8 @@ describe("changesSince", () => {
 
   it("can't say when a compare is at GitHub's limit of files", async () => {
     const many = Array.from({ length: 300 }, (_, i) => file(`f${i}.ts`));
-    for (const input of [{ delta: many }, { delta: [file("a.ts")], after: many }]) {
+    const merged = { delta: [file("a.ts")], mergeBase: ["fork", "main-now"] as [string, string] };
+    for (const input of [{ delta: many }, { ...merged, after: many }, { ...merged, base: many }]) {
       expect(await changes(input)).toMatchObject({ ok: false, reason: expect.stringContaining("300 files") });
     }
   });

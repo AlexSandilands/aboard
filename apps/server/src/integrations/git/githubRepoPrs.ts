@@ -2,7 +2,7 @@ import { normalizeLogin, parseReviewMarker, startsWithSailMark, type PrRef } fro
 import { z } from "zod";
 import type { OpenPrListing, PostedComment, RepoPr } from "./gitHost.ts";
 import type { GithubApi, GithubAt } from "./githubApi.ts";
-import { COMPARE_FILE_LIMIT, compareCommits, normalizePatch, repoPath } from "./githubCompare.ts";
+import { COMPARE_FILE_LIMIT, compareCommits, repoPath } from "./githubCompare.ts";
 import { isBotOf, NO_OWN_LOGINS, type OwnLogins } from "./githubSnapshot.ts";
 
 // GitHub's side of Review PRs' other-people's-PRs source (docs/features/sail.md#other-peoples-prs): the open PRs of
@@ -393,6 +393,9 @@ const RulesJson = z.array(
     })
     .loose(),
 );
+
+/** A patch with its hunk headers' line numbers dropped, so the same change on a moved base compares equal. */
+const normalizePatch = (patch: string): string => patch.replace(/^@@ -\d+(?:,\d+)? \+\d+(?:,\d+)? @@/gm, "@@");
 
 const ADD_COMMENT_MUTATION = `mutation AddPullRequestComment($input: AddCommentInput!) {
   addComment(input: $input) { commentEdge { node { id databaseId url } } }

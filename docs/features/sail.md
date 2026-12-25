@@ -2812,10 +2812,12 @@ and tool rules of one CLI's syntax ([ADR 0013](../decisions/0013-board-served-ru
 - **What changed since the reviewer's last round.** From a reviewer's second round `pr_files` and `pr_diff` also take
   `sinceLastRound: true`. The commit is the head of that reviewer's own newest round, bound in the grant
   (`PrSlice.lastReviewed`): the agent passes only the switch, and without an earlier round the option isn't offered.
-  `GitHostReads.changesSince` (`integrations/git/githubCompare.ts`) compares the two heads and leaves out every file whose
-  own patch against the base is the same at both, since only merging the base branch changed it. The result says how many
-  were left out, and when the base was merged in between, as a file both changed may show a few of the base's lines. A
-  file with no patch counts as changed. When the commit is gone or was rewritten (a force-push), or a compare reaches
+  `GitHostReads.changesSince` (`integrations/git/githubCompare.ts`) compares the two heads. While the
+  base hasn't moved, every changed file is shown. When the base was merged in between, a file only that changed is left
+  out: one the pull request changes at neither head, or one whose edits since are the same added and removed lines as the
+  base's own, while the pull request's stayed the same. In doubt a file is shown. The result says how many were left out,
+  and when the base was merged in between, as a file both changed may show a few of the base's lines. A file with no patch
+  that the pull request changes is always shown. When the commit is gone or was rewritten (a force-push), or a compare reaches
   GitHub's limit of 300 files, the tool says why and sends the reviewer to the whole diff.
 - **The other-people's-PR set** (`repoPrReview`): the same four, plus `pr_threads(page?)` (every review thread,
   resolved or not, each comment with its id and author, Sail's own threads marked, read through

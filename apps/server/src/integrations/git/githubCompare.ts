@@ -49,10 +49,7 @@ const CompareJson = z
       .optional(),
   })
   .loose();
-export type GithubCompare = z.infer<typeof CompareJson>;
-
-/** A patch with its hunk headers' line numbers dropped, so the same change on a moved base compares equal. */
-export const normalizePatch = (patch: string): string => patch.replace(/^@@ -\d+(?:,\d+)? \+\d+(?:,\d+)? @@/gm, "@@");
+type GithubCompare = z.infer<typeof CompareJson>;
 
 /** GitHub serves at most 300 files in a compare; past that it can't tell. */
 export const COMPARE_FILE_LIMIT = 300;
@@ -81,18 +78,25 @@ export async function compareCommits(
 
 const atLimit = (c: GithubCompare): boolean => (c.files ?? []).length >= COMPARE_FILE_LIMIT;
 
-/** Each file of a compare with its change, by path; null for a change GitHub serves no patch for, which equals none. */
-const changesByPath = (c: GithubCompare): Map<string, string | null> =>
+/**
+ * Each file of a compare by path, with the lines it adds and removes: where they are and what is around them moves with
+ * the base branch. Null when GitHub serves no patch, so nobody can tell.
+ */
+const editsByPath = (c: GithubCompare): Map<string, string | null> =>
   new Map(
     (c.files ?? []).map((f) => [
       f.filename,
-      f.patch === undefined ? null : `${f.previous_filename ?? ""}\n${normalizePatch(f.patch)}`,
+      f.patch === undefined
+        ? null
+        : [f.previous_filename ?? "", ...f.patch.split("\n").filter((line) => /^[+-]/.test(line))].join("\n"),
     ]),
   );
 
 /**
  * The files of a pull request that changed from `since`, an earlier head of it, to `head`, each with its diff between
- * the two. A file whose change against the base branch is the same at both only moved with the base, so it is left out.
+ * the two. When the base branch was merged in between, a file only that changed is left out: one the pull request changes
+ * at neither head, or one whose edits since are the base's own while the pull request's stayed the same. In doubt a file
+ * is shown: a line of the base's costs a reviewer less than a fix they never see.
  */
 export async function changesSince(
   api: Pick<GithubApi, "rest">,
@@ -111,25 +115,43 @@ export async function changesSince(
   if (delta.status !== "ahead" && delta.status !== "identical") {
     return { ok: false, reason: "the branch was rewritten since (a force-push), so that commit isn't in it any more" };
   }
+  const overLimit = {
+    ok: false,
+    reason: `GitHub compares at most ${COMPARE_FILE_LIMIT} files, and there are more`,
+  } as const;
+  if (atLimit(delta)) return overLimit;
+  const parsed = z.array(GithubFileJson).safeParse(delta.files ?? []);
+  if (!parsed.success) throw new Error("GitHub returned an unexpected compare shape");
+
   const [before, after] = await Promise.all([
     compareCommits(api, ref, baseRef, since),
     compareCommits(api, ref, baseRef, head),
   ]);
-  if ([delta, before, after].some(atLimit)) {
-    return { ok: false, reason: `GitHub compares at most ${COMPARE_FILE_LIMIT} files, and there are more` };
+  const from = before.merge_base_commit?.sha;
+  const to = after.merge_base_commit?.sha;
+  // The base didn't move, so every change is the author's, even one that leaves the file's patch looking the same.
+  if (!from || !to || from === to) {
+    return { ok: true, files: parsed.data.map(toHostFile), baseOnly: 0, baseMerged: from !== to };
   }
-  const parsed = z.array(GithubFileJson).safeParse(delta.files ?? []);
-  if (!parsed.success) throw new Error("GitHub returned an unexpected compare shape");
-  const was = changesByPath(before);
-  const is = changesByPath(after);
-  const same = (path: string): boolean => was.get(path) === is.get(path) && was.get(path) !== null;
+  const base = await compareCommits(api, ref, from, to);
+  if ([before, after, base].some(atLimit)) return overLimit;
+
+  const was = editsByPath(before);
+  const is = editsByPath(after);
+  const moved = editsByPath(base);
+  const edits = editsByPath(delta);
+  const known = (a: string | null | undefined, b: string | null | undefined): boolean =>
+    typeof a === "string" && a === b;
+  const onlyBase = (path: string): boolean =>
+    (!was.has(path) && !is.has(path)) ||
+    (known(was.get(path), is.get(path)) && known(edits.get(path), moved.get(path)));
   const changed = parsed.data.filter(
-    (f) => !same(f.filename) || (f.previous_filename !== undefined && !same(f.previous_filename)),
+    (f) => !onlyBase(f.filename) || (f.previous_filename !== undefined && !onlyBase(f.previous_filename)),
   );
   return {
     ok: true,
     files: changed.map(toHostFile),
     baseOnly: parsed.data.length - changed.length,
-    baseMerged: before.merge_base_commit?.sha !== after.merge_base_commit?.sha,
+    baseMerged: true,
   };
 }
