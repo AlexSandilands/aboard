@@ -702,6 +702,10 @@ export function providerOfTarget(target: string | null | undefined): ProviderId 
  */
 export const isProviderItem = (target: string): boolean => target === `agents.providers.${providerOfTarget(target)}`;
 
+/** Whether a target is a machine's row in a provider's detail, which a search of its machines can leave out. */
+export const isProviderMachineRow = (target: string): boolean =>
+  providerOfTarget(target) !== null && /\.(cli-path|connection|mcp)$/.test(target);
+
 /** Sections that only exist in the desktop app. */
 export const DESKTOP_ONLY_SECTIONS: ReadonlySet<string> = new Set(["board.desktop"]);
 

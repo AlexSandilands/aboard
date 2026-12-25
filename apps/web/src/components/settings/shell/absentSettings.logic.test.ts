@@ -1,7 +1,17 @@
-import type { GithubStatus, OldBoardsView } from "@repo/contracts";
+import { type GithubStatus, type MachineBoardAccess, OFFERED_PROVIDERS, type OldBoardsView } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
 import { absentSettings, type ServerFacts } from "./absentSettings.logic";
 import { settingsIndex } from "./settingsIndex.logic";
+
+/** One machine, with every provider's CLI. */
+const boardAccess = [
+  {
+    machineId: "m1",
+    needsUpdate: false,
+    providers: OFFERED_PROVIDERS.map((provider) => ({ provider, state: "connected" })),
+  },
+] as MachineBoardAccess[];
+const switched = (enabled: boolean) => OFFERED_PROVIDERS.map((id) => ({ id, enabled }));
 
 const facts = (over: Partial<ServerFacts> = {}): ServerFacts => ({
   signIn: "local",
@@ -9,6 +19,8 @@ const facts = (over: Partial<ServerFacts> = {}): ServerFacts => ({
   oldBoards: { data: { found: false } as OldBoardsView, error: null },
   move: { move: null, arrived: null, movedTo: null },
   github: undefined,
+  providers: switched(true),
+  boardAccess,
   thisComputer: false,
   ...over,
 });
@@ -48,6 +60,24 @@ describe("absentSettings", () => {
     expect(absent("none", null)).toBe(true);
   });
 
+  it("leaves out what a provider's page only has while it is on, and keeps its switch and its machines", () => {
+    const off = absentSettings(facts({ providers: switched(false) }));
+    const on = absentSettings(facts());
+    const rows = [
+      "codex.handoff-menus",
+      "codex.mcp",
+      "t3-code.handoff-menus",
+      "t3-code.open-links-in",
+      "t3-code.agent-threads",
+    ];
+    for (const row of rows)
+      expect([row, off.has(`agents.providers.${row}`), on.has(`agents.providers.${row}`)]).toEqual([row, true, false]);
+    for (const row of ["codex", "codex.cli-path", "t3-code", "t3-code.connection"])
+      expect(off.has(`agents.providers.${row}`)).toBe(false);
+    // Board access has no row while no machine has the CLI.
+    expect(absentSettings(facts({ boardAccess: [] })).has("agents.providers.codex.mcp")).toBe(true);
+  });
+
   it("has the line of the move there is, and no second move beside it", () => {
     const movedTo = {
       address: "https://new.example.com",
@@ -61,6 +91,7 @@ describe("absentSettings", () => {
 
   it("names only settings the index has", () => {
     const ids = new Set(settingsIndex().map((entry) => entry.id));
-    expect([...absentSettings(facts())].filter((id) => !ids.has(id))).toEqual([]);
+    const all = [...absentSettings(facts()), ...absentSettings(facts({ providers: switched(false) }))];
+    expect(all.filter((id) => !ids.has(id))).toEqual([]);
   });
 });

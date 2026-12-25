@@ -15,6 +15,7 @@ import {
   pageOfPath,
   parseSettingsTarget,
   isProviderItem,
+  isProviderMachineRow,
   providerOfTarget,
   redirectSettingsTarget,
   sectionOf,
@@ -260,6 +261,16 @@ describe("what a target selects", () => {
     expect(isProviderItem("agents.providers.codex.cli-path")).toBe(false);
     expect(isProviderItem("agents.providers.t3-code.connection")).toBe(false);
     expect(isProviderItem("agents.providers")).toBe(false);
+  });
+
+  it("tells the rows of a machine from what is the same on every one", () => {
+    expect(isProviderMachineRow("agents.providers.codex.cli-path")).toBe(true);
+    expect(isProviderMachineRow("agents.providers.machine-devbox.codex.cli-path")).toBe(true);
+    expect(isProviderMachineRow("agents.providers.t3-code.connection")).toBe(true);
+    expect(isProviderMachineRow("agents.providers.claude-code.mcp")).toBe(true);
+    expect(isProviderMachineRow("agents.providers.codex")).toBe(false);
+    expect(isProviderMachineRow("agents.providers.codex.handoff-menus")).toBe(false);
+    expect(isProviderMachineRow("integrations.github.connection")).toBe(false);
   });
 
   it("reads the automation a target picks, but not the page's own rows", () => {

@@ -37,7 +37,7 @@ import {
   SettingsSectionHeader,
   StatusDot,
 } from "../shell/settingsLayout";
-import { isProviderItem, providerOfTarget } from "../shell/settingsNav.logic";
+import { isProviderItem, isProviderMachineRow, providerOfTarget } from "../shell/settingsNav.logic";
 import { BoardAccess, StatusText } from "./BoardAccess";
 import { orderFleet } from "./machineProviders.logic";
 import { ProviderIcon } from "./ProviderIcon";
@@ -96,6 +96,8 @@ export function ProvidersSection({ settings }: { settings: ProvidersSettings }) 
     const offered = id !== null && PROVIDERS[id].offered;
     if (offered) setPicked(id);
     split.follow(offered && !isProviderItem(target.id));
+    // The row it leads to may be of a machine the search leaves out.
+    if (isProviderMachineRow(target.id)) setSearch(NO_ROW_SEARCH);
   }
 
   const on = (id: ProviderId) => settings.providers.some((p) => p.id === id && p.enabled);

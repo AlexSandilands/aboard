@@ -1,4 +1,13 @@
-import type { Backups, CurrentServerMove, GithubStatus, OldBoardsView, SessionInfo } from "@repo/contracts";
+import {
+  type Backups,
+  type CurrentServerMove,
+  type GithubStatus,
+  type MachineBoardAccess,
+  OFFERED_PROVIDERS,
+  type OldBoardsView,
+  type ProviderSetting,
+  type SessionInfo,
+} from "@repo/contracts";
 import { oldBoardsState } from "../boards/boardFiles.logic";
 import { ghInUse } from "../githubApp.logic";
 
@@ -9,6 +18,8 @@ export interface ServerFacts {
   oldBoards: { data: OldBoardsView | undefined; error: Error | null };
   move: CurrentServerMove | undefined;
   github: GithubStatus | undefined;
+  providers: readonly Pick<ProviderSetting, "id" | "enabled">[] | undefined;
+  boardAccess: readonly MachineBoardAccess[] | undefined;
   /** Whether the Cortex page offers this computer. */
   thisComputer: boolean;
 }
@@ -23,6 +34,8 @@ export function absentSettings({
   oldBoards,
   move,
   github,
+  providers,
+  boardAccess,
   thisComputer,
 }: ServerFacts): ReadonlySet<string> {
   const old = oldBoardsState(oldBoards);
@@ -45,5 +58,19 @@ export function absentSettings({
     "server.fleet.this-computer": thisComputer,
     "integrations.github.gh": ghInUse(github) !== null,
   };
+  // A switched-off provider's page has only its switch and its machines.
+  for (const id of OFFERED_PROVIDERS) {
+    const on = providers?.some((p) => p.id === id && p.enabled) ?? false;
+    const row = `agents.providers.${id}`;
+    shown[`${row}.handoff-menus`] = on;
+    if (id === "t3-code") {
+      shown[`${row}.open-links-in`] = on;
+      shown[`${row}.agent-threads`] = on;
+    } else {
+      // Board access lists the machines that have it.
+      shown[`${row}.mcp`] =
+        on && (boardAccess ?? []).some((m) => m.providers.some((p) => p.provider === id && p.state !== "absent"));
+    }
+  }
   return new Set(Object.keys(shown).filter((id) => !shown[id]));
 }

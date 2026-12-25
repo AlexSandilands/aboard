@@ -29,14 +29,42 @@ export interface Camera {
   y: number;
 }
 
+/** The map from the start: all of it. */
+export const HOME: Camera = { k: 1, x: 0, y: 0 };
+
 interface Size {
   width: number;
   height: number;
 }
+export interface Zoom {
+  min: number;
+  max: number;
+}
+/** How far out and in the map goes: cards stay about their size, lights go on until they are boxes. */
+export const zoomLimits = (l: Pick<MapLayout, "boxesAt">, cards: boolean): Zoom =>
+  cards ? { min: 0.6, max: 2 } : { min: 0.7, max: l.boxesAt * 1.35 };
+
 /** The camera once the map's room has another size: as far in, with the same part of the map in the middle. */
 export function keepMiddle({ k, x, y }: Camera, from: Size, to: Size): Camera {
   const along = (at: number, was: number, is: number) => is / 2 - (((was / 2 - at) / k) * is * k) / was;
   return { k, x: along(x, from.width, to.width), y: along(y, from.height, to.height) };
+}
+
+/** What the map was drawn of: `of` is what the user chose to see. */
+export interface Drawn extends Size {
+  of: string;
+}
+
+/**
+ * The camera for a map drawn again. Something else the user chose to see starts over. Otherwise machines came, went or
+ * changed, also from lights into cards or back: it stays as far in as the map now goes, with the same middle.
+ */
+export function cameraFor(camera: Camera, was: Drawn | null, is: Drawn, { min, max }: Zoom): Camera {
+  if (was?.of !== is.of) return HOME;
+  const k = Math.min(max, Math.max(min, camera.k));
+  const about = (at: number, size: number) => size / 2 - ((size / 2 - at) / camera.k) * k;
+  const within = k === camera.k ? camera : { k, x: about(camera.x, was.width), y: about(camera.y, was.height) };
+  return was.width === is.width && was.height === is.height ? within : keepMiddle(within, was, is);
 }
 
 /** A light close in, where it is a box. */

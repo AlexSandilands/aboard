@@ -19,7 +19,7 @@ import { Button } from "~/components/ui/button";
 import { cn } from "~/lib/utils";
 import { MachineTile, Orb, STATUS_DOT } from "./look";
 import type { MachineSearch } from "./MachineSearch";
-import { CARDS_UP_TO, CORTEX, matches, type CortexHome, type MachineView } from "./machines.logic";
+import { CARDS_UP_TO, chosenOnMap, CORTEX, matches, type CortexHome, type MachineView } from "./machines.logic";
 import { constellation, fan, type MapLayout, narrowed as few, nearestSpot, nextStop, tabStop } from "./mapLayout.logic";
 import { type Level, useMapCamera } from "./useMapCamera";
 import { orbScale, useMapSky } from "./useMapSky";
@@ -78,8 +78,7 @@ export function CortexMap({
     layout,
     width,
     cards,
-    // Agents that start or stop change what a filter leaves: only the user's own change of it starts over.
-    `${cards} ${without ? `${filter} ${query.trim().toLowerCase()}` : ""}`,
+    chosenOnMap({ query, filter, only }),
   );
   // What this render put on the map isn't anywhere on it yet.
   useLayoutEffect(settle);
