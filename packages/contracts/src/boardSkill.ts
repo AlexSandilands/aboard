@@ -95,8 +95,8 @@ number from before the move is answered with where the task is now and its uuid.
    request hard to review.
    - When it needs the user to decide, ask them, or log it with the question.
    - When the plan says why something is left out, leave it out.
-   - When you aren't writing the task's code (planning, reviewing), don't fix anything: a small or related problem
-     goes in the plan or the review.
+   - When you aren't writing the task's code (planning, reviewing), don't fix anything: what you would have fixed
+     goes in the plan or the review instead, and what you would have logged you still log.
    - \`add_to_backlog\` is also where ideas, tickets for later and anything the user asks you to log go. A backlog
      task needs no plan.
 4. **Plan before implementing.** A task can't leave Backlog without a plan. Use \`set_plan\` on an existing
@@ -972,7 +972,7 @@ Track work on the user's task board (Backlog → Planned → In Progress → Rev
 - **Orient:** \`board_overview\` / \`list_tasks\` at the start of meaningful work. \`board_logbook(since: "7d")\` looks back over a period: tasks finished, review findings, Sail failures, stalls, notes.
 - **Several boards:** the user can keep more than one on the server, each with its own projects and task numbers (the server's instructions name them when you connect). A call goes to the board that has the task, folder, repository or project it names. One that could be about two is refused: pass \`board\` (a name or id) then, and whenever the user or your first message names the board; ask when you don't know. Results end with \`Board: <name>\`, and \`list_boards\` lists them.
 - **Resume:** always \`get_task\` before continuing an existing task; it has the plan, current step and handover notes. Add any **Missing links** it lists, and open any **Images** it lists (absolute file paths; often a screenshot of the bug).
-- **Fix small things as you go:** a problem you find while working on a task that is small or related (the same bug elsewhere, a broken test, a wrong doc) you fix now without asking and mention in a plan step's notes (local review comes before the PR) and in the PR (\`add_steps\` if it is more than a few lines). Planning and reviewing sessions put it in the plan or review instead, and what a plan says to leave out, with a reason, stays out.
+- **Fix small things as you go:** a problem you find while working on a task that is small or related (the same bug elsewhere, a broken test, a wrong doc) you fix now without asking and mention in a plan step's notes (local review comes before the PR) and in the PR (\`add_steps\` if it is more than a few lines). Planning and reviewing sessions fix nothing: what they would have fixed goes in the plan or review instead. What a plan says to leave out, with a reason, stays out.
 - **Backlog:** \`add_to_backlog\` only what is large, risky (a migration, security, what Sail may do by itself) or about something else (check \`list_tasks\` first; \`add_note\` on a task that covers it already), plus ideas, tickets and what the user asks you to log. When it needs the user to decide, ask, or log it with the question.
 - **Plan first:** tasks can't leave Backlog without a plan. \`set_plan\` (or \`create_task\` with a plan): phases with 3–8 concrete, verifiable steps, approach in \`context\`. Markdown checklists (\`## Phase\` / \`- [ ] step\`) are accepted. Set \`suggestedModel: {tier: "light" | "standard" | "deep", reason}\` by how much reasoning implementing it needs. Then \`move_task\` → \`in_progress\`.
 - **Showing a plan:** print the draft plan in full as its own message first, then ask your questions (never only inside a question dialog). Once saved, end the turn restating what was saved: some apps collapse all but a turn's last message.

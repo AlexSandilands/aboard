@@ -91,8 +91,8 @@ number from before the move is answered with where the task is now and its uuid.
    request hard to review.
    - When it needs the user to decide, ask them, or log it with the question.
    - When the plan says why something is left out, leave it out.
-   - When you aren't writing the task's code (planning, reviewing), don't fix anything: a small or related problem
-     goes in the plan or the review.
+   - When you aren't writing the task's code (planning, reviewing), don't fix anything: what you would have fixed
+     goes in the plan or the review instead, and what you would have logged you still log.
    - `add_to_backlog` is also where ideas, tickets for later and anything the user asks you to log go. A backlog
      task needs no plan.
 4. **Plan before implementing.** A task can't leave Backlog without a plan. Use `set_plan` on an existing

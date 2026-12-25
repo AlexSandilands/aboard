@@ -27,8 +27,10 @@ labels. Don't implement anything.
    it in a browser. A choice later steps build on (a UI direction from a mockup, say) can't go last: publish
    the mockup and get the user's pick while planning, and put the pick and the mockup link in the plan context.
    Don't limit a plan ("only change X") out of habit: the implementing agent fixes small, related problems as it
-   goes. Limit it only when there is a reason, and write the reason next to the limit. A small or related problem
-   you find while researching goes in the plan as a step; don't fix it yourself.
+   goes. Limit it only when there is a reason, and write the reason next to the limit. Don't fix what you find
+   while researching. A small or related problem goes in the plan as a step, unless it is large, risky (a migration,
+   security, what Sail may do by itself) or about something else: log that with `add_to_backlog`, after checking
+   with `list_tasks` that no task covers it already (`add_note` there instead).
 
 ## UI tasks need a screen capture step
 
