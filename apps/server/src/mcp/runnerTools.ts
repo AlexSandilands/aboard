@@ -2,6 +2,7 @@ import { AttachmentReply, CallToolReply, FoundTaskReply, MACHINE_IMAGE_PREFIX, r
 import type { CarriedFile, T3ThreadRef } from "@repo/contracts";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+import type { ZodRawShape } from "zod";
 import {
   ASK_WITHIN_MS,
   CortexUnreachableError,
@@ -10,9 +11,11 @@ import {
   unavailable,
   type CortexLink,
 } from "../fleet/runner/cortexLink.ts";
+import type { AgentBoards } from "../fleet/runner/agentBoards.ts";
 import { namedFolder } from "../fleet/runner/namedFolder.ts";
 import { messageOf } from "../integrations/util.ts";
 import { readImageFile } from "../services/attachments.ts";
+import { boardField, endedWith } from "./boardRouting.ts";
 import { errorResult, findProject, textResult, type ToolContext } from "./shared.ts";
 
 // The tools on a runner (docs/features/fleet.md#tools-on-a-machine). Agents there call 127.0.0.1, and the tools are
@@ -46,13 +49,7 @@ export const PASS_THROUGH_INSTRUCTIONS =
   "- When Cortex can't be reached, every call answers UNAVAILABLE with its address and since " +
   "when, and nothing is queued: keep working on the code, try the call again later, and tell the user if it keeps " +
   "failing. Don't make a note of it elsewhere or file the work somewhere else. An UNAVAILABLE that says the answer was " +
-  "lost means the call may have been made: read the task again before you repeat it.\n" +
-  "- The machine may work for several boards of Cortex: a call goes to the board whose task, project, folder or " +
-  "repository it names (a git worktree counts as its repository). One that names none reads the default board, and is " +
-  "refused if it would change something while several boards run, except draft_automation and suggest_change, which take " +
-  "no project: those are for the default board, as what you read before them is. Two boards can use the same task number, so when a number names a task of each, the call is refused with " +
-  "both tasks' ids: call again with the id of the one you mean. While a board can't say whether it has the number, " +
-  "the call is refused too: call again later, or with the task's id.";
+  "lost means the call may have been made: read the task again before you repeat it.";
 
 type Args = Record<string, unknown>;
 
@@ -82,11 +79,11 @@ const FOLDER_ARGUMENTS: readonly FolderArgument[] = [
 
 /**
  * Wraps every tool registered on `server` after this call, for a runner: each call is passed on to the Cortex it works
- * for (`passEveryCallOn`), or refused while it works for none.
+ * for (`passEveryCallOn`), or refused while it works for none. `boards` while that server has several.
  */
-export function guardRunnerTools(server: McpServer, tc: ToolContext): void {
+export function guardRunnerTools(server: McpServer, tc: ToolContext, boards: AgentBoards | null): void {
   const cortex = tc.ctx.runner?.cortex() ?? null;
-  if (cortex) return passEveryCallOn(server, tc, cortex);
+  if (cortex) return passEveryCallOn(server, tc, cortex, boards);
   const refusal =
     `UNAVAILABLE: ${tc.services.settings.get().machineName} isn't connected to a board yet, so nothing on a board can ` +
     "be read or changed from here. Ask the user to connect it: they choose Add machine on their board in Cortex and " +
@@ -102,8 +99,10 @@ export function guardRunnerTools(server: McpServer, tc: ToolContext): void {
  * names on this machine is turned into what Cortex knows: a folder into its project, the image files it names into
  * their bytes, a session the board opened here into its terminal; and the images of a task Cortex names are fetched
  * and saved here, so the agent can open them. While Cortex can't be reached, every call is refused and nothing queued.
+ * While the server has several boards, every tool takes `board` and each answer ends with the board it is from, as
+ * Cortex's own do (`withBoards`); the front door has picked the board by then.
  */
-function passEveryCallOn(server: McpServer, tc: ToolContext, cortex: CortexLink): void {
+function passEveryCallOn(server: McpServer, tc: ToolContext, cortex: CortexLink, boards: AgentBoards | null): void {
   const { services, ctx } = tc;
   const machine = () => services.settings.get().machineName;
 
@@ -274,10 +273,16 @@ function passEveryCallOn(server: McpServer, tc: ToolContext, cortex: CortexLink)
 
   const register = server.registerTool.bind(server) as (...args: unknown[]) => unknown;
   // Every call goes to Cortex: this machine keeps no copy of a task to answer one on (ADR 0042).
-  server.registerTool = ((name: string, config: { inputSchema?: unknown }) =>
-    register(name, config, (args: Args) => {
-      // A tool with no input is called with only the request's extras, and names no task.
-      if (!config.inputSchema) return passOn(name, {});
-      return passOn(name, args ?? {});
-    })) as typeof server.registerTool;
+  server.registerTool = ((name: string, config: { inputSchema?: ZodRawShape }) =>
+    register(
+      name,
+      boards ? { ...config, inputSchema: { ...config.inputSchema, board: boardField } } : config,
+      async (args: Args) => {
+        // A tool with no input is called with only the request's extras, and names no task. Which board it is for is
+        // settled, and the tool there knows no `board`.
+        const { board: _board, ...own } = config.inputSchema ? (args ?? {}) : {};
+        const result = await passOn(name, own);
+        return boards?.line ? endedWith(result, boards.line) : result;
+      },
+    )) as typeof server.registerTool;
 }

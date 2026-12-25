@@ -64,7 +64,7 @@ modules everything uses (`errors.ts`, `bus.ts`, `sse.ts`, `logging.ts`, `private
   Cortex's calls go back through that connection into the runner's own app, so a new Fleet call needs nothing for it.
   What a machine asks over it is `ask` frames
   ([ADR 0042](../../docs/decisions/0042-runners-pass-every-call-through-to-cortex.md)): its agents' MCP calls passed
-  through (`callTool`), which board such a call is for (`chooseBoard`, the server's own to answer, in
+  through (`callTool`), which board such a call is for and which boards there are (`chooseBoard` and `boards`, the server's own to answer, in
   `boards/boardMachines.ts`), and a task's image, a task found by its number, a start's last check, a task's links and a run's
   tools (`attachment`, `findTask`, `startCheck`, `taskLinks`, `callRunTool`, `findRunPr`). Answer one only through
   `fleetSync.ask` (`answer` in `fleet/cortex/sync.ts`), for a board that lists the machine, never by acting on what

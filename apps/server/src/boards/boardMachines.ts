@@ -1,6 +1,7 @@
 import {
   ChooseBoardParams,
   FLEET_FENCES_PATH,
+  type BoardsReply,
   type ChooseBoardReply,
   type FenceFloors,
   type OwnSailLimits,
@@ -15,7 +16,7 @@ import { sharedFieldsOf, type ServerMachineRecord, type SharedMachineFields } fr
 import { createMachineConnections, storedEpochs, type MachineConnections } from "../fleet/cortex/connections.ts";
 import { readDescriptor } from "../fleet/cortex/fleetClient.ts";
 import { logInfo, messageOf, type Logger } from "../integrations/util.ts";
-import { chooseBoardForMachine } from "../mcp/boardRouting.ts";
+import { boardNames, chooseBoardForMachine, hasSeveral } from "../mcp/boardRouting.ts";
 import type { ServerStore } from "./store.ts";
 import type { Boards } from "./types.ts";
 
@@ -187,7 +188,18 @@ export function createSharedMachines(deps: SharedMachinesDeps): SharedMachines {
     if ("refused" in choice) return choice;
     const chosen = running.find((b) => b.id === choice.boardId);
     if (!chosen) throw new Error(`There is no board ${choice.boardId} on this server that runs now`);
-    return { store: chosen.ctx.instanceId === machine.knownAs ? null : chosen.id };
+    const { line } = choice;
+    return {
+      store: chosen.ctx.instanceId === machine.knownAs ? null : chosen.id,
+      ...(line ? { line } : {}),
+      ...(params.board?.trim() ? { byBoard: true } : {}),
+    };
+  };
+
+  /** The boards an agent that connects through a machine is told of (`boards`), while there are several. */
+  const boardsFor = (instanceId: string, name: string): BoardsReply => {
+    if (!repo.byInstance(instanceId)) throw new Error(`This server doesn't have ${name} as a machine`);
+    return { names: hasSeveral(deps.boards()) ? boardNames(deps.boards()) : null };
   };
 
   const connections = createMachineConnections({
@@ -212,6 +224,7 @@ export function createSharedMachines(deps: SharedMachinesDeps): SharedMachines {
       ? {
           ask: async ({ device, instanceId, connection, chosen }, boardId, method, params) => {
             if (method === "chooseBoard") return chooseFor(instanceId, device.name, ChooseBoardParams.parse(params));
+            if (method === "boards") return boardsFor(instanceId, device.name);
             const running = deps.running();
             const knownAs = repo.byInstance(instanceId)?.knownAs ?? null;
             let board = askedBoard(running, { boardId, knownAs, own: deps.boardOfDevice(device.id) });
