@@ -11,8 +11,8 @@ import {
   standaloneRunner,
   type ServiceSwitches,
 } from "@repo/contracts";
-import { oldBoardHomeOf, serviceRunnerHome } from "../config.ts";
-import { runConnectCommand } from "../cli/connect.ts";
+import { loadConfig, oldBoardHomeOf, serviceRunnerHome } from "../config.ts";
+import { defaultDeps as connectDeps, runConnectCommand } from "../cli/connect.ts";
 import { createConnectionFile } from "../fleet/runner/connectionFile.ts";
 import { runServiceCommand } from "./cli.ts";
 import { readSwitches, writeSwitches } from "./switches.ts";
@@ -204,7 +204,8 @@ function defaultDeps(): SetupDeps {
       : null,
     out: (line) => console.log(line),
     service: (args) => runServiceCommand(args),
-    connect: (args) => runConnectCommand(args),
+    // The service's runner, which never goes by `RUNNER_HOME`: it is the one that has to find the connection.
+    connect: (args) => runConnectCommand(args, connectDeps(loadConfig(env, ["--runner"]))),
     connectedTo: () => {
       const connection = createConnectionFile(runnerHome).read();
       return connection ? { name: connection.board.name, url: connection.url } : null;

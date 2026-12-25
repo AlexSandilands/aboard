@@ -497,7 +497,10 @@ survives, and the file isn't written again, so a read can't undo another process
 there is logged and tried again on the next read; the DACL is never made wider, though one that failed only at the
 check read back may already be restricted. The runner keeps a connection it
 couldn't save what the board's welcome said in memory, and warns). The runner looks at that file every 2 seconds, so it needs no restart. `connect status` says how the connection is and
-`connect stop` ends it and forgets the credential.
+`connect stop` ends it and forgets the credential. The
+command works on the runner `HOME` and `PORT` name, else the one `RUNNER_HOME` and `RUNNER_PORT` do, else the default
+(`runnerCommandConfig` in `config.ts`); `setup` always connects the service's runner, which doesn't go by `RUNNER_HOME`.
+`connect status` and `connect stop` never make the folder or open the runner's database.
 
 **A script** can make the credential itself (`POST /api/devices {"kind":"runner","name":"…"}`, or **Make a credential by
 hand** on the [Sign-in & devices page](cortex.md#the-devices-page)) and pipe its `token` into `connect <address>`. The machine has

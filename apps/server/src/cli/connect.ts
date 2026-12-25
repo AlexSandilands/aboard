@@ -1,3 +1,4 @@
+import { mkdirSync } from "node:fs";
 import { createInterface } from "node:readline/promises";
 import {
   BRAND,
@@ -10,7 +11,7 @@ import {
   machineProtocolCompatible,
   type PairedBoard,
 } from "@repo/contracts";
-import { loadConfig, type Config } from "../config.ts";
+import { runnerCommandConfig, type Config } from "../config.ts";
 import { createContext } from "../context.ts";
 import { instanceIdOf } from "../instance.ts";
 import { createConnectionFile, credentialId } from "../fleet/runner/connectionFile.ts";
@@ -133,6 +134,8 @@ async function connect(url: string, given: string | undefined, deps: ConnectDeps
       `No code given. Make one on the board under Add machine, then run \`${SERVER_LAUNCHER_NAME} connect ${url} <code>\`.`,
     );
   }
+  // Only now: `status` and `stop` never make the folder, nor does a call that ends before this.
+  mkdirSync(config.homeDir, { recursive: true });
   const { name } = thisMachine(config);
   const requireSameBoard = (instanceId: string): void => {
     const other = file.read()?.board;
@@ -258,8 +261,9 @@ async function askForCode(): Promise<{ secret: string; shown: boolean }> {
   }
 }
 
-const defaultDeps = (): ConnectDeps => ({
-  config: loadConfig(process.env, ["--runner"]),
+/** `config`: the runner it is about, when the caller has chosen it; else the one the environment names. */
+export const defaultDeps = (config: Config = runnerCommandConfig()): ConnectDeps => ({
+  config,
   readSecret: askForCode,
   out: (line) => console.log(line),
 });
