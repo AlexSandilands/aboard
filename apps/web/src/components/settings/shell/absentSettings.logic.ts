@@ -5,6 +5,7 @@ import {
   type MachineBoardAccess,
   OFFERED_PROVIDERS,
   type OldBoardsView,
+  PROVIDERS,
   type ProviderSetting,
   type SessionInfo,
 } from "@repo/contracts";
@@ -20,6 +21,8 @@ export interface ServerFacts {
   github: GithubStatus | undefined;
   providers: readonly Pick<ProviderSetting, "id" | "enabled">[] | undefined;
   boardAccess: readonly MachineBoardAccess[] | undefined;
+  /** Whether any machine has joined. */
+  anyMachine: boolean;
   /** Whether the Cortex page offers this computer. */
   thisComputer: boolean;
 }
@@ -36,6 +39,7 @@ export function absentSettings({
   github,
   providers,
   boardAccess,
+  anyMachine,
   thisComputer,
 }: ServerFacts): ReadonlySet<string> {
   const old = oldBoardsState(oldBoards);
@@ -58,10 +62,11 @@ export function absentSettings({
     "server.fleet.this-computer": thisComputer,
     "integrations.github.gh": ghInUse(github) !== null,
   };
-  // A switched-off provider's page has only its switch and its machines.
+  // A switched-off provider's page has only its switch and its machines, which each have a row there.
   for (const id of OFFERED_PROVIDERS) {
     const on = providers?.some((p) => p.id === id && p.enabled) ?? false;
     const row = `agents.providers.${id}`;
+    shown[PROVIDERS[id].cli ? `${row}.cli-path` : `${row}.connection`] = anyMachine;
     shown[`${row}.handoff-menus`] = on;
     if (id === "t3-code") {
       shown[`${row}.open-links-in`] = on;

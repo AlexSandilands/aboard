@@ -21,6 +21,7 @@ const facts = (over: Partial<ServerFacts> = {}): ServerFacts => ({
   github: undefined,
   providers: switched(true),
   boardAccess,
+  anyMachine: true,
   thisComputer: false,
   ...over,
 });
@@ -78,6 +79,19 @@ describe("absentSettings", () => {
     expect(absentSettings(facts({ boardAccess: [] })).has("agents.providers.codex.mcp")).toBe(true);
   });
 
+  it("leaves out the machines' rows until the first machine joins, and keeps what is the app's own", () => {
+    const none = absentSettings(facts({ boardAccess: [], anyMachine: false }));
+    const joined = absentSettings(facts());
+    for (const row of ["claude-code.cli-path", "codex.cli-path", "antigravity.cli-path", "t3-code.connection"])
+      expect([row, none.has(`agents.providers.${row}`), joined.has(`agents.providers.${row}`)]).toEqual([
+        row,
+        true,
+        false,
+      ]);
+    for (const row of ["codex", "codex.handoff-menus", "t3-code", "t3-code.open-links-in", "t3-code.agent-threads"])
+      expect([row, none.has(`agents.providers.${row}`)]).toEqual([row, false]);
+  });
+
   it("has the line of the move there is, and no second move beside it", () => {
     const movedTo = {
       address: "https://new.example.com",
@@ -91,7 +105,10 @@ describe("absentSettings", () => {
 
   it("names only settings the index has", () => {
     const ids = new Set(settingsIndex().map((entry) => entry.id));
-    const all = [...absentSettings(facts()), ...absentSettings(facts({ providers: switched(false) }))];
+    const all = [
+      ...absentSettings(facts()),
+      ...absentSettings(facts({ providers: switched(false), anyMachine: false })),
+    ];
     expect(all.filter((id) => !ids.has(id))).toEqual([]);
   });
 });
