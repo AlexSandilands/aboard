@@ -17,6 +17,8 @@ import { asOwner } from "../test/signIn.ts";
 import { asRequester } from "../services/requester.ts";
 import { SERVER_DB_FILE } from "./onDisk.ts";
 import type { BoardHost } from "./host.ts";
+import type { Db } from "../db/database.ts";
+import type { IntegrationOverrides } from "../integrations/deps.ts";
 import { askedBoard, type MachineBoard } from "./boardMachines.ts";
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 
@@ -32,7 +34,7 @@ const quiet = { warn: () => {}, info: () => {} };
 /** `local` sign-in, as the Cortex on this computer has it: a page of its own needs no credential there (ADR 0041). */
 
 /** A whole server: a runner, or else a Cortex on this computer. */
-async function start(config: Partial<Config>): Promise<RunningServer> {
+async function start(config: Partial<Config>, overrides: IntegrationOverrides = {}): Promise<RunningServer> {
   const full = serverConfig({
     ...(config.role === "runner" ? {} : { signIn: LOCAL_SIGN_IN }),
     ...config,
@@ -47,6 +49,7 @@ async function start(config: Partial<Config>): Promise<RunningServer> {
           retryDelay: (failures) => (failures > 100 ? 60_000 : 100),
         },
       },
+      ...overrides,
     }),
   );
   let closed = false;
@@ -593,6 +596,44 @@ describe("a machine of a server with several boards", { timeout: 30_000 }, () =>
     const unnamed = await tool("add_to_backlog", { title: "Meant for the first board", general: true });
     expect(unnamed).toContain("isError");
     expect(other.services.tasks.summaries({}).map((t) => t.title)).toEqual(["Side task"]);
+  });
+
+  it("archives and moves a board with a machine connected, saving its uptime and logging no failure", async () => {
+    const lines: string[] = [];
+    const log = { warn: (line: string) => lines.push(line), info: (line: string) => lines.push(line) };
+    const server = await start({}, { log, fleet: { contact: { lookEveryMs: 10 } } });
+    const host = server.boards as BoardHost;
+    const [archived, moved, movedToo] = await Promise.all(
+      ["Archived", "Moved", "Moved too"].map(async (name) => (await host.create({ name, color: 3 })).id),
+    );
+    const runner = await start({ role: "runner" });
+    createConnectionFile((runner.ctx.config as Config).homeDir).write({
+      url: server.url,
+      token: (await credential(server)).token,
+      board: { instanceId: server.ctx.instanceId, name: "board" },
+    });
+    const all = [archived!, moved!, movedToo!];
+    for (const id of all) {
+      await until(() => expect(machinesOn(boardCtx(server, id))[0]?.connection).toBe("connected"));
+      await until(() => expect(storeOf(runner, id)).toBeDefined());
+    }
+    // Time watched since the machine was heard from, which only memory has: it is written down every 5 minutes.
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    const uptime = (id: string) =>
+      (boardCtx(server, id) as AppContext & { db: Db }).db
+        .prepare("SELECT sum(online_ms) AS online FROM machine_uptime")
+        .get() as { online: number | null };
+    for (const id of all) expect(uptime(id).online).toBeNull();
+
+    lines.length = 0;
+    await host.archive(archived!);
+    await host.moving.leave(moved!, { to: "http://cortex.test" });
+    await host.moving.leaveAll([movedToo!], { to: "http://cortex.test" }, () => {});
+    // The read of the machine's log that was open as each stopped ends now.
+    await new Promise((resolve) => setTimeout(resolve, 500));
+
+    for (const id of all) expect(uptime(id).online).toBeGreaterThan(0);
+    expect(lines.filter((line) => /couldn't|can't|failed|archived, so/.test(line))).toEqual([]);
   });
 
   it("goes on routing task numbers to the boards that run once another board is archived", async () => {

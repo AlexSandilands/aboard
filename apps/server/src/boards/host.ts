@@ -794,6 +794,7 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
         const refusals = moveRefusals(ctx);
         if (refusals.length > 0) throw new AppError("CONFLICT", refusalText(refusals), { refusals });
         const at = new Date().toISOString();
+        ctx.integrations.fleetSync.beforeReadOnly();
         store.write(() => {
           store.boards.setArchived(id, at);
           store.boards.setMoved(id, { state: "moving", to, at });
@@ -817,6 +818,7 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
         });
         if (refusals.length > 0) throw new AppError("CONFLICT", refusalText(refusals), { refusals });
         const at = new Date().toISOString();
+        for (const record of going) runtimes.get(record.id)?.ctx?.integrations.fleetSync.beforeReadOnly();
         store.write(() => {
           for (const record of going) {
             store.boards.setArchived(record.id, at);
@@ -1013,6 +1015,7 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
           );
         }
         if (ctx) await takeBackHeld(ctx, record.name);
+        ctx?.integrations.fleetSync.beforeReadOnly();
         store.write(() => store.boards.setArchived(id, new Date().toISOString()));
         reopen(id);
         logInfo(log, "boards", `archived ${record.name}`);

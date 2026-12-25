@@ -135,7 +135,7 @@ export interface FleetSyncDeps {
   bus: EventBus;
   runGit: RunGit;
   /** Notices the machines nothing is heard from (contact.ts), for as long as this runs. */
-  contact?: Pick<MachineContact, "start" | "stop">;
+  contact?: Pick<MachineContact, "start" | "stop" | "saveUptime">;
   /** Told how each round ended, so what judges a held task waits for its log after a wake. */
   freshness?: HeldFreshness;
   /** Fetches an image this server keeps only in its bucket (one restored before its images came back). */
@@ -245,6 +245,8 @@ export interface FleetSync {
   setRunCaller(call: RunCaller): void;
   start(): void;
   stop(): void;
+  /** Writes down what is still kept in memory of the board's machines, before the board becomes read-only. */
+  beforeReadOnly(): void;
 }
 
 export function createFleetSync(deps: FleetSyncDeps): FleetSync {
@@ -460,6 +462,8 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
           // for the machine makes this one do nothing.
           if (!result.more) void handBackFinished(machineId);
         } catch (error) {
+          // Its board stopped while the round was open, by being archived say: nothing failed, and nothing retries.
+          if (!running()) return;
           if (down) down.failures++;
           else {
             down = { since: now().getTime(), failures: 1 };
@@ -1129,6 +1133,10 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
       started = true;
       deps.contact?.start();
       startLoops();
+    },
+
+    beforeReadOnly() {
+      deps.contact?.saveUptime();
     },
 
     stop() {
