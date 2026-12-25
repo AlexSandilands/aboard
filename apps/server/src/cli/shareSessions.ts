@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { SERVER_LAUNCHER_NAME, shareSessionsCommand } from "@repo/contracts";
-import { loadConfig, type Config } from "../config.ts";
+import { runnerCommandConfig, type Config } from "../config.ts";
 import { createContext } from "../context.ts";
 import { createSessionSharingFile } from "../fleet/runner/sessionSharing.ts";
 import { messageOf } from "../integrations/util.ts";
@@ -74,6 +74,6 @@ export function runShareSessionsCommand(args: string[], deps: ShareSessionsDeps 
 }
 
 const defaultDeps = (): ShareSessionsDeps => ({
-  config: loadConfig(process.env, ["--runner"]),
+  config: runnerCommandConfig(),
   out: (line) => console.log(line),
 });

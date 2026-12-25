@@ -1,8 +1,9 @@
-import { existsSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { SERVER_LAUNCHER_NAME } from "@repo/contracts";
-import { afterEach, describe, expect, it } from "vitest";
-import type { Config } from "../config.ts";
+import { BRAND, SERVER_LAUNCHER_NAME, brandEnv } from "@repo/contracts";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { defaultHomeDir, type Config } from "../config.ts";
 import { createContext } from "../context.ts";
 import { SESSION_SHARING_FILE, createSessionSharingFile } from "../fleet/runner/sessionSharing.ts";
 import { runShareSessionsCommand } from "./shareSessions.ts";
@@ -74,5 +75,57 @@ describe("share-sessions", () => {
       expect(text).toContain(`${SERVER_LAUNCHER_NAME} share-sessions on`);
     }
     expect(existsSync(join(config.homeDir, SESSION_SHARING_FILE))).toBe(false);
+  });
+});
+
+describe("share-sessions with only RUNNER_HOME set", () => {
+  let user: string;
+  let named: string;
+  const said: string[] = [];
+  // The default folder is under the user's home: a throwaway one here, never the real one.
+  beforeEach(() => {
+    user = mkdtempSync(join(tmpdir(), `${BRAND.id}-share-sessions-`));
+    named = join(user, "named");
+    vi.stubEnv("HOME", user);
+    vi.stubEnv("USERPROFILE", user);
+    for (const key of ["HOME", "PORT", "RUNNER_PORT", "BIND", "ROLE", "TOKEN"]) vi.stubEnv(brandEnv(key), undefined);
+    vi.stubEnv(brandEnv("RUNNER_HOME"), named);
+    said.length = 0;
+    vi.spyOn(console, "log").mockImplementation((line: string) => void said.push(line));
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllEnvs();
+    rmSync(user, { recursive: true, force: true });
+  });
+
+  it("makes no folder for status, with the variable or without", () => {
+    expect(runShareSessionsCommand([])).toBe(0);
+    vi.stubEnv(brandEnv("RUNNER_HOME"), undefined);
+    expect(runShareSessionsCommand(["status"])).toBe(0);
+    expect(readdirSync(user)).toEqual([]);
+  });
+
+  it("switches the runner in that folder, and makes no default one", () => {
+    expect(runShareSessionsCommand(["off"])).toBe(0);
+    expect(createSessionSharingFile(named).read()).toBe(false);
+    expect(runShareSessionsCommand(["on"])).toBe(0);
+    expect(createSessionSharingFile(named).read()).toBe(true);
+    expect(readdirSync(user)).toEqual(["named"]);
+  });
+
+  it("leaves the default folder's switch and store alone", () => {
+    const usual = defaultHomeDir("runner", user);
+    mkdirSync(usual);
+    createSessionSharingFile(usual).write(false);
+    // Opened, it would fail: it is no database.
+    writeFileSync(join(usual, "data.sqlite"), "untouched");
+    const before = readdirSync(usual);
+    expect(runShareSessionsCommand(["on"])).toBe(0);
+    expect(runShareSessionsCommand(["status"])).toBe(0);
+    expect(said.join("\n")).toContain("This machine: on.");
+    expect(said.join("\n")).toContain("hasn't sent its switch");
+    expect(createSessionSharingFile(usual).read()).toBe(false);
+    expect(readdirSync(usual)).toEqual(before);
   });
 });

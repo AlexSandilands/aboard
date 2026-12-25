@@ -2287,7 +2287,8 @@ default, and a read is refused while either is off:
   from them. A machine that isn't on the server's list of machines (a second board's row for one that works for the
   first) can't be switched: `PATCH /api/fleet/:id` answers `CONFLICT` rather than leaving it sharing.
 - **The machine's own**, which only its owner sets, on the machine: `<id>-server share-sessions on|off`
-  (`cli/shareSessions.ts`; with no argument it prints both switches). It is a private file in the runner's data dir,
+  (`cli/shareSessions.ts`; with no argument it prints both switches). It works on the same runner as `connect`
+  (`runnerCommandConfig`), so with only `RUNNER_HOME` set it changes that runner's switch. It is a private file in the runner's data dir,
   `share-sessions.json` (`fleet/runner/sessionSharing.ts`), one for the machine and not per board, as
   `connection.json` is. No route, settings push or Fleet call writes it: the stores read it through
   `RunnerScope.sessionSharing`, which can only read. The runner reads it at every ask, so a change applies without a
