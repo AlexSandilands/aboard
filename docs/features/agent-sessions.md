@@ -128,12 +128,12 @@ So Cortex asks each machine, once per time it connects, about the links with no 
 - **Only the machine of the same name** is asked, and this computer's runner also about links that name no machine, which
   a board server's own computer had.
 - **Only what it has** changes. `POST /fleet/links/status` with `find: true` says of each session whether its history is
-  there (`found`, with its harness, as two may use one id), as one that never was reads as not running too; a T3 thread is there when its T3 Code answers for it.
+  there (`found`, with its harness, as two may use one id; a run of Sail's says so too, for the harness it recorded), as one that never was reads as not running too; a T3 thread is there when its T3 Code answers for it.
   The link then names that machine and gets the status. The rest stay as they were.
 - **It never reads as an agent at work.** Nothing reads the link again unless its task runs on that machine, so a running
   session is stored as `unknown` and a busy thread as `idle`, as when a task leaves a machine.
 - A machine that couldn't be asked, or whose T3 Code couldn't, is asked again after ten minutes, and all of them after a
-  restore.
+  restore, of the board or of single tasks (`restored`).
 
 ### Live status
 

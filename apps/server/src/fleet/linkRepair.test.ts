@@ -120,6 +120,47 @@ describe("links that name a machine this server doesn't have", () => {
     expect(s.link(codex.id)).toEqual(codex);
   });
 
+  it("go there by a run of Sail's only for the harness it ran on, and by one that doesn't say for none", async () => {
+    const s = await setup();
+    const { sail } = s.runner.services;
+    const runOf = (sessionId: string, provider: string | null) => {
+      const run = sail.record({
+        automation: "test",
+        candidate: { dedupeKey: sessionId, summary: "go" },
+        dryRun: false,
+      })!;
+      sail.start(run.id);
+      const model = provider ? { provider, model: null, effort: null, source: "default" } : null;
+      sail.update(run.id, { runner: "headless", sessionId, model });
+      sail.finish(run.id, {});
+    };
+    // Neither has its history there: only the run says anything.
+    runOf(NEVER_HERE, "claude-code");
+    const claude = s.session(NEVER_HERE, GONE);
+    const codex = s.session(NEVER_HERE, GONE, "codex");
+    const unsaid = "8f0c1d2e-3a4b-4c5d-8e9f-0a1b2c3d4e5f";
+    runOf(unsaid, null);
+    const either = [s.session(unsaid, GONE), s.session(unsaid, GONE, "codex")];
+    await s.connect();
+    expect(s.link(claude.id)).toMatchObject({ ref: { machine: s.now }, snapshot: { status: "finished" } });
+    for (const left of [codex, ...either]) expect(s.link(left.id)).toEqual(left);
+  });
+
+  it("are asked about again once a task is restored by itself, without a new connection", async () => {
+    const s = await setup();
+    const { id } = s.session(HERE, GONE);
+    const dump = s.board.services.backup.dump();
+    await s.connect();
+    expect(s.link(id)).toMatchObject({ ref: { machine: s.now } });
+
+    asOwner(() => s.board.services.backup.restoreTask(dump, s.task.number, { actor: "user", force: true }));
+    expect(s.link(id)).toMatchObject({ ref: { machine: GONE }, snapshot: null });
+    s.board.integrations.linkRepair.restored();
+    await s.connect();
+    expect(s.asks()).toBe(2);
+    expect(s.link(id)).toMatchObject({ ref: { machine: s.now }, snapshot: { status: "not_running" } });
+  });
+
   it("never look like an agent at work now, whatever the machine says of them", async () => {
     const s = await setup();
     s.t3.threads = [{ threadId: "th-1", snapshot: thread({ status: "working" }) }];

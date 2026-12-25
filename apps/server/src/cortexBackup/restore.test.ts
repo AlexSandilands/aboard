@@ -268,7 +268,12 @@ describe("restoring", { timeout: PROCESS_TEST_TIMEOUT }, () => {
       "Buy milk: changed",
     ]);
 
+    const askAgain = vi.spyOn(contextOf(b.s, home).integrations.linkRepair, "restored");
+    await r.tasks({ folder: "home", commit: earlier, numbers: [99] });
+    expect(askAgain).not.toHaveBeenCalled();
     const { results } = await r.tasks({ folder: "home", commit: earlier, numbers: [milk.number, bread.number, 99] });
+    // Its machines are asked about the sessions the tasks came back with.
+    expect(askAgain).toHaveBeenCalledOnce();
     expect(results.map((x) => x.ok)).toEqual([true, true, false]);
     expect(titles(b, home)).toEqual(["Buy bread", "Buy eggs", "Buy milk"]);
     expect(titles(b, main)).toEqual(["Ship it"]);

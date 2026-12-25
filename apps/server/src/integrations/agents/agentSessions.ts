@@ -664,14 +664,15 @@ export function createAgentSessionsIntegration(deps: {
   /**
    * Reads each session's status. A headless session Sail ran takes it from the run: working while the run goes,
    * finished or failed once it ended, unless the process is alive again (someone resumed it) and says so itself.
+   * `guessed`: the status is of a run that doesn't say which harness it ran on, so the session may be another's.
    */
   const read = async (
     refs: readonly AgentSessionRef[],
-  ): Promise<Map<string, { snapshot: AgentSessionSnapshot; going: boolean }>> => {
+  ): Promise<Map<string, { snapshot: AgentSessionSnapshot; going: boolean; guessed: boolean }>> => {
     const s = deps.services();
     const runs = new Map(
       refs.flatMap((ref) => {
-        const run = s.sail.runForSession(ref.sessionId);
+        const run = s.sail.runForSession(ref.sessionId, ref.harness);
         // A terminal run ends once its session opens, which then goes on in its terminal: its files say how it is.
         return run && run.runner !== "terminal" ? [[sessionKey(ref), run] as const] : [];
       }),
@@ -679,7 +680,7 @@ export function createAgentSessionsIntegration(deps: {
     const files = await reader.read(
       refs.filter((ref) => !runIsGoing(runs.get(sessionKey(ref)) ?? { status: "succeeded" })),
     );
-    const out = new Map<string, { snapshot: AgentSessionSnapshot; going: boolean }>();
+    const out = new Map<string, { snapshot: AgentSessionSnapshot; going: boolean; guessed: boolean }>();
     for (const ref of refs) {
       const key = sessionKey(ref);
       const run = runs.get(key);
@@ -691,7 +692,9 @@ export function createAgentSessionsIntegration(deps: {
         : fromRun
           ? { ...runSnapshot(run), ...(live?.title ? { title: live.title } : {}) }
           : live;
-      if (snapshot) out.set(key, { snapshot, going: !!run && runIsGoing(run) });
+      if (snapshot) {
+        out.set(key, { snapshot, going: !!run && runIsGoing(run), guessed: !!fromRun && !run.model });
+      }
     }
     return out;
   };
@@ -820,8 +823,9 @@ export function createAgentSessionsIntegration(deps: {
       const out = new Set<string>();
       const statuses = await read(refs);
       for (const ref of refs) {
-        const status = statuses.get(sessionKey(ref))?.snapshot.status;
-        const seen = status !== undefined && status !== "unknown" && status !== "not_running";
+        const got = statuses.get(sessionKey(ref));
+        const status = got?.snapshot.status;
+        const seen = !got?.guessed && status !== undefined && status !== "unknown" && status !== "not_running";
         if (seen || (await hasFiles(ref))) out.add(sessionKey(ref));
       }
       return out;

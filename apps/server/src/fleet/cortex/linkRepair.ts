@@ -26,6 +26,8 @@ export const REPAIR_RETRY_MS = 10 * 60_000;
 export interface LinkRepair {
   /** A pass of the machine's link found it connected: asked about the lost links once per time it comes up. */
   connected(machineId: string): void;
+  /** Tasks came back from a backup, whose links nothing here has asked about: every machine is asked again. */
+  restored(): void;
   stop(): void;
   /** Settles once every ask going has ended; for tests. */
   idle(): Promise<void>;
@@ -62,9 +64,9 @@ export function createLinkRepair(deps: {
   const isConnected = (machineId: string): boolean =>
     deps.fleet.list().machines.some((m) => m.id === machineId && m.connection === "connected");
 
+  const restored = () => asked.clear();
   const unsubscribe = deps.bus.subscribe((event) => {
-    // A restore brings links nothing here has asked about.
-    if (event.type === "board.reset") asked.clear();
+    if (event.type === "board.reset") restored();
     if (event.type === "fleet.changed") {
       for (const id of asked.keys()) if (!isConnected(id)) asked.delete(id);
     }
@@ -164,6 +166,7 @@ export function createLinkRepair(deps: {
       // Started a moment later, so it is listed before it can end and take itself off.
       running.set(machineId, Promise.resolve().then(ask));
     },
+    restored,
     stop: unsubscribe,
     async idle() {
       while (running.size > 0) await Promise.all(running.values());
