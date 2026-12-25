@@ -157,10 +157,10 @@ export function usedBy(
   const uses: SkillUse[] = [];
   const { settings, projects, scope, titleOf, custom } = from;
   if (settings && same(reviewSkillName(settings.reviewSkill), name)) {
-    uses.push({ label: "Tasks › Review", to: "tasks.review.skill" });
+    uses.push({ label: "Tasks › Review skill", to: "tasks.review.skill" });
   }
   if (settings && same(planSkillName(settings.planSkill), name)) {
-    uses.push({ label: "Tasks › Planning", to: "tasks.planning.skill" });
+    uses.push({ label: "Tasks › Planning skill", to: "tasks.planning.skill" });
   }
   for (const project of projects) {
     const own = [

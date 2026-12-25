@@ -272,7 +272,7 @@ export const SETTINGS_GROUPS: ReadonlyArray<SettingsGroupDef> = [
             "board skill",
             "snippet",
           ]),
-          section("tasks.suggestions", "Suggestions", ["suggested changes", "prompts", "skills", "improve", "accept"]),
+          section("tasks.suggestions", "Suggested changes", ["suggestions", "prompts", "skills", "improve", "accept"]),
         ],
       },
       {

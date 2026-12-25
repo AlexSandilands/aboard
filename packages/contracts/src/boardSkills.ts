@@ -165,10 +165,6 @@ export const MachineSkillSync = z.object({
 });
 export type MachineSkillSync = z.infer<typeof MachineSkillSync>;
 
-/** The skills that differ in any agent app on the machine, by name: what "2 differ" counts. */
-export const skillsThatDiffer = (sync: Pick<MachineSkillSync, "harnesses">): string[] =>
-  [...new Set(sync.harnesses.flatMap((h) => h.differs))].sort();
-
 /** The agent apps the board's skills go in on its machines: those of the providers switched on, in the board's order. */
 export const skillHarnesses = (settings: { providers: readonly ProviderSetting[] }): SkillSyncHarness[] =>
   ProviderId.options.flatMap((id) => {

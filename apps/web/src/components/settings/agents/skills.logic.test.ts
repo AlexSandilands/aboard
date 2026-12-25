@@ -143,13 +143,13 @@ describe("the board's skills in Settings", () => {
       custom: [{ id: "c1", name: "Triage", action }],
     };
     expect(usedBy("strict", from).map((use) => [use.label, use.to])).toEqual([
-      ["Tasks › Planning", "tasks.planning.skill"],
+      ["Tasks › Planning skill", "tasks.planning.skill"],
       ["Alpha", "project.overrides"],
       ["fix_prs", "sail.automations.fix_prs"],
       ["Triage", "sail.automations.custom:c1"],
     ]);
     expect(usedBy("strict", from)[1]).toMatchObject({ project: "p1" });
-    expect(usedBy(`${BRAND.id}-review`, from).map((use) => use.label)).toEqual(["Tasks › Review", "review_prs"]);
+    expect(usedBy(`${BRAND.id}-review`, from).map((use) => use.label)).toEqual(["Tasks › Review skill", "review_prs"]);
     expect(usedBy(BRAND.id, from)).toEqual([]);
   });
 });

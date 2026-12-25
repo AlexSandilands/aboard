@@ -292,7 +292,7 @@ const WRITTEN: ReadonlyArray<Draft> = [
     "How many days a deleted task stays in the trash before it is removed for good.",
     ["trash", "retention", "days", "expire"],
   ),
-  // Source control & issues › Issue import
+  // Source control & issues › Importing issues
   draft(
     "tasks.new-tasks.issue-import",
     "Importing issues",

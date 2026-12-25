@@ -358,4 +358,4 @@ over as that model on Claude Code; an install that never saved one now runs the 
 | `apps/web/src/components/command/palette.logic.ts` | `issueImportRow`                                                |
 | `apps/web/src/components/task/ImportCallout.tsx`   | Pending and failed states in the panel; an epic's progress      |
 | `apps/web/src/components/settings/issueImport.logic.ts` | `parseToolList`, a ticket system's import tools as typed     |
-| `apps/web/src/components/settings/IssueImportSection.tsx` | Settings → Source control & issues → Issue import                            |
+| `apps/web/src/components/settings/IssueImportSection.tsx` | Settings → Source control & issues → Importing issues                       |

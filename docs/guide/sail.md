@@ -524,7 +524,7 @@ own runs: its run sees only the Sail runs and session transcripts of that machin
 rounds and findings, failed or retried runs, blocked steps, stalls and agents' notes, looks closer at the few tasks that
 went worst, and at their session transcripts only when the notes don't say why. Then it suggests at most **Most
 suggestions per run** (3) rewrites of those automations' prompts and the skills agents run with (**May suggest changes
-to** narrows that to skills or prompts). You decide each one under **Settings → Skills → Suggestions**
+to** narrows that to skills or prompts). You decide each one under **Settings → Skills → Suggested changes**
 ([Suggested changes](settings.md#suggested-changes)). It never edits anything itself: its only tools besides reading are
 `suggest_change` and an attention request, and a suggestion over the limit, for another automation's prompt, or for a
 kind of target you didn't allow, is dropped. A machine that ran none of the automations you chose gets no run, so an

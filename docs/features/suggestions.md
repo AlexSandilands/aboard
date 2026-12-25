@@ -79,7 +79,7 @@ used, on any board of the server, since an open suggestion may be out of date wi
 
 ### The Settings section
 
-**Settings → Skills → Suggestions** (`apps/web/src/components/settings/SuggestionsSection.tsx`) lists the open
+**Settings → Skills → Suggested changes** (`apps/web/src/components/settings/SuggestionsSection.tsx`) lists the open
 suggestions, with the open count beside the section in the settings list. Each shows the agent's rationale (Markdown,
 without images), the evidence (`#N` opens the task, http(s) URLs open in a new tab, anything else is text), notes on
 what accepting does (a built-in skill is saved as the user's own, the board's skill changes for every machine), and a line diff
@@ -151,7 +151,7 @@ how it runs as an automation: [sail.md](sail.md#automations).
   (not a verdict of the user's). A rejected suggestion that had replaced the target's open one (`suggest` supersedes
   it) gives that one back, if nothing else is open for the target. Its `suggestion` notification has already been
   sent. The run's summary says how many it kept and dropped.
-- **The owner decides.** Nothing a run suggests is applied until the user accepts it under Settings › Skills › Suggestions.
+- **The owner decides.** Nothing a run suggests is applied until the user accepts it under Settings › Skills › Suggested changes.
 - **The `improve` operation** (Deep tier by default) is the model's setting; `modelChoice` and
   `timeoutMinutes` are its runner options.
 
