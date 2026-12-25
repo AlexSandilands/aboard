@@ -118,6 +118,16 @@ export const isOwnComputer = ({
 }: Pick<Config, "role" | "signIn" | "localRunner">): boolean =>
   role === "cortex" && signIn?.provider.kind === "local" && Boolean(localRunner);
 
+/**
+ * What a server listens on, for its log. `host` is only the address callers on this computer are told: with `private`
+ * and `public` it listens on every interface.
+ */
+export function listeningOn({ bind, host }: Pick<Config, "bind" | "host">, port: number): string {
+  if (bind === "loopback") return `http://${host}:${port}`;
+  const callers = bind === "private" ? "for private networks only" : "behind its proxy";
+  return `every network interface, port ${port}, ${callers}`;
+}
+
 /** `config` with some of it replaced. Its port stays `config`'s own: one asked for as 0 is only known once the server listens. */
 export function configWith<C extends Pick<Config, "port">, O extends object>(config: C, own: O): C & O {
   return Object.defineProperty({ ...config, ...own }, "port", { get: () => config.port, enumerable: true });

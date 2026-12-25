@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BRAND, DEFAULT_CORTEX_PORT, DEFAULT_RUNNER_PORT, brandEnv } from "@repo/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { boardUrlOf, defaultHomeDir, loadConfig, oldBoardHomeOf, serviceConfigs } from "./config.ts";
+import { boardUrlOf, defaultHomeDir, listeningOn, loadConfig, oldBoardHomeOf, serviceConfigs } from "./config.ts";
 import { loadSignIn } from "./signInConfig.ts";
 
 const dirs: string[] = [];
@@ -386,5 +386,16 @@ describe("the background service's servers", () => {
     const home = mkdtempSync(join(tmpdir(), `${BRAND.id}-config-cortex-`));
     dirs.push(home);
     expect(serviceConfigs(env({ [brandEnv("CORTEX_HOME")]: home })).cortex().port).toBe(DEFAULT_CORTEX_PORT);
+  });
+});
+
+describe("listeningOn", () => {
+  it("says loopback's address, and every interface for the others", () => {
+    const host = "127.0.0.1";
+    expect(listeningOn({ bind: "loopback", host }, 4319)).toBe("http://127.0.0.1:4319");
+    expect(listeningOn({ bind: "private", host }, 4319)).toBe(
+      "every network interface, port 4319, for private networks only",
+    );
+    expect(listeningOn({ bind: "public", host }, 8080)).toBe("every network interface, port 8080, behind its proxy");
   });
 });
