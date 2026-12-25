@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { DEVICES_PATH, type AddDeviceResult, type Machine } from "@repo/contracts";
+import { DEVICES_PATH, FLEET_CHANGES_PATH, type AddDeviceResult, type Machine } from "@repo/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AppContext } from "../app.ts";
 import type { Config } from "../config.ts";
@@ -601,7 +601,7 @@ describe("a machine of a server with several boards", { timeout: 30_000 }, () =>
   it("archives and moves a board with a machine connected, saving its uptime and logging no failure", async () => {
     const lines: string[] = [];
     const log = { warn: (line: string) => lines.push(line), info: (line: string) => lines.push(line) };
-    const server = await start({}, { log, fleet: { contact: { lookEveryMs: 10 } } });
+    const server = await start({}, { log, fleet: { contact: { lookEveryMs: 10 }, retryMs: 20, pollWaitMs: 200 } });
     const host = server.boards as BoardHost;
     const [archived, moved, movedToo] = await Promise.all(
       ["Archived", "Moved", "Moved too"].map(async (name) => (await host.create({ name, color: 3 })).id),
@@ -625,15 +625,28 @@ describe("a machine of a server with several boards", { timeout: 30_000 }, () =>
         .get() as { online: number | null };
     for (const id of all) expect(uptime(id).online).toBeNull();
 
+    // Each board's read of the machine's log, held open until it fails below.
+    const home = host.defaultId();
+    const reads: Array<(error: Error) => void> = [];
+    for (const id of [home, ...all]) {
+      const reading = new Promise<never>((_, reject) => reads.push(reject));
+      const asked = vi.spyOn(boardCtx(server, id).integrations.fleet, "request").mockReturnValue(reading);
+      await until(() => expect(asked.mock.calls.map(([, path]) => path.split("?")[0])).toContain(FLEET_CHANGES_PATH));
+    }
     lines.length = 0;
     await host.archive(archived!);
     await host.moving.leave(moved!, { to: "http://cortex.test" });
     await host.moving.leaveAll([movedToo!], { to: "http://cortex.test" }, () => {});
-    // The read of the machine's log that was open as each stopped ends now.
-    await new Promise((resolve) => setTimeout(resolve, 500));
+    for (const fail of reads) fail(new Error("the connection closed"));
 
+    const failures = () => lines.filter((line) => /couldn't|can't|archived, so/.test(line));
+    // The board that still runs says so; the others have nothing left to read.
+    await until(() => expect(failures()).not.toEqual([]));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(failures()).toEqual([
+      expect.stringMatching(/^\[fleet\] can't read .*'s log, retrying with backoff: the connection closed$/),
+    ]);
     for (const id of all) expect(uptime(id).online).toBeGreaterThan(0);
-    expect(lines.filter((line) => /couldn't|can't|failed|archived, so/.test(line))).toEqual([]);
   });
 
   it("goes on routing task numbers to the boards that run once another board is archived", async () => {
