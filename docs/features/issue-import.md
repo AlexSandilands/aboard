@@ -272,7 +272,7 @@ cache; nothing polls an issue, so a restored `issue` link shows no open/closed b
 
 ### Settings
 
-Settings → Source control & issues → **Issue import** (`IssueImportSection`): Fill in imported tasks.
+Settings → Source control & issues → **Importing issues** (`IssueImportSection`): Fill in imported tasks.
 
 | Setting                | Default | What it does                                                          |
 | ---------------------- | ------- | --------------------------------------------------------------------- |
