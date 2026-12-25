@@ -28,7 +28,9 @@ afterEach(async () => {
 
 const temp = (name: string): string => {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), `${name}-`)));
-  cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
+  // The runner looks at a checkout with git by itself, up to the end of a test: on Windows its folder can't be removed
+  // until that process is gone (EPERM, #349).
+  cleanups.push(() => rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
   return dir;
 };
 
