@@ -1,9 +1,12 @@
 import {
+  builtinSkills,
   skillHarnesses,
+  SKILL_HARNESS_LABELS,
   SKILL_READ_OPERATION,
   SKILLS_SYNC_OPERATION,
   SkillReadResult,
   SkillsSyncResult,
+  type BoardSkill,
   type MachineSkillSync,
   type SkillSyncHarness,
 } from "@repo/contracts";
@@ -16,8 +19,8 @@ import type { FleetIntegration } from "./index.ts";
 import type { RemoteWork } from "./remoteWork.ts";
 
 // Cortex's side of the board's skills (docs/features/mcp.md#the-boards-skills): it sends each connected machine the
-// whole list it should have (services/skills.ts forMachine) as the task-less `skills.sync` job, when the machine
-// connects, after a skill or a choice changes, when the providers switched on change, and from Sync now; and keeps what
+// whole list it should have (services/skills.ts toInstall) as the task-less `skills.sync` job, when the machine
+// connects, after a skill changes, when the providers switched on change, and from Sync now; and keeps what
 // each machine answered, in memory, for the Fleet card and Settings › Skills.
 
 /**
@@ -29,11 +32,12 @@ const ON_CONNECT_EVERY_MS = 30 * 60_000;
 const CHANGES_SETTLE_MS = 500;
 
 export interface SkillSyncs {
-  /** Each of the board's machines, with its last sync and the choices made for it. */
+  /** Each of the board's machines, with its last sync. */
   list(): MachineSkillSync[];
   get(machineId: string): MachineSkillSync;
   /**
-   * Sends the machine its skills now (Sync now), writing those in `overwrite` over changes made there by hand.
+   * Sends the machine its skills now (Sync now), writing those in `overwrite` over changes made there by hand, as every
+   * sync does with the built-ins.
    * Resolves once it answered; a sync that fails is in the result's `error`. Throws CONFLICT for a machine that
    * isn't connected or can't take one.
    */
@@ -47,6 +51,12 @@ export interface SkillSyncs {
   changed(): void;
   /** One of the machine's own skills (`skill.read`); null when it has none of that name. */
   read(machineId: string, name: string): Promise<{ name: string; body: string } | null>;
+  /**
+   * Makes a machine's changed copy of a skill the skill, on every machine (Keep that version): the one in the agent app
+   * named, which must be named where several have one. Another app's changed copy stays as it is, and still differs.
+   * Throws VALIDATION for a built-in, and CONFLICT when the machine has no such copy or can't send it.
+   */
+  keep(machineId: string, name: string, from?: SkillSyncHarness): Promise<BoardSkill>;
   /** The agent apps the skills go in: those of the providers switched on. */
   harnesses(): SkillSyncHarness[];
   stop(): void;
@@ -103,9 +113,9 @@ export function createSkillSyncs(deps: {
 
   const harnesses = () => skillHarnesses(deps.services().settings.get());
 
-  /** The arguments of a sync of the machine now, but Overwrite, with their hash. */
-  const listFor = (machineId: string) => {
-    const list = { skills: deps.services().skills.forMachine(machineId), harnesses: harnesses() };
+  /** The arguments of a sync now, but what it writes over, with their hash. */
+  const listNow = () => {
+    const list = { skills: deps.services().skills.toInstall(), harnesses: harnesses() };
     return { list, hash: createHash("sha256").update(JSON.stringify(list)).digest("hex") };
   };
 
@@ -135,7 +145,6 @@ export function createSkillSyncs(deps: {
       error: entry?.error ?? null,
       harnesses: entry?.result?.harnesses ?? [],
       others: entry?.result?.others ?? [],
-      choices: deps.services().skills.choices(machineId),
     };
   };
 
@@ -152,10 +161,11 @@ export function createSkillSyncs(deps: {
       const overwrite = [...entry.overwrite];
       try {
         machineName = deps.services().fleet.get(machineId).name;
-        const { list, hash } = listFor(machineId);
+        const { list, hash } = listNow();
         const raw = await deps.work.taskless(machineId, { scope: "machine" }, SKILLS_SYNC_OPERATION, {
           ...list,
-          overwrite,
+          // A built-in is the app's to change, so one changed on the machine is put right.
+          overwrite: [...builtinSkills().map((s) => s.name), ...overwrite],
         });
         entry.result = SkillsSyncResult.parse(raw);
         entry.syncedAt = new Date(now()).toISOString();
@@ -180,6 +190,16 @@ export function createSkillSyncs(deps: {
     return entry.running;
   };
 
+  /** Throws CONFLICT, with its name otherwise, for a machine that can't be asked now. */
+  const reachable = (machineId: string): string => {
+    const name = machineName(machineId);
+    if (deps.fleet.can(machineId, "skills") === false) {
+      throw new AppError("CONFLICT", `${name} runs a version from before skill sync; update it first`);
+    }
+    if (!connectedIds().includes(machineId)) throw new AppError("CONFLICT", `${name} isn't connected`);
+    return name;
+  };
+
   const syncable = (machineId: string): boolean =>
     deps.fleet.can(machineId, "skills") === true && connectedIds().includes(machineId);
 
@@ -191,11 +211,7 @@ export function createSkillSyncs(deps: {
     get: (machineId) => viewOf(machineId, machineName(machineId)),
 
     async sync(machineId, { overwrite = [] } = {}) {
-      const name = machineName(machineId);
-      if (deps.fleet.can(machineId, "skills") === false) {
-        throw new AppError("CONFLICT", `${name} runs a version from before skill sync; update it first`);
-      }
-      if (!connectedIds().includes(machineId)) throw new AppError("CONFLICT", `${name} isn't connected`);
+      const name = reachable(machineId);
       const entry = entryOf(machineId);
       for (const skill of overwrite) entry.overwrite.add(skill);
       await run(machineId);
@@ -209,7 +225,7 @@ export function createSkillSyncs(deps: {
       const entry = entries.get(machineId);
       if (entry?.running) return;
       const recent = entry && now() - entry.triedAt < ON_CONNECT_EVERY_MS;
-      if (recent && !entry.error && entry.sent === listFor(machineId).hash) return;
+      if (recent && !entry.error && entry.sent === listNow().hash) return;
       void run(machineId);
     },
 
@@ -229,6 +245,44 @@ export function createSkillSyncs(deps: {
       }
       const raw = await deps.work.taskless(machineId, { scope: "machine" }, SKILL_READ_OPERATION, { name });
       return SkillReadResult.parse(raw).skill;
+    },
+
+    async keep(machineId, name, from) {
+      const { skills } = deps.services();
+      const skill = skills.get(name);
+      if (skill.source === "builtin") {
+        throw new AppError("VALIDATION", `${skill.name} comes with the app: a copy changed by hand is put right`);
+      }
+      const machine = reachable(machineId);
+      const changedIn = (entries.get(machineId)?.result?.harnesses ?? []).flatMap((h) =>
+        h.differs.some((n) => n.toLowerCase() === skill.name.toLowerCase()) ? [h.harness] : [],
+      );
+      const harness = from ?? changedIn[0];
+      if (!harness || !changedIn.includes(harness)) {
+        const where = from ? `in ${SKILL_HARNESS_LABELS[from]} on ${machine}` : `on ${machine}`;
+        throw new AppError("CONFLICT", `${skill.name} hasn't been changed ${where}`);
+      }
+      if (!from && changedIn.length > 1) {
+        const apps = changedIn.map((h) => SKILL_HARNESS_LABELS[h]).join(" and ");
+        throw new AppError(
+          "CONFLICT",
+          `${skill.name} was changed in ${apps} on ${machine}: pick whose version to keep`,
+        );
+      }
+      const raw = await deps.work.taskless(machineId, { scope: "machine" }, SKILL_READ_OPERATION, {
+        name: skill.name,
+        harness,
+      });
+      const { skill: copy, harness: sentFrom } = SkillReadResult.parse(raw);
+      if (!copy) throw new AppError("CONFLICT", `${machine} has no copy of ${skill.name} it can send any more`);
+      // An older version reads the first copy it finds, which may be another agent app's: unchanged, or changed otherwise.
+      if (changedIn.length > 1 && sentFrom !== harness) {
+        throw new AppError("CONFLICT", `${machine} can't say whose version of ${skill.name} it sent: update it first`);
+      }
+      if (copy.body === skill.body) {
+        throw new AppError("CONFLICT", `${machine} sent the server's own version of ${skill.name}: update it first`);
+      }
+      return skills.update(skill.name, copy.body);
     },
 
     harnesses,

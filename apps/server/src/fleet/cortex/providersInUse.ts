@@ -1,5 +1,6 @@
 import { ModelChoice, RunnerChoice, configuredProviders, type AutomationInUse, type ProviderId } from "@repo/contracts";
 import type { Services } from "../../services/types.ts";
+import { automationMcp } from "./userMcp.ts";
 
 // Which providers a machine's readiness checks look at (docs/features/fleet.md#ready-for): the board's
 // settings and every agent automation switched on at the board or a project, as configuredProviders reads them.
@@ -23,6 +24,7 @@ function automationsInUse(services: Services): AutomationInUse[] {
         operation: field.operation,
         choice: ModelChoice.safeParse(entry.effectiveConfig.modelChoice).data ?? null,
         ...(field.needs ? { needs: field.needs } : {}),
+        mcp: automationMcp(services, entry.automation),
         runner: RunnerChoice.safeParse(entry.effectiveConfig.runner).data ?? null,
       });
     }
@@ -34,7 +36,7 @@ function automationsInUse(services: Services): AutomationInUse[] {
 const REUSE_MS = 5_000;
 const recent = new WeakMap<Services, { at: number; providers: string; value: ProviderId[] }>();
 
-/** The providers worth checking on a machine, in the user's Providers order. */
+/** The providers worth checking on a machine, in the Providers page's order. */
 export function providersInUse(services: Services, now: number = Date.now()): ProviderId[] {
   const settings = services.settings.get();
   // Switching one on or off counts at once: the page that did it asks again right after.

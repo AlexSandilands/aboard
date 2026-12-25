@@ -1,12 +1,7 @@
-import type { MachineProviders, ProviderStatus } from "@repo/contracts";
+import { type MachineProviders, mcpServersIn, type ProviderStatus, type SailPlace } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
-import {
-  machineCardState,
-  machineProviderRows,
-  mergeMachineEntries,
-  orderMachines,
-  providersError,
-} from "./machineProviders.logic";
+import { mcpProviderSelect } from "../providers.logic";
+import { ANY_PLACE, automationPlaces, mergeMachineEntries, orderMachines, userMcpOver } from "./machineProviders.logic";
 
 const AT = "2026-12-17T08:00:00.000Z";
 
@@ -44,80 +39,6 @@ describe("orderMachines", () => {
   });
 });
 
-describe("machineCardState", () => {
-  it("says a live machine is online, and when it was read", () => {
-    const state = machineCardState(machine("a"));
-    expect(state).toMatchObject({ tone: "success", label: "Online", rescanBlocked: null, empty: false });
-    expect(state.line).toMatch(/^Read /);
-  });
-
-  it("keeps an offline machine's last report, with Rescan off", () => {
-    const state = machineCardState(machine("a", { state: "offline", lastSeenAt: AT }));
-    expect(state.label).toBe("Offline");
-    expect(state.line).toMatch(/^Since .*\. Last report .*\.$/);
-    expect(state.rescanBlocked).toBe("a isn't connected");
-    expect(state.empty).toBe(false);
-  });
-
-  it("says why a machine didn't answer", () => {
-    const state = machineCardState(machine("a", { state: "unanswered", error: "a didn't answer: timed out." }));
-    expect(state).toMatchObject({ tone: "warning", label: "Didn't answer", rescanBlocked: null });
-    expect(state.line).toMatch(/^a didn't answer: timed out\. Last report/);
-  });
-
-  it("asks for an update, and has nothing to rescan until then", () => {
-    const state = machineCardState(machine("a", { state: "needsUpdate", error: "update it first", report: {} }));
-    expect(state).toMatchObject({ label: "Needs an update", line: "update it first", empty: true });
-    expect(state.rescanBlocked).not.toBeNull();
-  });
-
-  it("is empty for a machine that never reported", () => {
-    expect(machineCardState(machine("a", { report: {} }))).toMatchObject({ empty: true, line: "No report yet." });
-  });
-});
-
-describe("machineProviderRows", () => {
-  const providers = [
-    { id: "codex" as const, enabled: true },
-    { id: "claude-code" as const, enabled: true },
-    { id: "copilot-cli" as const, enabled: false },
-  ];
-
-  it("lists the board's switched-on providers with what the machine found, and its own CLI path", () => {
-    const report = {
-      ...machine("a").report,
-      userMcp: { ok: true as const, value: { codex: ["jira"], "claude-code": null }, readAt: AT },
-    };
-    const rows = machineProviderRows(machine("a", { cliPaths: { codex: "/opt/codex" }, report }), providers);
-    expect(rows.map((r) => r.id).sort()).toEqual(["claude-code", "codex"]);
-    // Cleared from here: empty, but set, so it runs from PATH rather than the machine's own path.
-    expect(
-      machineProviderRows(machine("a", { cliPaths: { codex: null } }), providers).find((r) => r.id === "codex"),
-    ).toMatchObject({ cliPath: "", cliPathSet: true });
-    expect(rows.find((r) => r.id === "codex")).toMatchObject({
-      cliPath: "/opt/codex",
-      cliPathSet: true,
-      ownMcp: ["jira"],
-      dot: { tone: "success" },
-    });
-    // Not in the machine's report: listed, without a status.
-    expect(rows.find((r) => r.id === "claude-code")).toMatchObject({
-      status: null,
-      cliPath: "",
-      cliPathSet: false,
-      ownMcp: null,
-      dot: { label: "Not read yet" },
-    });
-  });
-
-  it("says a provider couldn't be read when the machine's providers part failed", () => {
-    const failed = machine("a", { report: { providers: { ok: false, error: "spawn failed", readAt: AT } } });
-    expect(machineProviderRows(failed, providers)[0]!.dot.label).toBe("Couldn't read");
-    expect(providersError(failed)).toBe("spawn failed");
-    expect(providersError(machine("a"))).toBeNull();
-  });
-});
-
 describe("mergeMachineEntries", () => {
   it("puts a fresh answer in place, keeping the parts it didn't carry", () => {
     const limits = { ok: false as const, error: "no limits", readAt: AT };
@@ -128,5 +49,56 @@ describe("mergeMachineEntries", () => {
     expect(merged[0]!.report.limits).toEqual(limits);
     expect(merged[0]!.report.providers).toEqual(cached[0]!.report.providers);
     expect(merged[1]).toBe(cached[1]);
+  });
+});
+
+describe("the user's own MCP servers over machines", () => {
+  const on = [
+    { id: "claude-code" as const, enabled: true },
+    { id: "codex" as const, enabled: true },
+    { id: "antigravity" as const, enabled: false },
+  ];
+  const lists = (id: string, value: Record<string, string[] | null>) =>
+    machine(id, { report: { userMcp: { ok: true, value, readAt: AT } } });
+  const both = ["jira", "github"];
+  const only = (id: string) => ({ machines: [id], any: false });
+
+  it("takes no provider for having servers that are on different machines", () => {
+    const reports = [lists("a", { codex: ["jira"], "claude-code": both }), lists("b", { codex: ["github"] })];
+    const over = userMcpOver(on, reports, both, ANY_PLACE);
+    expect(mcpServersIn(over.lists.codex, both)).toBe("lacks");
+    expect(mcpServersIn(over.lists["claude-code"], both)).toBe("all");
+    expect(Object.keys(over.lists)).toEqual(["claude-code", "codex"]);
+    expect(over.pinned).toEqual([]);
+  });
+
+  it("reads only the machines the work is bound to, each on its own", () => {
+    const reports = [lists("a", { codex: both }), lists("b", { codex: [] }), machine("c")];
+    const bound = userMcpOver(on, reports, both, only("b"));
+    expect(bound.lists.codex).toEqual([]);
+    expect(bound.pinned).toEqual([{ machine: "b", lists: { "claude-code": null, codex: [] } }]);
+    // One that hasn't said, or has left, is unknown rather than lacking.
+    expect(userMcpOver(on, reports, both, only("c")).lists.codex).toBeNull();
+    expect(userMcpOver(on, reports, both, only("gone"))).toMatchObject({ lists: { codex: null }, pinned: [] });
+  });
+
+  it("binds a schedule to the machines of the projects it is on in, beside those on Any machine", () => {
+    const place = (over: Partial<SailPlace>) =>
+      ({ automation: "custom:x", on: true, any: false, machineId: null, ...over }) as SailPlace;
+    const a = place({ machineId: "a" });
+    const others = [place({ machineId: "b", on: false }), place({ machineId: "c", automation: "custom:y" })];
+    expect(automationPlaces([a, place({ machineId: "a" }), ...others], "custom:x")).toEqual(only("a"));
+    const mixed = [a, place({ machineId: "b", any: true })];
+    expect(automationPlaces(mixed, "custom:x")).toEqual({ machines: ["a"], any: true });
+    expect(automationPlaces([place({}), ...others], "custom:x")).toEqual(ANY_PLACE);
+
+    // One project is bound to a, which lacks what b has for the other.
+    const reports = [lists("a", { "claude-code": [], codex: [] }), lists("b", { "claude-code": both, codex: [] })];
+    const over = userMcpOver(on, reports, both, automationPlaces(mixed, "custom:x"));
+    expect(mcpServersIn(over.lists["claude-code"], both)).toBe("all");
+    expect(mcpProviderSelect({ providers: on }, null, over).warning).toContain("on a (looked in");
+    // And none has them for the project on Any machine, while a does for its own.
+    const bare = { ...over, lists: { "claude-code": [], codex: [] }, pinned: [{ machine: "a", lists: over.lists }] };
+    expect(mcpProviderSelect({ providers: on }, null, bare).warning).toContain("on one machine");
   });
 });

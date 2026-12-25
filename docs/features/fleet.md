@@ -827,7 +827,8 @@ no provider logged in; no tmux) or `unknown` (an older runner, or not read yet).
 **Only providers in use are checked.** `configuredProviders(settings, automations)` keeps the providers added and on
 that something would run on a machine: a hand-off target the menus show or a custom hand-off's, and each agent
 automation on at the board or a project, resolved as `resolveOperationModel` would for a task on every tier and every
-custom model a label picks (the board reviewer too, while headless review is on). T3 Code counts for a T3 hand-off, or
+custom model a label picks (the board reviewer too, while headless review is on). One whose tools name the user's own
+MCP servers counts each provider that has them on some machine. T3 Code counts for a T3 hand-off, or
 an automation whose runner is `t3` or `auto`. Cortex computes it (`fleet/cortex/providersInUse.ts`), lists it in
 `GET /api/fleet` (`providersInUse`) and sends it beside the settings as `configuredProviders` in `PUT /fleet/settings`,
 since no setting holds it. A runner keeps it in memory; one that hasn't been sent it (since a restart) checks every
@@ -1673,7 +1674,7 @@ repository's [verify step](#the-verify-step) as that proposal found it, and the 
 `project.checklist` ([jobs without a task](#jobs-without-a-task), behind the `checklistProposals` capability) on a
 connected machine where the project is set up and an agent is signed in (`operationMachine`, the machine just set up
 first). Cortex writes the prompt (`checklistPrompt` in `integrations/projectChecklist.ts`) and resolves the
-`projectChecklist` operation's model (Settings → Models → Board tools, light tier by default); the machine
+`projectChecklist` operation's model (the light tier; it has no setting); the machine
 (`fleet/runner/checklistOperation.ts`, on `runAgentOperation`) takes the stack fingerprint of its checkout and runs its own
 CLI there, read-only, isolated and under the untrusted lockdown, since a repository's files are text anyone with commit
 access wrote, with a $0.25 budget and four minutes (the operation six). It answers the agent's rows unjudged, the
@@ -2145,6 +2146,8 @@ commits and token usage, [stats.md](stats.md#commits)). It goes as a job of the 
   differs; and `skill.read` (15 seconds), one of the machine's own skills by name, for an export
   ([MCP](mcp.md#the-boards-skills)). A run of an automation that names a skill carries it in the run's request
   (`carriedSkills`), installed before the agent starts.
+- **Board access** is one, `board.access`, behind the capability `boardAccess`: the board's MCP server put in one of the
+  machine's agent CLIs, or taken out ([MCP](mcp.md#board-access)).
 - **Imports** are two, behind the capability `imports`: `import.ticket` (6 minutes), a ticket read through the
   machine's own MCP servers, and `import.summarise` (3 minutes), a GitHub issue's summary with no tools, both on the
   machine's own CLI with Cortex's prompt ([issue-import.md](issue-import.md#on-a-machine)). A ticket system can name

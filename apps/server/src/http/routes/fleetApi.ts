@@ -116,6 +116,7 @@ export const CAPABILITIES: MachineCapability[] = [
   "providerReports",
   "checklistProposals",
   "skills",
+  "boardAccess",
   "activityReports",
   "baseMergeChecks",
   "imports",

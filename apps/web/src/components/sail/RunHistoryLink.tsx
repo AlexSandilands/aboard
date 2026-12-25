@@ -1,40 +1,25 @@
-import { useNavigate } from "@tanstack/react-router";
 import { HistoryIcon } from "lucide-react";
 import { Button } from "~/components/ui/button";
-import { FROM_SETTINGS_LIST } from "~/components/settings/shell/settingsNavigation";
+import { useRunsWindow } from "~/state/runsWindow";
 
-/**
- * Opens the run history page of an automation (`SAIL_ALL_RUNS` for every automation's), filtered to `project`
- * when given. From Settings it is marked as opened from there, so the page's Back steps back instead of stacking
- * another entry; from elsewhere (the board's popover) Back goes to the Sail settings.
- */
+/** Opens the run history of an automation in its window, filtered to `project` when given. */
 export function RunHistoryLink({
   automation,
   project,
-  fromSettings = true,
   label = "View all runs",
-  size = fromSettings ? "sm" : "compact",
+  size = "sm",
 }: {
   automation: string;
   project?: string;
-  fromSettings?: boolean;
   label?: string;
-  /** The button size; "xs" in a section heading, like the other heading actions. */
+  /** "xs" in a section heading, like the other heading actions; "compact" in the board's popover. */
   size?: "xs" | "sm" | "compact";
 }) {
-  const navigate = useNavigate();
   return (
     <Button
       size={size}
       variant="outline"
-      onClick={() =>
-        void navigate({
-          to: "/settings/automations/runs/$automation",
-          params: { automation },
-          search: project ? { project } : {},
-          state: fromSettings ? FROM_SETTINGS_LIST : undefined,
-        })
-      }
+      onClick={() => useRunsWindow.getState().show(automation, project ? { project } : {})}
     >
       <HistoryIcon />
       {label}

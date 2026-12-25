@@ -131,12 +131,7 @@ export function sourceRowWrites(
  * goes first, so nothing is off on the way, then each project is put back on what it should show under the new board.
  * A project left with neither source also drops its epics' own On or Preview, as Off everywhere does.
  */
-export function sourceHeaderWrites(
-  scopes: ReviewPrsScopes,
-  source: ReviewSource,
-  on: boolean,
-  mode: "on" | "preview",
-): ReviewPrsWrite[] {
+export function sourceHeaderWrites(scopes: ReviewPrsScopes, source: ReviewSource, on: boolean): ReviewPrsWrite[] {
   const { input } = scopes;
   const current = boardState(input.board);
   const target: Sources = {
@@ -146,12 +141,12 @@ export function sourceHeaderWrites(
   };
   const runs = target.ownPrs || target.otherPrs;
   const after: BoardAfter = {
-    state: !runs ? "off" : current !== "off" ? current : mode,
+    state: !runs ? "off" : current !== "off" ? current : "on",
     // With nothing running the keys go back to their defaults: a later Mode On, which writes only the mode, then
     // reviews task PRs as a first-time board does, not nothing at all.
     sources: runs ? target : { ownPrs: true, otherPrs: false },
   };
-  const boardMode: SailMode | undefined = runs === isOn(current) ? undefined : runs ? mode : "inherit";
+  const boardMode: SailMode | undefined = runs === isOn(current) ? undefined : runs ? "on" : "inherit";
   const config = {
     // Stored only where they differ from the automation's defaults, so an old board's row stays as it was.
     ownPrs: after.sources.ownPrs ? undefined : false,

@@ -60,7 +60,7 @@ export function OrchestrateSection({
         ) : (
           <span className="flex-1" />
         )}
-        <RunHistoryLink automation={automation.key} project={projectId} fromSettings={false} label="History" />
+        <RunHistoryLink automation={automation.key} project={projectId} size="compact" label="History" />
         {state.data?.enabled ? (
           <Button
             size="compact"

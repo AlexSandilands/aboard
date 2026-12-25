@@ -24,8 +24,8 @@ const OPEN_WRITES = [
   /^\/api\/sail\/runs\/[^/]+\/(?:retry|dismiss)$/,
   // Settings › Projects: its folder on a machine, and the checks there.
   /^\/api\/fleet\/[^/]+\/(?:projects\/.+|check|readiness|project-checks)$/,
-  // Settings › Providers: where a CLI is, and T3 Code's sign-in.
-  /^\/api\/fleet\/(?:providers\/rescan|[^/]+\/(?:cli-path|t3\/connect))$/,
+  // Settings › Providers: where a CLI is, its access to the board, and T3 Code's sign-in.
+  /^\/api\/fleet\/(?:providers\/rescan|[^/]+\/(?:cli-path|providers\/[^/]+\/board|t3\/connect))$/,
 ];
 
 /**

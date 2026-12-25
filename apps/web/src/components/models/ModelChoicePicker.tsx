@@ -9,6 +9,7 @@ import {
   type OperationId,
   type OperationNeed,
   type OperationSettings,
+  type UserMcp,
 } from "@repo/contracts";
 import { effortLabel } from "~/components/handoff/cliEffort.logic";
 import { useAgentModels, useOperationSettings } from "~/state/queries";
@@ -48,6 +49,7 @@ export function ModelChoicePicker({
   op,
   needs,
   mcpProvider = null,
+  userMcp,
   inherit,
   unset = null,
   lockedProvider = null,
@@ -66,8 +68,10 @@ export function ModelChoicePicker({
   onChange: (next: ModelChoice | null) => void;
   op: OperationId;
   needs?: readonly OperationNeed[];
-  /** The provider chosen for the run's own MCP servers over the board's (an automation's). */
+  /** The provider picked for the run's own MCP servers (an automation's). */
   mcpProvider?: AgentHarness | null;
+  /** The servers its tools name and which provider has them, with none picked. */
+  userMcp?: UserMcp | undefined;
   inherit: { label: string; detail: string | null } | null;
   unset?: { label: string; detail: string | null } | null;
   lockedProvider?: AgentHarness | null;
@@ -95,6 +99,7 @@ export function ModelChoicePicker({
     op,
     needs,
     mcpProvider,
+    userMcp,
     choices: true,
     inherit,
     unset,

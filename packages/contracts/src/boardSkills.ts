@@ -10,12 +10,12 @@ import {
   SkillFiles,
   SkillName,
   SkillSyncHarnessResult,
-  type SkillSyncHarness,
+  SkillSyncHarness,
 } from "./skillSync.ts";
 
 // The skills Cortex holds (docs/features/mcp.md#the-boards-skills): the built-ins, read from here at runtime so an
-// update ships their new text, the user's own and those automations brought. Every machine gets them all, unless the
-// user switched one off or wrote its own text for that machine.
+// update ships their new text, the user's own and those automations brought. Every machine gets each one that is on, with
+// the same text.
 
 /** The planning skill's frontmatter description; `skills/aboard-plan/SKILL.md` ships the same text. */
 export const BUILTIN_PLAN_SKILL_DESCRIPTION =
@@ -104,8 +104,20 @@ export const BoardSkill = z.object({
   automationId: z.string().nullable(),
   /** Null for a built-in, which changes with the app. */
   updatedAt: z.string().nullable(),
+  /** Off, it is on no machine: the next sync takes it away. */
+  on: z.boolean(),
 });
 export type BoardSkill = z.infer<typeof BoardSkill>;
+
+/**
+ * The instructions of a skill setting's choice, for a prompt that would otherwise name its file, when the board has that
+ * skill switched off and so on no machine; null for any other.
+ */
+export function offSkillText(skill: { source: string; name?: string }, skills: readonly BoardSkill[]): string | null {
+  const name = skill.source === "builtin" ? undefined : skill.name?.toLowerCase();
+  const held = name && skills.find((s) => s.name.toLowerCase() === name);
+  return held && !held.on ? skillInstructions(held.body) : null;
+}
 
 /** `POST /api/skill-library` and `PUT /api/skill-library/:name`: a `SKILL.md`, named by its frontmatter unless `name`. */
 export const SaveSkillInput = z.object({
@@ -114,34 +126,26 @@ export const SaveSkillInput = z.object({
 });
 export type SaveSkillInput = z.infer<typeof SaveSkillInput>;
 
-/** What a machine gets of a skill: the board's text, none, or its own. */
-export const MachineSkillMode = z.enum(["default", "off", "override"]);
-export type MachineSkillMode = z.infer<typeof MachineSkillMode>;
+/** `PUT /api/skill-library/:name/switch`: whether machines get the skill. */
+export const SwitchSkillInput = z.object({ on: z.boolean() });
+export type SwitchSkillInput = z.infer<typeof SwitchSkillInput>;
 
-/** A choice made for one skill on one machine; a skill with none is `default`. */
-export const MachineSkillChoice = z.object({
-  name: z.string(),
-  mode: MachineSkillMode,
-  /** The machine's own `SKILL.md`, for `override`. */
-  body: z.string().nullable(),
-  updatedAt: z.string(),
-});
-export type MachineSkillChoice = z.infer<typeof MachineSkillChoice>;
-
-/** `PUT /api/skill-sync/:machineId/skills/:name`. */
-export const SetMachineSkillInput = z.discriminatedUnion("mode", [
-  z.object({ mode: z.literal("default") }),
-  z.object({ mode: z.literal("off") }),
-  z.object({ mode: z.literal("override"), body: SkillBody }),
-]);
-export type SetMachineSkillInput = z.infer<typeof SetMachineSkillInput>;
-
-/** `POST /api/skill-sync/:machineId/sync`: Sync now, and the skills to write over hand-made changes. */
+/**
+ * `POST /api/skill-sync/:machineId/sync`: Sync now, and the skills to write over hand-made changes (Use the server's).
+ * The built-ins always are.
+ */
 export const SyncMachineSkillsInput = z.object({ overwrite: z.array(SkillName).default([]) });
 export type SyncMachineSkillsInput = z.input<typeof SyncMachineSkillsInput>;
 
 /**
- * Cortex's view of one machine's skills (`GET /api/skill-sync`): its last sync, which the Fleet card and Settings › Skills show, and the choices made for it.
+ * `POST /api/skill-sync/:machineId/skills/:name/keep`: Keep that version. `harness` is the agent app whose copy to keep,
+ * needed where more than one was changed.
+ */
+export const KeepMachineSkillInput = z.object({ harness: SkillSyncHarness.optional() });
+export type KeepMachineSkillInput = z.infer<typeof KeepMachineSkillInput>;
+
+/**
+ * Cortex's view of one machine's skills (`GET /api/skill-sync`): its last sync, which the Fleet card and Settings › Skills show.
  */
 export const MachineSkillSync = z.object({
   machineId: z.string(),
@@ -158,8 +162,6 @@ export const MachineSkillSync = z.object({
   harnesses: z.array(SkillSyncHarnessResult),
   /** The machine's own skills, as it last said. */
   others: z.array(ReportedSkill),
-  /** The skills switched off or given their own text there. */
-  choices: z.array(MachineSkillChoice),
 });
 export type MachineSkillSync = z.infer<typeof MachineSkillSync>;
 

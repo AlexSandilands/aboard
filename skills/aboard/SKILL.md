@@ -171,6 +171,8 @@ number from before the move is answered with where the task is now and its uuid.
    fix them all and call again. Before you write one, use the `aboard-automations` skill if it is installed: it covers
    the triggers, actions, inputs, tool slots and script contract, and how to test a script and hand it over.
 
+   One the user switched off goes back on only in Settings → Automations, where they pick its projects: no yes does it.
+
    Only the connector has `approve_automation`: it says in plain words what the automation does, when, where, and that
    it runs a command or script on their machine if it does, and calls the tool, with the version `get_automation` gave,
    only once the user has said yes to that automation. One that brings a skill is said yes to on its page on the board

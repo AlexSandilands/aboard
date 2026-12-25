@@ -132,11 +132,12 @@ describe("operation models", () => {
     expect(services.settings.get()).not.toHaveProperty("issueImportModel");
   });
 
-  it("reads stored choices one by one, dropping one that is no ModelChoice", () => {
+  it("reads stored choices one by one, dropping one that is no ModelChoice or has no setting any more", () => {
     const h = createTestHarness();
     createRepos(h.db).settings.set("operationModels", {
       issueImport: { provider: "claude-code", model: "claude-sonnet-5-5" },
-      ask: { tier: "huge" },
+      improve: { tier: "huge" },
+      ask: { tier: "deep" },
       retired: { model: "haiku" },
     });
     expect(h.services.settings.get().operationModels).toEqual({
@@ -150,25 +151,26 @@ describe("operation models", () => {
     await patch({
       operationModels: { issueImport: { tier: "light" }, reviewer: { provider: "codex", model: "gpt-5.5" } },
     });
-    await patch({ operationModels: { ask: "inherit" } });
+    await patch({ operationModels: { improve: "inherit" } });
     expect(h.services.settings.get().operationModels).toEqual({
       issueImport: { tier: "light" },
       reviewer: { provider: "codex", model: "gpt-5.5" },
-      ask: "inherit",
+      improve: "inherit",
     });
     await patch({ operationModels: { reviewer: null } });
-    expect(h.services.settings.get().operationModels).toEqual({ issueImport: { tier: "light" }, ask: "inherit" });
+    expect(h.services.settings.get().operationModels).toEqual({ issueImport: { tier: "light" }, improve: "inherit" });
   });
 
   it("refuses a model that couldn't go on a command line, an unknown operation, a tier or provider that doesn't exist", async () => {
     const h = createTestHarness();
     const patch = ownerPatch(h);
     expect(
-      (await patch({ operationModels: { ask: { provider: "claude-code", model: "haiku; rm -rf /" } } })).status,
+      (await patch({ operationModels: { improve: { provider: "claude-code", model: "haiku; rm -rf /" } } })).status,
     ).toBe(400);
-    expect((await patch({ operationModels: { ask: { tier: "huge" } } })).status).toBe(400);
-    expect((await patch({ operationModels: { ask: { provider: "t3-code", model: "x" } } })).status).toBe(400);
+    expect((await patch({ operationModels: { improve: { tier: "huge" } } })).status).toBe(400);
+    expect((await patch({ operationModels: { improve: { provider: "t3-code", model: "x" } } })).status).toBe(400);
     expect((await patch({ operationModels: { nope: { tier: "light" } } })).status).toBe(400);
+    expect((await patch({ operationModels: { ask: { tier: "light" } } })).status).toBe(400);
     // A bare model, as older clients sent, names no provider.
     expect((await patch({ operationModels: { issueImport: "haiku" } })).status).toBe(400);
   });

@@ -1,7 +1,6 @@
-// Settings › Automations: two tabs. Automations (what is happening, what needs you, and every automation in a split
-// card) and Runs (the run history), which has a path of its own; the tab bar ties them together.
+// Settings › Automations: what Sail is doing, what needs you, and every automation in a split card. The run history opens
+// over it, in a window (`RunsWindow`).
 import {
-  SAIL_ALL_RUNS,
   automationTitleOf,
   canRetryRun,
   customAutomationId,
@@ -14,6 +13,7 @@ import {
   AlertTriangleIcon,
   FilePenLineIcon,
   GitPullRequestIcon,
+  HistoryIcon,
   PauseCircleIcon,
   PauseIcon,
   PlayIcon,
@@ -25,13 +25,11 @@ import {
   SettingsGroup,
   SettingsNote,
   SettingsRow,
-  SettingsSection,
   SettingsSubsection,
   StatusDot,
 } from "~/components/settings/shell/settingsLayout";
-import { FROM_SETTINGS_LIST, useOpenSettings } from "~/components/settings/shell/settingsNavigation";
+import { FROM_SETTINGS_LIST } from "~/components/settings/shell/settingsNavigation";
 import { ManageNotice } from "~/components/settings/shell/ManageNotice";
-import { SettingsScroller, SettingsTopBar } from "~/components/settings/shell/SettingsShell";
 import { Button } from "~/components/ui/button";
 import { formatRelativeTimeLabel } from "~/lib/timestampFormat";
 import { cn } from "~/lib/utils";
@@ -40,69 +38,20 @@ import { useCustomAutomations, useDismissAutomationRequest } from "~/state/custo
 import { useSailMachines } from "~/state/sailFleet";
 import { useDismissSailRun, useRetrySailRun, useSetSailPaused } from "~/state/mutations";
 import { useCantManage, useSailOverview, useSailProjectScopes, useBoard } from "~/state/queries";
+import { useRunsWindow } from "~/state/runsWindow";
 import { useBoardAutomations } from "./AutomationRows";
 import { automationReach, isOffEverywhere } from "./automationList.logic";
 import { AskToFix } from "./AskAgentButtons";
-import { QuickSetup, type QuickSetupState } from "./QuickSetup";
+import { NeedsYouCard } from "./NeedsYouCard";
+import { TurnOnFirst } from "./TurnOn";
+import { needsYouCounts } from "./sail.logic";
 import { AutomationsSplit, customOf, type ListedAutomation } from "./AutomationsSplit";
 import { HINT_ICONS, useApplyHint, type HintTarget } from "./HealthSections";
 import { pausedForRun } from "./health.logic";
 import { pauseDeliveryText } from "./fleet.logic";
 
-type Tab = "automations" | "runs";
-
-const TABS: ReadonlyArray<{ value: Tab; label: string }> = [
-  { value: "automations", label: "Automations" },
-  { value: "runs", label: "Runs" },
-];
-
-/** The tab bar above both tabs. */
-function SailTabs({ current }: { current: Tab }) {
-  const navigate = useNavigate();
-  const go = (tab: Tab) => {
-    if (tab === current) return;
-    if (tab === "automations") void navigate({ to: "/settings/$page", params: { page: "automations" } });
-    else void navigate({ to: "/settings/automations/runs/$automation", params: { automation: SAIL_ALL_RUNS } });
-  };
-  return (
-    <nav aria-label="Sail" className="flex gap-1 border-b border-border/60 px-1 sm:px-4">
-      {TABS.map((tab) => (
-        <button
-          key={tab.value}
-          type="button"
-          aria-current={tab.value === current ? "page" : undefined}
-          className={cn(
-            "-mb-px cursor-pointer border-b-2 px-2 pt-1 pb-2 text-sm whitespace-nowrap outline-none sm:px-2.5 transition-colors focus-visible:ring-2 focus-visible:ring-ring",
-            tab.value === current
-              ? "border-foreground text-foreground"
-              : "border-transparent text-muted-foreground hover:text-foreground",
-          )}
-          onClick={() => go(tab.value)}
-        >
-          {tab.label}
-        </button>
-      ))}
-    </nav>
-  );
-}
-
-/** The Runs tab, a route of its own: the top bar, then the tab bar over its content. */
-export function SailRunsTab({ children }: { children: ReactNode }) {
-  return (
-    <>
-      <SettingsTopBar page="automations" />
-      <SettingsScroller>
-        <div className="space-y-6">
-          <SailTabs current="runs" />
-          <SettingsSubsection id="sail.runs">{children}</SettingsSubsection>
-        </div>
-      </SettingsScroller>
-    </>
-  );
-}
-
-/** The Automations tab, the page's content: the status strip, Needs you, and the list. */
-export function SailAutomationsTab() {
+/** The page's content: the status strip, Needs you, and the list. */
+export function SailAutomations() {
   const navigate = useNavigate();
   const overview = useSailOverview();
   const { message, items, pending = false, rejected = 0 } = useBoardAutomations();
@@ -122,48 +71,38 @@ export function SailAutomationsTab() {
     previewRuns: overview.data?.previewRuns.find((r) => r.automation === item.automation.key)?.count ?? 0,
     custom: customOf(customs, item.automation.key),
   }));
-  const quickSetup: QuickSetupState = {
-    automations: overview.data?.automations ?? [],
-    board: items.map((item) => item.entry),
-    projects: projects.map((p, i) => ({ title: p.title, entries: scopes[i]?.data ?? [] })),
-  };
   // Not known until every project's scope has loaded: before that a project's own switch would be missed.
   const nothingOn = scopes.every((s) => s.data) && !listed.some((i) => !isOffEverywhere(i.reach));
   return (
-    <div className="space-y-6">
-      <SailTabs current="automations" />
-      <SettingsSubsection id="sail.automations">
-        {overview.data && !message ? (
-          <>
-            <StatusStrip overview={overview.data} anyOn={listed.some((i) => !isOffEverywhere(i.reach))} />
-            <ManageNotice>
-              Automations can only be read here. Pausing and resuming Sail, and retrying a run, still work.
-            </ManageNotice>
-            {nothingOn && !cantManage ? (
-              // The empty state: nothing is on, so the first thing to offer is switching a sensible set on.
-              <SettingsGroup className="px-3 py-3 sm:px-4">
-                <QuickSetup state={quickSetup} title="Enable Sail" />
-              </SettingsGroup>
-            ) : null}
-            <NeedsYou
-              overview={overview.data}
-              onSelect={(key) => selectAutomation(key)}
-              targetFor={(key) => {
-                const item = listed.find((i) => i.automation.key === key);
-                return item ? { onConfig: item.onConfig } : undefined;
-              }}
-            />
-            <section className="space-y-2.5">
-              <AutomationsSplit items={listed} pending={pending} rejected={rejected} quickSetup={quickSetup} />
-            </section>
-          </>
-        ) : (
-          <SettingsGroup>
-            <SettingsNote>{message ?? (overview.error ? overview.error.message : "Loading Sail...")}</SettingsNote>
-          </SettingsGroup>
-        )}
-      </SettingsSubsection>
-    </div>
+    <SettingsSubsection id="sail.automations">
+      {overview.data && !message ? (
+        <>
+          <StatusStrip overview={overview.data} anyOn={listed.some((i) => !isOffEverywhere(i.reach))} />
+          <ManageNotice>
+            Automations can only be read here. Pausing and resuming Sail, and retrying a run, still work.
+          </ManageNotice>
+          {nothingOn && !cantManage ? (
+            // The empty state: nothing is on, so the first thing to offer is switching a sensible set on.
+            <TurnOnFirst items={listed} />
+          ) : null}
+          <NeedsYou
+            overview={overview.data}
+            onSelect={(key) => selectAutomation(key)}
+            targetFor={(key) => {
+              const item = listed.find((i) => i.automation.key === key);
+              return item ? { onConfig: item.onConfig } : undefined;
+            }}
+          />
+          <section className="space-y-2.5">
+            <AutomationsSplit items={listed} pending={pending} rejected={rejected} />
+          </section>
+        </>
+      ) : (
+        <SettingsGroup>
+          <SettingsNote>{message ?? (overview.error ? overview.error.message : "Loading Sail...")}</SettingsNote>
+        </SettingsGroup>
+      )}
+    </SettingsSubsection>
   );
 
   function selectAutomation(key: string) {
@@ -180,11 +119,10 @@ export function SailAutomationsTab() {
 
 /**
  * What Sail is doing at a glance: running, paused or with nothing on; today's runs and spend; how many run at
- * once; and Pause Sail.
+ * once; Pause Sail and the run history.
  */
 function StatusStrip({ overview, anyOn }: { overview: SailOverview; anyOn: boolean }) {
   const setPaused = useSetSailPaused();
-  const openSettings = useOpenSettings();
   const { paused } = overview;
   // A machine running its own Sail that Pause Sail (or Resume) hasn't reached yet.
   const delivery = pauseDeliveryText(useSailMachines().data ?? [], paused);
@@ -212,8 +150,9 @@ function StatusStrip({ overview, anyOn }: { overview: SailOverview; anyOn: boole
             {paused ? "Resume" : "Pause Sail"}
           </Button>
         </EditingControls>
-        <Button size="xs" variant="ghost-muted" onClick={() => openSettings("sail.limits")}>
-          Limits
+        <Button id="sail.runs" size="xs" variant="outline" onClick={() => useRunsWindow.getState().show()}>
+          <HistoryIcon />
+          Runs
         </Button>
       </span>
       {delivery ? <span className="basis-full text-xs text-warning-foreground">{delivery}</span> : null}
@@ -242,14 +181,9 @@ function NeedsYou({
   const navigate = useNavigate();
   const { needsYou: needs, autoPaused, hints } = overview;
   const titleOf = (key: string) => automationTitleOf(overview.automations, key);
-  const count = needs.length + autoPaused.length + hints.length;
-  if (count === 0) return null;
+  if (needs.length + autoPaused.length + hints.length === 0) return null;
   return (
-    <SettingsSection
-      id="sail.automations.needs-you"
-      title="Needs you"
-      headerAction={<span className="text-xs text-muted-foreground tabular-nums">{count}</span>}
-    >
+    <NeedsYouCard counts={needsYouCounts(overview)}>
       {autoPaused.map((pause) => (
         <SettingsRow
           key={`paused:${pause.automation}:${pause.projectId}`}
@@ -439,7 +373,7 @@ function NeedsYou({
           }
         />
       ))}
-    </SettingsSection>
+    </NeedsYouCard>
   );
 }
 

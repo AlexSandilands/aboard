@@ -127,8 +127,7 @@ The reviewer follows a skill:
   (`skillKey`): a board skill has no file on Cortex, and the path saved with it is only where a machine keeps it. A
   project can pick its own under Projects › Planning and review. The prompts get it through
   `services.reviews.briefSkillFor`, which looks the name up in `services.skills`: a board skill's text goes into the
-  brief whole, as the machine holding the task has it (its own text when it was given one there), so the reviewer
-  needn't have it installed. A skill only a machine has is named, for the agent there to find in its skills folder.
+  brief whole, so the reviewer needn't have it installed. A skill only a machine has is named, for the agent there to find in its skills folder.
 
 ### The card
 

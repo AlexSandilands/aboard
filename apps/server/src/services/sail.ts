@@ -1352,11 +1352,6 @@ export function createSailService(
       const mode = input.mode ?? own?.mode ?? "inherit";
       // Kept through Off and Inherit, so the switch can bring back the mode it was last on in.
       const lastOnMode = isOnMode(mode) ? mode : (own?.lastOnMode ?? null);
-      const lastOnAt = ((): string | null => {
-        if (isOnMode(mode) || !own?.lastOnMode) return null;
-        // A row from before this was recorded went off by its last edit at the latest.
-        return isOnMode(own.mode) ? core.stamp() : (own.lastOnAt ?? own.updatedAt);
-      })();
       const known = new Set(automation.fields.map((f) => f.key));
       const stored = own?.config ?? {};
       // A key the automation has since dropped (Unstick's `nudge`) may still be in the stored row, and the forms send
@@ -1380,7 +1375,6 @@ export function createSailService(
             mode,
             config,
             lastOnMode,
-            lastOnAt,
             updatedAt: core.stamp(),
           });
         }

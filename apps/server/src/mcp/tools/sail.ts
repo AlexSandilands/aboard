@@ -27,8 +27,8 @@ export const automationField = z
       "untrustedItems?}, {kind: 'shell', command, timeoutSeconds?} or {kind: 'script', language: " +
       "python|node|powershell|sh, body, timeoutSeconds?}; inputs: [{name, label, type: text|number|boolean, " +
       "default}] for values the user picks; slots: [{name, label, description}] for tools the agent needs from " +
-      "the user's own MCP servers (agent only; never name a server in the prompt; they run on the provider " +
-      "the user chose for their own MCP servers, so never set mcpProvider). A prompt reads " +
+      "the user's own MCP servers (agent only; never name a server in the prompt; it runs on the provider " +
+      "that has the server, so never set mcpProvider). A prompt reads " +
       "{{task.title}}, {{task.number}}, {{task.id}}, {{task.status}}, {{pr.url}}, {{project.name}}, " +
       "{{project.path}}, {{project.repo_url}}, {{automation.name}} and {{inputs.<name>}}; " +
       "a command or script reads them as environment variables " +

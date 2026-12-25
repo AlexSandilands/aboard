@@ -486,11 +486,10 @@ describe("an automation set off by a task no machine holds", () => {
     expect(did.agents).toHaveLength(3);
   });
 
-  it("carries the skill its agent names, as the board holds it for that machine, installed before the agent starts", async () => {
+  it("carries the skill its agent names, installed before the agent starts", async () => {
     const { board, runner, machine, did, runOn, automation, passes, task, finish, later } = await setup();
     runOn(machine.id);
     board.services.skills.add({ body: "---\nname: triage\ndescription: Triage\n---\nLook at each defect." });
-    board.services.skills.setChoice(machine.id, "triage", { mode: "override", body: "Mine here." });
     const installed: string[] = [];
     vi.spyOn(runner.services.skillSync, "install").mockImplementation(({ skills }) => {
       installed.push(...skills.map((s) => `${s.name}: ${s.body}`));
@@ -503,8 +502,27 @@ describe("an automation set off by a task no machine holds", () => {
     finish(done.id);
     await passes(board);
     expect(did.agents).toMatchObject([{ skill: "triage" }]);
-    // The machine's own text, named as its SKILL.md must be.
-    expect(installed).toEqual(["triage: ---\nname: triage\n---\nMine here."]);
+    expect(installed).toEqual(["triage: ---\nname: triage\ndescription: Triage\n---\nLook at each defect."]);
+  });
+
+  it("says its skill is off instead of running its agent without it, and runs once it is on again", async () => {
+    const { board, machine, did, runOn, automation, passes, task, finish, later, runs } = await setup();
+    runOn(machine.id);
+    board.services.skills.add({ body: "---\nname: triage\n---\nLook at each defect." });
+    const { key } = automation("Triage", ON_DONE, CustomAction.parse({ kind: "agent", prompt: "Go", skill: "triage" }));
+    board.services.skills.setOn("triage", false);
+    const reason = "Its skill triage is off: switch it on in Settings → Skills";
+    expect(board.services.sail.automations().find((a) => a.key === key)?.blocked).toBe(reason);
+    const done = task("One");
+    later(1);
+    finish(done.id);
+    await passes(board);
+    expect(did.agents).toEqual([]);
+    expect(runs(key)).toEqual([]);
+
+    board.services.skills.setOn("triage", true);
+    await passes(board);
+    expect(did.agents).toMatchObject([{ skill: "triage" }]);
   });
 
   it("starts no agent on a task nobody approved", async () => {

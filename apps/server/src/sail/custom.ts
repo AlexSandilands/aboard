@@ -186,6 +186,8 @@ export interface CustomAutomationDeps {
   runShell: RunShell;
   runScript: RunScript;
   checkRuns: CheckRuns;
+  /** Why the skill an agent is to use can't be, which is that it is off (`SkillsService.offReason`). */
+  skillOff?: (name: string) => string | null;
   /** Each project folder's repository URL, cached. */
   repoUrl: RepoUrls;
   /** A connected machine's folder for a project, as it last said: what a run sent to it is told of. */
@@ -249,9 +251,10 @@ export function customAutomation(custom: CustomAutomation, deps: CustomAutomatio
     return slot.endsWith("Z") ? Date.parse(slot) : Date.parse(last.createdAt);
   };
 
-  // A required tool slot nobody filled: the agent would start without what it needs.
+  // A required tool slot nobody filled, or a skill that is off: the agent would start without what it needs.
   const blocked =
     customBlockedReason(action, awaitsFirstYes(custom)) ??
+    (action.kind === "agent" && action.skill ? deps.skillOff?.(action.skill) : null) ??
     (!custom.offUntilEdited
       ? null
       : custom.goneVariables

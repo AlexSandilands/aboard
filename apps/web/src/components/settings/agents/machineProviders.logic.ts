@@ -1,130 +1,27 @@
-// Settings › Providers, on each machine: what each machine's card says of where it stands and of each provider
-// there, from the reports Cortex keeps (`GET /api/fleet/providers`, docs/features/plan-limits.md).
+// The reports Cortex keeps of each machine's providers (`GET /api/fleet/providers`, docs/features/plan-limits.md).
 import {
-  PROVIDERS,
-  reportReadAt,
+  type AgentHarness,
+  type Machine,
   type MachineProviders,
-  type ProviderId,
+  mcpListOver,
+  OFFERED_HARNESSES,
   type ProviderSetting,
-  type ProviderStatus,
+  type SailPlace,
+  type UserMcp,
 } from "@repo/contracts";
-import { formatRelativeTimeLabel } from "~/lib/timestampFormat";
-import type { StatusTone } from "../shell/settingsLayout";
-import { providerDot, shownProviders } from "../providers.logic";
 
-/** The machines in the order the cards show them: this computer first, then the Fleet's order. */
-export function orderMachines(machines: readonly MachineProviders[], thisComputer: string | null): MachineProviders[] {
-  const here = thisComputer ? machines.filter((m) => m.machine.instanceId === thisComputer) : [];
-  return [...here, ...machines.filter((m) => !here.includes(m))];
-}
+const thisComputerFirst = <M>(machines: readonly M[], instanceOf: (m: M) => string, here: string | null): M[] => [
+  ...machines.filter((m) => instanceOf(m) === here),
+  ...machines.filter((m) => instanceOf(m) !== here),
+];
 
-/** What a card's header says of the machine. */
-export interface MachineCardState {
-  tone: StatusTone;
-  /** The dot's label and the word beside the name. */
-  label: string;
-  /** The sentence under it: when it was read, since when it is offline, or why it didn't answer. */
-  line: string;
-  /** Rescan can't reach it: why, for the disabled button's title. Null when it can. */
-  rescanBlocked: string | null;
-  /** It answered nothing yet, and has nothing stored: the card says so instead of listing providers. */
-  empty: boolean;
-}
+/** The machines in the order Settings and Stats show them: this computer first, then the Fleet's order. */
+export const orderMachines = (machines: readonly MachineProviders[], thisComputer: string | null) =>
+  thisComputerFirst(machines, (m) => m.machine.instanceId, thisComputer);
 
-const ago = (at: string) => formatRelativeTimeLabel(at);
-
-export function machineCardState(entry: MachineProviders): MachineCardState {
-  const readAt = reportReadAt(entry.report);
-  const last = readAt ? `Last report ${ago(readAt)}.` : "No report yet.";
-  const empty = readAt === null;
-  const { name } = entry.machine;
-  switch (entry.state) {
-    case "live":
-      return {
-        tone: "success",
-        label: "Online",
-        line: readAt ? `Read ${ago(readAt)}.` : last,
-        rescanBlocked: null,
-        empty,
-      };
-    case "offline":
-      return {
-        tone: "muted",
-        label: "Offline",
-        // The label already says Offline, so the line goes on from it.
-        line: entry.lastSeenAt ? `Since ${ago(entry.lastSeenAt)}. ${last}` : last,
-        rescanBlocked: `${name} isn't connected`,
-        empty,
-      };
-    case "unanswered":
-      return {
-        tone: "warning",
-        label: "Didn't answer",
-        line: `${entry.error ?? `${name} didn't answer.`} ${last}`,
-        rescanBlocked: null,
-        empty,
-      };
-    case "needsUpdate":
-      return {
-        tone: "warning",
-        label: "Needs an update",
-        line: entry.error ?? `${name} runs a version that can't say what its agents are; update it first.`,
-        rescanBlocked: `${name} needs an update first`,
-        empty,
-      };
-  }
-}
-
-/** One provider on one machine, as its card lists it. */
-export interface MachineProviderRow {
-  id: ProviderId;
-  label: string;
-  /** What the machine found: null when its report has no providers part, or that part failed. */
-  status: ProviderStatus | null;
-  dot: { tone: StatusTone; label: string };
-  /** The CLI path set for this machine from here; empty when it runs the name from PATH there, or wasn't set. */
-  cliPath: string;
-  /** A path was set (or cleared) for it from here; until then the machine keeps the one it has. */
-  cliPathSet: boolean;
-  /** The MCP servers the user set up in the CLI there; undefined when it wasn't read, null when it can't say. */
-  ownMcp: string[] | null | undefined;
-}
-
-/**
- * The board's switched-on providers as one machine has them. The board decides which are on; each machine says what
- * it found, so a provider its report doesn't mention is still listed, without a status.
- */
-export function machineProviderRows(
-  entry: MachineProviders,
-  providers: readonly Pick<ProviderSetting, "id" | "enabled">[],
-): MachineProviderRow[] {
-  const part = entry.report.providers;
-  const found = part?.ok ? part.value.providers : null;
-  const ownMcp = entry.report.userMcp?.ok ? entry.report.userMcp.value : null;
-  return shownProviders(providers)
-    .filter((p) => p.enabled)
-    .map(({ id }) => {
-      const status = found?.find((s) => s.id === id) ?? null;
-      const harness = PROVIDERS[id].harness;
-      return {
-        id,
-        label: PROVIDERS[id].label,
-        status,
-        dot: status
-          ? providerDot(id, status, { enabled: true })
-          : { tone: "muted", label: part && !part.ok ? "Couldn't read" : "Not read yet" },
-        cliPath: entry.cliPaths[id] ?? "",
-        cliPathSet: entry.cliPaths[id] !== undefined,
-        ownMcp: harness && ownMcp ? ownMcp[harness] : undefined,
-      };
-    });
-}
-
-/** Why the providers part couldn't be read, when it couldn't. */
-export function providersError(entry: MachineProviders): string | null {
-  const part = entry.report.providers;
-  return part && !part.ok ? part.error : null;
-}
+/** The Fleet's machines, in the same order. */
+export const orderFleet = (machines: readonly Machine[], thisComputer: string | null) =>
+  thisComputerFirst(machines, (m) => m.instanceId, thisComputer);
 
 /**
  * `cached` with each machine in `fresh` in its place: where it stands now, and each part it carries over the cached one,
@@ -138,4 +35,61 @@ export function mergeMachineEntries(
     const next = fresh.find((f) => f.machine.id === entry.machine.id);
     return next ? { ...next, report: { ...entry.report, ...next.report } } : entry;
   });
+}
+
+/** What providers have of the user's own MCP servers where a run goes, with each machine it is bound to on its own. */
+export interface PlacedUserMcp extends UserMcp {
+  /** The machines chosen for it, each of which needs the servers. */
+  pinned: Array<{ machine: string; lists: UserMcp["lists"] }>;
+  /** Some of it can go to any machine, or none is chosen: then one machine must have them, and `lists` is over all. */
+  any: boolean;
+}
+
+/** The machines work goes to: those chosen for it (their ids), and whether some of it can go to any. */
+export interface McpPlaces {
+  machines: readonly string[];
+  any: boolean;
+}
+
+export const ANY_PLACE: McpPlaces = { machines: [], any: true };
+
+/**
+ * What each provider switched on has of `servers`, by the machines' reports. A run goes to one machine, so lists of
+ * several are never added up (mcpListOver).
+ */
+export function userMcpOver(
+  providers: ReadonlyArray<Pick<ProviderSetting, "id" | "enabled">>,
+  reports: readonly MachineProviders[],
+  servers: readonly string[],
+  { machines, any }: McpPlaces,
+): PlacedUserMcp {
+  const harnesses = OFFERED_HARNESSES.filter((id) => providers.some((p) => p.id === id && p.enabled));
+  const listOn = ({ report }: MachineProviders, provider: AgentHarness): readonly string[] | null =>
+    report.userMcp?.ok ? (report.userMcp.value[provider] ?? null) : null;
+  const listsOver = (over: readonly MachineProviders[]): UserMcp["lists"] =>
+    Object.fromEntries(
+      harnesses.map((id) => [
+        id,
+        mcpListOver(
+          over.map((m) => listOn(m, id)),
+          servers,
+        ),
+      ]),
+    );
+  // One that has left, or hasn't been read yet, has said nothing.
+  const chosen = reports.filter((m) => machines.includes(m.machine.id));
+  return {
+    servers,
+    lists: listsOver(any ? reports : chosen),
+    pinned: chosen.map((m) => ({ machine: m.machine.name, lists: listsOver([m]) })),
+    any,
+  };
+}
+
+/** Where a scheduled automation's runs go, over the projects it is on in: anywhere while no machine is chosen. */
+export function automationPlaces(places: readonly SailPlace[], automation: string): McpPlaces {
+  const on = places.filter((place) => place.automation === automation && place.on);
+  // On Any machine, `machineId` is only today's pick.
+  const machines = [...new Set(on.flatMap((place) => (place.machineId && !place.any ? [place.machineId] : [])))];
+  return { machines, any: machines.length === 0 || on.some((place) => place.any) };
 }

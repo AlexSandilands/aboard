@@ -56,6 +56,7 @@ import type { MachineFixes } from "../fleet/cortex/fixes.ts";
 import type { FolderProjects } from "../fleet/cortex/folderProjects.ts";
 import type { MachineProjects } from "../fleet/cortex/projects.ts";
 import type { ProjectChecks } from "../fleet/cortex/projectChecks.ts";
+import type { BoardAccesses } from "../fleet/cortex/boardAccess.ts";
 import type { SkillSyncs } from "../fleet/cortex/skillSyncs.ts";
 import type { ActivityReports } from "../fleet/cortex/activityReports.ts";
 import type { KindDetector } from "../fleet/runner/machineKind.ts";
@@ -169,6 +170,8 @@ export interface Integrations {
   readonly projectChecks: ProjectChecks;
   /** The board's skills on each machine: sending them, what each answered (docs/features/mcp.md#the-boards-skills). */
   readonly skillSyncs: SkillSyncs;
+  /** The board's MCP server in each machine's agent CLIs (docs/features/mcp.md#board-access). */
+  readonly boardAccess: BoardAccesses;
   /** The card's Fix and Fix with agent: fixes asked of each machine, as they go. */
   readonly machineFixes: MachineFixes;
   /** What each machine made in its checkouts and what its agents used, read for Stats (docs/features/stats.md#commits). */

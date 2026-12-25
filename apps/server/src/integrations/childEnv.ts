@@ -1,3 +1,5 @@
+import { homedir } from "node:os";
+import { resolve } from "node:path";
 import { brandEnv } from "@repo/contracts";
 
 // The environment of every agent, command and script the board or a runner starts. The server's own variables
@@ -33,6 +35,18 @@ export function childEnvironment(
     if (value !== undefined && !isServerOnlyVariable(key)) env[key] = value;
   }
   return { ...env, ...extra };
+}
+
+/**
+ * The environment to run a CLI in that reads or writes the user's own config. A server told that the user's home is
+ * another folder (the sandbox) runs it there too, or `mcp add` would write the real config.
+ */
+export function homeEnvironment(userHome: string, base: NodeJS.ProcessEnv = process.env): Record<string, string> {
+  const env = childEnvironment({}, base);
+  if (resolve(userHome) === resolve(homedir())) return env;
+  delete env.CLAUDE_CONFIG_DIR;
+  delete env.CODEX_HOME;
+  return { ...env, HOME: userHome, USERPROFILE: userHome };
 }
 
 /** Variables that would point git at another repository than the folder it runs in. */

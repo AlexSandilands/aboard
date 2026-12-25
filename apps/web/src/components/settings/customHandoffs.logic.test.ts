@@ -5,9 +5,8 @@ import {
   createHandoffEdits,
   handoffIdFor,
   handoffOfTarget,
+  handoffGist,
   handoffProjectsLabel,
-  handoffSummary,
-  insertPlaceholder,
   newHandoff,
   nextHandoffId,
   selectedHandoff,
@@ -71,33 +70,16 @@ describe("the list's and the editor's lines", () => {
     { id: "p2", title: "site" },
   ];
 
-  it("summarises where a hand-off runs, on what and for which projects", () => {
-    expect(handoffSummary(handoff("a", { workspace: "task_worktree" }), [], projects)).toBe(
-      "Task's worktree · Task's model · all projects",
-    );
-    const custom = handoff("a", { model: { profile: "codex61" }, projectIds: ["p1"], workspace: "current" });
-    expect(handoffSummary(custom, [{ id: "codex61", name: "Codex 6.1" }], projects)).toBe(
-      "Project checkout · Codex 6.1 · aboard only",
-    );
-    expect(handoffSummary(handoff("a", { model: { tier: "deep" } }), [], projects)).toContain("Deep tier");
-    expect(handoffSummary(handoff("a", { model: { profile: "gone" } }), [], projects)).toContain("Deleted model");
+  it("shows a prompt without the task's reference it opens with, on one line", () => {
+    expect(handoffGist("{{task}}\n\nReview the branch.\n\n- Read the diff")).toBe("Review the branch. - Read the diff");
+    expect(handoffGist("Fix {{task}} now")).toBe("Fix {{task}} now");
+    expect(handoffGist(" {{task}} ")).toBe("");
   });
 
   it("counts only the projects that still exist", () => {
     expect(handoffProjectsLabel(["p1", "p2"], projects)).toBe("2 projects");
     expect(handoffProjectsLabel(["gone"], projects)).toBe("No project of this board");
     expect(handoffProjectsLabel(null, projects)).toBe("All projects");
-  });
-});
-
-describe("insertPlaceholder", () => {
-  it("puts the placeholder at the caret, or over the selection, and moves the caret past it", () => {
-    expect(insertPlaceholder("Fix  now", 4, 4, "{{task}}")).toEqual({ text: "Fix {{task}} now", caret: 12 });
-    expect(insertPlaceholder("Fix THIS now", 4, 8, "{{task.title}}")).toEqual({
-      text: "Fix {{task.title}} now",
-      caret: 18,
-    });
-    expect(insertPlaceholder("abc", 99, 99, "X")).toEqual({ text: "abcX", caret: 4 });
   });
 });
 

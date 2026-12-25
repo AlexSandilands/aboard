@@ -6,11 +6,8 @@ import {
   CUSTOM_HANDOFFS_MAX,
   handoffTargetLabel,
   INHERIT,
-  MODEL_TIERS,
   type CustomHandoff,
   type CustomHandoffWorkspace,
-  type ModelChoice,
-  type ModelProfile,
   type Project,
 } from "@repo/contracts";
 
@@ -128,14 +125,6 @@ export function saveHandoffEdit(
   );
 }
 
-/** "Task's model", "Deep tier", "Codex 6.1", "gpt-5.5": a hand-off's model in a few words. */
-export function handoffModelLabel(model: ModelChoice, profiles: readonly Pick<ModelProfile, "id" | "name">[]): string {
-  if (model === INHERIT) return "Task's model";
-  if ("tier" in model) return `${MODEL_TIERS.find((t) => t.value === model.tier)!.label} tier`;
-  if ("profile" in model) return profiles.find((p) => p.id === model.profile)?.name ?? "Deleted model";
-  return model.model;
-}
-
 /**
  * "All projects", "aboard only", "3 projects": where a hand-off is shown on this board. Every board has it (ADR 0050), so
  * it may be for another's projects, which aren't counted here, as those since deleted aren't.
@@ -150,19 +139,6 @@ export function handoffProjectsLabel(
   return shown.length === 1 ? `${shown[0]!.title} only` : `${shown.length} projects`;
 }
 
-/** The line under a hand-off in the list: where it runs, on what, and for which projects. */
-export function handoffSummary(
-  handoff: Pick<CustomHandoff, "workspace" | "model" | "projectIds">,
-  profiles: readonly Pick<ModelProfile, "id" | "name">[],
-  projects: readonly Pick<Project, "id" | "title">[],
-): string {
-  return [
-    WORKSPACE_OPTIONS.find((w) => w.value === handoff.workspace)!.label,
-    handoffModelLabel(handoff.model, profiles),
-    handoffProjectsLabel(handoff.projectIds, projects).replace(/^All projects$/, "all projects"),
-  ].join(" · ");
-}
-
 /** What the editor's header says a hand-off does: "Starts a T3 Code thread at once." */
 export const handoffDoes = (handoff: Pick<CustomHandoff, "target" | "skipDialog">): string => {
   const what = handoffTargetLabel(handoff.target);
@@ -170,17 +146,12 @@ export const handoffDoes = (handoff: Pick<CustomHandoff, "target" | "skipDialog"
   return handoff.skipDialog ? `Starts ${a} ${what} at once.` : `Opens the ${what} dialog filled in.`;
 };
 
-/** The text with a placeholder put in over the selection, and where the caret goes after it. */
-export function insertPlaceholder(
-  text: string,
-  start: number,
-  end: number,
-  placeholder: string,
-): { text: string; caret: number } {
-  const from = Math.max(0, Math.min(start, text.length));
-  const to = Math.max(from, Math.min(end, text.length));
-  return { text: text.slice(0, from) + placeholder + text.slice(to), caret: from + placeholder.length };
-}
+/** A prompt's own words on one line, without the task's reference it opens with. */
+export const handoffGist = (prompt: string): string =>
+  prompt
+    .replace(/^\s*\{\{task\}\}/, "")
+    .replace(/\s+/g, " ")
+    .trim();
 
 /** The hand-off a settings target (a link, a search result) names, or null when it names none. */
 export function handoffOfTarget(target: string | null | undefined): string | null {

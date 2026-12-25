@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import {
+  AGENT_HARNESSES,
   taskLabel,
   BRAND,
   type ConnectT3Result,
@@ -31,10 +32,12 @@ import {
   type CarriedThread,
   type BoardRef,
   withBoardNote,
+  withBoardServerName,
 } from "@repo/contracts";
 import { z } from "zod";
 import type { EventBus } from "../../bus.ts";
 import { AppError } from "../../errors.ts";
+import type { BoardServerName } from "../agents/userMcp.ts";
 import type { AttachmentsService } from "../../services/attachments.ts";
 import type { LinksService, ProjectsService, SettingsService, TasksService } from "../../services/types.ts";
 import { messageOf } from "../util.ts";
@@ -613,12 +616,39 @@ export interface T3Integration {
   stop(): void;
 }
 
+/**
+ * The prompt, naming the board as the thread's agent has it. Refused where the agent hasn't got the board and the name
+ * leads to another server: it would do the board's work there. That goes by the entry alone, never by the prompt, whose
+ * text can hold any address; one that leads to the board without this machine's runner is refused too, as nothing here
+ * can tell.
+ */
+function namingBoard(prompt: string, board: BoardServerName | null): string {
+  if (!board) return prompt;
+  const { name, taken } = board;
+  if (name !== null) return withBoardServerName(prompt, name);
+  if (taken && withBoardServerName(prompt, "") !== prompt) {
+    const { label } = AGENT_HARNESSES[taken.harness];
+    throw new AppError(
+      "CONFLICT",
+      taken.inProject
+        ? `In this project, ${label} uses "${taken.name}" for another MCP server than this machine's, so the thread might not reach the board. Rename or remove the project's entry (claude mcp get ${taken.name} shows it), or add the board under another name.`
+        : `${label} uses "${taken.name}" for another MCP server than this machine's and has no working entry for the board, so the thread might not reach it. Connect ${label} to the board on this machine under Providers in Settings, then start the thread again.`,
+    );
+  }
+  return prompt;
+}
+
 export function createT3Integration(deps: {
   t3Home: string;
   bus: EventBus;
   services: () => T3Services;
   /** The board, where a thread here reaches several (withBoardNote). */
   boardRef?: () => BoardRef | null;
+  /**
+   * What the agent of a thread on a T3 provider instance calls the board's MCP server in a folder, for the prompt the
+   * thread starts with; no name leaves the prompt as it came.
+   */
+  boardName?: (instanceId: string, cwd: string) => Promise<BoardServerName>;
   fetch?: FetchFn;
   openSocket?: OpenSocket;
   log?: Logger;
@@ -1027,6 +1057,8 @@ export function createT3Integration(deps: {
     const images = input.attachmentIds?.length
       ? deps.services().attachments.forLaunch(input.attachmentIds, taskId)
       : [];
+    const board = await deps.boardName?.(selection.instanceId, ctx.t3Project.workspaceRoot).catch(() => null);
+    const prompt = namingBoard(input.prompt, board ?? null);
     const result = await withRpc(ctx.origin, ctx.bearer, async (rpc) => {
       // One after another: they are a few small files, and the first failure stops the launch before it is sent.
       const attachments = [];
@@ -1048,7 +1080,7 @@ export function createT3Integration(deps: {
         // have no visible way out. "Plan with me" is carried by the prompt instead.
         interactionMode: "default",
         workspaceStrategy: toWorkspaceStrategy(input.workspace),
-        initialMessage: { text: withBoardNote(input.prompt, boardRef()), attachments },
+        initialMessage: { text: withBoardNote(prompt, boardRef()), attachments },
       });
       // The command was sent, so T3 may have accepted it; tag the failure so a retry keeps the commandId.
       const parsed = WireLaunchResult.safeParse(raw);

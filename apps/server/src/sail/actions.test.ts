@@ -839,10 +839,12 @@ describe("Sail runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
   });
 
   it("makes an agent whose tools name a user MCP server connect it before starting, alongside the push guard", async () => {
-    const { h, jobs, start } = setup();
-    // As an upgraded install has it: Claude Code runs the user's own MCP servers (067_mcp_provider).
-    h.services.settings.update({ mcpProvider: "claude-code" });
-    await start({ options: { runner: "headless" }, tools: ["mcp__jira-mcp__get_jira_issue"] });
+    const { jobs, start } = setup();
+    await start({
+      options: { runner: "headless" },
+      tools: ["mcp__jira-mcp__get_jira_issue"],
+      mcpProvider: "claude-code",
+    });
     const env = jobs[0]!.env;
     expect(env?.MCP_CONNECTION_NONBLOCKING).toBe("false");
     expect(env?.GIT_CONFIG_PARAMETERS).toMatch(GUARDED);
@@ -1408,7 +1410,7 @@ describe("Sail runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
       expect(jobs[0]!.command).toBe("codex");
     });
 
-    it("runs on the provider chosen for the user's own MCP servers, saying why, when the action uses them", async () => {
+    it("runs on the provider picked for the user's own MCP servers, saying why, when the action uses them", async () => {
       const { h, task, jobs, start, patches } = setup({
         agent: async () =>
           result({
@@ -1417,33 +1419,39 @@ describe("Sail runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
             session_id: SESSION,
           }),
       });
-      h.services.settings.update({
-        modelProfiles: [codexProfile("codex")],
+      h.services.settings.update({ modelProfiles: [codexProfile("codex")] });
+      h.services.tasks.update(task.id, { labels: ["other"] }, "test");
+      await start({
+        options: { runner: "headless" },
+        tools: ["mcp__jira__get_issue"],
         mcpProvider: "claude-code",
       });
-      h.services.tasks.update(task.id, { labels: ["other"] }, "test");
-      await start({ options: { runner: "headless" }, tools: ["mcp__jira__get_issue"] });
       expect(jobs[0]!.args[0]).toBe("-p");
       expect(jobs[0]!.args).not.toContain("--model");
       expect(patches).toContainEqual({
         detail: [
-          "Other prefers Codex, but your own MCP servers run on Claude Code (set in Settings → Providers), so Claude Code ran it.",
+          "Other prefers Codex, but your own MCP servers run on Claude Code (set on this automation), so Claude Code ran it.",
           "Other has no Claude Code model in Settings → Models, so the CLI's default ran.",
           "Model: Other, from label other: the CLI's default model on Claude Code",
         ].join("\n"),
       });
     });
 
-    it("runs an automation whose tool slot names the user's MCP server on the provider chosen for them", async () => {
-      const { h, jobs, start } = setup({ agent: async () => result({ result: "ok", session_id: SESSION }) });
-      h.services.settings.update({ mcpProvider: "codex" });
+    it("runs an automation whose tool slot names the user's MCP server on the provider that has it, or its own choice", async () => {
+      const lists: Partial<Record<AgentHarness, string[]>> = { "claude-code": ["github"], codex: ["linear"] };
+      const withLists = () =>
+        setup({
+          agent: async () => result({ result: "ok", session_id: SESSION }),
+          userMcpServers: async (provider) => lists[provider] ?? null,
+        });
+      const { jobs, start } = withLists();
       // The fake answers as Claude Code would, so the Codex run fails to parse; what ran, and how, is the point.
       await start({ options: { runner: "headless" }, tools: ["mcp__linear__get_issue"] }).catch(() => {});
       expect(jobs[0]!.command).toBe("codex");
       expect(jobs[0]!.args.join(" ")).toContain('mcp_servers.linear.tools.get_issue.approval_mode="approve"');
-      // An automation's own choice wins over the board's, and the run refuses a typed model on another provider.
-      const own = setup({ agent: async () => result({ result: "ok", session_id: SESSION }) });
-      own.h.services.settings.update({ mcpProvider: "codex" });
+      // The automation's own choice wins, also when both have it.
+      lists["claude-code"] = ["linear"];
+      const own = withLists();
       await own.start({
         options: { runner: "headless" },
         tools: ["mcp__linear__get_issue"],
@@ -1453,38 +1461,67 @@ describe("Sail runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
       expect(own.jobs[0]!.args.join(" ")).toContain("mcp__linear__get_issue");
     });
 
-    it("refuses an automation whose tools name a server the chosen provider doesn't list, before it starts", async () => {
+    it("takes a provider the board knows to work on the machine over an earlier one that has the server too", async () => {
+      const listed: AgentHarness[] = [];
+      const { jobs, start } = setup({
+        agent: async () => result({ result: "ok", session_id: SESSION }),
+        userMcpServers: async (provider) => {
+          listed.push(provider);
+          return ["linear"];
+        },
+      });
+      // Claude Code comes first, and has it, but is signed out there. The fake answers as Claude Code would, so the run
+      // fails to parse; what ran is the point.
+      await start({
+        options: { runner: "headless" },
+        tools: ["mcp__linear__get_issue"],
+        mcpReady: ["codex"],
+      }).catch(() => {});
+      expect(jobs[0]!.command).toBe("codex");
+      expect(listed).toEqual(["codex"]);
+    });
+
+    it("refuses an automation whose tools name a server the picked provider doesn't list, before it starts", async () => {
       const listed: AgentHarness[] = [];
       const lists: Partial<Record<AgentHarness, string[] | null>> = { codex: ["github"], "claude-code": null };
-      const setupOn = (provider: AgentHarness) => {
-        const made = setup({
+      const setupOn = () =>
+        setup({
           agent: async () => result({ result: "ok", session_id: SESSION }),
           userMcpServers: async (asked) => {
             listed.push(asked);
             return lists[asked] ?? null;
           },
         });
-        made.h.services.settings.update({ mcpProvider: provider });
-        return made;
-      };
-      const codex = setupOn("codex");
-      await expect(codex.start({ options: { runner: "headless" }, tools: ["mcp__linear__get_issue"] })).rejects.toThrow(
+      const codex = setupOn();
+      const linear = { options: { runner: "headless" as const }, tools: ["mcp__linear__get_issue"] };
+      await expect(codex.start({ ...linear, mcpProvider: "codex" })).rejects.toThrow(
         `The MCP server "linear" isn't installed in Codex.`,
       );
       expect(codex.jobs).toHaveLength(0);
       // A list it couldn't read refuses nothing, and a run that names none of the user's servers asks for none.
-      const claude = setupOn("claude-code");
-      await claude.start({ options: { runner: "headless" }, tools: ["mcp__linear__get_issue"] });
+      const claude = setupOn();
+      await claude.start({ ...linear, mcpProvider: "claude-code" });
       expect(claude.jobs).toHaveLength(1);
-      await setupOn("codex")
+      await setupOn()
         .start({ options: { runner: "headless" } })
         .catch(() => {});
       expect(listed).toEqual(["codex", "claude-code"]);
     });
 
+    it("refuses an automation whose server no provider has, naming it and where it looked", async () => {
+      const { jobs, start } = setup({
+        agent: async () => result({ result: "ok", session_id: SESSION }),
+        userMcpServers: async () => ["github"],
+      });
+      await expect(start({ options: { runner: "headless" }, tools: ["mcp__linear__get_issue"] })).rejects.toThrow(
+        /uses the MCP server "linear", and no provider has it \(looked in Claude Code.*\)\. Set it up there first\./,
+      );
+      expect(jobs).toHaveLength(0);
+    });
+
     it("lists the servers from the run's own folder, where Claude Code also loads the project's .mcp.json", async () => {
       const folders: string[] = [];
-      const { h, start, jobs } = setup({
+      const { start, jobs } = setup({
         agent: async () => result({ result: "ok", session_id: SESSION }),
         // A project-scoped server: listed only from the project's folder, never from the temp one.
         userMcpServers: async (_provider, cwd) => {
@@ -1492,7 +1529,6 @@ describe("Sail runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
           return cwd === tmpdir() ? [] : ["jira"];
         },
       });
-      h.services.settings.update({ mcpProvider: "claude-code" });
       await start({ options: { runner: "headless" }, tools: ["mcp__jira__get_issue"] });
       expect(jobs).toHaveLength(1);
       expect(folders).toEqual([jobs[0]!.cwd]);
@@ -1512,14 +1548,12 @@ describe("Sail runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
           ...codexProfile("codex"),
           cli: { codex: "gpt-5.5-codex", "claude-code": "opus" },
         };
-        h.services.settings.update({
-          modelProfiles: [profile],
-          mcpProvider: "claude-code",
-        });
+        h.services.settings.update({ modelProfiles: [profile] });
         h.services.tasks.update(task.id, { labels: ["other"] }, "test");
         const run = start({
           options: { runner: "headless", ...(typed ? { modelChoice: { provider: "codex", model: typed } } : {}) },
           tools: ["mcp__jira__get_issue"],
+          mcpProvider: "claude-code",
         });
         return { run, jobs, patches };
       };
@@ -1532,7 +1566,7 @@ describe("Sail runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
       );
       const typed = await setupWith("gpt-5.5-codex");
       await expect(typed.run).rejects.toThrow(
-        "Task runs is set to run gpt-5.5-codex on Codex, but it uses your own MCP servers, which run on Claude Code (set in Settings → Providers).",
+        "Task runs is set to run gpt-5.5-codex on Codex, but it uses your own MCP servers, which run on Claude Code (set on this automation).",
       );
       expect(typed.jobs).toHaveLength(0);
     });
@@ -1650,15 +1684,14 @@ describe("Sail runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
     expect(launches[0]).toMatchObject({ work: true, modelChoice: { tier: "deep" } });
   });
 
-  it("passes the task run's own model to a T3 launch, so the board's model for new sessions doesn't replace it", async () => {
+  it("passes the task run's own model to a T3 launch, so the task's own doesn't replace it", async () => {
     const { h, task, launches, start } = setup({ t3: T3_UP });
-    h.services.settings.update({ operationModels: { launch: { tier: "light" } } });
+    h.services.settings.update({ operationModels: { taskRun: { tier: "standard" } } });
     h.services.tasks.update(task.id, { suggestedModel: { tier: "deep" } }, "test");
     await start({ options: { runner: "t3" } });
-    expect(launches[0]).toMatchObject({ modelChoice: { tier: "deep" } });
-    // With nothing chosen and no tier, or a model typed for a CLI, T3's default runs whatever the board's launch model.
+    expect(launches[0]).toMatchObject({ modelChoice: { tier: "standard" } });
+    // With nothing chosen and no tier, or a model typed for a CLI, T3's default runs.
     const bare = setup({ t3: T3_UP });
-    bare.h.services.settings.update({ operationModels: { launch: { tier: "light" } } });
     await bare.start({ options: { runner: "t3" } });
     expect(bare.launches[0]).toMatchObject({ defaultModel: true });
     expect(bare.launches[0]).not.toHaveProperty("modelChoice");

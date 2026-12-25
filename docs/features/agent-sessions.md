@@ -272,11 +272,10 @@ sessions, [ADR 0010](../decisions/0010-board-starts-new-sessions.md).
 ### Providers and detection
 
 A provider (T3 Code, Claude Code, Codex, GitHub Copilot, Antigravity: `PROVIDERS` in `packages/contracts/src/providers/providers.ts`) is
-opt-in, and the `providers` setting keeps `{ id, enabled, cliPath }` for each one added. **Settings → Providers** is a switch per offered provider (`CloudProvidersSection`): the agents the machines use for the board's
-tasks. Each CLI, its path and its login are the machine's own: **On each machine**, under the switches, has a card per
-machine with each switched-on provider's CLI (found, version, a path set for that machine), the board's MCP entry in
-it, its models and **Rescan**, and its status under Settings → Cortex says which are ready
-([Fleet](fleet.md#status-and-logins)). A
+opt-in, and the `providers` setting keeps `{ id, enabled, cliPath }` for each one added. **Settings → Providers** lists the offered ones (`ProvidersSection`), each with its switch: the agents the machines use for the
+board's tasks. Each CLI, its path and its login are the machine's own: the picked provider shows a row per machine with its CLI
+(found, version, signed in, a path set for that machine) and its [board access](mcp.md#board-access), and a machine's status
+under Settings → Cortex says which are ready ([Fleet](fleet.md#status-and-logins)). A
 provider that isn't added, or is switched off, shows nowhere else: not in the plan dialogs and T3 menus
 (`canStartProjectT3Thread`), the Models page's columns, or the model pickers' provider tabs. A provider the board
 doesn't offer (`ProviderInfo.offered`, false for GitHub Copilot until it has been tested end to end,
@@ -352,10 +351,6 @@ It is the one place the board touches T3's private folder, which holds Antigravi
 - The file links T3 also makes (`AGENTS.md`, `GEMINI.md`, `config/skills.json`) aren't checked: T3's fix keeps a
   regular file there as the profile's own copy, and removes any regular file at the folder links, which is the rule
   this follows.
-
-`providerDot` in `settings/providers.logic.ts` (grey while switched off, green when the CLI runs and the MCP entry
-exists, amber for a project-only entry the CLI can't confirm) is from the removed editors and has no caller in the
-page today.
 
 The page saves the list with `useUpdateProviders`: each change is a function applied to the cached list when it is made,
 which already holds the edits not yet saved (settings writes are optimistic, [live-sync](live-sync.md#mutations)), and
@@ -716,7 +711,7 @@ drops an effort for a harness with no model. The effort goes everywhere the mode
 | `apps/server/src/integrations/agents/providers.ts`                                           | `GET /api/providers`: CLI, MCP, T3 and models checks, their cache, and the seed from detection (tested)                                   |
 | `apps/server/src/integrations/t3/t3AntigravityLinks.ts`                                | Stray files at T3 Code's Antigravity skill links, and their repair (tested)                                                               |
 | `apps/server/src/db/codeMigrations.ts`                                                | `040_providers_settings`: seeds the list and moves the CLI paths (tested in `database.test.ts`)                                           |
-| `apps/web/src/components/settings/agents/CloudProvidersSection.tsx`                   | Settings → Providers: a switch per offered provider (`providers.logic.ts` is tested)                                             |
+| `apps/web/src/components/settings/agents/ProvidersSection.tsx`, `BoardAccess.tsx` | Settings → Providers: the providers, each with its machines and board access (`providersPage.logic.ts` is tested) |
 | `apps/web/src/components/models/`                                                     | The shared model picker of the Models page, the new-session and planning dialogs and every other model control (`*.logic.ts` tested)      |
 | `apps/server/src/db/migrations/015_agent_session_links.sql`                           | Adds the `agent_session` link kind                                                                                                        |
 | `apps/server/src/http/routes/system.ts`                                               | `/api/links/:id/resume`, `/api/links/:id/resume-command`, `/api/terminal`, `/api/providers`, `/api/agent-models`                          |

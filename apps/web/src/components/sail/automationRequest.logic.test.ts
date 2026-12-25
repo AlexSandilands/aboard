@@ -77,8 +77,8 @@ describe("requestPlaces", () => {
     );
   });
 
-  it("says when it was on nowhere that is left", () => {
-    expect(requestPlaces(request({ projects: [], refusal: "Where it was on is archived or gone" }))).toEqual({
+  it("says when a yes would have it run nowhere", () => {
+    expect(requestPlaces(request({ projects: [], refusal: "It is off: switch it on in Settings" }))).toEqual({
       heading: "In no project of this board.",
       rows: [],
       note: null,

@@ -106,15 +106,6 @@ export function registerSystemRoutes(app: Hono, { services, integrations, config
     }),
   );
 
-  // The MCP servers the user set up in one provider's CLI, read from its own list: `{servers: null}` when it can't say.
-  app.get(
-    "/api/providers/:id/mcp-servers",
-    handle(async (c) => {
-      const provider = AgentHarness.parse(c.req.param("id"));
-      return c.json({ servers: await integrations.userMcpServers(provider) });
-    }),
-  );
-
   // Each enabled provider's plan limits, for the Stats page; `?refresh=1` reads again, at most once a minute.
   app.get(
     "/api/provider-limits",

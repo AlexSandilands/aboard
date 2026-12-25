@@ -30,6 +30,7 @@ import type { GitHostActions } from "./git/gitHosts.ts";
 import type { RunScript } from "./scriptRunner.ts";
 import type { RunShell } from "./shellCommand.ts";
 import type { SignInProvider } from "./signIn/types.ts";
+import type { BoardAccessDeps } from "./agents/boardAccess.ts";
 import type { FetchFn } from "./t3/t3.ts";
 import type { OpenSocket } from "./t3/t3Rpc.ts";
 import type { SpawnTerminal, TerminalHost } from "./terminal.ts";
@@ -93,6 +94,8 @@ export interface IntegrationOverrides {
   /** The machine's one fetch gate, shared the same way: two boards' runs in one checkout fetch in turn. */
   repoGate?: RepoGate;
   runGh?: RunGh;
+  /** Runs a CLI's `mcp add` and `mcp remove` on a runner, for board access (agents/boardAccess.ts). */
+  boardAccessRun?: BoardAccessDeps["run"];
   /** What a runner starts a session for a cloud board with: `sh`, tmux and `systemd-run`, and the platform it says. */
   detachedSessions?: { platform?: NodeJS.Platform; run?: RunProcess };
   fetch?: FetchFn;

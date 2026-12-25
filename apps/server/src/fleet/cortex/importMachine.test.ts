@@ -12,6 +12,8 @@ interface FakeMachine {
   name: string;
   /** Its CLI's MCP servers for Claude Code, as it last said; absent when it hasn't. */
   servers?: string[];
+  /** The same for Codex. */
+  codex?: string[];
   /** The providers signed in there. */
   signedIn?: ProviderId[];
   wait?: MachineWait | null;
@@ -24,8 +26,9 @@ function world(machines: FakeMachine[]) {
       list: () => machines.map(({ id, name }) => ({ id, name })),
       alwaysOn: () => true,
       report: (id: string) => {
-        const servers = byId.get(id)!.servers;
-        return servers ? { userMcp: { ok: true, value: { "claude-code": servers } } } : {};
+        const { servers, codex } = byId.get(id)!;
+        const value = { ...(servers ? { "claude-code": servers } : {}), ...(codex ? { codex } : {}) };
+        return servers || codex ? { userMcp: { ok: true, value } } : {};
       },
     },
   } as unknown as Services;
@@ -45,7 +48,7 @@ function world(machines: FakeMachine[]) {
   return { services, fleet };
 }
 
-const need = { machineId: null, provider: "claude-code", servers: ["linear"] } as const;
+const need = { machineId: null, providers: ["claude-code"], servers: ["linear"] } as const;
 
 describe("pickImportMachine on Any", () => {
   it("takes a machine whose CLI has the servers before one that hasn't said", () => {
@@ -53,7 +56,7 @@ describe("pickImportMachine on Any", () => {
       { id: "a", name: "alpha" },
       { id: "b", name: "beta", servers: ["linear"] },
     ]);
-    expect(pickImportMachine(services, fleet, need)).toEqual({ machineId: "b", name: "beta" });
+    expect(pickImportMachine(services, fleet, need)).toEqual({ machineId: "b", name: "beta", provider: "claude-code" });
   });
 
   it("falls back to one that hasn't said, never to one known to lack them", () => {
@@ -61,7 +64,7 @@ describe("pickImportMachine on Any", () => {
       { id: "a", name: "alpha", servers: ["github"] },
       { id: "b", name: "beta" },
     ]);
-    expect(pickImportMachine(services, fleet, need)).toEqual({ machineId: "b", name: "beta" });
+    expect(pickImportMachine(services, fleet, need)).toEqual({ machineId: "b", name: "beta", provider: "claude-code" });
   });
 
   it("waits rather than send the job to machines that lack the servers", () => {
@@ -78,8 +81,8 @@ describe("pickImportMachine on Any", () => {
       { id: "a", name: "alpha", servers: ["linear"], signedIn: ["codex"] },
       { id: "b", name: "beta", servers: ["linear"] },
     ]);
-    expect(pickImportMachine(services, fleet, need)).toEqual({ machineId: "b", name: "beta" });
-    const summarise = { machineId: null, provider: "claude-code", servers: [] } as const;
+    expect(pickImportMachine(services, fleet, need)).toEqual({ machineId: "b", name: "beta", provider: "claude-code" });
+    const summarise = { machineId: null, providers: ["claude-code"], servers: [] } as const;
     const { services: one, fleet: alone } = world([{ id: "a", name: "alpha", signedIn: ["codex"] }]);
     expect(pickImportMachine(one, alone, summarise)).toEqual({
       machineId: null,
@@ -95,7 +98,11 @@ describe("pickImportMachine on Any", () => {
       { id: "a", name: "alpha", servers: ["linear"] },
       { id: "b", name: "beta" },
     ]);
-    expect(pickImportMachine(services, fleet, previous(true))).toEqual({ machineId: "b", name: "beta" });
+    expect(pickImportMachine(services, fleet, previous(true))).toEqual({
+      machineId: "b",
+      name: "beta",
+      provider: "claude-code",
+    });
     const away = world([
       { id: "a", name: "alpha", servers: ["linear"] },
       { id: "b", name: "beta", wait: offline },
@@ -105,6 +112,56 @@ describe("pickImportMachine on Any", () => {
       reason: "it was sent to beta before the board restarted and may still be running there, but beta is offline",
       waits: true,
     });
-    expect(pickImportMachine(away.services, away.fleet, previous(false))).toEqual({ machineId: "a", name: "alpha" });
+    expect(pickImportMachine(away.services, away.fleet, previous(false))).toEqual({
+      machineId: "a",
+      name: "alpha",
+      provider: "claude-code",
+    });
+  });
+
+  describe("with no provider picked", () => {
+    const either = { ...need, providers: ["claude-code", "codex"] } as const;
+
+    it("takes the provider and the machine that have the servers, over a provider earlier in the list", () => {
+      const { services, fleet } = world([
+        { id: "a", name: "alpha", servers: ["github"], codex: [] },
+        { id: "b", name: "beta", servers: [], codex: ["linear"] },
+      ]);
+      expect(pickImportMachine(services, fleet, either)).toEqual({ machineId: "b", name: "beta", provider: "codex" });
+    });
+
+    it("takes the first provider on the Providers page when both have them", () => {
+      const { services, fleet } = world([{ id: "a", name: "alpha", servers: ["linear"], codex: ["linear"] }]);
+      expect(pickImportMachine(services, fleet, either)).toMatchObject({ provider: "claude-code" });
+      const reversed = { ...either, providers: ["codex", "claude-code"] as const };
+      expect(pickImportMachine(services, fleet, reversed)).toMatchObject({ provider: "codex" });
+    });
+
+    it("waits, naming the servers, when no provider on any machine has them", () => {
+      const { services, fleet } = world([
+        { id: "a", name: "alpha", servers: ["github"], codex: [] },
+        { id: "b", name: "beta", servers: [], codex: [] },
+      ]);
+      expect(pickImportMachine(services, fleet, either)).toEqual({
+        machineId: null,
+        reason: "alpha, beta don't have the MCP servers its import tools name (linear)",
+        waits: true,
+      });
+    });
+
+    it("on a named machine, takes the provider there that has them, and waits for that one", () => {
+      const machine = { id: "a", name: "alpha", servers: ["github"], codex: ["linear"] };
+      const on = { ...either, machineId: "a" };
+      const ready = world([machine]);
+      expect(pickImportMachine(ready.services, ready.fleet, on)).toMatchObject({ machineId: "a", provider: "codex" });
+      const signedOut = world([{ ...machine, signedIn: ["claude-code"] }]);
+      expect(pickImportMachine(signedOut.services, signedOut.fleet, on)).toMatchObject({
+        machineId: null,
+        waits: true,
+      });
+      // With neither having them, it goes there and the machine says which server is missing.
+      const lacking = world([{ ...machine, codex: [] }]);
+      expect(pickImportMachine(lacking.services, lacking.fleet, on)).toMatchObject({ machineId: "a" });
+    });
   });
 });

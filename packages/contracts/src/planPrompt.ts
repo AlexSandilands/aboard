@@ -101,6 +101,8 @@ export interface PlanTasksPromptInput {
   project: Pick<Project, "id" | "title">;
   tasks: ReadonlyArray<PlanTaskRef>;
   skill: PlanSkillRef;
+  /** The skill's instructions when the board has it switched off (`offSkillText`): it is on no machine to be read. */
+  skillText?: string | null;
   /** Board origin, e.g. `http://127.0.0.1:5317`. */
   boardUrl: string;
   /** What the agent calls the board's MCP server, RUN_MCP_NAME by default (docs/features/mcp.md#connector-names). */
@@ -117,9 +119,9 @@ export const taskNumberList = (tasks: ReadonlyArray<Pick<TaskSummary, "number" |
 export const planningSessionLabel = (tasks: ReadonlyArray<Pick<TaskSummary, "number" | "numberPrefix">>): string =>
   `Planning ${tasks.map((task) => taskLabel(task)).join(", ")}`;
 
-const planSkillLines = (skill: PlanSkillRef): string[] =>
-  skill.source === "builtin"
-    ? ["How to plan:", "", BUILTIN_PLAN_SKILL_BODY.trim()]
+const planSkillLines = (skill: PlanSkillRef, text: string | null | undefined): string[] =>
+  skill.source === "builtin" || text
+    ? ["How to plan:", "", (text || BUILTIN_PLAN_SKILL_BODY).trim()]
     : [`How to plan: read the skill "${skill.name}" at ${skill.path} and follow it.`];
 
 /**
@@ -130,6 +132,7 @@ export function planTasksPrompt({
   project,
   tasks,
   skill,
+  skillText,
   boardUrl,
   mcpName = RUN_MCP_NAME,
 }: PlanTasksPromptInput): string {
@@ -145,7 +148,7 @@ export function planTasksPrompt({
     "",
     `${t3ThreadLinkLine("to every task", true)} ${sessionLinkLine({ label, everyTask: true })} ${SELF_LINK_RULES}`,
     "",
-    ...planSkillLines(skill),
+    ...planSkillLines(skill, skillText),
   ].join("\n");
 }
 

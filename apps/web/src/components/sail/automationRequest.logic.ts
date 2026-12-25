@@ -24,7 +24,7 @@ export function requestPlaces(request: AutomationRequest): {
     tone: noRepository || machineName ? ("info" as const) : ("warning" as const),
   }));
   const off = kind === "change" && !live;
-  // Not even in another board's: what it was on in is gone, which the refusal says.
+  // Not even in another board's: it is off, or what it was asked for is gone, which the refusal says.
   const nowhere = rows.length === 0 && boards.length === 0 && !everywhere;
   const heading = off
     ? "It is off, and stays off."

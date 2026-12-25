@@ -62,6 +62,7 @@ const OWNER_WRITES_ANYWHERE = [
   "POST /api/fleet/:id/projects/:projectId/check",
   "POST /api/fleet/:id/projects/:projectId/clone",
   "POST /api/fleet/:id/projects/:projectId/t3",
+  "POST /api/fleet/:id/providers/:provider/board",
   "POST /api/fleet/:id/readiness",
   "POST /api/fleet/:id/t3/connect",
   "POST /api/fleet/providers/rescan",
@@ -78,6 +79,7 @@ const OWNER_WRITES_ANYWHERE = [
   "POST /api/settings/ask",
   "POST /api/settings/time-zone",
   "POST /api/skill-library",
+  "POST /api/skill-sync/:machineId/skills/:name/keep",
   "POST /api/skill-sync/:machineId/sync",
   "POST /api/suggestions/:id/accept",
   "POST /api/suggestions/:id/reject",
@@ -85,7 +87,7 @@ const OWNER_WRITES_ANYWHERE = [
   "PUT /api/fleet/:id/projects/:projectId",
   "PUT /api/projects/:id/checklist",
   "PUT /api/skill-library/:name",
-  "PUT /api/skill-sync/:machineId/skills/:name",
+  "PUT /api/skill-library/:name/switch",
 ];
 const MANAGERS_WRITE = [
   "DELETE /api/devices/:id",

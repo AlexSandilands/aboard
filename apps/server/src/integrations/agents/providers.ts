@@ -5,6 +5,8 @@ import {
   AgentHarness,
   type AgentModelsStatus,
   type AppSettings,
+  boardSwitchedOff,
+  CLOUD_MCP_NAME,
   harnessCliSetting,
   PROVIDERS,
   providerOffered,
@@ -19,8 +21,10 @@ import {
   t3ProviderStatus,
 } from "@repo/contracts";
 import type { Services } from "../../services/types.ts";
+import { parse as parseToml } from "smol-toml";
 import { claudeOutput, executableVersion, resolveExecutable } from "./claudeCli.ts";
 import { type CacheRead, staleCache } from "../staleCache.ts";
+import { homeEnvironment } from "../childEnv.ts";
 import { messageOf } from "../util.ts";
 import type { TerminalHost } from "../terminal.ts";
 
@@ -66,10 +70,18 @@ export function sameMcpUrl(a: string, b: string): boolean {
   return left !== null && left === key(b);
 }
 
+/** Where a server's MCP endpoints start: all its boards answer at `/mcp`, and one alone at `/b/<id>/mcp`. */
+const serverMcpUrl = (url: string): string => url.trim().replace(/\/b\/[^/?#]+\/mcp(?=\/*(?:[?#]|$))/, "/mcp");
+
+/** Whether two MCP URLs are the same server's, whichever of its boards each is for. */
+export const sameBoardServer = (a: string, b: string): boolean => sameMcpUrl(serverMcpUrl(a), serverMcpUrl(b));
+
 export interface McpEntry {
   name: string;
   /** The URL for a remote server; null for one started by a command. */
   url: string | null;
+  /** The user switched it off in the CLI's config (Codex's `enabled = false`, Antigravity's `disabled`). */
+  disabled?: true;
 }
 
 export interface ClaudeMcpListEntry extends McpEntry {
@@ -120,9 +132,14 @@ export function mcpEntriesOf(json: unknown): McpEntry[] {
   if (!servers || typeof servers !== "object") return [];
   return Object.entries(servers as Record<string, unknown>).map(([name, value]) => {
     // Antigravity's mcp_config.json names a remote server's URL `serverUrl`.
-    const entry = value && typeof value === "object" ? (value as { url?: unknown; serverUrl?: unknown }) : null;
+    const entry =
+      value && typeof value === "object" ? (value as { url?: unknown; serverUrl?: unknown; disabled?: unknown }) : null;
     const url = entry ? (typeof entry.url === "string" ? entry.url : entry.serverUrl) : null;
-    return { name, url: typeof url === "string" ? url : null };
+    return {
+      name,
+      url: typeof url === "string" ? url : null,
+      ...(entry?.disabled === true ? { disabled: true as const } : {}),
+    };
   });
 }
 
@@ -137,65 +154,82 @@ export function projectMcpEntriesOf(json: unknown): McpEntry[] {
 }
 
 /**
- * The server a `config.toml` line opens a table for: `[mcp_servers.board]` or `[mcp_servers."my board"]`, else null.
- * A sub-table such as `[mcp_servers.board.env]` isn't one.
+ * The servers Codex's `config.toml` names (`mcp_servers`), or null when it isn't valid TOML. Only names, `url` strings,
+ * `enabled` and whether there is a `command` are taken from it; `http_headers` and `env`, where tokens live, are not touched.
  */
-export function codexServerTable(line: string): string | null {
-  const header = /^\[\s*mcp_servers\.(?:"([^"]+)"|([A-Za-z0-9_-]+))\s*\]$/.exec(line);
-  return header ? (header[1] ?? header[2])! : null;
-}
-
-/**
- * The servers Codex's `config.toml` names, from its `[mcp_servers.<name>]` tables and the `url` in each. A line-based
- * read of the few shapes Codex writes, not a TOML parser: only table headers and `url` lines are looked at, so
- * `http_headers` and `env`, where tokens live, are never read.
- */
-export function codexMcpEntries(toml: string): McpEntry[] {
-  const entries: McpEntry[] = [];
-  let current: McpEntry | null = null;
-  for (const raw of toml.split(/\r?\n/)) {
-    const line = raw.trim();
-    if (line.startsWith("[")) {
-      const name = codexServerTable(line);
-      current = name === null ? null : { name, url: null };
-      if (current) entries.push(current);
-      continue;
-    }
-    const url = current && /^url\s*=\s*(?:"([^"]*)"|'([^']*)')/.exec(line);
-    if (current && url) current.url = url[1] ?? url[2] ?? null;
+export function codexServers(toml: string): Array<McpEntry & { command: boolean }> | null {
+  let config: Record<string, unknown>;
+  try {
+    config = parseToml(toml);
+  } catch {
+    return null;
   }
-  return entries;
+  const servers = config.mcp_servers;
+  if (!servers || typeof servers !== "object") return [];
+  return Object.entries(servers).map(([name, value]) => {
+    const entry =
+      value && typeof value === "object" ? (value as { url?: unknown; command?: unknown; enabled?: unknown }) : {};
+    return {
+      name,
+      url: typeof entry.url === "string" ? entry.url : null,
+      command: entry.command !== undefined,
+      ...(entry.enabled === false ? { disabled: true as const } : {}),
+    };
+  });
 }
 
-const entriesInFile = (read: (path: string) => string | null, path: string): McpEntry[] => {
-  const text = read(path);
-  if (text === null) return [];
+/** The same as entries; none for a config that can't be read. */
+export const codexMcpEntries = (toml: string): McpEntry[] =>
+  (codexServers(toml) ?? []).map(({ command: _command, ...entry }) => entry);
+
+/** A name nothing in the config has yet, for the board: `cortex`, else `cortex-2` and on. */
+export function freeBoardName(entries: readonly McpEntry[]): string {
+  const taken = new Set(entries.map((e) => e.name));
+  if (!taken.has(CLOUD_MCP_NAME)) return CLOUD_MCP_NAME;
+  for (let n = 2; ; n++) if (!taken.has(`${CLOUD_MCP_NAME}-${n}`)) return `${CLOUD_MCP_NAME}-${n}`;
+}
+
+/** Whether an entry has a name the board's own goes in under (freeBoardName). */
+export const isBoardName = (name: string): boolean =>
+  name === CLOUD_MCP_NAME ||
+  (name.startsWith(`${CLOUD_MCP_NAME}-`) && /^\d+$/.test(name.slice(CLOUD_MCP_NAME.length + 1)));
+
+/** The servers in a JSON config's text, or null when it isn't JSON. */
+const entriesOfText = (text: string): McpEntry[] | null => {
   try {
     return mcpEntriesOf(JSON.parse(text));
   } catch {
-    return [];
+    return null;
   }
 };
 
-const matching = <T extends McpEntry>(entries: readonly T[], boardUrl: string): T | undefined =>
-  entries.find((entry) => entry.url !== null && sameMcpUrl(entry.url, boardUrl));
+const entriesInFile = (read: (path: string) => string | null, path: string): McpEntry[] => {
+  const text = read(path);
+  return (text === null ? null : entriesOfText(text)) ?? [];
+};
+
+/** The entry for the board: one that is switched on, else one the user switched off. */
+export const boardEntry = <T extends McpEntry>(entries: readonly T[], boardUrl: string): T | undefined => {
+  const there = entries.filter((entry) => entry.url !== null && sameMcpUrl(entry.url, boardUrl));
+  return there.find((entry) => !entry.disabled) ?? there[0];
+};
 
 /** ~/.claude.json's entry for the board: the user-scope ones first, then any project's. */
 const claudeConfigMatch = (
   read: (path: string) => string | null,
-  home: string,
+  path: string,
   boardUrl: string,
 ): { entry: McpEntry; scope: "user" | "local" } | null => {
-  const text = read(join(home, ".claude.json"));
+  const text = read(path);
   let json: unknown;
   try {
     json = text === null ? null : JSON.parse(text);
   } catch {
     return null;
   }
-  const user = matching(mcpEntriesOf(json), boardUrl);
+  const user = boardEntry(mcpEntriesOf(json), boardUrl);
   if (user) return { entry: user, scope: "user" };
-  const local = matching(projectMcpEntriesOf(json), boardUrl);
+  const local = boardEntry(projectMcpEntriesOf(json), boardUrl);
   return local ? { entry: local, scope: "local" } : null;
 };
 
@@ -205,6 +239,12 @@ const NOT_REGISTERED = (detail: string): ProviderMcpStatus => ({
   scope: null,
   name: null,
   detail,
+});
+
+/** The board is there under `name`, but the user switched it off. */
+const switchedOff = (provider: AgentHarness, name: string): ProviderMcpStatus => ({
+  ...NOT_REGISTERED(boardSwitchedOff(provider, name)),
+  switchedOff: name,
 });
 
 /** What the checks run: replaced in tests so no CLI is started and no file is read. */
@@ -232,6 +272,20 @@ const mtimeOf = (path: string): number | null => {
  * 1.5.19 wrote `mcp add` to ~/.gemini with it set elsewhere, and T3 Code points it at a private copy of its own.
  */
 export const geminiHome = (userHome: string): string => join(userHome, ".gemini");
+
+/** The file each CLI keeps the user's own MCP servers in. */
+export function mcpConfigPath(provider: AgentHarness, userHome: string, env: NodeJS.ProcessEnv): string {
+  switch (provider) {
+    case "claude-code":
+      return join(env.CLAUDE_CONFIG_DIR || userHome, ".claude.json");
+    case "codex":
+      return join(env.CODEX_HOME || join(userHome, ".codex"), "config.toml");
+    case "copilot-cli":
+      return join(env.COPILOT_HOME || join(userHome, ".copilot"), "mcp-config.json");
+    case "antigravity":
+      return join(geminiHome(userHome), "config", "mcp_config.json");
+  }
+}
 
 const readText = (path: string): string | null => {
   try {
@@ -283,11 +337,15 @@ export function createProviders(deps: {
       return resolveExecutable(command, h.env, h.platform);
     },
     version: executableVersion,
-    claudeMcp: (exe, args, timeoutMs) => claudeOutput(exe, args, { timeoutMs, cwd: deps.userHome }),
+    claudeMcp: (exe, args, timeoutMs) =>
+      claudeOutput(exe, args, { timeoutMs, cwd: deps.userHome, env: homeEnvironment(deps.userHome) }),
     readFile: readText,
     mtime: mtimeOf,
     ...deps.probes,
   };
+
+  const configPath = (provider: AgentHarness) =>
+    mcpConfigPath(provider, deps.userHome, homeEnvironment(deps.userHome, deps.host().env));
 
   // agy is a PyInstaller bundle that unpacks a whole runtime on each start, so its `--version` is asked once per
   // binary (path and modified time) and again only on a re-check, not on every status refresh.
@@ -327,17 +385,25 @@ export function createProviders(deps: {
     }
   };
 
+  /** Claude Code's, with a name free in its user config, where `mcp add --scope user` puts the board. */
   const claudeMcp = async (exe: string | null, boardUrl: string): Promise<ProviderMcpStatus> => {
+    const status = await claudeEntry(exe, boardUrl);
+    const text = probes.readFile(configPath("claude-code"));
+    const entries = text === null || !text.trim() ? [] : entriesOfText(text);
+    return entries ? { ...status, freeName: freeBoardName(entries) } : status;
+  };
+
+  const claudeEntry = async (exe: string | null, boardUrl: string): Promise<ProviderMcpStatus> => {
     // The CLI knows every scope and whether the server answers. When it can't be asked (missing, or too slow with a
     // server that hangs), the user-scope config file still says whether the entry exists.
     let askError: string | null = exe ? null : "Claude Code isn't available to ask";
     if (exe) {
       try {
         const listed = parseClaudeMcpList(await probes.claudeMcp(exe, ["mcp", "list"], MCP_LIST_TIMEOUT_MS));
-        const found = matching(listed, boardUrl);
+        const found = boardEntry(listed, boardUrl);
+        const stored = claudeConfigMatch(probes.readFile, configPath("claude-code"), boardUrl);
         if (!found) {
           // Added with `claude mcp add` in a project folder (local scope), it is only listed from there.
-          const stored = claudeConfigMatch(probes.readFile, deps.userHome, boardUrl);
           return stored
             ? {
                 registered: true,
@@ -348,14 +414,28 @@ export function createProviders(deps: {
               }
             : NOT_REGISTERED(`No Claude Code MCP server points at the board (${listed.length} registered)`);
         }
+        // One in the user config is there in every folder, whichever other entry for the board is listed beside it.
+        if (stored?.scope === "user") {
+          const listing = listed.find((e) => e.name === stored.entry.name && e.url === stored.entry.url) ?? found;
+          return {
+            registered: true,
+            connected: listing.connected,
+            scope: "user",
+            name: stored.entry.name,
+            detail: listing.status,
+          };
+        }
         const scope = await probes
           .claudeMcp(exe, ["mcp", "get", found.name], MCP_GET_TIMEOUT_MS)
           .then(parseClaudeMcpScope)
           .catch(() => null);
+        // Where the CLI doesn't say: listed from the home folder, it may be that folder's own.
+        const homeEntries = entriesInFile(probes.readFile, join(deps.userHome, ".mcp.json"));
+        const project = homeEntries.some((e) => e.name === found.name) ? "project" : null;
         return {
           registered: true,
           connected: found.connected,
-          scope,
+          scope: scope ?? project ?? stored?.scope ?? null,
           name: found.name,
           detail: found.status,
         };
@@ -363,7 +443,7 @@ export function createProviders(deps: {
         askError = `claude mcp list failed: ${messageOf(error).slice(0, 120)}`;
       }
     }
-    const stored = claudeConfigMatch(probes.readFile, deps.userHome, boardUrl);
+    const stored = claudeConfigMatch(probes.readFile, configPath("claude-code"), boardUrl);
     return stored
       ? {
           registered: true,
@@ -376,10 +456,9 @@ export function createProviders(deps: {
   };
 
   const copilotMcp = (boardUrl: string): ProviderMcpStatus => {
-    const home = deps.host().env.COPILOT_HOME ?? join(deps.userHome, ".copilot");
-    const path = join(home, "mcp-config.json");
+    const path = configPath("copilot-cli");
     if (probes.readFile(path) === null) return NOT_REGISTERED("No MCP config for Copilot CLI yet");
-    const found = matching(entriesInFile(probes.readFile, path), boardUrl);
+    const found = boardEntry(entriesInFile(probes.readFile, path), boardUrl);
     return found
       ? {
           registered: true,
@@ -392,13 +471,23 @@ export function createProviders(deps: {
   };
 
   const codexMcp = (boardUrl: string): ProviderMcpStatus => {
-    const home = deps.host().env.CODEX_HOME ?? join(deps.userHome, ".codex");
-    const text = probes.readFile(join(home, "config.toml"));
-    if (text === null) return NOT_REGISTERED("No Codex config yet");
-    const found = matching(codexMcpEntries(text), boardUrl);
+    const text = probes.readFile(configPath("codex"));
+    if (text === null) return { ...NOT_REGISTERED("No Codex config yet"), freeName: CLOUD_MCP_NAME };
+    const entries = codexServers(text);
+    if (!entries) return NOT_REGISTERED("Codex's config.toml isn't valid TOML");
+    const found = boardEntry(entries, boardUrl);
+    const name = { freeName: freeBoardName(entries) };
+    if (found?.disabled) return { ...switchedOff("codex", found.name), ...name };
     return found
-      ? { registered: true, connected: null, scope: "user", name: found.name, detail: "In Codex's config.toml" }
-      : NOT_REGISTERED("No MCP server in Codex's config.toml points at the board");
+      ? {
+          registered: true,
+          connected: null,
+          scope: "user",
+          name: found.name,
+          detail: "In Codex's config.toml",
+          ...name,
+        }
+      : { ...NOT_REGISTERED("No MCP server in Codex's config.toml points at the board"), ...name };
   };
 
   /**
@@ -406,10 +495,16 @@ export function createProviders(deps: {
    * config. An empty or missing file is no servers yet (agy creates it empty).
    */
   const antigravityMcp = (boardUrl: string): ProviderMcpStatus => {
-    const path = join(geminiHome(deps.userHome), "config", "mcp_config.json");
+    const path = configPath("antigravity");
     const text = probes.readFile(path);
-    if (text === null || !text.trim()) return NOT_REGISTERED("No MCP servers set up for Antigravity yet");
-    const found = matching(entriesInFile(probes.readFile, path), boardUrl);
+    if (text === null || !text.trim()) {
+      return { ...NOT_REGISTERED("No MCP servers set up for Antigravity yet"), freeName: CLOUD_MCP_NAME };
+    }
+    const entries = entriesOfText(text);
+    if (!entries) return NOT_REGISTERED("Antigravity's mcp_config.json isn't valid JSON");
+    const found = boardEntry(entries, boardUrl);
+    const name = { freeName: freeBoardName(entries) };
+    if (found?.disabled) return { ...switchedOff("antigravity", found.name), ...name };
     return found
       ? {
           registered: true,
@@ -417,8 +512,9 @@ export function createProviders(deps: {
           scope: "user",
           name: found.name,
           detail: "In Antigravity's mcp_config.json",
+          ...name,
         }
-      : NOT_REGISTERED("No MCP server in Antigravity's mcp_config.json points at the board");
+      : { ...NOT_REGISTERED("No MCP server in Antigravity's mcp_config.json points at the board"), ...name };
   };
 
   const modelsOf = async (

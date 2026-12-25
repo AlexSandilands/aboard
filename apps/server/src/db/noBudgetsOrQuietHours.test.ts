@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { BRAND } from "@repo/contracts";
 import { afterEach, describe, expect, it } from "vitest";
 import { type Db, migrate, openDatabase } from "./database.ts";
-import { openServerDatabase, SERVER_SCHEMA_VERSION } from "./serverDatabase.ts";
+import { openServerDatabase } from "./serverDatabase.ts";
 import { BEFORE_CAN_MANAGE } from "../test/oldServerDatabase.ts";
 
 const AT = "2026-12-01T09:00:00.000Z";
@@ -168,6 +168,7 @@ describe("a server whose boards share their settings already", () => {
     undo.push(() => rmSync(dir, { recursive: true, force: true }));
     const path = join(dir, "server.sqlite");
     const before = openServerDatabase(path);
+    before.exec(BEFORE_CAN_MANAGE);
     const insert = into(before);
     for (const [key, value] of Object.entries(settingsBefore(dryRun))) {
       insert("settings", { key, value_json: JSON.stringify(value) });
@@ -189,8 +190,7 @@ describe("a server whose boards share their settings already", () => {
         created_at: AT,
       });
     }
-    before.exec(BEFORE_CAN_MANAGE);
-    before.exec(`PRAGMA user_version = ${SERVER_SCHEMA_VERSION - 3}`);
+    before.exec("PRAGMA user_version = 16");
     before.close();
 
     const db = openServerDatabase(path);

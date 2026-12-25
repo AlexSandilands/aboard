@@ -1,6 +1,7 @@
 # 0022 A provider the board offers runs every operation by itself, or isn't offered
 
-Status: Accepted. The digest it names was removed in #E15.
+Status: Accepted. The digest it names was removed in #E15. Which provider reads the user's own MCP servers was decided
+again on 2026-12-24 (#25).
 
 ## Context
 
@@ -65,10 +66,10 @@ end.
 - **The user's own MCP servers: the user installs, the board chooses** (#285, Alex 2026-12-02). Ticket import and a
   custom automation whose tools name an MCP server read through a server the user set up by hand, in the one CLI they
   want it in, so it doesn't add to the others' context. The board never installs, copies or writes an MCP server into
-  any CLI; it only reads each CLI's own list to say when a server is missing. The one choice is which provider runs
-  these requests: a board-wide setting (Settings → Agents → Providers), with an optional override per ticket system and
-  per automation, and with neither set, the only provider that is on. Such a run goes to that provider or refuses with
-  the reason, a typed model on another provider included; it never goes to "whichever provider has the server". Each
+  any CLI; it only reads each CLI's own list. Such a request runs on **the provider that has the server**, on a machine
+  that has it, unless the ticket system or the automation picks a provider. With two that have it, the first one on the
+  Providers page runs it; with none, it refuses and names the missing server. A model typed for another provider refuses
+  too. Each
   offered provider is held to the tools the rules name: Claude Code by its tool rules; Codex by keeping the user's
   `config.toml` with every other server switched off and only the named tools enabled and approved; Antigravity over
   ACP by passing the server's entry from the user's `mcp_config.json` in `session/new` and answering each call from the
@@ -90,5 +91,8 @@ end.
 - Some lockdowns are weaker on some providers, and the board says so where it matters instead of refusing. A later
   task that would need a provider to run without its permissions (bypass mode) for work that isn't an edit stops and
   asks first.
+- The user's own MCP servers had a board-wide choice of provider until 2026-12-24: the board didn't know which provider
+  had a server, so with several on and none chosen these requests refused. Every machine now reports its CLIs' servers,
+  so the board looks instead of asking. The setting is gone (migration 115), and a choice stays where it is used.
 - Supersedes the "only when chosen" rule for warned providers in
   [sail.md](../features/sail.md#lockdown-notes); ADR 0012's resolver otherwise stands.

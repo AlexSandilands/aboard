@@ -28,7 +28,8 @@ async function pair() {
   return { ...made, asked };
 }
 
-const yesterday = () => new Date(Date.now() - 24 * 3_600_000).toISOString();
+/** The day before the pair's clock starts at. */
+const yesterday = () => "2026-01-04T10:00:00.000Z";
 
 describe("asking a machine for its agents", () => {
   it("reads what it has, keeps it, and says so to open pages", async () => {
@@ -61,14 +62,14 @@ describe("asking a machine for its agents", () => {
   });
 
   it("judges what it keeps by its own clock, not a machine's that runs behind", async () => {
-    const { board, asked } = await pair();
+    const { board, asked, clock } = await pair();
     const remote = board.integrations.remoteWork;
     const answer = remote.providerReport.bind(remote);
     // The machine stamps its reads ten minutes in the past.
     vi.spyOn(remote, "providerReport").mockImplementation(async (id, req) => {
       const got = await answer(id, req);
       if (got.kind !== "answered") return got;
-      const behind = new Date(Date.now() - 10 * 60_000).toISOString();
+      const behind = new Date(clock.now.getTime() - 10 * 60_000).toISOString();
       const report = Object.fromEntries(Object.entries(got.report).map(([p, r]) => [p, { ...r, readAt: behind }]));
       return { ...got, report };
     });

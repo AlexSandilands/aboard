@@ -1,4 +1,4 @@
-import { OPERATIONS, type ModelChoice, type OperationId } from "@repo/contracts";
+import { OPERATIONS, type BoardOperationId, type ModelChoice } from "@repo/contracts";
 import { CircleAlertIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { resolvesTo } from "~/components/models/choicePicker.logic";
@@ -15,7 +15,7 @@ import { CONTROL_PICKER } from "./agents/SplitCard";
 import { SettingsRow } from "./shell/settingsLayout";
 
 /** The model an operation runs on, in the section of Settings the operation belongs to. */
-export function OpModelRow({ op, title, status }: { op: OperationId; title: string; status?: ReactNode }) {
+export function OpModelRow({ op, title, status }: { op: BoardOperationId; title: string; status?: ReactNode }) {
   const settings = useOperationSettings(op);
   const { mutate } = useUpdateSettings();
   if (!settings) return null;

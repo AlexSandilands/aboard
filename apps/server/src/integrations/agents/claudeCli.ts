@@ -292,6 +292,7 @@ export async function claudeOutput(
   opts: {
     timeoutMs: number;
     cwd?: string;
+    env?: NodeJS.ProcessEnv;
     /** Names the CLI in a timeout message; Claude Code when absent. */ label?: string;
     /** The command looked up on PATH when `cli` is null; `claude` when absent. */
     command?: string;

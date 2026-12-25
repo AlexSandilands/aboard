@@ -3,6 +3,7 @@ import {
   AgentHarness,
   AgentSessionRef,
   ApiErrorBody,
+  BRAND,
   MachineRunUsage,
   CarriedThread,
   T3ThreadRef,
@@ -52,6 +53,7 @@ import {
   FENCE_LIMIT,
   FenceFloors,
   FLEET_FENCES_PATH,
+  userMcpServers,
 } from "@repo/contracts";
 import type { z } from "zod";
 import { effectiveRunner, readRunnerOptions } from "../../sail/runnerOptions.ts";
@@ -72,6 +74,7 @@ import type { SentWork, ShellRequest, ShellResult } from "../../integrations/she
 import { elapsed, logInfo, messageOf, type Logger } from "../../integrations/util.ts";
 import type { FleetIntegration } from "./index.ts";
 import { providersInUse } from "./providersInUse.ts";
+import { readyMcpProviders } from "./userMcp.ts";
 import { carriedTask, copiedProject, folderTarget } from "../shared/repositoryOf.ts";
 import { machineSettingsOf, reviveJobError, SESSION_UPDATE, THREAD_UPDATE } from "../shared/work.ts";
 import { createSilence } from "./silence.ts";
@@ -300,7 +303,7 @@ export type JobEnding =
 export function createRemoteWork(deps: {
   services: () => Services;
   fleet: Pick<FleetIntegration, "request" | "can"> &
-    Partial<Pick<FleetIntegration, "check" | "comingUp" | "checkouts" | "machineSharesSessions">>;
+    Partial<Pick<FleetIntegration, "check" | "comingUp" | "checkouts" | "machineSharesSessions" | "waitFor">>;
   /** Puts an image's file on disk where it is only in the bucket (a cloud server). */
   bringImage?: (id: string) => Promise<void>;
   runGit: RunGit;
@@ -825,7 +828,7 @@ export function createRemoteWork(deps: {
   const knownClis = new Map<string, { clis: string; revision: string }>();
 
   const clisCurrent: RemoteWork["clisCurrent"] = (machineId) => {
-    if (settingsSending.has(machineId)) return false;
+    // Unset while a send that could change them is on its way. One still queued, or with nothing new, leaves it.
     const known = knownClis.get(machineId);
     if (!known) return false;
     // One that says it has another revision than the one it took them with had its database replaced since.
@@ -946,12 +949,15 @@ export function createRemoteWork(deps: {
   };
 
   /**
-   * The skill a run names, as the machine should have it, for it to install before the agent starts: nothing for one
-   * the board doesn't hold (the machine's own), one switched off there, or a machine from before skill sync.
+   * The skill a run names, for the machine to install before the agent starts: nothing for one the board doesn't hold
+   * (the machine's own), or a machine from before skill sync. Throws for one that is off: the agent is to use it, and
+   * would run without.
    */
   const carriedSkills = (machineId: string, name: string | undefined): { carriedSkills?: CarriedSkills } => {
+    const off = name && services().skills.offReason(name);
+    if (off) throw new Error(off);
     if (!name || deps.fleet.can(machineId, "skills") === false) return {};
-    const skill = services().skills.forRun(machineId, name);
+    const skill = services().skills.forRun(name);
     const harnesses = skillHarnesses(services().settings.get());
     return skill && harnesses.length > 0 ? { carriedSkills: { skills: [skill], harnesses } } : {};
   };
@@ -1132,6 +1138,9 @@ export function createRemoteWork(deps: {
         options: { ...request.options, ...options },
         ...(task ? { carriedTask: task } : {}),
         ...carriedSkills(machine.id, request.skill),
+        ...(userMcpServers(request.tools ?? [], BRAND.id).length > 0
+          ? { mcpReady: readyMcpProviders(s, deps.fleet, machine.id) }
+          : {}),
       },
     });
     if (task) job.taskId = task.id;

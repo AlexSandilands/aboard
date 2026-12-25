@@ -53,7 +53,8 @@ const temp = (prefix: string): string => {
   return dir;
 };
 
-async function setup() {
+/** `signedOut`: the CLIs nobody is signed in to on the machine. */
+async function setup(signedOut: readonly string[] = []) {
   const did: Did = { agents: [], commands: [], scripts: [] };
   /**
    * `launch` holds a start before its launch, as a T3 wait or the repository's gate does; `agent` holds it after. With
@@ -75,7 +76,12 @@ async function setup() {
       runnerHost: {
         logins: {
           find: (command: string) => `/usr/bin/${command}`,
-          run: () => Promise.resolve({ code: 0, stdout: '{"loggedIn":true}', stderr: "" }),
+          run: (command: string) =>
+            Promise.resolve(
+              signedOut.includes(command.split("/").at(-1)!)
+                ? { code: 1, stdout: '{"loggedIn":false}', stderr: "Not logged in" }
+                : { code: 0, stdout: '{"loggedIn":true}', stderr: "" },
+            ),
         },
       },
       sailRunner: {
@@ -423,6 +429,25 @@ describe("Start planned on a machine", () => {
 });
 
 describe("a custom automation on a machine", () => {
+  it("tells the machine which providers work there, for tools that name one of the user's MCP servers", async () => {
+    const { s, did, automation, later, passes } = await setup(["claude"]);
+    s.settings.update({
+      providers: [
+        { id: "claude-code", enabled: true, cliPath: null },
+        { id: "codex", enabled: true, cliPath: null },
+      ],
+    });
+    automation("Triage", HOURLY, CustomAction.parse({ ...AGENT, allowedTools: ["mcp__linear__list_issues"] }));
+    automation("Look", HOURLY, AGENT);
+    later(61);
+    await passes();
+    await passes();
+    const ready = Object.fromEntries(
+      did.agents.map((a) => [(a.tools ?? []).includes("mcp__linear__list_issues"), a.mcpReady]),
+    );
+    expect(ready).toEqual({ true: ["codex"], false: undefined });
+  });
+
   it("gives a check item's agent the board's tools", async () => {
     const { runner, did, hold, printed, automation, later, sync, board } = await setup();
     automation("Tickets", HOURLY, TICKETS);

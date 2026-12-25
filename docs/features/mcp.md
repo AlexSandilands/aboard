@@ -48,14 +48,24 @@ only switched off in the runs the board starts.
 
 - **Nothing has to change.** A registration under the old name, `<brand>`, keeps working: the board is found by its
   address.
-- **Prompts name the server the agent will use** (`onBoardServer`): a pasted prompt and a T3 Code thread `cortex`
-  (`pastedMcpName` in the web's `lib/serverRole.ts`, `CLOUD_MCP_NAME` on the server); a CLI session, which always runs on
-  a machine (the dialog renders its prompt with `SESSION_MCP` in `handoff/sessionMcp.ts`, and a CLI custom hand-off
+- **Prompts name the server the agent will use** (`onBoardServer`), which is `cortex-2` where Connect found `cortex`
+  taken. A T3 Code thread runs on the user's own setup: its prompt is written with `CLOUD_MCP_NAME`, and the machine that
+  starts it puts in the name the thread's agent has the board under there (`threadBoardName`, `withBoardServerName`).
+  In Claude Code a name leads to one server, the project's own entry over the user's, so a name the project uses for
+  another server is passed over; when it was the only one, the launch is refused, saying so (`namingBoard` in `t3/t3.ts`).
+  So it is in any CLI where the board has no working entry and `cortex` is another server, as when the user took out the
+  `cortex-2` beside it; then it says to press Connect. A `cortex` that leads straight to Cortex is refused too: the machine
+  can't tell, and no address in the prompt decides it.
+  Which agent a copied prompt is pasted into isn't known, so it says the names the machines reported for each provider,
+  as `cortex (cortex-2 in Codex)` (`pastedMcpName` in the web's `lib/serverRole.ts`, `boardServerNames`). A CLI session,
+  which always runs on a machine (the dialog renders its prompt with `SESSION_MCP` in `handoff/sessionMcp.ts`, and a CLI custom hand-off
   uses it too), a headless run, a tool result and Sail's prompts `RUN_MCP_NAME`.
 - **A run or session the board starts has one board.** It is given the board's own endpoint under `RUN_MCP_NAME`, and
   the user's other entries for a board are switched off (`otherBoardNames` in `integrations/agents/userMcp.ts`): those named
-  `LOCAL_MCP_NAME` or `CLOUD_MCP_NAME`, and any at the board's address. Each driver finds them where its CLI reads them
-  (its `otherBoards` hook): Claude Code in `~/.claude.json`, its entry for the folder and the folder's `.mcp.json`, and
+  `LOCAL_MCP_NAME`, `CLOUD_MCP_NAME` or a numbered `cortex-2` ([Board access](#board-access)), and any on the same server,
+  whether for all its boards (`/mcp`) or one (`/b/<id>/mcp`), since a run's own endpoint is one board's. Each driver finds them where its CLI reads them
+  (its `otherBoards` hook): Claude Code in `~/.claude.json` (or the one in `CLAUDE_CONFIG_DIR`, which the
+  run inherits), its entry for the folder and the folder's `.mcp.json`, and
   takes their tools away with `--disallowedTools mcp__<name>`; Codex in its `config.toml`, with
   `-c mcp_servers.<name>.enabled=false`, only for names it has, as a key for one it hasn't got breaks its config;
   Antigravity leaves them out of the `mcp_config.json` it copies. Copilot CLI is left to the user's config, as before.
@@ -235,7 +245,8 @@ and what stops a yes, and never that it is set up.
 - `approve_automation(automation, version)` records the user's spoken yes. It is registered like `approve_task`, only for a
   `connector` device, and the service refuses everyone else. Its description has the connector say in plain words what it does,
   when and where, and that it runs a command or script on the user's machine if it does. It refuses one that brings a
-  skill: that yes is given on the automation's page on the board, where the skill's text is shown.
+  skill: that yes is given on the automation's page on the board, where the skill's text is shown. It refuses one that
+  was on before and is off now too, saying to switch it on in Settings → Automations.
 
 ### The connector
 
@@ -536,6 +547,44 @@ either differs from its folder (`skills/aboard/`, `skills/aboard-automations/`).
 `packages/contracts/src/reviews/reviewPrompt.ts`, the review skill the server hands out, and
 `apps/server/src/skills.test.ts` enforces it. Change both together.
 
+### Board access
+
+An agent on a machine uses the board through an entry in its own CLI, `cortex` at the machine's runner. Cortex puts it
+there: **switching a provider on** connects it on each machine that has its CLI, and [its skills](#the-boards-skills) go
+with the same switch. **Switching it off** takes out what Cortex added, and nothing the user added.
+
+- **On the machine** (`integrations/agents/boardAccess.ts`): the job `board.access` (`BOARD_ACCESS_OPERATION`, scope
+  `machine`, behind the capability `boardAccess`) runs the CLI's own command, `mcpArgs` in contracts' `PROVIDERS`, as an
+  argument list and with the machine's CLI path. It reads what the CLI already has first:
+  - The board is there, by address: nothing is added, and an entry the user made for it stays, however many there are. Only for one project (Claude Code's local scope, or a `.mcp.json`)
+    doesn't count: Cortex shows it as not connected and offers Connect.
+  - The board is there but switched off (Codex's `enabled = false`, Antigravity's `"disabled": true`): it doesn't count as
+    connected, and Connect refuses, saying where to switch it on. It is never taken over, nor a second one put beside it.
+  - The entry Cortex added before, or a `cortex` for every board (`/mcp`) that this same runner answers at, with another
+    address: it is removed and added again, as Claude Code refuses to add over a name it has.
+  - Any other `cortex`, such as one board of this runner (`/b/<id>/mcp`), another board or a server that isn't running now:
+    it stays, and ours goes in as `cortex-2` (`freeBoardName`).
+
+  An entry is Cortex's only while its name and address are exactly the ones it recorded: with a token added, or
+  `localhost` for `127.0.0.1`, it is the user's now, and neither Connect nor switching off touches it. The machine
+  compares them and answers with Cortex's own entry or none, never the user's address, which can carry a token.
+
+  One change runs at a time, as the CLIs rewrite their whole file. What the command said when it fails is the reason shown.
+  A job that is stopped or runs out of time (90 seconds, waiting its turn included) starts no further command. One already
+  running ends by itself, since killing it could cut the config short, and what it added is taken out again. After a
+  command that failed nothing is taken out, as an entry there may be one the user added meanwhile.
+- **On Cortex** (`fleet/cortex/boardAccess.ts`): once per machine and provider. One that is offline, joins later or gets
+  the CLI later is connected when it is there; one that failed is tried again when it connects, at most every half hour. If the user removes
+  the entry by hand, only **Connect** (`POST /api/fleet/:id/providers/:provider/board`) puts it back. What was added is kept in
+  the server's settings (`boardAccess`, by the machine's instance id), so every board has one answer. The machine is sent the
+  board's settings first, and isn't asked unless it is known to have the CLI paths set for it (`clisCurrent`).
+- **By hand:** the page shows the same command, under a name the machine said is free (`freeName` in its report). An older
+  machine doesn't say, so the page tells the user to pick another name if `cortex` is taken.
+- **At the update** that brought this, providers already on are left alone and show Connect (`boardAccessAuto` lists the
+  ones switched on since).
+- **T3 Code** has no entry of its own: a thread uses the access of the agent it runs.
+- An older machine says it needs an update.
+
 ### The board's skills
 
 Cortex holds the skills every machine's agents get, one set for [every board](boards.md#what-the-boards-share), and sends them to the machines; nobody copies a skill by hand
@@ -551,8 +600,10 @@ Cortex holds the skills every machine's agents get, one set for [every board](bo
   is pointed at it. Brought again, the automation's own skill (by `automation_id`, under either name) is replaced in
   place. Deleting the automation leaves the skill, the owner's now.
 
-Those two live in the `skills` table of `server.sqlite`. Each machine can have a skill **off** or give it **its own text** (`machine_skills`, kept with each board; the skill's own text,
-the default, is no row). The service checks a name and the text once its frontmatter names it (64 characters, 100,000;
+Those two live in the `skills` table of `server.sqlite`. One switch has a skill on every machine or on none (`skillsOff`, a
+shared setting with the names of those off; `PUT /api/skill-library/<name>/switch`), and a skill has one text everywhere. A custom
+automation whose agent names one that is off is blocked, saying so (`offReason`); a prompt that carries a chosen skill's text
+(below) carries it all the same. **Duplicate** in Settings makes a copy the owner can change. The service checks a name and the text once its frontmatter names it (64 characters, 100,000;
 no name Windows keeps for a device, such as `con` or `nul`, for the skill or a file beside it, as every machine writes
 them: `windowsReservedName`) and holds at most `SKILLS_SYNC_MAX` (200) skills, built-ins included, what one sync sends. A stored row a machine
 couldn't take anyway (from a restore, say) is left out of what is sent, and logged, so it never fails every machine's
@@ -562,30 +613,34 @@ sync.
 (those of the providers switched on, `skillHarnesses`), as the task-less job `skills.sync` (behind the machine
 capability `skills`, [fleet.md](fleet.md)). It does so when the machine connects (not again within half an hour,
 unless the last sync failed or what the machine should have changed since: Cortex keeps a hash of what each machine was
-last sent), half a second after a skill, a machine's choice or the providers change, and from **Sync now**. The machine
+last sent), half a second after a skill, its switch or the providers change, and from **Sync now**. The machine
 (`services/skillSync.ts`) installs each skill as `<harness folder>/skills/<name>/SKILL.md` (and the files beside it),
 and answers per agent app what is installed, what **differs** and what it took away, with the skills it has that the
 board didn't put there. Cortex keeps the last answer per machine in memory (`GET /api/skill-sync`), which the Fleet
 card ("Skills: up to date", "Skills: 2 differ") and Settings show.
 
 - The machine records, per board and agent app, the hash of what it wrote (line endings ignored, kept in that board's
-  settings, `skillInstalls`) and only rewrites a file that still has it. A copy changed by hand **differs** and is left
-  alone until the owner chooses Overwrite for it, which only the sync it asked for does, even when that one fails. A
+  settings, `skillInstalls`) and only rewrites a file that still has it. A copy changed by hand **differs**. A built-in skill's is written over
+  at the next sync, as Cortex names every built-in in `overwrite`. Any other is left alone until the owner chooses: **Use the
+  server's** writes over it, which only the sync it asked for does, even when that one fails, and **Keep that version** reads the
+  copy from the machine and makes it the skill for every machine (`POST /api/skill-sync/<machine>/skills/<name>/keep`). Where
+  several agent apps have a changed copy, the row names them with a **Keep** for each, and the call must say which
+  (`harness`); the others' copies still differ after it, until the owner chooses for them too. A
   copy that matches the board's text already is adopted.
-- A skill the board no longer sends (deleted, switched off there, or its agent app switched off) is taken away if
+- A skill the board no longer sends (deleted, switched off, or its agent app switched off) is taken away if
   the board wrote it and it is unchanged; a changed one is kept and becomes the user's. A folder that was there before
-  the board's first copy (adopted, or written over with Overwrite) is only forgotten, never deleted (`adopted`). Other skill folders are never
+  the board's first copy (adopted, or written over) is only forgotten, never deleted (`adopted`). Other skill folders are never
   touched, and one board's sync never takes away another's. A sync takes away before it installs: on a Mac's or
   Windows' disk `Deploy/` and `deploy/` are one folder, so a skill renamed by case alone would otherwise be installed
   and then deleted as the old name.
 - The harness folder is the one the harness reads: `CLAUDE_CONFIG_DIR`, `COPILOT_HOME` or `CODEX_HOME` when set, else
   `~/.claude`, `~/.copilot` or `~/.codex`; Antigravity's is always `~/.gemini/config` (`harnessHomesFrom`).
 
-**Runs.** A Sail run of an automation whose agent names a skill carries that machine's copy of it
+**Runs.** A Sail run of an automation whose agent names a skill carries it
 (`carriedSkills` in `remoteWork.ts`), and the machine installs it before the agent starts, never over a changed copy.
 A skill the board doesn't hold is the machine's own, and nothing is carried. The prompts Sail writes on Cortex for Review PRs, Fix
 PRs, other people's PRs and Start planned carry the chosen skill's text instead (`heldSkillText` in
-`sail/automations/skillText.ts`, `services.skills.instructions`), as the run's machine has it, and a local review's
+`sail/automations/skillText.ts`, `services.skills.instructions`), and a local review's
 brief does the same (`briefSkillFor`); only a skill the board doesn't hold is named with its path on the machine. **Export** puts the board's copy in the
 file; for a skill it doesn't hold, the share dialog asks which machine to read it from (`skill.read`), or exports
 without it. `GET /api/skills`, which the skill pickers read, lists the board's skills and each machine's own as it

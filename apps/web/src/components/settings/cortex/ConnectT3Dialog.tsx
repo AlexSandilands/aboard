@@ -19,7 +19,7 @@ import { Callout } from "../fleet/parts";
  * Where a machine's pairing link comes from. T3 Code often runs there only because the desktop app started it over
  * SSH, so the steps start from the app, not from T3 Code installed on the machine.
  */
-function PairingHelp({ name }: { name: string }) {
+export function PairingHelp({ name }: { name: string }) {
   return (
     <div className="space-y-2 text-xs text-muted-foreground">
       <ol className="list-decimal space-y-1 ps-4 text-foreground/90">

@@ -7,28 +7,7 @@ const SKILL = "---\nname: triage\ndescription: Triage defects\n---\nLook at each
 
 function setup() {
   const h = createTestHarness();
-  const repos = createRepos(h.db);
-  const machine = (id: string) =>
-    repos.fleet.insert({
-      id,
-      instanceId: `instance-${id}`,
-      name: id,
-      prefix: id.toUpperCase(),
-      prefixFixed: false,
-      routes: [],
-      version: null,
-      protocolVersion: null,
-      platform: null,
-      logins: null,
-      lastSeenAt: null,
-      disconnectedAt: null,
-      note: null,
-      timeZone: null,
-      kind: null,
-      replacedAt: null,
-      createdAt: new Date().toISOString(),
-    });
-  return { h, skills: h.services.skills, machine };
+  return { h, skills: h.services.skills };
 }
 
 describe("the board's skills", () => {
@@ -64,36 +43,43 @@ describe("the board's skills", () => {
     expect(skills.find("triage")).toBeNull();
   });
 
-  it("gives each machine every skill, as its choice says: the board's text, none, or its own", () => {
-    const { skills, machine } = setup();
-    machine("m1");
-    machine("m2");
+  it("sends machines every skill that is on, a built-in too, and says of one that is off that it can't be used", () => {
+    const { skills } = setup();
     skills.add({ body: SKILL });
-    skills.setChoice("m1", "triage", { mode: "off" });
-    skills.setChoice("m1", BRAND.id, { mode: "override", body: "My board skill" });
-    const m1 = skills.forMachine("m1");
-    expect(m1.map((s) => s.name)).not.toContain("triage");
-    expect(m1.find((s) => s.name === BRAND.id)?.body).toBe(`---\nname: ${BRAND.id}\n---\nMy board skill`);
-    expect(skills.forMachine("m2").map((s) => s.name)).toEqual([...builtinSkills().map((s) => s.name), "triage"]);
-    expect(skills.forRun("m1", "triage")).toBeNull();
-    expect(skills.forRun("m2", "triage")?.body).toBe(SKILL);
-    expect(skills.forRun("m2", "not-held")).toBeNull();
+    expect(skills.toInstall().map((s) => s.name)).toEqual([...builtinSkills().map((s) => s.name), "triage"]);
+    expect(skills.setOn("TRIAGE", false)).toMatchObject({ name: "triage", on: false });
+    skills.setOn(`${BRAND.id}-plan`, false);
+    expect(skills.toInstall().map((s) => s.name)).toEqual(
+      builtinSkills()
+        .map((s) => s.name)
+        .filter((name) => name !== `${BRAND.id}-plan`),
+    );
+    expect(skills.offReason("Triage")).toBe("Its skill triage is off: switch it on in Settings → Skills");
+    expect([BRAND.id, "not-held", ""].map((name) => skills.offReason(name))).toEqual([null, null, null]);
+    // A prompt that carries its text needs no copy of it on the machine.
+    expect(skills.instructions("triage")).toBe("Look at each defect.");
 
-    skills.setChoice("m1", "triage", { mode: "default" });
-    expect(skills.choices("m1").map((c) => [c.name, c.mode])).toEqual([[BRAND.id, "override"]]);
-    expect(() => skills.setChoice("gone", "triage", { mode: "off" })).toThrow(/No machine/);
-    // A skill deleted takes every machine's choice for it along.
-    skills.setChoice("m2", "triage", { mode: "off" });
-    skills.remove("triage");
-    expect(skills.choices("m2")).toEqual([]);
+    skills.setOn("triage", true);
+    expect(skills.offReason("triage")).toBeNull();
+    expect(() => skills.setOn("gone", false)).toThrow(/no skill called gone/);
   });
 
-  it("says skills.changed when a skill or a machine's choice changes", () => {
-    const { h, skills, machine } = setup();
-    machine("m1");
+  it("starts a skill on, one that takes the name of a skill deleted while off too", () => {
+    const { skills } = setup();
+    skills.add({ body: SKILL });
+    skills.setOn("triage", false);
+    // Changing its text leaves it off.
+    expect(skills.update("triage", "New text").on).toBe(false);
+    skills.remove("triage");
+    expect(skills.add({ body: SKILL }).on).toBe(true);
+  });
+
+  it("says skills.changed when a skill changes or is switched, and nothing when it already was", () => {
+    const { h, skills } = setup();
     const before = h.events.length;
     skills.add({ body: SKILL });
-    skills.setChoice("m1", "triage", { mode: "off" });
+    skills.setOn("triage", false);
+    skills.setOn("triage", false);
     expect(h.events.slice(before).filter((e) => e.type === "skills.changed")).toHaveLength(2);
   });
 
@@ -117,6 +103,12 @@ describe("the board's skills", () => {
       name: "triage-2",
       renamed: true,
     });
+    // Its next text would keep the switch it has; another automation's would be a new skill, which starts on.
+    expect(skills.offReasonKept({ name: "triage", body: "v3" }, "a1")).toBeNull();
+    skills.setOn("triage", false);
+    expect(skills.offReasonKept({ name: "triage", body: "v3" }, "a1")).toMatch(/^Its skill triage is off/);
+    expect(skills.offReasonKept({ name: "triage", body: "v3" }, "a3")).toBeNull();
+    skills.setOn("triage", true);
     skills.forgetAutomation("a1");
     expect(skills.get("triage")).toMatchObject({ source: "automation", automationId: null });
   });
@@ -148,7 +140,7 @@ describe("the board's skills", () => {
     skills.add({ name: long, body: "Mine" });
     const kept = skills.keepFromAutomation({ name: long, body: "Theirs" }, "a1");
     expect(kept).toEqual({ name: `${"a".repeat(62)}-2`, renamed: true });
-    expect(skills.forMachine("m").map((s) => s.name)).toContain(kept.name);
+    expect(skills.toInstall().map((s) => s.name)).toContain(kept.name);
     expect(() => skills.add({ name: "a".repeat(65), body: "x" })).toThrow(/at most 64/);
     // Just under the limit, the frontmatter the board adds would take it over.
     expect(() => skills.add({ name: "full", body: "x".repeat(SKILL_BODY_MAX) })).toThrow(/over 100,000 characters/);
@@ -166,7 +158,7 @@ describe("the board's skills", () => {
       updatedAt: new Date().toISOString(),
     });
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    const sent = skills.forMachine("m");
+    const sent = skills.toInstall();
     expect(sent.map((s) => s.name)).toContain("triage");
     expect(sent.map((s) => s.name)).not.toContain("b".repeat(70));
     expect(SKILLS_SYNC_OPERATION.args.safeParse({ skills: sent, harnesses: ["claude"] }).success).toBe(true);

@@ -15,7 +15,6 @@ import { useFleet } from "~/state/fleet";
 import { useDeleteProject, useUpdateProject } from "~/state/mutations";
 import { useBoard, useSettings } from "~/state/queries";
 import { usePalette, useSettingsNav } from "~/state/ui";
-import { ProjectReviewerRow } from "../agents/OperationsSection";
 import {
   DetailBody,
   DetailHeader,
@@ -34,6 +33,7 @@ import { ProjectChecklistSection } from "../projects/ProjectChecklistSection";
 import { MachineFolderRow } from "../projects/ProjectMachineFolderRow";
 import { ProjectOnMachineRow } from "../projects/ProjectOnMachineRow";
 import { ProjectRepositoryRow } from "../projects/ProjectRepositoryRow";
+import { ProjectReviewerRow } from "../projects/ProjectReviewerRow";
 import { ProjectRunOnRow } from "../projects/ProjectRunOnRow";
 import { useArchivedProjects, useUnarchiveProject } from "../projects/useArchivedProjects";
 import { ProjectReviewSkillRow } from "../ReviewSettingsSection";
