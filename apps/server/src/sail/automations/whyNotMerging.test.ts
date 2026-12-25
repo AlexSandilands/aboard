@@ -48,7 +48,7 @@ function setup(opts: { epic?: boolean; pr?: Partial<PrSnapshot> } = {}) {
     s.sail.setScope("project", project.id, SAIL_MERGE_EPIC_PRS, { mode, config: { intoMain } });
   setPr(opts.pr);
   merging("on");
-  return { ...h, s, project, task, link, setPr, merging, why: () => s.tasks.detail(task.id).notMerging };
+  return { ...h, s, project, epic, task, link, setPr, merging, why: () => s.tasks.detail(task.id).notMerging };
 }
 
 describe("why merge it isn't merging", () => {
@@ -72,7 +72,7 @@ describe("why merge it isn't merging", () => {
     expect(why()).toEqual({ reason: "Merge ready PRs is off", setting: "merge_ready_prs" });
     merging("preview");
     expect(why()).toEqual({
-      reason: "Merge ready PRs is in Preview, so it merges nothing",
+      reason: "Merge ready PRs is in Preview for this project, so it merges nothing",
       setting: "merge_ready_prs",
     });
     merging("on");
@@ -168,6 +168,30 @@ describe("why merge it isn't merging", () => {
     setPr();
     merging("off");
     expect(why()).toEqual({ reason: "Merge ready PRs is off", setting: "merge_ready_prs" });
+  });
+
+  it("says whose setting stops it when it isn't the one for all projects", () => {
+    const { s, epic, project, why } = setup({ epic: true });
+    const set = (kind: "board" | "project" | "epic", id: string | null, mode: "on" | "off" | "preview" | "inherit") =>
+      s.sail.setScope(kind, id, SAIL_MERGE_EPIC_PRS, { mode }, kind === "epic" ? project.id : undefined);
+    set("project", project.id, "inherit");
+    set("board", null, "off");
+    expect(why()?.reason).toBe("Merge ready PRs is off");
+    set("board", null, "on");
+    expect(why()).toBeUndefined();
+    set("project", project.id, "off");
+    expect(why()?.reason).toBe("Merge ready PRs is off for this project");
+    set("project", project.id, "inherit");
+    set("epic", epic!.id, "preview");
+    expect(why()?.reason).toBe("Merge ready PRs is in Preview for its epic, so it merges nothing");
+  });
+
+  it("says Into main is off for this project only when it is on for all projects", () => {
+    const { s, merging, why } = setup();
+    merging("on", false);
+    expect(why()?.reason).toBe("Into main is off in Merge ready PRs");
+    s.sail.setScope("board", null, SAIL_MERGE_EPIC_PRS, { mode: "on", config: { intoMain: true } });
+    expect(why()?.reason).toBe("Into main is off for this project in Merge ready PRs");
   });
 
   it("tells agents, and that a switch doesn't hold merge_task_pr back", () => {

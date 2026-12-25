@@ -973,7 +973,6 @@ export const WHOSE_CHOICE: Record<"task" | "epic" | "project", string> = {
   project: "its project's default",
 };
 
-/** Full "where was I" rendering of a task. */
 /** Why Sail isn't merging the flagged task. A switch is the user's, and holds back only Sail, not merge_task_pr. */
 function notMergingLine({ reason, setting }: NotMerging, epicBranch: boolean): string {
   if (!setting) return `Not merging yet: ${reason}`;
@@ -981,6 +980,7 @@ function notMergingLine({ reason, setting }: NotMerging, epicBranch: boolean): s
   return `Sail isn't merging it: ${reason} (only the user can change that${still})`;
 }
 
+/** Full "where was I" rendering of a task. */
 export function renderTaskDetail(
   task: TaskDetail,
   project: Project | undefined,
