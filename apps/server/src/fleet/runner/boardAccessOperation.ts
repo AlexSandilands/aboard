@@ -6,8 +6,8 @@ import { defineOperation, type MachineOperation } from "./operations.ts";
 export const boardAccessOperation = (access: BoardAccess): MachineOperation<typeof BOARD_ACCESS_OPERATION.args> =>
   defineOperation({
     spec: BOARD_ACCESS_OPERATION,
-    run: async ({ args }) =>
+    run: async ({ args, signal }) =>
       args.action === "connect"
-        ? access.connect(args.provider, args.ours)
-        : access.disconnect(args.provider, args.entry),
+        ? access.connect(args.provider, args.ours, signal)
+        : access.disconnect(args.provider, args.entry, signal),
   });

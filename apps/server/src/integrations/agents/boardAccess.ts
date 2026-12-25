@@ -35,10 +35,15 @@ const PROBE_TIMEOUT_MS = 2_000;
 /** What a command said is cut here: enough for its reason, not a whole log. */
 const MAX_ERROR = 400;
 
+/**
+ * Once `signal` aborts, nobody hears what was done, so no further change is started and what was added is taken out
+ * again. A command that is running ends by itself (COMMAND_TIMEOUT_MS): killed, it could leave the user's config half
+ * written.
+ */
 export interface BoardAccess {
-  connect(provider: AgentHarness, ours: BoardMcpEntry | null): Promise<BoardConnectResult>;
+  connect(provider: AgentHarness, ours: BoardMcpEntry | null, signal: AbortSignal): Promise<BoardConnectResult>;
   /** Takes out `entry`, unless it is gone or its address was changed since. */
-  disconnect(provider: AgentHarness, entry: BoardMcpEntry): Promise<BoardDisconnectResult>;
+  disconnect(provider: AgentHarness, entry: BoardMcpEntry, signal: AbortSignal): Promise<BoardDisconnectResult>;
 }
 
 type CommandResult = { code: number | null; stdout: string; stderr: string };
@@ -63,8 +68,11 @@ export interface BoardAccessDeps {
  * either's change.
  */
 let last: Promise<unknown> = Promise.resolve();
-const inTurn = <T>(work: () => Promise<T>): Promise<T> => {
-  const next = last.then(work, work);
+const inTurn = <T>(signal: AbortSignal, work: () => Promise<T>): Promise<T> => {
+  const next = last.then(() => {
+    signal.throwIfAborted();
+    return work();
+  });
   last = next.catch(() => undefined);
   return next;
 };
@@ -153,13 +161,13 @@ export function createBoardAccess(deps: BoardAccessDeps): BoardAccess {
    * isn't running now, and taking it out would lose its headers. One at the address we have now works as it is, so it is
    * never replaced, however many there are.
    */
-  const isThisRunner = async (entry: McpEntry): Promise<boolean> => {
+  const isThisRunner = async (entry: McpEntry, signal: AbortSignal): Promise<boolean> => {
     if (entry.url !== null && sameMcpUrl(entry.url, deps.mcpUrl())) return false;
     const origin = entry.url === null ? null : loopbackOrigin(entry.url);
     if (origin === null || !sameMcpUrl(entry.url!, `${origin}${new URL(deps.mcpUrl()).pathname}`)) return false;
     try {
       const response = await deps.fetch(`${origin}${FLEET_DESCRIPTOR_PATH}`, {
-        signal: AbortSignal.timeout(PROBE_TIMEOUT_MS),
+        signal: AbortSignal.any([signal, AbortSignal.timeout(PROBE_TIMEOUT_MS)]),
         redirect: "manual",
       });
       return ((await response.json()) as { instanceId?: unknown } | null)?.instanceId === deps.instanceId;
@@ -168,7 +176,7 @@ export function createBoardAccess(deps: BoardAccessDeps): BoardAccess {
     }
   };
 
-  const connect = async (provider: AgentHarness, ours: BoardMcpEntry | null): Promise<BoardConnectResult> => {
+  const connect: BoardAccess["connect"] = async (provider, ours, signal) => {
     const url = deps.mcpUrl();
     const entries = entriesOf(provider);
     const present = boardEntry(entries, url);
@@ -177,20 +185,36 @@ export function createBoardAccess(deps: BoardAccessDeps): BoardAccess {
     // Replaced: what Cortex added here before, and our name on another address this runner answers at.
     for (const entry of entries) {
       if (entry === present) continue;
-      if (isEntry(entry, ours) || (entry.name === CLOUD_MCP_NAME && !entry.disabled && (await isThisRunner(entry)))) {
+      const old = isEntry(entry, ours);
+      if (old || (entry.name === CLOUD_MCP_NAME && !entry.disabled && (await isThisRunner(entry, signal)))) {
+        signal.throwIfAborted();
         await remove(provider, entry.name);
       }
     }
-    if (present) return { entry: { name: present.name, url: present.url! }, added: false };
+    if (present) return { ours: isEntry(present, ours) ? ours : null };
     const name = freeBoardName(entriesOf(provider));
-    await command(provider, argsOf(provider).add(name, url));
-    const added = entriesOf(provider).find((e) => e.name === name && e.url !== null && sameMcpUrl(e.url, url));
+    const written = () =>
+      entriesOf(provider).find((e) => e.name === name && e.url !== null && sameMcpUrl(e.url, url)) ?? null;
+    signal.throwIfAborted();
+    try {
+      await command(provider, argsOf(provider).add(name, url));
+      signal.throwIfAborted();
+    } catch (error) {
+      // Cortex hears only that it failed, so an entry left behind would pass for the user's and never be taken out.
+      try {
+        if (written()) await remove(provider, name);
+      } catch {
+        // What stopped or failed it is the reason to give.
+      }
+      throw error;
+    }
+    const added = written();
     if (!added) {
       const { label } = AGENT_HARNESSES[provider];
       throw new AppError("CONFLICT", `${label} said it added the board, but its config doesn't list it`);
     }
     // As the CLI wrote it, which is what is compared when it is to be taken out.
-    return { entry: { name, url: added.url! }, added: true };
+    return { ours: { name, url: added.url! } };
   };
 
   const disconnect = async (provider: AgentHarness, entry: BoardMcpEntry): Promise<BoardDisconnectResult> => {
@@ -200,7 +224,7 @@ export function createBoardAccess(deps: BoardAccessDeps): BoardAccess {
   };
 
   return {
-    connect: (provider, ours) => inTurn(() => connect(provider, ours)),
-    disconnect: (provider, entry) => inTurn(() => disconnect(provider, entry)),
+    connect: (provider, ours, signal) => inTurn(signal, () => connect(provider, ours, signal)),
+    disconnect: (provider, entry, signal) => inTurn(signal, () => disconnect(provider, entry)),
   };
 }

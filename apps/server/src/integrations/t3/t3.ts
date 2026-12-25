@@ -617,18 +617,18 @@ export interface T3Integration {
 
 /**
  * The prompt, naming the board as the thread's agent has it. Refused where that name leads to another server in the
- * project's folder: the agent would do the board's work there. One at the address the prompt links to is this board all
- * the same, reached without the machine's runner.
+ * project's folder: the agent would do the board's work there. That goes by the entry alone, never by the prompt, whose
+ * text can hold any address; one that leads to the board without this machine's runner is refused too, as nothing here
+ * can tell.
  */
 function namingBoard(prompt: string, board: BoardServerName | null): string {
-  const other = board?.shadowedBy;
-  const direct = other?.url && URL.canParse(other.url) && prompt.includes(new URL(other.url).origin);
-  const name = board?.name ?? (direct ? other.name : null);
+  if (!board) return prompt;
+  const { name, shadowedBy: other } = board;
   if (name !== null) return withBoardServerName(prompt, name);
   if (other && withBoardServerName(prompt, "") !== prompt) {
     throw new AppError(
       "CONFLICT",
-      `In this project, Claude Code uses "${other.name}" for another MCP server than the board, so the thread couldn't reach the board. Rename or remove the project's entry (claude mcp get ${other.name} shows it), or add the board under another name.`,
+      `In this project, Claude Code uses "${other.name}" for another MCP server than this machine's, so the thread might not reach the board. Rename or remove the project's entry (claude mcp get ${other.name} shows it), or add the board under another name.`,
     );
   }
   return prompt;

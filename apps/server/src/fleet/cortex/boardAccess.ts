@@ -196,12 +196,9 @@ export function createBoardAccesses(deps: {
   const connectOn = (machine: MachineRecord, provider: AgentHarness): Promise<void> =>
     run(machine, provider, "connect", async (row) => {
       const answer = await ask(machine, { action: "connect", provider, ours: row?.added ?? null });
-      const { entry, added } = BoardConnectResult.parse(answer);
-      // Found there: Cortex's only if it was the one that added it.
-      const still = row?.added?.name === entry.name && row.added.url === entry.url;
       return {
         state: "connected",
-        added: added || still ? entry : null,
+        added: BoardConnectResult.parse(answer).ours,
         error: null,
         at: new Date(now()).toISOString(),
       };

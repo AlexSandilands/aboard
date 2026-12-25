@@ -31,10 +31,11 @@ export const BOARD_ACCESS_OPERATION = defineMachineOperation({
 });
 
 export const BoardConnectResult = z.object({
-  /** The entry the provider has for the board now. */
-  entry: BoardMcpEntry,
-  /** False when one was there already, which the machine left as it was. */
-  added: z.boolean(),
+  /**
+   * The provider's entry for the board, when it is Cortex's: added now, or still exactly what it added before. Null when
+   * it is the user's, of which nothing is sent: its address can carry a token.
+   */
+  ours: BoardMcpEntry.nullable(),
 });
 export type BoardConnectResult = z.infer<typeof BoardConnectResult>;
 

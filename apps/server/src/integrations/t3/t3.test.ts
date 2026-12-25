@@ -1025,25 +1025,27 @@ describe("T3 thread launch", () => {
   it("starts no thread whose agent has another server under the board's name in that project", async () => {
     const { services } = fakeServices({ token: "tok", projects: [acme] });
     const socket = fakeSocket((frame) => success(frame.id, { threadId: "th-new", resumed: false }));
+    let theirs = "https://other.example.com/mcp";
     const t3 = createT3Integration({
       t3Home: makeT3Home(),
       bus: new EventBus(),
       services: () => services,
-      boardName: async () => ({
-        name: null,
-        shadowedBy: { name: CLOUD_MCP_NAME, url: "https://other.example.com/mcp" },
-      }),
+      boardName: async () => ({ name: null, shadowedBy: { name: CLOUD_MCP_NAME, url: theirs } }),
       fetch: t3Fetch(),
       openSocket: socket.open,
     });
     const start = (prompt: string) => t3.startThread("task-1", { ...LAUNCH, prompt }, "user");
     const said = `Call get_task ${onBoardServer(CLOUD_MCP_NAME)} first`;
-    await expect(start(said)).rejects.toThrow(`Claude Code uses "${CLOUD_MCP_NAME}" for another MCP server`);
+    const refusal = `Claude Code uses "${CLOUD_MCP_NAME}" for another MCP server`;
+    await expect(start(said)).rejects.toThrow(refusal);
+    // Its address in the prompt says nothing: a task's text can link to it, and another board can be at the same one.
+    await expect(start(`${said}. See https://other.example.com/status`)).rejects.toThrow(refusal);
+    theirs = "https://board.example.com/b/other123/mcp";
+    await expect(start(`${said}: https://board.example.com/b/k3f9x2ab/?task=9`)).rejects.toThrow(refusal);
     expect(socket.sent).toHaveLength(0);
-    // The board itself at the address the prompt links to, and a prompt that names no server.
-    await start(`${said}: https://other.example.com/?task=9`);
+    // A prompt that names no server.
     await start("Let us work on it");
-    expect(socket.sent).toHaveLength(2);
+    expect(socket.sent).toHaveLength(1);
   });
 
   it("launches a thread and links it to the task", async () => {

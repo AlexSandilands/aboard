@@ -32,6 +32,18 @@ const write = (provider: AgentHarness, path: string, entries: McpEntry[]) => {
   writeFileSync(path, JSON.stringify({ theme: "dark", mcpServers: servers }));
 };
 
+/** Board access whose jobs are never stopped, unless a test passes a signal. */
+const lasting = (deps: BoardAccessDeps) => {
+  const access = createBoardAccess(deps);
+  const never = new AbortController().signal;
+  return {
+    connect: (provider: AgentHarness, ours: BoardMcpEntry | null, signal = never) =>
+      access.connect(provider, ours, signal),
+    disconnect: (provider: AgentHarness, entry: BoardMcpEntry, signal = never) =>
+      access.disconnect(provider, entry, signal),
+  };
+};
+
 /** The CLIs' own `mcp add` and `mcp remove`, as Claude Code 2, Codex and agy answer them. */
 function setup(
   provider: AgentHarness,
@@ -56,7 +68,7 @@ function setup(
   if (entries.length > 0) write(provider, path, entries);
   const calls: string[][] = [];
   const { answers = {}, ...deps } = over;
-  const access = createBoardAccess({
+  const made = {
     mcpUrl: () => URL_NOW,
     instanceId: INSTANCE,
     userHome: home,
@@ -89,8 +101,8 @@ function setup(
       return { code: 0, stdout: "", stderr: "" };
     },
     ...deps,
-  });
-  return { access, calls, read, exe, path, home };
+  } satisfies BoardAccessDeps;
+  return { access: lasting(made), deps: made, run: made.run, calls, read, exe, path, home };
 }
 
 const cortex = (url: string | null): McpEntry => ({ name: "cortex", url });
@@ -102,7 +114,7 @@ const PROVIDERS_WITH_CLI: AgentHarness[] = ["claude-code", "codex", "antigravity
 describe.each(PROVIDERS_WITH_CLI)("board access in %s", (provider) => {
   it("adds this machine's address with the provider's own command, beside the user's servers", async () => {
     const t = setup(provider, [linear]);
-    expect(await t.access.connect(provider, null)).toEqual({ entry: added, added: true });
+    expect(await t.access.connect(provider, null)).toEqual({ ours: added });
     expect(t.read()).toEqual([linear, added]);
     const args = {
       "claude-code": ["mcp", "add", "--scope", "user", "--transport", "http", "cortex", URL_NOW],
@@ -115,13 +127,13 @@ describe.each(PROVIDERS_WITH_CLI)("board access in %s", (provider) => {
 
   it("adds it where there is no config yet", async () => {
     const t = setup(provider, []);
-    expect(await t.access.connect(provider, null)).toEqual({ entry: added, added: true });
+    expect(await t.access.connect(provider, null)).toEqual({ ours: added });
   });
 
   it("leaves a board that is registered already, whatever it is called", async () => {
     const mine = { name: "my-board", url: "http://localhost:4318/mcp/" };
     const t = setup(provider, [mine]);
-    expect(await t.access.connect(provider, null)).toEqual({ entry: mine, added: false });
+    expect(await t.access.connect(provider, null)).toEqual({ ours: null });
     expect(t.calls).toEqual([]);
   });
 
@@ -129,7 +141,7 @@ describe.each(PROVIDERS_WITH_CLI)("board access in %s", (provider) => {
     for (const theirs of [cortex("http://localhost:4418/mcp"), cortex("http://localhost:9000/some/other/tool")]) {
       const t = setup(provider, [theirs, linear]);
       const entry = { ...added, name: "cortex-2" };
-      expect(await t.access.connect(provider, null)).toEqual({ entry, added: true });
+      expect(await t.access.connect(provider, null)).toEqual({ ours: entry });
       expect(t.read()).toEqual([theirs, linear, entry]);
     }
   });
@@ -137,7 +149,7 @@ describe.each(PROVIDERS_WITH_CLI)("board access in %s", (provider) => {
   it("replaces what Cortex added at an address that has gone", async () => {
     const ours = { name: "cortex", url: "http://127.0.0.1:4999/mcp" };
     const t = setup(provider, [ours, linear]);
-    expect(await t.access.connect(provider, ours)).toEqual({ entry: added, added: true });
+    expect(await t.access.connect(provider, ours)).toEqual({ ours: added });
     expect(t.read()).toEqual([linear, added]);
   });
 
@@ -153,7 +165,7 @@ describe.each(PROVIDERS_WITH_CLI)("board access in %s", (provider) => {
     const one = cortex("http://127.0.0.1:4318/b/k3f9x2ab/mcp");
     const t = setup(provider, [one], { answers: { "http://127.0.0.1:4318": INSTANCE } });
     const entry = { ...added, name: "cortex-2" };
-    expect(await t.access.connect(provider, null)).toEqual({ entry, added: true });
+    expect(await t.access.connect(provider, null)).toEqual({ ours: entry });
     expect(t.read()).toEqual([one, entry]);
   });
 
@@ -169,7 +181,7 @@ describe.each(PROVIDERS_WITH_CLI)("board access in %s", (provider) => {
     const elsewhere = cortex("https://board.example.com/mcp");
     for (const theirs of [other, elsewhere, cortex(null)]) {
       const t = setup(provider, [theirs], { answers: { "http://127.0.0.1:4999": "another runner" } });
-      expect(await t.access.connect(provider, null)).toEqual({ entry: { ...added, name: "cortex-2" }, added: true });
+      expect(await t.access.connect(provider, null)).toEqual({ ours: { ...added, name: "cortex-2" } });
       expect(t.read()).toEqual([theirs, { ...added, name: "cortex-2" }]);
     }
   });
@@ -192,10 +204,97 @@ describe.each(PROVIDERS_WITH_CLI)("board access in %s", (provider) => {
       [second, mine],
     ]) {
       const t = setup(provider, both, { answers: { "http://127.0.0.1:4318": INSTANCE } });
-      expect(await t.access.connect(provider, null)).toEqual({ entry: both[0], added: false });
+      expect(await t.access.connect(provider, null)).toEqual({ ours: null });
       expect(t.read()).toEqual(both);
       expect(t.calls).toEqual([]);
     }
+  });
+
+  it("answers with its own entry only: nothing of the user's address, which can carry a token", async () => {
+    const kept = setup(provider, [cortex(URL_NOW)]);
+    expect(await kept.access.connect(provider, added)).toEqual({ ours: added });
+    expect(kept.calls).toEqual([]);
+    for (const url of [`${URL_NOW}?key=s3cret`, URL_NOW.replace("//", "//me:s3cret@")]) {
+      for (const ours of [null, added]) {
+        const answer = await setup(provider, [cortex(url)]).access.connect(provider, ours);
+        expect(answer).toEqual({ ours: null });
+      }
+    }
+  });
+
+  it("runs nothing for a job that was stopped while it waited its turn", async () => {
+    let finish = () => {};
+    const busy = setup(provider, [], {
+      run: () => new Promise((resolve) => (finish = () => resolve({ code: 1, stdout: "", stderr: "no" }))),
+    });
+    const first = busy.access.connect(provider, null);
+    const stale = { name: "cortex", url: "http://127.0.0.1:4999/mcp" };
+    const t = setup(provider, [stale]);
+    const job = new AbortController();
+    const waiting = [t.access.connect(provider, stale, job.signal), t.access.disconnect(provider, stale, job.signal)];
+    const settled = Promise.allSettled([first, ...waiting]);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    job.abort(new Error("stopped"));
+    finish();
+    expect((await settled).slice(1)).toEqual([
+      { status: "rejected", reason: new Error("stopped") },
+      { status: "rejected", reason: new Error("stopped") },
+    ]);
+    expect(t.calls).toEqual([]);
+    expect(t.read()).toEqual([stale]);
+  });
+
+  it("adds nothing once stopped, and takes out what a command it was stopped in had added", async () => {
+    const stale = { name: "cortex", url: "http://127.0.0.1:4999/mcp" };
+    for (const [stopIn, entries, after] of [
+      ["remove", [linear, stale], [linear]],
+      ["add", [linear], [linear]],
+    ] as const) {
+      const job = new AbortController();
+      const cli = setup(provider, [...entries]);
+      const run = cli.run;
+      const access = lasting({
+        ...cli.deps,
+        run: async (...args) => {
+          const result = await run(...args);
+          if (args[1][1] === stopIn) job.abort(new Error("stopped"));
+          return result;
+        },
+      });
+      await expect(access.connect(provider, stale, job.signal)).rejects.toThrow("stopped");
+      expect(cli.read()).toEqual(after);
+      expect(cli.calls.map((call) => call[2])).toEqual(stopIn === "add" ? ["add", "remove"] : ["remove"]);
+    }
+  });
+
+  it("stops the question to another address too, and changes nothing on its answer", async () => {
+    const job = new AbortController();
+    const old = cortex("http://127.0.0.1:4999/mcp");
+    let probeStopped: boolean | undefined;
+    const t = setup(provider, [old], {
+      fetch: async (_url, init) => {
+        job.abort(new Error("stopped"));
+        probeStopped = init?.signal?.aborted;
+        return Response.json({ instanceId: INSTANCE });
+      },
+    });
+    await expect(t.access.connect(provider, null, job.signal)).rejects.toThrow("stopped");
+    expect(probeStopped).toBe(true);
+    expect(t.calls).toEqual([]);
+    expect(t.read()).toEqual([old]);
+  });
+
+  it("leaves nothing behind when the command fails after it wrote the entry", async () => {
+    const cli = setup(provider, [linear]);
+    const access = lasting({
+      ...cli.deps,
+      run: async (...args) => {
+        const result = await cli.run(...args);
+        return args[1][1] === "add" ? { code: 1, stdout: "", stderr: "no answer" } : result;
+      },
+    });
+    await expect(access.connect(provider, null)).rejects.toThrow("failed: no answer");
+    expect(cli.read()).toEqual([linear]);
   });
 
   it("leaves an entry the user edited, though it still leads to the board", async () => {
@@ -203,7 +302,7 @@ describe.each(PROVIDERS_WITH_CLI)("board access in %s", (provider) => {
       const mine = cortex(url);
       const t = setup(provider, [linear, mine]);
       expect(await t.access.disconnect(provider, added)).toEqual({ removed: false });
-      expect(await t.access.connect(provider, added)).toEqual({ entry: mine, added: false });
+      expect(await t.access.connect(provider, added)).toEqual({ ours: null });
       expect(t.read()).toEqual([linear, mine]);
       expect(t.calls).toEqual([]);
     }
@@ -224,7 +323,7 @@ describe.each(PROVIDERS_WITH_CLI)("board access in %s", (provider) => {
     const shim = join(t.home, "Program Files", "cli.CMD");
     mkdirSync(dirname(shim));
     writeFileSync(shim, "");
-    const access = createBoardAccess({
+    const access = lasting({
       mcpUrl: () => URL_NOW,
       instanceId: INSTANCE,
       userHome: t.home,
@@ -256,7 +355,7 @@ describe.each(["codex", "antigravity"] as const)("a board switched off in %s", (
   it("is passed over for one that is on", async () => {
     const mine = { name: "my-board", url: URL_NOW };
     const t = setup(provider, [off("cortex", URL_NOW), mine]);
-    expect(await t.access.connect(provider, null)).toEqual({ entry: mine, added: false });
+    expect(await t.access.connect(provider, null)).toEqual({ ours: null });
   });
 
   it("stays as it is at another address of this runner", async () => {
@@ -276,7 +375,7 @@ describe("board access, beside the CLIs", () => {
     ]) {
       const t = setup("codex", [linear]);
       writeFileSync(t.path, toml);
-      expect((await t.access.connect("codex", null)).entry.name).toBe("cortex-2");
+      expect((await t.access.connect("codex", null)).ours?.name).toBe("cortex-2");
     }
     const t = setup("codex", [linear]);
     writeFileSync(t.path, "[mcp_servers.cortex\n");
@@ -297,7 +396,7 @@ describe("board access, beside the CLIs", () => {
       t.path,
       JSON.stringify({ projects: { "/code/app": { mcpServers: { cortex: { url: URL_NOW } } } }, mcpServers: {} }),
     );
-    expect((await t.access.connect("claude-code", null)).added).toBe(true);
+    expect((await t.access.connect("claude-code", null)).ours).toEqual(added);
   });
 
   it("runs commands one at a time", async () => {
