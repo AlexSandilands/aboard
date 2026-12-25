@@ -1194,6 +1194,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
         ownT3.threadStatus(request.threads),
         request.find ? sessions.found(request.sessions) : null,
       ]);
+      const environmentId = threads ? ownT3.status().environmentId : null;
       const reply: LinkStatusReply = {
         sessions: request.sessions.flatMap((ref) => {
           const snapshot = sessionsRead.get(sessionKey(ref));
@@ -1209,6 +1210,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
             : [];
         }),
         threads: [...(threads ?? [])].map(([threadId, snapshot]) => ({ threadId, snapshot })),
+        ...(environmentId ? { environmentId } : {}),
         ...(threads ? {} : { threadsUnread: true }),
       };
       // Kept for this runner's own count of its agents at work (fleet/runner/share.ts), which has no links to read.

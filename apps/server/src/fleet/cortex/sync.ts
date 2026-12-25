@@ -35,7 +35,7 @@ import {
   StoppedWork,
   type FenceFloors,
   taskLabel,
-  type AgentHarness,
+  type AgentSessionRef,
   type CallToolReply,
   type HandBackReason,
   type TaskDetail,
@@ -48,7 +48,6 @@ import { AppError } from "../../errors.ts";
 import type { ApplyResult } from "../../services/machines/holds.ts";
 import type { Services } from "../../services/types.ts";
 import type { RunGit } from "../../integrations/backup/backup.ts";
-import { sessionKey } from "../../integrations/agents/agentSessions.ts";
 import { elapsed, logInfo, messageOf, type Logger } from "../../integrations/util.ts";
 import { carriedTask } from "../shared/repositoryOf.ts";
 import type { MachineContact } from "./contact.ts";
@@ -223,6 +222,31 @@ export interface FleetSync {
   setRunCaller(call: RunCaller): void;
   start(): void;
   stop(): void;
+}
+
+/** What one `LinkStatusRequest` takes at a time. */
+const inPages = <T>(all: readonly T[]): T[][] =>
+  Array.from({ length: Math.ceil(all.length / LINK_STATUS_MAX) }, (_, i) =>
+    all.slice(i * LINK_STATUS_MAX, (i + 1) * LINK_STATUS_MAX),
+  );
+
+/**
+ * The sessions in as few lists as leave each id to one harness, usually one: two harnesses may use one id, and a runner
+ * from before it said whose status it answers with tells them apart only when they are asked about separately.
+ */
+function oneHarnessPerId<T extends { ref: Pick<AgentSessionRef, "harness" | "sessionId"> }>(
+  sessions: readonly T[],
+): T[][] {
+  const harnesses = new Map<string, string[]>();
+  const lists: T[][] = [];
+  for (const session of sessions) {
+    const { harness, sessionId } = session.ref;
+    const seen = harnesses.get(sessionId.toLowerCase()) ?? [];
+    if (!seen.includes(harness)) harnesses.set(sessionId.toLowerCase(), [...seen, harness]);
+    const nth = seen.includes(harness) ? seen.indexOf(harness) : seen.length;
+    (lists[nth] ??= []).push(session);
+  }
+  return lists;
 }
 
 export function createFleetSync(deps: FleetSyncDeps): FleetSync {
@@ -666,42 +690,27 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
     const threadIds = [...new Set(threads.map((l) => l.ref.threadId))];
     try {
       // In pages of what one request takes, every one asked: a session not asked about can't be judged idle.
-      for (let at = 0; at < Math.max(sessions.length, threadIds.length); at += LINK_STATUS_MAX) {
-        const page = {
-          sessions: sessions.slice(at, at + LINK_STATUS_MAX),
-          threads: threadIds.slice(at, at + LINK_STATUS_MAX),
-        };
+      const sessionPages = oneHarnessPerId(sessions).flatMap(inPages);
+      const threadPages = inPages(threadIds);
+      for (let at = 0; at < Math.max(sessionPages.length, threadPages.length); at++) {
+        const page = { sessions: sessionPages[at] ?? [], threads: threadPages[at] ?? [] };
         const body: LinkStatusRequest = { sessions: page.sessions.map((l) => l.ref), threads: page.threads };
         // What it answers is as of this ask, not of when it comes back: a run that ended meanwhile ended after it.
         const read = { readAt: s.links.readStamp(), machineId: instanceId };
         const res = await deps.fleet.request(machineId, fleetLinkStatusPath, json(body));
         if (!res.ok) throw new Error(await refusal(res, name));
         const reply = LinkStatusReply.parse(await res.json());
-        // By harness too, as two may use one id. A runner from before it said which is taken at its word only where the
-        // id is one harness's here.
-        const harnessesOf = new Map<string, Set<AgentHarness>>();
-        for (const { ref } of page.sessions) {
-          const id = ref.sessionId.toLowerCase();
-          harnessesOf.set(id, (harnessesOf.get(id) ?? new Set<AgentHarness>()).add(ref.harness));
-        }
-        const sessionStatus = new Map(
-          reply.sessions.flatMap(({ harness, sessionId: said, snapshot }) => {
-            const sessionId = said.toLowerCase();
-            const asOne = [...(harnessesOf.get(sessionId) ?? [])];
-            const of = harness ?? (asOne.length === 1 ? asOne[0] : undefined);
-            return of ? [[sessionKey({ harness: of, sessionId }), snapshot] as const] : [];
-          }),
-        );
+        const sessionStatus = new Map(reply.sessions.map((r) => [r.sessionId.toLowerCase(), r.snapshot]));
         const threadStatus = new Map(reply.threads.map((r) => [r.threadId, r.snapshot]));
         for (const link of page.sessions) {
-          const snapshot = sessionStatus.get(
-            sessionKey({ harness: link.ref.harness, sessionId: link.ref.sessionId.toLowerCase() }),
-          );
+          const snapshot = sessionStatus.get(link.ref.sessionId.toLowerCase());
           if (snapshot && stillAsked(link.taskId)) s.links.setSnapshot(link.id, snapshot, read);
         }
         const inPage = new Set(page.threads);
         for (const link of threads) {
           if (!inPage.has(link.ref.threadId)) continue;
+          // Another T3 Code's thread, which may have the id of one here. A runner from before it said doesn't tell.
+          if (reply.environmentId && link.ref.environmentId !== reply.environmentId) continue;
           const snapshot = threadStatus.get(link.ref.threadId);
           if (snapshot && stillAsked(link.taskId)) s.links.setSnapshot(link.id, snapshot, read);
         }

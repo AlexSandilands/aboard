@@ -539,7 +539,8 @@ export function createLinksService(
         const stored = row.kind === "pr" && snapshot ? withHeadSeenAt(row, snapshot as PrSnapshot, at) : snapshot;
         const json = stored ? JSON.stringify(stored) : null;
         repos.links.setSnapshot(linkId, json, at);
-        const title = keptThreadTitle(row, snapshot);
+        // One cleared before its title was ever kept (stored by a version that didn't) leaves it behind.
+        const title = keptThreadTitle(row, snapshot ?? parseJson<LinkSnapshot>(row.snapshot_json));
         if (title) {
           repos.links.setLabel(linkId, title);
           repos.links.setRef(linkId, JSON.stringify({ ...parseJson<object>(row.ref_json), titled: true }));

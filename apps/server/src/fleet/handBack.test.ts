@@ -651,31 +651,49 @@ describe("late replies while a task comes back", () => {
   };
   const idle = { status: "idle" as const, inApp: false };
 
-  it("keeps the statuses of two harnesses' sessions with one id apart, and a finished task while one works", async () => {
-    const pair = await setup();
-    const statuses = sharedId(pair);
-    vi.spyOn(pair.runner.integrations, "linkStatus").mockResolvedValue({
-      sessions: [
-        { sessionId: SESSION, harness: "claude-code", snapshot: busy },
-        { sessionId: SESSION, harness: "codex", snapshot: idle },
-      ],
-      threads: [],
-    });
-    finish(pair);
-    await pair.handBack();
-    expect(statuses()).toEqual(["busy", "idle"]);
-    expect(pair.board.services.tasks.summary(pair.task.id).hold).not.toBeNull();
-  });
+  // A runner from before it said whose status each is answers with the ids alone.
+  it.each(["a runner", "an older runner"])(
+    "tells two harnesses' sessions with one id apart with %s, and keeps a finished task while one works",
+    async (which) => {
+      const pair = await setup();
+      const statuses = sharedId(pair);
+      let claude: typeof busy | typeof idle = busy;
+      vi.spyOn(pair.runner.integrations, "linkStatus").mockImplementation((request) =>
+        Promise.resolve({
+          sessions: request.sessions.map(({ harness, sessionId }) => ({
+            sessionId,
+            ...(which === "a runner" ? { harness } : {}),
+            snapshot: harness === "codex" ? idle : claude,
+          })),
+          threads: [],
+        }),
+      );
+      finish(pair);
+      await pair.handBack();
+      expect(statuses()).toEqual(["busy", "idle"]);
+      expect(pair.board.services.tasks.summary(pair.task.id).hold).not.toBeNull();
 
-  it("stores neither from a runner that doesn't say whose status it is", async () => {
+      claude = idle;
+      await pair.handBack();
+      expect(pair.board.services.tasks.summary(pair.task.id).hold).toBeNull();
+    },
+  );
+
+  it("stores no status of a thread that only shares its id with one of another T3 Code's", async () => {
     const pair = await setup();
-    const statuses = sharedId(pair);
+    const { links } = pair.board.services;
+    const machine = { id: pair.runner.instanceId, name: "engine" };
+    const [here, elsewhere] = ["env", "another"].map((environmentId) =>
+      links.add(pair.task.id, { t3Thread: { environmentId, threadId: "th", machine } }, "claude"),
+    );
     vi.spyOn(pair.runner.integrations, "linkStatus").mockResolvedValue({
-      sessions: [busy, idle].map((snapshot) => ({ sessionId: SESSION, snapshot })),
-      threads: [],
+      sessions: [],
+      threads: [{ threadId: "th", snapshot: { title: "Ship it", status: "working", lastActivityAt: null } }],
+      environmentId: "env",
     });
     await pair.handBack();
-    expect(statuses()).toEqual([undefined, undefined]);
+    expect(links.get(here!.id)).toMatchObject({ snapshot: { status: "working" } });
+    expect(links.get(elsewhere!.id)).toMatchObject({ snapshot: null });
   });
 
   it("drops the answer of a machine a session or thread was linked away from while it was asked", async () => {

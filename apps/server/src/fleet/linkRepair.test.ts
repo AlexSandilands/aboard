@@ -60,7 +60,7 @@ async function setup() {
   const there = vi.spyOn(runner.integrations, "linkStatus").mockImplementation(async (request) => {
     const { threadsUnread: _none, ...reply } = await real(request);
     if (!t3.threads) return { ...reply, threads: [], threadsUnread: true };
-    return { ...reply, threads: t3.threads.filter((t) => request.threads.includes(t.threadId)) };
+    return { ...reply, environmentId: "env", threads: t3.threads.filter((t) => request.threads.includes(t.threadId)) };
   });
   const session = (sessionId: string, on?: LinkMachine, harness: "claude-code" | "codex" = "claude-code") =>
     board.services.links.add(
@@ -68,10 +68,10 @@ async function setup() {
       { agentSession: { harness, sessionId, cwd: CWD, ...(on ? { machine: on } : {}) } },
       "claude",
     );
-  const t3Thread = (threadId: string, on?: LinkMachine) =>
+  const t3Thread = (threadId: string, on?: LinkMachine, environmentId = "env") =>
     board.services.links.add(
       task.id,
-      { t3Thread: { environmentId: "env", threadId, ...(on ? { machine: on } : {}) } },
+      { t3Thread: { environmentId, threadId, ...(on ? { machine: on } : {}) } },
       "claude",
     );
   const connect = async () => {
@@ -109,6 +109,16 @@ describe("links that name a machine this server doesn't have", () => {
       label: "Ship the thing",
     });
     for (const before of left) expect(s.link(before.id)).toEqual(before);
+  });
+
+  it("go there only for the T3 Code that has the thread, when another's has the same id", async () => {
+    const s = await setup();
+    s.t3.threads = [{ threadId: "th-1", snapshot: thread() }];
+    const here = s.t3Thread("th-1", GONE);
+    const elsewhere = s.t3Thread("th-1", GONE, "another");
+    await s.connect();
+    expect(s.link(here.id)).toMatchObject({ ref: { machine: s.now }, snapshot: { title: "Ship the thing" } });
+    expect(s.link(elsewhere.id)).toEqual(elsewhere);
   });
 
   it("go there only for the harness that has the session, when another's has the same id", async () => {
@@ -168,6 +178,7 @@ describe("links that name a machine this server doesn't have", () => {
     const busy = s.session(HERE, GONE);
     s.there.mockImplementation(async () => ({
       threads: s.t3.threads!,
+      environmentId: "env",
       sessions: [{ sessionId: HERE, harness: "claude-code", snapshot: { status: "busy", inApp: false }, found: true }],
     }));
 

@@ -1071,8 +1071,10 @@ While a machine holds a task, Cortex still has the task and does everything to i
 - **Its sessions' and threads' status is read from the machine.** Nothing on the machine links them, so after each read
   of its log Cortex asks for the status of the sessions and T3 threads linked to its tasks there
   (`POST /fleet/links/status`, `LinkStatusRequest`), read as the machine's own pollers read them
-  (`agentSessions.statusOf`, `t3.threadStatus`), and stores each on its link. When the machine can't say, nothing is
-  judged that pass.
+  (`agentSessions.statusOf`, `t3.threadStatus`), and stores each on its link. Two harnesses' sessions with one id are asked
+  about in separate requests, as an older runner answers with the id alone, and a thread's status goes only to a link that
+  names the runner's T3 Code environment, where the runner says which it is. When the machine can't say, nothing is judged
+  that pass.
 - **Archiving, deleting and moving it** to another project happen at once, as for any task. An archived task is let
   go like a finished one ([below](#handing-a-finished-task-back)).
 

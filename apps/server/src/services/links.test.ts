@@ -438,6 +438,24 @@ describe("a session or thread linked again on another machine", () => {
 });
 
 describe("a T3 Code thread's title", () => {
+  it("only its status had, from before it was kept as the label, stays when it is linked on another machine", () => {
+    const { s, db, task } = setup("in_progress", []);
+    const thread = (id: string) => ({
+      t3Thread: { environmentId: "env", threadId: "th", machine: { id, name: "engine" } },
+    });
+    const { id } = s.links.add(task.id, thread("old"), "agent");
+    db.prepare("UPDATE task_links SET snapshot_json = ? WHERE id = ?").run(
+      JSON.stringify({ title: "Ship the thing", status: "working" }),
+      id,
+    );
+    expect(s.links.get(id).label).toBeNull();
+    s.links.add(task.id, thread("new"), "agent");
+    expect(s.links.get(id)).toMatchObject({ label: "Ship the thing", snapshot: null });
+    // Still the thread's own name, which follows it.
+    s.links.setSnapshot(id, titled("Renamed"));
+    expect(s.links.get(id).label).toBe("Renamed");
+  });
+
   const titled = (title: string) => ({ title, status: "idle" as const });
 
   it("is kept as the link's label, and follows the thread when it is renamed", () => {

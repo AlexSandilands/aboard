@@ -535,6 +535,8 @@ export const LinkStatusReply = z.object({
     }),
   ),
   threads: z.array(z.object({ threadId: z.string(), snapshot: T3ThreadSnapshot })),
+  /** The T3 Code environment they are in, as another's may have the same ids. Missing from a runner before `find`. */
+  environmentId: z.string().optional(),
   /** Its T3 Code couldn't be asked, so a thread left out says nothing. */
   threadsUnread: z.boolean().optional(),
 });

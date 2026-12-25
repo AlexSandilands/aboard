@@ -139,7 +139,12 @@ export function createLinkRepair(deps: {
         if (snapshot) put(link, quietSession(snapshot));
       }
       for (const { threadId, snapshot } of reply.threads) {
-        for (const link of threads.get(threadId) ?? []) put(link, quietThread(snapshot));
+        for (const link of threads.get(threadId) ?? []) {
+          // By environment too: another T3 Code's thread may have the id, and can't be opened from this one.
+          if (link.kind === "t3_thread" && link.ref.environmentId === reply.environmentId) {
+            put(link, quietThread(snapshot));
+          }
+        }
       }
     }
     if (found > 0) logInfo(log, "fleet", `found ${found} linked session(s) and thread(s) on ${name}`);
