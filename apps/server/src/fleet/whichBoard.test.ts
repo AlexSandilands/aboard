@@ -540,6 +540,36 @@ describe("an agent on a machine that names the board", { timeout: PROCESS_TEST_T
     expect(archived).toMatch(/^CONFLICT: .*"Side", which is archived.*The boards here: /);
   });
 
+  it("changes no board at an address written another way, when it names another board", async () => {
+    const { home, homeName, side, runner, contextOf } = await oneFolderOnTwoBoards();
+    const send = async (at: string) => {
+      const res = await fetch(`${runner.server.url}${at}`, {
+        method: "POST",
+        headers: { "content-type": "application/json", accept: "application/json, text/event-stream" },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 7,
+          method: "tools/call",
+          params: { name: "add_to_backlog", arguments: { title: "Errand", general: true, board: homeName } },
+        }),
+      });
+      return res.text();
+    };
+    // Two boards in one address: the store's app would take the second off as the runner does the first.
+    for (const at of [`/b/${side}/b/${home}/mcp`, `/b/${side}/%62/${home}/mcp`]) {
+      expect(await send(at)).toContain("An address names one board");
+    }
+    for (const at of [`/b/${side}/%6Dcp`, `/%62/${side}/mcp`]) {
+      expect({ at, text: await send(at) }).toEqual({ at, text: expect.stringContaining("is for one board alone") });
+    }
+    // An encoded backslash stays one, and so makes no other path.
+    expect(await send(`/b/${side}/x%5C..%5Cmcp`)).not.toContain("jsonrpc");
+    for (const board of [home, side]) expect(titles(contextOf(board))).not.toContain("Errand");
+    // The runner's one address is routed however it is written.
+    expect(await send("/%6Dcp")).toContain(`Board: ${homeName}`);
+    expect(titles(contextOf(home))).toContain("Errand");
+  });
+
   it("is refused calls sent together at a board's own address, where one may name another board", async () => {
     const { home, homeName, side, batch, contextOf } = await oneFolderOnTwoBoards();
     const errand = { name: "add_to_backlog", arguments: { title: "Errand", general: true, board: homeName } };

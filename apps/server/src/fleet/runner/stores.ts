@@ -148,11 +148,21 @@ const BEING_REMOVED = "This machine's store of that board is being removed: the 
 const beingRemoved = (): Response =>
   Response.json({ error: { code: "CONFLICT", message: BEING_REMOVED } }, { status: 409 });
 
-/** The request with the store's part of the address taken off, as the store's app knows its paths. */
-function withPath(request: Request, path: string): Request {
+/**
+ * A request's path as a store's app reads it, decoded: what is decided here by the path is then about the route that
+ * answers, however the path was written.
+ */
+const pathOf = (request: Request) => splitBoardPath(getPath(request));
+
+const addressWith = (request: Request, path: string): string => {
   const url = new URL(request.url);
   url.pathname = path;
-  return new Request(url, request);
+  return url.href;
+};
+
+/** The request with the store's part of the address taken off, as the store's app knows its paths. */
+function withPath(request: Request, path: string): Request {
+  return new Request(addressWith(request, path), request);
 }
 
 /** How a store of a Cortex finds a task, which it keeps no copy of: by asking Cortex (ADR 0042). */
@@ -535,7 +545,7 @@ export function createRunnerStores(deps: RunnerStoresDeps): RunnerStores {
 
   // The first store's guard, run before the front door picks a store by what a call names: the refusal of an unclear call
   // names tasks, so nothing that the store's own app would turn away may get one, nor have the stores searched for it.
-  const frontGuard = new Hono({ getPath: (request) => splitBoardPath(getPath(request)).path })
+  const frontGuard = new Hono({ getPath: (request) => pathOf(request).path })
     .use("*", guard({ config }))
     .all("*", () => new Response(null, { status: 204 }));
   /** Null when the guard lets the request in, else its refusal. */
@@ -552,17 +562,25 @@ export function createRunnerStores(deps: RunnerStoresDeps): RunnerStores {
     workInFlight,
 
     async fetch(request, env, pairing) {
-      const { board, path } = splitBoardPath(new URL(request.url).pathname);
+      const { board, path: decodedRest } = pathOf(request);
       if (!board) {
         // An agent on this machine at its one address: the call goes to the store of the board it names.
-        if (!pairing && (stores.size > 0 || path === "/mcp")) {
+        if (!pairing && (stores.size > 0 || decodedRest === "/mcp")) {
           const refused = await refusedAtDoor(request, env);
           if (refused) return refused;
-          const routed = await routeAgentCall(request, path, env);
+          const routed = await routeAgentCall(request, decodedRest, env);
           if (routed) return routed;
         }
         return firstStore.fetch(pairing ? asConnected(request, pairing) : request, env);
       }
+      // Passed on as it was written, as decoding may change what a segment says (a Windows path's `%5C`), unless only
+      // decoding shows the board.
+      const written = splitBoardPath(new URL(request.url).pathname);
+      const rest = written.board === board ? written.path : decodedRest;
+      // The address alone: the request made with it takes the body, which is read below first.
+      const { board: second, path } = pathOf(new Request(addressWith(request, rest)));
+      // The store's app would take that one off too, and answer for a board it isn't.
+      if (second) return notFound("An address names one board");
       if (isFleetPath(path)) {
         // Only the server this runner works for opens a store, and the guard of the store takes the server's word.
         const caller = pairing;
@@ -580,7 +598,7 @@ export function createRunnerStores(deps: RunnerStoresDeps): RunnerStores {
             { status: 409 },
           );
         }
-        return answerBy(store, asConnected(withPath(request, path), caller), env);
+        return answerBy(store, asConnected(withPath(request, rest), caller), env);
       }
       // An agent at work for a board, at the address its run was given. Whether this machine has a store of a board is
       // for those its guard lets in.
@@ -592,7 +610,7 @@ export function createRunnerStores(deps: RunnerStoresDeps): RunnerStores {
       if (dropping.has(board)) return beingRemoved();
       const store = open(board, false);
       if (!store) return notFound("This machine has no store of that board");
-      return answerBy(store, withPath(request, path), env);
+      return answerBy(store, withPath(request, rest), env);
     },
 
     start() {

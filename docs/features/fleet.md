@@ -2657,7 +2657,7 @@ answers `UNAVAILABLE`. Every argument that names a task counts (`TASK_ARGUMENTS`
 folder two boards' projects share with both boards, never guessed: the agent passes `board`, or the project's `projectId`; so is a change by a number while a board couldn't be
 opened, as it may be that board's, or while an archived board has the number too. An id needs only the board that has it. A batch of tool calls is refused too, as each may be for another board. The front door
 runs the first store's guard before it looks, as that refusal names tasks. A run's own MCP address (`/b/<id>/mcp`) is its store's:
-a call there that names another board is refused, and so is a batch of tool calls (`refusedAtBoard`).
+a call there that names another board is refused, and so is a batch of tool calls (`refusedAtBoard`). An address with two boards in it is no address, and paths are read decoded, as the stores' apps read them.
 
 **Replacing** a machine on one board replaces it on every board (`SharedMachines.replace`): refused while the new install
 holds tasks or has a run going for any board, and each other board then settles what the old install held for it as
