@@ -2,6 +2,7 @@ import type { PrRef } from "@repo/contracts";
 import { z } from "zod";
 import { pageDiff, type GitHostReads, type HostComment, type HostPrFile } from "./gitHost.ts";
 import type { GithubApi, GithubAt } from "./githubApi.ts";
+import { GithubFileJson, changesSince, repoPath as pathOf, toHostFile } from "./githubCompare.ts";
 
 // GitHub's reads for headless runs: REST with the user's gh token (ADR 0006), through githubApi.ts. REST rather than
 // GraphQL because only REST serves a PR's per-file patches, and its comment ids are the ones review threads are matched
@@ -30,17 +31,6 @@ const PullJson = z
     additions: z.number().optional(),
     deletions: z.number().optional(),
     changed_files: z.number().optional(),
-  })
-  .loose();
-
-const FileJson = z
-  .object({
-    filename: z.string(),
-    previous_filename: z.string().optional(),
-    status: z.string(),
-    additions: z.number(),
-    deletions: z.number(),
-    patch: z.string().optional(),
   })
   .loose();
 
@@ -73,16 +63,6 @@ const IssueJson = z
   })
   .loose();
 
-const FILE_STATUSES = new Set<HostPrFile["status"]>([
-  "added",
-  "modified",
-  "removed",
-  "renamed",
-  "copied",
-  "changed",
-  "unchanged",
-]);
-
 /** What GitHub answered was not what its API documents. */
 const unexpected = (what: string) => new Error(`GitHub's answer for ${what} wasn't in the expected shape`);
 
@@ -92,11 +72,7 @@ function parse<T>(schema: z.ZodType<T>, value: unknown, what: string): T {
   return parsed.data;
 }
 
-const repoPath = (ref: { repo: string }) =>
-  ref.repo
-    .split("/")
-    .map((part) => encodeURIComponent(part))
-    .join("/");
+const repoPath = (ref: { repo: string }) => pathOf(ref.repo);
 
 export function createGithubReads(api: Pick<GithubApi, "rest">): GitHostReads {
   /** Every page of a list endpoint, up to MAX_PAGES. */
@@ -113,15 +89,8 @@ export function createGithubReads(api: Pick<GithubApi, "rest">): GitHostReads {
   };
 
   const listFiles = async (ref: PrRef): Promise<HostPrFile[]> => {
-    const files = await all(ref, `/repos/${repoPath(ref)}/pulls/${ref.number}/files`, FileJson, "the PR's files");
-    return files.map((f) => ({
-      path: f.filename,
-      previousPath: f.previous_filename ?? null,
-      status: FILE_STATUSES.has(f.status as HostPrFile["status"]) ? (f.status as HostPrFile["status"]) : "changed",
-      additions: f.additions,
-      deletions: f.deletions,
-      patch: f.patch ?? null,
-    }));
+    const path = `/repos/${repoPath(ref)}/pulls/${ref.number}/files`;
+    return (await all(ref, path, GithubFileJson, "the PR's files")).map(toHostFile);
   };
 
   return {
@@ -144,6 +113,7 @@ export function createGithubReads(api: Pick<GithubApi, "rest">): GitHostReads {
       };
     },
     listFiles,
+    changesSince: (ref, since, head, baseRef) => changesSince(api, ref, since, head, baseRef),
     async getDiff(ref, path, page) {
       return pageDiff(await listFiles(ref), path, page);
     },

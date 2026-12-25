@@ -70,6 +70,9 @@ function fakeHost(
       asked.push(ref);
       return files;
     },
+    async changesSince() {
+      throw new Error("not used");
+    },
     async getDiff(ref, path, page) {
       return pageDiff(files, path, page);
     },

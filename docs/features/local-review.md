@@ -78,9 +78,19 @@ up to 45 minutes after the round's submission or the last push, and for two minu
 | Severity | Meaning | Sends the change back |
 |---|---|---|
 | blocking | Wrong behaviour, data loss, a security hole, or the task isn't done | Yes |
-| major | A likely bug, a risky edge case, or a changed path with no test | Yes |
+| major | A likely bug, an edge case people will run into, or a changed path with no test | Yes |
 | minor | Maintainability: duplication, unclear code, a weak test | No |
 | nit | Small polish | No |
+
+A blocking or major defect needs a realistic way to happen: rare timing or a settings file edited by hand is minor,
+unless it could lose data or open a security hole. Unmet criteria, missing tests, "Needs a person" findings and the rules
+for documents keep their severity.
+
+Round 1 is the only full review: the skill asks for everything at once, with every place a problem occurs in one finding.
+A later round checks the fixes and judges what changed since. A new problem in code an earlier round covered is minor
+there, unless it is serious and could happen in normal use. When fixes to the same code keep bringing rare cases, the
+reviewer suggests a simpler approach or raises a "Needs a person" finding. Sail's PR review uses the same skill, with FYI
+in place of minor ([Sail](sail.md)).
 
 Findings are labelled `R<round>.<n>` (`R2.3` is round 2, finding 3), which is how agents refer to them in
 `resolve_finding`. In the panel you can mark a finding fixed, decline it with a reason, or reopen it.

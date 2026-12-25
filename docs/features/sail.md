@@ -796,9 +796,16 @@ head>`, ignoring case): when the file differs, or the PR touches a file it names
   actionable ones. The threshold is Fix PRs' `fixThreshold` (default major), resolved where the task is
   (`fixThresholdFor`), whether Fix PRs is on or not, since what gets fixed is Fix PRs' call.
 - **Anti-spiral.** From round 2 the prompt carries the round ("round 2 of 3"), the earlier Sail reviews with
-  their URLs and counts, and the rules: look for regressions and earlier points still unfixed, don't raise again
-  what was fixed or declined with a reason, and mark new minors and nits `fyi` (they go in an "FYI (no action
-  needed)" section). On the last allowed round the bar is raised to at least major (`effectiveFixThreshold`: minor
+  their URLs and counts, and the rules. **A reviewer's first round is its only full review**: every file, everything it
+  finds at once, each problem as one point that lists every place. Later rounds check the earlier points, then judge
+  what changed since that reviewer's own last round, which the run tools show on their own (`sinceLastRound`,
+  [Run tools](#run-tools)). A new point in code that was already there is `fyi` (it goes in an "FYI (no action needed)"
+  section), unless it is serious and could happen in normal use; so are new minors and nits. What was fixed or declined
+  with a reason isn't raised again. When fixes to the same code keep bringing new rare cases, the reviewer suggests a
+  simpler approach, or puts it to the user as a "Needs a person" point. In every round a blocking or major defect needs a
+  realistic way to happen. After a verdict that wasn't kept (`freshSection`) the reviewer reads the whole pull request
+  again, but the same rule says what it may raise from code it had seen. These are rules for the reviewer: the board
+  doesn't lower a point's severity itself. On the last allowed round the bar is raised to at least major (`effectiveFixThreshold`: minor
   and nit become major; blocking stays) and the prompt says no round follows.
 - **What the board keeps.** The task gets a note "Sail reviewed PR #N at `<sha>` (round R of M): review on
   GitHub", linking the review (with several reviewers, one note from the hand-off run instead: see
@@ -2802,6 +2809,14 @@ and tool rules of one CLI's syntax ([ADR 0013](../decisions/0013-board-served-ru
   `(continued)`, each result names its page, the count and the next call, and only a line longer than half a page is
   cut, with a marker. The file list is read once per run (`RunGrant.cache`) however many pages follow. Results mark
   the PR's own text as untrusted.
+- **What changed since the reviewer's last round.** From a reviewer's second round `pr_files` and `pr_diff` also take
+  `sinceLastRound: true`. The commit is the head of that reviewer's own newest round, bound in the grant
+  (`PrSlice.lastReviewed`): the agent passes only the switch, and without an earlier round the option isn't offered.
+  `GitHostReads.changesSince` (`integrations/git/githubCompare.ts`) compares the two heads and leaves out every file whose
+  own patch against the base is the same at both, since only merging the base branch changed it. The result says how many
+  were left out, and when the base was merged in between, as a file both changed may show a few of the base's lines. A
+  file with no patch counts as changed. When the commit is gone or was rewritten (a force-push), or a compare reaches
+  GitHub's limit of 300 files, the tool says why and sends the reviewer to the whole diff.
 - **The other-people's-PR set** (`repoPrReview`): the same four, plus `pr_threads(page?)` (every review thread,
   resolved or not, each comment with its id and author, Sail's own threads marked, read through
   `GitHost.readRepoPr`) and `repo_issue(number)` (one issue of the PR's own repository: the issues it closes and the
@@ -2831,7 +2846,7 @@ and tool rules of one CLI's syntax ([ADR 0013](../decisions/0013-board-served-ru
   without CI (`GitHostCapabilities.ci` false) the CI tools say so.
 - **What they read through.** A `GitHost` (`integrations/git/gitHost.ts`): `getPr`, `listFiles` (with each file's patch),
   `getDiff(path, page)`, `getComments` (conversation comments, review bodies and inline comments with their ids,
-  oldest first) and `getIssue` (`GitHostReads`, found by the run's target host through the `GitHosts` registry), and
+  oldest first), `getIssue` and `changesSince` (`GitHostReads`, found by the run's target host through the `GitHosts` registry), and
   for the host slice `readSnapshot` and the host's CI (`GitHostCi`: `listChecks`, `getCiRun`, `getJobLog`,
   `rerunFailedJobs`; GitHub's in `integrations/git/githubCi.ts`, over REST, with log lines' timestamps dropped). GitHub's
   (`integrations/git/githubReads.ts`) reads REST (`GithubApi.rest`) with the `gh`
@@ -3421,7 +3436,7 @@ while the key is set at that scope) removes the key so it inherits.
 | `packages/contracts/src/requestShapes.ts`                                                                                               | Every request the board makes (`REQUEST_SHAPES`), the not-yet list, and the proof test beside it                                                                                                         |
 | `apps/server/src/integrations/agents/headlessDrivers.conformance.test.ts`                                                                      | Parameterised outcome-level conformance suite run against fake CLIs for every registered driver                                                                                                          |
 | `apps/server/src/mcp/runTokens.ts`, `mcp/runTools.ts`                                                                                   | Run tools: the tokens, `/mcp/run` and the tool sets                                                                                                                                                      |
-| `apps/server/src/integrations/git/gitHost.ts`, `githubReads.ts`                                                                             | `GitHost`, the paging helpers, and GitHub's reads                                                                                                                                                        |
+| `apps/server/src/integrations/git/gitHost.ts`, `githubReads.ts`, `githubCompare.ts`                                                                             | `GitHost`, the paging helpers, and GitHub's reads                                                                                                                                                        |
 | `apps/server/src/integrations/git/gitHosts.ts`                                                                                              | The `GitHosts` registry and `gitHostActions`, what `ctx.gitHosts` is                                                                                                                                     |
 | `apps/server/src/sail/engine.ts`                                                                                                        | The pass, the event and tick wiring                                                                                                                                                                      |
 | `apps/server/src/sail/limits.ts`                                                                                                        | `agentsFull` and `machineAgentsFull`: whether the most agents allowed at once are running                                                                                                         |
