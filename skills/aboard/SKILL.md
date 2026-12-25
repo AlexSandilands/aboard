@@ -49,8 +49,10 @@ Cortex runs nothing itself: every task runs on one of the user's machines, and t
 agent there reads and changes any task. `get_task` says `Machine: <name>` before the task goes there and `Held by:
 <name>` once it has. Set `machine` on `create_task` / `add_to_backlog` / `update_task` only when the user names one
 (`null` follows the epic, then the project; `"any"`, Any machine, lets the board pick as the task starts, only when they
-say so); never pick one yourself. A task with no machine stays in Planned: ask the user which one. Only the user moves a
-started task to another machine. A finished task's machine removes its worktrees that hold nothing unpushed, so push
+say so); never pick one yourself. A task with no machine stays in Planned: ask the user which one. Moving a task
+no machine holds to `in_progress` or `review` through a machine's runner puts it on that machine, so do it only for work
+done there; if the user set the task to run on another machine, the move is refused: start it there with `start_task_thread`, or
+ask the user. Only the user moves a started task to another machine. A finished task's machine removes its worktrees that hold nothing unpushed, so push
 before you finish. If `get_task` has a `Branch:` line, go on on the branch it names and never push to the old ones it lists.
 
 The user can keep several boards on one server, such as one for work and one for personal things; its instructions name

@@ -61,3 +61,14 @@ room when the task goes, by load and by whether the machine is usually on, and p
 the task started. "Nothing picks a machine for the user" and "there is no fallback" hold for a task whose machine was
 chosen: choosing Any machine is the user's pick, and an agent still only passes it on. An epic's choice is new and comes
 between the task's and its project's.
+
+## Amendment: a started task on no machine (board task #18)
+
+A task can start with no machine having it: the user drags its card, or an agent moves it. Such a task had no machine for
+Fix PRs or review nudges, and its Run on was locked, so nobody could give it one.
+
+- **An agent on a machine that moves a task to In Progress or Review takes it there.** The work is on that machine
+  already, so this records where the task runs rather than choosing it. It goes before a project's or epic's default, but not
+  before a machine the user picked for the task itself: that move is refused.
+- **A pick on a started task no machine has puts it there at once.** There is no start left to wait for, so "the pick is
+  only a setting" holds only before the start. The machine has to be able to take the task now, or nothing is saved.

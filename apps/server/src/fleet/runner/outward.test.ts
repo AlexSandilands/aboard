@@ -1165,6 +1165,44 @@ describe("a task of a board in the cloud and the machine it runs on", { timeout:
     expect(holder(id)).toBeNull();
   });
 
+  it("has its pull request fixed on the machine whose agent started it, not on its project's", async () => {
+    const { cortex, services, machines, project, passes, holder, has } = await cloudWith(
+      ["bridge", "engine"],
+      [],
+      [],
+      true,
+    );
+    asOwner(() => services.projects.update(project.id, { runOn: machines.bridge!.id }));
+    services.sail.setScope("board", null, SAIL_FIX_PRS, { mode: "on" });
+    const plan = { phases: [{ title: "Build", steps: [{ title: "Write it", status: "done" as const }] }] };
+    const { id } = asOwner(() => services.tasks.create({ projectId: project.id, title: "Stuck", plan }));
+    const moved = await cortex.ctx.integrations.fleetSync.ask(machines.engine!.id, "callTool", {
+      name: "move_task",
+      arguments: { task: id, status: "review" },
+      actor: "claude-code",
+    });
+    expect(moved).toMatchObject({ isError: false });
+    expect(holder(id)).toBe("engine");
+    const link = services.links.add(id, { value: "https://github.com/acme/app/pull/5" }, "agent");
+    services.links.setSnapshot(link.id, {
+      state: "open",
+      title: "Stuck",
+      checks: "failing",
+      reviewDecision: null,
+      mergeable: "conflicting",
+      headRef: "feature",
+      headOid: "abc",
+      updatedAt: new Date().toISOString(),
+    });
+    asOwner(() => services.tasks.update(id, { sail: true }, "user"));
+    // A held task waits until its machine's log has been read since the board started, so one pass may be too early.
+    await until(() => expect(cortex.ctx.integrations.heldFreshness.settled(machines.engine!.id)).toBe(true));
+    await passes();
+    await until(() => expect(has("engine", id)).toBe(true));
+    expect(has("bridge", id)).toBe(false);
+    expect(services.sail.runsForTask(id, 20)).toMatchObject([{ automation: SAIL_FIX_PRS }]);
+  });
+
   it("stays on the board when a machine is picked, and can change it until it starts", async () => {
     const { services, integrations, machines, project, holder, has, passes } = await cloudWith(["bridge", "engine"]);
     const plan = {

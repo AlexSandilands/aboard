@@ -55,6 +55,13 @@ describe("cloudThreadHint", () => {
     expect(cloudThreadHint(task(), project, [machine], picked)).not.toContain(reason);
   });
 
+  it("sends a started task no machine has to Run on, and a finished one back to Planned", () => {
+    for (const status of ["planned", "in_progress", "review"] as const) {
+      expect(hint({ status })).toBe("Choose a machine under Run on first");
+    }
+    expect(hint({ status: "done" })).toBe("Move it back to Planned to choose a machine");
+  });
+
   // U14: "runner" is the server's word, not the user's.
   it("never says runner", () => {
     for (const over of [{}, { status: "in_progress" }, { kind: "epic" }] as const) {

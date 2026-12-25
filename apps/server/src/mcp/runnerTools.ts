@@ -29,6 +29,8 @@ export const PASS_THROUGH_INSTRUCTIONS =
   "Your calls here go to Cortex and act on the board itself, so you can read and change any task, epic or project " +
   "there, with Cortex's own rules, and a task you create gets its number there. The task you work on is Cortex's too: " +
   "this machine keeps no copy of it, so read it with get_task rather than from memory. " +
+  "Moving a task no machine holds to in_progress or review with move_task puts it on this machine, so do that only for work done here; " +
+  "a task the user set to run on another machine is refused: start it there with start_task_thread, or ask the user. " +
   "Pass workspacePath (and update_task's moveToWorkspacePath) as usual: a folder of a project set up on this machine names that project on Cortex, and a " +
   "folder with a git remote names the project with that repository. A folder with no git remote names a project of its " +
   "own on Cortex, that folder on this machine, made the first time you name it; its tasks run on this machine only. Paths you pass, such as update_step's images, are " +

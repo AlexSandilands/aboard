@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { ApprovingVersion } from "../access/approvals.ts";
 
 // Where a task runs (docs/features/fleet.md#choosing-the-machine): this machine, or a connected machine
 // that the task is handed to when it starts. The task's own choice wins, then its epic's (a cloud board's), then its
@@ -16,11 +17,17 @@ export const RunOn = z.string().trim().min(1).max(200);
 export type RunOn = z.infer<typeof RunOn>;
 
 /**
- * `PUT /api/tasks/:id/run-on`: null follows the epic's or project's default again. `handOver` (the task panel's pick) also
- * hands the task to the machine it now runs on, at once (ADR 0023); without it only the choice is saved. On a cloud
- * board an epic takes it too, for its tasks that don't choose themselves.
+ * `PUT /api/tasks/:id/run-on`: null follows the epic's or project's default again. `handOver` (a pick
+ * from the panel of a task shown as started, on no machine) puts it on the machine picked, at once (`goesAtPick`), with
+ * `approving` the task's version as shown, which a start needs from its owner. Any other pick is only saved, and refused
+ * when the task has started meanwhile. On a cloud board an epic takes it too, for
+ * its tasks that don't choose themselves.
  */
-export const SetRunOnInput = z.object({ runOn: RunOn.nullable(), handOver: z.boolean().optional() });
+export const SetRunOnInput = z.object({
+  runOn: RunOn.nullable(),
+  handOver: z.boolean().optional(),
+  approving: ApprovingVersion.optional(),
+});
 export type SetRunOnInput = z.infer<typeof SetRunOnInput>;
 
 /** Whose choice decides where a task runs: its own, its epic's, its project's, or nobody's (this machine). */
@@ -62,9 +69,24 @@ export function resolveRunOn(
   return { machineId: null, source: "board", any: false };
 }
 
-/** A task that has started stays where it started; only one in Backlog or Planned can be pointed elsewhere. */
+/**
+ * Whether where the task runs can't be picked any more: a machine holds it, or it is finished. One that started with no
+ * machine (a card dragged by hand) still takes a pick, which puts it there at once (`goesAtPick`).
+ */
 export function runOnLocked(task: { status: string; hold?: unknown }): boolean {
-  return !!task.hold || (task.status !== "backlog" && task.status !== "planned");
+  return !!task.hold || task.status === "done";
+}
+
+/** Whether picking a machine puts the task on it at once: a started code task that no machine holds. */
+export function goesAtPick(task: {
+  status: string;
+  hold?: unknown;
+  kind?: string;
+  manual?: boolean;
+  archivedAt?: string | null;
+}): boolean {
+  const started = task.status === "in_progress" || task.status === "review";
+  return started && !task.hold && task.kind !== "epic" && !task.manual && !task.archivedAt;
 }
 
 /**
@@ -120,7 +142,7 @@ export function codeMachineOf(task: { hold?: { machineId: string } | null }): st
 
 /**
  * Whether a session that writes code may move the task to another machine: a code task that has started (or that a
- * machine holds), whose Run on is otherwise locked. Before that, Run on picks the machine (handsOverAtLaunch).
+ * machine holds). Before that, Run on picks the machine (handsOverAtLaunch).
  */
 export function movesForCode(task: {
   status: string;
@@ -129,7 +151,8 @@ export function movesForCode(task: {
   manual?: boolean;
   archivedAt?: string | null;
 }): boolean {
-  return runOnLocked(task) && task.kind !== "epic" && !task.manual && !task.archivedAt;
+  const waits = task.status === "backlog" || task.status === "planned";
+  return (!!task.hold || !waits) && task.kind !== "epic" && !task.manual && !task.archivedAt;
 }
 
 /**
