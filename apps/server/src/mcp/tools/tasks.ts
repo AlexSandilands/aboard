@@ -417,11 +417,15 @@ export const registerTaskTools: ToolRegistrar = (server, tc) => {
           } = passedOn
             ? ctx.integrations.fleetSync.moveFrom(id, passedOn.machineId, args.status, actor(args.actor), move)
             : { moved: move(), taken: false, refused: null };
-          const machine = taken
-            ? `${passedOn!.name} has it now: the task runs on the machine you called from.`
-            : refused
-              ? `The task is on no machine, as ${passedOn!.name} can't take it: ${refused.replace(/[.\s]+$/, "")}.`
-              : null;
+          // Finished by the same move (its PRs were merged already), it runs nowhere.
+          const machine =
+            summary.status === "done"
+              ? null
+              : taken
+                ? `${passedOn!.name} has it now: the task runs on the machine you called from.`
+                : refused
+                  ? `The task is on no machine, as ${passedOn!.name} can't take it: ${refused.replace(/[.\s]+$/, "")}.`
+                  : null;
           // Entering Review with every PR already merged completes the task straight away.
           const moved =
             summary.kind === "epic" && before.resolution !== null && summary.resolution === null

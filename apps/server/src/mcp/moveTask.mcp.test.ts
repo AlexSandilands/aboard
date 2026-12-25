@@ -128,6 +128,25 @@ describe("move_task from an agent on a machine", () => {
     }
   });
 
+  it("names no machine for a task whose merged pull request finishes it as it enters Review", async () => {
+    const { services, move, planned } = await setup();
+    const id = planned();
+    const link = services.links.add(id, { value: "https://github.com/acme/app/pull/5" }, "claude");
+    services.links.setSnapshot(link.id, {
+      state: "merged",
+      title: "Ship it",
+      checks: "passing",
+      reviewDecision: null,
+      mergeable: "unknown",
+      headRef: "feature",
+      headOid: "abc",
+      updatedAt: new Date().toISOString(),
+    });
+    const moved = await move(id, "review");
+    expect(moved.text).toContain("it went on to Done");
+    expect(moved.text).not.toContain("has it now");
+  });
+
   it("leaves epics, manual tasks and one a machine holds already as they were", async () => {
     const { services, project, laptop, board, machine, move, planned, holder } = await setup();
     const epic = asOwner(() => services.tasks.create({ projectId: project.id, title: "Group", kind: "epic" }));
