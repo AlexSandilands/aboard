@@ -131,6 +131,9 @@ the rest. Nothing names the owner by address, so `OWNER_EMAIL` isn't read.
   to the same page with no code. Each passkey is listed there with when it was added and last used; it is renamed and
   removed there (`/api/passkeys`, for a device that [can manage Cortex](#who-can-manage-cortex), as adding one is). The last one can't be removed: nobody could sign in without a setup link.
   Removing a passkey signs no browser out; **Sign out everywhere else…** on the Sign-in & devices page does.
+- **The kinds of key** offered for a new passkey are named: ES256, EdDSA and RS256, in that order
+  (`supportedAlgorithmIDs`). Keep the list: without it the library offers ML-DSA first where Node supports it, and Proton
+  Pass makes such a passkey but can't sign in with it, which locks the owner out.
 
 A passkey has to be made at the address it is used at, which is why there is no "register from this computer" way: behind
 a proxy the browser never reaches the server from loopback, and a passkey made at `127.0.0.1` would be no use at the
