@@ -128,6 +128,21 @@ const notesOn = (ctx: AppContext, id: string) => ctx.services.tasks.detail(id).e
 
 const titles = (ctx: AppContext) => ctx.services.tasks.summaries({}).map((t) => t.title);
 
+/** A machine whose only store is the first: that of Side was never made, as before its board's first call. */
+async function withoutSideStore() {
+  // Without the pollers, no board goes on calling the machine by itself.
+  const cloud = await cortex({ pollers: false });
+  const side = (await cloud.host.create({ name: "Side", color: 3 })).id;
+  const machine = await joined(cloud);
+  const { store, contextOf } = machine;
+  const { fleet } = contextOf(side).integrations;
+  await vi.waitFor(() => expect(fleet.list().machines[0]?.connection).toBe("connected"), SERVER_WAIT);
+  // Refused while the machine still answers a call that board made as it connected.
+  await vi.waitFor(() => fleet.dropStore(fleet.list().machines[0]!.id, side), SERVER_WAIT);
+  expect(store(side) === undefined).toBe(true);
+  return { home: cloud.host.defaultId(), side, ...machine };
+}
+
 describe("an agent on a machine whose first board is gone", { timeout: PROCESS_TEST_TIMEOUT }, () => {
   it("reaches the board a first run brought in its place, from a worktree, by repository and naming nothing", async () => {
     const app = checkout("app");
@@ -335,21 +350,6 @@ describe("an agent on a machine of a server with several boards", { timeout: PRO
     await vi.waitFor(() => expect(runner.server.ctx.outward!.choosesBoard()).toBeNull(), SERVER_WAIT);
     expect(refusal(await tool("board_overview"))).toMatch(/^UNAVAILABLE: .* can't be reached from/);
   });
-
-  /** A machine whose only store is the first: that of Side was never made, as before its board's first call. */
-  async function withoutSideStore() {
-    // Without the pollers, no board goes on calling the machine by itself.
-    const cloud = await cortex({ pollers: false });
-    const side = (await cloud.host.create({ name: "Side", color: 3 })).id;
-    const machine = await joined(cloud);
-    const { store, contextOf } = machine;
-    const { fleet } = contextOf(side).integrations;
-    await vi.waitFor(() => expect(fleet.list().machines[0]?.connection).toBe("connected"), SERVER_WAIT);
-    // Refused while the machine still answers a call that board made as it connected.
-    await vi.waitFor(() => fleet.dropStore(fleet.list().machines[0]!.id, side), SERVER_WAIT);
-    expect(store(side) === undefined).toBe(true);
-    return { home: cloud.host.defaultId(), side, ...machine };
-  }
 
   it("reaches a board this machine has no store of yet, which is made then", async () => {
     const { side, tool, store, contextOf } = await withoutSideStore();
@@ -574,6 +574,38 @@ describe("an agent on a machine that names the board", { timeout: PROCESS_TEST_T
     withoutTheAsk(runner);
     await refusedByAll();
     expect(refusal(await tool("list_tasks", { workspacePath: app.main, board: "Side" }))).toMatch(/can't take board/);
+  });
+
+  it("is refused calls sent together by a machine with one store, whose Cortex doesn't answer which board it is", async () => {
+    const { home, side, runner, store, batch, contextOf } = await withoutSideStore();
+    withoutTheAsk(runner);
+    const errand = { title: "Errand", general: true, board: "Side" };
+    expect(await batch([{ name: "add_to_backlog", arguments: errand }])).toMatch(/Send one tool call at a time/);
+    expect(store(side) === undefined).toBe(true);
+    for (const board of [home, side]) expect(titles(contextOf(board))).not.toContain("Errand");
+  });
+
+  it("is asked for an id, not the board, by a machine from before its tools took one", async () => {
+    const { app, home, runner, theirs, tool, contextOf } = await oneFolderOnTwoBoards();
+    const outward = runner.server.ctx.outward!;
+    const ask = outward.ask.bind(outward);
+    vi.spyOn(outward, "ask").mockImplementation(async (board, method, params, ...rest) => {
+      const { takesBoard: _, ...older } = params as Record<string, unknown>;
+      return ask(board, method, older, ...rest);
+    });
+    const extra = contextOf(home).services;
+    const [task] = extra.tasks.summaries({});
+    for (const [name, args] of [
+      ["add_to_backlog", { title: "Whose?", workspacePath: app.worktree }],
+      ["add_to_backlog", { title: "Whose?", general: true }],
+      ["add_note", { task: `#${task!.number}`, text: "Whose?" }],
+    ] as const) {
+      const unclear = refusal(await tool(name, args));
+      expect(unclear).toMatch(/projectId, of the board you mean|with the id of the one you mean\.$/);
+      expect(unclear).not.toMatch(/pass board|as board/i);
+    }
+    // What it is told to do works.
+    expect(refusal(await tool("add_to_backlog", { title: "Mine", projectId: theirs.id }))).toBeNull();
   });
 
   it("is told its board's store is gone when that is removed while Cortex is asked about the call", async () => {

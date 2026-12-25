@@ -302,6 +302,8 @@ export const ChooseBoardParams = z.object({
   tool: z.string(),
   /** The board it names, by name or id, which wins over everything else it names. */
   board: z.string().optional(),
+  /** The machine's tools take `board`. One from before that leaves it out, and a refusal then asks for an id instead. */
+  takesBoard: z.boolean().optional(),
   /** The tasks it names, which say whose it is before the project does. */
   tasks: z.array(z.string()),
   /** The project it names, in its own words. */

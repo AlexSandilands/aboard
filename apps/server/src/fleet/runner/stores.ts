@@ -427,6 +427,7 @@ export function createRunnerStores(deps: RunnerStoresDeps): RunnerStores {
       const params: ChooseBoardParams = {
         tool: call.name,
         ...(wanted ? { board: wanted } : {}),
+        takesBoard: true,
         tasks: [...names.tasks],
         place: {
           ...(projectId ? { projectId } : {}),
@@ -500,8 +501,9 @@ export function createRunnerStores(deps: RunnerStoresDeps): RunnerStores {
     // Null while it is down, which the ask then says.
     const chooses = cortex !== null && cortex.choosesBoard() !== false;
     // What the stores have says nothing of a board's name, and the call would lose it on the way.
-    if (cortex && !chooses && call !== "batch" && boardNamedBy(call)) {
-      return refusedCall(call.id, cantTakeBoard(cortex.board.name));
+    if (cortex && !chooses) {
+      if (call === "batch") return refusedBatch();
+      if (boardNamedBy(call)) return refusedCall(call.id, cantTakeBoard(cortex.board.name));
     }
     // With the first store alone, only Cortex can say that a call is another board's.
     if (stores.size === 0 && !chooses) return null;

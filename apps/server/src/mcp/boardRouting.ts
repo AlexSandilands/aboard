@@ -131,6 +131,10 @@ const boardNamed = (boards: Boards, ref: string): BoardSummary | null => {
   return all.find((b) => b.id === name) ?? all.find((b) => b.name.toLowerCase() === name) ?? null;
 };
 
+/** What an agent on a machine from before its tools took `board` is told instead of "Pass board". */
+const NAME_ONE =
+  "Name a task by its id, or a project by its projectId, of the board you mean; ask the user if you don't know which.";
+
 /**
  * The board of a call to an address that names none. A read that names nothing is the default board's. A call that could
  * be about two is refused, and so is a write that says nothing of where it belongs: it would be a guess, and only a
@@ -139,16 +143,29 @@ const boardNamed = (boards: Boards, ref: string): BoardSummary | null => {
 export function chooseBoard(
   boards: Boards,
   { name, args }: Pick<ToolCall, "name" | "args">,
-  /** `onMachine`: from a machine's agent, naming the project `onMachine`, as the machine read it. */
-  { strict = false, onMachine }: { strict?: boolean; onMachine?: ProjectRef } = {},
+  /**
+   * `onMachine`: from a machine's agent, naming the project `onMachine`, as the machine read it. `takesBoard`: false when
+   * the agent's tools have no `board`, so no refusal asks for it.
+   */
+  {
+    strict = false,
+    onMachine,
+    takesBoard = true,
+  }: { strict?: boolean; onMachine?: ProjectRef; takesBoard?: boolean } = {},
 ): BoardChoice {
+  const passBoard = (ask: string): string => (takesBoard ? ask : NAME_ONE);
   const writes = !READ_TOOLS.has(name);
   const readable = boards.readable();
   const byDefault = (): BoardChoice => {
     const board = readable.find((b) => b.id === boards.defaultId());
     if (board) return { board, byDefault: true };
     const summary = boards.all().find((b) => b.id === boards.defaultId());
-    return refuse("CONFLICT", `The default board "${summary?.name}" couldn't be opened.`, boards, "Pass board.");
+    return refuse(
+      "CONFLICT",
+      `The default board "${summary?.name}" couldn't be opened.`,
+      boards,
+      passBoard("Pass board."),
+    );
   };
 
   const [wanted] = strings(args.board);
@@ -255,7 +272,7 @@ export function chooseBoard(
           `The tasks this call names are on "${board!.name}", and the project it names is on ` +
             `${quoted([...placed].map((b) => b.name))}.`,
           boards,
-          "Pass board to say which you mean.",
+          passBoard("Pass board to say which you mean."),
         );
       }
       const unsure = failed.length > 0 && writes && !around.has(board!) && found.some(({ ref }) => !isId(ref));
@@ -264,7 +281,7 @@ export function chooseBoard(
         "CONFLICT",
         `${found[0]!.ref} may also be on ${quoted(failed.map((b) => b.name))}, which couldn't be opened.`,
         boards,
-        `Pass board, or the id of the task on "${board!.name}" (${idOf(board!, found[0]!.ref)}).`,
+        `${takesBoard ? "Pass board, or" : "Pass"} the id of the task on "${board!.name}" (${idOf(board!, found[0]!.ref)}).`,
       );
     }
     const { ref } = found.find(({ on }) => on.length > 1)!;
@@ -276,7 +293,7 @@ export function chooseBoard(
     return {
       refused:
         `CONFLICT: ${label} is a task on ${left.length} boards: ${which.join("; ")}. Call again with the id of the one ` +
-        "you mean, or with its board as board.",
+        `you mean${takesBoard ? ", or with its board as board" : ""}.`,
     };
   }
 
@@ -288,7 +305,7 @@ export function chooseBoard(
         "CONFLICT",
         `This project is on ${active.length} boards: ${quoted(active.map((b) => b.name))}.`,
         boards,
-        "Pass board to say which you mean.",
+        passBoard("Pass board to say which you mean."),
       );
     }
     const [archived] = placed;
@@ -298,7 +315,7 @@ export function chooseBoard(
         "CONFLICT",
         `This project is on "${archived.name}", which is archived, so nothing on it can be changed.`,
         boards,
-        "To add it to another board, pass that one as board, after asking the user.",
+        passBoard("To add it to another board, pass that one as board, after asking the user."),
       );
     }
     if (writes && failed.length > 0) {
@@ -306,7 +323,7 @@ export function chooseBoard(
         "CONFLICT",
         `No board knows this project, but it may be on ${quoted(failed.map((b) => b.name))}, which couldn't be opened.`,
         boards,
-        "Pass board to say where it belongs.",
+        passBoard("Pass board to say where it belongs."),
       );
     }
     return byDefault();
@@ -320,7 +337,7 @@ export function chooseBoard(
     "VALIDATION",
     "Nothing in this call says which board it is for.",
     boards,
-    "Pass board; ask the user if you don't know.",
+    passBoard("Pass board; ask the user if you don't know."),
   );
 }
 
@@ -332,7 +349,7 @@ export function chooseBoard(
 export function chooseBoardForMachine(
   boards: Boards,
   machineId: string,
-  { tool, board: wanted, tasks, place }: ChooseBoardParams,
+  { tool, board: wanted, takesBoard = false, tasks, place }: ChooseBoardParams,
   matched: readonly string[],
 ): { boardId: string; line?: string } | Refused {
   const chosen = (id: string, byDefault: boolean) => {
@@ -352,7 +369,7 @@ export function chooseBoardForMachine(
     ...(folder ? { workspacePath: folder.path, machineId } : {}),
     ...(repository ? { repository } : {}),
   };
-  const choice = chooseBoard(boards, { name: tool, args: { board: wanted, tasks } }, { onMachine });
+  const choice = chooseBoard(boards, { name: tool, args: { board: wanted, tasks } }, { onMachine, takesBoard });
   if ("refused" in choice) return choice;
   const { board, byDefault } = choice;
   if (board.archived) {
@@ -361,7 +378,7 @@ export function chooseBoardForMachine(
       "CONFLICT",
       `This call is for "${board.name}", which is ${archivedAs({ moved })}, so no agent on a machine can use it.`,
       boards,
-      "Pass board only if you mean another one; ask the user if you don't know.",
+      takesBoard ? "Pass board only if you mean another one; ask the user if you don't know." : NAME_ONE,
     );
   }
   // No board knows the project by its repository or folder, but several have it on this machine.
@@ -371,7 +388,7 @@ export function chooseBoardForMachine(
       "CONFLICT",
       `${names.length} boards use this project on this machine: ${quoted(names.map((b) => b.name))}.`,
       boards,
-      "Pass board to say which you mean.",
+      takesBoard ? "Pass board to say which you mean." : NAME_ONE,
     );
   }
   return chosen(board.id, byDefault);
