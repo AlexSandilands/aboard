@@ -471,6 +471,8 @@ export interface SnapshotRead {
    * however late it is stored (liveAgentLinks). A read asked before the one stored already is dropped.
    */
   readAt?: string;
+  /** The machine it was read on, by its instance id: dropped when the session or thread is linked on another since. */
+  machineId?: string;
 }
 
 export interface LinksService {

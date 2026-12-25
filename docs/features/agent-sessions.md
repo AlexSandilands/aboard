@@ -141,7 +141,9 @@ A session's status is read from the harnesses' own files on the computer it runs
 snapshot. A changed snapshot reaches browsers as `task.upserted`, as PR and T3 thread state do. Cortex has no such
 files: it asks each connected machine, after each read of it, for the status of the sessions and T3 threads linked to
 the tasks that run there (`readLinksThere` in `fleet/cortex/sync.ts`, `POST /fleet/links/status`,
-`LinkStatusRequest`), and the machine reads them with the reader below (`agentSessions.statusOf`). The poller in
+`LinkStatusRequest`), and the machine reads them with the reader below (`agentSessions.statusOf`). A session or thread
+linked again on another machine loses the status read on the one before, whose late answer is dropped too
+(`forgetStatus` in `services/links.ts`): nothing may ever read it on the new one, and it would say it works for good. The poller in
 `agentSessions.ts`, which reads them every 20 seconds for the links a server keeps itself while a browser is
 connected, doesn't run on Cortex.
 

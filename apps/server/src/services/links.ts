@@ -332,6 +332,23 @@ export function createLinksService(
     return row;
   };
 
+  /**
+   * A session or thread linked on another machine now: what was read of it on the one before says nothing of it there,
+   * and one that said it works would go on saying so, as nothing may read it again.
+   */
+  const forgetStatus = (row: LinkRow): void => {
+    service.setSnapshot(row.id, null);
+    deps.notifications.resolve({ keyPrefix: `waiting:${row.id}:` });
+    const ref = parseJson<Partial<AgentSessionRef & T3ThreadRef>>(row.ref_json);
+    const status = parseJson<{ status?: string }>(row.snapshot_json)?.status;
+    if (!ref || (status !== "input" && status !== "approval")) return;
+    const about =
+      row.kind === "t3_thread"
+        ? `thread:${ref.environmentId}:${ref.threadId}:`
+        : `session:${ref.harness}:${ref.sessionId}:`;
+    deps.notifications.resolve({ keyPrefix: about });
+  };
+
   const service: LinksService = {
     threadsLinked: (taskId) => repos.logbook.linksAdded(taskId, "t3_thread"),
 
@@ -379,6 +396,7 @@ export function createLinksService(
                 const machine = classified.ref.machine ?? stored?.machine;
                 const ref = machine ? { ...classified.ref, machine } : classified.ref;
                 repos.links.setRef(existing.id, refJson({ ...classified, ref }, opts.window ?? stored?.window)!);
+                if (moved && moved.id !== stored?.machine?.id) forgetStatus(existing);
               }
               if (relabel) repos.links.setLabel(existing.id, relabel);
               fx.log(task.id, actor, "link_updated", {
@@ -402,6 +420,7 @@ export function createLinksService(
               const machine = classified.ref.machine ?? stored?.machine;
               const ref = machine ? { ...classified.ref, machine } : classified.ref;
               repos.links.setRef(existing.id, refJson({ ...classified, ref }, undefined, role, stored?.titled)!);
+              if (moved && moved.id !== stored?.machine?.id) forgetStatus(existing);
               if (moved) {
                 fx.log(task.id, actor, "link_updated", {
                   linkId: existing.id,
@@ -515,6 +534,7 @@ export function createLinksService(
         const row = rowOrThrow(linkId);
         // A read asked before the one stored already is older news, however late it came back.
         if (opts.readAt && row.synced_at && Date.parse(opts.readAt) < Date.parse(row.synced_at)) return;
+        if (opts.machineId && linkMachineOf(toLink(row)) !== opts.machineId) return;
         const at = opts.readAt ?? core.stamp();
         const stored = row.kind === "pr" && snapshot ? withHeadSeenAt(row, snapshot as PrSnapshot, at) : snapshot;
         const json = stored ? JSON.stringify(stored) : null;

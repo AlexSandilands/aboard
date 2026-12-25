@@ -1,4 +1,4 @@
-import { SAIL_START_PLANNED, type PrSnapshot, type TaskStatus } from "@repo/contracts";
+import { agentAtWorkOn, SAIL_START_PLANNED, type PrSnapshot, type TaskStatus } from "@repo/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createTestHarness } from "../test/harness.ts";
 import { liveAgent } from "../sail/liveAgent.ts";
@@ -383,6 +383,57 @@ describe("linking a T3 Code thread again from another install of its machine", (
       type: "link_updated",
       payload: { linkId: id, kind: "t3_thread", machine: "engine" },
     });
+  });
+});
+
+describe("a session or thread linked again on another machine", () => {
+  const on = (id: string, name = "engine") => ({ machine: { id, name } });
+  const sessionId = "6f0c1d2e-3a4b-4c5d-8e9f-0a1b2c3d4e5f";
+  const cases = [
+    [
+      "session",
+      (...at: Parameters<typeof on>) => ({
+        agentSession: { harness: "claude-code" as const, sessionId, cwd: "/work", ...on(...at) },
+      }),
+      { status: "busy" as const, inApp: false },
+    ],
+    [
+      "thread",
+      (...at: Parameters<typeof on>) => ({ t3Thread: { environmentId: "env", threadId: "t-1", ...on(...at) } }),
+      { title: "Ship it", status: "working" as const },
+    ],
+  ] as const;
+
+  it.each(cases)(
+    "no longer has the %s's status from the one before, nor takes a late one",
+    (_what, input, snapshot) => {
+      const { s, task } = setup("in_progress", []);
+      const { id } = s.links.add(task.id, { ...input("old"), label: "Implementing #7" }, "agent");
+      const readAt = s.links.readStamp();
+      s.links.setSnapshot(id, snapshot, { readAt, machineId: "old" });
+      expect(agentAtWorkOn(s.tasks.summary(task.id))).not.toBeNull();
+
+      // The same machine under another name is the same place.
+      s.links.add(task.id, input("old", "renamed"), "agent");
+      expect(s.links.get(id)).toMatchObject({ ref: on("old", "renamed"), snapshot });
+
+      s.links.add(task.id, input("new"), "agent");
+      s.links.setSnapshot(id, snapshot, { readAt, machineId: "old" });
+      expect(s.links.get(id)).toMatchObject({ ref: on("new"), snapshot: null, label: "Implementing #7" });
+      s.links.setSnapshot(id, snapshot, { readAt: s.links.readStamp(), machineId: "new" });
+      expect(s.links.get(id)).toMatchObject({ snapshot });
+    },
+  );
+
+  it.each(cases)("no longer says the %s waits for the user", (_what, input, snapshot) => {
+    const { s, task } = setup("in_progress", []);
+    const { id } = s.links.add(task.id, input("old"), "agent");
+    s.links.setSnapshot(id, snapshot);
+    s.links.setSnapshot(id, { ...snapshot, status: "input" });
+    const waiting = () => s.notifications.list({}).items.filter((n) => n.kind.endsWith("_waiting") && !n.readAt);
+    expect(waiting()).toHaveLength(1);
+    s.links.add(task.id, input("new"), "agent");
+    expect(waiting()).toEqual([]);
   });
 });
 

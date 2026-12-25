@@ -639,6 +639,72 @@ describe("late replies while a task comes back", () => {
     expect(current()).toBe("unknown");
   });
 
+  /** Two sessions there with one id, a busy Claude Code one and an idle Codex one, and what is stored of each. */
+  const sharedId = (pair: Awaited<ReturnType<typeof setup>>) => {
+    const { links } = pair.board.services;
+    const machine = { id: pair.runner.instanceId, name: "engine" };
+    const [claude, codex] = (["claude-code", "codex"] as const).map((harness) =>
+      links.add(pair.task.id, { agentSession: { harness, sessionId: SESSION, cwd: "/work", machine } }, "claude"),
+    );
+    const status = (id: string) => (links.get(id) as { snapshot: { status: string } | null }).snapshot?.status;
+    return () => [status(claude!.id), status(codex!.id)];
+  };
+  const idle = { status: "idle" as const, inApp: false };
+
+  it("keeps the statuses of two harnesses' sessions with one id apart, and a finished task while one works", async () => {
+    const pair = await setup();
+    const statuses = sharedId(pair);
+    vi.spyOn(pair.runner.integrations, "linkStatus").mockResolvedValue({
+      sessions: [
+        { sessionId: SESSION, harness: "claude-code", snapshot: busy },
+        { sessionId: SESSION, harness: "codex", snapshot: idle },
+      ],
+      threads: [],
+    });
+    finish(pair);
+    await pair.handBack();
+    expect(statuses()).toEqual(["busy", "idle"]);
+    expect(pair.board.services.tasks.summary(pair.task.id).hold).not.toBeNull();
+  });
+
+  it("stores neither from a runner that doesn't say whose status it is", async () => {
+    const pair = await setup();
+    const statuses = sharedId(pair);
+    vi.spyOn(pair.runner.integrations, "linkStatus").mockResolvedValue({
+      sessions: [busy, idle].map((snapshot) => ({ sessionId: SESSION, snapshot })),
+      threads: [],
+    });
+    await pair.handBack();
+    expect(statuses()).toEqual([undefined, undefined]);
+  });
+
+  it("drops the answer of a machine a session or thread was linked away from while it was asked", async () => {
+    const pair = await setup();
+    const { board, runner, task, net } = pair;
+    const { links } = board.services;
+    const link = (machine: { id: string; name: string }) => [
+      links.add(task.id, { agentSession: { harness: "codex", sessionId: SESSION, cwd: "/work", machine } }, "codex"),
+      links.add(task.id, { t3Thread: { environmentId: "env", threadId: "th", machine } }, "codex"),
+    ];
+    const before = link({ id: runner.instanceId, name: "engine" });
+    const thread = { title: "Ship it", status: "working" as const, settled: false, archived: false };
+    vi.spyOn(runner.integrations, "linkStatus").mockResolvedValue({
+      sessions: [{ sessionId: SESSION, harness: "codex", snapshot: busy }],
+      threads: [{ threadId: "th", snapshot: { ...thread, lastActivityAt: null, model: null, branch: null } }],
+    });
+    await pair.handBack();
+    for (const { id } of before) expect(links.get(id)).toMatchObject({ snapshot: expect.anything() });
+
+    net.answering = async (path) => {
+      if (path === "/fleet/links/status") link({ id: "another", name: "shuttle" });
+    };
+    await pair.handBack();
+    for (const { id } of before) {
+      expect(links.get(id)).toMatchObject({ ref: { machine: { id: "another" } }, snapshot: null });
+    }
+    expect(links.get(before[1]!.id).label).toBe("Ship it");
+  });
+
   /** Every session asked about is idle, and `added` runs once as the machine answers `path`. */
   const idleWhile = (pair: Awaited<ReturnType<typeof setup>>, path: string, added: () => void) => {
     vi.spyOn(pair.runner.integrations, "linkStatus").mockImplementation((request) =>

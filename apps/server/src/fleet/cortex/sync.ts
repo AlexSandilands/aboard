@@ -35,6 +35,7 @@ import {
   StoppedWork,
   type FenceFloors,
   taskLabel,
+  type AgentHarness,
   type CallToolReply,
   type HandBackReason,
   type TaskDetail,
@@ -47,6 +48,7 @@ import { AppError } from "../../errors.ts";
 import type { ApplyResult } from "../../services/machines/holds.ts";
 import type { Services } from "../../services/types.ts";
 import type { RunGit } from "../../integrations/backup/backup.ts";
+import { sessionKey } from "../../integrations/agents/agentSessions.ts";
 import { elapsed, logInfo, messageOf, type Logger } from "../../integrations/util.ts";
 import { carriedTask } from "../shared/repositoryOf.ts";
 import type { MachineContact } from "./contact.ts";
@@ -671,14 +673,30 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
         };
         const body: LinkStatusRequest = { sessions: page.sessions.map((l) => l.ref), threads: page.threads };
         // What it answers is as of this ask, not of when it comes back: a run that ended meanwhile ended after it.
-        const read = { readAt: s.links.readStamp() };
+        const read = { readAt: s.links.readStamp(), machineId: instanceId };
         const res = await deps.fleet.request(machineId, fleetLinkStatusPath, json(body));
         if (!res.ok) throw new Error(await refusal(res, name));
         const reply = LinkStatusReply.parse(await res.json());
-        const sessionStatus = new Map(reply.sessions.map((r) => [r.sessionId.toLowerCase(), r.snapshot]));
+        // By harness too, as two may use one id. A runner from before it said which is taken at its word only where the
+        // id is one harness's here.
+        const harnessesOf = new Map<string, Set<AgentHarness>>();
+        for (const { ref } of page.sessions) {
+          const id = ref.sessionId.toLowerCase();
+          harnessesOf.set(id, (harnessesOf.get(id) ?? new Set<AgentHarness>()).add(ref.harness));
+        }
+        const sessionStatus = new Map(
+          reply.sessions.flatMap(({ harness, sessionId: said, snapshot }) => {
+            const sessionId = said.toLowerCase();
+            const asOne = [...(harnessesOf.get(sessionId) ?? [])];
+            const of = harness ?? (asOne.length === 1 ? asOne[0] : undefined);
+            return of ? [[sessionKey({ harness: of, sessionId }), snapshot] as const] : [];
+          }),
+        );
         const threadStatus = new Map(reply.threads.map((r) => [r.threadId, r.snapshot]));
         for (const link of page.sessions) {
-          const snapshot = sessionStatus.get(link.ref.sessionId.toLowerCase());
+          const snapshot = sessionStatus.get(
+            sessionKey({ harness: link.ref.harness, sessionId: link.ref.sessionId.toLowerCase() }),
+          );
           if (snapshot && stillAsked(link.taskId)) s.links.setSnapshot(link.id, snapshot, read);
         }
         const inPage = new Set(page.threads);
