@@ -37,7 +37,9 @@ import {
   type CallToolReply,
   type HandBackReason,
   type TaskDetail,
+  type TaskStatus,
   type TaskSummary,
+  handsOverAtLaunch,
 } from "@repo/contracts";
 import type { EventBus } from "../../bus.ts";
 import { mergedHeadsOf } from "../../sail/worktrees.ts";
@@ -153,6 +155,20 @@ export interface HandOverOptions {
    * never writes over the pick of the one that won (ADR 0039).
    */
   owned?: () => void;
+  /**
+   * The user's pick for a started task no machine has: saved as its Run on in the same write, and `approving` (the
+   * task's version as they saw it) approves it, as handing it over by hand does.
+   */
+  picked?: { approving: string | undefined };
+}
+
+/** What became of a task an agent on a machine moved (`FleetSync.moveFrom`). */
+export interface MovedFrom<T> {
+  moved: T;
+  /** The machine has the task since this move. */
+  taken: boolean;
+  /** Why the machine couldn't take the task the move started; null when it did, or nothing was to be taken. */
+  refused: string | null;
 }
 
 export interface FleetSync {
@@ -160,6 +176,12 @@ export interface FleetSync {
    * Hands a task to a connected machine: it runs there from now on, and its work is sent there with the task (ADR 0042).
    */
   handOver(taskId: string, machineId: string, actor: string, opts?: HandOverOptions): Promise<TaskDetail>;
+  /**
+   * Runs `move`, an agent on `machineId` moving the task to `status`. A move that starts a task no machine holds puts it
+   * on that machine in the same write: the work is there already. A machine that can't take it stops no move; a task the
+   * user set to run on another machine itself isn't moved (CONFLICT).
+   */
+  moveFrom<T>(taskId: string, machineId: string, status: TaskStatus, actor: string, move: () => T): MovedFrom<T>;
   /** Whether the task is being handed to a machine right now, from the call until the board holds it or it failed. */
   handingOver(taskId: string): boolean;
   /**
@@ -475,10 +497,55 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
     handing.add(taskId);
     try {
       opts.owned?.();
-      return place(task, machineId, actor, opts);
+      const { picked } = opts;
+      if (!picked) return place(task, machineId, actor, opts);
+      return services().holds.inOneWrite(() => {
+        services().approvals.assertMayPlace(taskId);
+        services().approvals.start(taskId, { seen: picked.approving, machineId });
+        services().tasks.setRunOn(taskId, machineId, actor, { placing: true });
+        return place(task, machineId, actor, opts);
+      });
     } finally {
       handing.delete(taskId);
     }
+  }
+
+  function moveFrom<T>(
+    taskId: string,
+    machineId: string,
+    status: TaskStatus,
+    actor: string,
+    move: () => T,
+  ): MovedFrom<T> {
+    const s = services();
+    const task = s.tasks.summary(taskId);
+    // Not to Done: a finished task would only be handed back.
+    if (!handsOverAtLaunch(task) || (status !== "in_progress" && status !== "review")) {
+      return { moved: move(), taken: false, refused: null };
+    }
+    const picked = s.fleet.list().find((m) => m.id === task.runOn);
+    if (picked && picked.id !== machineId) {
+      throw new AppError(
+        "CONFLICT",
+        `${taskLabel(task)} is set to run on ${picked.name}, not on ${s.fleet.get(machineId).name}, so it wasn't moved. ` +
+          `Start it on ${picked.name} with start_task_thread, or ask the user to change where it runs; don't change its ` +
+          "machine yourself.",
+      );
+    }
+    const done = s.holds.inOneWrite(() => {
+      let refused: string | null = null;
+      try {
+        // Placed before the move, which opens a local review round only for a task on a machine. What refuses it does so
+        // before it writes anything, so the move can go on in this write.
+        handOverOne(taskId, machineId, actor);
+      } catch (error) {
+        if (!(error instanceof AppError)) throw error;
+        refused = error.message;
+      }
+      return { moved: move(), taken: refused === null, refused };
+    });
+    if (done.taken) logPlaced(s.tasks.summary(taskId));
+    return done;
   }
 
   /** The hand-over (ADR 0042): the task runs on the machine from now on, and nothing is sent it. */
@@ -518,13 +585,15 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
     // A project made by machine and folder has no repository, so the check above doesn't see it: what the machine said
     // of the folder does, as Run on asks it.
     services().projects.machineChoice(task.projectId, machineId);
-    const detail = services().holds.place(task.id, machineId, actor, {
+    return services().holds.place(task.id, machineId, actor, {
       ...(opts.forRun ? { forRun: opts.forRun } : {}),
       ...(from ? { from } : {}),
     });
-    logInfo(log, "fleet", `${taskLabel(task)} runs on ${machine.name}${opts.forRun ? " for a run" : ""}`);
-    return detail;
   }
+
+  /** Once it is saved: a hand-over in a write that is undone after it says nothing. */
+  const logPlaced = (detail: TaskSummary, forRun?: string): void =>
+    logInfo(log, "fleet", `${taskLabel(detail)} runs on ${detail.hold?.machineName}${forRun ? " for a run" : ""}`);
 
   /** The task as it goes to the machine it runs on, with work for it (ADR 0042). */
   const carriedTo = async (taskId: string, machineId: string): Promise<CarriedTask> => {
@@ -975,10 +1044,13 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
     settleLosses,
     stopHeld,
     stopOn,
+    moveFrom,
     handingOver: (taskId) => handing.has(taskId),
 
     async handOver(taskId, machineId, actor, opts = {}) {
-      return handOverOne(taskId, machineId, actor, opts);
+      const detail = handOverOne(taskId, machineId, actor, opts);
+      logPlaced(detail, opts.forRun);
+      return detail;
     },
 
     async pullBack(taskId, opts, actor) {

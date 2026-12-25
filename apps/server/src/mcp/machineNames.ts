@@ -1,4 +1,11 @@
-import { ANY_MACHINE, needsApproval, RUN_HERE, runOnLocked, type Project, type TaskSummary } from "@repo/contracts";
+import {
+  ANY_MACHINE,
+  handsOverAtLaunch,
+  needsApproval,
+  RUN_HERE,
+  type Project,
+  type TaskSummary,
+} from "@repo/contracts";
 import { z } from "zod";
 import type { AppContext } from "../app.ts";
 import { AppError } from "../errors.ts";
@@ -80,17 +87,13 @@ function choiceText(ctx: AppContext, machine: { id: string; name: string; note: 
   return `${machine.name} (${wait ?? "online and ready"}${machine.note ? `; "${machine.note}"` : ""})`;
 }
 
-/** A code task that hasn't started and no machine holds: one whose machine can still be chosen. */
-const unstarted = (task: TaskSummary): boolean =>
-  !runOnLocked(task) && task.kind !== "epic" && !task.manual && task.archivedAt === null;
-
 /**
  * What a result says of a task and its machine when something is to do: it has none and the user has to say which, or
  * the one it is set to can't take it yet. Null when there is nothing to say. A Backlog task counts too: the user who
  * asked for it is there to answer.
  */
 export function machineHint(ctx: AppContext, task: TaskSummary): string | null {
-  if (!unstarted(task)) return null;
+  if (!handsOverAtLaunch(task)) return null;
   const project = ctx.services.projects.get(task.projectId);
   const where = taskRunsOn(ctx.services, task.id);
   // On Any machine the board picks one as the task starts; Sail waits, and says why, while none can take it.
@@ -122,7 +125,7 @@ export function machineHint(ctx: AppContext, task: TaskSummary): string | null {
 /** get_task's line on where a task runs: the hint, or the machine it is set to. Null when there is nothing to say. */
 export function machineLine(ctx: AppContext, task: TaskSummary): string | null {
   const hint = machineHint(ctx, task);
-  if (hint || !unstarted(task)) return hint;
+  if (hint || !handsOverAtLaunch(task)) return hint;
   const { machineName, source, any, picked } = taskRunsOn(ctx.services, task.id);
   const whose = source === "board" ? "" : `${WHOSE_CHOICE[source]}; `;
   const change = "Change it with update_task(machine) only when the user says so)";

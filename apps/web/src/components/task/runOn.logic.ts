@@ -1,4 +1,5 @@
 import {
+  approvingFrom,
   codeMachineOf,
   machineOptionOf,
   machineWait,
@@ -9,8 +10,8 @@ import {
   RUN_HERE,
   cliSessionsBlocked,
   handsOverAtLaunch,
+  goesAtPick,
   resolveRunOn,
-  runOnLocked,
   taskNumberText,
   type Machine,
   type MachinePick,
@@ -24,6 +25,7 @@ import {
   type T3LaunchOptions,
   type TaskBranch,
   type RunOnSource,
+  type SetRunOnInput,
   type TaskSummary,
 } from "@repo/contracts";
 
@@ -120,10 +122,10 @@ export function placementOf(
       }
     : { state: "here" };
   // A task that started stays where it is, whatever it was set to.
-  if (runOnLocked(task) || task.kind === "epic" || task.manual || task.archivedAt) return ran;
+  const atLaunch = handsOverAtLaunch(task);
+  if (!atLaunch) return ran;
   const known = (id: string) => machines.some((m) => m.id === id);
   const resolved = resolveRunOn(task.runOn, project?.runOn, known, task.epicRunOn);
-  const atLaunch = handsOverAtLaunch(task);
   if (resolved.any) {
     // Picked as it went, and on its way there: the machine it goes to, until the hold comes.
     const pick = task.machinePick;
@@ -269,8 +271,19 @@ export function canChooseRunOn(
   machines: ReadonlyArray<Pick<Machine, "connection">>,
 ): boolean {
   if (machines.length === 0 || !runsOnMachines(project)) return false;
-  if (task.kind === "epic" || task.manual || task.archivedAt) return false;
-  return !runOnLocked(task);
+  return handsOverAtLaunch(task);
+}
+
+/**
+ * Whether the panel offers a machine for a task that started with none (a card dragged by hand): picking one puts the
+ * task there at once, so only the panel's chip offers it, never the hand-off window's, whose pick is only saved.
+ */
+export function canPlaceNow(
+  task: RunOnTask,
+  project: RunOnProject | undefined,
+  machines: ReadonlyArray<Pick<Machine, "connection">>,
+): boolean {
+  return machines.length > 0 && runsOnMachines(project) && goesAtPick(task);
 }
 
 /** Which part of the menu a machine sits in (docs/features/fleet.md#choosing-the-machine). */
@@ -438,6 +451,66 @@ const WAIT_DETAIL: Record<MachineWait["reason"], string> = {
   t3: "T3 Code can't start threads there",
   "no-provider": "No provider switched on",
 };
+
+/** What stops the server from putting a task on a machine now; the other waits only keep it from starting there. */
+const STOPS_PLACING: ReadonlySet<MachineWait["reason"]> = new Set([
+  "not-taking-work",
+  "offline",
+  "update",
+  "not-set-up",
+]);
+
+/**
+ * The menu for a task that started with no machine (canPlaceNow): the machines alone, since it goes to the one picked
+ * now, each that can't have it now off with why. Set up isn't offered: its clone would put the task there much later.
+ */
+export function placeOptions(
+  project: RunOnProject | undefined,
+  machines: readonly MachineLike[],
+  checkoutOf: CheckoutOf = () => undefined,
+  loading: (machineId: string) => boolean = () => false,
+  waitOf: (machineId: string) => MachineWait | null = () => null,
+): RunOnOption[] {
+  return runOnOptions(project, machines, checkoutOf, loading, waitOf).flatMap((o): RunOnOption[] => {
+    if (!o.machine) return [];
+    if (o.disabled) return [o];
+    if (o.needsSetUp) return [{ ...o, detail: withoutSetUp(o.detail), disabled: true, needsSetUp: false }];
+    if (o.group === "offline") return [{ ...o, disabled: true }];
+    const wait = waitOf(o.machine.id);
+    if (!wait) return [o];
+    const why = WAIT_DETAIL[wait.reason];
+    if (STOPS_PLACING.has(wait.reason)) return [{ ...o, detail: why, disabled: true }];
+    return [{ ...o, detail: `${why} · no agent starts there yet` }];
+  });
+}
+
+/** What the Run on menu was opened on, kept until it is opened again: a pick means what the user saw then. */
+export interface RunOnMenuOpened {
+  /** For a started task no machine has (canPlaceNow): a pick puts it there at once. */
+  placing: boolean;
+  /** The task's version to approve, if it needed one. */
+  version: string | null | undefined;
+}
+
+/**
+ * What a pick from the menu sends. Only one from a menu opened to place the task starts and approves it: from any other,
+ * a task an agent started meanwhile is refused.
+ */
+export function runOnPick(
+  opened: RunOnMenuOpened,
+  runOn: string | null,
+  versionNow: string | null | undefined,
+): SetRunOnInput {
+  if (!opened.placing) return { runOn };
+  const approving = approvingFrom(opened.version, versionNow);
+  return { runOn, handOver: true, ...(approving ? { approving } : {}) };
+}
+
+/** The panel's chip for a task that started with no machine (canPlaceNow), before one is picked. */
+export function placeNowTitle(placement: Placement): string {
+  const ran = placement.state === "ran" ? ` It ran on ${placement.machineName} before.` : "";
+  return `Started, but on no machine.${ran} Pick one and the task goes there now.`;
+}
 
 const GROUP_LABELS: Record<RunOnGroup, string> = {
   ready: "Ready",
