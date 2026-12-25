@@ -1,13 +1,8 @@
 // Moving around the map: drag to move, scroll (or pinch) to zoom at the pointer, and flying to a
 // machine. The camera moves the elements itself; the map only renders again when what it shows changes.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { boxed, type MapLayout, type Spot } from "./mapLayout.logic";
+import { boxed, type Camera, keepMiddle, type MapLayout, type Spot } from "./mapLayout.logic";
 
-export interface Camera {
-  k: number;
-  x: number;
-  y: number;
-}
 export type Level = "far" | "names" | "boxes";
 
 const HOME: Camera = { k: 1, x: 0, y: 0 };
@@ -32,6 +27,8 @@ export function useMapCamera(
   layout: MapLayout,
   width: number,
   cards: boolean,
+  /** What the map is of: another one is seen from the start, where machines that come and go leave the camera be. */
+  of: string,
 ) {
   const camRef = useRef<Camera>(HOME);
   const movedRef = useRef<() => void>(() => {});
@@ -141,12 +138,18 @@ export function useMapCamera(
     [fly, limits],
   );
 
-  // Another number of machines, or another width: from the start.
+  const shown = useRef<{ of: string; width: number; height: number } | null>(null);
   useLayoutEffect(() => {
-    cancelAnimationFrame(flight.current);
-    aim.current = null;
-    apply(HOME);
-  }, [layout, apply]);
+    const was = shown.current;
+    const is = { of, width, height: layout.height };
+    shown.current = is;
+    const resized = was !== null && (was.width !== is.width || was.height !== is.height);
+    if (was?.of !== of || resized) {
+      cancelAnimationFrame(flight.current);
+      aim.current = null;
+    }
+    apply(was?.of !== of ? HOME : resized ? keepMiddle(camRef.current, was, is) : camRef.current);
+  }, [layout, width, of, apply]);
 
   useEffect(() => {
     const el = stageRef.current!;

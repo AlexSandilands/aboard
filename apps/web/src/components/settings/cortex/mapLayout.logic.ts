@@ -22,6 +22,23 @@ export interface MapLayout {
   boxesAt: number;
 }
 
+/** Where the map is seen from: how far in, and where its corner is on screen. */
+export interface Camera {
+  k: number;
+  x: number;
+  y: number;
+}
+
+interface Size {
+  width: number;
+  height: number;
+}
+/** The camera once the map's room has another size: as far in, with the same part of the map in the middle. */
+export function keepMiddle({ k, x, y }: Camera, from: Size, to: Size): Camera {
+  const along = (at: number, was: number, is: number) => is / 2 - (((was / 2 - at) / k) * is * k) / was;
+  return { k, x: along(x, from.width, to.width), y: along(y, from.height, to.height) };
+}
+
 /** A light close in, where it is a box. */
 export const BOX = { width: 150, height: 52 };
 /** Whether the lights are boxes this far in; a little early, so a zoom that stops just short still shows them. */

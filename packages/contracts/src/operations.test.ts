@@ -482,10 +482,12 @@ describe("resolveOperationModel: picking a provider", () => {
       ok: false,
       reason:
         "Ask needs a provider that can return structured output and run with no tools; add one in Settings → Providers.",
+      providerFor: " that can return structured output and run with no tools",
     });
     expect(resolveOperationModel("launch", {}, settings({ providers: [] }))).toEqual({
       ok: false,
       reason: "New sessions needs a provider; add one in Settings → Providers.",
+      providerFor: "",
     });
   });
 

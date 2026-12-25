@@ -8,7 +8,17 @@ import type {
   ProviderId,
 } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
-import { accessLine, firstProvider, listLine, offLine, skillsLine, standing, summary } from "./providersPage.logic";
+import {
+  accessLine,
+  firstProvider,
+  headingLine,
+  listLine,
+  offLine,
+  skillsLine,
+  standing,
+  standingRow,
+  summary,
+} from "./providersPage.logic";
 
 const AT = "2026-12-24T08:00:00.000Z";
 const FOUND: ProviderCliStatus = { found: true, path: "/bin/x", version: "2.1.30 (Claude Code)", error: null };
@@ -159,6 +169,12 @@ describe("a provider's line in the list", () => {
     expect(listLine([good, lacking]).text).toBe("No board access on 1 of 2");
     expect(listLine([standing("claude-code", machine(), report(FOUND), access("connecting"))]).text).toBe("v2.1.30");
     expect(listLine([good]).text).toBe("v2.1.30");
+    // Its heading has the room to say it in full, and says what is wrong as the list does.
+    expect(headingLine([good])).toEqual({ tone: "success", text: good.line });
+    expect(headingLine([lacking])).toEqual(listLine([lacking]));
+    expect(headingLine([good, good])).toEqual(listLine([good, good]));
+    // Lacking board access is something to put right, though the CLI itself is fine.
+    expect([standingRow(good).attention, standingRow(lacking).attention]).toEqual([false, true]);
   });
 
   it("is Off for one that is switched off, unless no machine has it", () => {

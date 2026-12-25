@@ -73,7 +73,14 @@ export function CortexMap({
   const lit = useMemo(() => machines.map((m) => cards || matches(m, query, filter)), [machines, cards, query, filter]);
   const [hover, setHover] = useState<string | null>(null);
   const stage = useRef<HTMLDivElement>(null);
-  const { camRef, movedRef, view, zoom, flyTo, reset, limits, settle } = useMapCamera(stage, layout, width, cards);
+  const { camRef, movedRef, view, zoom, flyTo, reset, limits, settle } = useMapCamera(
+    stage,
+    layout,
+    width,
+    cards,
+    // Agents that start or stop change what a filter leaves: only the user's own change of it starts over.
+    `${cards} ${without ? `${filter} ${query.trim().toLowerCase()}` : ""}`,
+  );
   // What this render put on the map isn't anywhere on it yet.
   useLayoutEffect(settle);
   const focus = hover ?? selected;

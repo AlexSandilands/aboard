@@ -413,7 +413,8 @@ cloud (`cortexHome`, from `cortexOn` in the response and whether the browser is 
 - **The camera** (`useMapCamera.ts`): dragging moves the map, and the wheel or a pinch zooms at the pointer until the
   lights become cards. The page scrolls as usual when the pointer is off the map. The camera writes each machine's
   position itself, outside React and without an inherited CSS variable, which would restyle everything inside every
-  machine on each frame.
+  machine on each frame. Machines that come and go, also as agents start and stop under a filter, leave the zoom and place as they were, and
+  another size keeps the middle of the view (`keepMiddle`). It starts over only when the user changes what is shown, or the map turns from lights into cards or back.
 - **By keyboard** the map is one tab stop, always a machine that matches the search and filter: the arrows go from match
   to match, Enter picks, `+`, `-` and `0` zoom.
 

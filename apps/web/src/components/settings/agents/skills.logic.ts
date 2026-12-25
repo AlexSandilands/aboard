@@ -11,6 +11,7 @@ import {
   type AppSettings,
   type BoardSkill,
   type CustomAutomation,
+  type Machine,
   type MachineSkillSync,
   type Project,
   type SailScopeEntry,
@@ -18,6 +19,7 @@ import {
   type SkillSyncHarness,
 } from "@repo/contracts";
 import type { StatusTone } from "../shell/settingsLayout";
+import { isOffline, type MachineRow } from "./machineRows.logic";
 
 // Settings › Skills (docs/features/mcp.md#the-boards-skills): the board's skills in groups, where each is used, and how
 // each machine stands with it.
@@ -56,6 +58,10 @@ const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 /** The machines whose copy of the skill was changed there by hand. */
 export const changedOn = (skill: Pick<BoardSkill, "name">, syncs: readonly MachineSkillSync[]): MachineSkillSync[] =>
   syncs.filter((sync) => changedIn(skill, sync).length > 0);
+
+/** What the list says of them: their names, or how many there are when those wouldn't fit. */
+export const changedOnText = (changed: readonly Pick<MachineSkillSync, "machineName">[]): string =>
+  `Changed on ${changed.length > 2 ? `${changed.length} machines` : changed.map((sync) => sync.machineName).join(", ")}`;
 
 /** The agent apps on a machine whose copy of the skill was changed there by hand. */
 export const changedIn = (skill: Pick<BoardSkill, "name">, sync: MachineSkillSync): SkillSyncHarness[] =>
@@ -108,6 +114,17 @@ export const showsMachines = (skill: Pick<BoardSkill, "name">, syncs: readonly M
   syncs.length > 1 ||
   changedOn(skill, syncs).length > 0 ||
   syncs.some((sync) => sync.state === "failed" || sync.state === "unsupported");
+
+/** A machine as the search and filters see it. */
+export function skillRow(
+  skill: Pick<BoardSkill, "name" | "on">,
+  sync: MachineSkillSync,
+  connection: Machine["connection"],
+): MachineRow & { sync: MachineSkillSync } {
+  const { tone } = machineSkillLine(skill, sync, connection === "connected");
+  const attention = tone === "warning" || tone === "danger" || sync.state === "unsupported";
+  return { sync, name: sync.machineName, attention, offline: isOffline({ connection }) };
+}
 
 /** The name a copy of the skill starts with: `my-` and the skill's, numbered when that is taken. */
 export function duplicateName(name: string, skills: readonly Pick<BoardSkill, "name">[]): string {

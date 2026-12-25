@@ -16,6 +16,7 @@ import {
 import { asSentence, type BadgeTone, t3Line } from "../fleet/fleet.logic";
 import { versionOf } from "../providers.logic";
 import type { StatusTone } from "../shell/settingsLayout";
+import { isOffline, type MachineRow } from "./machineRows.logic";
 
 export interface Line {
   tone: StatusTone;
@@ -141,6 +142,15 @@ export function summary(list: readonly Standing[]): Line {
 const lacksAccess = (s: Standing): boolean =>
   s.ready && (s.access?.state === "not-connected" || s.access?.state === "failed");
 
+/** A machine as the search and filters see it: what Connect, a sign-in or an update there would put right. */
+export const standingRow = (s: Standing): MachineRow & { standing: Standing } => ({
+  standing: s,
+  name: s.machine.name,
+  note: s.machine.note,
+  attention: s.tone === "warning" || s.tone === "danger" || lacksAccess(s),
+  offline: isOffline(s.machine),
+});
+
 /** The line of a provider in the list: its board access where something is left to do about it, else its summary. */
 export function listLine(list: readonly Standing[]): Line {
   const missing = list.filter(lacksAccess).length;
@@ -149,6 +159,16 @@ export function listLine(list: readonly Standing[]): Line {
     tone: "warning",
     text: list.length === 1 ? "Not connected to the board" : `No board access on ${missing} of ${list.length}`,
   };
+}
+
+/**
+ * The line under the picked provider's name: the list's. On the only machine what is right is said in full, "Signed in",
+ * where the list has room for the version alone.
+ */
+export function headingLine(list: readonly Standing[]): Line {
+  const line = listLine(list);
+  const [first] = list;
+  return list.length === 1 && first && line.tone === "success" ? { tone: first.tone, text: first.line } : line;
 }
 
 /** What a switched-off provider's line says: "Not installed" only once every machine has said so. */

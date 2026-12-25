@@ -655,19 +655,21 @@ and the palette leave such a page out (`isPageShown`), also while the setup is s
 Providers or Cortex instead (`pageInstead`).
 
 Lists are on split cards (`agents/SplitCard.tsx`: a list on the left and the
-selected item's settings on the right, side by side from a 48rem container and stacked below it), so tiers, custom
-models and hand-offs are each a row in a list, however many there are. With `detailOpen` a narrow page shows the list or
-the detail, not both (`SplitBack` leads back, and `useSplitScroll` finds the list where it was); with `panes` the two scroll by themselves
+selected item's settings on the right, side by side from a 48rem container), so tiers, custom
+models and hand-offs are each a row in a list, however many there are. A narrower page shows the list or, with `detailOpen`,
+the detail, not both (`SplitBack` leads back, and `useSplitDetail` finds the list where it was); with `panes` the two scroll by themselves
 within the window (`SettingsScroller`'s `fit`):
 
-- **Projects** ([below](#the-project-scope)) has both.
+- **Projects** ([below](#the-project-scope)) has `panes`.
 - **Source control & issues** (`trackers/SourceControlCard.tsx`): GitHub and each [issue tracker](ticket-systems.md), with one
   **Add issue tracker** at the end of the list. A link to GitHub or a tracker opens it (`pickedSource`).
 
 - **Providers** (`agents.providers`, `agents/ProvidersSection.tsx`, `providersPage.logic.ts`): the offered providers on the left
   (`agents.providers.<id>`), each with its switch and how it stands, and the picked one on the right (`?provider=<id>`): each
   machine's CLI or T3 Code's pairing, its board access (`agents/BoardAccess.tsx`, [MCP](mcp.md#board-access)) and what it does in
-  the app. What it can't be held to (`providerNotes`) is under its machines. **Rescan** asks every connected machine again.
+  the app. What it can't be held to (`providerNotes`) is under its machines. Past eight machines the list has a search, filters
+  (All, Needs attention, Offline) and a scroll box of its own, which the board access under it shares, and so does a skill's
+  (`agents/MachineRows.tsx`, `machineRows.logic.ts`). **Rescan** asks every connected machine again.
 - **Models** (`agents.models`, `agents/ModelsSection.tsx`): the tiers, then the custom models, on the left
   (`agents.models.tiers.<tier>`, `agents.models.custom.<id>`), each with its description or the models it runs
   (`modelSummary`); **Add model** adds a custom model. On the right: the description (and a custom model's name and
@@ -702,9 +704,8 @@ updates work: [desktop](desktop.md#updates) and [Insiders](desktop.md#insiders).
 
 **Automations** (`sail.automations`) is a status strip, Needs you, and every
 automation on the same split card, `?automation=` picking one. The run history (`sail.runs`) is a window over whatever is open:
-a target on it opens the window (`isRunsTarget`), and so does its old address, `/settings/automations/runs/<automation>`. The
-split card takes `detailOpen` there: under 48rem it shows the list or the detail, not both, and the detail has an
-**All automations** link back (`SplitBack`). What it and **Agent controls** (`sail.limits`) hold is in
+a target on it opens the window (`isRunsTarget`), and so does its old address, `/settings/automations/runs/<automation>`. Under
+48rem the detail has an **All automations** link back. What it and **Agent controls** (`sail.limits`) hold is in
 [sail.md](sail.md#the-ui). A section that starts closed (`FoldedSettingsSection`) opens for a link to it or to a row it `holds`.
 
 **Cortex** is one page for Cortex and its machines, as a map or a list ([Fleet](fleet.md#the-cortex-page)), with the time

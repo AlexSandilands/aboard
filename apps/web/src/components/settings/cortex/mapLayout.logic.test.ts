@@ -12,6 +12,7 @@ import {
   nextStop,
   type Spot,
   tabStop,
+  keepMiddle,
 } from "./mapLayout.logic";
 
 const CARD_HALF_HEIGHT = 26;
@@ -184,5 +185,22 @@ describe("the keyboard on the map", () => {
     expect(nextStop(lit, 2, 1)).toBe(4);
     expect(nextStop(lit, 2, -1)).toBe(1);
     expect(nextStop([false, false], 1, 1)).toBe(1);
+  });
+});
+
+describe("the camera when the map's room changes", () => {
+  const [wide, narrow] = [
+    { width: 1000, height: 520 },
+    { width: 700, height: 420 },
+  ];
+
+  it("stays at the start, and keeps its zoom and what is in the middle elsewhere", () => {
+    expect(keepMiddle({ k: 1, x: 0, y: 0 }, wide, narrow)).toEqual({ k: 1, x: 0, y: 0 });
+    // The point a fifth of the way along and down is in the middle, before and after.
+    const seen = { k: 3, x: 500 - 200 * 3, y: 260 - 104 * 3 };
+    const after = keepMiddle(seen, wide, narrow);
+    expect(after.k).toBe(3);
+    expect((350 - after.x) / 3).toBeCloseTo(140);
+    expect((210 - after.y) / 3).toBeCloseTo(84);
   });
 });

@@ -165,8 +165,12 @@ export function oldBoardsLeft(
   const [machines, held, folders] = [brought.machines.length, sum("held"), sum("folders")];
   // They went with the folder: there is nothing left to commit or copy.
   const worktrees = removed ? 0 : brought.worktrees.length;
+  const backups = brought.backups.length;
   const left = [
     machines > 0 ? `${plural(machines, "machine")} still ${machines === 1 ? "has" : "have"} to join` : null,
+    backups > 0
+      ? `the ${backups === 1 ? "backup" : "backups"} to GitHub ${backups === 1 ? "has" : "have"} to be connected again`
+      : null,
     // Lines, not tasks: one held task can have another for what was asked of it meanwhile.
     held > 0 ? `there ${held === 1 ? "is" : "are"} ${plural(held, "note")} to read on tasks a machine held` : null,
     folders > 0 ? `${plural(folders, "project folder")} ${folders === 1 ? "isn't" : "aren't"} set` : null,

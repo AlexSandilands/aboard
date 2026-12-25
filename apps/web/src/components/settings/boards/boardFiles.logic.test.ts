@@ -95,6 +95,7 @@ function boardFile(
     runners: [],
     machines: [],
     worktrees: [],
+    backups: [],
     boards: [
       {
         name: "Work",
@@ -169,6 +170,7 @@ describe("the line of the old boards", () => {
       ],
       machines: [],
       worktrees: [],
+      backups: [],
       ...over,
     }) as unknown as NonNullable<Found["brought"]>;
   const read = (data: OldBoardsView | undefined, error: Error | null = null) => oldBoardsState({ data, error });
@@ -213,6 +215,7 @@ describe("the line of the old boards", () => {
       title: "Your 2 old boards are here",
       line: "The old folder is still on this computer.",
     });
+    expect(left({ backups: ["acme/boards"] }, true)).toBe("The backup to GitHub has to be connected again.");
     expect(left({ machines: [{}] })).toBe("1 machine still has to join, and the old folder is still on this computer.");
     expect(left({ machines: [{}, {}], worktrees: [{}] }, false, 1)).toBe(
       "2 machines still have to join, 1 board couldn't be read, 1 worktree has work that isn't committed or pushed, and the old folder is still on this computer.",

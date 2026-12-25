@@ -73,6 +73,7 @@ export interface FileMeta {
   runners: readonly string[];
   machines: readonly OldMachine[];
   worktrees: readonly OldWorktree[];
+  backups?: readonly string[];
   now: Date;
 }
 
@@ -156,6 +157,7 @@ function prepared(
     // Lists to read, not to build from: past the limit, the first of them.
     machines: meta.machines.slice(0, LIST_MAX),
     worktrees: meta.worktrees.slice(0, LIST_MAX),
+    backups: [...(meta.backups ?? [])],
     boards: boards.map((b, i) => ({
       name: b.name.slice(0, 60),
       color: b.color,

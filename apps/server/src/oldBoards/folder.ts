@@ -13,6 +13,7 @@ import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import {
   brandEnv,
+  githubRepositoryOf,
   BRAND,
   rejoinCommand,
   repositoryAddressOf,
@@ -324,16 +325,29 @@ function heldRequests(path: string): string[] {
   }
 }
 
-const generalOf = (db: Db): string | null => {
-  const row = db.prepare("SELECT value_json FROM settings WHERE key = ?").get(GENERAL_PROJECT_KEY) as
+const settingOf = (db: Db, key: string): unknown => {
+  const row = db.prepare("SELECT value_json FROM settings WHERE key = ?").get(key) as
     | { value_json: string }
     | undefined;
   try {
-    return row ? String(JSON.parse(row.value_json)) : null;
+    return row ? JSON.parse(row.value_json) : null;
   } catch {
     return null;
   }
 };
+
+const generalOf = (db: Db): string | null => {
+  const id = settingOf(db, GENERAL_PROJECT_KEY);
+  return typeof id === "string" ? id : null;
+};
+
+/** The GitHub repository the board was backed up to, as `owner/name`: each board had a backup of its own. */
+function backupOf(db: Db): string | null {
+  const remote = settingOf(db, "backupRemote");
+  if (settingOf(db, "backupEnabled") !== true || typeof remote !== "string") return null;
+  const found = githubRepositoryOf(remote);
+  return found ? `${found.owner}/${found.repo}` : null;
+}
 
 const count = (rows: readonly unknown[] | undefined) => rows?.length ?? 0;
 
@@ -504,6 +518,7 @@ export async function readOldFolder(dir: string, options: ReadOldFolderOptions):
       unreadable: [],
       machines: [],
       worktrees: [],
+      backups: [],
     },
     boards: [],
   });
@@ -608,6 +623,7 @@ export async function readOldFolder(dir: string, options: ReadOldFolderOptions):
         unreadable,
         machines,
         worktrees: await workOnlyHere(oldGitDirs(dir), options.runGit),
+        backups: [...new Set(opened.flatMap((db) => backupOf(db) ?? []))],
       },
       boards,
     };

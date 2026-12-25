@@ -29,7 +29,8 @@ here, each start logs where it is and where to bring them in (`BoardBringing.not
   again**.
 - **What is left.** Once they are here the line says what is left to do (`oldBoardsLeft`), and **What's left…** opens the
   window again: each board with **Open** and what became of its folders, the machines to join again with their command,
-  and Sail's worktrees with work not committed or pushed. The bring's own answer puts them there, so
+  the GitHub repository the old boards were backed up to, which has to be connected again in Backups (`backups`, gone once
+  Cortex has a backup), and Sail's worktrees with work not committed or pushed. The bring's own answer puts them there, so
   they aren't offered again when the folder can't be read after it; the window then says so, with **Try again**, and the
   folder can't be removed until it has been read. **Remove the old folder…** there deletes the folder
   for good, once its path is typed again (`POST /api/old-boards/remove`). Its dialog first lists what only the folder
@@ -38,7 +39,7 @@ here, each start logs where it is and where to bring them in (`BoardBringing.not
   clones in `repos`, with changes not committed or commits on branches no remote has, looked at again with git. The removal sends the warnings it showed, and one it didn't show refuses it, so
   the dialog shows that too.
 - **The line goes once it is done with.** Once the folder is gone (removed here or by hand), the line stays only while something is left to do by hand
-  (`leftByHand`): a held task's line, a machine to join again, or a folder the runner refused. Folders that wait for the
+  (`leftByHand`): a held task's line, a machine to join again, a backup to connect again, or a folder the runner refused. Folders that wait for the
   runner don't count, as the sweep sets them. **Dismiss** ends it then (`POST /api/old-boards/dismiss`, refused while the
   folder is there), and `GET /api/old-boards` answers `found: false`, as it does when nothing is left. The page sends each
   board's folder lines as it showed them: one it didn't, a refusal the sweep wrote since, refuses the dismissal and then shows. Dismissed

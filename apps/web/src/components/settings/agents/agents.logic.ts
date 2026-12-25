@@ -80,6 +80,12 @@ const USED_BY_NAMES: Partial<Record<OperationId, string>> = {
   prFix: "PR fixes",
 };
 
+/** Where in Settings what has no model of its own to pick is switched on. */
+const USED_BY_PAGES: Partial<Record<OperationId, string>> = {
+  customDetached: "sail.automations",
+  projectChecklist: "projects",
+};
+
 /** Something that runs on a tier, and where in Settings that is picked; null for what has no setting. */
 export interface TierUse {
   key: string;
@@ -158,7 +164,7 @@ export function usedByTier(tier: ModelTier, from: TierUseSources): TierUse[] {
     if (op === "customDetached" ? !followed.has(op) : known.has(op) && !followed.has(op)) return [];
     const picked = isBoardOperation(op) ? settings.operationModels[op] : undefined;
     if (!isThis(picked ?? OPERATIONS[op].default)) return [];
-    const to = isBoardOperation(op) ? operationTarget(op) : op === "customDetached" ? "sail.automations" : null;
+    const to = isBoardOperation(op) ? operationTarget(op) : (USED_BY_PAGES[op] ?? null);
     return [{ key: op, name: USED_BY_NAMES[op]!, to }];
   });
   const reviewers = projects

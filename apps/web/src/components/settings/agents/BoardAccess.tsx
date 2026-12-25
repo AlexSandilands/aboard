@@ -7,7 +7,9 @@ import { machineAnchor, useConnectBoard } from "~/state/fleet";
 import { useSkillSync } from "~/state/skills";
 import { CommandSnippet, SettingsLink, SettingsNote, SettingsRow, StatusDot } from "../shell/settingsLayout";
 import { useOpenSettings } from "../shell/settingsNavigation";
-import { accessLine, type Line, skillsLine, type Standing } from "./providersPage.logic";
+import { MachineRows } from "./MachineRows";
+import type { RowSearch } from "./machineRows.logic";
+import { accessLine, type Line, skillsLine, type Standing, standingRow } from "./providersPage.logic";
 import { DetailSection } from "./SplitCard";
 
 export const StatusText = ({ line }: { line: Line }) => (
@@ -21,9 +23,12 @@ export function BoardAccess({
   id,
   list,
   needsUpdate,
+  search,
 }: {
   id: ProviderId;
   list: readonly Standing[];
+  /** The one over the machines above. */
+  search: RowSearch;
   /** Whether a machine runs a version that can't be asked to connect a provider. */
   needsUpdate: (machineId: string) => boolean;
 }) {
@@ -72,25 +77,27 @@ export function BoardAccess({
           />
         </>
       ) : (
-        there.map((s, index) => {
-          const access = accessLine(s.access!);
-          return (
-            <SettingsRow
-              key={s.machine.id}
-              {...(index === 0 ? { id: rowId } : {})}
-              title={s.machine.name}
-              status={
-                <span className="flex flex-wrap items-center gap-x-4 gap-y-0.5">
-                  <StatusText line={{ ...access, text: `MCP server: ${access.text.toLowerCase()}` }} />
-                  <StatusText line={skillsLine(id, syncOn(s))} />
-                </span>
-              }
-              control={<Connect id={id} standing={s} needsUpdate={needsUpdate(s.machine.id)} />}
-            >
-              <NotConnected standing={s} needsUpdate={needsUpdate(s.machine.id)} />
-            </SettingsRow>
-          );
-        })
+        <MachineRows all={list.map(standingRow)} rows={there.map(standingRow)} search={search}>
+          {({ standing: s }) => {
+            const access = accessLine(s.access!);
+            return (
+              <SettingsRow
+                key={s.machine.id}
+                {...(s === there[0] ? { id: rowId } : {})}
+                title={s.machine.name}
+                status={
+                  <span className="flex flex-wrap items-center gap-x-4 gap-y-0.5">
+                    <StatusText line={{ ...access, text: `MCP server: ${access.text.toLowerCase()}` }} />
+                    <StatusText line={skillsLine(id, syncOn(s))} />
+                  </span>
+                }
+                control={<Connect id={id} standing={s} needsUpdate={needsUpdate(s.machine.id)} />}
+              >
+                <NotConnected standing={s} needsUpdate={needsUpdate(s.machine.id)} />
+              </SettingsRow>
+            );
+          }}
+        </MachineRows>
       )}
     </DetailSection>
   );
