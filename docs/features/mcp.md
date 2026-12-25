@@ -446,7 +446,8 @@ text when both are present.
 A second, separate server: `POST /mcp/run` serves one headless Sail run the tools of its grant's slices, each
 bound to its target, with a run token as its credential (`mcp/runTools.ts`, [ADR 0013](../decisions/0013-board-served-run-tools.md),
 [sail.md](sail.md#run-tools)). A pull request slice is the PR review set: `pr_overview`, `pr_files`, `pr_diff`
-and `pr_comments`, read-only and paged, and for another person's PR the same plus `pr_threads` and `repo_issue`. A
+and `pr_comments`, read-only and paged (from a reviewer's second round `pr_files` and `pr_diff` can show only what
+changed since its last, with `sinceLastRound`), and for another person's PR the same plus `pr_threads` and `repo_issue`. A
 board slice is some of the board's own tools, registered as `/mcp` registers them and filtered by name, with the
 run's writes pinned to its actor: Orchestrate's, Improve's and an untrusted check item's sets. A host slice is
 Orchestrate's pull request and CI reads (`pr_status`, `pr_checks`, `ci_run`, `ci_log`, `ci_rerun` and the PR reads with

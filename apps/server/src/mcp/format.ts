@@ -798,6 +798,15 @@ function reviewLines(task: TaskDetail): string[] {
   else if (reviewFixedAtLimit(r)) {
     lines.push("  The fixes were made in the last allowed round, so no round will re-review them.");
   }
+  // What a later round's reviewer tells the changes since by (the review skill). The commit is what an agent passed, and
+  // the skill puts it in a git command, so anything but a commit id is left out.
+  const last = task.reviews.findLast((round) => round.status === "submitted");
+  if (last) {
+    const commit = last.headSha && /^[0-9a-f]{7,64}$/i.test(last.headSha) ? last.headSha : null;
+    lines.push(
+      `  Round ${last.round} reviewed ${commit ? `commit ${commit}` : "a commit it didn't record"}${last.completedAt ? `, submitted ${last.completedAt}` : ""}.`,
+    );
+  }
   if (latest.summary) lines.push(`  Summary: ${latest.summary}`);
   if (latest.error) lines.push(`  Error: ${latest.error}`);
   // Open findings carry their detail wherever they are listed: the implementer fixes from it.

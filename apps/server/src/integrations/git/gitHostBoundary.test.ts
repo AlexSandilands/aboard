@@ -8,8 +8,15 @@ import { describe, expect, it } from "vitest";
 
 const SRC = fileURLToPath(new URL("../..", import.meta.url));
 
-/** GitHub's internals: running gh, its API client, its GraphQL queries and mapping, its status and reads. */
-const GITHUB_INTERNALS = new Set(["gh.ts", "githubApi.ts", "githubSnapshot.ts", "githubStatus.ts", "githubReads.ts"]);
+/** GitHub's internals: running gh, its API client, its GraphQL queries and mapping, its status, reads and compares. */
+const GITHUB_INTERNALS = new Set([
+  "gh.ts",
+  "githubApi.ts",
+  "githubCompare.ts",
+  "githubSnapshot.ts",
+  "githubStatus.ts",
+  "githubReads.ts",
+]);
 
 function sourceFiles(dir: string, out: string[] = []): string[] {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {

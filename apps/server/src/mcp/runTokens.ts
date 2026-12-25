@@ -15,9 +15,12 @@ export const RUN_TOKEN_ENV = brandEnv("RUN_TOKEN");
 /**
  * The pull request a run reads: its title, files, diff and comments, and no other. `threadsAndIssues` adds its review
  * threads and its repository's issues, for another person's PR (Review PRs' other-people's-PRs source).
+ * `lastReviewed` is the head commit of this reviewer's own last round, which `sinceLastRound` reads the changes from; the
+ * agent can't name another.
  */
 export interface PrSlice extends PrRef {
   threadsAndIssues?: boolean;
+  lastReviewed?: string;
 }
 
 /**

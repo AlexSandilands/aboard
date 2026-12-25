@@ -53,6 +53,9 @@ const host: GitHostReads = {
     changedFiles: FILES.length,
   }),
   listFiles: async () => FILES,
+  changesSince: async () => {
+    throw new Error("not used");
+  },
   getDiff: async (_ref, path, page) => pageDiff(FILES, path, page),
   getComments: async () => [],
   getIssue: async () => {

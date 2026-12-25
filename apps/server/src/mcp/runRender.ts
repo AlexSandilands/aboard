@@ -5,6 +5,7 @@ import {
   pickPage,
   type HostComment,
   type HostPr,
+  type HostPrChanges,
   type HostPrFile,
 } from "../integrations/git/gitHost.ts";
 import type { RunGrant } from "./runTokens.ts";
@@ -71,10 +72,10 @@ function commentHead(c: HostComment): string {
 }
 
 /** One page of a PR's file list, with how many diff pages the whole diff takes. `next` has a `%` for the page. */
-export function filesPage(all: readonly HostPrFile[], page: number, next: string): string {
+export function filesPage(all: readonly HostPrFile[], page: number, next: string, diffCall = "pr_diff"): string {
   const picked = pickPage(packPages([{ lines: all.map(fileLine) }]), page, "The file list");
   const total = diffPages(all, null).length;
-  const head = `${all.length} changed file${all.length === 1 ? "" : "s"}; the whole diff is ${total} page${total === 1 ? "" : "s"} in pr_diff.`;
+  const head = `${all.length} changed file${all.length === 1 ? "" : "s"}; the whole diff is ${total} page${total === 1 ? "" : "s"} in ${diffCall}.`;
   return `${head}\n\n${picked.text}${more(picked.page, picked.pages, next)}`;
 }
 
@@ -83,6 +84,35 @@ export function diffPage(all: readonly HostPrFile[], path: string | null, page: 
   const picked = pickPage(diffPages(all, path), page, path ? `The diff of ${path}` : "The pull request's diff");
   const what = path ? `Diff of ${path}` : "Diff of the pull request";
   return `${what}, page ${picked.page} of ${picked.pages}. ${UNTRUSTED}\n\n${picked.text}${more(picked.page, picked.pages, next)}`;
+}
+
+/** What a read of the changes since the reviewer's last round, at `since`, leaves out or can't be sure of. */
+function sinceNotes(changes: Extract<HostPrChanges, { ok: true }>, since: string): string {
+  const { baseOnly, baseMerged } = changes;
+  const notes = [
+    `Only what changed since your last round, at ${since.slice(0, 7)}.`,
+    ...(baseOnly > 0
+      ? [`Left out: ${baseOnly} file${baseOnly === 1 ? "" : "s"} that only the base branch changed.`]
+      : []),
+    ...(baseMerged
+      ? ["The base branch was merged in between, so a few of these lines may be the base's, not the author's."]
+      : []),
+  ];
+  return notes.join(" ");
+}
+
+/** The changes since the reviewer's last round, as a page of files or of diff; or why only the whole diff will do. */
+export function sincePage(
+  changes: HostPrChanges,
+  since: string,
+  render: (files: readonly HostPrFile[]) => string,
+): string {
+  if (!changes.ok) {
+    return `The changes since your last round, at ${since.slice(0, 7)}, can't be told apart: ${changes.reason}. Read the whole diff instead: pr_files and pr_diff without sinceLastRound.`;
+  }
+  const notes = sinceNotes(changes, since);
+  if (changes.files.length === 0) return `${notes}\n\nNothing in the pull request changed since then.`;
+  return `${notes}\n\n${render(changes.files)}`;
 }
 
 /** One page of a PR's comments and reviews, oldest first. */
