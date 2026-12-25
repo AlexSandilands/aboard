@@ -195,7 +195,8 @@ Deleted ${deleted.length} step(s): ${shown.join(", ")}${more > 0 ? `, and ${more
       title: "Append steps",
       description:
         "Append steps to an existing phase (by 1-based number or id), or to a new phase when `newPhase` is given. " +
-        "Use it when you discover extra work mid-task instead of rewriting the whole plan.",
+        "Use it when you discover extra work mid-task instead of rewriting the whole plan, such as a small related " +
+        "fix of more than a few lines that you are making as you go.",
       inputSchema: {
         task: taskField,
         phase: z.string().optional().describe('Phase number ("2") or phase id. Defaults to the last phase.'),

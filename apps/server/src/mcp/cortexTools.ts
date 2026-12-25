@@ -24,8 +24,8 @@ export const CORTEX_INSTRUCTIONS =
   "it to Planned or starts a thread on it from its hand-off menu on the board, or tells their connector yes; on Go to " +
   "Backlog they are approved and land in Backlog, but nothing starts on one until the user moves it to Planned or " +
   "starts it, which only they can do; on Can start by themselves they are " +
-  "approved and land where they would. Never turn Sail on for a task unless the user told you to. Create " +
-  'tasks freely, and pass cameFrom: "email" for one made from an email. Until an approved task starts, a change to its ' +
+  "approved and land where they would. Never turn Sail on for a task unless the user told you to. Creating a " +
+  'task needs no approval; pass cameFrom: "email" for one made from an email. Until an approved task starts, a change to its ' +
   "title, description, plan, project or machine by anyone but the user (or the machine whose trust approved it) " +
   "cancels the approval, so don't make one they haven't asked for. What answers NEEDS_APPROVAL waits for the user: tell them, and don't start the work another way.\n" +
   "- This server reaches GitHub with one login, shown in Settings under GitHub: a GitHub App of its own, or, on the " +
