@@ -42,7 +42,8 @@ export function offerToLitestream(dbPath: string): void {
   if (!existsSync(dbPath)) return;
   const db = new DatabaseSync(dbPath);
   try {
-    db.exec("PRAGMA busy_timeout = 1000");
+    // Short: it holds up the server, and it is tried again.
+    db.exec("PRAGMA busy_timeout = 200");
     const { user_version } = db.prepare("PRAGMA user_version").get() as { user_version: number };
     db.exec(`PRAGMA user_version = ${user_version}; PRAGMA wal_checkpoint(PASSIVE);`);
   } finally {
