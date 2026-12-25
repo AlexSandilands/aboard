@@ -307,7 +307,7 @@ function ProjectDetail({
   onMove,
 }: {
   project: Project;
-  /** The project for work that isn't code, which stays. */
+  /** Whether it is the project for work that isn't code, which has a repository only if it was given one. */
   general: boolean;
   busy: boolean;
   onBack: () => void;
@@ -355,7 +355,7 @@ function ProjectDetail({
                   onSave={(next) => {
                     const title = next.trim();
                     if (!title) return false;
-                    if (title !== project.title) updateProject.mutate({ id: project.id, title });
+                    return title === project.title ? false : updateProject.mutateAsync({ id: project.id, title });
                   }}
                 />
               }

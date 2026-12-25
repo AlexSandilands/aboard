@@ -115,9 +115,9 @@ under **Mode** on its page, or **Start in Preview instead** in the **Turn on all
 ## Reminders
 
 Two automations used to remind you: **Remind me about stuck tasks** and **Unblock dependents**. They need no agent, so
-they moved to **Settings → General → Notifications** as three switches, which work in every project with no Sail
-switch: **A thread has waited on me for 30 min**, **In Progress work is quiet for 24 h** and **A task's last blocker
-finished**. See [notifications](notifications.md). Getting stalled work moving again is [Orchestrate](#orchestrate)'s
+they moved to **Settings → General → Notifications**, where they work in every project with no Sail switch: **An agent
+needs you** covers a thread that has waited on you for 30 minutes, **Work has gone quiet** an In Progress task with
+nothing happening for a day, and **Other news** a task whose last blocker finished. See [notifications](notifications.md). Getting stalled work moving again is [Orchestrate](#orchestrate)'s
 job. Their old runs stay in the run history under their old names.
 
 ## Review PRs

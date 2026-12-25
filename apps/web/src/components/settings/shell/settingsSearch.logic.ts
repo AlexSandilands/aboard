@@ -29,14 +29,16 @@ function wordRank(entry: SettingsIndexEntry, word: string): number | null {
   const title = titleRank(normalize(entry.title), word);
   if (title !== null) return title;
   if (entry.keywords.some((keyword) => normalize(keyword).includes(word))) return RANK.keyword;
-  if (normalize(`${entry.groupLabel} ${entry.pageLabel} ${entry.sectionLabel}`).includes(word)) return RANK.location;
+  if (normalize(`${entry.groupLabel} ${entry.pageLabel} ${entry.sectionLabel} ${entry.within ?? ""}`).includes(word))
+    return RANK.location;
   return normalize(entry.description).includes(word) ? RANK.description : null;
 }
 
 /**
  * The entries matching `query`, best first; ties keep page order. An empty query matches nothing: the caller shows
  * the list instead. A page's or section's own entry sorts after a row of the same rank, so a row isn't buried under it;
- * a page whose name matches comes first ("backup" finds Backups).
+ * a page whose name matches comes first ("backup" finds Backups). A section with a setting of its own name is left out
+ * beside it: they are one thing to whoever reads the list.
  */
 export function searchSettings(
   entries: ReadonlyArray<SettingsIndexEntry>,
@@ -59,8 +61,14 @@ export function searchSettings(
     matches.push({ entry, rank, order });
   });
   matches.sort((a, b) => a.rank - b.rank || kindOrder(a) - kindOrder(b) || a.order - b.order);
-  return matches.slice(0, limit).map((match) => match.entry);
+  const settings = new Set(matches.flatMap(({ entry }) => (entry.kind === "section" ? [] : [placeOf(entry)])));
+  return matches
+    .filter(({ entry }) => entry.kind !== "section" || isPageEntry(entry) || !settings.has(placeOf(entry)))
+    .slice(0, limit)
+    .map((match) => match.entry);
 }
+
+const placeOf = ({ page, title, within }: SettingsIndexEntry) => `${page}|${within ?? ""}|${title}`;
 
 function kindOrder({ entry, rank }: { entry: SettingsIndexEntry; rank: number }): number {
   if (entry.kind !== "section") return 1;

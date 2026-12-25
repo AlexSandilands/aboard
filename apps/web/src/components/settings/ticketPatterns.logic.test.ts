@@ -199,6 +199,19 @@ describe("a tracker's patterns", () => {
     expect(keyIn(withKeyPattern(moved, String.raw`PAY-\d+`), "https://new.example.com/t/PAY-1")).toBe("PAY-1");
   });
 
+  it("keeps the projects of the URL pattern when the key pattern is emptied, and with the address after it", () => {
+    const at = (site: string, key: string) => `https://${site}.example.com/t/${key}`;
+    for (const start of [addTicketSystem([], null)[0]!, preset("Jira")]) {
+      const shop = withKeys(withAddress(start, at("track", "{key}")), "SHOP");
+      const emptied = withKeyPattern(shop, "");
+      expect(emptied.urlPattern).toBe(shop.urlPattern);
+      const moved = withAddress(emptied, at("new", "{key}"));
+      expect(keyIn(moved, at("new", "SHOP-1"))).toBe("SHOP-1");
+      expect(keyIn(moved, at("new", "PAY-1"))).toBeNull();
+      expect(moved.keyPattern).toBeFalsy();
+    }
+  });
+
   it("never replaces one written by hand", () => {
     const own: TicketSystem = {
       ...preset("Jira"),

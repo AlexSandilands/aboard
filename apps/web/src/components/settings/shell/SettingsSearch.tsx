@@ -18,6 +18,7 @@ import { orderMachines } from "../agents/machineProviders.logic";
 import { useThisComputerInstanceId } from "../fleet/thisComputer";
 import { isPageEntry } from "./settingsIndex.logic";
 import { DESKTOP_ONLY_SECTIONS, isTargetShown } from "./settingsNav.logic";
+import { useAbsentSettings } from "./useAbsentSettings";
 import { useSettingsSetup } from "./useSettingsSetup";
 import { askEntries, initialActive, isSearchShortcut, moveResult, searchSettings } from "./settingsSearch.logic";
 
@@ -52,13 +53,14 @@ export function SettingsSearch({
   const [active, setActive] = useState(0);
   // Only what this setup has a page for: a result that opened another page would be a dead end.
   const setup = useSettingsSetup();
-  const entries = useMemo(
-    () => ALL_ENTRIES.filter((entry) => isTargetShown(entry.page, isPageEntry(entry), setup)),
-    [setup],
-  );
-  const results = useMemo(() => searchSettings(entries, query), [entries, query]);
   const question = query.trim();
   const searching = question !== "";
+  const absent = useAbsentSettings(searching);
+  const entries = useMemo(
+    () => ALL_ENTRIES.filter((entry) => isTargetShown(entry.page, isPageEntry(entry), setup) && !absent.has(entry.id)),
+    [setup, absent],
+  );
+  const results = useMemo(() => searchSettings(entries, query), [entries, query]);
   // The options are the Ask row, then the results: `active` counts both.
   const optionCount = results.length + 1;
   const askMutation = useAskSettings();

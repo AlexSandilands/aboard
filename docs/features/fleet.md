@@ -1194,8 +1194,8 @@ app with `resolveRunOn` too (`components/task/runOn.logic.ts`).
   reported it (`useMachineProjects`); nothing while it isn't known. The hand-off window has the same choice in the strip
   under the composer, and it saves onto the task. A card's number carries the machine's prefix (`D182`): outlined for
   a task that will start there, tinted while held, greyed and struck through while the machine can't be reached, and
-  as history once it is back ([where a task ran](#where-a-task-ran)). Project settings › General has Runs on, grouped
-  the same way. Each machine's state for the project comes from its Projects view (`useProjectCheckouts`), through
+  as history once it is back ([where a task ran](#where-a-task-ran)). From two machines on, Settings › Projects has Runs on under Where it
+  runs, grouped the same way. Each machine's state for the project comes from its Projects view (`useProjectCheckouts`), through
   `machineOptionOf` in contracts (`MachineOption`: `ready`, `not-set-up`, `unknown`, `unavailable`, `offline`), and
   `runOnOptions` / `runOnGroups` in `runOn.logic.ts`.
 - **Setting up from the menu.** Picking a machine under Needs setting up opens the Set up dialog
@@ -1226,7 +1226,7 @@ project's. No machine owns a task before it starts; the pick only says where it 
   archived lane's left out, so open pages and panels follow, as removing one does. Its sidebar row is the badge alone, and the panel's flags
   strip leaves it to the Run on chip (`stripFlags`).
 - **The only machine needs no choosing.** With one machine connected, it is the choice of every project with a repository that has none, or whose
-  machine has left (`followOnlyMachine` in `services/projects.ts`). It is saved as the project's own `runOn`, when the machine joins, when a project is made
+  machine has left (`followOnlyMachine` in `services/projects.ts`). It is saved as the project's own `runOn`, when the machine joins, when a project is made,
   when a project comes back with a task restored from a backup, and when a board opens or is restored (`placeProjects` in `boards/boardMachines.ts`), and the owner's approvals go with it. So a second machine moves nothing: projects stay on the
   first until the user changes **Runs on**, which Settings shows from two machines on, and one made after that starts with no machine. When one of two
   leaves, its projects go to the one that is left. A project on Any machine, one keyed by a folder on a machine and a task set to

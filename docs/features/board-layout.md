@@ -837,8 +837,10 @@ redirect.
   section only scrolls. A row that isn't rendered falls back to the nearest id that is,
   dropping trailing segments (`nearestRendered`): after about a third of a second for a pick within a loaded page, after
   the two-second wait for a page that is still opening. A URL hash never falls back. The index's titles
-  may be more specific than the rendered label ("Storage bucket for backups" for "Storage bucket"); the rendered label goes in its
-  keywords.
+  are the rendered labels; what else a row is called goes in its keywords, and `within` says what it belongs to where the label
+  alone doesn't (an automation's "Model"). A section and its row of the same name show once, as the row. Rows a page only shows
+  while there is something to them (the bucket, old boards, a server move, this computer) are left out by
+  `useAbsentSettings`, which asks the server only while something is typed.
 - **Ask.** The first option of the results is "Ask: <question>" (`SettingsAskRow.tsx`), which puts the typed
   question to a coding agent. On Cortex it is always disabled, "Ask needs a coding agent, and this server runs none."
   (`ASK_STATUS` in `providers.logic.ts`), and `POST /api/settings/ask` answers `NEEDS_RUNNER` (`askSettings` in

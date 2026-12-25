@@ -62,7 +62,9 @@ describe("the status, on the owner's computer", () => {
       action: "run",
     });
     expect(now({ boards: 1 }).line).toMatch(/^1 board, with its settings/);
-    expect(now({ status })).toMatchObject({ tone: "muted", title: "Not backed up yet", action: "run" });
+    expect(now({ status, boards: 0 })).toMatchObject({ tone: "muted", title: "Not backed up yet", action: "run" });
+    // Taken over from a board: there are backups, though not known from when.
+    expect(now({ status })).toMatchObject({ tone: "muted", title: "Waiting for the next backup", action: "run" });
   });
 
   it("counts no board that isn't in a backup yet", () => {
@@ -95,7 +97,8 @@ describe("the status, on the owner's computer", () => {
       line: expect.stringMatching(/deleted or renamed\. The last good one is from 20 December\.$/),
     });
     const offline = failed("ssh: Could not resolve hostname github.com", null);
-    expect(now({ status: offline }).line).toBe("GitHub can't be reached. None has worked yet.");
+    expect(now({ status: offline, boards: 0 }).line).toBe("GitHub can't be reached. None has worked yet.");
+    expect(now({ status: offline }).line).toBe("GitHub can't be reached.");
     expect(now({ repository: { ...repository, keyReadable: false } })).toMatchObject({
       title: "The last backup failed",
       action: "replace",

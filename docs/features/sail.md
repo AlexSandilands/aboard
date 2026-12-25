@@ -598,7 +598,7 @@ effectively off, and dropped its settings rows.
   picked in its own menu (local state, not the URL) it lists that project's rules and offers example rules: adding one creates the rule with a task text of its own. The
   Recurring tasks row in Settings → Automations has no switch (`alwaysOn` hides it, and `scopeAutomations` leaves it out
   of the lane and epic popovers); its detail lists every project's rules (`RecurringRulesByProject`), each with its
-  switch, next run, last task and a **New rule** for that project (`ProjectRuleRows`). The rule editor keeps its
+  switch, next run, last task and a **New rule** for that project (`ProjectRuleRows`). The rule editor
   is a sub-page (`/settings/automations/recurring/$ruleId?project=`) and returns to that detail.
 
 #### Recurring rules API

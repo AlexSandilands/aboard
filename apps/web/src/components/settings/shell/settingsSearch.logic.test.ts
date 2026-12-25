@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { settingsIndex } from "./settingsIndex.logic";
+import { settingsIndex, settingsLocation } from "./settingsIndex.logic";
 import {
   askEntries,
   initialActive,
@@ -26,7 +26,7 @@ describe("searchSettings", () => {
     // The Backups page starts with it, as some rows do, and comes first of those.
     const found = ids("backup");
     expect(found[0]).toBe("board.data.backup");
-    // "GitHub backup" has it as a later word; "Restore" only has "backup" as a keyword, so it comes after.
+    // Both have it as a keyword only, so they keep the page's order.
     expect(found.indexOf("board.data.backup-github")).toBeGreaterThan(0);
     expect(found.indexOf("board.data.backup-github")).toBeLessThan(found.indexOf("board.data.backup-restore"));
     // "git" is in no title of the project's rows, but is a keyword of its repository.
@@ -50,6 +50,17 @@ describe("searchSettings", () => {
     expect(ids("where agents zzz")).toEqual([]);
     // Words may match different fields: the setting's title and where it lives.
     expect(ids("sail parallel")[0]).toBe("sail.limits.max-concurrent");
+  });
+
+  it("shows a section and its setting of the same name once, as the setting", () => {
+    const found = searchSettings(settingsIndex(), "time zone").filter((entry) => entry.title === "Time zone");
+    expect(found.map((entry) => entry.id)).toEqual(["board.time-zone.zone"]);
+  });
+
+  it("finds an automation's model by the automation, and says whose it is", () => {
+    const [first] = searchSettings(settingsIndex(), "fix prs model");
+    expect(first).toMatchObject({ id: "agents.operations.prFix", title: "Model" });
+    expect(settingsLocation(first!)).toBe("Sail › Automations › Fix PRs");
   });
 
   it("finds generated rows: notification kinds and model tiers", () => {

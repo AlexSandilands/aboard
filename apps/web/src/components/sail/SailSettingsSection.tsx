@@ -78,7 +78,7 @@ export function SailLimits() {
               label="Time limit in minutes"
               value={engine.agentDefaults.timeoutMinutes}
               max={1440}
-              onSave={(timeoutMinutes) => update.mutate({ agentDefaults: { timeoutMinutes } })}
+              onSave={(timeoutMinutes) => update.mutateAsync({ agentDefaults: { timeoutMinutes } })}
             />
           }
         />
@@ -125,7 +125,7 @@ function AgentsAtOnce({ engine }: { engine: SailEngineSettings }) {
           label="Agents at once"
           value={engine.maxConcurrent}
           max={10}
-          onSave={(maxConcurrent) => update.mutate({ maxConcurrent })}
+          onSave={(maxConcurrent) => update.mutateAsync({ maxConcurrent })}
         />
       }
     />
@@ -142,7 +142,7 @@ function CountInput({
   label: string;
   value: number;
   max: number;
-  onSave: (next: number) => void;
+  onSave: (next: number) => Promise<unknown>;
 }) {
   return (
     <BlurInput
@@ -158,7 +158,7 @@ function CountInput({
       onSave={(text) => {
         const next = parseLimit(text, { min: 1, max });
         if (next === undefined || next === value) return false;
-        onSave(next);
+        return onSave(next);
       }}
     />
   );
