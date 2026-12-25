@@ -1320,6 +1320,19 @@ branches**, always on with it, for epics with integration delivery ([epics](epic
   minute" or a network error retries; anything else ends "Ready to merge into main: … Merge it yourself." flagged;
   `MergeTargetError` fails the run, flagged.
 
+<a id="why-merge-it-isnt-merging"></a>
+
+- **Why merge it isn't merging.** `whyNotMerging` (`automations/whyNotMerging.ts`) answers for one task what these
+  checks only act on: null, or a reason, the switch behind it, and `orElse` when only
+  the user merging by hand would do as it stands (the web says so; `get_task` tells the agent to leave that to the user). It is `TaskDetail.notMerging`, worked out with the
+  detail, and shown under the **merge it** chip and by `get_task`. Only for a task with `autoMerge` on and an open or
+  draft PR. In order: what no switch would help with (`yours`, or a base that isn't `PrSnapshot.defaultBranch`), then
+  the switches (Sail paused, the automation off, paused by itself, Into main off, Preview;
+  the reason says when it is the project's or the epic's own setting, which wins over the one for all projects), then `wait`'s reason, then what earlier tries at this head left (an approval GitHub asked for, an API rate limit Sail waits out by itself, a merge that failed). For a task whose epic
+  delivers through a branch it goes by that route: a PR into the branch, the same switches but Into main, then
+  `notMergeable` against the branch. It decides nothing about what merges. An open panel reads it again on the task's
+  own changes, `sail.changed` and `settings.changed`.
+
 - **Into epic branches: merging.** The epics are the listed ones and those a listed task is in. An
   archived epic is skipped. A task's PR is merged into its epic's branch when `notMergeable` (`sail/mergeGate.ts`, shared
   with [`merge_task_pr`](github-prs.md#merge_task_pr)) finds nothing in the way: the task
@@ -3462,6 +3475,7 @@ while the key is set at that scope) removes the key so it inherits.
 | `apps/server/src/sail/automations/fixPrs.ts`                                                                                            | Fix PRs: the triggers, batching, the limits and the fix prompt                                                                                                                                           |
 | `apps/server/src/sail/automations/mergeEpicPrs.ts`                                                                                      | Merge ready PRs: Into epic branches (the merge, the epic's draft PR and `epicPrBody`) and the dispatch to Into main                                                                                      |
 | `apps/server/src/sail/automations/mergeIntoMain.ts`                                                                                     | Merge ready PRs' Into main: candidates one per repository, the hold notice and the merge through `mergeAutoMergeTask`                                                                                    |
+| `apps/server/src/sail/automations/whyNotMerging.ts` | Why a task flagged **merge it** isn't merging, for its detail |
 | `apps/server/src/sail/epicBranch.ts`                                                                                                    | `ensureEpicBranch`: making an epic's integration branch on origin                                                                                                                                        |
 | `packages/contracts/src/sail/runThreads.ts`                                                                                                  | `t3RunWorking`: whether a T3 thread a run handed work to is still working on it, for Start planned, Fix PRs and the PR row                                                                               |
 | `apps/server/src/sail/threads.ts`                                                                                                       | `threadSeen`: whether the live poll has seen a thread lately                                                                                                                                             |

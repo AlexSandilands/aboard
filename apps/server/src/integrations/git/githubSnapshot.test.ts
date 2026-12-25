@@ -593,6 +593,13 @@ describe("a check's newest run", () => {
 });
 
 describe("pollQuery", () => {
+  it("asks for the repository's default branch, which the snapshot keeps", () => {
+    expect(pollQuery([4]).query).toContain("defaultBranchRef { name }");
+    const named = { ...repo, defaultBranchRef: { name: "trunk" } };
+    expect(mapPrSnapshot(fakePr(), named).defaultBranch).toBe("trunk");
+    expect(mapPrSnapshot(fakePr(), repo)).not.toHaveProperty("defaultBranch");
+  });
+
   it("asks for each check run's name, id and workflow", () => {
     expect(pollQuery([4]).query).toContain(
       "name databaseId checkSuite { app { databaseId } workflowRun { workflow { databaseId } } }",

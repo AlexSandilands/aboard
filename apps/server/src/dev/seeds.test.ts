@@ -132,9 +132,21 @@ describe("seed scenarios", () => {
     expect(tasks.some((t) => t.blocks.length > 0 && t.blockedBy.length > 0)).toBe(true);
   });
 
+  it("merging has tasks flagged merge it, each with its own reason and one ready", () => {
+    const { details } = seeded("merging");
+    const flagged = details.filter((t) => t.autoMerge === true);
+    expect(Object.fromEntries(flagged.map((t) => [t.title, t.notMerging?.reason]))).toEqual({
+      "Show prices with tax": "Into main is off for this project in Merge ready PRs",
+      "Send receipts by email": undefined,
+      "Round totals to the cent": "its checks are pending",
+      "Refund part of an order": expect.stringContaining("goes into release/2027-payments-provider-migration"),
+      "Export invoices as PDF": expect.stringContaining("it still needs an approving review, and"),
+    });
+  });
+
   it("merging has a ready PR, a busy one and a stuck one", () => {
     const { tasks } = seeded("merging");
-    const byTitle = new Map(tasks.map((t) => [t.title, t]));
+    const byTitle = new Map(tasks.filter((t) => t.autoMerge !== true).map((t) => [t.title, t]));
     expect([...byTitle.keys()].toSorted()).toEqual([
       "Add a size guide to product pages",
       "Cache the product images",

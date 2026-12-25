@@ -317,7 +317,7 @@ function Composer({
       ? { blocker: null, status: null }
       : move.offered
         ? { blocker: moveBlocker(moveLine), status: moveLine }
-        : launchElsewhere(placement, plan, "session", taskLabel(task));
+        : launchElsewhere(placement, plan);
   const blocker = !ready
     ? failure
       ? "The launch options didn't load"

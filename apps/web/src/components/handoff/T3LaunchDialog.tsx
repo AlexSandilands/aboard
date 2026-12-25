@@ -96,7 +96,7 @@ interface LaunchSubject {
   runOnTask?: TaskSummary;
   /** Where the task runs, for whether the thread can start here (launchElsewhere); absent for an epic. */
   placement?: Placement;
-  /** The task's number for the hand-over warning ("#7"); a fix PR has no runOnTask but still names its task. */
+  /** The task's number for the line that says a started task moves ("#7"); a fix PR has no runOnTask but still names its task. */
   taskNumber?: string;
   /** Where a thread that writes code on a started task runs, moving the task there first. */
   move?: MovePick;
@@ -391,7 +391,7 @@ function Composer({
   const placed = move?.offered
     ? { blocker: moveBlocker(moveLine), status: moveLine }
     : subject.placement
-      ? launchElsewhere(subject.placement, planWithMe, "t3", subject.taskNumber)
+      ? launchElsewhere(subject.placement, planWithMe)
       : { blocker: null, status: null };
   // A thread for a held task, or a Backlog task handed over at launch, starts in that machine's T3 Code, which must have
   // the project's checkout there. When loading the options already failed with the machine's own refusal (and its

@@ -129,7 +129,7 @@ export function notMergeable(
     const names = (list: typeof at.reviewers) =>
       list.map((r) => reviewerAtHeadLabel(r) ?? `reviewer ${r.slot.id}`).join(", ");
     if (several && at.stopped.length > 0) {
-      return `Review PRs' ${names(at.stopped)} stopped at PR #${link.ref.number}'s head: retry its run, or merge it yourself`;
+      return `Review PRs' ${names(at.stopped)} stopped at PR #${link.ref.number}'s head: retry its run`;
     }
     if (!at.combined || at.stopped.length > 0) {
       return several && at.pending.length > 0

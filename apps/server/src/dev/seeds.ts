@@ -2027,7 +2027,8 @@ const moving: Scenario = (s) => {
 /**
  * Pull requests ready to merge in each way the server's Merge treats them (ADR 0034): a plain one, one an agent is at
  * work on (the dialog warns), and one stuck on a conflict and a failing check, which a cloud board offers to hand to a
- * machine.
+ * machine. And tasks flagged "merge it", for the reason beside the chip: Into main is off in one project and on in
+ * another, whose PRs wait for something or for nothing (the sandbox's pollers are off, so that one isn't merged).
  */
 const merging: Scenario = (s) => {
   const project = s.projects.create({ title: "Shop", repository: acme("shop") });
@@ -2040,9 +2041,10 @@ const merging: Scenario = (s) => {
   });
   const now = new Date().toISOString();
   let prNumber = 300;
-  const withPr = (title: string, snapshot: Pick<PrSnapshot, "checks" | "mergeable">, extra: string[] = []) => {
+  type Pr = Pick<PrSnapshot, "checks" | "mergeable"> & Partial<PrSnapshot>;
+  const withPr = (title: string, snapshot: Pr, extra: string[] = [], projectId = project.id) => {
     prNumber += 1;
-    const id = addTask(s, project.id, {
+    const id = addTask(s, projectId, {
       title,
       status: "review",
       labels: ["web"],
@@ -2056,6 +2058,8 @@ const merging: Scenario = (s) => {
       autoMergeAllowed: true,
       canMerge: true,
       autoMerge: null,
+      baseRef: "main",
+      defaultBranch: "main",
       ...snapshot,
       title,
       headRef: `feature/pr-${prNumber}`,
@@ -2076,6 +2080,19 @@ const merging: Scenario = (s) => {
     branch: null,
   });
   withPr("Retry failed card payments", { checks: "failing", mergeable: "conflicting" });
+
+  const billing = s.projects.create({ title: "Billing", repository: acme("billing") });
+  const intoMain = (projectId: string, on: boolean) =>
+    s.sail.setScope("project", projectId, "merge_epic_prs", { mode: "on", config: { intoMain: on } });
+  intoMain(project.id, false);
+  intoMain(billing.id, true);
+  const flagged = (projectId: string, title: string, snapshot: Partial<PrSnapshot> = {}) =>
+    s.tasks.update(withPr(title, { ...ready, ...snapshot }, [], projectId), { autoMerge: true }, "user");
+  flagged(project.id, "Show prices with tax");
+  flagged(billing.id, "Send receipts by email");
+  flagged(billing.id, "Round totals to the cent", { checks: "pending" });
+  flagged(billing.id, "Refund part of an order", { baseRef: "release/2027-payments-provider-migration" });
+  flagged(billing.id, "Export invoices as PDF", { reviewDecision: "review_required", unresolvedThreads: 3 });
 };
 
 /** A board of somebody's own, beside the one for work (`--boards`). */

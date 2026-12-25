@@ -260,16 +260,34 @@ describe("epic scope", () => {
     s.sail.setScope("project", epic.projectId, "noop", { mode: "on", config: { label: "project" } });
     s.sail.setScope("epic", epic.id, "noop", { mode: "off", config: { label: "epic" } }, epic.projectId);
     const resolve = () => s.sail.resolve(noop, epic.projectId, epic.id);
-    expect(resolve()).toEqual({ enabled: false, preview: false, source: "epic", config: { label: "epic" } });
+    expect(resolve()).toEqual({
+      enabled: false,
+      preview: false,
+      source: "epic",
+      config: { label: "epic" },
+      configSource: { label: "epic" },
+    });
 
     // An epic can only be archived once its tasks are finished; the finished task then follows the project.
     s.tasks.move(child.id, { status: "done" }, "agent");
     s.tasks.update(epic.id, { archived: true }, "user");
-    expect(resolve()).toEqual({ enabled: true, preview: false, source: "project", config: { label: "project" } });
+    expect(resolve()).toEqual({
+      enabled: true,
+      preview: false,
+      source: "project",
+      config: { label: "project" },
+      configSource: { label: "project" },
+    });
     expect(s.sail.projectsWithEpicOn(noop).size).toBe(0);
 
     s.tasks.update(epic.id, { archived: false }, "user");
-    expect(resolve()).toEqual({ enabled: false, preview: false, source: "epic", config: { label: "epic" } });
+    expect(resolve()).toEqual({
+      enabled: false,
+      preview: false,
+      source: "epic",
+      config: { label: "epic" },
+      configSource: { label: "epic" },
+    });
   });
 
   it("doesn't look at a project for an archived epic that is on, in a real pass", async () => {
