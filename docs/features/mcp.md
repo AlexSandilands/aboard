@@ -669,7 +669,7 @@ The sandbox sets `brandEnv("USER_HOME")` to a folder of its own, so trying this 
 - **A cheap path for everything.** `add_to_backlog` and `close_task` need no plan, so the gate never pushes
   an agent into faking one.
 - **Fix small things, log the rest.** An agent writing a task's code fixes a small or related problem it finds (the
-  same bug elsewhere, a broken test, a wrong doc) and says so in the pull request. It logs what is large, risky or
+  same bug elsewhere, a broken test, a wrong doc) and says so in a task note and the pull request. It logs what is large, risky or
   about something else, what needs the user's decision and what the user asks it to log. Telling agents to log
   everything filled the Backlog with tasks that each cost a plan, a pull request and reviews. Sail's unattended runs
   follow the same rule, with no setting. Planning and reviewing sessions fix nothing. The other places that say it

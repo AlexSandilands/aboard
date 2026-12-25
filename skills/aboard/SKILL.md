@@ -83,11 +83,12 @@ number from before the move is answered with where the task is now and its uuid.
    (see [Linking your session or thread](#linking-your-session-or-thread)). If it lists **Images** (a screenshot the user pasted into the
    text, shown there as `![..](attachment:id)`), open each file path with your file tools: they are often the bug.
 3. **Fix small things as you go.** When you find a problem while working on a task, and it is small or related
-   (the same bug elsewhere, a broken test, a wrong doc), fix it now without asking and mention it in the pull
-   request. Add a step with `add_steps` when it is more than a few lines. Log it with `add_to_backlog` only when it
-   is large, risky (a migration, security, what Sail may do by itself) or about something else, after checking with
-   `list_tasks` that no task covers it already; if one does, `add_note` there instead. Not sure? Fix it, unless it
-   would need a plan of its own or make the pull request hard to review.
+   (the same bug elsewhere, a broken test, a wrong doc), fix it now without asking. Mention it in an `add_note`
+   (local review comes before the pull request) and in the pull request, and add a step with `add_steps` when it
+   is more than a few lines. Log it with `add_to_backlog` only when it is large, risky (a migration, security, what
+   Sail may do by itself) or about something else, after checking with `list_tasks` that no task covers it already;
+   if one does, `add_note` there instead. Not sure? Fix it, unless it would need a plan of its own or make the pull
+   request hard to review.
    - When it needs the user to decide, ask them, or log it with the question.
    - When the plan says why something is left out, leave it out.
    - When you aren't writing the task's code (planning, reviewing), don't fix anything: a small or related problem
