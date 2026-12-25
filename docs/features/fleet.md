@@ -1074,7 +1074,7 @@ While a machine holds a task, Cortex still has the task and does everything to i
   (`agentSessions.statusOf`, `t3.threadStatus`), and stores each on its link. Two harnesses' sessions with one id are asked
   about in separate requests, as an older runner answers with the id alone, and a thread's status goes only to a link that
   names the runner's T3 Code environment, where the runner says which it is. When the machine can't say, nothing is judged
-  that pass.
+  that pass; when only its T3 Code can't, no task with a thread there is.
 - **Archiving, deleting and moving it** to another project happen at once, as for any task. An archived task is let
   go like a finished one ([below](#handing-a-finished-task-back)).
 
@@ -1358,7 +1358,9 @@ A finished task a machine holds is let go by itself, so it doesn't sit held for 
   machine: not awaited, and one at a time per machine (a call during one does nothing). It runs only for a machine that
   is connected. First it tells the machine of tasks it lost while it was away ([the old machine gives
   up](#the-old-machine-gives-up)), then reads its sessions' and threads' status ([tasks on a machine](#tasks-on-a-machine-of-cortex)), 500 to
-  a request until every one was asked about: when that fails, nothing is judged that pass. An answer for a task taken
+  a request until every one was asked about: when that fails, nothing is judged that pass. When only its T3 Code can't be
+  asked (`threadsUnread`), no task with a thread there is judged, for a hand-back or for its merged work: one stored as
+  idle may be at work by now. Such a task stays until T3 Code answers again, or you take it back. An answer for a task taken
   back or moved while it was asked brings nothing back, and neither does one for a task that gained an agent link on
   that machine since: a session started while the status was read, or while the machine cleaned up, keeps the hold until
   a later pass reads it too.

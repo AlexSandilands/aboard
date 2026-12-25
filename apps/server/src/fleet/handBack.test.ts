@@ -696,6 +696,63 @@ describe("late replies while a task comes back", () => {
     expect(links.get(elsewhere!.id)).toMatchObject({ snapshot: null });
   });
 
+  it("lets nothing of a task go while its machine can't read the task's T3 Code thread", async () => {
+    const pair = await setup();
+    const { board, runner, task, cleans, handBack } = pair;
+    const { links } = board.services;
+    const machine = { id: runner.instanceId, name: "engine" };
+    const link = links.add(task.id, { t3Thread: { environmentId: "env", threadId: "th", machine } }, "claude");
+    const session = links.add(
+      task.id,
+      { agentSession: { harness: "codex", sessionId: SESSION, cwd: "/work", machine } },
+      "codex",
+    );
+    let thread: "idle" | "working" | null = "idle";
+    vi.spyOn(runner.integrations, "linkStatus").mockImplementation(() =>
+      Promise.resolve({
+        sessions: [{ sessionId: SESSION, harness: "codex", snapshot: idle }],
+        ...(thread
+          ? {
+              threads: [{ threadId: "th", snapshot: { title: "Ship it", status: thread, lastActivityAt: null } }],
+              environmentId: "env",
+            }
+          : { threads: [], threadsUnread: true }),
+      }),
+    );
+    await handBack();
+    expect(links.get(link.id)).toMatchObject({ snapshot: { status: "idle" } });
+
+    // Its PR merged while T3 Code there can't be asked: the thread stored as idle may be at work by now.
+    board.services.tasks.move(task.id, { status: "in_progress" }, "claude");
+    const pr = links.add(task.id, { value: "https://github.com/acme/app/pull/7" }, "claude");
+    links.setSnapshot(pr.id, {
+      state: "merged",
+      title: "Ship the thing",
+      checks: "passing",
+      reviewDecision: null,
+      mergeable: "mergeable",
+      headRef: "sail/1-aaaaaaaa",
+      updatedAt: new Date().toISOString(),
+      headOid: "a".repeat(40),
+    });
+    thread = null;
+    links.setSnapshot(session.id, null);
+    await handBack();
+    expect(links.get(session.id)).toMatchObject({ snapshot: { status: "idle" } });
+    expect(cleans()).toHaveLength(0);
+
+    finish(pair);
+    await handBack();
+    thread = "working";
+    await handBack();
+    expect(cleans()).toHaveLength(0);
+    expect(board.services.tasks.summary(task.id).hold).not.toBeNull();
+
+    thread = "idle";
+    await handBack();
+    expect(board.services.tasks.summary(task.id).hold).toBeNull();
+  });
+
   it("drops the answer of a machine a session or thread was linked away from while it was asked", async () => {
     const pair = await setup();
     const { board, runner, task, net } = pair;

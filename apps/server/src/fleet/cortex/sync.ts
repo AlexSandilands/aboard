@@ -664,7 +664,8 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
    * Asks the machine how the sessions and threads it started for the tasks it holds are doing, and stores
    * each answer on its link (ADR 0042). With no copy there, nothing else brings their status back, and whether a
    * finished task may be let go is judged on it, and only on what it read: each held task's hold and its links there as
-   * they were asked about (`ReadLinks`). Null when the machine couldn't be asked: nothing is judged then.
+   * they were asked about (`ReadLinks`), without those whose T3 Code threads it couldn't read. Null when the machine
+   * couldn't be asked: nothing is judged then.
    */
   async function readLinksThere(machineId: string): Promise<ReadLinks | null> {
     const s = services();
@@ -688,6 +689,8 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
       asked.get(taskId)?.generation === services().holds.generation(taskId) &&
       services().holds.get(taskId)?.machineId === machineId;
     const threadIds = [...new Set(threads.map((l) => l.ref.threadId))];
+    /** Tasks with a thread its T3 Code couldn't be asked about: what is stored of it may be from before it worked. */
+    const unread = new Set<string>();
     try {
       // In pages of what one request takes, every one asked: a session not asked about can't be judged idle.
       const sessionPages = oneHarnessPerId(sessions).flatMap(inPages);
@@ -709,12 +712,18 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
         const inPage = new Set(page.threads);
         for (const link of threads) {
           if (!inPage.has(link.ref.threadId)) continue;
+          if (reply.threadsUnread) {
+            unread.add(link.taskId);
+            continue;
+          }
           // Another T3 Code's thread, which may have the id of one here. A runner from before it said doesn't tell.
           if (reply.environmentId && link.ref.environmentId !== reply.environmentId) continue;
           const snapshot = threadStatus.get(link.ref.threadId);
           if (snapshot && stillAsked(link.taskId)) s.links.setSnapshot(link.id, snapshot, read);
         }
       }
+      // Only now: their sessions' statuses are stored all the same.
+      for (const taskId of unread) asked.delete(taskId);
       return asked;
     } catch (error) {
       log.warn(`[fleet] couldn't read what ${name}'s sessions are doing: ${messageOf(error)}`);
@@ -815,11 +824,12 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
    * a hand-back would, while the task stays there. Its own sweep can't, having no copy of the task (ADR 0042). Once per
    * set of merged heads; a machine busy with the task is asked again with a later pass.
    */
-  async function cleanMerged(task: TaskSummary, machineId: string): Promise<void> {
+  async function cleanMerged(task: TaskSummary, machineId: string, read: ReadLinks): Promise<void> {
     const heads = mergedHeadsOf(task.links);
     if (heads.length === 0) return;
     const key = `${machineId}:${[...heads].sort().join(",")}`;
     if (cleanedFor.get(task.id) === key || stillWorking(task, machineId)) return;
+    if (!asRead(read, task.id, machineId)) return;
     const failed = cleanFailedAt.get(task.id);
     if (failed?.key === key && now().getTime() - failed.at < HAND_BACK_RETRY_MS) return;
     try {
@@ -887,13 +897,13 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
         }
         const reason = handBackReason(task);
         if (!reason) {
-          await cleanMerged(task, machineId);
+          await cleanMerged(task, machineId, read);
           continue;
         }
         const refused = refusedAt.get(task.id);
         if (refused !== undefined && at - refused < HAND_BACK_RETRY_MS) continue;
         if (stillWorking(task, machineId)) continue;
-        // Placed, moved or given a link there since the read: judged on the next one.
+        // Placed, moved or given a link there since the read, or a thread of it unread: judged on the next one.
         if (!asRead(read, task.id, machineId)) continue;
         await handBackOne(task, machineId, reason, read);
       }
