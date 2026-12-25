@@ -127,6 +127,15 @@ export interface HostPrFile {
   patch: string | null;
 }
 
+/**
+ * What changed in a PR between an earlier head and a later one, or why the host can't say. `baseOnly` counts the files
+ * left out because only the base branch changed them; `baseMerged` says the base was merged in between, so a file's diff
+ * may still carry a few of its lines.
+ */
+export type HostPrChanges =
+  | { ok: true; files: HostPrFile[]; baseOnly: number; baseMerged: boolean }
+  | { ok: false; reason: string };
+
 /** A conversation comment, a review's own body, or an inline comment on the diff. */
 export interface HostComment {
   id: number;
@@ -181,6 +190,8 @@ export interface GitHostReads {
   getPr(ref: PrRef): Promise<HostPr>;
   /** Every changed file of the PR, with its patch. */
   listFiles(ref: PrRef): Promise<HostPrFile[]>;
+  /** The files that changed in the PR from `since`, an earlier head of it, to `head`, each with its diff between them. */
+  changesSince(ref: PrRef, since: string, head: string, baseRef: string): Promise<HostPrChanges>;
   /** One page of the PR's diff: of one file when `path` is given, else of every file in order. Pages count from 1. */
   getDiff(ref: PrRef, path: string | null, page: number): Promise<DiffPage>;
   /** The PR's conversation comments, review bodies and inline comments, oldest first. */

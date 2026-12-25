@@ -617,6 +617,12 @@ describe("other people's PRs: changes and hand-offs", () => {
     await t.pass();
     expect(t.requests).toHaveLength(2);
     expect(t.requests[1]!.prompt).toContain("Mode: **followup**");
+    // The review skill's rules for later rounds are for a task's own reviews: here the mode decides, in every round.
+    for (const { prompt } of t.requests) {
+      expect(prompt).toContain(
+        "a blocking or major problem an earlier round missed holds up the approval all the same",
+      );
+    }
     expect(t.comments).toHaveLength(2);
     expect(t.comments[1]!.edit).toBe("IC_901");
     expect(parseReviewMarker(t.comments[1]!.body)).toMatchObject({ head: B, reason: "departure", round: "2" });
