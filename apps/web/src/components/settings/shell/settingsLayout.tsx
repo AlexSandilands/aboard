@@ -190,7 +190,7 @@ export function SettingsRow({
       >
         <div className="min-w-0 flex-1 space-y-1">
           <div className="flex min-h-5 flex-wrap items-center gap-x-1.5 gap-y-1">
-            <h3 className="text-sm font-medium text-foreground">{title}</h3>
+            <h3 className="min-w-0 text-sm font-medium text-foreground">{title}</h3>
             {info ? (
               <InfoHover label={infoLabel ?? (typeof title === "string" ? `More about ${title}` : "More info")}>
                 {info}

@@ -19,7 +19,7 @@ import { Button } from "~/components/ui/button";
 import { cn } from "~/lib/utils";
 import { MachineTile, Orb, STATUS_DOT } from "./look";
 import type { MachineSearch } from "./MachineSearch";
-import { CARDS_UP_TO, CORTEX, matches, type CortexHome, type MachineView } from "./machines.logic";
+import { CARDS_UP_TO, chosenOnMap, CORTEX, matches, type CortexHome, type MachineView } from "./machines.logic";
 import { constellation, fan, type MapLayout, narrowed as few, nearestSpot, nextStop, tabStop } from "./mapLayout.logic";
 import { type Level, useMapCamera } from "./useMapCamera";
 import { orbScale, useMapSky } from "./useMapSky";
@@ -73,7 +73,13 @@ export function CortexMap({
   const lit = useMemo(() => machines.map((m) => cards || matches(m, query, filter)), [machines, cards, query, filter]);
   const [hover, setHover] = useState<string | null>(null);
   const stage = useRef<HTMLDivElement>(null);
-  const { camRef, movedRef, view, zoom, flyTo, reset, limits, settle } = useMapCamera(stage, layout, width, cards);
+  const { camRef, movedRef, view, zoom, flyTo, reset, limits, settle } = useMapCamera(
+    stage,
+    layout,
+    width,
+    cards,
+    chosenOnMap({ query, filter, only }),
+  );
   // What this render put on the map isn't anywhere on it yet.
   useLayoutEffect(settle);
   const focus = hover ?? selected;

@@ -40,10 +40,12 @@ export interface SettingsIndexEntry {
   sectionLabel: string;
   /** The folded section that has to be opened to see it, when it is inside one. */
   foldedIn: string | null;
+  /** What on the page it belongs to, where its title alone doesn't say: an automation's "Model". */
+  within?: string;
 }
 
 type Draft = Pick<SettingsIndexEntry, "id" | "title" | "description" | "keywords"> &
-  Partial<Pick<SettingsIndexEntry, "kind" | "foldedIn">>;
+  Partial<Pick<SettingsIndexEntry, "kind" | "foldedIn" | "within">>;
 
 const draft = (id: string, title: string, description: string, keywords: ReadonlyArray<string> = []): Draft => ({
   id,
@@ -191,7 +193,7 @@ const WRITTEN: ReadonlyArray<Draft> = [
   // Cortex › Time zone
   draft(
     "board.time-zone.zone",
-    "Time zone, for every board",
+    "Time zone",
     "The clock of every board on this server: automations' schedules, Orchestrate's checks, recurring tasks and the days in Stats.",
     ["timezone", "time zone", "clock", "utc", "gmt", "local time", "schedule", "hour", "travel", "summer time"],
   ),
@@ -199,7 +201,7 @@ const WRITTEN: ReadonlyArray<Draft> = [
   draft(
     "board.desktop.cortex",
     "Cortex",
-    "The address of your Cortex, the board in the cloud, and signing the desktop app in to it through your browser.",
+    "The address of the Cortex this app opens, and signing the app in to one that asks for it.",
     ["cortex", "cloud", "server", "address", "url", "sign in", "sign out", "passkey", "remote board"],
   ),
   draft(
@@ -254,7 +256,7 @@ const WRITTEN: ReadonlyArray<Draft> = [
   ),
   draft(
     "board.data.backup-github",
-    "GitHub backup",
+    "GitHub",
     "Saves every board to a private repository of yours: connect it, replace its key, or disconnect it.",
     ["backup", "deploy key", "ssh", "repository", "connect", "disconnect", "public"],
   ),
@@ -290,7 +292,7 @@ const WRITTEN: ReadonlyArray<Draft> = [
     "How many days a deleted task stays in the trash before it is removed for good.",
     ["trash", "retention", "days", "expire"],
   ),
-  // Source control & issues › Issue import
+  // Source control & issues › Importing issues
   draft(
     "tasks.new-tasks.issue-import",
     "Importing issues",
@@ -324,7 +326,7 @@ const WRITTEN: ReadonlyArray<Draft> = [
   ),
   draft(
     "tasks.review.rounds",
-    "Review rounds",
+    "Rounds",
     "The agent stops after this many rounds; open blocking or major findings then flag the card.",
     ["rounds", "local review", "limit", "findings", "max rounds"],
   ),
@@ -380,6 +382,12 @@ const WRITTEN: ReadonlyArray<Draft> = [
   ),
   // Providers
   draft(
+    "agents.providers.t3-code.connection",
+    "T3 Code app",
+    "Whether T3 Code runs on each machine and is connected, and where to paste the pairing link it makes.",
+    ["pairing link", "pair", "connect", "token", "machine"],
+  ),
+  draft(
     "agents.providers.t3-code.open-links-in",
     "Open thread links in",
     "Where “Open in T3 Code” goes. The other target stays in the link's menu.",
@@ -417,9 +425,9 @@ const WRITTEN: ReadonlyArray<Draft> = [
   // Source control & issues › GitHub, Issue trackers
   draft(
     "integrations.github.gh",
-    "GitHub CLI (gh)",
-    "The account this computer's gh is signed in with, which reads and merges pull requests while no GitHub App is connected.",
-    ["gh", "gh auth login", "account", "sign in", "signed out", "rate limit", "token", "merge"],
+    "Using gh",
+    "The account this computer's GitHub CLI (gh) is signed in with, which reads and merges pull requests while no GitHub App is connected.",
+    ["github cli", "gh auth login", "account", "sign in", "signed out", "rate limit", "token", "merge"],
   ),
   draft(
     "integrations.github.app",
@@ -506,12 +514,25 @@ const WRITTEN: ReadonlyArray<Draft> = [
     ["log out", "sign out others", "sessions", "signed in"],
   ),
   // Cortex › Move server
-  draft(
-    "server.moves.move",
-    "Move this server",
-    "Every board, with its devices and machines, to a machine that joined it, such as one that is always on, or to an empty Cortex you installed. Your machines follow it.",
-    ["migrate", "always on", "another machine", "new host", "tailscale", "passkey", "transfer", "copy"],
-  ),
+  {
+    ...draft(
+      "server.moves.move",
+      "To another machine or Cortex",
+      "Every board, with its devices and machines, to a machine that joined it, such as one that is always on, or to an empty Cortex you installed. Your machines follow it.",
+      [
+        "move this server",
+        "migrate",
+        "always on",
+        "another machine",
+        "new host",
+        "tailscale",
+        "passkey",
+        "transfer",
+        "copy",
+      ],
+    ),
+    within: "Move server",
+  },
   draft(
     "server.moves.progress",
     "Server move",
@@ -680,6 +701,18 @@ const NOTIFICATION_WORDS: Record<NotificationSwitch, ReadonlyArray<string>> = {
   news: ["notification", "unblocked", "blocker finished", "sail updates"],
 };
 
+/** An operation's row as its page names it, and what it is the model of where that only says "Model". */
+const OPERATION_ROWS: Record<BoardOperationId, { title: string; within?: string }> = {
+  taskRun: { title: "Model", within: "Start planned tasks" },
+  reviewer: { title: "Reviewer model" },
+  boardReviewer: { title: "Backup reviewer model" },
+  prReview: { title: "Model", within: "Review PRs" },
+  prFix: { title: "Model", within: "Fix PRs" },
+  orchestrate: { title: "Model", within: "Orchestrate" },
+  improve: { title: "Model", within: "Improve automations" },
+  issueImport: { title: "Model", within: "Importing issues" },
+};
+
 /** Rows made from lists in the contracts, so a new notification switch or model tier is found without an entry here. */
 function generated(): Draft[] {
   return [
@@ -699,9 +732,7 @@ function generated(): Draft[] {
         `agents.providers.${id}`,
         PROVIDERS[id].label,
         `Switch ${PROVIDERS[id].label} on for the board's machines. ${PROVIDERS[id].blurb}`,
-        id === "t3-code"
-          ? ["provider", "switch on", "enable", "agent", "pairing link", "connect", "token", "machine"]
-          : ["provider", "switch on", "enable", "agent"],
+        ["provider", "switch on", "enable", "agent"],
       ),
     ),
     ...OFFERED_PROVIDERS.map((id) =>
@@ -765,7 +796,7 @@ function generated(): Draft[] {
       ["custom model", "profile", "label", "codex", "override", "model per label", "automation model"],
     ),
     ...MODEL_TIERS.map(({ value, label, description }) =>
-      draft(`agents.models.tiers.${value}`, `${label} model`, description, [
+      draft(`agents.models.tiers.${value}`, `${label} tier`, description, [
         "model tier",
         "suggested model",
         "t3 code model",
@@ -778,8 +809,9 @@ function generated(): Draft[] {
         "preferred",
       ]),
     ),
-    ...BoardOperationId.options.map((op) =>
-      draft(operationTarget(op), `${OPERATIONS[op].label} model`, OPERATION_DESCRIPTIONS[op], [
+    ...BoardOperationId.options.map((op) => ({
+      ...draft(operationTarget(op), OPERATION_ROWS[op].title, OPERATION_DESCRIPTIONS[op], [
+        `${OPERATIONS[op].label} model`,
         "model",
         "operation",
         "inherit",
@@ -788,9 +820,9 @@ function generated(): Draft[] {
         "provider",
         "effort",
         "resolves to",
-        ...(op === "reviewer" ? ["board reviewer"] : []),
       ]),
-    ),
+      ...(OPERATION_ROWS[op].within ? { within: OPERATION_ROWS[op].within } : {}),
+    })),
     ...AUTOMATION_ENTRIES.map(({ key, title, description }) =>
       draft(`sail.automations.${key}`, title, description, ["automation", "sail", "switch", "inherit", "on", "off"]),
     ),
@@ -864,10 +896,11 @@ export function settingsIndex(): SettingsIndexEntry[] {
 export const isPageEntry = (entry: SettingsIndexEntry): boolean =>
   entry.kind === "section" && entry.sectionLabel === entry.pageLabel;
 
-/** "Heading › Page": where an entry is, as shown under its title. */
+/** "Heading › Page", and what it belongs to on the page: where an entry is, as shown under its title. */
 export function settingsLocation(entry: SettingsIndexEntry): string {
   // A page itself is under its heading.
-  return isPageEntry(entry) ? entry.groupLabel : `${entry.groupLabel} › ${entry.pageLabel}`;
+  if (isPageEntry(entry)) return entry.groupLabel;
+  return [entry.groupLabel, entry.pageLabel, ...(entry.within ? [entry.within] : [])].join(" › ");
 }
 
 /**

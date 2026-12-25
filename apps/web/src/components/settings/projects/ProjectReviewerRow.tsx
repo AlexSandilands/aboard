@@ -1,11 +1,12 @@
 import { overrideValue, type Project } from "@repo/contracts";
-import { inheritDetail, resolvesTo } from "~/components/models/choicePicker.logic";
+import { inheritDetail, resolvesTo, type ResolvesTo } from "~/components/models/choicePicker.logic";
 import { ModelChoicePicker } from "~/components/models/ModelChoicePicker";
 import { OPERATION_DESCRIPTIONS } from "~/components/models/operations.logic";
 import { useUpdateProject } from "~/state/mutations";
 import { useSettings } from "~/state/queries";
 import { CONTROL_PICKER } from "../agents/SplitCard";
-import { SettingsLink, SettingsRow } from "../shell/settingsLayout";
+import { NeedsProvider } from "../NeedsProvider";
+import { SettingsRow } from "../shell/settingsLayout";
 
 /** Projects › overrides: the project's own reviewer model, which its tasks use unless they pick one. */
 export function ProjectReviewerRow({ project }: { project: Project }) {
@@ -15,7 +16,8 @@ export function ProjectReviewerRow({ project }: { project: Project }) {
   const ctx = { projectOverride: project.reviewModel };
   const reviewer = resolvesTo("reviewer", ctx, settings);
   const board = resolvesTo("boardReviewer", ctx, settings);
-  const line = ({ text }: { text: string }) => text.replace(/^Resolves to /, "");
+  const line = ({ text, providerFor }: ResolvesTo) =>
+    providerFor === undefined ? text.replace(/^Resolves to /, "") : <NeedsProvider providerFor={providerFor} />;
   return (
     <SettingsRow
       id="project.overrides.reviewer"
@@ -31,9 +33,7 @@ export function ProjectReviewerRow({ project }: { project: Project }) {
         !project.reviewModel && reviewer.ok && board.ok ? (
           "What Tasks says, unless you pick one here."
         ) : !reviewer.ok && !board.ok ? (
-          <span>
-            Needs a provider: <SettingsLink to="agents.providers">Providers</SettingsLink>
-          </span>
+          <NeedsProvider providerFor="" />
         ) : (
           <>
             <span className="block">Reviewer: {line(reviewer)}</span>

@@ -17,6 +17,7 @@ const result = (id: string, minute: number): BroughtBoards => ({
   ],
   machines: [{ name: "nuc", command: "connect https://cortex.example.com <code>" }],
   worktrees: [{ path: "/old/worktrees/12", changes: 2, unpushed: 0 }],
+  backups: [],
   at: `2026-12-10T12:0${minute}:00.000Z`,
 });
 const api = vi.hoisted(() => vi.fn<(path: string) => Promise<unknown>>());

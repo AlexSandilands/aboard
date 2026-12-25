@@ -163,7 +163,12 @@ export function backupNow(
       title: "The last backup failed",
       line: [
         error,
-        good ? `The last good one is from ${dayWords(good, now, locale)}.` : "None has worked yet.",
+        // One taken over from a board has backups there already, though not when the last one was.
+        ...(good
+          ? [`The last good one is from ${dayWords(good, now, locale)}.`]
+          : boards > 0
+            ? []
+            : ["None has worked yet."]),
         ...meanwhile,
       ].join(" "),
       notes,
@@ -172,7 +177,11 @@ export function backupNow(
   }
   return {
     tone: good ? (notes.length > 0 || bucketError ? "warning" : "success") : "muted",
-    title: good ? `Backed up ${agoWords(good, now, locale)}` : "Not backed up yet",
+    title: good
+      ? `Backed up ${agoWords(good, now, locale)}`
+      : boards > 0
+        ? "Waiting for the next backup"
+        : "Not backed up yet",
     line: `${what} Changes are saved every hour.`.trim(),
     notes: bucketError ? [...notes, "The storage bucket has a problem."] : notes,
     action: "run",

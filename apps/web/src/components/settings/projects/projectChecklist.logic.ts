@@ -5,7 +5,6 @@ import {
   verifyFilePath,
   verifyFileText,
   type CheckExpect,
-  type MachineProjectChecks,
   type MachineProjectView,
   type ProjectCheck,
   type ProjectCheckRow,
@@ -126,21 +125,6 @@ export function machineStates(
 }
 
 const bad = (row: ProjectCheckRow) => row.state === "missing" || row.state === "failing";
-
-/** A project's checks on a machine in a badge: how many pass, or why that isn't known. */
-export function checksBadge(checks: MachineProjectChecks): {
-  tone: "success" | "warning" | "outline" | "error";
-  label: string;
-} {
-  const total = checks.rows.length;
-  const failing = checks.rows.filter(bad).length;
-  const known = checks.rows.filter((r) => r.state !== "unknown").length;
-  if (checks.error && !checks.checkedAt) return { tone: "error", label: "Checks couldn't run" };
-  if (failing > 0) return { tone: "warning", label: `${total - failing} of ${total} checks pass` };
-  if (known === 0) return { tone: "outline", label: checks.running ? "Checking…" : "Checks not run yet" };
-  if (known < total) return { tone: "outline", label: `${known} of ${total} checked` };
-  return { tone: "success", label: total === 1 ? "1 check passes" : `${total} checks pass` };
-}
 
 /** How many checks fail on the machine, of every project set up there. */
 export const countFailingChecks = (projects: readonly MachineProjectView[]): number =>

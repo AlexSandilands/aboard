@@ -20,6 +20,7 @@ import {
   useSetMachineCliPath,
 } from "~/state/fleet";
 import { useUpdateProviders, useUpdateSettings } from "~/state/mutations";
+import { useSkillSync } from "~/state/skills";
 import { useSettingsNav } from "~/state/ui";
 import { PairingHelp } from "../cortex/ConnectT3Dialog";
 import { asSentence } from "../fleet/fleet.logic";
@@ -36,12 +37,24 @@ import {
   SettingsSectionHeader,
   StatusDot,
 } from "../shell/settingsLayout";
-import { providerOfTarget } from "../shell/settingsNav.logic";
+import { isProviderItem, isProviderMachineRow, providerOfTarget } from "../shell/settingsNav.logic";
 import { BoardAccess, StatusText } from "./BoardAccess";
 import { orderFleet } from "./machineProviders.logic";
 import { ProviderIcon } from "./ProviderIcon";
-import { firstProvider, listLine, offLine, type Standing, standing, summary } from "./providersPage.logic";
-import { DetailBody, DetailHeader, DetailSection, SplitCard, SplitList, SplitListItem } from "./SplitCard";
+import { MachineRows, MachineRowsTools } from "./MachineRows";
+import { NO_ROW_SEARCH, type RowSearch } from "./machineRows.logic";
+import {
+  boardSkills,
+  firstProvider,
+  headingLine,
+  listLine,
+  offLine,
+  type Standing,
+  standing,
+  standingRow,
+} from "./providersPage.logic";
+import { DetailBody, DetailHeader, DetailSection, SplitBack, SplitCard, SplitList, SplitListItem } from "./SplitCard";
+import { useSplitDetail } from "./useSplitScroll";
 
 /** What the Providers section reads, so a change elsewhere doesn't re-render it. */
 export type ProvidersSettings = Pick<AppSettings, "providers" | "handoffMenus" | "t3LinkTarget" | "agentT3Threads">;
@@ -62,17 +75,29 @@ export function ProvidersSection({ settings }: { settings: ProvidersSettings }) 
   const machines = orderFleet(fleet.data?.machines ?? [], useThisComputerInstanceId());
 
   // The provider the user picked; a link to one, or to one of its rows, picks it (as Models picks a tier).
-  const [picked, setPicked] = useState<ProviderId>(() => {
+  const [{ asked, atItem }] = useState(() => {
     const search = new URLSearchParams(window.location.search).get("provider");
     const hash = decodeURIComponent(window.location.hash.slice(1));
-    return firstProvider(providerOfTarget(hash) ?? providerOfTarget(`agents.providers.${search}`), settings.providers);
+    return {
+      asked: providerOfTarget(hash) ?? providerOfTarget(`agents.providers.${search}`),
+      atItem: isProviderItem(hash),
+    };
   });
+  const [picked, setPicked] = useState<ProviderId>(() => firstProvider(asked, settings.providers));
+  // A link to the provider itself is to its switch, which is in the list.
+  const split = useSplitDetail(asked !== null && PROVIDERS[asked].offered && !atItem);
+  // Kept from one provider to the next: a machine looked for is often looked for on each.
+  const [search, setSearch] = useState(NO_ROW_SEARCH);
   const target = useSettingsNav((s) => s.scrollTarget);
   const [followed, setFollowed] = useState<number | null>(null);
   if (target && target.nonce !== followed) {
     setFollowed(target.nonce);
     const id = providerOfTarget(target.id);
-    if (id && PROVIDERS[id].offered) setPicked(id);
+    const offered = id !== null && PROVIDERS[id].offered;
+    if (offered) setPicked(id);
+    split.follow(offered && !isProviderItem(target.id));
+    // The row it leads to may be of a machine the search leaves out.
+    if (isProviderMachineRow(target.id)) setSearch(NO_ROW_SEARCH);
   }
 
   const on = (id: ProviderId) => settings.providers.some((p) => p.id === id && p.enabled);
@@ -96,53 +121,60 @@ export function ProvidersSection({ settings }: { settings: ProvidersSettings }) 
         }
       />
       <SplitCard
+        detailOpen={split.opened}
         list={
-          <SplitList label="Providers">
-            {OFFERED_PROVIDERS.map((id) => {
-              const list = standings(id);
-              const line = listLine(list);
-              return (
-                <SplitListItem
-                  key={id}
-                  id={`agents.providers.${id}`}
-                  icon={<ProviderIcon id={id} />}
-                  title={PROVIDERS[id].label}
-                  badge={on(id) ? <StatusDot tone={line.tone} label={line.text} /> : undefined}
-                  subtitle={on(id) ? line.text : offLine(list)}
-                  dimmed={!on(id)}
-                  selected={picked === id}
-                  onSelect={() => setPicked(id)}
-                  trailing={
-                    <EditingControls>
-                      <Switch
-                        size="sm"
-                        aria-label={`${PROVIDERS[id].label} on`}
-                        checked={on(id)}
-                        onCheckedChange={(enabled) => {
-                          setPicked(id);
-                          // Cortex then connects it to the board on each machine that has it, or takes that out again.
-                          update.mutate((current) => patchProvider(withProvider(current, id), id, { enabled }));
-                        }}
-                      />
-                    </EditingControls>
-                  }
-                />
-              );
-            })}
-          </SplitList>
+          <div ref={split.list}>
+            <SplitList label="Providers">
+              {OFFERED_PROVIDERS.map((id) => {
+                const list = standings(id);
+                const line = listLine(list);
+                return (
+                  <SplitListItem
+                    key={id}
+                    id={`agents.providers.${id}`}
+                    icon={<ProviderIcon id={id} />}
+                    title={PROVIDERS[id].label}
+                    badge={on(id) ? <StatusDot tone={line.tone} label={line.text} /> : undefined}
+                    subtitle={on(id) ? line.text : offLine(list)}
+                    dimmed={!on(id)}
+                    selected={picked === id}
+                    onSelect={() => {
+                      setPicked(id);
+                      split.open();
+                    }}
+                    trailing={
+                      <EditingControls>
+                        <Switch
+                          size="sm"
+                          aria-label={`${PROVIDERS[id].label} on`}
+                          checked={on(id)}
+                          onCheckedChange={(enabled) => {
+                            setPicked(id);
+                            // Cortex then connects it to the board on each machine that has it, or takes that out again.
+                            update.mutate((current) => patchProvider(withProvider(current, id), id, { enabled }));
+                          }}
+                        />
+                      </EditingControls>
+                    }
+                  />
+                );
+              })}
+            </SplitList>
+          </div>
         }
       >
-        <EditingControls>
-          <ProviderDetail
-            key={picked}
-            id={picked}
-            on={on(picked)}
-            list={standings(picked)}
-            loading={fleet.isPending ? "Asking the machines…" : (fleet.error?.message ?? null)}
-            needsUpdate={(machineId) => access?.find((a) => a.machineId === machineId)?.needsUpdate ?? false}
-            settings={settings}
-          />
-        </EditingControls>
+        <ProviderDetail
+          key={picked}
+          id={picked}
+          on={on(picked)}
+          list={standings(picked)}
+          loading={fleet.isPending ? "Asking the machines…" : (fleet.error?.message ?? null)}
+          needsUpdate={(machineId) => access?.find((a) => a.machineId === machineId)?.needsUpdate ?? false}
+          settings={settings}
+          search={search}
+          onSearch={setSearch}
+          onBack={split.back}
+        />
       </SplitCard>
     </section>
   );
@@ -179,6 +211,9 @@ function ProviderDetail({
   loading,
   needsUpdate,
   settings,
+  search,
+  onSearch,
+  onBack,
 }: {
   id: ProviderId;
   on: boolean;
@@ -187,22 +222,35 @@ function ProviderDetail({
   loading: string | null;
   needsUpdate: (machineId: string) => boolean;
   settings: ProvidersSettings;
+  /** For the machines, once they are many. */
+  search: RowSearch;
+  onSearch: (search: RowSearch) => void;
+  onBack: () => void;
 }) {
   const only = list.length === 1 ? list[0]! : null;
-  const line = summary(list);
+  const syncs = useSkillSync().data;
+  const rows = list.map((s) =>
+    standingRow(
+      s,
+      on
+        ? boardSkills(
+            id,
+            s,
+            syncs?.find((sync) => sync.machineId === s.machine.id),
+          )
+        : null,
+    ),
+  );
   const t3 = id === "t3-code";
   const notes = providerNotes(id);
   return (
     <DetailBody>
+      <SplitBack label="Providers" onBack={onBack} />
       <DetailHeader
         icon={<ProviderIcon id={id} className="size-6" />}
         title={PROVIDERS[id].label}
         subtitle={
-          !on ? (
-            "Switched off: nothing runs on it."
-          ) : list.length === 0 ? null : (
-            <StatusText line={only ? { tone: only.tone, text: only.line } : line} />
-          )
+          !on ? "Switched off: nothing runs on it." : list.length === 0 ? null : <StatusText line={headingLine(list)} />
         }
       />
       <DetailSection
@@ -222,14 +270,20 @@ function ProviderDetail({
             )}
           </SettingsNote>
         ) : null}
-        {list.map((s, index) =>
-          t3 ? (
-            <T3Row key={s.machine.id} standing={s} only={only !== null} />
-          ) : (
-            // A link to the provider's command (`agents.providers.codex.cli-path`) opens the first machine's.
-            <CliRow key={s.machine.id} id={id} standing={s} only={only !== null} primary={index === 0} />
-          ),
-        )}
+        <MachineRowsTools rows={rows} search={search} onSearch={onSearch} />
+        {/* Around the rows alone: searching them works on a board that takes no edits. */}
+        <EditingControls className="[&>*+*]:border-t [&>*+*]:border-border/50 [&>[data-slot=settings-row]]:rounded-none">
+          <MachineRows all={rows} rows={rows} search={search}>
+            {({ standing: s }) =>
+              t3 ? (
+                <T3Row key={s.machine.id} standing={s} only={only !== null} primary={s === list[0]} />
+              ) : (
+                // A link to the provider's command (`agents.providers.codex.cli-path`) opens the first machine's.
+                <CliRow key={s.machine.id} id={id} standing={s} only={only !== null} primary={s === list[0]} />
+              )
+            }
+          </MachineRows>
+        </EditingControls>
         {on && notes.length > 0 ? (
           <SettingsNote>
             <span className="flex items-center gap-1">
@@ -239,8 +293,10 @@ function ProviderDetail({
           </SettingsNote>
         ) : null}
       </DetailSection>
-      {on ? <BoardAccess id={id} list={list} needsUpdate={needsUpdate} /> : null}
-      {on ? <InTheApp id={id} settings={settings} /> : null}
+      <EditingControls>
+        {on ? <BoardAccess id={id} rows={rows} needsUpdate={needsUpdate} search={search} /> : null}
+        {on ? <InTheApp id={id} settings={settings} /> : null}
+      </EditingControls>
     </DetailBody>
   );
 }
@@ -285,7 +341,7 @@ function CliRow({
           disabled={s.blocked !== null}
           title={s.blocked ?? undefined}
           value={s.cliPath}
-          onSave={(next) => setPath.mutate({ machineId: machine.id, provider: id, path: next.trim() || null })}
+          onSave={(next) => setPath.mutateAsync({ machineId: machine.id, provider: id, path: next.trim() || null })}
         />
       }
     >
@@ -299,7 +355,7 @@ function CliRow({
   );
 }
 
-function T3Row({ standing: s, only }: { standing: Standing; only: boolean }) {
+function T3Row({ standing: s, only, primary }: { standing: Standing; only: boolean; primary: boolean }) {
   const connect = useConnectMachineT3();
   const { machine } = s;
   const [asking, setAsking] = useState(false);
@@ -324,6 +380,8 @@ function T3Row({ standing: s, only }: { standing: Standing; only: boolean }) {
   const said = connect.error?.message ?? warning;
   return (
     <SettingsRow
+      // Where links and search lead, as to a CLI's command.
+      {...(primary ? { id: "agents.providers.t3-code.connection" } : {})}
       title={only ? "T3 Code app" : machine.name}
       info={<PairingHelp name={machine.name} />}
       infoLabel="How to get a pairing link"

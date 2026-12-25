@@ -1,6 +1,6 @@
-// The one layout of the pages about agents (Providers, Models, Skills, Custom hand-offs): a card with a list down the left and the selected item's settings on the right
-// (stacked on a narrow page). Providers and Models are both this card, so the page reads as one system however many
-// providers or models there are: each is a row in a list, never a column.
+// The one layout of the pages that are a list (Providers, Models, Skills, Projects and more): a card with a list down
+// the left and the selected item's settings on the right, one at a time on a narrow page. However many there are, each
+// is a row in the list, never a column.
 import { ChevronLeftIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { cn } from "~/lib/utils";
@@ -20,9 +20,8 @@ export const CONTROL_PICKER = cn(
 const PANE_HEIGHT = "@min-[48rem]/split:max-h-[calc(100cqh-2rem-2px)]";
 
 /**
- * The card. Narrower than 48rem it stacks the list over the detail; with `detailOpen` set it shows one at a time
- * instead, as a phone would: the list, or the detail once something is picked (the detail then needs a way back,
- * `SplitBack`).
+ * The card. Narrower than 48rem it shows one half at a time: the list, or with `detailOpen` the detail, which needs a
+ * way back (`SplitBack`).
  */
 export function SplitCard({
   list,
@@ -32,22 +31,20 @@ export function SplitCard({
 }: {
   list: ReactNode;
   children: ReactNode;
-  detailOpen?: boolean;
+  detailOpen: boolean;
   /**
    * What is selected, for a list too long to scroll with the page: side by side, the list and the detail each scroll by
    * themselves, within the scroller's height (`SettingsScroller`'s `fit`). The detail starts at its top for each.
    */
   panes?: string;
 }) {
-  const oneAtATime = detailOpen !== undefined;
   return (
     <div className="@container/split">
       <SettingsGroup className="overflow-hidden @min-[48rem]/split:grid @min-[48rem]/split:grid-cols-[16rem_minmax(0,1fr)] [&>*+*]:border-t-0">
         <div
           className={cn(
-            "border-b border-border/60 bg-muted/10 @min-[48rem]/split:border-r @min-[48rem]/split:border-b-0",
-            oneAtATime && "border-b-0",
-            oneAtATime && detailOpen && "hidden @min-[48rem]/split:block",
+            "border-border/60 bg-muted/10 @min-[48rem]/split:border-r",
+            detailOpen && "hidden @min-[48rem]/split:block",
             panes !== undefined &&
               cn(
                 PANE_HEIGHT,
@@ -61,7 +58,7 @@ export function SplitCard({
           key={panes}
           className={cn(
             "min-w-0",
-            oneAtATime && !detailOpen && "hidden @min-[48rem]/split:block",
+            !detailOpen && "hidden @min-[48rem]/split:block",
             panes !== undefined &&
               cn(PANE_HEIGHT, "@min-[48rem]/split:overflow-y-auto @min-[48rem]/split:overscroll-contain"),
           )}

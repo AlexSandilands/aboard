@@ -35,13 +35,16 @@ export function ListRow({
   title: string;
   tag?: ReactNode;
   line: ReactNode;
-  /** What went wrong with it, in full under the line, which is cut off instead. */
+  /**
+   * What went wrong with it, in full under the line, which is cut off instead. On a phone it has the row's whole width,
+   * under the button and menu, or a long one is a column of single words.
+   */
   note?: ReactNode;
   action?: ReactNode;
   menu?: ReactNode;
 }) {
   return (
-    <li className="flex min-h-14 items-center gap-3 px-3 py-2 sm:px-4">
+    <li className={cn("flex min-h-14 items-center gap-3 px-3 py-2 sm:px-4", note && "flex-wrap sm:flex-nowrap")}>
       {icon}
       <div className="min-w-0 flex-1">
         {/* On a phone the tag goes under a name it has no room beside. */}
@@ -52,7 +55,7 @@ export function ListRow({
           {tag ? <span className="flex shrink-0">{tag}</span> : null}
         </span>
         <p className="text-xs text-muted-foreground tabular-nums sm:truncate">{line}</p>
-        {note}
+        {note ? <div className="max-sm:hidden">{note}</div> : null}
       </div>
       {action}
       {menu ? (
@@ -66,6 +69,7 @@ export function ListRow({
           <MenuPopup align="end">{menu}</MenuPopup>
         </Menu>
       ) : null}
+      {note ? <div className="w-full sm:hidden">{note}</div> : null}
     </li>
   );
 }

@@ -598,7 +598,7 @@ effectively off, and dropped its settings rows.
   picked in its own menu (local state, not the URL) it lists that project's rules and offers example rules: adding one creates the rule with a task text of its own. The
   Recurring tasks row in Settings → Automations has no switch (`alwaysOn` hides it, and `scopeAutomations` leaves it out
   of the lane and epic popovers); its detail lists every project's rules (`RecurringRulesByProject`), each with its
-  switch, next run, last task and a **New rule** for that project (`ProjectRuleRows`). The rule editor keeps its
+  switch, next run, last task and a **New rule** for that project (`ProjectRuleRows`). The rule editor
   is a sub-page (`/settings/automations/recurring/$ruleId?project=`) and returns to that detail.
 
 #### Recurring rules API
@@ -1388,7 +1388,7 @@ improvements** switched on (off by default; on every automation that starts an a
 (`weekday`, `time`), per project, Cortex sends a task-less headless agent to each machine that ran one of those
 automations in the window, and that agent sees only that machine's runs and sessions. It audits their runs, failures
 and review rounds and writes at most `maxSuggestions` Suggestions, to those automations' prompts and the board's skills,
-through `suggest_change`; nothing changes until the owner accepts one in Settings › Skills › Suggestions. The design, tools and
+through `suggest_change`; nothing changes until the owner accepts one in Settings › Skills › Suggested changes. The design, tools and
 cap are in [suggestions.md](suggestions.md#the-improve-automation). Its `improve` operation defaults to the Deep tier.
 
 **Orchestrate** (`orchestrate`, #138; `automations/orchestrate.ts`). Needs an agent and is off until switched on.

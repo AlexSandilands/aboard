@@ -19,6 +19,7 @@ import {
   reinstalledOf,
   statusSummary,
   updateRow,
+  chosenOnMap,
 } from "./machines.logic";
 
 const machine = (over: Partial<Machine> = {}): Machine => ({
@@ -405,5 +406,16 @@ describe("a link to a part of the page", () => {
     expect(isListTarget("server.fleet.machine.m2")).toBe(false);
     expect(isListTarget("server.fleet.this-computer")).toBe(false);
     expect(isListTarget("server.moves")).toBe(false);
+  });
+});
+
+describe("chosenOnMap", () => {
+  it("is another only when a search or filter that takes machines off the map changes", () => {
+    const all = chosenOnMap({ query: "", filter: "all", only: true });
+    expect(chosenOnMap({ query: "nuc", filter: "working", only: false })).toBe(all);
+    expect(chosenOnMap({ query: "", filter: "working", only: true })).not.toBe(all);
+    expect(chosenOnMap({ query: " NUC ", filter: "all", only: true })).toBe(
+      chosenOnMap({ query: "nuc", filter: "all", only: true }),
+    );
   });
 });

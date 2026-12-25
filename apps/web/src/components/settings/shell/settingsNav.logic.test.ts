@@ -14,6 +14,8 @@ import {
   pageInstead,
   pageOfPath,
   parseSettingsTarget,
+  isProviderItem,
+  isProviderMachineRow,
   providerOfTarget,
   redirectSettingsTarget,
   sectionOf,
@@ -102,8 +104,8 @@ describe("parseSettingsTarget", () => {
     expect(redirectSettingsTarget("integrations.copilot")).toBe("agents.providers");
     expect(redirectSettingsTarget("integrations.copilot.cli-path")).toBe("agents.providers");
     // Status, MCP and pairing rows went with each machine's card, which the CLI path row opens.
-    expect(redirectSettingsTarget("integrations.t3-code.connection")).toBe("agents.providers.t3-code");
-    expect(redirectSettingsTarget("agents.providers.t3-code.pairing")).toBe("agents.providers.t3-code");
+    expect(redirectSettingsTarget("integrations.t3-code.connection")).toBe("agents.providers.t3-code.connection");
+    expect(redirectSettingsTarget("agents.providers.t3-code.pairing")).toBe("agents.providers.t3-code.connection");
     expect(redirectSettingsTarget("integrations.codex.status")).toBe("agents.providers.codex.cli-path");
     expect(redirectSettingsTarget("agents.providers.claude-code.mcp")).toBe("agents.providers.claude-code.mcp");
     expect(redirectSettingsTarget("agents.providers.t3-code.open-links-in")).toBe(
@@ -252,6 +254,23 @@ describe("what a target selects", () => {
     expect(providerOfTarget("agents.models.codex")).toBeNull();
     expect(providerOfTarget("tasks.codex")).toBeNull();
     expect(providerOfTarget(null)).toBeNull();
+  });
+
+  it("tells the item with its switch, which a phone shows in the list, from the rows of its detail", () => {
+    expect(isProviderItem("agents.providers.codex")).toBe(true);
+    expect(isProviderItem("agents.providers.codex.cli-path")).toBe(false);
+    expect(isProviderItem("agents.providers.t3-code.connection")).toBe(false);
+    expect(isProviderItem("agents.providers")).toBe(false);
+  });
+
+  it("tells the rows of a machine from what is the same on every one", () => {
+    expect(isProviderMachineRow("agents.providers.codex.cli-path")).toBe(true);
+    expect(isProviderMachineRow("agents.providers.machine-devbox.codex.cli-path")).toBe(true);
+    expect(isProviderMachineRow("agents.providers.t3-code.connection")).toBe(true);
+    expect(isProviderMachineRow("agents.providers.claude-code.mcp")).toBe(true);
+    expect(isProviderMachineRow("agents.providers.codex")).toBe(false);
+    expect(isProviderMachineRow("agents.providers.codex.handoff-menus")).toBe(false);
+    expect(isProviderMachineRow("integrations.github.connection")).toBe(false);
   });
 
   it("reads the automation a target picks, but not the page's own rows", () => {

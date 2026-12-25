@@ -114,14 +114,15 @@ export function changeKeys(tracker: Tracker, keys: readonly string[]): Partial<P
 /** What to save when the key pattern itself is changed: a URL pattern written here takes its keys, if it is just keys. */
 export function changeKeyPattern(tracker: Tracker, keyPattern: string): Partial<Patterns> {
   const keys = keysOf(keyPattern);
-  if (keys === null || writtenKeys(tracker) === null) return { keyPattern };
+  // Emptied, it stops keys being found in text; that says nothing about whose addresses are links.
+  if (!keyPattern || keys === null || writtenKeys(tracker) === null) return { keyPattern };
   return { keyPattern, urlPattern: urlPatternFor(tracker, keys, tracker.linkTemplate) };
 }
 
 /** What to save when an issue's address is changed. The key pattern stays, and a tracker with no pattern yet gets one. */
 export function changeAddress(tracker: Tracker, linkTemplate: string): Partial<Tracker> {
-  // With a key pattern written by hand, a URL pattern written here keeps the keys it has.
-  const keys = keysOf(tracker.keyPattern) ?? writtenKeys(tracker);
+  // With no key pattern, or one written by hand, a URL pattern written here keeps the keys it has.
+  const keys = tracker.keyPattern ? (keysOf(tracker.keyPattern) ?? writtenKeys(tracker)) : (writtenKeys(tracker) ?? []);
   if (keys === null || !urlPatternIsOurs(tracker)) return { linkTemplate };
   // One made from the old address goes with it.
   const urlPattern = urlPatternFor(tracker, keys, linkTemplate);

@@ -72,11 +72,13 @@ import {
   DetailBody,
   DetailHeader,
   DetailSection,
+  SplitBack,
   SplitCard,
   SplitList,
   SplitListAction,
   SplitListItem,
 } from "./SplitCard";
+import { useSplitDetail } from "./useSplitScroll";
 
 /** What the section reads, so a change elsewhere doesn't re-render it. */
 export type HandoffsSettings = Pick<
@@ -109,19 +111,25 @@ export function CustomHandoffsSection({ settings }: { settings: HandoffsSettings
   const [picked, setPicked] = useState<string | null>(() =>
     handoffOfTarget(decodeURIComponent(window.location.hash.slice(1))),
   );
+  const split = useSplitDetail(picked !== null);
+  const open = (id: string) => {
+    setPicked(id);
+    split.open();
+  };
   const target = useSettingsNav((s) => s.scrollTarget);
   const [followed, setFollowed] = useState<number | null>(null);
   if (target && target.nonce !== followed) {
     setFollowed(target.nonce);
     const id = handoffOfTarget(target.id);
     if (id) setPicked(id);
+    split.follow(id !== null);
   }
   const selected = selectedHandoff(picked, handoffs);
 
   const add = () => {
     const id = nextHandoffId(handoffs);
     // Selected before the save returns: the list gives the new hand-off this id.
-    setPicked(id);
+    open(id);
     save({ kind: "add", id });
   };
   const sensors = useSortableSensors();
@@ -129,14 +137,18 @@ export function CustomHandoffsSection({ settings }: { settings: HandoffsSettings
     if (over && active.id !== over.id) save({ kind: "reorder", id: String(active.id), overId: String(over.id) });
   };
   const full = handoffs.length >= CUSTOM_HANDOFFS_MAX;
+  const whatFor = (
+    <SettingsNote>Save a prompt you send often, and start it from any task's hand-off menu.</SettingsNote>
+  );
 
   return (
     <SettingsSubsection id="agents.handoffs">
       <section className="space-y-2.5">
         <SettingsSectionHeader title="Custom hand-offs" />
         <SplitCard
+          detailOpen={split.opened && selected !== null}
           list={
-            <div className="[&>*+*]:border-t [&>*+*]:border-border/50">
+            <div ref={split.list} className="[&>*+*]:border-t [&>*+*]:border-border/50">
               {handoffs.length > 0 ? (
                 <SplitList label="Custom hand-offs, in menu order">
                   <DndContext
@@ -151,7 +163,7 @@ export function CustomHandoffsSection({ settings }: { settings: HandoffsSettings
                           key={handoff.id}
                           handoff={handoff}
                           selected={handoff.id === selected?.id}
-                          onSelect={() => setPicked(handoff.id)}
+                          onSelect={() => open(handoff.id)}
                         />
                       ))}
                     </SortableContext>
@@ -166,6 +178,8 @@ export function CustomHandoffsSection({ settings }: { settings: HandoffsSettings
                   onClick={add}
                 />
               </EditingControls>
+              {/* A phone hides the detail, and with it what this page is for. */}
+              {selected ? null : <div className="@min-[48rem]/split:hidden">{whatFor}</div>}
             </div>
           }
         >
@@ -177,10 +191,14 @@ export function CustomHandoffsSection({ settings }: { settings: HandoffsSettings
               settings={settings}
               projects={projects}
               save={(patch) => save({ kind: "change", id: selected.id, patch })}
-              remove={() => save({ kind: "remove", id: selected.id })}
+              remove={() => {
+                save({ kind: "remove", id: selected.id });
+                split.back();
+              }}
+              onBack={split.back}
             />
           ) : (
-            <SettingsNote>Save a prompt you send often, and start it from any task's hand-off menu.</SettingsNote>
+            whatFor
           )}
         </SplitCard>
       </section>
@@ -263,12 +281,14 @@ function HandoffEditor({
   projects,
   save,
   remove,
+  onBack,
 }: {
   handoff: CustomHandoff;
   settings: HandoffsSettings;
   projects: readonly Project[];
   save: (patch: Partial<Omit<CustomHandoff, "id">>) => void;
   remove: () => void;
+  onBack: () => void;
 }) {
   const harness = handoffTargetHarness(handoff.target);
   const targets = offeredHandoffTargets(handoff.target);
@@ -286,6 +306,7 @@ function HandoffEditor({
         confirmLabel="Delete"
         onConfirm={remove}
       />
+      <SplitBack label="Custom hand-offs" onBack={onBack} />
       <DetailHeader
         icon={<HandoffTile target={handoff.target} large />}
         title={handoff.name}

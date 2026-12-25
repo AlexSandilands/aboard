@@ -53,7 +53,7 @@ export const readNow = ({
   fetchStatus: FetchStatus;
 }): boolean => currentAnswer({ data, error, isFetching: fetchStatus !== "idle" });
 
-export const useOldBoards = () => useQuery(oldBoardsQuery);
+export const useOldBoards = (enabled = true) => useQuery({ ...oldBoardsQuery, enabled });
 
 /**
  * `replaceStarter`: the desktop's first run asked for this bring, which takes the place of the starter board while it is

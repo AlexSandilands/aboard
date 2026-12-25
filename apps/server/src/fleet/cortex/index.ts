@@ -819,7 +819,9 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
         .find((m) => m.id === id);
       if (!machine) return;
       const entry = live.get(id);
-      if (started && (!entry || entry.shape !== shapeOf(machine))) startLink(machine);
+      // Also of a board that runs without its pollers, whose links start as they are asked for: the one it has is to where
+      // the machine was, and would say its old credential was revoked for good.
+      if (entry ? entry.shape !== shapeOf(machine) : started) startLink(machine);
       else void entry?.link.check().catch(() => {});
       changed();
     },

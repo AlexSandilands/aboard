@@ -2,6 +2,7 @@ import { BRAND, CustomAction, type BoardSkill, type MachineSkillSync } from "@re
 import { describe, expect, it } from "vitest";
 import {
   changedOn,
+  changedOnText,
   duplicateName,
   keepChoices,
   machineSkillLine,
@@ -9,6 +10,7 @@ import {
   showsMachines,
   skillGroups,
   skillOfTarget,
+  skillRow,
   skillRowId,
   usedBy,
 } from "./skills.logic";
@@ -105,6 +107,12 @@ describe("the board's skills in Settings", () => {
   it("lists the machines when there are several, and one alone only when something is up with it", () => {
     const triage = skill("triage", "user");
     expect(changedOn(triage, [sync(), sync({ harnesses: changed(["triage"]) })])).toHaveLength(1);
+    expect(changedOnText([sync()])).toBe("Changed on engine");
+    expect(changedOnText([sync(), sync({ machineName: "laptop" })])).toBe("Changed on engine, laptop");
+    expect(changedOnText([sync(), sync(), sync()])).toBe("Changed on 3 machines");
+    expect(skillRow(triage, sync(), "connected")).toMatchObject({ name: "engine", attention: false, offline: false });
+    expect(skillRow(triage, sync({ harnesses: changed(["triage"]) }), "connected").attention).toBe(true);
+    expect(skillRow(triage, sync(), "unreachable").offline).toBe(true);
     expect(showsMachines(triage, [])).toBe(false);
     expect(showsMachines(triage, [sync()])).toBe(false);
     expect(showsMachines(triage, [sync(), sync()])).toBe(true);
@@ -135,13 +143,13 @@ describe("the board's skills in Settings", () => {
       custom: [{ id: "c1", name: "Triage", action }],
     };
     expect(usedBy("strict", from).map((use) => [use.label, use.to])).toEqual([
-      ["Tasks › Planning", "tasks.planning.skill"],
+      ["Tasks › Planning skill", "tasks.planning.skill"],
       ["Alpha", "project.overrides"],
       ["fix_prs", "sail.automations.fix_prs"],
       ["Triage", "sail.automations.custom:c1"],
     ]);
     expect(usedBy("strict", from)[1]).toMatchObject({ project: "p1" });
-    expect(usedBy(`${BRAND.id}-review`, from).map((use) => use.label)).toEqual(["Tasks › Review", "review_prs"]);
+    expect(usedBy(`${BRAND.id}-review`, from).map((use) => use.label)).toEqual(["Tasks › Review skill", "review_prs"]);
     expect(usedBy(BRAND.id, from)).toEqual([]);
   });
 });

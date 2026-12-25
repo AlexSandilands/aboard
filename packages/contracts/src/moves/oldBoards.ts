@@ -105,6 +105,8 @@ export const OldFolderReport = z.object({
   unreadable: z.array(z.string()),
   machines: z.array(OldMachine),
   worktrees: z.array(OldWorktree),
+  /** The GitHub repositories (`owner/name`) its boards were backed up to. That stopped with it, and doesn't come. */
+  backups: z.array(z.string()).default([]),
 });
 export type OldFolderReport = z.infer<typeof OldFolderReport>;
 
@@ -131,6 +133,8 @@ export const BroughtBoards = z.object({
   boards: z.array(BroughtBoard),
   machines: z.array(OldMachine),
   worktrees: z.array(OldWorktree),
+  /** `OldFolderReport.backups`, while Cortex has no backup to GitHub of its own. */
+  backups: z.array(z.string()).default([]),
   at: z.string(),
 });
 export type BroughtBoards = z.infer<typeof BroughtBoards>;
@@ -272,6 +276,8 @@ export const BoardFileHeader = z.object({
   runners: z.array(z.string().min(1).max(100)).max(8),
   machines: z.array(OldMachine).max(1000),
   worktrees: z.array(OldWorktree).max(1000),
+  /** `OldFolderReport.backups`. Files of before this was written have none. */
+  backups: z.array(z.string().max(300)).max(BOARD_FILE_MAX_BOARDS).default([]),
   boards: z.array(BoardFileBoard).min(1).max(BOARD_FILE_MAX_BOARDS),
 });
 export type BoardFileHeader = z.infer<typeof BoardFileHeader>;

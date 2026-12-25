@@ -457,7 +457,6 @@ export function ProjectChecklistSection({ project }: { project: Project }) {
   const query = useProjectChecklist(project.id);
   const propose = useProposeProjectChecklist(project.id);
   const [writing, setWriting] = useState(false);
-  if (!project.repository && !project.onMachine) return null;
   const view = query.data;
   const empty = view && !view.checklist && view.generation.state === "idle" && !propose.isPending && !writing;
   return (

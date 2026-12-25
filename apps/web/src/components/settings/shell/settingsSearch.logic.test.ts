@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { settingsIndex } from "./settingsIndex.logic";
+import { settingsIndex, settingsLocation } from "./settingsIndex.logic";
 import {
   askEntries,
+  activeOption,
   initialActive,
+  optionAt,
   isSearchShortcut,
   looksLikeQuestion,
   moveResult,
@@ -26,7 +28,7 @@ describe("searchSettings", () => {
     // The Backups page starts with it, as some rows do, and comes first of those.
     const found = ids("backup");
     expect(found[0]).toBe("board.data.backup");
-    // "GitHub backup" has it as a later word; "Restore" only has "backup" as a keyword, so it comes after.
+    // Both have it as a keyword only, so they keep the page's order.
     expect(found.indexOf("board.data.backup-github")).toBeGreaterThan(0);
     expect(found.indexOf("board.data.backup-github")).toBeLessThan(found.indexOf("board.data.backup-restore"));
     // "git" is in no title of the project's rows, but is a keyword of its repository.
@@ -50,6 +52,17 @@ describe("searchSettings", () => {
     expect(ids("where agents zzz")).toEqual([]);
     // Words may match different fields: the setting's title and where it lives.
     expect(ids("sail parallel")[0]).toBe("sail.limits.max-concurrent");
+  });
+
+  it("shows a section and its setting of the same name once, as the setting", () => {
+    const found = searchSettings(settingsIndex(), "time zone").filter((entry) => entry.title === "Time zone");
+    expect(found.map((entry) => entry.id)).toEqual(["board.time-zone.zone"]);
+  });
+
+  it("finds an automation's model by the automation, and says whose it is", () => {
+    const [first] = searchSettings(settingsIndex(), "fix prs model");
+    expect(first).toMatchObject({ id: "agents.operations.prFix", title: "Model" });
+    expect(settingsLocation(first!)).toBe("Sail › Automations › Fix PRs");
   });
 
   it("finds generated rows: notification kinds and model tiers", () => {
@@ -140,6 +153,25 @@ describe("initialActive", () => {
     expect(initialActive("backup", 5)).toBe(1);
     expect(initialActive("how do I back up the board", 5)).toBe(0);
     expect(initialActive("zzzz", 0)).toBe(0);
+  });
+});
+
+describe("activeOption", () => {
+  const [a, b, c] = [{ id: "a" }, { id: "b" }, { id: "c" }];
+
+  it("moves from the Ask row to a setting that is found later, unless the Ask row was picked", () => {
+    expect(activeOption("worktrees", [], null)).toBe(0);
+    expect(activeOption("worktrees", [a], null)).toBe(1);
+    expect(activeOption("worktrees", [a], optionAt([], 0))).toBe(0);
+    expect(activeOption("how do I add a worktree", [a], null)).toBe(0);
+  });
+
+  it("stays on the picked result as others come and go, and starts again when it goes", () => {
+    const picked = optionAt([a, b], 2);
+    expect(activeOption("x", [a, c, b], picked)).toBe(3);
+    expect(activeOption("x", [b], picked)).toBe(1);
+    expect(activeOption("x", [a, c], picked)).toBe(1);
+    expect(activeOption("x", [], picked)).toBe(0);
   });
 });
 

@@ -56,6 +56,7 @@ import { readOldFolder } from "./folder.ts";
 import { oldBoardDirOf } from "./service.ts";
 import { BringCrash } from "./bring.ts";
 import { boardConfig, boardFolder } from "../boards/folders.ts";
+import { patchBackupState } from "../cortexBackup/state.ts";
 import { AppError } from "../errors.ts";
 import type { IntegrationOverrides } from "../integrations/deps.ts";
 import { DISK_TEST_TIMEOUT, PROCESS_TEST_TIMEOUT, SERVER_WAIT } from "../test/timeouts.ts";
@@ -726,6 +727,11 @@ describe("a runner's folder that a launcher names as the old board's", { timeout
 describe("reading an old board server's folder", { timeout: PROCESS_TEST_TIMEOUT }, () => {
   it("lists every board with what it brings, the machines to rejoin and worktrees left in place", async () => {
     const old = await oldFolder();
+    const db = new DatabaseSync(join(old.dir, "data.sqlite"));
+    const set = db.prepare("INSERT INTO settings (key, value_json) VALUES (?, ?)");
+    set.run("backupEnabled", "true");
+    set.run("backupRemote", JSON.stringify("git@github.com:acme/boards.git"));
+    db.close();
     const before = snapshot(old.dir);
     const read = await readOldFolder(old.dir, {
       runGit: defaultRunGit,
@@ -777,6 +783,7 @@ describe("reading an old board server's folder", { timeout: PROCESS_TEST_TIMEOUT
         unpushed: 1,
       },
     ]);
+    expect(read.report.backups).toEqual(["acme/boards"]);
     // Nothing of the old folder changed, and nothing was added to it.
     expect(snapshot(old.dir)).toEqual(before);
   });
@@ -1350,6 +1357,16 @@ describe("the report of a bring", { timeout: PROCESS_TEST_TIMEOUT }, () => {
     expect(await report.view()).toMatchObject({ found: true, removed: true });
     report.write("oldBoardsBrought", { ...all, boards: all.boards.map((b) => ({ ...b, held: [] })) });
     expect(await report.view()).toMatchObject({ found: true, removed: true });
+  });
+
+  it("stays for a backup to connect again, until Cortex has one", async () => {
+    const report = await broughtIn();
+    report.onlyFolders();
+    report.write("oldBoardsBrought", { ...report.stored(), backups: ["acme/boards"] });
+    rmSync(report.old.dir, { recursive: true, force: true });
+    expect(await report.view()).toMatchObject({ removed: true, brought: { backups: ["acme/boards"] } });
+    patchBackupState(report.cloud.host.store, { repository: "acme/all-boards" });
+    expect(await report.view()).toMatchObject({ found: false });
   });
 
   it("is dismissed only once the folder is gone, and only when something was brought", async () => {

@@ -65,7 +65,7 @@ export const SailWillPause = () => (
 
 /** Boards that are here now, each with what it left to do, and what they left together. */
 export function BroughtList({
-  brought: { boards, machines, worktrees },
+  brought: { boards, machines, worktrees, backups },
   colors,
   opens = true,
 }: {
@@ -121,6 +121,15 @@ export function BroughtList({
               <CommandSnippet command={machine.command} />
             </div>
           ))}
+        </div>
+      ) : null}
+      {backups.length > 0 ? (
+        <div>
+          <p className="font-medium">Backup to connect again</p>
+          <p className="text-xs wrap-anywhere text-muted-foreground">
+            They were backed up to {backups.join(" and ")} on GitHub. That has stopped: connect a repository in{" "}
+            <SettingsLink to="backups">Backups</SettingsLink>.
+          </p>
         </div>
       ) : null}
       {worktrees.length > 0 ? (
