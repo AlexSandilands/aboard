@@ -45,7 +45,7 @@ const hashOf = (text: string) => createHash("sha1").update(text).digest("hex").s
 const repoOf = (link: PrLink) => `${link.ref.host}/${link.ref.repo}`;
 
 /** Earlier Into main runs at this PR head; a retry only follows ones that ended without settling anything. */
-function mainRuns(runs: readonly SailRun[], linkId: string, headOid: string) {
+export function mainRuns(runs: readonly SailRun[], linkId: string, headOid: string) {
   const key = `main:${linkId}:${headOid}`;
   const ofHead = runs.filter(
     (r) =>

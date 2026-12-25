@@ -1,15 +1,29 @@
-import { overrideValue, type ModelChoice, type TaskDetail, type TaskOperationId } from "@repo/contracts";
+import {
+  overrideValue,
+  SAIL_MERGE_EPIC_PRS,
+  type ModelChoice,
+  type NotMerging,
+  type TaskDetail,
+  type TaskOperationId,
+} from "@repo/contracts";
 import { useId, type ReactNode } from "react";
 
 import { TriangleAlertIcon } from "lucide-react";
 import { inheritDetail, resolvesTo } from "~/components/models/choicePicker.logic";
 import { ModelChoicePicker } from "~/components/models/ModelChoicePicker";
+import { useOpenSettings } from "~/components/settings/shell/settingsNavigation";
 import { useUpdateTask } from "~/state/mutations";
 import { useBoard, useSettings } from "~/state/queries";
 import { cn } from "~/lib/utils";
 import { automationUpdate, MAY_FLAGS, mayState, type AutomationChange } from "./automation.logic";
 import { PrReviewersControl } from "./PrReviewersControl";
 import { TaskOperationPicker } from "./TaskOperationPicker";
+
+/** Where each switch that keeps "merge it" from merging is changed. */
+const NOT_MERGING_SETTINGS: Record<NonNullable<NotMerging["setting"]>, { label: string; target: string }> = {
+  pause_sail: { label: "Open Pause Sail", target: "sail.automations.pause-sail" },
+  merge_ready_prs: { label: "Open Merge ready PRs", target: `sail.automations.${SAIL_MERGE_EPIC_PRS}` },
+};
 
 /** The operations a task picks its own model for, one row each, in the order a task meets them. */
 const OPERATION_ROWS: ReadonlyArray<{ op: TaskOperationId; label: string; hint: string }> = [
@@ -68,6 +82,7 @@ export function SailFlags({ task }: { task: TaskDetail }) {
           ))}
         </div>
       </Row>
+      {task.notMerging ? <NotMergingNote notMerging={task.notMerging} /> : null}
       <Row
         label="PR reviewers"
         hint="How many independent reviewers Review PRs runs on this task's pull request, or which models"
@@ -85,6 +100,29 @@ export function SailFlags({ task }: { task: TaskDetail }) {
         </Row>
       ))}
     </div>
+  );
+}
+
+/** Why "merge it" isn't merging, under the chips and in line with them. The server words it (whyNotMerging). */
+function NotMergingNote({ notMerging: { reason, setting } }: { notMerging: NotMerging }) {
+  const openSettings = useOpenSettings();
+  const link = setting ? NOT_MERGING_SETTINGS[setting] : null;
+  return (
+    <p className="ps-26 pb-0.5 text-xs wrap-anywhere text-muted-foreground">
+      Not merging yet: {reason}.
+      {link ? (
+        <>
+          {" "}
+          <button
+            type="button"
+            className="cursor-pointer rounded-sm text-foreground underline underline-offset-2 outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            onClick={() => openSettings(link.target, { highlight: true })}
+          >
+            {link.label}
+          </button>
+        </>
+      ) : null}
+    </p>
   );
 }
 

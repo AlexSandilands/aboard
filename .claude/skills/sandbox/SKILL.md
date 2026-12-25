@@ -97,7 +97,7 @@ runner, on a made-up machine "Workstation" that never connects.
   minutes after the start, so look straight away.
 - `merging`: pull requests ready to merge in each way the server's Merge treats them: a plain one, one with an agent at
   work (the merge dialog warns), and one stuck on a conflict and a failing check (the Cortex offers to hand it to a
-  machine).
+  machine). And tasks flagged **merge it**, for why each isn't merging (under the chip in its Sail section).
 - `personal`: two small projects of things at home; `--boards` uses it for the Personal board.
 - `none`: an empty board.
 

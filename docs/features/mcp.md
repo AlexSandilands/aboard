@@ -163,7 +163,9 @@ return says which model to start the reviewer on.
 `add_to_backlog`, `create_task` and `update_task` take `autoMerge: "default" | "on" | "off"` (stored as null, 1 or 0),
 which lets `merge_task_pr` merge the task's PR into the default branch. Agents set it only when the user says so; the server can't enforce that
 ([why](../decisions/0008-autopilot-engine.md)).
-`get_task` shows an "Auto-merge:" line when it is set. An epic can't have it. `merge_task_pr` also refuses while
+`get_task` shows an "Auto-merge:" line when it is set, and under it why Sail isn't merging the task's open PR
+(`TaskDetail.notMerging`, [sail.md](sail.md#why-merge-it-isnt-merging)); for a switch that is off it adds that only the user can
+change it and that `merge_task_pr` doesn't need it. An epic can't have it. `merge_task_pr` also refuses while
 anything else is at work on the task (an agent, a Sail run, a hand-over, or another merge) and names it. Its `self`
 argument is every id the caller linked itself by (session and T3 thread), left out of that check: the task's own agent
 is mid-turn while it asks. See

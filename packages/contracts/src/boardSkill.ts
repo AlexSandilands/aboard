@@ -161,7 +161,7 @@ number from before the move is answered with where the task is now and its uuid.
    Fix what it names or wait; never merge with \`gh\` or \`git\` instead. When several flagged
    tasks are ready, merge one at a time so the rest don't conflict. Where the user has switched on Sail's
    **Merge ready PRs** with **Into main**, Sail merges flagged tasks by itself once they pass that same check,
-   so you needn't call it.
+   so you needn't call it. \`get_task\` says under **Auto-merge** why Sail isn't merging a flagged task's open PR yet.
 
    When a Sail run on a task failed or was cut short (a review or a start a board restart interrupted),
    \`retry_sail_run(task)\` hands it back to Sail, which acts again on its next pass if there is still
