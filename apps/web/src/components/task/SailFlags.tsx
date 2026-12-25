@@ -104,12 +104,12 @@ export function SailFlags({ task }: { task: TaskDetail }) {
 }
 
 /** Why "merge it" isn't merging, under the chips and in line with them. The server words it (whyNotMerging). */
-function NotMergingNote({ notMerging: { reason, setting } }: { notMerging: NotMerging }) {
+function NotMergingNote({ notMerging: { reason, setting, orElse } }: { notMerging: NotMerging }) {
   const openSettings = useOpenSettings();
   const link = setting ? NOT_MERGING_SETTINGS[setting] : null;
   return (
     <p className="ps-26 pb-0.5 text-xs wrap-anywhere text-muted-foreground">
-      Not merging yet: {reason}.
+      Not merging yet: {reason}.{orElse ? ` Merge it yourself, or ${orElse}.` : null}
       {link ? (
         <>
           {" "}

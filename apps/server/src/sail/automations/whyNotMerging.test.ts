@@ -89,7 +89,7 @@ describe("why merge it isn't merging", () => {
     [
       "a base that isn't the default branch",
       { baseRef: "release/2" },
-      "PR #7 goes into release/2, and Sail only merges into main, the default branch. Merge it yourself, or change its base",
+      "PR #7 goes into release/2, and Sail only merges into main, the default branch",
     ],
     [
       "a fork",
@@ -104,7 +104,11 @@ describe("why merge it isn't merging", () => {
     ["a missing approval", { reviewDecision: "review_required" }, "it still needs an approving review"],
     ["an account that can't merge", { canMerge: false }, "the signed-in account can't merge it"],
   ])("gives the reason for %s", (_, over, reason) => {
-    expect(setup({ pr: over }).why()).toEqual({ reason, setting: null });
+    expect(setup({ pr: over }).why()).toEqual({
+      reason,
+      setting: null,
+      ...(over.baseRef ? { orElse: "change its base" } : {}),
+    });
   });
 
   it("says a base Sail never merges into before a switch, which wouldn't help", () => {
@@ -148,8 +152,10 @@ describe("why merge it isn't merging", () => {
     expect(why()).toBeUndefined();
     s.sail.start(run.id);
     s.sail.finish(run.id, { status: "failed", error: "refused", needsAttention: true });
-    expect(why()?.reason).toBe(
-      "Sail tried to merge PR #7 at its latest commit and couldn't. Merge it yourself, or push a fix",
+    expect(why()?.reason).toBe("Sail tried to merge PR #7 at its latest commit and couldn't");
+    expect(why()?.orElse).toBe("push a fix");
+    expect(renderTaskDetail(s.tasks.detail(task.id), undefined)).toContain(
+      "couldn't (the user can merge it by hand, or push a fix; never merge it with gh or git yourself)\n",
     );
     setPr({ headOid: SHA.replace("a", "b") });
     expect(why()).toBeUndefined();
@@ -211,6 +217,13 @@ describe("why merge it isn't merging", () => {
     expect(text()).not.toMatch(/merging (yet|it):/);
     setPr({ checks: "pending" });
     expect(text()).toContain("\nNot merging yet: its checks are pending\n");
+    // Merging by hand is the user's alone, so an agent isn't told to.
+    setPr({ baseRef: "release/2" });
+    expect(text()).toContain(
+      "the default branch (the user can merge it by hand, or change its base; never merge it with gh or git yourself)\n",
+    );
+    expect(text()).not.toContain("Merge it yourself");
+    setPr();
     merging("on", false);
     expect(text()).toContain(
       "\nSail isn't merging it: Into main is off for this project in Merge ready PRs (only the user can change that; merge_task_pr doesn't need it)\n",

@@ -165,7 +165,8 @@ which lets `merge_task_pr` merge the task's PR into the default branch. Agents s
 ([why](../decisions/0008-autopilot-engine.md)).
 `get_task` shows an "Auto-merge:" line when it is set, and under it why Sail isn't merging the task's open PR
 (`TaskDetail.notMerging`, [sail.md](sail.md#why-merge-it-isnt-merging)); for a switch that is off it adds that only the user can
-change it and that `merge_task_pr` doesn't need it. An epic can't have it. `merge_task_pr` also refuses while
+change it and that `merge_task_pr` doesn't need it, and where only a merge by hand would do (`orElse`) that this is the
+user's to do. An epic can't have it. `merge_task_pr` also refuses while
 anything else is at work on the task (an agent, a Sail run, a hand-over, or another merge) and names it. Its `self`
 argument is every id the caller linked itself by (session and T3 thread), left out of that check: the task's own agent
 is mid-turn while it asks. See

@@ -1323,7 +1323,8 @@ branches**, always on with it, for epics with integration delivery ([epics](epic
 <a id="why-merge-it-isnt-merging"></a>
 
 - **Why merge it isn't merging.** `whyNotMerging` (`automations/whyNotMerging.ts`) answers for one task what these
-  checks only act on: null, or a reason and the switch behind it. It is `TaskDetail.notMerging`, worked out with the
+  checks only act on: null, or a reason, the switch behind it, and `orElse` when only
+  the user merging by hand would do as it stands (the web says so; `get_task` tells the agent to leave that to the user). It is `TaskDetail.notMerging`, worked out with the
   detail, and shown under the **merge it** chip and by `get_task`. Only for a task with `autoMerge` on and an open or
   draft PR. In order: what no switch would help with (`yours`, or a base that isn't `PrSnapshot.defaultBranch`), then
   the switches (Sail paused, the automation off, paused by itself, Into main off, Preview;

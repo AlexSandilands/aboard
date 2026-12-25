@@ -16,6 +16,8 @@ import { mainRuns } from "./mergeIntoMain.ts";
 // makes, asked for one task, for the panel and get_task. It decides nothing about what merges.
 
 const because = (reason: string, setting: NotMerging["setting"] = null): NotMerging => ({ reason, setting });
+/** Sail won't merge it as it is: the user can by hand, or somebody does `orElse`. */
+const byHand = (reason: string, orElse: string): NotMerging => ({ reason, setting: null, orElse });
 
 /** The switch that keeps Merge ready PRs from merging the task, the widest first. */
 function switchedOff(services: Services, task: TaskSummary, toMain: boolean): NotMerging | null {
@@ -40,8 +42,8 @@ function switchedOff(services: Services, task: TaskSummary, toMain: boolean): No
 }
 
 /** What earlier merge runs at the PR's head leave to wait for, on a PR that is otherwise ready. */
-function afterTries(link: PrLink, runs: readonly SailRun[], key: string): string | null {
-  if (awaitsApproval(link, runs, SAIL_MERGE_EPIC_PRS, key)) return "it still needs an approving review";
+function afterTries(link: PrLink, runs: readonly SailRun[], key: string): NotMerging | null {
+  if (awaitsApproval(link, runs, SAIL_MERGE_EPIC_PRS, key)) return because("it still needs an approving review");
   const gaveUp = runs.some(
     (r) =>
       r.automation === SAIL_MERGE_EPIC_PRS &&
@@ -52,7 +54,7 @@ function afterTries(link: PrLink, runs: readonly SailRun[], key: string): string
       r.output?.retry !== true,
   );
   return gaveUp
-    ? `Sail tried to merge PR #${link.ref.number} at its latest commit and couldn't. Merge it yourself, or push a fix`
+    ? byHand(`Sail tried to merge PR #${link.ref.number} at its latest commit and couldn't`, "push a fix")
     : null;
 }
 
@@ -63,16 +65,16 @@ function intoMain(services: Services, task: TaskSummary, open: readonly PrLink[]
   const link = verdict.link ?? open[0]!;
   const { baseRef, defaultBranch, headOid } = link.snapshot ?? {};
   if (baseRef && defaultBranch && baseRef !== defaultBranch) {
-    return because(
-      `PR #${link.ref.number} goes into ${baseRef}, and Sail only merges into ${defaultBranch}, the default branch. Merge it yourself, or change its base`,
+    return byHand(
+      `PR #${link.ref.number} goes into ${baseRef}, and Sail only merges into ${defaultBranch}, the default branch`,
+      "change its base",
     );
   }
   const off = switchedOff(services, task, true);
   if (off) return off;
   if (verdict.kind === "wait") return because(verdict.reason);
   const runs = services.sail.runsForTask(task.id, 200);
-  const tried = afterTries(link, runs, mainRuns(runs, link.id, headOid!).key);
-  return tried === null ? null : because(tried);
+  return afterTries(link, runs, mainRuns(runs, link.id, headOid!).key);
 }
 
 function intoEpicBranch(
@@ -97,14 +99,13 @@ function intoEpicBranch(
   const changes = services.links.prChanges(into.map((l) => l.id));
   const reasons = into.map((link) => {
     const timing = { now, headSince: headSeenSince(link, changes.get(link.id)) };
-    return (
-      notMergeable(services, task, link, branch, runs, timing) ??
-      afterTries(link, runs, mergeRuns(runs, link.id, link.snapshot!.headOid!).key)
-    );
+    const reason = notMergeable(services, task, link, branch, runs, timing);
+    return reason === null
+      ? afterTries(link, runs, mergeRuns(runs, link.id, link.snapshot!.headOid!).key)
+      : because(reason);
   });
   // One that can merge is merging.
-  const reason = reasons.includes(null) ? null : reasons[0]!;
-  return reason === null ? null : because(reason);
+  return reasons.includes(null) ? null : reasons[0]!;
 }
 
 /**
