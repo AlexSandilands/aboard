@@ -274,9 +274,10 @@ A line under the chips shows only for a warning or an error, never a hint, and t
   "New T3 Code thread on engine…", disabled with the same reason. A runner too old to say counts as able: the launch
   then says.
 
-A Backlog task set to run on another machine shows no line: any thread or session hands it to that machine first and
-runs there ([hand-over at launch](fleet.md#choosing-the-machine)), as the chip already says. The machine menu is called
-**Run on** wherever it appears in a task's flow.
+A Backlog or Planned task set to run on another machine shows no line: any thread or session hands it to that machine
+first and runs there ([hand-over at launch](fleet.md#choosing-the-machine)), as the chip already says. So the two lines
+about a Planned task above show only for a task that isn't handed over at launch (`atLaunch` false), which no task is
+today. The machine menu is called **Run on** wherever it appears in a task's flow.
 
 **Loading.** The options (models, refs, defaults) come from T3, so they take a moment. The prompt, the image button and
 **Plan with me** work straight away; the model, effort, access, workspace and branch controls show skeletons until the
