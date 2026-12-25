@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { taskLabel, type TaskStatus } from "@repo/contracts";
+import { approvingFrom, taskLabel, type TaskStatus } from "@repo/contracts";
 import { afterEach, describe, expect, it } from "vitest";
 import { reviewOnMachine } from "../fleet/cortex/reviewOnMachine.ts";
 import { createReviewFallbacks } from "../integrations/reviewFallbacks.ts";
@@ -255,6 +255,45 @@ describe("picking a machine for a started task that has none", () => {
     expect(s.holder(id)).toBeNull();
     await pick(s.services.tasks.detail(id).gate!.version!);
     expect(s.holder(id)).toBe("engine");
+  });
+
+  it("approves nothing that was changed after the menu was opened", async () => {
+    const s = await setup();
+    const version = (id: string) => s.services.tasks.detail(id).gate?.version;
+    // What the panel sends: the text read as the menu opened, on the machine shown now.
+    const pick = (id: string, read: string | null | undefined) =>
+      asOwner(() => s.board.integrations.chooseRunOn(id, s.machine.id, "user", approvingFrom(read, version(id))));
+
+    const { id: waiting } = s.services.tasks.create({ projectId: s.project.id, title: "Not read yet", plan });
+    asOwner(() => s.services.tasks.move(waiting, { status: "in_progress" }, "user"));
+    // One that needed nothing as the menu opened, and does since.
+    const approved = dragged(s, "in_progress");
+    for (const id of [waiting, approved]) {
+      const read = version(id);
+      expect(read == null).toBe(id === approved);
+      s.services.tasks.update(id, { description: "Do something else" }, "claude");
+      expect(version(id)).toBeTruthy();
+      expect(version(id)).not.toBe(read);
+      await expect(pick(id, read)).rejects.toMatchObject({ code: "CONFLICT" });
+      expect(s.services.tasks.summary(id)).toMatchObject({ runOn: null, hold: null });
+      // Read again, it goes.
+      await pick(id, version(id));
+      expect(s.holder(id)).toBe("engine");
+    }
+  });
+
+  it("is refused to anyone but the user on the machine its project or epic runs on too", async () => {
+    const s = await setup();
+    const onProject = dragged(s, "in_progress");
+    asOwner(() => s.services.projects.update(s.project.id, { runOn: s.machine.id }));
+    const epic = asOwner(() => s.services.tasks.create({ projectId: s.project.id, title: "Group", kind: "epic" }));
+    asOwner(() => s.services.tasks.setRunOn(epic.id, s.machine.id, "user"));
+    const onEpic = s.planned({ epicId: epic.id });
+    asOwner(() => s.services.tasks.move(onEpic, { status: "review" }, "user"));
+    for (const id of [onProject, onEpic]) {
+      await expect(s.pick(id, s.machine.id)).rejects.toMatchObject({ code: "NEEDS_APPROVAL" });
+      expect(s.services.tasks.summary(id)).toMatchObject({ runOn: null, hold: null });
+    }
   });
 
   it("is the user's alone, and a finished task stays as it is", async () => {

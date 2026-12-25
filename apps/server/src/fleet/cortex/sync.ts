@@ -500,6 +500,7 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
       const { picked } = opts;
       if (!picked) return place(task, machineId, actor, opts);
       return services().holds.inOneWrite(() => {
+        services().approvals.assertMayPlace(taskId);
         services().approvals.start(taskId, { seen: picked.approving, machineId });
         services().tasks.setRunOn(taskId, machineId, actor, { placing: true });
         return place(task, machineId, actor, opts);

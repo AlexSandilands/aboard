@@ -1,5 +1,6 @@
 import {
   ANY_MACHINE,
+  approvingFrom,
   machineWait,
   RUN_HERE,
   taskLabel,
@@ -334,9 +335,11 @@ function useTaskRunOnMenu(
   placeable = false,
 ) {
   const label = taskLabel(task);
+  // The version the owner saw as the menu opened: a pick doesn't approve what an agent changed under it since.
+  const [read, setRead] = useState(task.gate?.version);
   const setRunOn = useSetRunOn(task.id, {
     handOver,
-    approving: task.gate?.version ?? undefined,
+    approving: approvingFrom(read, task.gate?.version),
     ...(handOver ? { errorTitle: `${label}'s machine wasn't changed` } : {}),
   });
   // Each machine's Projects view is read once the pointer or focus reaches the chip, not by every open panel: it
@@ -373,7 +376,11 @@ function useTaskRunOnMenu(
     dialog: setUp.dialog,
     pending: setRunOn.isPending,
     triggerProps: { onPointerEnter: warmUp, onFocus: warmUp },
-    onOpenChange: (open: boolean) => open && warmUp(),
+    onOpenChange: (open: boolean) => {
+      if (!open) return;
+      setRead(task.gate?.version);
+      warmUp();
+    },
   };
 }
 
