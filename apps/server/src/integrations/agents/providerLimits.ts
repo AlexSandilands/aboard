@@ -358,7 +358,7 @@ export function claudeLimits(stdout: string): Read {
 
 export interface ProviderLimitsService {
   /**
-   * Every enabled provider's limits, in the user's Providers order. A read is kept for five minutes; `refresh` reads
+   * Every enabled provider's limits, in the Providers page's order. A read is kept for five minutes; `refresh` reads
    * again unless the last refresh was under a minute ago. A read still running is joined, never started twice.
    */
   read(opts?: { refresh?: boolean }): Promise<ProviderLimitsResponse>;

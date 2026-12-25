@@ -72,8 +72,6 @@ export const TABLE_RULES: Readonly<Record<string, TableRule>> = {
   machine_uptime: "stays",
   // What each machine last said of its agent CLIs here.
   machine_reports: "stays",
-  // What each machine gets of the board's skills here.
-  machine_skills: "stays",
   // What the machines said was made in the project, and how far each was read: the other board reads its machines
   // again from the start (stats.md#commits), and these go with the project's row here.
   machine_commits: "stays",

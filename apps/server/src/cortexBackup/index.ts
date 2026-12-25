@@ -27,7 +27,6 @@ import { messageOf, type Logger } from "../integrations/util.ts";
 import { createServerSecretsService } from "../services/access/secrets.ts";
 import { MACHINE_INFO_FILE, writeDumpDir } from "../services/backup/files.ts";
 import { writeRepoIndex } from "../services/backup/repo.ts";
-import { SAIL_LAST_PLACES_KEY } from "../services/sailKeys.ts";
 import { GENERAL_PROJECT_KEY } from "../services/projects.ts";
 import { createRestoring, type Restoring } from "./restore.ts";
 import { CLONE_FOLDER, CLONE_ID_FILE, NO_BACKUP, patchBackupState, readBackupState, SAVED_BY_FILE } from "./state.ts";
@@ -569,8 +568,8 @@ function isAsNew({ manifest: _manifest, counters: _counters, settings, projects,
     projects.every((project) => project.updated_at === project.created_at) &&
     settings.every(
       ({ key, value_json }) =>
-        // The server keeps these itself, and starts with an empty list of providers.
-        key === GENERAL_PROJECT_KEY || key === SAIL_LAST_PLACES_KEY || value_json === "[]",
+        // The server keeps this itself, and starts with an empty list of providers.
+        key === GENERAL_PROJECT_KEY || value_json === "[]",
     )
   );
 }

@@ -178,12 +178,10 @@ function PeoplePills({
  */
 export function ReviewPrsProjects({
   automation,
-  everywhereMode,
   where,
   flush,
 }: {
   automation: SailAutomation;
-  everywhereMode: "on" | "preview";
   where: ReturnType<typeof useWhere>;
   flush: boolean;
 }) {
@@ -219,7 +217,7 @@ export function ReviewPrsProjects({
     label,
     isOn: (id) => sourceOn(scopes, id, key),
     onToggle: (id, on) => save(sourceRowWrites(scopes, id, key, on)),
-    onHeader: (on) => save(sourceHeaderWrites(scopes, key, on, everywhereMode)),
+    onHeader: (on) => save(sourceHeaderWrites(scopes, key, on)),
     headerLoss: (on) => sourceHeaderLoss(scopes, shown, key, on),
     // With the other source still on, the click doesn't switch the automation off here either.
     staysOn: boardSourceOn(scopes, key === "ownPrs" ? "otherPrs" : "ownPrs") ? null : staysOn,

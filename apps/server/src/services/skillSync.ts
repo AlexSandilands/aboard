@@ -16,7 +16,7 @@ import { promptHash } from "./suggestions.ts";
 // The machine's side of the board's skills (docs/features/mcp.md#the-boards-skills): Cortex sends the whole list a
 // machine should have (`skills.sync`), and a run the skill its automation names; this writes them into each agent
 // app's global skill folder. Only a copy that is still as the board last wrote it is ever rewritten or taken away, so
-// one the user changed on the machine stays theirs until Overwrite, and the app's other skills are never touched.
+// one the user changed on the machine stays theirs until Cortex says to write over it, and the app's other skills are never touched.
 
 /**
  * In the board's own settings here: what the board installed where. Each board of the server keeps its own, so one
@@ -31,7 +31,7 @@ interface Installed {
   files: string[];
   /**
    * The folder was there before the board's first copy (one the user made, adopted because its text was the same, or
-   * written over with Overwrite): taking the skill away only forgets it, so a skill the board never made isn't deleted.
+   * written over): taking the skill away only forgets it, so a skill the board never made isn't deleted.
    */
   adopted?: boolean;
 }
@@ -87,8 +87,11 @@ export interface SkillSyncService {
   sync(args: { skills: SyncedSkill[]; harnesses: SkillSyncHarness[]; overwrite: string[] }): SkillsSyncResult;
   /** Before a run: installs the skills it uses, as `sync` would, and takes nothing away. Never throws. */
   install(args: { skills: SyncedSkill[]; harnesses: SkillSyncHarness[] }): void;
-  /** `skill.read`: one of this machine's own skills, by name; null when it has none, or one too long to send. */
-  read(name: string): { name: string; body: string } | null;
+  /**
+   * `skill.read`: one of this machine's own skills, by name, or the copy one agent app has; null when there is none, or
+   * one too long to send.
+   */
+  read(name: string, harness?: SkillSyncHarness): { name: string; body: string } | null;
 }
 
 export function createSkillSyncService(
@@ -266,8 +269,10 @@ export function createSkillSyncService(
       save(installs);
     },
 
-    read(name) {
-      const body = readInstalledSkill(opts.userHome, name);
+    read(name, harness) {
+      const body = harness
+        ? readText(join(folderOf(harness, name), "SKILL.md"))
+        : readInstalledSkill(opts.userHome, name);
       if (body === null || body.length > SKILL_BODY_MAX || !body.trim()) return null;
       return { name, body };
     },

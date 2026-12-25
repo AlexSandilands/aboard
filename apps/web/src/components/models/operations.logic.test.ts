@@ -1,12 +1,6 @@
-import { OperationId, OPERATIONS, type OperationSettings } from "@repo/contracts";
+import { OPERATIONS, type OperationSettings } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
-import {
-  boardPickerRows,
-  boardPickerValue,
-  boardUpdate,
-  OPERATION_DESCRIPTIONS,
-  OPERATION_GROUPS,
-} from "./operations.logic";
+import { boardPickerRows, boardPickerValue, boardUpdate } from "./operations.logic";
 
 const settings = (over: Partial<OperationSettings> = {}): OperationSettings => ({
   modelTiers: {
@@ -20,15 +14,6 @@ const settings = (over: Partial<OperationSettings> = {}): OperationSettings => (
   ...over,
 });
 
-describe("OPERATION_GROUPS", () => {
-  it("puts every operation in exactly one group, each with a description", () => {
-    const listed = OPERATION_GROUPS.flatMap((group) => group.operations);
-    expect([...listed].sort()).toEqual([...OperationId.options].sort());
-    expect(new Set(listed).size).toBe(listed.length);
-    for (const op of listed) expect(OPERATION_DESCRIPTIONS[op]).toBeTruthy();
-  });
-});
-
 describe("boardPickerRows", () => {
   it("offers the task's own model apart from Default where the default is a tier", () => {
     const rows = boardPickerRows("boardReviewer", settings());
@@ -39,12 +24,12 @@ describe("boardPickerRows", () => {
   it("offers only Default where it already is the task's own model, or there is no task", () => {
     expect(boardPickerRows("taskRun", settings()).inherit).toBeNull();
     expect(boardPickerRows("taskRun", settings()).unset.detail).toBe("The task's own model");
-    expect(boardPickerRows("ask", settings()).inherit).toBeNull();
+    expect(boardPickerRows("issueImport", settings()).inherit).toBeNull();
   });
 
   it("names the default in Default's detail, not what the board saved", () => {
-    const saved = settings({ operationModels: { ask: { tier: "deep" } } });
-    expect(boardPickerRows("ask", saved).unset.detail).toBe("Claude Code · haiku");
+    const saved = settings({ operationModels: { issueImport: { tier: "deep" } } });
+    expect(boardPickerRows("issueImport", saved).unset.detail).toBe("Claude Code · haiku");
   });
 });
 
@@ -52,15 +37,15 @@ describe("boardPickerValue", () => {
   it("keeps a saved inherit where it differs from Default, and reads it as Default elsewhere", () => {
     expect(boardPickerValue("boardReviewer", { boardReviewer: "inherit" })).toBe("inherit");
     expect(boardPickerValue("taskRun", { taskRun: "inherit" })).toBeNull();
-    expect(boardPickerValue("ask", { ask: "inherit" })).toBeNull();
-    expect(boardPickerValue("ask", { ask: { tier: "deep" } })).toEqual({ tier: "deep" });
-    expect(boardPickerValue("ask", {})).toBeNull();
+    expect(boardPickerValue("issueImport", { issueImport: "inherit" })).toBeNull();
+    expect(boardPickerValue("issueImport", { issueImport: { tier: "deep" } })).toEqual({ tier: "deep" });
+    expect(boardPickerValue("issueImport", {})).toBeNull();
   });
 });
 
 describe("boardUpdate", () => {
   it("removes the board's setting for Default and saves anything else", () => {
-    expect(boardUpdate("ask", null)).toEqual({ ask: null });
+    expect(boardUpdate("issueImport", null)).toEqual({ issueImport: null });
     expect(boardUpdate("prReview", OPERATIONS.prReview.default)).toEqual({ prReview: { tier: "standard" } });
   });
 });

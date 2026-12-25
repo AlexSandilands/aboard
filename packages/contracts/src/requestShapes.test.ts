@@ -73,19 +73,23 @@ describe("each offered provider, chosen for the user's own MCP servers, runs eve
 
   for (const harness of HEADLESS_HARNESSES) {
     it(`runs them on ${AGENT_HARNESSES[harness].label} with every provider on, and refuses them on the others`, () => {
+      const mcpProvider = { provider: harness, where: "set on this automation" };
       const all: OperationSettings = {
         ...alone(harness),
         providers: HEADLESS_HARNESSES.map((id) => ({ id, enabled: true })),
-        mcpProvider: harness,
       };
       for (const id of usesThem) {
-        const resolved = resolveOperationModel(REQUEST_SHAPES[id].operation, { needs: requestNeeds(id) }, all);
+        const resolved = resolveOperationModel(
+          REQUEST_SHAPES[id].operation,
+          { needs: requestNeeds(id), mcpProvider },
+          all,
+        );
         expect(resolved, `${harness} and ${id}`).toMatchObject({ ok: true, provider: harness });
         for (const other of HEADLESS_HARNESSES.filter((h) => h !== harness)) {
           const typed = resolveOperationModel(
             REQUEST_SHAPES[id].operation,
-            { needs: requestNeeds(id) },
-            { ...all, operationModels: { [REQUEST_SHAPES[id].operation]: { provider: other, model: "m" } } },
+            { needs: requestNeeds(id), mcpProvider, automation: [{ provider: other, model: "m" }] },
+            all,
           );
           expect(typed, `${id} typed on ${other}`).toMatchObject({
             ok: false,

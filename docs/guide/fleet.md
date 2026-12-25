@@ -202,7 +202,7 @@ A project can need more than the machine's own tools: a pnpm or Node version, a 
   (`["sh", "scripts/verify.sh"]`, not `["pnpm", "verify"]`): a pull request that edits a script the file names gets a
   new review rather than vouching for itself with its own version ([Review PRs](sail.md#review-prs)). The page shows its last run: on which machine and PR, whether it passed, and
   the end of its output when it failed.
-- The agent's run uses **Project checklists** in Settings › Models (the light tier unless you choose another)
+- The agent's run uses the Light tier (Settings › Models),
   and its cost shows in Usage. Turn the checklist off with its switch to stop the checks and hide them.
 
 ### T3 Code on the machine

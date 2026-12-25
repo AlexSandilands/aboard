@@ -1,6 +1,12 @@
-import type { AgentModelsStatus, ProviderSetting, ProvidersStatus, T3IntegrationStatus } from "@repo/contracts";
+import type {
+  AgentModelsStatus,
+  ProviderId,
+  ProviderSetting,
+  ProvidersStatus,
+  T3IntegrationStatus,
+} from "@repo/contracts";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createTestHarness } from "../../test/harness.ts";
@@ -217,6 +223,7 @@ describe("providers: Claude Code", () => {
       scope: "user",
       name: "tasks",
       detail: "Connected",
+      freeName: "cortex",
     });
   });
 
@@ -311,6 +318,35 @@ describe("providers: Claude Code local scope", () => {
     expect(mcp?.detail).toContain("--scope user");
     expect(JSON.stringify(mcp)).not.toContain("secret");
   });
+
+  const entry = (name: string) => ({ mcpServers: { [name]: { type: "http", url: "http://localhost:4317/mcp" } } });
+  const scoped = async (files: { user?: string; project?: string }, get: string) => {
+    const names = [files.project, files.user].filter((name) => name !== undefined);
+    const { svc } = service({
+      claudeMcp: (_exe, args) =>
+        Promise.resolve(
+          args[1] === "get" ? get : names.map((n) => `${n}: http://localhost:4317/mcp (HTTP) - ✓ Connected`).join("\n"),
+        ),
+      readFile: (path) => {
+        if (path.endsWith(".claude.json")) return JSON.stringify(files.user ? entry(files.user) : {});
+        return path.endsWith(".mcp.json") && files.project ? JSON.stringify(entry(files.project)) : null;
+      },
+    });
+    return claudeOf(await svc.status()).mcp;
+  };
+
+  it("says when it is only in the home folder's .mcp.json, also where the CLI doesn't state the scope", async () => {
+    const project = { registered: true, scope: "project", name: "shared" };
+    expect(
+      await scoped({ project: "shared" }, "shared:\n  Scope: Project config (shared via .mcp.json)\n"),
+    ).toMatchObject(project);
+    expect(await scoped({ project: "shared" }, "nothing here")).toMatchObject(project);
+  });
+
+  it("takes the user's own entry over a project's listed beside it", async () => {
+    const mcp = await scoped({ project: "shared", user: "mine" }, "  Scope: Project config\n");
+    expect(mcp).toMatchObject({ registered: true, connected: true, scope: "user", name: "mine" });
+  });
 });
 
 describe("providers: Copilot CLI", () => {
@@ -371,9 +407,18 @@ describe("providers: Codex", () => {
     ]);
   });
 
+  it("reads them however TOML lets them be written, and nothing from a config that isn't valid", () => {
+    const toml = "[mcp_servers.'a'] # mine\nurl = 'http://a/mcp'\n[mcp_servers]\nb = { url = \"http://b/mcp\" }\n";
+    expect(codexMcpEntries(toml)).toEqual([
+      { name: "a", url: "http://a/mcp" },
+      { name: "b", url: "http://b/mcp" },
+    ]);
+    expect(codexMcpEntries("[mcp_servers.a\n")).toEqual([]);
+  });
+
   it("finds the board in config.toml under CODEX_HOME", async () => {
     const read = (p: string) => (p.replace(/\\/g, "/") === "/x/config.toml" ? TOML : null);
-    const { svc } = service({ readFile: read }, { env: { CODEX_HOME: "/x" } });
+    const { svc } = service({ readFile: read }, { env: { CODEX_HOME: "/x" }, userHome: homedir() });
     const codex = providerOf(await svc.status(), "codex");
     expect(codex.cli).toMatchObject({ found: true, path: "/bin/codex" });
     expect(codex.mcp).toMatchObject({ registered: true, name: "my board", scope: "user" });
@@ -813,20 +858,6 @@ describe("GET /api/providers", () => {
   });
 });
 
-describe("GET /api/providers/:id/mcp-servers", () => {
-  it("answers with the servers that provider's CLI lists, null when it can't say, and refuses an unknown one", async () => {
-    const h = createTestHarness({
-      role: "runner",
-      integrations: {
-        listUserMcpServers: (provider) => Promise.resolve(provider === "codex" ? ["jira", "github"] : null),
-      },
-    });
-    expect(await (await h.request("/api/providers/codex/mcp-servers")).json()).toEqual({ servers: ["jira", "github"] });
-    expect(await (await h.request("/api/providers/antigravity/mcp-servers")).json()).toEqual({ servers: null });
-    expect((await h.request("/api/providers/nope/mcp-servers")).status).toBe(400);
-  });
-});
-
 describe("GET /api/providers: T3 Code started after the board", () => {
   const homes: string[] = [];
   afterEach(() => {
@@ -892,5 +923,44 @@ describe("providers: the CLI-only answer", () => {
     await svc.status();
     expect(version).toHaveBeenCalledTimes(4);
     expect(claudeMcp).toHaveBeenCalled();
+  });
+});
+
+describe("providers: an entry switched off, and a free name", () => {
+  const board = "http://localhost:4317/mcp";
+  const CODEX = (off: string) =>
+    `[mcp_servers.cortex]\nurl = "https://ai.example.com/mcp"\n[mcp_servers.tasks]\nurl = "${board}"\n${off}`;
+  const AGY = (off: object) =>
+    JSON.stringify({
+      mcpServers: { cortex: { serverUrl: "https://ai.example.com/mcp" }, tasks: { serverUrl: board, ...off } },
+    });
+  const mcpOf = async (id: ProviderId, file: string, text: string | null) =>
+    providerOf(
+      await service({ readFile: (path) => (path.replace(/\\/g, "/").endsWith(file) ? text : null) }).svc.status(),
+      id,
+    ).mcp;
+
+  it.each([
+    ["codex", ".codex/config.toml", CODEX("enabled = false\n"), CODEX("enabled = true\n")],
+    ["antigravity", "config/mcp_config.json", AGY({ disabled: true }), AGY({ disabled: false })],
+  ] as const)("doesn't count the board %s has switched off, and says so", async (id, file, off, on) => {
+    expect(await mcpOf(id, file, off)).toMatchObject({
+      registered: false,
+      switchedOff: "tasks",
+      detail: expect.stringContaining('has the board as "tasks", but it\'s switched off there'),
+    });
+    const active = await mcpOf(id, file, on);
+    expect(active).toMatchObject({ registered: true, name: "tasks" });
+    expect(active!.switchedOff).toBeUndefined();
+  });
+
+  it("says a name nothing there has, and none for a config it can't read", async () => {
+    expect((await mcpOf("codex", ".codex/config.toml", CODEX("")))!.freeName).toBe("cortex-2");
+    expect((await mcpOf("codex", ".codex/config.toml", null))!.freeName).toBe("cortex");
+    expect((await mcpOf("codex", ".codex/config.toml", "[mcp_servers.cortex\n"))!.freeName).toBeUndefined();
+    expect((await mcpOf("antigravity", "config/mcp_config.json", AGY({})))!.freeName).toBe("cortex-2");
+    expect((await mcpOf("antigravity", "config/mcp_config.json", "{ not json"))!.freeName).toBeUndefined();
+    const claude = JSON.stringify({ mcpServers: { cortex: { url: "https://ai.example.com/mcp" } } });
+    expect((await mcpOf("claude-code", ".claude.json", claude))!.freeName).toBe("cortex-2");
   });
 });

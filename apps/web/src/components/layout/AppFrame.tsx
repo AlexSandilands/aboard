@@ -10,6 +10,7 @@ import { useProjectIds } from "~/state/queries";
 import { useProjectScope } from "~/state/ui";
 import { useCloseTask, useProjectFilter, useSelectedTaskId, useTaskExpanded } from "~/components/board/boardNavigation";
 import { useSettingsBack } from "~/components/settings/shell/SettingsShell";
+import { RunsWindow } from "~/components/sail/RunsWindow";
 import { useInSocial, useLeaveSocial } from "~/components/social/useSocialNavigation";
 import { useSidebar } from "~/components/ui/sidebar";
 import { AppLayout } from "./AppLayout";
@@ -63,6 +64,7 @@ function OpenBoard() {
       <CloseSheetOnWindow windowOpen={windowOpen} />
       {showsBoard(pathname) ? <AppLayout /> : null}
       <Outlet />
+      <RunsWindow />
     </AppShell>
   );
 }

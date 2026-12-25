@@ -28,14 +28,11 @@ export function SplitCard({
   list,
   children,
   detailOpen,
-  wideList = false,
   panes,
 }: {
   list: ReactNode;
   children: ReactNode;
   detailOpen?: boolean;
-  /** A wider list column, for rows that end in a label of their own (a custom hand-off's "No dialog"). */
-  wideList?: boolean;
   /**
    * What is selected, for a list too long to scroll with the page: side by side, the list and the detail each scroll by
    * themselves, within the scroller's height (`SettingsScroller`'s `fit`). The detail starts at its top for each.
@@ -45,14 +42,7 @@ export function SplitCard({
   const oneAtATime = detailOpen !== undefined;
   return (
     <div className="@container/split">
-      <SettingsGroup
-        className={cn(
-          "overflow-hidden @min-[48rem]/split:grid [&>*+*]:border-t-0",
-          wideList
-            ? "@min-[48rem]/split:grid-cols-[19rem_minmax(0,1fr)]"
-            : "@min-[48rem]/split:grid-cols-[16rem_minmax(0,1fr)]",
-        )}
-      >
+      <SettingsGroup className="overflow-hidden @min-[48rem]/split:grid @min-[48rem]/split:grid-cols-[16rem_minmax(0,1fr)] [&>*+*]:border-t-0">
         <div
           className={cn(
             "border-b border-border/60 bg-muted/10 @min-[48rem]/split:border-r @min-[48rem]/split:border-b-0",

@@ -1,16 +1,27 @@
 // Settings → Skills: the skills the board holds and sends to every machine (docs/features/mcp.md#the-boards-skills).
-// The same split card as Providers: the skills down the left in groups (built in, yours, from automations), the
-// selected one's text and its switch on each machine on the right. Under it, how each machine stands with them, and
-// the AGENTS.md snippet for agents that read no skills.
+// The same split card as Providers: the skills down the left in groups, each with its switch and coloured by where it
+// came from, and the picked one on the right, its text behind a button. Under it, the AGENTS.md snippet for agents that
+// read no skills.
 import {
   BOARD_AGENTS_SNIPPET,
   parseSkillFrontmatter,
+  withFrontmatterName,
   type BoardSkill,
-  type MachineSkillMode,
   type MachineSkillSync,
 } from "@repo/contracts";
-import { BookOpenIcon, FileUpIcon, PlusIcon } from "lucide-react";
+import {
+  BookOpenIcon,
+  BookUserIcon,
+  CopyPlusIcon,
+  FileTextIcon,
+  FileUpIcon,
+  PlusIcon,
+  RefreshCwIcon,
+} from "lucide-react";
 import { useRef, useState } from "react";
+import { EditingControls } from "~/components/layout/OfflineBanner";
+import { SailIcon } from "~/components/sail/SailIcon";
+import { ScriptEditor } from "~/components/sail/ScriptEditor";
 import { ConfirmDialog } from "~/components/task/ConfirmDialog";
 import { Button } from "~/components/ui/button";
 import {
@@ -24,31 +35,47 @@ import {
   DialogTitle,
 } from "~/components/ui/dialog";
 import { Input } from "~/components/ui/input";
-import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "~/components/ui/select";
+import { Switch } from "~/components/ui/switch";
 import { Textarea } from "~/components/ui/textarea";
 import { toastManager } from "~/components/ui/toast";
 import { formatRelativeTimeLabel } from "~/lib/timestampFormat";
 import { cn } from "~/lib/utils";
+import { useReadOnly } from "~/state/connection";
+import { useCustomAutomations } from "~/state/customAutomations";
+import { useFleet } from "~/state/fleet";
+import { useBoard, useSailOverview, useSailScope, useSettings } from "~/state/queries";
 import {
   useAddSkill,
+  useKeepMachineSkill,
   useRemoveSkill,
-  useSetMachineSkill,
   useSkillLibrary,
   useSkillSync,
+  useSwitchSkill,
+  useSyncEveryMachine,
   useSyncMachineSkills,
   useUpdateSkill,
 } from "~/state/skills";
 import { useSettingsNav } from "~/state/ui";
-import { useFleet } from "~/state/fleet";
 import {
-  SETTINGS_PICKER_WIDTH,
+  SettingsLink,
   SettingsNote,
   SettingsRow,
   SettingsSection,
   SettingsSectionHeader,
-  SettingsSubsection,
   StatusDot,
 } from "../shell/settingsLayout";
+import {
+  changedOn,
+  duplicateName,
+  keepChoices,
+  machineSkillLine,
+  pickedSkill,
+  showsMachines,
+  skillGroups,
+  skillOfTarget,
+  skillRowId,
+  usedBy,
+} from "./skills.logic";
 import {
   DetailBody,
   DetailHeader,
@@ -59,26 +86,45 @@ import {
   SplitListGroup,
   SplitListItem,
 } from "./SplitCard";
-import { differing, machineMode, pickedSkill, skillGroups, skillOfTarget, skillRowId, syncLine } from "./skills.logic";
 
 const NO_SKILLS: BoardSkill[] = [];
 const NO_SYNCS: MachineSkillSync[] = [];
 
-const SOURCE_LINES: Record<BoardSkill["source"], string> = {
-  builtin: "Comes with the app, and changes with each update.",
-  user: "Yours: added here.",
-  automation: "Brought by an automation you imported or said yes to.",
+/** How a skill looks by where it came from, and what that means for it. */
+const LOOK: Record<BoardSkill["source"], { icon: typeof BookOpenIcon; tile: string; line: string }> = {
+  builtin: {
+    icon: BookOpenIcon,
+    tile: "bg-info/12 text-info-foreground dark:bg-info/20",
+    line: "Comes with the app and updates with it.",
+  },
+  user: {
+    icon: BookUserIcon,
+    tile: "bg-success/12 text-success-foreground dark:bg-success/20",
+    line: "Yours. Edit it here and every machine gets it.",
+  },
+  automation: {
+    icon: SailIcon,
+    tile: "bg-warning/14 text-warning-foreground dark:bg-warning/20",
+    line: "Came with an automation. Edit it here and every machine gets it.",
+  },
 };
 
-const MODES: ReadonlyArray<{ value: MachineSkillMode; label: string }> = [
-  { value: "default", label: "The board's text" },
-  { value: "off", label: "Off" },
-  { value: "override", label: "Its own text" },
-];
+function SkillTile({ source, large = false }: { source: BoardSkill["source"]; large?: boolean }) {
+  const { icon: Icon, tile } = LOOK[source];
+  return (
+    <span
+      aria-hidden
+      className={cn("inline-flex shrink-0 items-center justify-center rounded-lg", large ? "size-10" : "size-7", tile)}
+    >
+      <Icon className={large ? "size-5" : "size-4"} />
+    </span>
+  );
+}
 
 export function SkillsSection() {
   const skills = useSkillLibrary().data ?? NO_SKILLS;
   const syncs = useSkillSync().data ?? NO_SYNCS;
+  const flip = useSwitchSkill();
   const [adding, setAdding] = useState(false);
   const [picked, setPicked] = useState<string | null>(() =>
     skillOfTarget(decodeURIComponent(window.location.hash.slice(1))),
@@ -94,65 +140,73 @@ export function SkillsSection() {
   const selected = pickedSkill(skills, picked);
 
   return (
-    <SettingsSubsection id="agents.skills">
-      <section id="agents.skills.library" className="scroll-mt-4 space-y-2.5">
-        <SettingsSectionHeader title="Skills" />
+    <>
+      <section id="agents.skills" className="scroll-mt-4 space-y-2.5">
+        <SettingsSectionHeader
+          title="Skills"
+          headerAction={
+            <EditingControls>
+              <SyncButton syncs={syncs} />
+            </EditingControls>
+          }
+        />
         <SplitCard
           list={
-            <SplitList label="The board's skills">
+            <SplitList label="Skills">
               {skillGroups(skills).map((group) => (
                 <SplitListGroup key={group.source} label={group.label}>
-                  {group.skills.map((skill) => (
-                    <SplitListItem
-                      key={skill.name}
-                      id={skillRowId(skill.name)}
-                      icon={<BookOpenIcon aria-hidden className="size-4 text-muted-foreground" />}
-                      title={skill.name}
-                      subtitle={skill.description ?? undefined}
-                      selected={selected?.name === skill.name}
-                      onSelect={() => setPicked(skill.name)}
-                    />
-                  ))}
+                  {group.skills.map((skill) => {
+                    const changed = skill.on ? changedOn(skill, syncs) : [];
+                    return (
+                      <SplitListItem
+                        key={skill.name}
+                        id={skillRowId(skill.name)}
+                        icon={<SkillTile source={skill.source} />}
+                        title={skill.name}
+                        subtitle={
+                          changed.length > 0 ? (
+                            <span className="text-warning-foreground">
+                              Changed on {changed.map((sync) => sync.machineName).join(", ")}
+                            </span>
+                          ) : (
+                            (skill.description ?? undefined)
+                          )
+                        }
+                        dimmed={!skill.on}
+                        selected={selected?.name === skill.name}
+                        onSelect={() => setPicked(skill.name)}
+                        trailing={
+                          <EditingControls>
+                            <Switch
+                              size="sm"
+                              aria-label={`${skill.name} on`}
+                              checked={skill.on}
+                              onCheckedChange={(on) => flip.mutate({ name: skill.name, on })}
+                            />
+                          </EditingControls>
+                        }
+                      />
+                    );
+                  })}
                 </SplitListGroup>
               ))}
-              <SplitListAction
-                icon={<PlusIcon className="size-4" />}
-                label="Add skill"
-                onClick={() => setAdding(true)}
-              />
+              <EditingControls className="shrink-0">
+                <SplitListAction
+                  icon={<PlusIcon className="size-4" />}
+                  label="Add skill"
+                  onClick={() => setAdding(true)}
+                />
+              </EditingControls>
             </SplitList>
           }
         >
           {selected ? (
-            <SkillDetail key={selected.name} skill={selected} syncs={syncs} onRemoved={() => setPicked(null)} />
+            <SkillDetail key={selected.name} skill={selected} skills={skills} syncs={syncs} onPick={setPicked} />
           ) : (
-            <SettingsNote>Loading the board's skills…</SettingsNote>
+            <SettingsNote>Loading skills…</SettingsNote>
           )}
         </SplitCard>
       </section>
-      <MachinesSection syncs={syncs} />
-      <SettingsSection id="agents.skills.snippet" title="For agents without skills">
-        <SettingsRow
-          title="AGENTS.md snippet"
-          description="For an agent that reads no skills: paste it into your AGENTS.md. It lives in your own file, so the board can't keep it current."
-          control={
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={async () => {
-                try {
-                  await navigator.clipboard.writeText(BOARD_AGENTS_SNIPPET);
-                  toastManager.add({ type: "success", title: "Copied snippet" });
-                } catch {
-                  toastManager.add({ type: "error", title: "Couldn't copy snippet" });
-                }
-              }}
-            >
-              Copy snippet
-            </Button>
-          }
-        />
-      </SettingsSection>
       <AddSkillDialog
         open={adding}
         onOpenChange={setAdding}
@@ -161,223 +215,310 @@ export function SkillsSection() {
           setAdding(false);
         }}
       />
-    </SettingsSubsection>
+    </>
   );
+}
+
+/** For an agent that reads no skills: what to paste into its AGENTS.md. */
+export function SkillSnippetSection() {
+  return (
+    <SettingsSection id="agents.skills.snippet" title="For agents without skills">
+      <SettingsRow
+        title="AGENTS.md snippet"
+        description="Paste it into your AGENTS.md. It lives in your own file, so it doesn't update by itself."
+        control={
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={async () => {
+              try {
+                await navigator.clipboard.writeText(BOARD_AGENTS_SNIPPET);
+                toastManager.add({ type: "success", title: "Copied snippet" });
+              } catch {
+                toastManager.add({ type: "error", title: "Couldn't copy snippet" });
+              }
+            }}
+          >
+            Copy snippet
+          </Button>
+        }
+      />
+    </SettingsSection>
+  );
+}
+
+/** The connected machines' ids, which are the ones that can be synced now. */
+function useConnected(): ReadonlySet<string> {
+  return new Set((useFleet().data?.machines ?? []).flatMap((m) => (m.connection === "connected" ? [m.id] : [])));
+}
+
+function SyncButton({ syncs }: { syncs: readonly MachineSkillSync[] }) {
+  const sync = useSyncEveryMachine();
+  const connected = useConnected();
+  const able = syncs.filter((s) => connected.has(s.machineId) && s.state !== "unsupported").map((s) => s.machineId);
+  // The machine longest ago: every other has what changed until then too.
+  const last = syncs.flatMap((s) => s.syncedAt ?? []).sort()[0];
+  const busy = sync.isPending || syncs.some((s) => s.state === "syncing");
+  if (syncs.length === 0) return null;
+  return (
+    <span className="flex items-center gap-2">
+      {last ? (
+        <span className="text-xs text-muted-foreground max-sm:hidden">Synced {formatRelativeTimeLabel(last)}</span>
+      ) : null}
+      <Button
+        size="xs"
+        variant="ghost-muted"
+        className="-me-2"
+        disabled={busy || able.length === 0}
+        onClick={() => sync.mutate(able)}
+      >
+        <RefreshCwIcon className={cn(busy && "animate-spin")} />
+        Sync now
+      </Button>
+    </span>
+  );
+}
+
+/** What uses the skill, from the settings, the projects and Sail's automations. */
+function useUsedBy(name: string) {
+  const overview = useSailOverview().data;
+  return usedBy(name, {
+    settings: useSettings().data,
+    projects: useBoard().data?.projects ?? [],
+    scope: useSailScope(null).data ?? [],
+    titleOf: (key) => overview?.automations.find((a) => a.key === key)?.title ?? key,
+    custom: useCustomAutomations().data ?? [],
+  });
 }
 
 function SkillDetail({
   skill,
+  skills,
   syncs,
-  onRemoved,
+  onPick,
 }: {
   skill: BoardSkill;
+  skills: readonly BoardSkill[];
   syncs: readonly MachineSkillSync[];
-  onRemoved: () => void;
+  onPick: (name: string | null) => void;
 }) {
-  const update = useUpdateSkill();
+  const add = useAddSkill();
   const remove = useRemoveSkill();
-  const [text, setText] = useState(skill.body);
-  const [confirmDelete, setConfirmDelete] = useState(false);
+  const uses = useUsedBy(skill.name);
+  const [open, setOpen] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const builtin = skill.source === "builtin";
-  const dirty = text !== skill.body;
+  // The text can be read on a board that takes no edits, so its button isn't among the controls held back.
+  const locked = useReadOnly() || builtin;
+  const lines = skill.body.trimEnd().split("\n").length;
+  const duplicate = () => {
+    const name = duplicateName(skill.name, skills);
+    add.mutate(
+      { name, body: withFrontmatterName(skill.body, name) },
+      {
+        onSuccess: () => onPick(name),
+        onError: (error) =>
+          toastManager.add({ type: "error", title: "Couldn't duplicate the skill", description: error.message }),
+      },
+    );
+  };
   return (
     <DetailBody>
       <DetailHeader
-        icon={<BookOpenIcon aria-hidden className="size-5 text-muted-foreground" />}
+        icon={<SkillTile source={skill.source} large />}
         title={skill.name}
-        subtitle={SOURCE_LINES[skill.source]}
+        subtitle={skill.on ? LOOK[skill.source].line : "Off: taken away from every machine at the next sync."}
         actions={
-          builtin ? null : (
-            <Button size="xs" variant="ghost" onClick={() => setConfirmDelete(true)}>
-              Delete
+          <EditingControls>
+            <Button size="xs" variant="outline" disabled={add.isPending} onClick={duplicate}>
+              <CopyPlusIcon />
+              Duplicate
             </Button>
-          )
+            {builtin ? null : (
+              <Button size="xs" variant="ghost-destructive" onClick={() => setDeleting(true)}>
+                Delete
+              </Button>
+            )}
+          </EditingControls>
         }
       />
-      <DetailSection
-        title="Text"
-        info="Its SKILL.md. Every machine gets it in the skills folder of each agent app switched on, unless the machine has it off or has its own text."
-      >
-        {builtin ? (
-          <pre className="max-h-80 overflow-auto px-3 py-3 font-mono text-2xs whitespace-pre-wrap [overflow-wrap:anywhere] text-foreground/85 sm:px-4">
-            {skill.body}
-          </pre>
-        ) : (
-          <div className="space-y-2 px-3 py-3 sm:px-4">
-            <Textarea
-              aria-label={`${skill.name}'s SKILL.md`}
-              className="font-mono text-xs"
-              rows={12}
-              value={text}
-              onChange={(event) => setText(event.currentTarget.value)}
-            />
-            <div className="flex justify-end gap-2">
-              <Button size="xs" variant="ghost" disabled={!dirty} onClick={() => setText(skill.body)}>
-                Discard
-              </Button>
-              <Button
-                size="xs"
-                variant="outline"
-                disabled={!dirty || update.isPending}
-                onClick={() => update.mutate({ name: skill.name, body: text })}
-              >
-                Save
-              </Button>
-            </div>
-          </div>
-        )}
+      {skill.description ? (
+        <p className="px-3 text-sm leading-relaxed text-foreground/85 sm:px-4">{skill.description}</p>
+      ) : null}
+      <DetailSection title="Skill">
+        <SettingsRow
+          title="Instructions"
+          description={`${lines} ${lines === 1 ? "line" : "lines"}. ${
+            builtin
+              ? "Duplicate it to make a version of your own."
+              : `Changed ${skill.updatedAt ? formatRelativeTimeLabel(skill.updatedAt) : "by you"}.`
+          }`}
+          control={
+            <Button size="sm" variant="outline" onClick={() => setOpen(true)}>
+              <FileTextIcon />
+              {locked ? "View" : "Edit"}
+            </Button>
+          }
+        />
+        {uses.length > 0 ? (
+          <SettingsRow
+            title="Used by"
+            description={uses.map((use, i) => (
+              <span key={use.to + use.label}>
+                {i > 0 ? ", " : ""}
+                <SettingsLink to={use.to} project={use.project}>
+                  {use.label}
+                </SettingsLink>
+              </span>
+            ))}
+          />
+        ) : null}
       </DetailSection>
-      {syncs.length > 0 ? (
+      {showsMachines(skill, syncs) ? (
         <DetailSection
-          title="On each machine"
-          info="Off takes it away there at the next sync; its own text goes there in place of the board's."
+          title="Machines"
+          info="Every machine gets the server's version. A built-in skill changed by hand on a machine is put right at the next sync; one of yours waits for you to choose."
         >
           {syncs.map((sync) => (
             <MachineSkillRow key={sync.machineId} sync={sync} skill={skill} />
           ))}
         </DetailSection>
       ) : null}
+      <SkillTextDialog
+        skill={skill}
+        open={open}
+        onOpenChange={setOpen}
+        onDuplicate={() => {
+          setOpen(false);
+          duplicate();
+        }}
+      />
       <ConfirmDialog
-        open={confirmDelete}
-        onOpenChange={setConfirmDelete}
+        open={deleting}
+        onOpenChange={setDeleting}
         title={`Delete ${skill.name}?`}
-        description="It is taken away from every machine at the next sync, except a copy changed there by hand. An automation that names it runs without it."
+        description={`It is taken away from every machine at the next sync.${
+          uses.length > 0 ? ` ${uses.map((use) => use.label).join(", ")} ${uses.length === 1 ? "uses" : "use"} it.` : ""
+        }`}
         confirmLabel="Delete"
-        onConfirm={() => remove.mutate(skill.name, { onSuccess: onRemoved })}
+        onConfirm={() => remove.mutate(skill.name, { onSuccess: () => onPick(null) })}
       />
     </DetailBody>
   );
 }
 
 function MachineSkillRow({ sync, skill }: { sync: MachineSkillSync; skill: BoardSkill }) {
-  const set = useSetMachineSkill();
-  const chosen = machineMode(sync, skill.name);
-  const [text, setText] = useState(chosen.body ?? skill.body);
-  const choose = (mode: MachineSkillMode) => {
-    if (mode === "override") {
-      set.mutate({ machineId: sync.machineId, name: skill.name, mode, body: chosen.body ?? skill.body });
-    } else set.mutate({ machineId: sync.machineId, name: skill.name, mode });
-  };
-  return (
-    <SettingsRow
-      title={sync.machineName}
-      control={
-        <Select
-          items={MODES}
-          value={chosen.mode}
-          onValueChange={(value) => {
-            const mode = MODES.find((m) => m.value === value)?.value;
-            if (mode && mode !== chosen.mode) choose(mode);
-          }}
-        >
-          <SelectTrigger
-            size="sm"
-            className={cn("w-full min-w-0", SETTINGS_PICKER_WIDTH)}
-            aria-label={`${skill.name} on ${sync.machineName}`}
-          >
-            <SelectValue />
-          </SelectTrigger>
-          <SelectPopup alignItemWithTrigger={false}>
-            {MODES.map((mode) => (
-              <SelectItem key={mode.value} value={mode.value}>
-                {mode.label}
-              </SelectItem>
-            ))}
-          </SelectPopup>
-        </Select>
-      }
-    >
-      {chosen.mode === "override" ? (
-        <div className="mt-2 space-y-2">
-          <Textarea
-            aria-label={`${skill.name}'s SKILL.md on ${sync.machineName}`}
-            className="font-mono text-xs"
-            rows={8}
-            value={text}
-            onChange={(event) => setText(event.currentTarget.value)}
-          />
-          <div className="flex justify-end">
-            <Button
-              size="xs"
-              variant="outline"
-              disabled={text === chosen.body || set.isPending}
-              onClick={() => set.mutate({ machineId: sync.machineId, name: skill.name, mode: "override", body: text })}
-            >
-              Save
-            </Button>
-          </div>
-        </div>
-      ) : null}
-    </SettingsRow>
-  );
-}
-
-function MachinesSection({ syncs }: { syncs: readonly MachineSkillSync[] }) {
-  return (
-    <SettingsSection id="agents.skills.machines" title="Machines">
-      {syncs.length === 0 ? (
-        <SettingsNote>No machines yet: each gets the board's skills once it connects.</SettingsNote>
-      ) : (
-        syncs.map((sync) => <MachineSyncRow key={sync.machineId} sync={sync} />)
-      )}
-    </SettingsSection>
-  );
-}
-
-function MachineSyncRow({ sync }: { sync: MachineSkillSync }) {
   const run = useSyncMachineSkills();
-  const connected = useFleet().data?.machines.find((m) => m.id === sync.machineId)?.connection === "connected";
-  const line = syncLine(sync, connected);
-  const changed = differing(sync);
-  const busy = run.isPending || sync.state === "syncing";
+  const keep = useKeepMachineSkill();
+  const connected = useConnected().has(sync.machineId);
+  const line = machineSkillLine(skill, sync, connected);
+  const busy = run.isPending || keep.isPending || !connected;
   return (
     <SettingsRow
-      id={`agents.skills.machine-${sync.machineId}`}
       title={sync.machineName}
       status={
         // Not a StatusLine: that breaks anywhere, for paths, and puts the dot on a line of its own when narrow.
         <span className="flex items-start gap-1.5">
           <StatusDot tone={line.tone} label={line.label} className="mt-1" />
-          <span className="min-w-0">
-            {line.label}
-            {sync.syncedAt && sync.state !== "syncing" ? ` · synced ${formatRelativeTimeLabel(sync.syncedAt)}` : ""}
-          </span>
+          <span className="min-w-0">{line.label}</span>
         </span>
       }
       control={
-        <Button
-          size="sm"
-          variant="outline"
-          disabled={busy || sync.state === "unsupported"}
-          onClick={() => run.mutate({ machineId: sync.machineId })}
-        >
-          {busy ? "Syncing…" : "Sync now"}
-        </Button>
+        line.changed ? (
+          <EditingControls>
+            <Button
+              size="xs"
+              variant="outline"
+              disabled={busy}
+              onClick={() => run.mutate({ machineId: sync.machineId, overwrite: [skill.name] })}
+            >
+              Use the server's
+            </Button>
+            {skill.source === "builtin"
+              ? null
+              : keepChoices(skill, sync).map(({ harness, label }) => (
+                  <Button
+                    key={harness}
+                    size="xs"
+                    variant="outline"
+                    disabled={busy}
+                    onClick={() => keep.mutate({ machineId: sync.machineId, name: skill.name, harness })}
+                  >
+                    {label}
+                  </Button>
+                ))}
+          </EditingControls>
+        ) : null
       }
-    >
-      {changed.length > 0 ? (
-        <ul className="mt-2 space-y-1.5">
-          {changed.map(({ name, where }) => (
-            <li key={name} className="flex flex-wrap items-center justify-between gap-2 text-xs">
-              <span className="min-w-0 [overflow-wrap:anywhere]">
-                <span className="font-medium">{name}</span>{" "}
-                <span className="text-muted-foreground">
-                  was changed in {where.join(", ")}: the board leaves it as it is.
-                </span>
-              </span>
-              <Button
-                size="xs"
-                variant="outline"
-                disabled={busy}
-                onClick={() => run.mutate({ machineId: sync.machineId, overwrite: [name] })}
-              >
-                Overwrite
-              </Button>
-            </li>
-          ))}
-        </ul>
-      ) : null}
-    </SettingsRow>
+    />
+  );
+}
+
+function SkillTextDialog({
+  skill,
+  open,
+  onOpenChange,
+  onDuplicate,
+}: {
+  skill: BoardSkill;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  onDuplicate: () => void;
+}) {
+  const update = useUpdateSkill();
+  // What the user typed; null shows the skill as it is, a change made elsewhere meanwhile too.
+  const [draft, setDraft] = useState<string | null>(null);
+  const builtin = skill.source === "builtin";
+  // The window is in a portal, outside the page's EditingControls.
+  const readOnly = useReadOnly();
+  const text = draft ?? skill.body;
+  const show = (next: boolean) => {
+    if (!next) setDraft(null);
+    onOpenChange(next);
+  };
+  return (
+    <Dialog open={open} onOpenChange={show}>
+      <DialogPopup className="max-w-3xl">
+        <DialogHeader>
+          <div className="flex items-center gap-3">
+            <SkillTile source={skill.source} />
+            <DialogTitle>{skill.name}</DialogTitle>
+          </div>
+          <DialogDescription>
+            {builtin
+              ? "Read only: it comes with the app, and each update replaces it."
+              : readOnly
+                ? "Read only: nothing on this board can be changed right now."
+                : "Saved to the server, then sent to every machine."}
+          </DialogDescription>
+        </DialogHeader>
+        <DialogPanel>
+          <ScriptEditor
+            language="markdown"
+            readOnly={builtin || readOnly}
+            label={`${skill.name} instructions`}
+            value={text}
+            onChange={setDraft}
+          />
+        </DialogPanel>
+        <DialogFooter>
+          <DialogClose render={<Button variant="ghost" />}>{builtin || readOnly ? "Close" : "Cancel"}</DialogClose>
+          {builtin ? (
+            <Button variant="outline" disabled={readOnly} onClick={onDuplicate}>
+              <CopyPlusIcon />
+              Duplicate to edit
+            </Button>
+          ) : readOnly ? null : (
+            <Button
+              disabled={text === skill.body || !text.trim() || update.isPending}
+              onClick={() => update.mutate({ name: skill.name, body: text }, { onSuccess: () => show(false) })}
+            >
+              Save
+            </Button>
+          )}
+        </DialogFooter>
+      </DialogPopup>
+    </Dialog>
   );
 }
 
@@ -412,9 +553,7 @@ function AddSkillDialog({
       <DialogPopup className="max-w-xl">
         <DialogHeader>
           <DialogTitle>Add a skill</DialogTitle>
-          <DialogDescription>
-            Paste a SKILL.md or pick the file. The board keeps it and installs it on every machine.
-          </DialogDescription>
+          <DialogDescription>Paste a SKILL.md or pick the file. Every machine gets it.</DialogDescription>
         </DialogHeader>
         <DialogPanel className="space-y-3">
           <div className="flex flex-wrap items-center gap-2">

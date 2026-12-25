@@ -15,7 +15,7 @@ said ([Each machine's report](#each-machines-report)); the Stats page's Plan lim
 ## How it works
 
 A machine reads its CLIs with `integrations/agents/providerLimits.ts`, which answers `ProviderLimitsResponse`
-(`packages/contracts/src/providers/providerLimits.ts`): one `ProviderLimits` per **enabled** provider, in the user's Providers
+(`packages/contracts/src/providers/providerLimits.ts`): one `ProviderLimits` per **enabled** provider, in the Providers page's
 order, and `refreshAfter`. Cortex gets that as the `limits` part of the machine's report. `GET /api/provider-limits`
 (`apps/server/src/http/routes/system.ts`, where `?refresh=1` reads again on a machine) still answers one list: on Cortex, for each
 enabled provider the limits of the first machine that could read them (`providerLimits: PARTLY` in `CLOUD_STANDS`,
@@ -104,11 +104,12 @@ caught on its own:
   next read however fresh its parts are, so the refetch that another machine's answer sets off after a Rescan doesn't
   show it as fine, and one that is back says so at once.
 - **Live.** Each stored answer publishes `machineProviders.changed {machineId}`, which refetches the reports, the
-  model lists and the MCP servers in every open page.
+  model lists in every open page.
 
-`GET /api/providers`, `/api/agent-models` and `/api/providers/:id/mcp-servers` answer on Cortex from the same reports
+`GET /api/providers` and `/api/agent-models` answer on Cortex from the same reports
 (`PARTLY` in `CLOUD_STANDS`): a provider as the first machine that found its CLI has it; every model any machine
-lists, with `machines` on one only some of them list; the MCP servers set up on any machine. Their `?refresh=1` is
+lists, with `machines` on one only some of them list. The MCP servers set up in each CLI have no such answer, as a run
+needs them on the one machine it goes to: the pages read each machine's `userMcp` part. Their `?refresh=1` is
 ignored there: any device that can read the board can send it, and reading every machine past its caches is the owner's
 Rescan.
 

@@ -24,7 +24,6 @@ const USERS: Readonly<
   reviewMaxRounds: "shared",
   headlessReviewEnabled: "shared",
   providers: "shared",
-  mcpProvider: "shared",
   handoffMenus: "shared",
   customHandoffs: "shared",
   issueImportEnabled: "shared",
@@ -50,9 +49,10 @@ const OTHERS: Readonly<Record<string, SettingOwner>> = {
   sailPaused: "shared",
   sailImprove: "shared",
   sailDismissedHints: "shared",
-  sailLastPlaces: "shared",
+  skillsOff: "shared",
   // What the T3 token may do, and whether the providers are still to be looked for: each goes with its setting.
   t3Access: "shared",
+  boardAccessAuto: "shared",
   providersDetectSeed: "shared",
   generalProjectId: "board",
   instanceId: "board",
@@ -65,6 +65,7 @@ const OTHERS: Readonly<Record<string, SettingOwner>> = {
   skillInstalls: "board",
   timeZoneChangedAt: "server",
   githubBots: "server",
+  boardAccess: "server",
 };
 
 export const SETTING_OWNERS: Readonly<Record<string, SettingOwner>> = { ...USERS, ...OTHERS };

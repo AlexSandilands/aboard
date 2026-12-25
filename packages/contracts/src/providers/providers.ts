@@ -30,8 +30,11 @@ export interface ProviderInfo {
   harness: AgentHarness | null;
   /** The hand-off menu entry it offers, if any. */
   handoff: HandoffTarget | null;
-  /** The command that registers the board's MCP server, or null when it is set up another way. */
-  mcpCommand: ((name: string, url: string) => string) | null;
+  /**
+   * Its CLI's own arguments for adding a remote MCP server for every project of the user, and for taking it out again;
+   * null for T3 Code, whose threads use the access of the agent they run. Run as a list, never through a shell.
+   */
+  mcpArgs: { add: (name: string, url: string) => string[]; remove: (name: string) => string[] } | null;
   /**
    * How it is given a board in the cloud's MCP server, with the credential the board made for it. Null for T3 Code, whose
    * agents are the other apps here, and for one that isn't offered (ADR 0022). Each was tried against a real server.
@@ -59,7 +62,7 @@ export const PROVIDERS: Record<ProviderId, ProviderInfo> = {
     cli: null,
     harness: null,
     handoff: "t3-code",
-    mcpCommand: null,
+    mcpArgs: null,
     mcpWithCredential: null,
     detectsMcp: false,
     skill: null,
@@ -72,7 +75,10 @@ export const PROVIDERS: Record<ProviderId, ProviderInfo> = {
     cli: "claude",
     harness: "claude-code",
     handoff: "claude-code",
-    mcpCommand: (name, url) => `claude mcp add --scope user --transport http ${name} ${url}`,
+    mcpArgs: {
+      add: (name, url) => ["mcp", "add", "--scope", "user", "--transport", "http", name, url],
+      remove: (name) => ["mcp", "remove", "--scope", "user", name],
+    },
     mcpWithCredential: (name, url, token) => ({
       kind: "command",
       // The name and address come first: `--header` takes every argument after it.
@@ -90,7 +96,7 @@ export const PROVIDERS: Record<ProviderId, ProviderInfo> = {
     cli: "codex",
     harness: "codex",
     handoff: "codex",
-    mcpCommand: (name, url) => `codex mcp add ${name} --url ${url}`,
+    mcpArgs: { add: (name, url) => ["mcp", "add", name, "--url", url], remove: (name) => ["mcp", "remove", name] },
     // `codex mcp add` takes only the name of an environment variable to read a token from, which then has to be set
     // wherever Codex is started from.
     mcpWithCredential: (name, url, token) => ({
@@ -109,7 +115,10 @@ export const PROVIDERS: Record<ProviderId, ProviderInfo> = {
     cli: "copilot",
     harness: "copilot-cli",
     handoff: "copilot-cli",
-    mcpCommand: (name, url) => `copilot mcp add --transport http ${name} ${url}`,
+    mcpArgs: {
+      add: (name, url) => ["mcp", "add", "--transport", "http", name, url],
+      remove: (name) => ["mcp", "remove", name],
+    },
     mcpWithCredential: null,
     detectsMcp: true,
     skill: "copilot",
@@ -123,7 +132,10 @@ export const PROVIDERS: Record<ProviderId, ProviderInfo> = {
     cli: "agy",
     harness: "antigravity",
     handoff: "antigravity",
-    mcpCommand: (name, url) => `agy mcp add --type http ${name} ${url}`,
+    mcpArgs: {
+      add: (name, url) => ["mcp", "add", "--type", "http", name, url],
+      remove: (name) => ["mcp", "remove", name],
+    },
     mcpWithCredential: (name, url, token) => ({
       kind: "command",
       // agy refuses a flag after the name.
@@ -136,8 +148,19 @@ export const PROVIDERS: Record<ProviderId, ProviderInfo> = {
   },
 };
 
+/** The command that adds the board's MCP server to a provider by hand; null for one with no MCP config of its own. */
+export const mcpCommand = (id: ProviderId, name: string, url: string): string | null => {
+  const { cli, mcpArgs } = PROVIDERS[id];
+  return cli && mcpArgs ? [cli, ...mcpArgs.add(name, url)].join(" ") : null;
+};
+
 /** The provider a harness's sessions belong to: each CLI harness is its own provider. */
 export const providerOfHarness = (harness: AgentHarness): ProviderId => harness;
+
+/** Each agent app the board's skills go in, by its provider's name. */
+export const SKILL_HARNESS_LABELS = Object.fromEntries(
+  Object.values(PROVIDERS).flatMap(({ skill, label }) => (skill ? [[skill, label]] : [])),
+) as Record<SkillSyncHarness, string>;
 
 /** Whether the board offers the provider (`ProviderInfo.offered`). */
 export const providerOffered = (id: ProviderId): boolean => PROVIDERS[id].offered;
@@ -153,7 +176,7 @@ export const offeredHarnessesOf = (registry: Record<ProviderId, ProviderInfo>): 
     return harness ? [harness] : [];
   });
 
-/** The providers the board offers, in the registry's order: what the Add provider dialog and the list show. */
+/** The providers the board offers, in the registry's order: what the Providers page lists. */
 export const OFFERED_PROVIDERS: readonly ProviderId[] = offeredProvidersOf(PROVIDERS);
 
 /**
@@ -170,7 +193,7 @@ export const ProviderSetting = z.object({
 });
 export type ProviderSetting = z.infer<typeof ProviderSetting>;
 
-/** The added providers, in the user's order. One entry per provider. */
+/** The added providers, in the order they were first switched on, which nothing goes by. One entry per provider. */
 export const ProviderSettings = z
   .array(ProviderSetting)
   .refine((list) => new Set(list.map((p) => p.id)).size === list.length, "A provider is listed twice");
@@ -185,6 +208,14 @@ export const providerSetting = (settings: WithProviders, id: ProviderId): Provid
 /** Added, switched on and offered: what the menus, dialogs and pickers offer. */
 export const providerActive = (settings: WithProviders | undefined, id: ProviderId): boolean =>
   providerOffered(id) && (settings?.providers.some((p) => p.id === id && p.enabled) ?? false);
+
+/**
+ * The providers switched on, in the Providers page's order: what "the first one on" means wherever a provider is picked
+ * by itself. Not the stored order, which is when each was first switched on and shows nowhere. One the board doesn't offer is
+ * among them.
+ */
+export const providersOn = (settings: { providers: ReadonlyArray<{ id: string; enabled: boolean }> }): ProviderId[] =>
+  ProviderId.options.filter((id) => settings.providers.some((p) => p.id === id && p.enabled));
 
 /** The CLI path set for a harness in Settings → Providers, or null to look its name up on PATH. */
 export const harnessCliSetting = (settings: WithProviders, harness: AgentHarness): string | null =>
@@ -211,6 +242,10 @@ export const ProviderMcpStatus = z.object({
   name: z.string().nullable(),
   /** What was found or why the check couldn't tell, in words. Never a URL or token. */
   detail: z.string().nullable(),
+  /** The name of the board's entry when it is there but the user switched it off, so it isn't registered. */
+  switchedOff: z.string().optional(),
+  /** A name nothing in the config has, for adding the board by hand; absent when that isn't known. */
+  freeName: z.string().optional(),
 });
 export type ProviderMcpStatus = z.infer<typeof ProviderMcpStatus>;
 

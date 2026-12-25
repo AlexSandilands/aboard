@@ -3,7 +3,6 @@ import {
   numberedSkillName,
   parseSkillFrontmatter,
   SaveSkillInput,
-  SetMachineSkillInput,
   SKILL_BODY_MAX,
   SkillName,
   SKILLS_SYNC_MAX,
@@ -12,14 +11,14 @@ import {
   withFrontmatterName,
   type BoardSkill,
   type BundleSkill,
-  type MachineSkillChoice,
 } from "@repo/contracts";
 import { AppError } from "../errors.ts";
 import type { Core } from "./core.ts";
+import { SKILLS_OFF_KEY } from "./sailKeys.ts";
 
 // The skills Cortex holds and installs on every machine (docs/features/mcp.md#the-boards-skills): the built-ins, read
-// from the app; the user's own; and those automations' files brought. Each machine gets them all, unless the user
-// switched one off there or gave it that machine's own text. Machines are sent the list by the fleet's skill sync
+// from the app; the user's own; and those automations' files brought. Every machine gets each one that is on, with the
+// same text. Machines are sent the list by the fleet's skill sync
 // (fleet/cortex/skillSyncs.ts), which follows `skills.changed`.
 
 /** A skill an automation's file brought, as it was kept: under its own name, or another when that was taken. */
@@ -40,9 +39,9 @@ export interface SkillsService {
    * without a name and CONFLICT for one the board has (a built-in's included).
    */
   add(input: SaveSkillInput): BoardSkill;
-  /** Replaces a skill's text. A built-in changes with the app only: give a machine its own text instead (VALIDATION). */
+  /** Replaces a skill's text, on every machine. A built-in changes with the app only (VALIDATION). */
   update(name: string, body: string): BoardSkill;
-  /** Deletes the user's or an automation's skill, and every machine's choice for it. Not a built-in. */
+  /** Deletes the user's or an automation's skill. Not a built-in. */
   remove(name: string): void;
   /**
    * Keeps the skill an automation's file brought, for that automation: in place of the one it brought before, the same
@@ -52,25 +51,28 @@ export interface SkillsService {
   keepFromAutomation(skill: BundleSkill, automationId: string): KeptSkill;
   /** The automation was deleted: the skills it brought stay, now the user's. */
   forgetAutomation(automationId: string): void;
-  /** Forgets the machines' choices for skills that are gone: another board deleted them. */
-  forgetGone(): void;
-  /** The choices made for a machine; a skill without one goes there as the board has it. */
-  choices(machineId: string): MachineSkillChoice[];
-  /** Sets what the machine gets of a skill: the board's text (`default`), none, or its own. */
-  setChoice(machineId: string, name: string, input: SetMachineSkillInput): MachineSkillChoice[];
-  /** The machine's effective set: every skill, as its choice says, with the text it should have. */
-  forMachine(machineId: string): SyncedSkill[];
+  /** Switches a skill on or off, a built-in too, on every machine. */
+  setOn(name: string, on: boolean): BoardSkill;
+  /** What every machine should have: the skills that are on. */
+  toInstall(): SyncedSkill[];
   /**
-   * The skill a run on the machine is told to use, as the machine should have it; null when the board holds none of
-   * that name (one of the machine's own) or the machine has it off.
+   * The skill a run is told to use, as its machine should have it; null when the board holds none of that name, which is
+   * one of the machine's own.
    */
-  forRun(machineId: string, name: string): SyncedSkill | null;
+  forRun(name: string): SyncedSkill | null;
   /**
-   * A skill's instructions, without its frontmatter, for a prompt that carries the skill: the run's machine's text for
-   * it when that machine is known and has one, else the board's. Null when the board holds no skill of that name (one
-   * of a machine's own, which is installed there).
+   * `offReason` for the skill an automation would bring: the one the board has that `keepFromAutomation` would put it
+   * in place of, or use as it is, keeps its switch. Null for one that would be new, which starts on.
    */
-  instructions(name: string, machineId?: string | null): string | null;
+  offReasonKept(skill: BundleSkill, automationId: string): string | null;
+  /** Why an agent told to use the skill can't, which is that it is off; null when it can, or for one the board doesn't hold. */
+  offReason(name: string): string | null;
+  /**
+   * A skill's instructions, without its frontmatter, for a prompt that carries the skill: off too, as the prompt needs no
+   * copy of it installed. Null when the board holds no skill of that name (one of a machine's own, which is installed
+   * there).
+   */
+  instructions(name: string): string | null;
 }
 
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
@@ -91,36 +93,59 @@ const builtins = (): BoardSkill[] =>
     source: "builtin",
     automationId: null,
     updatedAt: null,
+    on: true,
   }));
 
 export function createSkillsService(core: Core): SkillsService {
   const { repos } = core;
 
-  const list = (): BoardSkill[] => [...builtins(), ...repos.skills.all()];
+  const off = (): string[] => (repos.settings.get(SKILLS_OFF_KEY) as string[] | undefined) ?? [];
+  /** The list of those off, without `name` and with it again when it is off now. */
+  const putOn = (name: string, on: boolean) => {
+    const others = off().filter((n) => !same(n, name));
+    if (on && others.length === off().length) return;
+    repos.settings.set(SKILLS_OFF_KEY, on ? others : [...others, name].sort());
+  };
+
+  const list = (): BoardSkill[] => {
+    const without = new Set(off().map((n) => n.toLowerCase()));
+    return [...builtins(), ...repos.skills.all()].map((s) => ({ ...s, on: !without.has(s.name.toLowerCase()) }));
+  };
   const find = (name: string): BoardSkill | null => list().find((s) => same(s.name, name)) ?? null;
   const get = (name: string): BoardSkill => {
     const skill = find(name);
     if (!skill) throw new AppError("NOT_FOUND", `The board has no skill called ${name}`);
     return skill;
   };
+  const offReason = (name: string): string | null => {
+    const skill = name ? find(name) : null;
+    return skill && !skill.on ? `Its skill ${skill.name} is off: switch it on in Settings → Skills` : null;
+  };
+  /** The skill the board has that one an automation brings is kept as; `own` when its text is replaced. */
+  const heldFor = (skill: BundleSkill, automationId: string): { name: string; own: boolean } | null => {
+    const all = list();
+    // The automation's own, brought again by a change to it: replaced in place, under the name it was kept by, which is
+    // another (`-2`) when its own was taken.
+    const own = all.find(
+      (s) => s.source === "automation" && s.automationId === automationId && keptAs(s.name, skill.name),
+    );
+    if (own) return { name: own.name, own: true };
+    // The same skill under its own name already (the file imported twice): that one serves.
+    const taken = all.find((s) => same(s.name, skill.name));
+    return taken && taken.body === withFrontmatterName(skill.body, taken.name)
+      ? { name: taken.name, own: false }
+      : null;
+  };
   const owned = (name: string): BoardSkill => {
     const skill = get(name);
     if (skill.source === "builtin") {
       throw new AppError(
         "VALIDATION",
-        `${skill.name} comes with the app and changes with it. Give a machine its own text for it instead`,
+        `${skill.name} comes with the app and changes with it. Duplicate it to make a version of your own`,
       );
     }
     return skill;
   };
-
-  const effective = (skill: BoardSkill, choice: MachineSkillChoice | undefined): SyncedSkill | null => {
-    if (choice?.mode === "off") return null;
-    const body = choice?.mode === "override" && choice.body ? choice.body : skill.body;
-    return { name: skill.name, body, files: skill.files };
-  };
-
-  const choicesOf = (machineId: string) => new Map(repos.skillChoices.of(machineId).map((c) => [c.name, c]));
 
   /** The text kept for `name`: its frontmatter names it, which may make it longer than the board keeps or sends. */
   const textFor = (body: string, name: string): string => {
@@ -133,6 +158,8 @@ export function createSkillsService(core: Core): SkillsService {
     }
     return text;
   };
+
+  const copyOf = ({ name, body, files }: BoardSkill): SyncedSkill => ({ name, body, files });
 
   /** A new skill would take the board past what one sync sends a machine. */
   const roomForOne = () => {
@@ -205,7 +232,8 @@ export function createSkillsService(core: Core): SkillsService {
       const skill = owned(name);
       core.write((fx) => {
         repos.skills.delete(skill.name);
-        repos.skillChoices.forget(skill.name);
+        // Another skill of the name starts on.
+        putOn(skill.name, true);
         fx.skills();
       });
     },
@@ -223,20 +251,13 @@ export function createSkillsService(core: Core): SkillsService {
             updatedAt: now,
           });
         const all = list();
-        // The automation's own, brought again by a change to it: replaced in place, under the name it was kept by,
-        // which is another (`-2`) when its own was taken.
-        const own = all.find(
-          (s) => s.source === "automation" && s.automationId === automationId && keptAs(s.name, skill.name),
-        );
-        if (own) {
-          put(own.name);
-          fx.skills();
-          return { name: own.name, renamed: own.name !== skill.name };
-        }
-        const taken = all.find((s) => same(s.name, skill.name));
-        // The same skill under its own name already (the file imported twice): that one serves.
-        if (taken && taken.body === withFrontmatterName(skill.body, taken.name)) {
-          return { name: taken.name, renamed: taken.name !== skill.name };
+        const held = heldFor(skill, automationId);
+        if (held) {
+          if (held.own) {
+            put(held.name);
+            fx.skills();
+          }
+          return { name: held.name, renamed: held.name !== skill.name };
         }
         let name = skill.name;
         for (let n = 2; all.some((s) => same(s.name, name)); n++) name = numberedSkillName(skill.name, n);
@@ -254,56 +275,35 @@ export function createSkillsService(core: Core): SkillsService {
       });
     },
 
-    forgetGone() {
-      const held = new Set(list().map((s) => s.name));
-      const gone = repos.skillChoices.names().filter((name) => !held.has(name));
-      if (gone.length > 0) core.write(() => gone.forEach((name) => repos.skillChoices.forget(name)));
-    },
-
-    choices: (machineId) => repos.skillChoices.of(machineId),
-
-    setChoice(machineId, name, input) {
-      const choice = SetMachineSkillInput.parse(input);
+    setOn(name, on) {
       const skill = get(name);
-      // A machine that is gone can't have a choice: its row would outlive it.
-      if (!repos.fleet.get(machineId)) throw new AppError("NOT_FOUND", `No machine ${machineId}`);
+      if (skill.on === on) return skill;
       return core.write((fx) => {
-        if (choice.mode === "default") repos.skillChoices.clear(machineId, skill.name);
-        else {
-          repos.skillChoices.set(machineId, {
-            name: skill.name,
-            mode: choice.mode,
-            body: choice.mode === "override" ? textFor(choice.body, skill.name) : null,
-            updatedAt: core.now().toISOString(),
-          });
-        }
+        putOn(skill.name, on);
         fx.skills();
-        return repos.skillChoices.of(machineId);
+        // An automation that names it can run again, or can't.
+        fx.sail();
+        return get(skill.name);
       });
     },
 
-    forMachine(machineId) {
-      const choices = choicesOf(machineId);
-      return list()
-        .flatMap((skill) => {
-          const copy = effective(skill, choices.get(skill.name));
-          return (copy && sendable(copy)) ?? [];
-        })
-        .slice(0, SKILLS_SYNC_MAX);
+    toInstall: () =>
+      list()
+        .flatMap((skill) => (skill.on && sendable(copyOf(skill))) || [])
+        .slice(0, SKILLS_SYNC_MAX),
+
+    forRun(name) {
+      const skill = find(name);
+      return skill && sendable(copyOf(skill));
     },
 
-    forRun(machineId, name) {
-      const skill = find(name);
-      const copy = skill ? effective(skill, choicesOf(machineId).get(skill.name)) : null;
-      return copy && sendable(copy);
-    },
+    offReason,
 
-    instructions(name, machineId) {
+    offReasonKept: (skill, automationId) => offReason(heldFor(skill, automationId)?.name ?? ""),
+
+    instructions(name) {
       const skill = find(name);
-      if (!skill) return null;
-      // A machine that has it off gets the board's text: the run was told to use it.
-      const copy = (machineId ? effective(skill, choicesOf(machineId).get(skill.name)) : null) ?? skill;
-      return skillInstructions(copy.body);
+      return skill && skillInstructions(skill.body);
     },
   };
 }

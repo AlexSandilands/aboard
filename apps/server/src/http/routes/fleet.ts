@@ -17,8 +17,10 @@ import {
   RescanMachineProvidersInput,
   SetMachineCliPathInput,
   PARTS_ON_CONNECT,
+  ProviderId,
   type FleetResponse,
   type FsBrowseResult,
+  type MachineBoardAccess,
   type MachineProviders,
   type MachineProvidersResponse,
 } from "@repo/contracts";
@@ -79,6 +81,19 @@ export function registerFleetRoutes(app: Hono, ctx: AppContext): void {
       const { machineId, parts } = await parseBody(c, RescanMachineProvidersInput);
       const read = await machineProviders.read({ parts: parts ?? PARTS_ON_CONNECT, refresh: true, machineId });
       return c.json(read satisfies MachineProvidersResponse);
+    }),
+  );
+  // The board's MCP server in each machine's agent CLIs (docs/features/mcp.md#board-access).
+  app.get(
+    "/api/fleet/board-access",
+    handle((c) => c.json(integrations.boardAccess.list() satisfies MachineBoardAccess[])),
+  );
+  app.post(
+    "/api/fleet/:id/providers/:provider/board",
+    handle(async (c) => {
+      const provider = ProviderId.safeParse(c.req.param("provider")).data;
+      if (!provider) throw new AppError("NOT_FOUND", "No such provider");
+      return c.json((await integrations.boardAccess.connect(idParam(c), provider)) satisfies MachineBoardAccess);
     }),
   );
   app.put(

@@ -12,7 +12,10 @@ import {
   parseImportSource,
   requestNeeds,
   resolveOperationModel,
+  type McpProviderChoice,
   type MilestoneRef,
+  type ResolvedModel,
+  userMcpProviders,
   type TaskLink,
   type TicketSystem,
 } from "@repo/contracts";
@@ -228,7 +231,7 @@ export function createIssueImporter(deps: {
     const previous = previousOf(record, false);
     const machine = deps.machines.pick({
       machineId: null,
-      provider: resolved.provider,
+      providers: [resolved.provider],
       servers: [],
       ...(previous ? { previous } : {}),
     });
@@ -270,15 +273,16 @@ export function createIssueImporter(deps: {
     }
   };
 
-  /** What a ticket's import needs before a machine is picked: its system and the provider that reads it. */
+  /** What a ticket's import needs before a machine is picked: its system and the providers that may read it. */
   interface TicketPlan {
     key: string;
     url: string;
     system: TicketSystem;
-    resolved: Extract<ReturnType<typeof resolveOperationModel>, { ok: true }>;
+    /** How each runs it, in the order they are tried. */
+    options: ResolvedModel[];
   }
 
-  /** The ticket's system and provider, or throws why it can't be imported at all. */
+  /** The ticket's system and providers, or throws why it can't be imported at all. */
   const ticketPlan = (record: ImportRecord): TicketPlan => {
     const settings = deps.services().settings.get();
     if (!settings.issueImportEnabled) {
@@ -296,30 +300,34 @@ export function createIssueImporter(deps: {
     if (system.importTools.length === 0) {
       throw new Error(`Add the tools it may use to ${system.name} in Settings → Source control & issues`);
     }
-    // A ticket is read through the user's own MCP servers, on the provider chosen for them: the system's own choice,
-    // else the board's (ADR 0022). The run is held to the system's tools.
-    const resolved = resolveOperationModel(
-      "issueImport",
-      {
-        needs: requestNeeds("ticketImport"),
-        ...(system.mcpProvider
-          ? { mcpProvider: { provider: system.mcpProvider, set: `on the ticket system ${system.name}` } }
-          : {}),
-      },
-      settings,
-    );
-    if (!resolved.ok) throw new Error(resolved.reason);
-    return { key: source.ref.key, url: source.url, system, resolved };
+    // A ticket is read through the user's own MCP servers, on the provider the system picked, else one that has them
+    // (ADR 0022), which depends on the machine. The run is held to the system's tools.
+    const resolve = (mcpProvider?: McpProviderChoice) =>
+      resolveOperationModel("issueImport", { needs: requestNeeds("ticketImport"), mcpProvider }, settings);
+    const servers = userMcpServers(system.importTools, BRAND.id).join(", ");
+    const tried = system.mcpProvider
+      ? [resolve({ provider: system.mcpProvider, where: `set on the ticket system ${system.name}` })]
+      : userMcpProviders(settings, requestNeeds("ticketImport")).map((provider) =>
+          resolve({ provider, where: `it has ${servers}` }),
+        );
+    const options = tried.filter((r) => r.ok);
+    if (options.length === 0) {
+      // Asked without one, it says what is wrong with the setting itself: no provider on, or a model of one that is off.
+      const refused = tried.length === 1 ? tried[0]! : resolve();
+      throw new Error(refused.ok ? "No provider can read it" : refused.reason);
+    }
+    return { key: source.ref.key, url: source.url, system, options };
   };
 
   /** Reads the ticket on `machine`, through its own MCP servers. */
   const importTicket = async (
     record: ImportRecord,
     plan: TicketPlan,
-    machine: { machineId: string; name: string },
+    machine: { machineId: string; name: string; provider: AgentHarness },
   ): Promise<ImportResult> => {
     const s = deps.services();
-    const { system, resolved } = plan;
+    const { system } = plan;
+    const resolved = plan.options.find((o) => o.provider === machine.provider)!;
     const label = AGENT_HARNESSES[resolved.provider].label;
     const builtIns = system.importTools.filter((rule) => !mcpRuleOf(rule));
     if (resolved.provider !== "claude-code" && builtIns.length > 0) {
@@ -375,7 +383,7 @@ export function createIssueImporter(deps: {
       const machine = plan
         ? deps.machines.pick({
             machineId: plan.system.importMachine ?? null,
-            provider: plan.resolved.provider,
+            providers: plan.options.map((o) => o.provider),
             servers: userMcpServers(plan.system.importTools, BRAND.id),
             ...(previous ? { previous } : {}),
           })

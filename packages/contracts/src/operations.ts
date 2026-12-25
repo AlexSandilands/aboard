@@ -26,7 +26,7 @@ import {
   type SuggestedModel,
 } from "./providers/modelTiers.ts";
 import { BRAND } from "./brand.ts";
-import { OFFERED_HARNESSES, type ProviderId, type ProviderSetting } from "./providers/providers.ts";
+import { OFFERED_HARNESSES, type ProviderId, providersOn, type ProviderSetting } from "./providers/providers.ts";
 import { userMcpServers } from "./toolRules.ts";
 import { T3ModelBinding } from "./providers/t3Launch.ts";
 
@@ -54,8 +54,8 @@ export const DriverCapability = z.enum([
   "noTools",
   /**
    * The user's own MCP servers, as they set them up in this CLI, with the run held to the tools its rules name
-   * (`tools`, `deniedTools`, as `mcp__<server>__<tool>`): a ticket import's, a custom automation's. Only the provider
-   * the user chose runs these (mcpProviderOf); the board never installs a server anywhere.
+   * (`tools`, `deniedTools`, as `mcp__<server>__<tool>`): a ticket import's, a custom automation's. Only a provider
+   * that has the server runs these (mcpProviderOf); the board never installs one anywhere.
    */
   "userMcp",
   /** A spending cap per run. */
@@ -294,6 +294,25 @@ export const OperationId = z.enum([
 ]);
 export type OperationId = z.infer<typeof OperationId>;
 
+/**
+ * The operations with a model of their own in Settings, each on the page of what it is for. The rest have none: a new
+ * session (`launch`) and a custom automation on a task run on the task's model, `ask`, project checklists and an
+ * automation with no task on their default, unless the hand-off or automation itself picks one.
+ */
+export const BoardOperationId = OperationId.extract([
+  "reviewer",
+  "boardReviewer",
+  "prReview",
+  "prFix",
+  "taskRun",
+  "orchestrate",
+  "improve",
+  "issueImport",
+]);
+export type BoardOperationId = z.infer<typeof BoardOperationId>;
+
+export const isBoardOperation = (op: OperationId): op is BoardOperationId => BoardOperationId.safeParse(op).success;
+
 export interface OperationInfo {
   label: string;
   /** What the provider must be able to do. A run may ask for more (a custom automation's tools). */
@@ -495,16 +514,19 @@ export const sameTaskOperationModels = (a: TaskOperationModels, b: TaskOperation
 /** What a ticket import asks beyond the issue import's needs: the user's own MCP servers, held to its tools. */
 export const IMPORT_TICKET_NEEDS: readonly OperationNeed[] = ["userMcp"];
 
-/** The board's model per operation; one left out takes its default. */
-export const OperationModels = z.partialRecord(OperationId, ModelChoiceSchema);
+/** The model picked in Settings per operation; one left out takes its default. */
+export const OperationModels = z.partialRecord(BoardOperationId, ModelChoiceSchema);
 export type OperationModels = z.infer<typeof OperationModels>;
 
-/** Stored operation models, each read on its own: one that doesn't parse (a hand edit) takes its default. */
+/**
+ * Stored operation models, each read on its own: one that doesn't parse (a hand edit), or of an operation that has no
+ * setting any more, is passed over.
+ */
 export function readOperationModels(stored: unknown): OperationModels {
   if (!stored || typeof stored !== "object") return {};
   const out: OperationModels = {};
   for (const [key, value] of Object.entries(stored as Record<string, unknown>)) {
-    const id = OperationId.safeParse(key);
+    const id = BoardOperationId.safeParse(key);
     const choice = ModelChoiceSchema.safeParse(value);
     if (id.success && choice.success) out[id.data] = choice.data;
   }
@@ -516,8 +538,15 @@ export function readOperationModels(stored: unknown): OperationModels {
 export interface OperationSettings extends ModelSettings {
   operationModels: OperationModels;
   providers: readonly ProviderSetting[];
-  /** The provider that runs requests using the user's own MCP servers, board-wide (Settings → Providers). */
-  mcpProvider?: AgentHarness | null | undefined;
+}
+
+/** The user's own MCP servers a run's tools name, and what each provider's CLI lists where the run goes. */
+export interface UserMcp {
+  servers: readonly string[];
+  /** By provider; null or absent for one that hasn't said. */
+  lists: Partial<Record<AgentHarness, readonly string[] | null>>;
+  /** The providers known to work where the run goes: tried before the others, which may be signed out. */
+  ready?: readonly AgentHarness[] | undefined;
 }
 
 /** What the operation is run for, each level optional. */
@@ -534,40 +563,70 @@ export interface OperationContext {
   /** What this run asks beyond the operation's needs (a custom automation's tools). */
   needs?: readonly OperationNeed[];
   /**
-   * The provider chosen for this run's own MCP servers over the board-wide one (a ticket system's, an automation's), and
-   * where it was set, as words after "set" ("on the ticket system Jira"). Only read when the run needs `userMcp`.
+   * The provider picked for this run's own MCP servers (a ticket system's, an automation's), and why it is that one, in
+   * words a refusal or note can carry ("set on the ticket system Jira"). Only read when the run needs `userMcp`; absent
+   * takes the one that has the servers.
    */
-  mcpProvider?: { provider: AgentHarness; set: string } | null | undefined;
+  mcpProvider?: McpProviderChoice | null | undefined;
+  /** What `userMcp` needs, where it is known. Absent, the first provider that could have the servers is taken. */
+  userMcp?: UserMcp | undefined;
 }
 
-/** The provider that runs a request using the user's own MCP servers, and where that choice came from. */
+/** The provider that runs a request using the user's own MCP servers, and why that one. */
 export interface McpProviderChoice {
   provider: AgentHarness;
-  from: "override" | "board" | "only";
-  /** Where it was set, in words a refusal or note can carry. */
   where: string;
 }
 
-/** Where the board-wide choice is made. */
-export const MCP_PROVIDER_SETTING = "Settings → Providers";
+/** What a provider's list has of the servers: all of them, not all, or `unknown` when it hasn't said. */
+export const mcpServersIn = (
+  list: readonly string[] | null | undefined,
+  servers: readonly string[],
+): "all" | "lacks" | "unknown" =>
+  servers.length === 0 ? "all" : !list ? "unknown" : servers.every((s) => list.includes(s)) ? "all" : "lacks";
 
 /**
- * The provider for a request that uses the user's own MCP servers (ADR 0022): the override (a ticket system's, an
- * automation's), then the board-wide choice, then the only provider switched on. Null when none of those says: the
- * board never picks "whichever provider has the server", since it doesn't know, and the user may have put a server in
- * one CLI on purpose.
+ * What a provider has of the servers over several machines: a run goes to one of them, so one machine must have them
+ * all. That machine's list, else null while one hasn't said, else the list of the one that lacks the fewest.
+ */
+export function mcpListOver(
+  lists: ReadonlyArray<readonly string[] | null>,
+  servers: readonly string[],
+): readonly string[] | null {
+  const all = lists.find((list) => mcpServersIn(list, servers) === "all");
+  if (all) return all;
+  const said = lists.filter((list) => list !== null);
+  if (said.length === 0 || said.length < lists.length) return null;
+  const lacks = (list: readonly string[]) => servers.filter((server) => !list.includes(server)).length;
+  return said.toSorted((a, b) => lacks(a) - lacks(b))[0]!;
+}
+
+/** The order providers are looked in for the user's own MCP servers: those known to work there, then the rest. */
+export const mcpTryOrder = (
+  providers: readonly AgentHarness[],
+  ready: readonly AgentHarness[] | undefined,
+): AgentHarness[] =>
+  ready
+    ? [...providers.filter((p) => ready.includes(p)), ...providers.filter((p) => !ready.includes(p))]
+    : [...providers];
+
+/**
+ * The provider for a request that uses the user's own MCP servers (ADR 0022): the one picked for it, else the first of
+ * `providers` that has them all, else the first that hasn't said what it has (a list that can't be read refuses
+ * nothing; the machine looks again before it starts). Null when every one of them lacks a server.
  */
 export function mcpProviderOf(
-  ctx: Pick<OperationContext, "mcpProvider">,
-  settings: Pick<OperationSettings, "mcpProvider" | "providers">,
+  ctx: Pick<OperationContext, "mcpProvider" | "userMcp">,
+  providers: readonly AgentHarness[],
 ): McpProviderChoice | null {
-  if (ctx.mcpProvider)
-    return { provider: ctx.mcpProvider.provider, from: "override", where: `set ${ctx.mcpProvider.set}` };
-  if (settings.mcpProvider) {
-    return { provider: settings.mcpProvider, from: "board", where: `set in ${MCP_PROVIDER_SETTING}` };
-  }
-  const active = activeHarnesses(settings);
-  return active.length === 1 ? { provider: active[0]!, from: "only", where: "the only provider switched on" } : null;
+  if (ctx.mcpProvider) return ctx.mcpProvider;
+  const { servers = [], lists = {}, ready } = ctx.userMcp ?? {};
+  const known = ctx.userMcp !== undefined && servers.length > 0;
+  const order = mcpTryOrder(providers, ready);
+  const has = known ? order.find((p) => mcpServersIn(lists[p], servers) === "all") : order[0];
+  if (has) return { provider: has, where: known ? `it has ${listWords(servers)}` : "the first one switched on" };
+  const unsure = order.find((p) => mcpServersIn(lists[p], servers) === "unknown");
+  return unsure ? { provider: unsure, where: `it hasn't said whether it has ${listWords(servers)}` } : null;
 }
 
 /**
@@ -587,7 +646,7 @@ export function resolveOperationChoice(
     ...(info.reviewerOverrides ? [["task", ctx.taskOverride] as Level, ["project", ctx.projectOverride] as Level] : []),
     ...(info.taskOverride ? [["task", ctx.taskOverride] as Level] : []),
     ...(ctx.automation ?? []).map((choice): Level => ["automation", choice]),
-    ["board", settings.operationModels[op]],
+    ["board", isBoardOperation(op) ? settings.operationModels[op] : null],
     ["default", info.default],
   ];
   const notes: string[] = [];
@@ -696,12 +755,21 @@ const harnessLabel = (harness: AgentHarness) => AGENT_HARNESSES[harness].label;
  */
 export const HEADLESS_HARNESSES: readonly AgentHarness[] = OFFERED_HARNESSES;
 
-/** The headless providers the user added and switched on, in their order. */
+/** The headless providers switched on, in the Providers page's order (providersOn). */
 const activeHarnesses = (settings: { providers: readonly ProviderSetting[] }): AgentHarness[] =>
-  settings.providers.flatMap((p) => {
-    const harness = AgentHarness.safeParse(p.id);
-    return p.enabled && harness.success && HEADLESS_HARNESSES.includes(harness.data) ? [harness.data] : [];
+  providersOn(settings).flatMap((id) => {
+    const harness = AgentHarness.safeParse(id);
+    return harness.success && HEADLESS_HARNESSES.includes(harness.data) ? [harness.data] : [];
   });
+
+/**
+ * The providers that may run a request using the user's own MCP servers, in the order they are tried: those switched on
+ * that can do what it needs, in the Providers page's order.
+ */
+export const userMcpProviders = (
+  settings: { providers: readonly ProviderSetting[] },
+  needs: readonly OperationNeed[],
+): AgentHarness[] => activeHarnesses(settings).filter((h) => missingNeeds(h, needs).length === 0);
 
 const listWords = (words: readonly string[]): string =>
   words.length <= 1 ? (words[0] ?? "") : `${words.slice(0, -1).join(", ")} and ${words.at(-1)}`;
@@ -709,8 +777,8 @@ const listWords = (words: readonly string[]): string =>
 /**
  * The model and provider an operation runs on, or why it can't run. The choice is resolveOperationChoice's. A typed
  * model runs on its own provider, which must be added, switched on and able to do what the operation needs. A tier or
- * custom model runs on its preferred provider when that is all three, else on the first provider in the user's
- * Providers order that is all three and has a model for it (a T3 model T3 files under it counts), else on the first
+ * custom model runs on its preferred provider when that is all three, else on the first provider in the
+ * Providers page's order that is all three and has a model for it (a T3 model T3 files under it counts), else on the first
  * that is all three, on the CLI's default model. Any fallback is in `note`. With no such provider at all it refuses,
  * and never runs something else quietly. A provider that meets a need only in part (a relaxed grade) counts like any
  * other (ADR 0022): its note is in `note` and `warning`.
@@ -724,20 +792,17 @@ export function resolveOperationModel(
   const choice = resolveOperationChoice(op, ctx, settings);
   const needs = [...new Set([...info.needs, ...(ctx.needs ?? [])])];
   const active = activeHarnesses(settings);
-  // A request that uses the user's own MCP servers runs on the provider chosen for them, or not at all.
-  const mcp = needs.includes("userMcp") ? mcpProviderOf(ctx, settings) : null;
-  if (needs.includes("userMcp") && active.length > 0) {
-    if (!mcp) {
-      return {
-        ok: false,
-        reason: `${info.label} uses your own MCP servers, and more than one provider is switched on: choose the one that runs them in ${MCP_PROVIDER_SETTING}.`,
-      };
-    }
+  const able = active.filter((h) => missingNeeds(h, needs).length === 0);
+  const usesMcp = needs.includes("userMcp");
+  // A typed model's provider is the only one it can run on, so the servers are looked for there.
+  const typed = choice.explicit?.provider;
+  const mcp = usesMcp ? mcpProviderOf(ctx, typed ? able.filter((h) => h === typed) : able) : null;
+  if (mcp) {
     const runsThem = `your own MCP servers, which run on ${harnessLabel(mcp.provider)} (${mcp.where})`;
-    if (!active.includes(mcp.provider)) {
+    if (active.length > 0 && !active.includes(mcp.provider)) {
       return {
         ok: false,
-        reason: `${info.label} uses ${runsThem}, and ${harnessLabel(mcp.provider)} isn't added and switched on in ${MCP_PROVIDER_SETTING}.`,
+        reason: `${info.label} uses ${runsThem}, and ${harnessLabel(mcp.provider)} isn't added and switched on in Settings → Providers.`,
       };
     }
     const missing = missingNeeds(mcp.provider, needs);
@@ -747,15 +812,27 @@ export function resolveOperationModel(
         reason: `${info.label} uses ${runsThem}, and ${harnessLabel(mcp.provider)} can't ${listWords(missing.map((n) => NEED_WORDS[n]))}.`,
       };
     }
-    if (choice.explicit && choice.explicit.provider !== mcp.provider) {
+    if (typed && typed !== mcp.provider) {
       return {
         ok: false,
-        reason: `${info.label} is set to run ${choice.explicit.model} on ${harnessLabel(choice.explicit.provider)}, but it uses ${runsThem}.`,
+        reason: `${info.label} is set to run ${choice.explicit!.model} on ${harnessLabel(typed)}, but it uses ${runsThem}.`,
       };
     }
+  } else if (usesMcp && able.length > 0 && (!typed || able.includes(typed))) {
+    const servers = ctx.userMcp?.servers ?? [];
+    const one = servers.length === 1;
+    const named = `the MCP server${one ? "" : "s"} ${listWords(servers.map((s) => `"${s}"`))}`;
+    const looked = typed ? [typed] : able;
+    const nowhere =
+      looked.length === 1
+        ? `${harnessLabel(looked[0]!)} doesn't have ${one ? "it" : "them all"}`
+        : `no provider has ${one ? "it" : "them all"} (looked in ${listWords(looked.map(harnessLabel))})`;
+    return {
+      ok: false,
+      reason: `${info.label} uses ${named}, and ${nowhere}. Set ${one ? "it" : "them"} up there first.`,
+    };
   }
-  // Checked above whenever a provider is on; with none on, nothing is capable either way.
-  const capable = mcp && active.length > 0 ? [mcp.provider] : active.filter((h) => missingNeeds(h, needs).length === 0);
+  const capable = mcp ? active.filter((h) => h === mcp.provider) : able;
   const notes = [choice.note];
   const done = (provider: AgentHarness, model: string | null, effort: CliEffort | null): ResolvedModel => {
     const warning = needsNote(provider, needs);

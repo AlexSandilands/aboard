@@ -834,7 +834,7 @@ export async function actRepoPr(
     const result = await runner.start({
       run,
       label: `Review PRs · ${item.repo}#${item.number} round ${item.plan.round}`,
-      prompt: repoPrPrompt(item, skillText(services, config, run.sentTo?.id)),
+      prompt: repoPrPrompt(item, skillText(services, config)),
       operation: "prReview",
       shape: "repoPrReview",
       options: config,
@@ -1041,11 +1041,11 @@ export async function actRepoPr(
 }
 
 /**
- * The review skill's text for the prompt, inlined so the agent needs no file outside its checkout: the board's skill as
- * the machine the run was sent to has it, or, for one of that machine's own, where it is installed there.
+ * The review skill's text for the prompt, inlined so the agent needs no file outside its checkout: the board's text, or,
+ * for one only the machine the run was sent to has, where it is installed there.
  */
-function skillText(services: Services, config: Record<string, unknown>, machineId: string | undefined): string {
+function skillText(services: Services, config: Record<string, unknown>): string {
   const parsed = ReviewSkillRef.safeParse(config.skill);
   if (!parsed.success || parsed.data.source === "builtin") return BUILTIN_REVIEW_SKILL_BODY.trim();
-  return heldSkillText(services, parsed.data, machineId) ?? readSkillLine(parsed.data);
+  return heldSkillText(services, parsed.data) ?? readSkillLine(parsed.data);
 }

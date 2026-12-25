@@ -51,11 +51,12 @@ it to the other. Copies of a checkout or a home go stale and need a second path 
 ### Skills: Cortex holds them, machines get copies
 
 - **The built-in skills come from contracts at runtime**, never copied into a table, so an update ships new text.
-- **The owner's skills and those automations brought are rows** of the board's `skills` table; each machine can have
-  one off or give it text of its own (`machine_skills`).
+- **The owner's skills and those automations brought are rows** of the board's `skills` table; one switch
+  has a skill on every machine or on none (`skillsOff`).
 - **`skills.sync` sends each machine the whole list it should have**, behind the `skills` capability, on connect, after
   a change and on Sync now. The machine installs them in the harness folders of the providers switched on, rewrites
-  only what it wrote itself, and reports a hand-changed copy as differing rather than overwriting it.
+  only what it wrote itself, and reports a hand-changed copy of one of the owner's as differing rather than overwriting it. A
+  built-in one is put right.
 - **A run on a machine carries the skill's text** when its automation names one the board holds, so a run never reads a
   skill from a path on Cortex.
 

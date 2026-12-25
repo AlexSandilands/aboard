@@ -12,13 +12,15 @@ import {
   type ModelProfile,
   type ModelTier,
   type ModelTierSetting,
+  type Project,
   type T3ModelCatalog,
   type T3ModelSelection,
 } from "@repo/contracts";
 import { ArrowDownIcon, ArrowUpIcon, ChevronDownIcon, PlusIcon, RefreshCwIcon, XIcon } from "lucide-react";
-import { useRef, useState } from "react";
+import { Fragment, useRef, useState } from "react";
 import { selectionLabel } from "~/components/handoff/handoff.logic";
 import { ComposerControl } from "~/components/handoff/T3LaunchPickers";
+import { EditingControls } from "~/components/layout/OfflineBanner";
 import { CliModelPicker } from "~/components/models/ModelChoicePicker";
 import { PickerIcon } from "~/components/models/PickerIcon";
 import { Button } from "~/components/ui/button";
@@ -26,7 +28,8 @@ import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "~/c
 import { cn } from "~/lib/utils";
 import { useMachineT3Ready, useRescanMachineProviders } from "~/state/fleet";
 import { useUpdateSettings } from "~/state/mutations";
-import { useT3ModelCatalog } from "~/state/queries";
+import { useCustomAutomations } from "~/state/customAutomations";
+import { useBoard, useSailOverview, useSailProjectScopes, useSailScope, useT3ModelCatalog } from "~/state/queries";
 import { useSettingsNav } from "~/state/ui";
 import { BlurInput } from "../shell/BlurInput";
 import {
@@ -46,7 +49,13 @@ import {
   type TierChange,
   type TierProvider,
 } from "../modelTiers.logic";
-import { SETTINGS_PICKER_WIDTH, SettingsRow, SettingsSectionHeader, SettingsSubsection } from "../shell/settingsLayout";
+import {
+  SETTINGS_PICKER_WIDTH,
+  SettingsLink,
+  SettingsRow,
+  SettingsSectionHeader,
+  SettingsSubsection,
+} from "../shell/settingsLayout";
 import {
   modelItemOfTarget,
   modelSummary,
@@ -55,6 +64,8 @@ import {
   selectedModelItem,
   t3PlaceholderLabel,
   type ModelItem,
+  type TierUse,
+  usedByTier,
 } from "./agents.logic";
 import {
   CONTROL_PICKER,
@@ -85,14 +96,19 @@ const DESCRIPTION_INFO =
   "Prompts copied from a task name the tier by this, so an agent reading one knows what to start on, e.g. “Sonnet, medium”. Empty: T3 Code's model for the tier, when one is set.";
 
 /** What the Models section reads, so a change elsewhere doesn't re-render it. */
-export type ModelsSettings = Pick<AppSettings, "providers" | "modelTiers" | "modelProfiles">;
+export type ModelsSettings = Pick<
+  AppSettings,
+  "providers" | "modelTiers" | "modelProfiles" | "operationModels" | "customHandoffs"
+>;
 
 /** Picks ModelsSettings for useSettingsSelect. */
-export const selectModelsSettings = ({ providers, modelTiers, modelProfiles }: AppSettings): ModelsSettings => ({
+export const selectModelsSettings = ({
   providers,
   modelTiers,
   modelProfiles,
-});
+  operationModels,
+  customHandoffs,
+}: AppSettings): ModelsSettings => ({ providers, modelTiers, modelProfiles, operationModels, customHandoffs });
 
 export function ModelsSection({ settings }: { settings: ModelsSettings }) {
   const shown = visibleTierProviders(tierProviderState(settings.providers));
@@ -142,18 +158,20 @@ export function ModelsSection({ settings }: { settings: ModelsSettings }) {
           title="Models"
           headerAction={
             anyCli ? (
-              <Button
-                size="xs"
-                variant="ghost-muted"
-                className="-me-2"
-                disabled={rescan.isPending}
-                aria-busy={rescan.isPending}
-                onClick={() => rescan.mutate({ parts: ["models"] })}
-                title="Ask every connected machine which models its CLIs offer"
-              >
-                <RefreshCwIcon className={cn(rescan.isPending && "animate-spin")} />
-                <span className="hidden sm:inline">{rescan.isPending ? "Rescanning…" : "Rescan models"}</span>
-              </Button>
+              <EditingControls>
+                <Button
+                  size="xs"
+                  variant="ghost-muted"
+                  className="-me-2"
+                  disabled={rescan.isPending}
+                  aria-busy={rescan.isPending}
+                  onClick={() => rescan.mutate({ parts: ["models"] })}
+                  title="Ask every connected machine which models its CLIs offer"
+                >
+                  <RefreshCwIcon className={cn(rescan.isPending && "animate-spin")} />
+                  <span className="hidden sm:inline">{rescan.isPending ? "Rescanning…" : "Rescan models"}</span>
+                </Button>
+              </EditingControls>
             ) : null
           }
         />
@@ -191,28 +209,32 @@ export function ModelsSection({ settings }: { settings: ModelsSettings }) {
                     />
                   );
                 })}
-                <SplitListAction
-                  icon={<PlusIcon className="size-4 shrink-0" />}
-                  label="Add model"
-                  disabled={profiles.length >= MODEL_PROFILES_MAX}
-                  onClick={addProfile}
-                />
+                <EditingControls className="shrink-0">
+                  <SplitListAction
+                    icon={<PlusIcon className="size-4 shrink-0" />}
+                    label="Add model"
+                    disabled={profiles.length >= MODEL_PROFILES_MAX}
+                    onClick={addProfile}
+                  />
+                </EditingControls>
               </SplitListGroup>
             </SplitList>
           }
         >
-          {selected.kind === "tier" ? (
-            // Keyed per item, so a field left mid-edit doesn't carry its draft into the next item's field.
-            <TierDetail key={selected.tier} tier={selected.tier} settings={settings} providers={providers} />
-          ) : (
-            <CustomDetail
-              key={selected.id}
-              profile={profiles.find((p) => p.id === selected.id)!}
-              profiles={profiles}
-              providers={providers}
-              save={saveProfile}
-            />
-          )}
+          <EditingControls>
+            {selected.kind === "tier" ? (
+              // Keyed per item, so a field left mid-edit doesn't carry its draft into the next item's field.
+              <TierDetail key={selected.tier} tier={selected.tier} settings={settings} providers={providers} />
+            ) : (
+              <CustomDetail
+                key={selected.id}
+                profile={profiles.find((p) => p.id === selected.id)!}
+                profiles={profiles}
+                providers={providers}
+                save={saveProfile}
+              />
+            )}
+          </EditingControls>
         </SplitCard>
       </section>
     </SettingsSubsection>
@@ -229,6 +251,7 @@ function TierDetail({
   providers: Providers;
 }) {
   const updateSettings = useUpdateSettings();
+  const uses = useTierUses(tier, settings);
   const edits = useRef(createTierEdits()).current;
   const { label, description } = MODEL_TIERS.find((t) => t.value === tier)!;
   const setting = settings.modelTiers[tier];
@@ -260,7 +283,62 @@ function TierDetail({
         />
       </DetailSection>
       <ModelRows name={`${label} tier`} setting={setting} providers={providers} onChange={save} />
+      <UsedBy label={label} uses={uses} />
     </DetailBody>
+  );
+}
+
+const NO_PROJECTS: Project[] = [];
+
+/** What runs on a tier, from the settings, the projects and Sail's automations in each of them. */
+function useTierUses(tier: ModelTier, settings: ModelsSettings): TierUse[] {
+  const projects = useBoard().data?.projects ?? NO_PROJECTS;
+  const board = useSailScope(null).data;
+  const own = useSailProjectScopes(projects.map((p) => p.id));
+  return usedByTier(tier, {
+    settings,
+    projects,
+    automations: useSailOverview().data?.automations ?? [],
+    scopes: [
+      ...(board ? [{ project: null, entries: board }] : []),
+      ...projects.flatMap((p, i) => (own[i]?.data ? [{ project: p.id, entries: own[i].data }] : [])),
+    ],
+    custom: useCustomAutomations().data ?? [],
+  });
+}
+
+/** What runs on a tier, each linked to where that is picked. */
+function UsedBy({ label, uses }: { label: string; uses: readonly TierUse[] }) {
+  return (
+    <DetailSection title="Used by">
+      <SettingsRow
+        title={`Tasks suggested as ${label}`}
+        description={
+          uses.length === 0 ? (
+            "Nothing else runs on it."
+          ) : (
+            <>
+              And{" "}
+              {uses.map(({ key, name, to, project }, i) => (
+                <Fragment key={key}>
+                  {/* A link is a button, which a line can break after: keep its comma or full stop with it. */}
+                  <span className="whitespace-nowrap *:whitespace-normal">
+                    {to ? (
+                      <SettingsLink to={to} project={project}>
+                        {name}
+                      </SettingsLink>
+                    ) : (
+                      name
+                    )}
+                    {i < uses.length - 1 ? "," : "."}
+                  </span>{" "}
+                </Fragment>
+              ))}
+            </>
+          )
+        }
+      />
+    </DetailSection>
   );
 }
 
@@ -409,7 +487,10 @@ function ModelRows({
             }
             status={
               provider === "t3" && !providers.t3Ready ? (
-                <span>Connect T3 Code on a machine in Settings → Cortex to pick its models.</span>
+                <span>
+                  Connect T3 Code in <SettingsLink to="agents.providers.t3-code">Providers</SettingsLink> to pick its
+                  models.
+                </span>
               ) : null
             }
             control={

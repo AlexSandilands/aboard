@@ -59,8 +59,6 @@ export interface MachineProvidersIntegration {
   agentModels(refresh?: boolean): Promise<AgentModels>;
   /** For each enabled provider, the limits of the first machine that could read them. */
   providerLimits(refresh?: boolean): Promise<ProviderLimitsResponse>;
-  /** The MCP servers set up in a provider's CLI on any machine; null when no machine can say. */
-  userMcpServers(provider: AgentHarness): Promise<string[] | null>;
   /**
    * The settings Ask, answered by the machine named, or the first connected one: it runs its own headless Ask (its
    * CLIs, the Ask operation's model as the board's settings say). Never throws: a machine that can't is the answer.
@@ -334,12 +332,6 @@ export function createMachineProviders(deps: {
         }
       }
       return { providers: [...byProvider.values()], refreshAfter: null };
-    },
-
-    async userMcpServers(provider) {
-      const answers = await valuesOf("userMcp", false);
-      const lists = answers.flatMap(({ value }) => (value[provider] ? [value[provider]] : []));
-      return lists.length === 0 ? null : [...new Set(lists.flat())].sort();
     },
 
     async askSettings({ machineId, ...question }) {

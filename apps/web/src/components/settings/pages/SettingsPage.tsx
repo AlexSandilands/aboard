@@ -1,7 +1,7 @@
-import { activeProviderIds, type AppSettings } from "@repo/contracts";
+import type { AppSettings } from "@repo/contracts";
 import { Navigate, useParams } from "@tanstack/react-router";
 import { memo, type ReactNode } from "react";
-import { SailAutomationsTab } from "~/components/sail/SailPage";
+import { SailAutomations } from "~/components/sail/SailPage";
 import { SailLimits } from "~/components/sail/SailSettingsSection";
 import { DesktopAppSection } from "~/components/desktop/DesktopAppSection";
 import { EditingControls } from "~/components/layout/OfflineBanner";
@@ -9,13 +9,12 @@ import { NotificationsSection } from "~/components/notifications/NotificationsSe
 import { VersionAndSocial } from "~/components/social/SocialSettings";
 import { desktopBridge } from "~/lib/desktopBridge";
 import { useManageState, useSessionInfo, useSettings, useSettingsSelect } from "~/state/queries";
-import { CloudProvidersSection, selectProvidersSettings } from "../agents/CloudProvidersSection";
+import { ProvidersSection, selectProvidersSettings } from "../agents/ProvidersSection";
 import { AskPage } from "../cortex/AskPage";
 import { CortexPage } from "../cortex/CortexPage";
 import { CustomHandoffsSection, selectHandoffsSettings } from "../agents/CustomHandoffsSection";
 import { ModelsSection, selectModelsSettings } from "../agents/ModelsSection";
-import { OperationsSection } from "../agents/OperationsSection";
-import { SkillsSection } from "../agents/SkillsSection";
+import { SkillSnippetSection, SkillsSection } from "../agents/SkillsSection";
 import { AppearanceSection } from "../theme/AppearanceSection";
 import { RecentlyDeletedSection } from "../backup/RecentlyDeletedSection";
 import { BackupsPage } from "../backup/BackupsPage";
@@ -144,43 +143,29 @@ function pageContent(page: ContentPage): ReactNode {
           </EditingControls>
         </div>
       );
+    // The next four are a list and what is picked in it: that can be read on a board that takes no edits, so each holds
+    // back its own controls.
     case "providers":
-      return (
-        <EditingControls className="space-y-8">
-          <WithSettings>{() => <Providers />}</WithSettings>
-        </EditingControls>
-      );
+      return <WithSettings>{() => <Providers />}</WithSettings>;
     case "models":
-      return (
-        <EditingControls className="space-y-8">
-          <WithSettings>
-            {(settings) => (
-              <>
-                <Models />
-                <OperationsSection blocked={activeProviderIds(settings).length === 0} />
-              </>
-            )}
-          </WithSettings>
-        </EditingControls>
-      );
+      return <WithSettings>{() => <Models />}</WithSettings>;
     case "skills":
       return (
-        <EditingControls className="space-y-8">
+        <div className="space-y-8">
           <SkillsSection />
-          <SettingsSubsection id="tasks.suggestions">
-            <SuggestionsSection />
-          </SettingsSubsection>
-        </EditingControls>
+          <EditingControls className="space-y-8">
+            <SettingsSubsection id="tasks.suggestions">
+              <SuggestionsSection />
+            </SettingsSubsection>
+          </EditingControls>
+          <SkillSnippetSection />
+        </div>
       );
     case "handoffs":
-      return (
-        <EditingControls className="space-y-8">
-          <WithSettings>{() => <Handoffs />}</WithSettings>
-        </EditingControls>
-      );
+      return <WithSettings>{() => <Handoffs />}</WithSettings>;
     case "automations":
       // Mostly for reading: its parts switch off their own controls.
-      return <SailAutomationsTab />;
+      return <SailAutomations />;
     case "agent-controls":
       return (
         <>
@@ -222,7 +207,7 @@ function pageContent(page: ContentPage): ReactNode {
 // Each reads only its own settings, so a change to another doesn't re-render its split card.
 const Providers = memo(function Providers() {
   const settings = useSettingsSelect(selectProvidersSettings);
-  return settings ? <CloudProvidersSection settings={settings} /> : null;
+  return settings ? <ProvidersSection settings={settings} /> : null;
 });
 
 const Models = memo(function Models() {

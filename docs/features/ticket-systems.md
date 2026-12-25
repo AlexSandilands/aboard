@@ -24,13 +24,13 @@ its tickets. Settings calls them
 | `autoLink`           | Link keys found in a task's title by themselves                                           |
 | `importTools`        | The MCP tools an import may call (`CustomToolRule`s, as custom automations take them)     |
 | `importInstructions` | What an import is told about reading this system's tickets and finding an epic's children |
-| `mcpProvider`        | Optional: the provider whose MCP servers read its tickets, over the board-wide choice     |
+| `mcpProvider`        | Optional: the provider whose MCP servers read its tickets; absent, the one that has them |
 | `importMachine`      | Optional: the id of the machine whose agent reads its tickets; absent, any connected one  |
 
-`mcpProvider` is the system's own pick of which provider runs its imports, for a tracker whose server the user set up
-in a different CLI from the rest ([Your own MCP servers](sail.md#your-own-mcp-servers)). The editor shows it as
-**Read issues with** under Advanced, with "Board's choice" for absent, and **Tools it may use** warns when the provider that would run the import doesn't list a
-server the import tools name.
+`mcpProvider` is the system's own pick of which provider runs its imports. Absent, the provider that has the servers its
+import tools name runs them ([Your own MCP servers](sail.md#your-own-mcp-servers)). The editor shows it as **Read issues
+with** under Advanced, with "Automatic" for absent, and **Tools it may use** warns when no provider, or not the one picked,
+lists a server the import tools name.
 
 `importMachine` is where its imports run: Cortex has no CLI, so a ticket is read by an agent on one of the user's
 machines, through the MCP servers set up there ([On a machine](issue-import.md#on-a-machine)). The editor shows it as

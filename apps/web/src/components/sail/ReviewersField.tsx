@@ -70,24 +70,25 @@ export function ReviewersField({
   return (
     <div className="space-y-2">
       <div className="overflow-x-auto rounded-lg border border-border/60 bg-background/40">
-        <table className="w-full border-separate border-spacing-0 text-sm">
-          <thead>
-            <tr>
-              <th className={cn(HEAD, "w-12 ps-2")}>#</th>
-              <th className={HEAD}>Model</th>
-              <th className={HEAD}>Rounds</th>
-              <th className={HEAD}>Runs on</th>
-              <th className={HEAD}>
-                <span className="sr-only">Remove</span>
-              </th>
-            </tr>
-          </thead>
-          <DndContext
-            sensors={sensors}
-            collisionDetection={closestCenter}
-            modifiers={dragModifiers}
-            onDragEnd={onDragEnd}
-          >
+        {/* Around the table, not in it: it renders <div>s of its own for screen readers. */}
+        <DndContext
+          sensors={sensors}
+          collisionDetection={closestCenter}
+          modifiers={dragModifiers}
+          onDragEnd={onDragEnd}
+        >
+          <table className="w-full border-separate border-spacing-0 text-sm">
+            <thead>
+              <tr>
+                <th className={cn(HEAD, "w-12 ps-2")}>#</th>
+                <th className={HEAD}>Model</th>
+                <th className={HEAD}>Rounds</th>
+                <th className={HEAD}>Runs on</th>
+                <th className={HEAD}>
+                  <span className="sr-only">Remove</span>
+                </th>
+              </tr>
+            </thead>
             <SortableContext items={rows.map((r) => r.id)} strategy={verticalListSortingStrategy}>
               <tbody>
                 {rows.map((row, i) => (
@@ -105,8 +106,8 @@ export function ReviewersField({
                 ))}
               </tbody>
             </SortableContext>
-          </DndContext>
-        </table>
+          </table>
+        </DndContext>
       </div>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <Button size="xs" variant="outline" disabled={full} onClick={() => change({ kind: "add", model: INHERIT })}>
@@ -117,8 +118,8 @@ export function ReviewersField({
       </div>
       {listed ? (
         <p className="text-xs text-muted-foreground/80">
-          Each reviewer runs on the model in its row, so the Model setting under Advanced isn&apos;t used. Reset this
-          list to go back to one reviewer on it.
+          Each reviewer runs on the model in its row, so the Model setting isn&apos;t used. Reset this list to go back
+          to one reviewer on it.
         </p>
       ) : null}
     </div>

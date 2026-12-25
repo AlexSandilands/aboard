@@ -6,6 +6,7 @@ import {
   handoffModeError,
   MAX_PLAN_TASKS,
   planningSessionLabel,
+  offSkillText,
   planTasksPrompt,
   suggestedModelLine,
   taskHandoffPrompt,
@@ -482,10 +483,12 @@ export const registerReadTools: ToolRegistrar = (server, tc) => {
           }
           const projectId = services.tasks.summary(services.tasks.resolveId(args.tasks[0]!)).projectId;
           const tasks = tasksToPlan(services, projectId, args.tasks);
+          const skill = planSkillFor(services, projectId);
           const prompt = planTasksPrompt({
             project: services.projects.get(projectId),
             tasks,
-            skill: planSkillFor(services, projectId),
+            skill,
+            skillText: offSkillText(skill, services.skills.list()),
             boardUrl: boardUrl(ctx),
           });
           return textResult(`Plan prompt for ${planningSessionLabel(tasks).replace(/^Planning /, "")}. Pass it on as it is:

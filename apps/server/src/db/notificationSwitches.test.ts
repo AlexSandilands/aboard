@@ -5,7 +5,7 @@ import { BRAND, NotificationKind } from "@repo/contracts";
 import { afterEach, describe, expect, it } from "vitest";
 import { type Db, migrate, openDatabase } from "./database.ts";
 import { BEFORE_CAN_MANAGE } from "../test/oldServerDatabase.ts";
-import { openServerDatabase, SERVER_SCHEMA_VERSION } from "./serverDatabase.ts";
+import { openServerDatabase } from "./serverDatabase.ts";
 
 const undo: Array<() => void> = [];
 afterEach(() => {
@@ -38,7 +38,7 @@ function server(kinds: Record<string, boolean>): unknown {
   const before = openServerDatabase(path);
   store(before, kinds);
   before.exec(BEFORE_CAN_MANAGE);
-  before.exec(`PRAGMA user_version = ${SERVER_SCHEMA_VERSION - 2}`);
+  before.exec("PRAGMA user_version = 17");
   before.close();
   const db = openServerDatabase(path);
   undo.push(() => db.close());

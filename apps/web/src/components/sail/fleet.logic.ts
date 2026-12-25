@@ -27,6 +27,15 @@ export function pauseDeliveryText(machines: readonly SailMachine[], paused: bool
     : `${names} ${verb} heard Sail resumed yet, so ${waiting.length === 1 ? "it stays" : "they stay"} paused until connected.`;
 }
 
+/** Which machines don't follow the number of agents at once for every machine; null when all do. */
+export function ownNumberText(machines: readonly SailMachine[]): string | null {
+  const own = machines.filter((m) => m.ownLimits.includes("maxConcurrent"));
+  if (own.length === 0) return null;
+  return own.length === 1
+    ? `${own[0]!.name} has its own number, ${own[0]!.limits.maxConcurrent}`
+    : `${own.length} machines have their own number`;
+}
+
 /** "a", "a and b", "a, b and c". */
 export function listNames(names: readonly string[]): string {
   if (names.length <= 1) return names[0] ?? "";

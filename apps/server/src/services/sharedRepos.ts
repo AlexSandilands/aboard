@@ -8,8 +8,8 @@ import {
   SAIL_DISMISSED_HINTS_KEY,
   SAIL_ENGINE_KEY,
   SAIL_IMPROVE_KEY,
-  SAIL_LAST_PLACES_KEY,
   SAIL_PAUSED_KEY,
+  SKILLS_OFF_KEY,
 } from "./sailKeys.ts";
 import { isServersSetting, isUsersSetting } from "./settingOwners.ts";
 
@@ -80,8 +80,6 @@ const SAILS_SETTINGS: ReadonlySet<string> = new Set([
   SAIL_PAUSED_KEY,
   SAIL_IMPROVE_KEY,
   SAIL_DISMISSED_HINTS_KEY,
-  // Where a yes to a custom automation would switch it on.
-  SAIL_LAST_PLACES_KEY,
 ]);
 
 /**
@@ -101,6 +99,8 @@ export function withShared(own: Repos, server: SharedRepos, changing: () => Shar
     if (SAILS_SETTINGS.has(key)) change.sail = true;
     if (key === "providers") change.providers = true;
     if (key === "reviewMaxRounds") change.reviewLimit = true;
+    // An automation that names one switched off says so.
+    if (key === SKILLS_OFF_KEY) change.skills = change.sail = true;
     if (key === "reviewSkill" || key === "planSkill") change.prompts = true;
     if (key === SAIL_PAUSED_KEY && value !== true && server.settings.get(key) === true) {
       change.lifted = true;

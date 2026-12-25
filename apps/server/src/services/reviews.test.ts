@@ -285,8 +285,8 @@ describe("reviews", () => {
     expect(s.reviews.openRound(task.id, { trigger: "manual", actor: "agent" }).skill).toBe("pr-review");
   });
 
-  it("gives the review prompts the chosen skill by its name: the board's text, as the holding machine has it", () => {
-    const { s, db, task } = setup();
+  it("gives the review prompts the chosen skill by its name: the board's text, switched off too", () => {
+    const { s, task } = setup();
     expect(s.reviews.briefSkillFor(task.id)).toEqual({ source: "builtin" });
     s.skills.add({ body: "---\nname: strict\n---\nRead every line twice.\n" });
     // The path is where a machine keeps it; Cortex has no such file and doesn't need one.
@@ -297,11 +297,8 @@ describe("reviews", () => {
       body: "Read every line twice.",
     });
 
-    const machineId = createRepos(db).holds.get(task.id)!.machineId;
-    s.skills.setChoice(machineId, "strict", { mode: "override", body: "---\nname: strict\n---\nOnly the tests." });
-    expect(s.reviews.briefSkillFor(task.id)).toMatchObject({ source: "board", body: "Only the tests." });
-    // Off there, the board's text still goes with the prompt: the review was told to follow it.
-    s.skills.setChoice(machineId, "strict", { mode: "off" });
+    // Off, its text still goes with the prompt: the review was told to follow it.
+    s.skills.setOn("strict", false);
     expect(s.reviews.briefSkillFor(task.id)).toMatchObject({ source: "board", body: "Read every line twice." });
 
     s.settings.update({ reviewSkill: { source: "global", name: "own", path: "~/.codex/skills/own/SKILL.md" } });

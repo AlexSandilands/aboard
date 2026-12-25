@@ -31,7 +31,7 @@ export const RUN_OUTCOMES: ReadonlyArray<{ value: SailRunOutcome; label: string 
   { value: "succeeded", label: "Succeeded" },
   { value: "deferred", label: "Deferred" },
   { value: "skipped", label: "Skipped" },
-  { value: "preview", label: "Dry run" },
+  { value: "preview", label: "Preview" },
   { value: "active", label: "Running" },
 ];
 

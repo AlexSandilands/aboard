@@ -8,10 +8,12 @@ import {
   customAutomationKey,
   nextScheduleSlot,
   pickMachine,
+  PROVIDERS,
   READING_STALE_AFTER_MS,
   type CustomTrigger,
   type MachinePick,
   type PickCandidate,
+  type ProviderId,
   type RunMachine,
   type SailPlace,
   type SailWork,
@@ -22,6 +24,7 @@ import { machineAgentsFull } from "../../sail/limits.ts";
 import { taskRunsOn } from "../../services/machines/runOn.ts";
 import type { Services } from "../../services/types.ts";
 import type { FleetIntegration } from "./index.ts";
+import { mcpProvidersFor, mcpRankOf } from "./userMcp.ts";
 
 // Where a cloud server sends each run of work without a task, and why it doesn't run now (ADRs 0032, 0044): the machine
 // named for it, waited for while it can't take it; on Any machine, the one picked for this run; nothing while nobody
@@ -43,15 +46,35 @@ export function machineWorkWait(
   machineId: string,
   projectId: string,
   needsAgent: boolean,
+  /** The providers it can run on; those the board has in use when absent. */
+  providers?: readonly ProviderId[],
 ): WorkWait | null {
-  const wait = fleet.waitFor(machineId, services.projects.get(projectId));
-  if (wait && (needsAgent || !FOR_AGENTS.has(wait.reason))) return wait;
+  const wait = fleet.waitFor(machineId, services.projects.get(projectId), providers);
+  if (wait && (needsAgent || !FOR_AGENTS.has(wait.reason))) {
+    if (wait.reason !== "signed-out" || !providers) return wait;
+    // Another agent may well be signed in there: these are the ones it can run on.
+    const labels = providers.map((id) => PROVIDERS[id].label);
+    const { name } = services.fleet.get(machineId);
+    const who = labels.length === 1 ? `${labels[0]} isn't` : `None of ${labels.join(", ")} is`;
+    return { reason: wait.reason, detail: `${who} signed in on ${name}` };
+  }
   // Until it has answered, what it can do isn't known: its connection is said to be the reason above.
   if (fleet.can(machineId, "projectWork") === false) {
     return { reason: "update", detail: "it needs an update first" };
   }
   return null;
 }
+
+/**
+ * The providers one automation's runs in the project are held to, for `machineWorkWait`: those that can use the MCP
+ * servers its tools name. What the board has in use says nothing of them, as each machine may have the servers in
+ * another provider. Undefined for any other automation.
+ */
+const heldTo = (services: Services, automation: string | undefined, projectId: string) => {
+  const providers = automation ? mcpProvidersFor(services, automation, projectId) : null;
+  // None that is on can: the run says so itself, naming what it needs.
+  return providers?.length ? providers : undefined;
+};
 
 /**
  * Each machine as a candidate for one run of work in the project on Any machine, as pickCandidates sees one for a task:
@@ -66,6 +89,7 @@ export function workPickCandidates(
   projectId: string,
   needsAgent: boolean,
   now: Date,
+  providers?: readonly ProviderId[],
 ): PickCandidate[] {
   return services.fleet.list().map(({ id, name }) => {
     const load = fleet.reading(id);
@@ -76,7 +100,7 @@ export function workPickCandidates(
       id,
       name,
       wait:
-        machineWorkWait(services, fleet, id, projectId, needsAgent) ??
+        machineWorkWait(services, fleet, id, projectId, needsAgent, providers) ??
         (full ? { detail: `${name} has no free slot` } : null),
       freeSlots: needsAgent ? Math.max(0, Math.min(room, said ?? Number.POSITIVE_INFINITY)) : 1,
       load,
@@ -85,15 +109,35 @@ export function workPickCandidates(
   });
 }
 
-/** The machine one run of work in the project goes to on Any machine, with why; or why none can take it. */
+/**
+ * The machine one run of work in the project goes to on Any machine, with why; or why none can take it. For an
+ * automation whose tools name the user's own MCP servers, one that can take it and has them goes first: on the first
+ * provider in the Providers page's order that any of them has them in.
+ */
 export function pickForWork(
   services: Services,
   fleet: WorkFleet,
   projectId: string,
   needsAgent: boolean,
   now: Date,
+  automation?: string,
 ): MachinePick {
-  return pickMachine(workPickCandidates(services, fleet, projectId, needsAgent, now));
+  const held = heldTo(services, automation, projectId);
+  const candidates = workPickCandidates(services, fleet, projectId, needsAgent, now, held);
+  const works = (machineId: string, provider: ProviderId) =>
+    machineWorkWait(services, fleet, machineId, projectId, true, [provider]) === null;
+  const rank = needsAgent && automation ? mcpRankOf(services, automation, projectId, works) : null;
+  if (rank) {
+    const ranked = candidates.flatMap((candidate) => {
+      const at = rank(candidate.id);
+      return at === null ? [] : [{ candidate, at }];
+    });
+    for (const wanted of [...new Set(ranked.map((r) => r.at))].sort((a, b) => a - b)) {
+      const pick = pickMachine(ranked.filter((r) => r.at === wanted).map((r) => r.candidate));
+      if (pick.machineId !== null) return pick;
+    }
+  }
+  return pickMachine(candidates);
 }
 
 const named = (services: Services, machineId: string): RunMachine => ({
@@ -124,13 +168,15 @@ function machineFor(
   projectId: string,
   needsAgent: boolean,
   now: Date,
+  automation?: string,
 ): WorkMachine {
   if (choice.machineId) {
-    const wait = machineWorkWait(services, fleet, choice.machineId, projectId, needsAgent);
+    const held = heldTo(services, automation, projectId);
+    const wait = machineWorkWait(services, fleet, choice.machineId, projectId, needsAgent, held);
     return wait ? { machine: null, wait } : { machine: named(services, choice.machineId), wait: null };
   }
   if (choice.any) {
-    const pick = pickForWork(services, fleet, projectId, needsAgent, now);
+    const pick = pickForWork(services, fleet, projectId, needsAgent, now, automation);
     return pick.machineId
       ? { machine: named(services, pick.machineId), wait: null }
       : { machine: null, wait: { reason: "none-free", detail: pick.reason } };
@@ -168,7 +214,7 @@ export function workMachine(
     return { machine: null, wait: { reason: "letting-go", detail: `Waiting for ${before.name} to let go of it` } };
   }
   const place = services.workPlaces.placeOf(automation, projectId);
-  return machineFor(services, fleet, place, projectId, needsAgent, now);
+  return machineFor(services, fleet, place, projectId, needsAgent, now, automation);
 }
 
 /**
@@ -181,14 +227,17 @@ export function taskWorkMachine(
   taskId: string,
   needsAgent: boolean,
   now = new Date(),
+  automation?: string,
 ): WorkMachine {
   const task = services.tasks.summary(taskId);
   const early = folderWait(services, task.projectId);
   if (early) return { machine: null, wait: early };
   // A folder on a machine is worked on there only, whatever the task ran on before it was pointed there.
   const { onMachine } = services.projects.get(task.projectId);
-  if (onMachine)
-    return machineFor(services, fleet, { machineId: onMachine.machineId, any: false }, task.projectId, needsAgent, now);
+  if (onMachine) {
+    const there = { machineId: onMachine.machineId, any: false };
+    return machineFor(services, fleet, there, task.projectId, needsAgent, now, automation);
+  }
   const where = taskRunsOn(services, taskId);
   const ranOn = task.ranOn?.machineId;
   const known = (id: string | null | undefined): id is string => !!id && services.fleet.list().some((m) => m.id === id);
@@ -196,7 +245,7 @@ export function taskWorkMachine(
     where.source === "task" || !known(ranOn)
       ? { machineId: where.machineId, any: where.any }
       : { machineId: ranOn, any: false };
-  return machineFor(services, fleet, choice, task.projectId, needsAgent, now);
+  return machineFor(services, fleet, choice, task.projectId, needsAgent, now, automation);
 }
 
 /** Where an automation's work in a project runs, and why it doesn't now. */
