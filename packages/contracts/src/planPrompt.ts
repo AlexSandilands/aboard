@@ -34,6 +34,9 @@ labels. Don't implement anything.
    put it last, after the PR step, as a check for the user. A Screen capture step isn't one; the agent takes
    it in a browser. A choice later steps build on (a UI direction from a mockup, say) can't go last: publish
    the mockup and get the user's pick while planning, and put the pick and the mockup link in the plan context.
+   Don't limit a plan ("only change X") out of habit: the implementing agent fixes small, related problems as it
+   goes. Limit it only when there is a reason, and write the reason next to the limit. A small or related problem
+   you find while researching goes in the plan as a step; don't fix it yourself.
 
 ## UI tasks need a screen capture step
 

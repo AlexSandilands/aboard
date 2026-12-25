@@ -1,6 +1,6 @@
 ---
 name: aboard
-description: Track work on the user's task board (kanban over MCP). Use when starting or resuming meaningful work in a repo, when an idea, follow-up or ticket to pick up later comes up mid-task, when writing an implementation plan, when splitting a large feature into tasks, when finishing steps, opening PRs, or ending a session. Covers the backlog, plans, epics, blocking between tasks, step progress, PR/ticket/T3 thread links and handover notes.
+description: Track work on the user's task board (kanban over MCP). Use when starting or resuming meaningful work in a repo, when a problem, idea, follow-up or ticket comes up mid-task, when writing an implementation plan, when splitting a large feature into tasks, when finishing steps, opening PRs, or ending a session. Covers the backlog, plans, epics, blocking between tasks, step progress, PR/ticket/T3 thread links and handover notes.
 ---
 
 # Aboard (task board)
@@ -82,9 +82,18 @@ number from before the move is answered with where the task is now and its uuid.
    **Missing links**, add them now: the task's ticket and, if you're working on it, your own thread or session
    (see [Linking your session or thread](#linking-your-session-or-thread)). If it lists **Images** (a screenshot the user pasted into the
    text, shown there as `![..](attachment:id)`), open each file path with your file tools: they are often the bug.
-3. **The backlog is cheap.** When something worth doing comes up mid-task (a bug you noticed, a refactor, a
-   follow-up, a ticket for later), call `add_to_backlog` once and carry on with your current work.
-   Don't derail.
+3. **Fix small things as you go.** When you find a problem while working on a task, and it is small or related
+   (the same bug elsewhere, a broken test, a wrong doc), fix it now without asking and mention it in the pull
+   request. Add a step with `add_steps` when it is more than a few lines. Log it with `add_to_backlog` only when it
+   is large, risky (a migration, security, what Sail may do by itself) or about something else, after checking with
+   `list_tasks` that no task covers it already; if one does, `add_note` there instead. Not sure? Fix it, unless it
+   would need a plan of its own or make the pull request hard to review.
+   - When it needs the user to decide, ask them, or log it with the question.
+   - When the plan says why something is left out, leave it out.
+   - When you aren't writing the task's code (planning, reviewing), don't fix anything: a small or related problem
+     goes in the plan or the review.
+   - `add_to_backlog` is also where ideas, tickets for later and anything the user asks you to log go. A backlog
+     task needs no plan.
 4. **Plan before implementing.** A task can't leave Backlog without a plan. Use `set_plan` on an existing
    task, or `create_task` for new work (plan included, lands in Planned). A good plan has phases with
    3–8 concrete, verifiable steps each ("Add links table migration", not "Backend"). Put the approach

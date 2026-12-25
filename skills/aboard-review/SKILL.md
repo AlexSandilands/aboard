@@ -65,6 +65,11 @@ the change before you finish, and list every place in one finding.
 
 Don't report what tools already enforce (formatting, import order) or taste without a reason.
 
+**A small, related fix beyond the task isn't a finding by itself.** Authors are told to fix these as they go (the
+same bug elsewhere, a broken test, a wrong doc), so one the author mentions (in the pull request, a commit message,
+a plan step or a note) isn't scope creep. A bug in it is still a finding, and a change beyond the task that is
+large, risky or unrelated still can be.
+
 ## Design docs, plans and runbooks
 
 When the change is mainly prose (a design doc, plan, runbook or decision record), judge what it says, not only

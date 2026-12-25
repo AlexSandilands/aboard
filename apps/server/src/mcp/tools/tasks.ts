@@ -140,9 +140,11 @@ export const registerTaskTools: ToolRegistrar = (server, tc) => {
       title: "Add a task to the backlog",
       description:
         "Add a task to the Backlog column with one call: an idea, a known to-do, a ticket or GitHub issue " +
-        "to pick up later. Backlog tasks are cheap and need no plan: when something worth doing comes up mid-task " +
-        "(a refactor, a bug you noticed, a follow-up), log it here and carry on with your current work instead of " +
-        "getting derailed. Pass workspacePath (your cwd; a git worktree counts as its main repo). If the board " +
+        "to pick up later, or anything the user asks you to log. Backlog tasks need no plan. Don't log a small or " +
+        "related problem you find while working on a task (the same bug elsewhere, a broken test, a wrong doc): fix " +
+        "it now. Log one only when it is large, risky or about something else, after checking with list_tasks that " +
+        "no task covers it (add_note on that one instead), then carry on. " +
+        "Pass workspacePath (your cwd; a git worktree counts as its main repo). If the board " +
         "doesn't know the repo yet it creates a project for it, and the result starts by saying so. For work that belongs to no code project (a " +
         "document to update, something to review), pass general: true instead: it files the task in the General " +
         "project. Pass the ticket key in links if there is one, " +
