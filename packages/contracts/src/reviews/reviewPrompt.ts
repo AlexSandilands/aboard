@@ -16,8 +16,7 @@ job is to find what would make a careful maintainer send the change back, before
 
 ## What to read
 
-1. The task: description, plan, plan context and step notes say what the change is meant to do. The author's notes in
-   the Logbook say what else they changed; \`get_task\` shows only the newest entries, so pass \`logbook: 100\`.
+1. The task: description, plan, plan context and step notes say what the change is meant to do.
 2. The diff of the current branch against where it forked, plus uncommitted work: find the fork point with
    \`git merge-base HEAD origin/HEAD\` (fall back to \`origin/main\` or \`main\`), then run \`git diff <that commit>\`
    and \`git status\`. Run them as separate commands; \`$(...)\` substitutions may need a permission you don't have.
@@ -74,7 +73,7 @@ Don't report what tools already enforce (formatting, import order) or taste with
 
 **A small, related fix the author mentions isn't a finding by itself.** Authors are told to fix these as they go (the
 same bug elsewhere, a broken test, a wrong doc), so one mentioned in the pull request, a commit message, a plan step
-or a task note isn't scope creep. A bug in it is still a finding, and a change beyond the task that is
+or its notes, or a task note isn't scope creep. A bug in it is still a finding, and a change beyond the task that is
 large, risky or unrelated still can be.
 
 ## Design docs, plans and runbooks
