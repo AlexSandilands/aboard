@@ -49,7 +49,7 @@ Aboard moves it onto a board, and the agents keep the board up to date themselve
 - **Problems come to you.** Failing checks, requested changes and blocked steps collect under
   **Needs attention**, so you don't have to go looking.
 - **Ideas don't get lost.** Anything worth doing later goes into the Backlog in one call, and the agent
-  carries on with what it was doing.
+  carries on with what it was doing. Small problems it finds along the way, it just fixes.
 
 Everything runs on your machine: a local server, Cortex, and a SQLite file, with no account and no cloud unless you
 [want one](#host-it).

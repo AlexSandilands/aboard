@@ -5,7 +5,7 @@ import { BRAND, brandEnv } from "./brand.ts";
 // them identical); it lives here so the bundled server can install and keep them in sync without the repo's files.
 
 /** The board skill's frontmatter description; `skills/aboard/SKILL.md` ships the same text. */
-export const BOARD_SKILL_DESCRIPTION = `Track work on the user's task board (kanban over MCP). Use when starting or resuming meaningful work in a repo, when an idea, follow-up or ticket to pick up later comes up mid-task, when writing an implementation plan, when splitting a large feature into tasks, when finishing steps, opening PRs, or ending a session. Covers the backlog, plans, epics, blocking between tasks, step progress, PR/ticket/T3 thread links and handover notes.`;
+export const BOARD_SKILL_DESCRIPTION = `Track work on the user's task board (kanban over MCP). Use when starting or resuming meaningful work in a repo, when a problem, idea, follow-up or ticket comes up mid-task, when writing an implementation plan, when splitting a large feature into tasks, when finishing steps, opening PRs, or ending a session. Covers the backlog, plans, epics, blocking between tasks, step progress, PR/ticket/T3 thread links and handover notes.`;
 
 export const BOARD_SKILL_BODY = `# ${BRAND.name} (task board)
 
@@ -86,9 +86,19 @@ number from before the move is answered with where the task is now and its uuid.
    **Missing links**, add them now: the task's ticket and, if you're working on it, your own thread or session
    (see [Linking your session or thread](#linking-your-session-or-thread)). If it lists **Images** (a screenshot the user pasted into the
    text, shown there as \`![..](attachment:id)\`), open each file path with your file tools: they are often the bug.
-3. **The backlog is cheap.** When something worth doing comes up mid-task (a bug you noticed, a refactor, a
-   follow-up, a ticket for later), call \`add_to_backlog\` once and carry on with your current work.
-   Don't derail.
+3. **Fix small things as you go.** When you find a problem while working on a task, and it is small or related
+   (the same bug elsewhere, a broken test, a wrong doc), fix it now without asking. Mention it in the notes of the
+   step you're on (\`update_step\` with \`appendNotes\`; a local reviewer reads them before there is a pull request)
+   and in the pull request, and add a step with \`add_steps\` when it is more than a few lines. Log it with \`add_to_backlog\` only when it is large, risky (a migration, security, what
+   Sail may do by itself) or about something else, after checking with \`list_tasks\` that no task covers it already;
+   if one does, \`add_note\` there instead. Not sure? Fix it, unless it would need a plan of its own or make the pull
+   request hard to review.
+   - When it needs the user to decide, ask them, or log it with the question.
+   - When the plan says why something is left out, leave it out.
+   - When you aren't writing the task's code (planning, reviewing), don't fix anything: what you would have fixed
+     goes in the plan or the review instead, and what you would have logged you still log.
+   - \`add_to_backlog\` is also where ideas, tickets for later and anything the user asks you to log go. A backlog
+     task needs no plan.
 4. **Plan before implementing.** A task can't leave Backlog without a plan. Use \`set_plan\` on an existing
    task, or \`create_task\` for new work (plan included, lands in Planned). A good plan has phases with
    3–8 concrete, verifiable steps each ("Add links table migration", not "Backend"). Put the approach
@@ -962,7 +972,8 @@ Track work on the user's task board (Backlog → Planned → In Progress → Rev
 - **Orient:** \`board_overview\` / \`list_tasks\` at the start of meaningful work. \`board_logbook(since: "7d")\` looks back over a period: tasks finished, review findings, Sail failures, stalls, notes.
 - **Several boards:** the user can keep more than one on the server, each with its own projects and task numbers (the server's instructions name them when you connect). A call goes to the board that has the task, folder, repository or project it names. One that could be about two is refused: pass \`board\` (a name or id) then, and whenever the user or your first message names the board; ask when you don't know. Results end with \`Board: <name>\`, and \`list_boards\` lists them.
 - **Resume:** always \`get_task\` before continuing an existing task; it has the plan, current step and handover notes. Add any **Missing links** it lists, and open any **Images** it lists (absolute file paths; often a screenshot of the bug).
-- **Backlog:** something worth doing comes up mid-task (an idea, a follow-up, a ticket for later)? \`add_to_backlog\` once, then carry on.
+- **Fix small things as you go:** a problem you find while working on a task that is small or related (the same bug elsewhere, a broken test, a wrong doc) you fix now without asking and mention in a plan step's notes (local review comes before the PR) and in the PR (\`add_steps\` if it is more than a few lines). Planning and reviewing sessions fix nothing: what they would have fixed goes in the plan or review instead. What a plan says to leave out, with a reason, stays out.
+- **Backlog:** \`add_to_backlog\` only what is large, risky (a migration, security, what Sail may do by itself) or about something else (check \`list_tasks\` first; \`add_note\` on a task that covers it already), plus ideas, tickets and what the user asks you to log. When it needs the user to decide, ask, or log it with the question.
 - **Plan first:** tasks can't leave Backlog without a plan. \`set_plan\` (or \`create_task\` with a plan): phases with 3–8 concrete, verifiable steps, approach in \`context\`. Markdown checklists (\`## Phase\` / \`- [ ] step\`) are accepted. Set \`suggestedModel: {tier: "light" | "standard" | "deep", reason}\` by how much reasoning implementing it needs. Then \`move_task\` → \`in_progress\`.
 - **Showing a plan:** print the draft plan in full as its own message first, then ask your questions (never only inside a question dialog). Once saved, end the turn restating what was saved: some apps collapse all but a turn's last message.
 - **Planning several tasks:** the prompt the user copies from a lane's **Plan tasks** plans each task it lists with the user; \`get_handoff_prompt(tasks: ["#3", "#4"])\` gives the same prompt. Approve simple tasks as a set, complex ones one at a time; \`set_plan\` each, then \`move_task\` → \`planned\`.
