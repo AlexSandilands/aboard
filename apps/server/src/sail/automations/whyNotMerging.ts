@@ -1,10 +1,12 @@
 import {
+  RateLimitDeferralOutput,
   SAIL_ACTIVE_STATUSES,
   SAIL_MERGE_EPIC_PRS,
   type NotMerging,
   type SailModeSource,
   type SailRun,
   type TaskSummary,
+  clockTime,
 } from "@repo/contracts";
 import { autoMergeVerdict } from "../../integrations/git/mergeTaskPr.ts";
 import type { Services } from "../../services/types.ts";
@@ -44,14 +46,20 @@ function switchedOff(services: Services, task: TaskSummary, toMain: boolean): No
 /** What earlier merge runs at the PR's head leave to wait for, on a PR that is otherwise ready. */
 function afterTries(link: PrLink, runs: readonly SailRun[], key: string): NotMerging | null {
   if (awaitsApproval(link, runs, SAIL_MERGE_EPIC_PRS, key)) return because("it still needs an approving review");
-  const gaveUp = runs.some(
+  const atHead = runs.filter(
     (r) =>
-      r.automation === SAIL_MERGE_EPIC_PRS &&
-      !r.dryRun &&
-      (r.dedupeKey === key || r.dedupeKey.startsWith(`${key}:`)) &&
-      !SAIL_ACTIVE_STATUSES.includes(r.status) &&
-      r.status !== "succeeded" &&
-      r.output?.retry !== true,
+      r.automation === SAIL_MERGE_EPIC_PRS && !r.dryRun && (r.dedupeKey === key || r.dedupeKey.startsWith(`${key}:`)),
+  );
+  // The engine releases it at `retryAt` and tries again by itself (rateLimitDeferral), so there is nothing to do by hand.
+  const limited = atHead.find((r) => r.deferred === "rate_limited");
+  if (limited) {
+    const until = RateLimitDeferralOutput.safeParse(limited.output).data;
+    return because(
+      `the API rate limit${until ? ` on ${until.rateLimitedHost}` : ""} ran out, and Sail tries again by itself ${until ? `at ${clockTime(until.retryAt)}` : "soon"}`,
+    );
+  }
+  const gaveUp = atHead.some(
+    (r) => !SAIL_ACTIVE_STATUSES.includes(r.status) && r.status !== "succeeded" && r.output?.retry !== true,
   );
   return gaveUp
     ? byHand(`Sail tried to merge PR #${link.ref.number} at its latest commit and couldn't`, "push a fix")

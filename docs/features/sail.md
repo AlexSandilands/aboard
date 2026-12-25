@@ -1328,7 +1328,7 @@ branches**, always on with it, for epics with integration delivery ([epics](epic
   detail, and shown under the **merge it** chip and by `get_task`. Only for a task with `autoMerge` on and an open or
   draft PR. In order: what no switch would help with (`yours`, or a base that isn't `PrSnapshot.defaultBranch`), then
   the switches (Sail paused, the automation off, paused by itself, Into main off, Preview;
-  the reason says when it is the project's or the epic's own setting, which wins over the one for all projects), then `wait`'s reason, then what earlier tries at this head left (an approval GitHub asked for, a merge that failed). For a task whose epic
+  the reason says when it is the project's or the epic's own setting, which wins over the one for all projects), then `wait`'s reason, then what earlier tries at this head left (an approval GitHub asked for, an API rate limit Sail waits out by itself, a merge that failed). For a task whose epic
   delivers through a branch it goes by that route: a PR into the branch, the same switches but Into main, then
   `notMergeable` against the branch. It decides nothing about what merges. An open panel reads it again on the task's
   own changes, `sail.changed` and `settings.changed`.

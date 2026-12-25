@@ -1,8 +1,16 @@
-import { NO_CHECKS_WAIT_MS, SAIL_MERGE_EPIC_PRS, SAIL_REVIEW_PRS, type PrSnapshot } from "@repo/contracts";
+import {
+  GITHUB_HOST,
+  NO_CHECKS_WAIT_MS,
+  SAIL_MERGE_EPIC_PRS,
+  SAIL_REVIEW_PRS,
+  clockTime,
+  type PrSnapshot,
+} from "@repo/contracts";
 import { describe, expect, it } from "vitest";
 import { renderTaskDetail } from "../../mcp/format.ts";
 import { createTestHarness } from "../../test/harness.ts";
 import { ownersTask } from "../../test/tasks.ts";
+import { rateLimitDeferral } from "../engine.ts";
 
 const plan = { phases: [{ title: "Do", steps: [{ title: "it", status: "done" as const }] }] };
 const SHA = "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678";
@@ -158,6 +166,29 @@ describe("why merge it isn't merging", () => {
       "couldn't (the user can merge it by hand, or push a fix; never merge it with gh or git yourself)\n",
     );
     setPr({ headOid: SHA.replace("a", "b") });
+    expect(why()).toBeUndefined();
+  });
+
+  it.each([
+    ["into the default branch", false, "main"],
+    ["into its epic's branch", true, "merge"],
+  ])("says a merge %s waits for the API rate limit, until Sail tries again", (_, epic, prefix) => {
+    const { s, task, link, why } = setup({ epic });
+    const run = s.sail.record({
+      automation: SAIL_MERGE_EPIC_PRS,
+      candidate: { dedupeKey: `${prefix}:${link()}:${SHA}`, summary: "merge PR #7", taskId: task.id },
+      dryRun: false,
+    })!;
+    s.sail.start(run.id);
+    const retryAt = new Date(Date.now() + 60_000).toISOString();
+    const limit = { host: "github.com", resetAt: retryAt };
+    s.sail.finish(run.id, rateLimitDeferral(run, limit, new Date(), { definitionFor: () => GITHUB_HOST }));
+    // Nothing to do by hand: no `orElse`.
+    expect(why()).toEqual({
+      reason: `the API rate limit on github.com ran out, and Sail tries again by itself at ${clockTime(retryAt)}`,
+      setting: null,
+    });
+    s.sail.releaseRateLimited(new Date(Date.parse(retryAt) + 1));
     expect(why()).toBeUndefined();
   });
 
