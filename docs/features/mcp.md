@@ -674,7 +674,8 @@ The sandbox sets `brandEnv("USER_HOME")` to a folder of its own, so trying this 
   everything filled the Backlog with tasks that each cost a plan, a pull request and reviews. Sail's unattended runs
   follow the same rule, with no setting. Planning and reviewing sessions fix nothing. The other places that say it
   are the skill and snippet, `instructionsFor`, `add_to_backlog` and `add_steps`; the planning skill asks a plan to
-  give a reason when it leaves something out, and the review skill doesn't count a mentioned small fix as scope creep.
+  give a reason when it leaves something out, and neither the review skill nor Review PRs'
+  [rubric for other people's PRs](sail.md#other-peoples-prs) counts a mentioned small fix as scope creep.
 - **No delete tool.** Deleting is the user's alone (task menu, Delete key, bulk menu), so the trash only ever holds
   their own deletes. Agents close or archive instead, and a reference to a deleted task returns
   `NOT_FOUND: Task #N was deleted…`, never a different task ([task-lifecycle.md](task-lifecycle.md#deleting)).

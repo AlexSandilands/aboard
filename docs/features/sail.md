@@ -1038,6 +1038,11 @@ server does it all with its GitHub login, and only the reviewing agent runs on a
   (`REPO_PR_REVIEW_OUTPUT_SCHEMA`): the PR review's answer plus `decision` (approve, request_changes, escalate), an
   `escalation` (reason: departure, dependency, security, dispute, vague or review_gate; one line; a checklist),
   `disputes` per thread of its own (accepted, rejected, unsure, with a reply) and `counted`.
+- **Small related fixes.** Scope beyond the issue is a major point, but a small, related fix that the PR mentions (the
+  same bug elsewhere, a broken test, a wrong doc) isn't scope beyond it, as agents are told to
+  [fix these as they go](mcp.md#decisions). The reviewer judges its size and risk from the diff, since the author's
+  words are untrusted. A bug in the fix still counts, and so does a change that is large, risky, unrelated or not
+  mentioned.
 - **Acceptance gates.** The prompt tells the reviewer to read the gates in each issue the PR closes and the ticks and
   evidence in the PR description, and to judge each gate on the evidence: a tick without evidence doesn't count, and
   an unticked gate isn't met unless the change plainly meets it; one the diff could meet and doesn't is a blocking point; one that asks for something to happen in review (open questions answered, a
