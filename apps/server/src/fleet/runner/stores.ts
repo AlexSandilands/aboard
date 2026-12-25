@@ -362,8 +362,11 @@ export function createRunnerStores(deps: RunnerStoresDeps): RunnerStores {
   async function chosenByCortex(cortex: CortexLink, call: ToolCall, names: CallNames): Promise<StoreRoute> {
     const { projectId, workspacePath, repository } = placeOf(call.args);
     const folder = workspacePath ? await namedFolder(workspacePath) : null;
-    // A worktree is its main checkout's project, whose folder a store may have.
-    const paths = folder ? [...names.paths, folder.path] : names.paths;
+    // By the paths as they were named first: a worktree a store made is that board's, whoever else has its main checkout.
+    // One no store has is its main checkout's project.
+    const asNamed = matchedStores(names, routedStores());
+    const matched =
+      asNamed.length === 0 && folder ? matchedStores({ ...names, paths: [folder.path] }, routedStores()) : asNamed;
     const machine = first.services.settings.get().machineName;
     try {
       const params: ChooseBoardParams = {
@@ -374,7 +377,7 @@ export function createRunnerStores(deps: RunnerStoresDeps): RunnerStores {
           ...(repository ? { repository } : {}),
           ...(folder ? { folder } : {}),
         },
-        matched: matchedStores({ ...names, paths }, routedStores()).map((store) => store.boardId),
+        matched: matched.map((store) => store.boardId),
       };
       const reply = ChooseBoardReply.parse(await cortex.ask("chooseBoard", params));
       return "refused" in reply ? { to: "refused", message: reply.refused } : { to: "store", boardId: reply.store };

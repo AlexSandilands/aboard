@@ -316,6 +316,7 @@ function SessionRow({
     <PanelSplitGroup className={cn(isSettledSession(link.snapshot) && "opacity-80 hover:opacity-100")}>
       <PanelControl
         part="primary"
+        className="h-auto min-h-8 py-1.5"
         title={
           movedFrom ? movedFrom : link.ref.machine ? cloudOpenTitle(link.ref.machine.name) : `${CLOUD_RESUME_HINT}.`
         }
@@ -323,22 +324,24 @@ function SessionRow({
         onClick={() => open(link)}
       >
         <HarnessIcon harness={link.ref.harness} className="size-4" />
-        {/* Keeps room to be read on a phone, where the machine's label gives way first. */}
-        <PanelLabel className="min-w-24 flex-1">{name ?? `${harness} session`}</PanelLabel>
-        {link.ref.machine ? (
-          // On a machine the folder joins its name, so the row says which checkout there it works in.
-          <MachineLabel name={link.ref.machine.name} folder={link.ref.cwd} className="max-w-[45%]" />
-        ) : movedFrom ? (
-          // Left here when the task moved to a machine: said, since the task's other rows are that machine's.
-          <MachineLabel name="This machine" folder={link.ref.cwd} className="max-w-[45%]" />
-        ) : (
-          <PanelLabel className="max-w-[35%] shrink-0 font-normal text-muted-foreground">
-            {folderName(link.ref.cwd)}
-          </PanelLabel>
-        )}
-        <span className={cn("flex shrink-0 items-center gap-1.5 text-xs font-normal", status.colorClass)}>
-          <span aria-hidden className={cn("size-1.5 rounded-full", status.dotClass)} />
-          {link.snapshot?.inApp && !isSettledSession(link.snapshot) ? `${status.label} in T3` : status.label}
+        {/* Where it runs and its status go on a second line when the name would be cut short beside them. */}
+        <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2.5 gap-y-2">
+          <PanelLabel className="min-w-44 flex-1">{name ?? `${harness} session`}</PanelLabel>
+          <span className="flex max-w-full min-w-0 items-center gap-2.5">
+            {link.ref.machine ? (
+              // On a machine the folder joins its name, so the row says which checkout there it works in.
+              <MachineLabel name={link.ref.machine.name} folder={link.ref.cwd} />
+            ) : movedFrom ? (
+              // Left here when the task moved to a machine: said, since the task's other rows are that machine's.
+              <MachineLabel name="This machine" folder={link.ref.cwd} />
+            ) : (
+              <PanelLabel className="max-w-48 font-normal text-muted-foreground">{folderName(link.ref.cwd)}</PanelLabel>
+            )}
+            <span className={cn("flex shrink-0 items-center gap-1.5 text-xs font-normal", status.colorClass)}>
+              <span aria-hidden className={cn("size-1.5 rounded-full", status.dotClass)} />
+              {link.snapshot?.inApp && !isSettledSession(link.snapshot) ? `${status.label} in T3` : status.label}
+            </span>
+          </span>
         </span>
       </PanelControl>
       <PanelSplitSeparator />

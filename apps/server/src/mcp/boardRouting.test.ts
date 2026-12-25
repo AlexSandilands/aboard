@@ -2,10 +2,11 @@ import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { BOARDS_PATH, DEVICES_PATH, type ListedBoard } from "@repo/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { TASK_ARGUMENTS } from "../http/toolCall.ts";
 import type { Services } from "../services/types.ts";
 import { boardsServer, stopServers, type BoardsServer } from "../test/boards.ts";
 import { TEST_SIGN_IN } from "../test/harness.ts";
-import { READ_TOOLS } from "./boardRouting.ts";
+import { NAMELESS_TOOLS, READ_TOOLS } from "./boardRouting.ts";
 import { LOCAL_SIGN_IN } from "../test/serverConfig.ts";
 
 // Which board a tool call is for (docs/features/mcp.md#several-boards).
@@ -20,7 +21,7 @@ const LOCAL = { signIn: LOCAL_SIGN_IN };
 
 interface Listed {
   name: string;
-  inputSchema: { properties?: Record<string, unknown> };
+  inputSchema: { properties?: Record<string, unknown>; required?: string[] };
   annotations?: { readOnlyHint?: boolean };
 }
 
@@ -111,6 +112,13 @@ describe("a server with one board", TIMEOUT, () => {
       const reads = new Set(listed.filter((t) => t.annotations?.readOnlyHint).map((t) => t.name));
       const others = listed.filter((t) => READ_TOOLS.has(t.name) && !reads.has(t.name)).map((t) => t.name);
       expect(others.toSorted()).toEqual(["get_editable_prompt", "list_editable_prompts"]);
+      // The rest say which board they are for, or are among those a machine's agent may call without.
+      const named = [...TASK_ARGUMENTS, "projectId", "workspacePath", "repository"];
+      const required = (t: Listed) => named.some((arg) => t.inputSchema.required?.includes(arg));
+      const placed = (t: Listed) => named.some((arg) => arg !== "task" && t.inputSchema.properties?.[arg]);
+      const nameless = listed.filter((t) => !READ_TOOLS.has(t.name) && !required(t) && !placed(t)).map((t) => t.name);
+      // Listed only while the social network is on.
+      expect([...nameless, "social_post"].toSorted()).toEqual([...NAMELESS_TOOLS].toSorted());
     }
   });
 });

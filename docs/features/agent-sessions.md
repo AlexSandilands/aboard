@@ -571,7 +571,9 @@ A session's name is, in order:
 
 A T3 thread is the other way round: its title now, on the snapshot, comes before its label. While nobody gave it a label
 the board keeps the title there (`keptThreadTitle` in `services/links.ts`), following the thread when it is renamed, so
-the name stays when the snapshot doesn't (a backup, a bring). In a task with several threads, one with neither shows as
+the name stays when the snapshot doesn't (a backup, a bring). It tells its own label from one somebody gave by the
+snapshot it came from, so a thread renamed between a backup and the first read after it keeps the old title as its label;
+the web shows the new one. In a task with several threads, one with neither shows as
 "T3 Code thread" with when it was linked.
 
 `claudeDir` is `$CLAUDE_CONFIG_DIR`, else `~/.claude`. Neither file format is documented, so a title that can't

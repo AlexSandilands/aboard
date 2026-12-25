@@ -40,6 +40,13 @@ export const READ_TOOLS: ReadonlySet<string> = new Set([
   "social_read",
 ]);
 
+/**
+ * The tools that change something and take no project to say which board it is for. An agent on a machine has no `board`
+ * to pass either, so its call that names nothing is the default board's, where its reads of the same things go, rather
+ * than refused with nothing it could do about it. boardRouting.test.ts holds it to their arguments.
+ */
+export const NAMELESS_TOOLS: ReadonlySet<string> = new Set(["draft_automation", "suggest_change", "social_post"]);
+
 /** How a call reached a board: by what it named, or because it named nothing. A request without one came by address. */
 const routed = new WeakMap<Request, { byDefault: boolean }>();
 
@@ -313,6 +320,7 @@ export function chooseBoard(
   if (!writes || taskRefs(args).length > 0 || readable.filter((b) => !b.archived).length + failed.length === 1) {
     return byDefault();
   }
+  if (onMachine && NAMELESS_TOOLS.has(name)) return byDefault();
   return refuse(
     "VALIDATION",
     "Nothing in this call says which board it is for.",

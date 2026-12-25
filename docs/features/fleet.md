@@ -2615,9 +2615,10 @@ store of the task it names (`fleet/runner/route.ts`); each store asks Cortex (`f
 A call that names no task is Cortex's to place, never the machine's guess (`chosenByCortex` in `fleet/runner/stores.ts`):
 the runner asks (`chooseBoard`) with the tool, its `projectId`, its `repository`, its folder as the checkout's main folder
 with its `origin` (`fleet/runner/namedFolder.ts`), so a git worktree anywhere counts as its repository, and the stores
-that have that project or folder. Cortex (`chooseBoardForMachine` in `mcp/boardRouting.ts`) takes the one store whose
+that have that project or folder: the folder as it was named, so a worktree a store made is that board's though another
+has the same checkout, and only when none has it, the main folder. Cortex (`chooseBoardForMachine` in `mcp/boardRouting.ts`) takes the one store whose
 board runs, else goes by [its own rules](mcp.md#several-boards): the project, folder or repository, then the default
-board for a read, and a refusal that names the boards for a change. It answers which store, which the runner makes if the
+board for a read (or a tool that takes no project to name), and a refusal that names the boards for a change. It answers which store, which the runner makes if the
 board has none there yet, or the refusal to show. So a call finds its board also when the one the machine first joined is
 gone, as after a [first run that brings old boards in](board-moves.md). A Cortex that doesn't say `choosesBoard`
 isn't asked: the runner then goes by its own stores alone, else the first (`routeAmongStores`). Cortex out of reach

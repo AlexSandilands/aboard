@@ -297,7 +297,8 @@ of this: no `board` argument, no `list_boards`, the same results.
   default board, where an unknown folder makes a project as it always did, but a write is refused while a board
   couldn't be opened, as it may be that board's.
 - **A call that names nothing** is the default board's when it reads, and refused when it writes, unless only one board is
-  active.
+  active. From a machine's agent, which has no `board` to pass, the tools that take no project (`NAMELESS_TOOLS`:
+  `draft_automation`, `suggest_change`, `social_post`) go to the default board, as the reads of the same things do.
 - **An archived board** can be read. Nothing new goes there, but a number it has counts as taken for a write: the
   agent may still mean that task.
 - **A refusal lists the boards** and asks for `board`. It never guesses on a write.

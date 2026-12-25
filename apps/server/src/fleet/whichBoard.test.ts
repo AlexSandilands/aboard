@@ -1,4 +1,4 @@
-import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DEVICES_PATH, normalizeWorkspaceKey, type AddDeviceResult } from "@repo/contracts";
@@ -238,6 +238,28 @@ describe("an agent on a machine of a server with several boards", { timeout: PRO
     expect(settled.text).toContain("App at home");
   });
 
+  it("is on the board whose worktree it works in, though another board's project has the same checkout", async () => {
+    const app = checkout("app");
+    const { home, side, runner, store, tool, contextOf } = await twoBoards();
+    const remote = { remote: "github.com/acme/app", remoteUrl: "https://github.com/acme/app.git" };
+    for (const [board, on, task] of [
+      [home, null, "App at home"],
+      [side, side, "App at the side"],
+    ] as const) {
+      const { id } = project(contextOf(board), "app", task);
+      store(on)!.services.workingCopies.adoptProject({ id, title: "app", ...remote }, app.main);
+    }
+    // The checkout itself is both boards'.
+    expect(refusal(await tool("list_tasks", { workspacePath: app.main }))).toMatch(/^CONFLICT: .*2 boards/);
+    const worktreesDir = join(runner.config.homeDir, "boards", side, "worktrees");
+    mkdirSync(worktreesDir, { recursive: true });
+    const own = join(worktreesDir, "task");
+    git(app.main, "worktree", "add", "-q", "-b", "task", own);
+    expect((await tool("list_tasks", { workspacePath: own })).text).toContain("App at the side");
+    expect(refusal(await tool("add_to_backlog", { title: "From its worktree", workspacePath: own }))).toBeNull();
+    expect(titles(contextOf(side))).toContain("From its worktree");
+  });
+
   it("gets the default board's answer to a read that names nothing, and a refusal of a write that does", async () => {
     const { home, side, tool, contextOf } = await twoBoards();
     project(contextOf(home), "app", "At home");
@@ -248,6 +270,12 @@ describe("an agent on a machine of a server with several boards", { timeout: PRO
     const write = refusal(await tool("add_to_backlog", { title: "Errand", general: true }));
     expect(write).toMatch(/^VALIDATION: Nothing in this call says which board it is for\..*"Side"/);
     expect(write).not.toMatch(/pass board/i);
+    // Tools with nothing to name a board by get the default board's answer: here, that the arguments are wrong.
+    for (const name of ["draft_automation", "suggest_change"]) {
+      expect(refusal(await tool(name))).not.toMatch(/which board/);
+    }
+    const about = { target: "nothing", baseHash: "x", proposed: "Text", rationale: "Because it misleads agents" };
+    expect(refusal(await tool("suggest_change", about))).toMatch(/nothing/);
     // A task no board has is said to be missing, not to need a board.
     expect(refusal(await tool("add_note", { task: "#99", text: "Hello" }))).toMatch(/^NOT_FOUND/);
   });
