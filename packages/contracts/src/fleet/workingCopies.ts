@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { BoardId } from "../boards.ts";
 import { CarriedTask } from "./carriedTask.ts";
 import { ApprovingVersion } from "../access/approvals.ts";
 import { AgentSessionRef, AgentSessionSnapshot } from "../providers/agentSessions.ts";
@@ -214,8 +215,8 @@ export type ReassignInput = z.infer<typeof ReassignInput>;
 /**
  * What a runner may ask of its Cortex, over the connection the runner opened (ADR 0042): a tool call, a run's tool call
  * or pull request, one of a task's images for an agent on the machine to open, and which task a reference names, for a
- * machine that works for several boards, a task's links as they are now, for a machine stopping what works on it, and
- * whether a start Cortex sent may still launch its agent.
+ * machine that works for several boards, which board a call that names no task is for, a task's links as they are now,
+ * for a machine stopping what works on it, and whether a start Cortex sent may still launch its agent.
  */
 export const BridgeRequestMethod = z.enum([
   "callTool",
@@ -223,6 +224,7 @@ export const BridgeRequestMethod = z.enum([
   "findRunPr",
   "attachment",
   "findTask",
+  "chooseBoard",
   "taskLinks",
   "startCheck",
   "startGrant",
@@ -289,6 +291,32 @@ export type AttachmentReply = z.infer<typeof AttachmentReply>;
 /** `findTask`: the task a reference ("#12", "E7", an id) names on the board, if any. */
 export const FindTaskParams = z.object({ ref: z.string() });
 export type FindTaskParams = z.infer<typeof FindTaskParams>;
+
+/**
+ * `chooseBoard`: which board an agent's call on a machine is for, when no task it names says so. Asked of the server, not
+ * of one of its boards, once it says it answers (`choosesBoard` in its welcome). Which machine asks is the connection's to
+ * say, never the call's.
+ */
+export const ChooseBoardParams = z.object({
+  /** The tool called: one that only reads may be answered by the default board. */
+  tool: z.string(),
+  /** The tasks it names, which no board with a store on the machine has. */
+  tasks: z.array(z.string()),
+  /** The project it names, in its own words. */
+  place: z.object({
+    projectId: z.string().optional(),
+    repository: z.string().optional(),
+    /** The folder as its project is keyed by it: its checkout's root (a worktree's main one), and that one's `origin`. */
+    folder: z.object({ path: z.string(), origin: z.string().nullable() }).optional(),
+  }),
+  /** The boards whose store on the machine has the project or folder it names, by id; null for the machine's first store. */
+  matched: z.array(z.string().nullable()),
+});
+export type ChooseBoardParams = z.infer<typeof ChooseBoardParams>;
+
+/** The store of the board it is for (null: the machine's first), or the refusal to answer the agent with. */
+export const ChooseBoardReply = z.union([z.object({ store: BoardId.nullable() }), z.object({ refused: z.string() })]);
+export type ChooseBoardReply = z.infer<typeof ChooseBoardReply>;
 
 /**
  * `taskLinks`: a task's links as Cortex has them now. A machine stopping what works on a task it was carried reads them,

@@ -371,7 +371,7 @@ export function createMachineConnections(deps: ConnectionsDeps): MachineConnecti
           protocolVersion: MACHINE_PROTOCOL_VERSION,
           // Says this is Cortex to every machine, which is how one knows its server (`cortex`), whatever its protocol:
           // a machine of another protocol keeps knowing it while it waits for its update. Its asks are refused above.
-          ...(deps.ask ? { asks: true } : {}),
+          ...(deps.ask ? { asks: true, choosesBoard: true } : {}),
           epoch,
         }),
       );

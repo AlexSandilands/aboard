@@ -34,6 +34,18 @@ export const TASK_ARGUMENTS = [
 /** Every task a call's arguments name, once each. */
 export const taskRefsOf = (args: Args): string[] => [...new Set(TASK_ARGUMENTS.flatMap((name) => strings(args[name])))];
 
+/** The project a call's arguments name, each way they name it; empty for none. */
+export function placeOf(args: Args): { projectId?: string; workspacePath?: string; repository?: string } {
+  const [projectId] = strings(args.projectId);
+  const [workspacePath] = strings(args.workspacePath);
+  const [repository] = strings(args.repository);
+  return {
+    ...(projectId ? { projectId } : {}),
+    ...(workspacePath ? { workspacePath } : {}),
+    ...(repository ? { repository } : {}),
+  };
+}
+
 /** What a tool call's arguments name: the tasks, folders and projects that tell whose it is. */
 export function callNames(args: Args): CallNames {
   const session = args.agentSession as { cwd?: unknown } | undefined;

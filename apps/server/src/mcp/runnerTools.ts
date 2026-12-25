@@ -2,7 +2,6 @@ import { AttachmentReply, CallToolReply, FoundTaskReply, MACHINE_IMAGE_PREFIX, r
 import type { CarriedFile, T3ThreadRef } from "@repo/contracts";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
-import { defaultRunGit } from "../integrations/backup/backup.ts";
 import {
   ASK_WITHIN_MS,
   CortexUnreachableError,
@@ -11,9 +10,9 @@ import {
   unavailable,
   type CortexLink,
 } from "../fleet/runner/cortexLink.ts";
+import { namedFolder } from "../fleet/runner/namedFolder.ts";
 import { messageOf } from "../integrations/util.ts";
 import { readImageFile } from "../services/attachments.ts";
-import { checkoutRootOf } from "../services/projects.ts";
 import { errorResult, findProject, textResult, type ToolContext } from "./shared.ts";
 
 // The tools on a runner (docs/features/fleet.md#tools-on-a-machine). Agents there call 127.0.0.1, and the tools are
@@ -110,10 +109,7 @@ function passEveryCallOn(server: McpServer, tc: ToolContext, cortex: CortexLink)
    * remote is offered as the repository's.
    */
   const projectOf = async (path: string, ids: FolderArgument, origins: Record<string, string>): Promise<Args> => {
-    const origin = await defaultRunGit(["remote", "get-url", "origin"], path).catch(() => null);
-    const repository = origin?.code === 0 ? origin.stdout.trim() : "";
-    // A checkout's root: a worktree's main checkout, or the folder itself when it isn't in a repository.
-    const root = checkoutRootOf(path);
+    const { path: root, origin: repository } = await namedFolder(path);
     if (repository) origins[root] = repository;
     const project = findProject(services, { workspacePath: path });
     const boardId = project ? services.workingCopies.boardProjectId(project.id) : null;
