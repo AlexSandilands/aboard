@@ -301,7 +301,8 @@ of this: no `board` argument, no `list_boards`, the same results.
   default board, where an unknown folder makes a project as it always did, but a write is refused while a board
   couldn't be opened, as it may be that board's.
 - **A call that names nothing** is the default board's when it reads, and refused when it writes, unless only one board is
-  active.
+  active. From a machine's agent, which has no `board` to pass, the tools that take no project (`NAMELESS_TOOLS`:
+  `draft_automation`, `suggest_change`, `social_post`) go to the default board, as the reads of the same things do.
 - **An archived board** can be read. Nothing new goes there, but a number it has counts as taken for a write: the
   agent may still mean that task.
 - **A refusal lists the boards** and asks for `board`. It never guesses on a write.
@@ -325,9 +326,10 @@ where the prompt is sent (`integrations/t3/t3.ts`), copied (`forThisBoard` in th
 that machine, which works for one board.
 
 A machine works for every board of its server ([ADR 0038](../decisions/0038-a-machine-works-for-every-board-of-one-server.md)),
-and its agents keep one address: a tool call goes to the board of the task it names (asked of Cortex, `findTask`),
-else of its project or folder, and a number or folder two boards share is refused with both ids, as is a number while
-a board can't say whether it has it (`fleet/runner/route.ts`).
+and its agents keep one address: a tool call goes to the board Cortex chooses by the rules above (`chooseBoard`,
+[fleet.md](fleet.md#a-machine-for-several-boards)), except that one that names no task goes first by a project or folder
+set up on the machine for one board alone. A machine's tools have no `board` argument, so a refusal there asks for a task or project
+(`NAME_ONE` in `mcp/boardRouting.ts`).
 `PASS_THROUGH_INSTRUCTIONS` and the shipped skill say so. No tool manages boards, on the server or on a machine.
 
 ### Who did it

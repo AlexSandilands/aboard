@@ -4,6 +4,7 @@ import {
   MovedAwayDetails,
   splitBoardPath,
   taskLabel,
+  type ChooseBoardParams,
   type ListedBoard,
   type MovedAwayNow,
 } from "@repo/contracts";
@@ -12,7 +13,7 @@ import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 import type { AppContext } from "../app.ts";
 import type { Boards, BoardSummary, ReadableBoard } from "../boards/types.ts";
-import { taskRefsOf, toolCallOf, type ToolCall } from "../http/toolCall.ts";
+import { placeOf, taskRefsOf, toolCallOf, type ToolCall } from "../http/toolCall.ts";
 import { AppError } from "../errors.ts";
 import type { ProjectRef } from "../services/types.ts";
 import { isConnector, run, textResult } from "./shared.ts";
@@ -39,6 +40,13 @@ export const READ_TOOLS: ReadonlySet<string> = new Set([
   "social_read",
 ]);
 
+/**
+ * The tools that change something and take no project to say which board it is for. An agent on a machine has no `board`
+ * to pass either, so its call that names nothing is the default board's, where its reads of the same things go, rather
+ * than refused with nothing it could do about it. boardRouting.test.ts holds it to their arguments.
+ */
+export const NAMELESS_TOOLS: ReadonlySet<string> = new Set(["draft_automation", "suggest_change", "social_post"]);
+
 /** How a call reached a board: by what it named, or because it named nothing. A request without one came by address. */
 const routed = new WeakMap<Request, { byDefault: boolean }>();
 
@@ -49,22 +57,6 @@ type Args = Record<string, unknown>;
 
 /** Every task a call names, whatever it is to it: they are all on one board. Shared with a runner's router. */
 const taskRefs = taskRefsOf;
-
-/** The projects a call names, each in its own words. */
-function placesOf(args: Args): ProjectRef[] {
-  const [projectId] = strings(args.projectId);
-  const [workspacePath] = strings(args.workspacePath);
-  const [repository] = strings(args.repository);
-  return projectId || workspacePath || repository
-    ? [
-        {
-          ...(projectId ? { projectId } : {}),
-          ...(workspacePath ? { workspacePath } : {}),
-          ...(repository ? { repository } : {}),
-        },
-      ]
-    : [];
-}
 
 const idOf = ({ ctx }: ReadableBoard, ref: string): string | null => {
   try {
@@ -121,17 +113,14 @@ export const boardNames = (boards: Boards): string =>
     .map((board) => `"${board.name}"${stateOf(board)}`)
     .join(", ");
 
-export type BoardChoice =
-  | { board: ReadableBoard; byDefault: boolean }
-  /** The sentence to answer with instead. */
-  | { refused: string };
+/** The sentence to answer with instead of a board's answer. */
+interface Refused {
+  refused: string;
+}
 
-const refuse = (
-  code: "CONFLICT" | "NOT_FOUND" | "VALIDATION",
-  why: string,
-  boards: Boards,
-  ask: string,
-): BoardChoice => ({
+export type BoardChoice = { board: ReadableBoard; byDefault: boolean } | Refused;
+
+const refuse = (code: "CONFLICT" | "NOT_FOUND" | "VALIDATION", why: string, boards: Boards, ask: string): Refused => ({
   refused: `${code}: ${why} ${ask} The boards here: ${boardNames(boards)}.`,
 });
 
@@ -142,19 +131,34 @@ const boardNamed = (boards: Boards, ref: string): BoardSummary | null => {
   return all.find((b) => b.id === name) ?? all.find((b) => b.name.toLowerCase() === name) ?? null;
 };
 
+/** What an agent on a machine is told instead of "Pass board": its tools have no `board`. */
+const NAME_ONE =
+  "Name a task by its id, or a project by its projectId, of the board you mean; ask the user if you don't know which.";
+
 /**
  * The board of a call to an address that names none. A read that names nothing is the default board's. A call that could
  * be about two is refused, and so is a write that says nothing of where it belongs: it would be a guess, and only a
  * folder or repository that no board knows has an answer of its own, the default board.
  */
-export function chooseBoard(boards: Boards, { name, args }: ToolCall, { strict = false } = {}): BoardChoice {
+export function chooseBoard(
+  boards: Boards,
+  { name, args }: Pick<ToolCall, "name" | "args">,
+  /** `onMachine`: from a machine's agent, naming the project `onMachine`, as the machine read it. */
+  { strict = false, onMachine }: { strict?: boolean; onMachine?: ProjectRef } = {},
+): BoardChoice {
+  const passBoard = (ask: string): string => (onMachine ? NAME_ONE : ask);
   const writes = !READ_TOOLS.has(name);
   const readable = boards.readable();
   const byDefault = (): BoardChoice => {
     const board = readable.find((b) => b.id === boards.defaultId());
     if (board) return { board, byDefault: true };
     const summary = boards.all().find((b) => b.id === boards.defaultId());
-    return refuse("CONFLICT", `The default board "${summary?.name}" couldn't be opened.`, boards, "Pass board.");
+    return refuse(
+      "CONFLICT",
+      `The default board "${summary?.name}" couldn't be opened.`,
+      boards,
+      passBoard("Pass board."),
+    );
   };
 
   const [wanted] = strings(args.board);
@@ -182,7 +186,8 @@ export function chooseBoard(boards: Boards, { name, args }: ToolCall, { strict =
       );
     }
   }
-  const places = placesOf(args);
+  const place: ProjectRef = onMachine ?? placeOf(args);
+  const places = place.projectId || place.workspacePath || place.repository ? [place] : [];
   const knownTo = (ref: ProjectRef) => readable.filter((b) => b.ctx.services.projects.knows(ref));
   const placed = new Set(places.flatMap(knownTo));
   // Only a hint: a session may run anywhere.
@@ -255,7 +260,7 @@ export function chooseBoard(boards: Boards, { name, args }: ToolCall, { strict =
           `The tasks this call names are on "${board!.name}", and the project it names is on ` +
             `${quoted([...placed].map((b) => b.name))}.`,
           boards,
-          "Pass board to say which you mean.",
+          passBoard("Pass board to say which you mean."),
         );
       }
       const unsure = failed.length > 0 && writes && !around.has(board!) && found.some(({ ref }) => !isId(ref));
@@ -264,7 +269,7 @@ export function chooseBoard(boards: Boards, { name, args }: ToolCall, { strict =
         "CONFLICT",
         `${found[0]!.ref} may also be on ${quoted(failed.map((b) => b.name))}, which couldn't be opened.`,
         boards,
-        `Pass board, or the id of the task on "${board!.name}" (${idOf(board!, found[0]!.ref)}).`,
+        `${onMachine ? "Pass" : "Pass board, or"} the id of the task on "${board!.name}" (${idOf(board!, found[0]!.ref)}).`,
       );
     }
     const { ref } = found.find(({ on }) => on.length > 1)!;
@@ -276,7 +281,7 @@ export function chooseBoard(boards: Boards, { name, args }: ToolCall, { strict =
     return {
       refused:
         `CONFLICT: ${label} is a task on ${left.length} boards: ${which.join("; ")}. Call again with the id of the one ` +
-        "you mean, or with its board as board.",
+        `you mean${onMachine ? "" : ", or with its board as board"}.`,
     };
   }
 
@@ -288,7 +293,7 @@ export function chooseBoard(boards: Boards, { name, args }: ToolCall, { strict =
         "CONFLICT",
         `This project is on ${active.length} boards: ${quoted(active.map((b) => b.name))}.`,
         boards,
-        "Pass board to say which you mean.",
+        passBoard("Pass board to say which you mean."),
       );
     }
     const [archived] = placed;
@@ -298,7 +303,7 @@ export function chooseBoard(boards: Boards, { name, args }: ToolCall, { strict =
         "CONFLICT",
         `This project is on "${archived.name}", which is archived, so nothing on it can be changed.`,
         boards,
-        "To add it to another board, pass that one as board, after asking the user.",
+        passBoard("To add it to another board, pass that one as board, after asking the user."),
       );
     }
     if (writes && failed.length > 0) {
@@ -306,7 +311,7 @@ export function chooseBoard(boards: Boards, { name, args }: ToolCall, { strict =
         "CONFLICT",
         `No board knows this project, but it may be on ${quoted(failed.map((b) => b.name))}, which couldn't be opened.`,
         boards,
-        "Pass board to say where it belongs.",
+        passBoard("Pass board to say where it belongs."),
       );
     }
     return byDefault();
@@ -315,12 +320,59 @@ export function chooseBoard(boards: Boards, { name, args }: ToolCall, { strict =
   if (!writes || taskRefs(args).length > 0 || readable.filter((b) => !b.archived).length + failed.length === 1) {
     return byDefault();
   }
+  if (onMachine && NAMELESS_TOOLS.has(name)) return byDefault();
   return refuse(
     "VALIDATION",
     "Nothing in this call says which board it is for.",
     boards,
-    "Pass board; ask the user if you don't know.",
+    passBoard("Pass board; ask the user if you don't know."),
   );
+}
+
+/**
+ * The board of a call an agent on the machine `machineId` made (`chooseBoard`, asked over its connection): by the rules
+ * above, for a board that runs, as the machine reaches no other. `matched` are the boards that run whose store on the
+ * machine has what the call names.
+ */
+export function chooseBoardForMachine(
+  boards: Boards,
+  machineId: string,
+  { tool, tasks, place }: ChooseBoardParams,
+  matched: readonly string[],
+): { boardId: string } | Refused {
+  // A folder of the user's on this machine says more than the repository it is a checkout of, which boards may share. A
+  // task the call names says more than either, and may be another board's.
+  if (tasks.length === 0 && matched.length === 1) return { boardId: matched[0]! };
+  const { folder, projectId } = place;
+  const repository = folder?.origin ?? place.repository;
+  const onMachine: ProjectRef = {
+    ...(projectId ? { projectId } : {}),
+    ...(folder ? { workspacePath: folder.path, machineId } : {}),
+    ...(repository ? { repository } : {}),
+  };
+  const choice = chooseBoard(boards, { name: tool, args: { tasks } }, { onMachine });
+  if ("refused" in choice) return choice;
+  const { board, byDefault } = choice;
+  if (board.archived) {
+    const { moved } = boards.all().find((b) => b.id === board.id)!;
+    return refuse(
+      "CONFLICT",
+      `What this call names is on "${board.name}", which is ${archivedAs({ moved })}, so no agent on a machine can use it.`,
+      boards,
+      NAME_ONE,
+    );
+  }
+  // No board knows the project by its repository or folder, but several have it on this machine.
+  if (byDefault && matched.length > 1) {
+    const names = boards.all().filter((b) => matched.includes(b.id));
+    return refuse(
+      "CONFLICT",
+      `${names.length} boards use this project on this machine: ${quoted(names.map((b) => b.name))}.`,
+      boards,
+      NAME_ONE,
+    );
+  }
+  return { boardId: board.id };
 }
 
 const isId = (ref: string): boolean => ref.length === 36;

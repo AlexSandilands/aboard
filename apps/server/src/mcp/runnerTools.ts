@@ -2,7 +2,6 @@ import { AttachmentReply, CallToolReply, FoundTaskReply, MACHINE_IMAGE_PREFIX, r
 import type { CarriedFile, T3ThreadRef } from "@repo/contracts";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
-import { defaultRunGit } from "../integrations/backup/backup.ts";
 import {
   ASK_WITHIN_MS,
   CortexUnreachableError,
@@ -11,9 +10,9 @@ import {
   unavailable,
   type CortexLink,
 } from "../fleet/runner/cortexLink.ts";
+import { namedFolder } from "../fleet/runner/namedFolder.ts";
 import { messageOf } from "../integrations/util.ts";
 import { readImageFile } from "../services/attachments.ts";
-import { checkoutRootOf } from "../services/projects.ts";
 import { errorResult, findProject, textResult, type ToolContext } from "./shared.ts";
 
 // The tools on a runner (docs/features/fleet.md#tools-on-a-machine). Agents there call 127.0.0.1, and the tools are
@@ -48,8 +47,10 @@ export const PASS_THROUGH_INSTRUCTIONS =
   "when, and nothing is queued: keep working on the code, try the call again later, and tell the user if it keeps " +
   "failing. Don't make a note of it elsewhere or file the work somewhere else. An UNAVAILABLE that says the answer was " +
   "lost means the call may have been made: read the task again before you repeat it.\n" +
-  "- The machine may work for several boards of Cortex: a call goes to the board whose task, project or folder it " +
-  "names. Two boards can use the same task number, so when a number names a task of each, the call is refused with " +
+  "- The machine may work for several boards of Cortex: a call goes to the board whose task, project, folder or " +
+  "repository it names (a git worktree counts as its repository). One that names none reads the default board, and is " +
+  "refused if it would change something while several boards run, except draft_automation and suggest_change, which take " +
+  "no project: those are for the default board, as what you read before them is. Two boards can use the same task number, so when a number names a task of each, the call is refused with " +
   "both tasks' ids: call again with the id of the one you mean. While a board can't say whether it has the number, " +
   "the call is refused too: call again later, or with the task's id.";
 
@@ -112,10 +113,7 @@ function passEveryCallOn(server: McpServer, tc: ToolContext, cortex: CortexLink)
    * remote is offered as the repository's.
    */
   const projectOf = async (path: string, ids: FolderArgument, origins: Record<string, string>): Promise<Args> => {
-    const origin = await defaultRunGit(["remote", "get-url", "origin"], path).catch(() => null);
-    const repository = origin?.code === 0 ? origin.stdout.trim() : "";
-    // A checkout's root: a worktree's main checkout, or the folder itself when it isn't in a repository.
-    const root = checkoutRootOf(path);
+    const { path: root, origin: repository } = await namedFolder(path);
     if (repository) origins[root] = repository;
     const project = findProject(services, { workspacePath: path });
     const boardId = project ? services.workingCopies.boardProjectId(project.id) : null;

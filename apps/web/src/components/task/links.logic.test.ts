@@ -10,6 +10,7 @@ import {
   prReviewLine,
   threadDetails,
   threadModelsDiffer,
+  threadTitle,
   unrecognisedLinkHint,
 } from "./links.logic";
 
@@ -101,6 +102,18 @@ describe("threadModelsDiffer", () => {
     expect(threadModelsDiffer([thread("a", { model: "m1" }), thread("b", { model: "m1" })])).toBe(false);
     expect(threadModelsDiffer([thread("a", { model: "m1" }), thread("b", { model: null })])).toBe(false);
     expect(threadModelsDiffer([thread("a", { model: "m1" }), thread("b", { model: "m2" })])).toBe(true);
+  });
+});
+
+describe("threadTitle", () => {
+  const link = (snapshot: Partial<T3ThreadSnapshot> | null, label: string | null) =>
+    ({ ...thread("t1", snapshot), label }) as Extract<TaskLink, { kind: "t3_thread" }>;
+
+  it("is the thread's own, else the label its link keeps, else none", () => {
+    expect(threadTitle(link({ title: "Now" }, "Before"))).toBe("Now");
+    expect(threadTitle(link(null, "Before"))).toBe("Before");
+    expect(threadTitle(link({ title: " " }, null))).toBeNull();
+    expect(threadTitle(link(null, null))).toBeNull();
   });
 });
 

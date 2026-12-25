@@ -543,13 +543,16 @@ session's transcript and a pasted image, stay far below it.
   prefix.
 - **Cortex takes asks** ([ADR 0042](../decisions/0042-runners-pass-every-call-through-to-cortex.md)). Its `welcome`
   says `asks: true`, which the runner writes in `connection.json` (`cortex`), and the machine then sends
-  `ask {id, board, method}` with the params as its body; Cortex answers `answer {id, ok, error?}` with the result as the
+  `ask {id, board, method, chosen?}` with the params as its body; Cortex answers `answer {id, ok, error?}` with the result as the
   body, in any order. Cortex answers only on the connection in place, after `welcome`, with the credential still active,
   and only for a board that lists the machine (`boards/boardMachines.ts`, `fleetSync.ask`); board `null` is the one the
-  machine knows the server by. Once that board is archived, no other answers in its place: `findTask` finds nothing
-  there, so a task of another board is still that board's alone, and anything else for it is refused. Any other archived or deleted board finds nothing either, so its store left on the machine never holds up a number; one that couldn't be opened is still asked, and refuses. The methods are `callTool` ([tools on a machine](#tools-on-a-machine)), `attachment` (a
+  machine knows the server by. Once that board is archived or deleted, `findTask` finds nothing
+  there, so a task of another board is still that board's alone. Anything else for it is refused when the runner had Cortex choose the
+  board (`chosen`), so a call never lands on another board when its own is archived on the way. A runner from before
+  `chooseBoard` is answered by the only board that runs, and refused while several do or one couldn't be opened. Any other archived or deleted board finds nothing either, so its store left on the machine never holds up a number; one that couldn't be opened is still asked, and refuses. The methods are `callTool` ([tools on a machine](#tools-on-a-machine)), `attachment` (a
   task's image, for an agent there), `findTask` (which task a reference names, for
-  [routing among boards](#a-machine-for-several-boards)), `taskLinks` (a task's links now, for
+  [routing among boards](#a-machine-for-several-boards)), `chooseBoard` (which board a tool call is for,
+  the same; the server answers it, for no board, and says it can with `choosesBoard: true` in `welcome`), `taskLinks` (a task's links now, for
   [stopping](#stopping-a-running-task) it), `callRunTool` and `findRunPr` for a run Cortex sent
   ([asking the board](#asking-the-board)), and `startCheck`, which a Start planned run Cortex sent asks as the last
   word before its agent launches: Cortex answers with Start planned's own rule (`startRefusalOf`, no second agent
@@ -1076,8 +1079,10 @@ While a machine holds a task, Cortex still has the task and does everything to i
 - **Its sessions' and threads' status is read from the machine.** Nothing on the machine links them, so after each read
   of its log Cortex asks for the status of the sessions and T3 threads linked to its tasks there
   (`POST /fleet/links/status`, `LinkStatusRequest`), read as the machine's own pollers read them
-  (`agentSessions.statusOf`, `t3.threadStatus`), and stores each on its link. When the machine can't say, nothing is
-  judged that pass.
+  (`agentSessions.statusOf`, `t3.threadStatus`), and stores each on its link. Two harnesses' sessions with one id are asked
+  about in separate requests, as an older runner answers with the id alone, and a thread's status goes only to a link that
+  names the runner's T3 Code environment, where the runner says which it is. When the machine can't say, nothing is judged
+  that pass; when only its T3 Code can't, no task with a thread there is.
 - **Archiving, deleting and moving it** to another project happen at once, as for any task. An archived task is let
   go like a finished one ([below](#handing-a-finished-task-back)).
 
@@ -1372,7 +1377,9 @@ A finished task a machine holds is let go by itself, so it doesn't sit held for 
   machine: not awaited, and one at a time per machine (a call during one does nothing). It runs only for a machine that
   is connected. First it tells the machine of tasks it lost while it was away ([the old machine gives
   up](#the-old-machine-gives-up)), then reads its sessions' and threads' status ([tasks on a machine](#tasks-on-a-machine-of-cortex)), 500 to
-  a request until every one was asked about: when that fails, nothing is judged that pass. An answer for a task taken
+  a request until every one was asked about: when that fails, nothing is judged that pass. When only its T3 Code can't be
+  asked (`threadsUnread`), no task with a thread there is judged, for a hand-back or for its merged work: one stored as
+  idle may be at work by now. Such a task stays until T3 Code answers again, or you take it back. An answer for a task taken
   back or moved while it was asked brings nothing back, and neither does one for a task that gained an agent link on
   that machine since: a session started while the status was read, or while the machine cleaned up, keeps the hold until
   a later pass reads it too.
@@ -2627,13 +2634,23 @@ board's Start planned would start now (`wouldStart`), so slots don't stay empty.
 use (`fleet/runner/share.ts`), and the server what the other boards have taken of the machine (`boards/machineShare.ts`),
 so Start planned and `machineAgentsFull` see all of it.
 
-**Agents on the machine** keep one address. A tool call at the unprefixed `/mcp`, and `/api/tasks/:ref`, goes to the
-store of the task it names, else of its project, else of its folder (`fleet/runner/route.ts`); the store asks Cortex
-(`findTask`) which task a reference names. Every argument that names a task counts (`TASK_ARGUMENTS` in
+**Agents on the machine** keep one address. Which board a tool call at the unprefixed `/mcp` is for is Cortex's to say,
+never the machine's guess (`chosenByCortex` in `fleet/runner/stores.ts`), as the machine may have no store of a board yet:
+the runner asks (`chooseBoard`) with the tool, the tasks it names, its `projectId`, its `repository`, its folder as the checkout's main folder
+with its `origin` (`fleet/runner/namedFolder.ts`), so a git worktree anywhere counts as its repository, and the stores
+that have that project or folder: the folder as it was named, so a worktree a store made is that board's though another
+has the same checkout, and only when none has it, the main folder. For a call that names no task, Cortex (`chooseBoardForMachine` in `mcp/boardRouting.ts`) takes the one store whose
+board runs. Otherwise it goes by [its own rules](mcp.md#several-boards): the tasks, the project, folder or repository, then the default
+board for a read (or a tool that takes no project to name), and a refusal that names the boards for a change. It answers which store, which the runner makes if the
+board has none there yet, or the refusal to show. So a call finds its board also when the one the machine first joined is
+gone, as after a [first run that brings old boards in](board-moves.md). A Cortex that doesn't say `choosesBoard`
+isn't asked: the runner then goes by its own stores alone, else the first (`routeAmongStores` in `fleet/runner/route.ts`),
+where each store asks Cortex (`findTask`) which task a reference names. `/api/tasks/:ref` always goes that way. Cortex out of reach
+answers `UNAVAILABLE`. Every argument that names a task counts (`TASK_ARGUMENTS` in
 `http/toolCall.ts`, which Cortex's own board routing reads too): `task`, `tasks`, `epic`, `byTask`, `beforeTask`,
-`afterTask` and the `blockedBy` lists. A number two boards share, or a folder two boards' projects share, is refused
-with both ids, never guessed; so is a number while a board can't say whether it has it (its `findTask` failed), as it
-may be that board's. An id needs only the board that has it. A batch of tool calls is refused too, as each may be for another board. The front door
+`afterTask` and the `blockedBy` lists. A number two boards share is refused with both ids, unless the call also names a project only one of them has, and a
+folder two boards' projects share with both boards, never guessed; so is a change by a number while a board couldn't be
+opened, as it may be that board's, or while an archived board has the number too. An id needs only the board that has it. A batch of tool calls is refused too, as each may be for another board. The front door
 runs the first store's guard before it looks, as that refusal names tasks. A run's own MCP address is its store's.
 
 **Replacing** a machine on one board replaces it on every board (`SharedMachines.replace`): refused while the new install

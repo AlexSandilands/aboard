@@ -1,6 +1,13 @@
 import { existsSync, mkdirSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { BOARD_ID_PATTERN, FoundTaskReply, boardBasePath, splitBoardPath } from "@repo/contracts";
+import {
+  BOARD_ID_PATTERN,
+  ChooseBoardReply,
+  FoundTaskReply,
+  boardBasePath,
+  splitBoardPath,
+  type ChooseBoardParams,
+} from "@repo/contracts";
 import type { AppContext } from "../../app.ts";
 import { COPIED_SETTINGS, MACHINES_SETTINGS, copySettings } from "../../boards/copySettings.ts";
 import { markRunnerFolder } from "../../boards/legacyFolder.ts";
@@ -17,11 +24,12 @@ import type { IntegrationOverrides } from "../../integrations/deps.ts";
 import { logInfo, messageOf, type Logger } from "../../integrations/util.ts";
 import { withLogPrefix } from "../../logging.ts";
 import type { MachinePairing } from "./outward.ts";
-import { ASK_WITHIN_MS, type CortexLink } from "./cortexLink.ts";
+import { ASK_WITHIN_MS, CortexUnreachableError, unavailable, type CortexLink } from "./cortexLink.ts";
+import { namedFolder } from "./namedFolder.ts";
 import { createSessionSharingFile } from "./sessionSharing.ts";
 import type { RunnerScope } from "./types.ts";
-import { routeAmongStores, type RoutedStore } from "./route.ts";
-import { callNames, fromBrowser, toolCallOf } from "../../http/toolCall.ts";
+import { matchedStores, routeAmongStores, type RoutedStore, type StoreRoute } from "./route.ts";
+import { callNames, fromBrowser, placeOf, toolCallOf, type CallNames, type ToolCall } from "../../http/toolCall.ts";
 import { createRepoGate } from "../../sail/repoGate.ts";
 import { removeWorktree, uncommittedWork, worktreesUnder } from "../../sail/worktrees.ts";
 
@@ -60,7 +68,8 @@ export interface RunnerStores {
   failure(boardId: string): string | null;
   /**
    * The front door. A path under `/b/<board id>` is that board's store's; its machine API, which the server calls with the
-   * runner's one credential, opens the store the first time. Anything else is the first store's. `pairing` is the
+   * runner's one credential, opens the store the first time. An agent's call elsewhere is given to the store of the board
+   * it is for, opened the same way when Cortex says it is that board's. Anything else is the first store's. `pairing` is the
    * server a request arrived from over the connection the runner opened.
    */
   fetch(request: Request, env?: unknown, pairing?: MachinePairing): Promise<Response>;
@@ -159,7 +168,9 @@ export function createRunnerStores(deps: RunnerStoresDeps): RunnerStores {
         url: cortex.url,
         board: cortex.board,
         downSince: () => outward.cortex()?.downSince ?? null,
-        ask: (method, params, timeoutMs = ASK_WITHIN_MS) => outward.ask(boardId, method, params, timeoutMs),
+        ask: (method, params, timeoutMs = ASK_WITHIN_MS) =>
+          outward.ask(boardId, method, params, timeoutMs, outward.choosesBoard() !== false),
+        choosesBoard: () => outward.choosesBoard(),
         epoch: () => outward.epoch(),
       };
     },
@@ -346,11 +357,48 @@ export function createRunnerStores(deps: RunnerStoresDeps): RunnerStores {
   };
 
   /**
+   * The store of a call, as Cortex says: only it knows which boards run, and what each has, those with no store here
+   * among them. Asked with the tasks the call names, its project, its folder as this machine reads it, and which stores
+   * have it.
+   */
+  async function chosenByCortex(cortex: CortexLink, call: ToolCall, names: CallNames): Promise<StoreRoute> {
+    const { projectId, workspacePath, repository } = placeOf(call.args);
+    const folder = workspacePath ? await namedFolder(workspacePath) : null;
+    // By the paths as they were named first: a worktree a store made is that board's, whoever else has its main checkout.
+    // One no store has is its main checkout's project.
+    const asNamed = matchedStores(names, routedStores());
+    const matched =
+      asNamed.length === 0 && folder ? matchedStores({ ...names, paths: [folder.path] }, routedStores()) : asNamed;
+    const machine = first.services.settings.get().machineName;
+    try {
+      const params: ChooseBoardParams = {
+        tool: call.name,
+        tasks: [...names.tasks],
+        place: {
+          ...(projectId ? { projectId } : {}),
+          ...(repository ? { repository } : {}),
+          ...(folder ? { folder } : {}),
+        },
+        matched: matched.map((store) => store.boardId),
+      };
+      const reply = ChooseBoardReply.parse(await cortex.ask("chooseBoard", params));
+      return "refused" in reply ? { to: "refused", message: reply.refused } : { to: "store", boardId: reply.store };
+    } catch (error) {
+      // Never a guess instead: the call may be for a board the first store isn't.
+      const message =
+        error instanceof CortexUnreachableError
+          ? unavailable(cortex, machine)
+          : `CONFLICT: ${cortex.board.name} refused the call from ${machine}: ${messageOf(error)}`;
+      return { to: "refused", message };
+    }
+  }
+
+  /**
    * The answer to an agent's call at the runner's own address that belongs to another board's store, or null for the
    * first store's: an MCP tool call or a task's REST route, by the task, folder or project it names.
    */
   async function routeAgentCall(request: Request, path: string, env: unknown): Promise<Response | null> {
-    if (stores.size === 0 || request.method !== "POST" || path !== "/mcp") {
+    if (request.method !== "POST" || path !== "/mcp") {
       const ref = /^\/api\/tasks\/([^/]+)/.exec(path)?.[1];
       if (stores.size === 0 || !ref || fromBrowser(request)) return null;
       const task = decoded(ref);
@@ -367,6 +415,11 @@ export function createRunnerStores(deps: RunnerStoresDeps): RunnerStores {
     }
     const call = await toolCallOf(request);
     if (!call) return null;
+    const cortex = first.runner?.cortex() ?? null;
+    // Null while it is down, which the ask then says.
+    const chooses = cortex !== null && cortex.choosesBoard() !== false;
+    // With the first store alone, only Cortex can say that a call is another board's.
+    if (stores.size === 0 && !chooses) return null;
     // Each call in a batch may be for another board, and the first store's answer would guess, as the board server's would.
     if (call === "batch") {
       return Response.json({
@@ -375,23 +428,24 @@ export function createRunnerStores(deps: RunnerStoresDeps): RunnerStores {
         error: { code: -32600, message: "Send one tool call at a time: each may be for another board." },
       });
     }
-    const route = await routeAmongStores(callNames(call.args), routedStores());
-    if (route.to === "ambiguous") {
-      return Response.json({
+    const refused = (text: string): Response =>
+      Response.json({
         jsonrpc: "2.0",
         id: call.id ?? null,
-        result: { content: [{ type: "text", text: route.message }], isError: true },
+        result: { content: [{ type: "text", text }], isError: true },
       });
-    }
-    if (route.boardId && dropping.has(route.boardId)) {
-      return Response.json({
-        jsonrpc: "2.0",
-        id: call.id ?? null,
-        result: { content: [{ type: "text", text: `${BEING_REMOVED}.` }], isError: true },
-      });
-    }
-    return route.boardId ? routedTo(route.boardId, request, env) : null;
+    const names = callNames(call.args);
+    const route = chooses ? await chosenByCortex(cortex, call, names) : await routeAmongStores(names, routedStores());
+    if (route.to !== "store") return refused(route.message);
+    if (route.boardId === null) return null;
+    if (dropping.has(route.boardId)) return refused(`${BEING_REMOVED}.`);
+    // Cortex may name a board that hasn't called this machine yet, whose store is made now as its first call would.
+    if (!open(route.boardId, true)) return refused(`CONFLICT: ${notOpened(route.boardId)}`);
+    return routedTo(route.boardId, request, env);
   }
+
+  const notOpened = (boardId: string): string =>
+    `This machine couldn't open its store of that board: ${failures.get(boardId) ?? "it is closing"}`;
 
   /** The answer of the store a call was routed to, which may have begun to be removed since it was looked in. */
   async function routedTo(boardId: string, request: Request, env: unknown): Promise<Response | null> {
@@ -422,7 +476,7 @@ export function createRunnerStores(deps: RunnerStoresDeps): RunnerStores {
       const { board, path } = splitBoardPath(new URL(request.url).pathname);
       if (!board) {
         // An agent on this machine at its one address: the call goes to the store of the board it names.
-        if (!pairing && stores.size > 0) {
+        if (!pairing && (stores.size > 0 || path === "/mcp")) {
           const refused = await refusedAtDoor(request, env);
           if (refused) return refused;
           const routed = await routeAgentCall(request, path, env);
@@ -441,7 +495,7 @@ export function createRunnerStores(deps: RunnerStoresDeps): RunnerStores {
             {
               error: {
                 code: "CONFLICT",
-                message: `This machine couldn't open its store of that board: ${failures.get(board) ?? "it is closing"}`,
+                message: notOpened(board),
               },
             },
             { status: 409 },

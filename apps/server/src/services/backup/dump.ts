@@ -8,7 +8,7 @@ import {
   type MigrationExtras,
   type TaskBundle,
 } from "@repo/contracts";
-import { readTransaction, schemaVersion, type Db } from "../../db/database.ts";
+import { parseJson, readTransaction, schemaVersion, type Db } from "../../db/database.ts";
 import { EXPORTED_SETTINGS } from "../settings.ts";
 import { SHARED_EXPORTED } from "./shared.ts";
 
@@ -39,9 +39,22 @@ const TASK_ROWS_SQL: Record<(typeof TASK_BUNDLE_TABLES)[number], string> = {
   attention_dismissals: "SELECT * FROM attention_dismissals ORDER BY task_id, key",
 };
 
+/**
+ * A T3 thread's title is only in its snapshot until a poll here keeps it as the link's label (`links.setSnapshot`), and
+ * an old board's data never had that: so a dump carries it as the label, marked as the title. One somebody gave stays.
+ */
+const withThreadTitle = (row: BackupRow): BackupRow => {
+  if (row.kind !== "t3_thread" || row.label || typeof row.snapshot_json !== "string") return row;
+  const title = parseJson<{ title?: unknown }>(row.snapshot_json)?.title;
+  if (typeof title !== "string" || !title.trim()) return row;
+  const ref = typeof row.ref_json === "string" ? parseJson<Record<string, unknown>>(row.ref_json) : null;
+  return { ...row, label: title.trim(), ...(ref ? { ref_json: JSON.stringify({ ...ref, titled: true }) } : {}) };
+};
+
 const rowsOf = (db: Db, table: string, sql: string): BackupRow[] => {
   const excluded = EXCLUDED_COLUMNS[table] ?? [];
-  return (db.prepare(sql).all() as BackupRow[]).map((row) =>
+  const rows = db.prepare(sql).all() as BackupRow[];
+  return (table === "task_links" ? rows.map(withThreadTitle) : rows).map((row) =>
     excluded.length === 0 ? { ...row } : Object.fromEntries(Object.entries(row).filter(([k]) => !excluded.includes(k))),
   );
 };
