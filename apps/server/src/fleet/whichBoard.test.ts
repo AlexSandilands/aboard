@@ -284,7 +284,8 @@ describe("an agent on a machine of a server with several boards", { timeout: PRO
     project(contextOf(side), "tool", "At the side");
     const { fleet } = contextOf(side).integrations;
     await vi.waitFor(() => expect(fleet.list().machines[0]?.connection).toBe("connected"), SERVER_WAIT);
-    await fleet.dropStore(fleet.list().machines[0]!.id, side);
+    // Refused while the machine still answers a call that board made as it connected.
+    await vi.waitFor(() => fleet.dropStore(fleet.list().machines[0]!.id, side), SERVER_WAIT);
     expect(store(side) === undefined).toBe(true);
     expect((await tool("list_tasks", { repository: "github.com/acme/tool" })).text).toContain("At the side");
     expect(store(side) === undefined).toBe(false);

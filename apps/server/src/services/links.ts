@@ -76,15 +76,21 @@ const refJson = (c: ClassifiedLink, window?: string | null, role?: "followup"): 
 const movedMachine = (stored: LinkMachine | undefined, now: LinkMachine | undefined): LinkMachine | null =>
   now && (now.id !== stored?.id || now.name !== stored.name) ? now : null;
 
+/** A stored snapshot's title: null when it has none, as an older version's or a failed read's may not. */
+const titleIn = (snapshot: unknown): string | null => {
+  const title = (snapshot as { title?: unknown } | null)?.title;
+  return typeof title === "string" ? title.trim() || null : null;
+};
+
 /**
  * What a T3 thread's link is called once this snapshot is stored: its title while nobody named it, so the name outlives
  * the snapshot, which backups leave out. A title kept so follows the thread's own; null leaves the label as it is.
  */
 function keptThreadTitle(row: LinkRow, snapshot: LinkSnapshot | null): string | null {
   if (row.kind !== "t3_thread" || !snapshot) return null;
-  const title = (snapshot as T3ThreadSnapshot).title.trim();
+  const title = titleIn(snapshot);
   const named = row.label?.trim();
-  const ours = !named || named === parseJson<T3ThreadSnapshot>(row.snapshot_json)?.title.trim();
+  const ours = !named || named === titleIn(parseJson(row.snapshot_json));
   return ours && title && title !== named ? title : null;
 }
 
