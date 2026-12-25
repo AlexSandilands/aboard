@@ -99,7 +99,7 @@ There is no tool to move a project: only the owner does it. An agent finds what 
     task of its own: then it means that task, as it did before the move. A call that names the project that moved is
     still asked, since its agent may have the old numbers in mind;
   - when the task is found nowhere, the answer says where it went.
-- The server instructions (`boardsInstructions`) and the shipped skill say that tasks keep their uuids but may get new
+- The server instructions (`severalBoardsInstructions`) and the shipped skill say that tasks keep their uuids but may get new
   numbers.
 
 ### Live updates

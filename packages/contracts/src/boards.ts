@@ -42,7 +42,7 @@ export interface BoardRef {
 /**
  * A prompt for an agent that reaches the board over the server's one `/mcp`, with which board it is about: another board
  * can have a task of the same number. `board` is null while the server has only one, and the prompt stays as it was.
- * Not for an agent on a connected machine, whose server is the machine's.
+ * Not for a session started on a connected machine, whose prompt names its task by its uuid.
  */
 export function withBoardNote(prompt: string, board: BoardRef | null): string {
   if (!board) return prompt;
