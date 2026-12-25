@@ -59,7 +59,8 @@ before you finish. If \`get_task\` has a \`Branch:\` line, go on on the branch i
 
 The user can keep several boards on one server, such as one for work and one for personal things; its instructions name
 them when you connect. You still have one connection, and each call goes to the board that has the task, folder,
-repository or project it names, so keep passing \`workspacePath\` (or \`repository\`). Each board numbers its own tasks: a \`#12\`
+repository or project it names, so keep passing \`workspacePath\` (or \`repository\`); a git worktree counts as its
+repository. One that names none reads the default board, and is refused if it would change something. Each board numbers its own tasks: a \`#12\`
 that two boards have is refused, with the boards listed, unless you also pass the folder, the task's uuid or \`board\` (a
 name or id). When the user or your first message names the board, pass \`board\` on every call. Results end with
 \`Board: <name>\`: check it after you create something. When you don't know which board new work belongs on, ask the

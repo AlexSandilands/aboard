@@ -49,6 +49,7 @@ import {
   threadDetails,
   threadModelsDiffer,
   threadStatusPresentation,
+  threadTitle,
 } from "./links.logic";
 import { PANEL_ICON_CLASS, PanelControl, PanelSplitGroup, PanelSplitSeparator } from "./PanelControl";
 import { PanelLabel } from "./PanelLabel";
@@ -158,12 +159,15 @@ function T3ThreadRow({
   const targets = t3LinkTargets(link.ref, t3, settings);
   const snapshot = link.snapshot;
   const status = snapshot ? threadStatusPresentation(snapshot.status) : null;
-  const title = snapshot?.title ?? link.label;
   const showOpenLabel = !multiThread || multiThread.firstId === link.id;
+  // The first row says what it opens; another with nothing to be told by still needs a name.
+  const title = threadTitle(link) ?? (showOpenLabel ? null : "T3 Code thread");
   const details = multiThread
     ? [
         ...threadDetails(snapshot, { showModel: multiThread.showModel }),
         snapshot?.lastActivityAt ? formatRelativeTimeLabel(snapshot.lastActivityAt) : null,
+        // Never read here: when it was linked is all there is to tell several apart by.
+        snapshot ? null : `Linked ${formatRelativeTimeLabel(link.createdAt)}`,
       ].filter(Boolean)
     : [];
   const dimmed = !isActiveThread(snapshot);

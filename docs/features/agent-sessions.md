@@ -70,7 +70,8 @@ The link is an `agent_session` link stored under `agent-session://<harness>/<id>
 session twice returns the first link; a different folder replaces the stored one (logged as `link_updated`),
 since Claude Code finds a conversation to resume by its folder. The `label` says what the session does
 ("Implementing #107", "Planning #107", "Orchestrating #107" for an epic; see [Names](#names)); linking again with a
-different label renames the session (also logged as `link_updated`). The id must be a UUID and the folder an
+different label renames the session (also logged as `link_updated`). Linked again from another machine, or another install
+of the same one, a session or T3 thread goes to that machine, logged the same way; a link that names none leaves it. The id must be a UUID and the folder an
 absolute path, with trailing separators dropped (`AgentSessionRef`). The board links sessions it starts itself, such as Sail's headless runs, through
 `services.links.add` with the same input; their folder can be a worktree outside the project.
 
@@ -116,6 +117,23 @@ Missing links hint name T3 Code and the CLIs, so they need it too.
 
 Not done: the host passing its identity when the agent connects to MCP, which would spare agents the lookup and could
 be added later. Until then the board can't force a link or detect a missing one.
+
+### A link whose machine is gone
+
+A board brought from an old board server, imported or restored keeps the machine each link named, by its instance id. This
+server may not have it: a runner set up anew has another id. Nothing would then read the link's status, or open it.
+So Cortex asks each machine, once per time it connects, about the links with no status whose machine it doesn't have
+(`fleet/cortex/linkRepair.ts`):
+
+- **Only the machine of the same name** is asked, and this computer's runner also about links that name no machine, which
+  a board server's own computer had.
+- **Only what it has** changes. `POST /fleet/links/status` with `find: true` says of each session whether its history is
+  there (`found`), as one that never was reads as not running too; a T3 thread is there when its T3 Code answers for it.
+  The link then names that machine and gets the status. The rest stay as they were.
+- **It never reads as an agent at work.** Nothing reads the link again unless its task runs on that machine, so a running
+  session is stored as `unknown` and a busy thread as `idle`, as when a task leaves a machine.
+- A machine that couldn't be asked, or whose T3 Code couldn't, is asked again after ten minutes, and all of them after a
+  restore.
 
 ### Live status
 
@@ -550,6 +568,11 @@ A session's name is, in order:
    (`integrations/agents/claudeSessionTitle.ts`). A transcript is read again only when its size or time changed. Never
    an LLM call; Copilot CLI has no title;
 3. nothing: the web shows "Claude Code session in <folder>".
+
+A T3 thread is the other way round: its title now, on the snapshot, comes before its label. While nobody gave it a label
+the board keeps the title there (`keptThreadTitle` in `services/links.ts`), following the thread when it is renamed, so
+the name stays when the snapshot doesn't (a backup, a bring). In a task with several threads, one with neither shows as
+"T3 Code thread" with when it was linked.
 
 `claudeDir` is `$CLAUDE_CONFIG_DIR`, else `~/.claude`. Neither file format is documented, so a title that can't
 be read is left out rather than guessed.

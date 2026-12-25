@@ -75,6 +75,7 @@ export const CLOUD_STANDS = {
   boardAccess: HERE,
   machineFixes: HERE,
   activity: HERE,
+  linkRepair: HERE,
   reattach: HERE,
   // On the connected machine the session ran on, while its owner shares its session history (remoteWork.transcript).
   readSessionTranscript: PARTLY,

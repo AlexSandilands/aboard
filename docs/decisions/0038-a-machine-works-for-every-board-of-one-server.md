@@ -91,7 +91,9 @@ Removed: see Status.
 - Code that judges a machine's room (Start planned, `machineAgentHold`, the runner's engine) has to count every board's
   work, which goes through `ctx.server` on the server and through the runner's list of stores on the machine.
 - Agents on the machine still have one address. A tool call's board is found from its task, folder or project, and a
-  number two stores share is refused with both ids, as 0017 does for the board and its runner.
+  number two stores share is refused with both ids, as 0017 does for the board and its runner. _Changed since:_ a call
+  that names no task is placed by Cortex, which the runner asks (`chooseBoard`). The runner's own stores can't tell a
+  worktree outside every project's folder, and falling back to the first store failed once its board was gone.
 - Two boards may use one checkout the user chose for the same repository. Worktrees and branches carry their run's id,
   so they don't collide, but a call that names only that folder is unclear and is refused.
 - Removing a machine removes it from every board, and settles each board's held tasks first.

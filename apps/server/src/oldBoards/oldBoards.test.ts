@@ -125,6 +125,18 @@ function history(ctx: MovingContext, taskId: string, projectId: string) {
   ctx.services.approvals.seal();
 }
 
+/** Two threads as an old board server kept them: the title in what its poll read, and a label only where one was given. */
+function threads(ctx: MovingContext, taskId: string) {
+  const add = (threadId: string, title: string, label: string | null) => {
+    const { id } = ctx.services.links.add(taskId, { t3Thread: { environmentId: "env", threadId } }, "agent");
+    ctx.db
+      .prepare("UPDATE task_links SET label = ?, snapshot_json = ?, synced_at = ? WHERE id = ?")
+      .run(label, JSON.stringify({ title, status: "idle" }), AT, id);
+  };
+  add("th-1", "Ship the thing", null);
+  add("th-2", "Ship it again", "Review of #1");
+}
+
 /**
  * Gives a project the folder an old board server kept it by. Its database is the one a Cortex writes; only Cortex
  * refuses a project a folder, so the test writes it as the old server did.
@@ -225,6 +237,7 @@ async function oldFolder({
   const { project, task, image, folder } = seed(first);
   fill(first, project.id, task.id);
   history(first, task.id, project.id);
+  threads(first, task.id);
   const numbered = first.services.tasks.create({
     projectId: project.id,
     title: "From the engine",
@@ -1199,6 +1212,12 @@ describe("bringing the old folder's boards into a Cortex on this computer", { ti
     expect(main.services.tasks.detail(old.task.id).gate?.approval?.how).toBe("spoken");
     const file = join(cloud.host.moving.attachmentsDirOf(mainId), old.task.id, `${old.image.id}.png`);
     expect(readFileSync(file).equals(PNG)).toBe(true);
+    // A thread's title came as its label, as what the poll read of it doesn't; one somebody named keeps that.
+    const linked = main.services.tasks.detail(old.task.id).links.filter((l) => l.kind === "t3_thread");
+    expect(linked.map((l) => [l.label, l.snapshot])).toEqual([
+      ["Ship the thing", null],
+      ["Review of #1", null],
+    ]);
     // The held task came as the board knew it, and is held by nothing here.
     expect(main.services.tasks.detail(old.heldTask.id).title).toBe("On the engine");
     expect(count(main, "task_holds")).toBe(0);

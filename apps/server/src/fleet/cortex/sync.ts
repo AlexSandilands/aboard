@@ -17,6 +17,7 @@ import {
   fleetTaskGiveUpPath,
   fleetLinkStatusPath,
   linkMachineOf,
+  LINK_STATUS_MAX,
   LinkStatusReply,
   type LinkStatusRequest,
   fleetTaskStopPath,
@@ -72,9 +73,6 @@ export const HAND_BACK_RETRY_MS = 2 * 60_000;
 const HAND_BACK_ACTOR = "board";
 
 /** A machine that won't give a finished task back yet: something still works on it there. */
-/** How many sessions, and threads, one link status request asks about: the most the machine takes. */
-const LINK_STATUS_PAGE = 500;
-
 class HandBackRefused extends Error {
   override name = "HandBackRefused";
 }
@@ -666,10 +664,10 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
     const threadIds = [...new Set(threads.map((l) => l.ref.threadId))];
     try {
       // In pages of what one request takes, every one asked: a session not asked about can't be judged idle.
-      for (let at = 0; at < Math.max(sessions.length, threadIds.length); at += LINK_STATUS_PAGE) {
+      for (let at = 0; at < Math.max(sessions.length, threadIds.length); at += LINK_STATUS_MAX) {
         const page = {
-          sessions: sessions.slice(at, at + LINK_STATUS_PAGE),
-          threads: threadIds.slice(at, at + LINK_STATUS_PAGE),
+          sessions: sessions.slice(at, at + LINK_STATUS_MAX),
+          threads: threadIds.slice(at, at + LINK_STATUS_MAX),
         };
         const body: LinkStatusRequest = { sessions: page.sessions.map((l) => l.ref), threads: page.threads };
         // What it answers is as of this ask, not of when it comes back: a run that ended meanwhile ended after it.

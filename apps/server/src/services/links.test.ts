@@ -184,7 +184,14 @@ describe("completing tasks that enter Review with their PRs already merged", () 
 
 describe("agent session links", () => {
   const ID = "709f26ed-ce2f-4449-b7eb-3bb01f89f268";
-  const session = (over: Partial<{ harness: "claude-code" | "copilot-cli"; sessionId: string; cwd: string }> = {}) => ({
+  const session = (
+    over: Partial<{
+      harness: "claude-code" | "copilot-cli";
+      sessionId: string;
+      cwd: string;
+      machine: { id: string; name: string };
+    }> = {},
+  ) => ({
     agentSession: { harness: "claude-code" as const, sessionId: ID, cwd: "/work/alpha", ...over },
   });
 
@@ -231,6 +238,27 @@ describe("agent session links", () => {
       type: "link_updated",
       payload: { label: "Implementing #7" },
     });
+  });
+
+  it("goes to the machine it was linked again from, whose runner may be a new install, and keeps it when none is named", () => {
+    const { s, task } = setup("in_progress", []);
+    const on = (id: string) => ({ machine: { id, name: "engine" } });
+    const first = s.links.add(task.id, { ...session(on("old")), label: "Implementing #7" }, "claude-code");
+    s.links.add(task.id, session(on("new")), "claude-code");
+    expect(s.links.get(first.id)).toMatchObject({
+      ref: { cwd: "/work/alpha", ...on("new") },
+      label: "Implementing #7",
+    });
+    expect(s.tasks.detail(task.id).events.at(-1)).toMatchObject({
+      type: "link_updated",
+      payload: { linkId: first.id, machine: "engine" },
+    });
+    const events = s.tasks.detail(task.id).events.length;
+    // Linked where nobody can say which machine it is on, from another folder.
+    s.links.add(task.id, session({ cwd: "/work" }), "claude-code");
+    expect(s.links.get(first.id)).toMatchObject({ ref: { cwd: "/work", ...on("new") } });
+    s.links.add(task.id, session({ cwd: "/work", ...on("new") }), "claude-code");
+    expect(s.tasks.detail(task.id).events).toHaveLength(events + 1);
   });
 
   it("accepts a session the board started itself, in a worktree outside the project's folder", () => {
@@ -341,6 +369,45 @@ describe("linking a T3 Code thread twice", () => {
     // The other way round, a link without the role leaves it a follow-up.
     s.links.add(task.id, { t3Thread: thread }, "user on engine");
     expect(s.tasks.summary(task.id).links.find((l) => l.kind === "t3_thread")).toMatchObject({ role: "followup" });
+  });
+});
+
+describe("linking a T3 Code thread again from another install of its machine", () => {
+  it("puts it there, says so in the Logbook, and leaves it a follow-up", () => {
+    const { s, task } = setup("in_progress", []);
+    const thread = (id: string) => ({ environmentId: "env", threadId: "t-1", machine: { id, name: "engine" } });
+    const { id } = s.links.add(task.id, { t3Thread: thread("old") }, "user", { role: "followup" });
+    s.links.add(task.id, { t3Thread: thread("new") }, "claude-code");
+    expect(s.links.get(id)).toMatchObject({ role: "followup", ref: thread("new") });
+    expect(s.tasks.detail(task.id).events.at(-1)).toMatchObject({
+      type: "link_updated",
+      payload: { linkId: id, kind: "t3_thread", machine: "engine" },
+    });
+  });
+});
+
+describe("a T3 Code thread's title", () => {
+  const titled = (title: string) => ({ title, status: "idle" as const });
+
+  it("is kept as the link's label, and follows the thread when it is renamed", () => {
+    const { s, task } = setup("in_progress", []);
+    const { id } = s.links.add(task.id, { t3Thread: { environmentId: "env", threadId: "th" } }, "agent");
+    s.links.setSnapshot(id, titled("New thread"));
+    expect(s.links.get(id).label).toBe("New thread");
+    s.links.setSnapshot(id, titled("Ship the thing"));
+    expect(s.links.get(id).label).toBe("Ship the thing");
+    // Forgotten with a restore, say: the name stays.
+    s.links.setSnapshot(id, null);
+    expect(s.links.get(id)).toMatchObject({ label: "Ship the thing", snapshot: null });
+  });
+
+  it("never replaces a label somebody gave", () => {
+    const { s, task } = setup("in_progress", []);
+    const thread = { t3Thread: { environmentId: "env", threadId: "th" }, label: "Planning #7" };
+    const { id } = s.links.add(task.id, thread, "agent");
+    s.links.setSnapshot(id, titled("One"));
+    s.links.setSnapshot(id, titled("Two"));
+    expect(s.links.get(id).label).toBe("Planning #7");
   });
 });
 

@@ -2,6 +2,7 @@ import {
   AGENT_HARNESSES,
   agentSessionUrl,
   isWaitingSession,
+  linkMachineOf,
   classifyLink,
   rejectedValueText,
   nextPrChanges,
@@ -11,6 +12,7 @@ import {
   type AgentSessionSnapshot,
   type ClassifiedLink,
   type LinkInput,
+  type LinkMachine,
   type PrSnapshot,
   type T3ThreadRef,
   type T3ThreadSnapshot,
@@ -24,7 +26,7 @@ import type { TaskRecord } from "../db/repos/tasks.ts";
 import { AppError, notFound } from "../errors.ts";
 import type { Core, Effects } from "./core.ts";
 import type { NotificationsService } from "./notifications.ts";
-import type { LinksService, SettingsService, TasksService } from "./types.ts";
+import type { LinkSnapshot, LinksService, SettingsService, TasksService } from "./types.ts";
 
 /** Resolves link input to a kind, canonical url and ref. */
 const MAX_LISTED_TASKS = 3;
@@ -69,6 +71,22 @@ const refJson = (c: ClassifiedLink, window?: string | null, role?: "followup"): 
       return null;
   }
 };
+
+/** The machine a session or thread is linked on now, when the link had another one or none; else null. */
+const movedMachine = (stored: LinkMachine | undefined, now: LinkMachine | undefined): LinkMachine | null =>
+  now && (now.id !== stored?.id || now.name !== stored.name) ? now : null;
+
+/**
+ * What a T3 thread's link is called once this snapshot is stored: its title while nobody named it, so the name outlives
+ * the snapshot, which backups leave out. A title kept so follows the thread's own; null leaves the label as it is.
+ */
+function keptThreadTitle(row: LinkRow, snapshot: LinkSnapshot | null): string | null {
+  if (row.kind !== "t3_thread" || !snapshot) return null;
+  const title = (snapshot as T3ThreadSnapshot).title.trim();
+  const named = row.label?.trim();
+  const ours = !named || named === parseJson<T3ThreadSnapshot>(row.snapshot_json)?.title.trim();
+  return ours && title && title !== named ? title : null;
+}
 
 /** The link `value` (a URL or ticket key, as `link` takes them) names among a task's links, if any. */
 function matchingLink(rows: readonly LinkRow[], value: string, ticketSystems: readonly TicketSystem[]): LinkRow | null {
@@ -339,14 +357,18 @@ export function createLinksService(
           }
           // A session is one link however often it is linked, but an agent may correct the folder it gave (Claude
           // finds a conversation to resume by its folder) or rename the session as its work changes (planning, then
-          // implementing): the newest one wins.
+          // implementing): the newest one wins. So does the machine it is on, whose runner may have been set up anew.
           if (classified.kind === "agent_session") {
-            const stored = parseJson<{ cwd?: string; window?: string }>(existing.ref_json);
+            const stored = parseJson<Partial<AgentSessionRef> & { window?: string }>(existing.ref_json);
             const before = stored?.cwd;
             const relabel = input.label && input.label !== existing.label ? input.label : null;
-            if (before !== classified.ref.cwd || relabel) {
-              if (before !== classified.ref.cwd) {
-                repos.links.setRef(existing.id, refJson(classified, opts.window ?? stored?.window)!);
+            const moved = movedMachine(stored?.machine, classified.ref.machine);
+            if (before !== classified.ref.cwd || relabel || moved) {
+              if (before !== classified.ref.cwd || moved) {
+                // A link that names no machine doesn't say the session left the one it is on.
+                const machine = classified.ref.machine ?? stored?.machine;
+                const ref = machine ? { ...classified.ref, machine } : classified.ref;
+                repos.links.setRef(existing.id, refJson({ ...classified, ref }, opts.window ?? stored?.window)!);
               }
               if (relabel) repos.links.setLabel(existing.id, relabel);
               fx.log(task.id, actor, "link_updated", {
@@ -354,6 +376,7 @@ export function createLinksService(
                 kind: existing.kind,
                 ...(before !== classified.ref.cwd ? { from: before, to: classified.ref.cwd } : {}),
                 ...(relabel ? { label: relabel } : {}),
+                ...(moved ? { machine: moved.name } : {}),
               });
               fx.task(task.id);
               return toLink(repos.links.row(existing.id)!);
@@ -361,10 +384,21 @@ export function createLinksService(
           }
           // A thread asked for as a follow-up is one, however it was linked before: a machine sends the link of a
           // thread it started without the role, and that may arrive before the answer that carries the role.
-          if (classified.kind === "t3_thread" && opts.role === "followup") {
-            const stored = parseJson<{ role?: string }>(existing.ref_json);
-            if (stored?.role !== "followup") {
-              repos.links.setRef(existing.id, refJson(classified, undefined, "followup")!);
+          if (classified.kind === "t3_thread") {
+            const stored = parseJson<Partial<T3ThreadRef> & { role?: string }>(existing.ref_json);
+            const role = opts.role === "followup" || stored?.role === "followup" ? "followup" : undefined;
+            const moved = movedMachine(stored?.machine, classified.ref.machine);
+            if (moved || role !== stored?.role) {
+              const machine = classified.ref.machine ?? stored?.machine;
+              const ref = machine ? { ...classified.ref, machine } : classified.ref;
+              repos.links.setRef(existing.id, refJson({ ...classified, ref }, undefined, role)!);
+              if (moved) {
+                fx.log(task.id, actor, "link_updated", {
+                  linkId: existing.id,
+                  kind: existing.kind,
+                  machine: moved.name,
+                });
+              }
               fx.task(task.id);
               return toLink(repos.links.row(existing.id)!);
             }
@@ -452,6 +486,20 @@ export function createLinksService(
 
     readStamp: () => core.stamp(),
 
+    unreadAgents: () => repos.links.unreadAgents().map(toLink),
+
+    foundOn(linkId, { was, machine, snapshot, readAt }) {
+      return core.write(() => {
+        const row = repos.links.row(linkId);
+        // Unlinked, linked again or read while the machine was asked: what it says is of the link as it was.
+        if (!row || row.snapshot_json || linkMachineOf(toLink(row)) !== was) return false;
+        const ref = parseJson<Record<string, unknown>>(row.ref_json);
+        repos.links.setRef(linkId, JSON.stringify({ ...ref, machine }));
+        service.setSnapshot(linkId, snapshot, { readAt });
+        return true;
+      });
+    },
+
     setSnapshot(linkId, snapshot, opts = {}) {
       core.write((fx) => {
         const row = rowOrThrow(linkId);
@@ -461,6 +509,11 @@ export function createLinksService(
         const stored = row.kind === "pr" && snapshot ? withHeadSeenAt(row, snapshot as PrSnapshot, at) : snapshot;
         const json = stored ? JSON.stringify(stored) : null;
         repos.links.setSnapshot(linkId, json, at);
+        const title = keptThreadTitle(row, snapshot);
+        if (title) {
+          repos.links.setLabel(linkId, title);
+          fx.task(row.task_id);
+        }
         if (json === row.snapshot_json) return;
         if (row.kind === "pr") {
           const before = repos.links.prChanges([linkId]).get(linkId) ?? {};

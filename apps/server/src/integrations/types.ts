@@ -59,6 +59,7 @@ import type { ProjectChecks } from "../fleet/cortex/projectChecks.ts";
 import type { BoardAccesses } from "../fleet/cortex/boardAccess.ts";
 import type { SkillSyncs } from "../fleet/cortex/skillSyncs.ts";
 import type { ActivityReports } from "../fleet/cortex/activityReports.ts";
+import type { LinkRepair } from "../fleet/cortex/linkRepair.ts";
 import type { KindDetector } from "../fleet/runner/machineKind.ts";
 import type { ReadinessDetector } from "../fleet/runner/readiness.ts";
 import type { RunnerT3Projects } from "../fleet/runner/t3Projects.ts";
@@ -176,6 +177,8 @@ export interface Integrations {
   readonly machineFixes: MachineFixes;
   /** What each machine made in its checkouts and what its agents used, read for Stats (docs/features/stats.md#commits). */
   readonly activity: ActivityReports;
+  /** Finds which machine has the sessions and threads whose link names one this server doesn't have. */
+  readonly linkRepair: LinkRepair;
   /**
    * Reads again the jobs of the runs a restart left going on machines (`SailService.recover`'s `reattach`) and
    * ends each run by how its job ended. Resolves once all have ended; never throws.

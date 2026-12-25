@@ -33,6 +33,8 @@ import { canonicalPath, isInside } from "../../sail/worktrees.ts";
 import { endProcess } from "../processTree.ts";
 import { messageOf } from "../util.ts";
 import { track } from "../loopMonitor.ts";
+import { findClaudeTranscript } from "../usage/claudeUsage.ts";
+import { codexUsageFile } from "../usage/codexUsage.ts";
 import {
   copyCommand,
   defaultShell,
@@ -594,6 +596,11 @@ export interface AgentSessionsIntegration {
    * Cortex alone (ADR 0042). Keyed by `sessionKey`; a session it can't read is left out.
    */
   statusOf(refs: readonly AgentSessionRef[]): Promise<Map<string, AgentSessionSnapshot>>;
+  /**
+   * Which of these sessions this machine has: their history is in the harness's files here, or a run or a process here
+   * is theirs. Keyed by `sessionKey`. A status can't say, as one that was never here reads as not running.
+   */
+  found(refs: readonly AgentSessionRef[]): Promise<Set<string>>;
   /** Refreshes one link. False when it isn't an agent session. */
   refresh(link: TaskLink): Promise<boolean>;
   /** Refreshes the link of this session, if the board has one: its Sail run was linked or ended. */
@@ -687,6 +694,22 @@ export function createAgentSessionsIntegration(deps: {
       if (snapshot) out.set(key, { snapshot, going: !!run && runIsGoing(run) });
     }
     return out;
+  };
+
+  /** Whether the harness keeps this session's history here. */
+  const hasFiles = async ({ harness, sessionId, cwd }: AgentSessionRef): Promise<boolean> => {
+    switch (harness) {
+      case "claude-code":
+        return (await findClaudeTranscript(deps.dirs.claudeDir, sessionId, cwd, true)) !== null;
+      case "codex":
+        return (await codexUsageFile(deps.dirs.codexHome, sessionId)) !== null;
+      case "copilot-cli":
+        return existsSync(join(deps.dirs.copilotDir, "session-state", sessionId));
+      case "antigravity":
+        return antigravityConversationOwner(deps.dirs, sessionId) !== null;
+      default:
+        return assertNever(harness, "harness");
+    }
   };
 
   /** Reads and stores each link's status. */
@@ -791,6 +814,17 @@ export function createAgentSessionsIntegration(deps: {
 
     async statusOf(refs) {
       return new Map([...(await read(refs))].map(([key, { snapshot }]) => [key, snapshot]));
+    },
+
+    async found(refs) {
+      const out = new Set<string>();
+      const statuses = await read(refs);
+      for (const ref of refs) {
+        const status = statuses.get(sessionKey(ref))?.snapshot.status;
+        const seen = status !== undefined && status !== "unknown" && status !== "not_running";
+        if (seen || (await hasFiles(ref))) out.add(sessionKey(ref));
+      }
+      return out;
     },
 
     async refresh(link) {

@@ -105,6 +105,7 @@ import {
 } from "../fleet/runner/runnerWork.ts";
 import { activityReadOperation } from "../fleet/runner/activityOperation.ts";
 import { createActivityReports } from "../fleet/cortex/activityReports.ts";
+import { createLinkRepair } from "../fleet/cortex/linkRepair.ts";
 import { fixOperations } from "../fleet/runner/fixOperations.ts";
 import { machineOperations } from "../fleet/runner/operations.ts";
 import type { FolderRules } from "../fleet/runner/projectFolders.ts";
@@ -736,6 +737,8 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
       if (deps.config.pollers) boardAccess.connected(machineId);
       // What was made there and what its agents used, for Stats and the task panels.
       if (deps.config.pollers) activityReports.connected(machineId);
+      // Links a bring or a restore left with a machine this server doesn't have: this one may be it.
+      if (deps.config.pollers) linkRepair.connected(machineId);
       // Imports waiting for a machine: this one may read them.
       importer.retryWaiting();
     },
@@ -793,6 +796,13 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     services: deps.services,
     fleet,
     work: remoteWork,
+    ...(overrides.log ? { log: overrides.log } : {}),
+  });
+  const linkRepair = createLinkRepair({
+    services: deps.services,
+    fleet,
+    bus: deps.bus,
+    ...(overrides.now ? { now: () => overrides.now!().getTime() } : {}),
     ...(overrides.log ? { log: overrides.log } : {}),
   });
   const machineProjects = createMachineProjects({
@@ -1173,21 +1183,26 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     boardAccess,
     machineFixes,
     activity: activityReports,
+    linkRepair,
     reattach: async (runs) => {
       await Promise.all(runs.map(({ run, machineId }) => reattacher.reattach(run, machineId)));
     },
     readSessionTranscript: (ref, offset) => transcripts.readSession(ref, offset),
     async linkStatus(request) {
-      const [sessionsRead, threads] = await Promise.all([
+      const [sessionsRead, threads, found] = await Promise.all([
         sessions.statusOf(request.sessions),
         ownT3.threadStatus(request.threads),
+        request.find ? sessions.found(request.sessions) : null,
       ]);
       const reply: LinkStatusReply = {
         sessions: request.sessions.flatMap((ref) => {
           const snapshot = sessionsRead.get(sessionKey(ref));
-          return snapshot ? [{ sessionId: ref.sessionId, snapshot }] : [];
+          return snapshot
+            ? [{ sessionId: ref.sessionId, snapshot, ...(found ? { found: found.has(sessionKey(ref)) } : {}) }]
+            : [];
         }),
         threads: [...(threads ?? [])].map(([threadId, snapshot]) => ({ threadId, snapshot })),
+        ...(threads ? {} : { threadsUnread: true }),
       };
       // Kept for this runner's own count of its agents at work (fleet/runner/share.ts), which has no links to read.
       seenAgents.record(reply, new Date());
@@ -1265,6 +1280,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
       skillSyncs.stop();
       boardAccess.stop();
       activityReports.stop();
+      linkRepair.stop();
       importer.stop();
       // The machine's, which the first store stops.
       if (!deps.runner?.machine) runnerHost.updater.stop();

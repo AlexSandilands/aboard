@@ -117,6 +117,14 @@ export function createLinksRepo(sql: Sql) {
         kind,
       );
     },
+    /** Session and thread links nothing was ever read of, those of archived tasks too. */
+    unreadAgents(): LinkRow[] {
+      return sql.all<LinkRow>(
+        `SELECT l.* FROM task_links l JOIN tasks t ON t.id = l.task_id
+         WHERE l.kind IN ('agent_session', 't3_thread') AND l.snapshot_json IS NULL AND t.deleted_at IS NULL
+         ORDER BY l.created_at, l.rowid`,
+      );
+    },
     /** The PRs the project's tasks work on that may still be open. A manual task's is the user's to look at, not its work. */
     openTaskPrs(projectId: string): Array<{ host: string; repo: string; number: number }> {
       return sql.all<{ host: string; repo: string; number: number }>(

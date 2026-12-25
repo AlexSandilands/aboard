@@ -45,8 +45,9 @@ export const PASS_THROUGH_INSTRUCTIONS =
   "when, and nothing is queued: keep working on the code, try the call again later, and tell the user if it keeps " +
   "failing. Don't make a note of it elsewhere or file the work somewhere else. An UNAVAILABLE that says the answer was " +
   "lost means the call may have been made: read the task again before you repeat it.\n" +
-  "- The machine may work for several boards of Cortex: a call goes to the board whose task, project or folder it " +
-  "names. Two boards can use the same task number, so when a number names a task of each, the call is refused with " +
+  "- The machine may work for several boards of Cortex: a call goes to the board whose task, project, folder or " +
+  "repository it names (a git worktree counts as its repository). One that names none reads the default board, and is " +
+  "refused if it would change something while several boards run. Two boards can use the same task number, so when a number names a task of each, the call is refused with " +
   "both tasks' ids: call again with the id of the one you mean. While a board can't say whether it has the number, " +
   "the call is refused too: call again later, or with the task's id.";
 

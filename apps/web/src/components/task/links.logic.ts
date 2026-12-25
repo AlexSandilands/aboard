@@ -141,6 +141,10 @@ export function threadStatusPresentation(status: T3ThreadStatus): ThreadStatusPr
 
 type ThreadLink = Extract<TaskLink, { kind: "t3_thread" }>;
 
+/** What a thread is called: its title now, else the one its link keeps (or was given). Null when neither is known. */
+export const threadTitle = (link: ThreadLink): string | null =>
+  link.snapshot?.title.trim() || link.label?.trim() || null;
+
 /** Settled or archived threads are finished with. Without a snapshot we can't tell, so it counts as active. */
 export function isActiveThread(snapshot: T3ThreadSnapshot | null): boolean {
   return !snapshot?.settled && !snapshot?.archived;

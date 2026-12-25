@@ -275,6 +275,22 @@ describe("dump", () => {
     ]);
   });
 
+  it("carries a T3 Code thread's title, and is the same after the next poll of it", () => {
+    const { s, db, a } = seed();
+    const { id } = s.links.add(a.id, { t3Thread: { environmentId: "env", threadId: "th" } }, "agent");
+    const read = { title: "Ship the thing", status: "idle" as const };
+    // As a board from before titles were kept has it.
+    db.prepare("UPDATE task_links SET snapshot_json = ? WHERE id = ?").run(JSON.stringify(read), id);
+    const dir = tempDir();
+    const first = s.backup.dump();
+    writeDumpDir(dir, first);
+    const links = first.tasks.find((t) => t.task.id === a.id)!.task_links;
+    expect(links.find((l) => l.id === id)).toMatchObject({ label: "Ship the thing" });
+    expect(links.find((l) => l.id === id)).not.toHaveProperty("snapshot_json");
+    s.links.setSnapshot(id, { ...read, status: "working" });
+    expect(writeDumpDir(dir, s.backup.dump()).written).toEqual([]);
+  });
+
   it("removes temp files a crash left behind", () => {
     const { s } = seed();
     const dir = tempDir();
