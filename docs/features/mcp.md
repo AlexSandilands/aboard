@@ -16,7 +16,8 @@ transport, with no session id, and the reply is plain JSON because no tool strea
 The server sends short **instructions** (`instructionsFor` in `server.ts`) that sum up the workflow: orient,
 `get_task` before resuming (a pasted board link names its task in `?task=`), plan before leaving Backlog (with a suggested model tier, and suggest labels if
 the task has none, and whether to flag it for Sail), keep
-steps current, group large features into epics, link the task's ticket and the T3 thread, finish with `add_note`.
+steps current, fix small problems found on the way and log the rest, group large features into epics, link the task's
+ticket and the T3 thread, finish with `add_note`.
 Cortex appends `CORTEX_INSTRUCTIONS`: what waits for the user's approval, what answers `NEEDS_RUNNER`, and not to link
 the agent's own session ([cortex.md](cortex.md)); a runner appends `PASS_THROUGH_INSTRUCTIONS` instead (`runnerTools.ts`).
 `instructionsFor` takes the role too: a runner's opening says to name the project by `workspacePath`, which it turns
@@ -670,6 +671,14 @@ The sandbox sets `brandEnv("USER_HOME")` to a folder of its own, so trying this 
   without another call.
 - **A cheap path for everything.** `add_to_backlog` and `close_task` need no plan, so the gate never pushes
   an agent into faking one.
+- **Fix small things, log the rest.** An agent writing a task's code fixes a small or related problem it finds (the
+  same bug elsewhere, a broken test, a wrong doc) and says so in a plan step's notes, which every local reviewer is given, and in the pull request. It logs what is large, risky or
+  about something else, what needs the user's decision and what the user asks it to log. Telling agents to log
+  everything filled the Backlog with tasks that each cost a plan, a pull request and reviews. Sail's unattended runs
+  follow the same rule, with no setting. Planning and reviewing sessions fix nothing. The other places that say it
+  are the skill and snippet, `instructionsFor`, `add_to_backlog` and `add_steps`; the planning skill asks a plan to
+  give a reason when it leaves something out, and neither the review skill nor Review PRs'
+  [rubric for other people's PRs](sail.md#other-peoples-prs) counts a mentioned small fix as scope creep.
 - **No delete tool.** Deleting is the user's alone (task menu, Delete key, bulk menu), so the trash only ever holds
   their own deletes. Agents close or archive instead, and a reference to a deleted task returns
   `NOT_FOUND: Task #N was deleted…`, never a different task ([task-lifecycle.md](task-lifecycle.md#deleting)).
