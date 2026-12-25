@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import { useBackups } from "~/state/backups";
 import { useOldBoards } from "~/state/boardFiles";
+import { useGithubStatus } from "~/state/githubApp";
 import { useCanManage, useSessionInfo } from "~/state/queries";
 import { useCurrentServerMove } from "~/state/serverMoves";
 import { useThisComputerLineShown } from "../fleet/thisComputer";
@@ -14,9 +15,18 @@ export function useAbsentSettings(enabled: boolean): ReadonlySet<string> {
   const backups = useBackups(asks).data;
   const { data: old, error } = useOldBoards(asks);
   const move = useCurrentServerMove(asks).data;
+  const { data: github, error: githubError } = useGithubStatus(asks);
   const thisComputer = useThisComputerLineShown(asks);
   return useMemo(
-    () => absentSettings({ signIn, backups, oldBoards: { data: old, error }, move, thisComputer }),
-    [signIn, backups, old, error, move, thisComputer],
+    () =>
+      absentSettings({
+        signIn,
+        backups,
+        oldBoards: { data: old, error },
+        move,
+        github: githubError ? undefined : github,
+        thisComputer,
+      }),
+    [signIn, backups, old, error, move, github, githubError, thisComputer],
   );
 }

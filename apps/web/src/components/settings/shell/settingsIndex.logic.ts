@@ -382,6 +382,12 @@ const WRITTEN: ReadonlyArray<Draft> = [
   ),
   // Providers
   draft(
+    "agents.providers.t3-code.connection",
+    "T3 Code app",
+    "Whether T3 Code runs on each machine and is connected, and where to paste the pairing link it makes.",
+    ["pairing link", "pair", "connect", "token", "machine"],
+  ),
+  draft(
     "agents.providers.t3-code.open-links-in",
     "Open thread links in",
     "Where “Open in T3 Code” goes. The other target stays in the link's menu.",
@@ -726,9 +732,7 @@ function generated(): Draft[] {
         `agents.providers.${id}`,
         PROVIDERS[id].label,
         `Switch ${PROVIDERS[id].label} on for the board's machines. ${PROVIDERS[id].blurb}`,
-        id === "t3-code"
-          ? ["provider", "switch on", "enable", "agent", "pairing link", "connect", "token", "machine"]
-          : ["provider", "switch on", "enable", "agent"],
+        ["provider", "switch on", "enable", "agent"],
       ),
     ),
     ...OFFERED_PROVIDERS.map((id) =>

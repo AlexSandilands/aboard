@@ -10,6 +10,7 @@ import type {
 import { describe, expect, it } from "vitest";
 import {
   accessLine,
+  boardSkills,
   firstProvider,
   headingLine,
   listLine,
@@ -174,7 +175,21 @@ describe("a provider's line in the list", () => {
     expect(headingLine([lacking])).toEqual(listLine([lacking]));
     expect(headingLine([good, good])).toEqual(listLine([good, good]));
     // Lacking board access is something to put right, though the CLI itself is fine.
-    expect([standingRow(good).attention, standingRow(lacking).attention]).toEqual([false, true]);
+    expect([standingRow(good, null).attention, standingRow(lacking, null).attention]).toEqual([false, true]);
+  });
+
+  it("needs attention for its skills, on a machine where all else is right", () => {
+    const skills = (sync: object) => boardSkills("claude-code", good, sync as MachineSkillSync);
+    const synced = (differs: string[]) => ({
+      state: "synced",
+      harnesses: [{ harness: "claude", installed: ["a"], differs }],
+    });
+    expect(standingRow(good, skills(synced([]))).attention).toBe(false);
+    expect(standingRow(good, skills(synced(["b"]))).attention).toBe(true);
+    expect(standingRow(good, skills({ state: "failed", harnesses: [] })).attention).toBe(true);
+    // Without the CLI, Board access has no row for it.
+    const absent = standing("claude-code", machine(), report(MISSING), access("absent"));
+    expect(boardSkills("claude-code", absent, { state: "failed" } as MachineSkillSync)).toBeNull();
   });
 
   it("is Off for one that is switched off, unless no machine has it", () => {

@@ -20,6 +20,7 @@ import {
   useSetMachineCliPath,
 } from "~/state/fleet";
 import { useUpdateProviders, useUpdateSettings } from "~/state/mutations";
+import { useSkillSync } from "~/state/skills";
 import { useSettingsNav } from "~/state/ui";
 import { PairingHelp } from "../cortex/ConnectT3Dialog";
 import { asSentence } from "../fleet/fleet.logic";
@@ -36,13 +37,14 @@ import {
   SettingsSectionHeader,
   StatusDot,
 } from "../shell/settingsLayout";
-import { providerOfTarget } from "../shell/settingsNav.logic";
+import { isProviderItem, providerOfTarget } from "../shell/settingsNav.logic";
 import { BoardAccess, StatusText } from "./BoardAccess";
 import { orderFleet } from "./machineProviders.logic";
 import { ProviderIcon } from "./ProviderIcon";
 import { MachineRows, MachineRowsTools } from "./MachineRows";
 import { NO_ROW_SEARCH, type RowSearch } from "./machineRows.logic";
 import {
+  boardSkills,
   firstProvider,
   headingLine,
   listLine,
@@ -73,13 +75,17 @@ export function ProvidersSection({ settings }: { settings: ProvidersSettings }) 
   const machines = orderFleet(fleet.data?.machines ?? [], useThisComputerInstanceId());
 
   // The provider the user picked; a link to one, or to one of its rows, picks it (as Models picks a tier).
-  const [asked] = useState(() => {
+  const [{ asked, atItem }] = useState(() => {
     const search = new URLSearchParams(window.location.search).get("provider");
     const hash = decodeURIComponent(window.location.hash.slice(1));
-    return providerOfTarget(hash) ?? providerOfTarget(`agents.providers.${search}`);
+    return {
+      asked: providerOfTarget(hash) ?? providerOfTarget(`agents.providers.${search}`),
+      atItem: isProviderItem(hash),
+    };
   });
   const [picked, setPicked] = useState<ProviderId>(() => firstProvider(asked, settings.providers));
-  const split = useSplitDetail(asked !== null && PROVIDERS[asked].offered);
+  // A link to the provider itself is to its switch, which is in the list.
+  const split = useSplitDetail(asked !== null && PROVIDERS[asked].offered && !atItem);
   // Kept from one provider to the next: a machine looked for is often looked for on each.
   const [search, setSearch] = useState(NO_ROW_SEARCH);
   const target = useSettingsNav((s) => s.scrollTarget);
@@ -89,7 +95,7 @@ export function ProvidersSection({ settings }: { settings: ProvidersSettings }) 
     const id = providerOfTarget(target.id);
     const offered = id !== null && PROVIDERS[id].offered;
     if (offered) setPicked(id);
-    split.follow(offered);
+    split.follow(offered && !isProviderItem(target.id));
   }
 
   const on = (id: ProviderId) => settings.providers.some((p) => p.id === id && p.enabled);
@@ -220,7 +226,19 @@ function ProviderDetail({
   onBack: () => void;
 }) {
   const only = list.length === 1 ? list[0]! : null;
-  const rows = list.map(standingRow);
+  const syncs = useSkillSync().data;
+  const rows = list.map((s) =>
+    standingRow(
+      s,
+      on
+        ? boardSkills(
+            id,
+            s,
+            syncs?.find((sync) => sync.machineId === s.machine.id),
+          )
+        : null,
+    ),
+  );
   const t3 = id === "t3-code";
   const notes = providerNotes(id);
   return (
@@ -256,7 +274,7 @@ function ProviderDetail({
           <MachineRows all={rows} rows={rows} search={search}>
             {({ standing: s }) =>
               t3 ? (
-                <T3Row key={s.machine.id} standing={s} only={only !== null} />
+                <T3Row key={s.machine.id} standing={s} only={only !== null} primary={s === list[0]} />
               ) : (
                 // A link to the provider's command (`agents.providers.codex.cli-path`) opens the first machine's.
                 <CliRow key={s.machine.id} id={id} standing={s} only={only !== null} primary={s === list[0]} />
@@ -274,7 +292,7 @@ function ProviderDetail({
         ) : null}
       </DetailSection>
       <EditingControls>
-        {on ? <BoardAccess id={id} list={list} needsUpdate={needsUpdate} search={search} /> : null}
+        {on ? <BoardAccess id={id} rows={rows} needsUpdate={needsUpdate} search={search} /> : null}
         {on ? <InTheApp id={id} settings={settings} /> : null}
       </EditingControls>
     </DetailBody>
@@ -335,7 +353,7 @@ function CliRow({
   );
 }
 
-function T3Row({ standing: s, only }: { standing: Standing; only: boolean }) {
+function T3Row({ standing: s, only, primary }: { standing: Standing; only: boolean; primary: boolean }) {
   const connect = useConnectMachineT3();
   const { machine } = s;
   const [asking, setAsking] = useState(false);
@@ -360,6 +378,8 @@ function T3Row({ standing: s, only }: { standing: Standing; only: boolean }) {
   const said = connect.error?.message ?? warning;
   return (
     <SettingsRow
+      // Where links and search lead, as to a CLI's command.
+      {...(primary ? { id: "agents.providers.t3-code.connection" } : {})}
       title={only ? "T3 Code app" : machine.name}
       info={<PairingHelp name={machine.name} />}
       infoLabel="How to get a pairing link"

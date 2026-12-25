@@ -579,11 +579,12 @@ const PROVIDER_ROWS: ReadonlySet<string> = new Set([
   "handoff-menus",
   "open-links-in",
   "agent-threads",
+  "connection",
 ]);
 
 /**
  * A provider's row as it is now. Its status, version and sign-in are on its command's row; a provider with no CLI (T3
- * Code) has its own item in the list, and one the board no longer offers, the Providers section.
+ * Code) has its connection, and one the board no longer offers, the Providers section.
  */
 function providerRow(target: string): string {
   const [group, page, id, row] = target.split(".");
@@ -591,7 +592,7 @@ function providerRow(target: string): string {
   if (group !== "agents" || page !== "providers" || !provider.success) return target;
   if (!PROVIDERS[provider.data].offered) return "agents.providers";
   if (row === undefined || PROVIDER_ROWS.has(row)) return target;
-  return PROVIDERS[provider.data].cli ? `agents.providers.${id}.cli-path` : `agents.providers.${id}`;
+  return PROVIDERS[provider.data].cli ? `agents.providers.${id}.cli-path` : `agents.providers.${id}.connection`;
 }
 
 /** The switch a kind of notification follows, for a link from when each kind had its own. */
@@ -694,6 +695,12 @@ export function providerOfTarget(target: string | null | undefined): ProviderId 
   const parsed = ProviderId.safeParse(id);
   return group === "agents" && page === "providers" && parsed.success ? parsed.data : null;
 }
+
+/**
+ * Whether a target is a provider's own item in the list, where its switch is, and not a row of its detail: on a phone
+ * only one of the two shows.
+ */
+export const isProviderItem = (target: string): boolean => target === `agents.providers.${providerOfTarget(target)}`;
 
 /** Sections that only exist in the desktop app. */
 export const DESKTOP_ONLY_SECTIONS: ReadonlySet<string> = new Set(["board.desktop"]);

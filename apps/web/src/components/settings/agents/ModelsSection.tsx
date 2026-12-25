@@ -520,8 +520,8 @@ function ModelRows({
             status={
               provider === "t3" && !providers.t3Ready ? (
                 <span>
-                  Connect T3 Code in <SettingsLink to="agents.providers.t3-code">Providers</SettingsLink> to pick its
-                  models.
+                  Connect T3 Code in <SettingsLink to="agents.providers.t3-code.connection">Providers</SettingsLink> to
+                  pick its models.
                 </span>
               ) : null
             }

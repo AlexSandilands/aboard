@@ -1,4 +1,5 @@
 import {
+  type Backups,
   BOARD_FILE_EXTENSION,
   BOARD_FILE_MAX_BYTES,
   BOARD_FILE_MAX_HEADER_BYTES,
@@ -20,6 +21,15 @@ export function partRange(index: number, size: number): { start: number; end: nu
   const start = index * MOVE_PART_BYTES;
   return { start, end: Math.min(size, start + MOVE_PART_BYTES) };
 }
+
+/**
+ * The repositories the boards of a file were backed up to, while Cortex has no backup itself. The result is kept in the
+ * browser, so one may have been connected since; until the server says so, it hasn't.
+ */
+export const backupsLeft = (
+  backups: readonly string[],
+  now: Pick<Backups, "repository"> | undefined,
+): readonly string[] => (now?.repository ? [] : backups);
 
 /** A part that fails on the way (not refused) is sent again this many times before the upload gives up. */
 const PART_TRIES = 3;

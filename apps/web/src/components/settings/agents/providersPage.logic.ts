@@ -142,12 +142,20 @@ export function summary(list: readonly Standing[]): Line {
 const lacksAccess = (s: Standing): boolean =>
   s.ready && (s.access?.state === "not-connected" || s.access?.state === "failed");
 
-/** A machine as the search and filters see it: what Connect, a sign-in or an update there would put right. */
-export const standingRow = (s: Standing): MachineRow & { standing: Standing } => ({
+/** A provider's machine as its lists show it. */
+export interface StandingRow extends MachineRow {
+  standing: Standing;
+  /** The board's skills in it there, where Board access says how they are; else null. */
+  skills: Line | null;
+}
+
+/** A machine as the search and filters see it: attention is for every warning its rows show, its skills' too. */
+export const standingRow = (s: Standing, skills: Line | null): StandingRow => ({
   standing: s,
+  skills,
   name: s.machine.name,
   note: s.machine.note,
-  attention: s.tone === "warning" || s.tone === "danger" || lacksAccess(s),
+  attention: s.tone === "warning" || s.tone === "danger" || lacksAccess(s) || skills?.tone === "warning",
   offline: isOffline(s.machine),
 });
 
@@ -201,6 +209,10 @@ export function skillsLine(id: ProviderId, sync: MachineSkillSync | undefined): 
     ? { tone: "warning", text: `${skills}, ${there.differs.length} changed there` }
     : { tone: "success", text: `${skills}, up to date` };
 }
+
+/** The same where Board access has a row for the machine: one that has the provider's CLI. */
+export const boardSkills = (id: ProviderId, s: Standing, sync: MachineSkillSync | undefined): Line | null =>
+  s.access === null || s.access.state === "absent" ? null : skillsLine(id, sync);
 
 /** The provider shown at first: the one a link or a search names, else the first switched on, else the first offered. */
 export function firstProvider(

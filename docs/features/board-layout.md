@@ -840,8 +840,10 @@ redirect.
   the two-second wait for a page that is still opening. A URL hash never falls back. The index's titles
   are the rendered labels; what else a row is called goes in its keywords, and `within` says what it belongs to where the label
   alone doesn't (an automation's "Model"). A section and its row of the same name show once, as the row. Rows a page only shows
-  while there is something to them (the bucket, old boards, a server move, this computer) are left out by
-  `useAbsentSettings`, which asks the server only while something is typed.
+  while there is something to them (the bucket, old boards, a server move, this computer, its `gh`) are left out by
+  `useAbsentSettings`, which asks the server only while something is typed. Results can so come and go under the
+  highlight: `activeOption` keeps one picked by hand, and else starts again. A provider's own result leads to its switch in
+  the list, which a phone then shows; one for a row of its detail opens the detail (`isProviderItem`).
 - **Ask.** The first option of the results is "Ask: <question>" (`SettingsAskRow.tsx`), which puts the typed
   question to a coding agent. On Cortex it is always disabled, "Ask needs a coding agent, and this server runs none."
   (`ASK_STATUS` in `providers.logic.ts`), and `POST /api/settings/ask` answers `NEEDS_RUNNER` (`askSettings` in

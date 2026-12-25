@@ -1,6 +1,13 @@
-import { FIRST_RUN_FROM, MOVE_PART_BYTES, OLD_BOARDS_FIRST_RUN_PATH, type OldBoardsView } from "@repo/contracts";
+import {
+  type Backups,
+  FIRST_RUN_FROM,
+  MOVE_PART_BYTES,
+  OLD_BOARDS_FIRST_RUN_PATH,
+  type OldBoardsView,
+} from "@repo/contracts";
 import { describe, expect, it, vi } from "vitest";
 import {
+  backupsLeft,
   bringBody,
   fileBoardLine,
   fileProblem,
@@ -21,6 +28,15 @@ describe("partRange", () => {
     const size = MOVE_PART_BYTES * 2 + 10;
     expect(partRange(0, size)).toEqual({ start: 0, end: MOVE_PART_BYTES });
     expect(partRange(2, size)).toEqual({ start: MOVE_PART_BYTES * 2, end: size });
+  });
+});
+
+describe("backupsLeft", () => {
+  it("asks for a backup to be connected again until Cortex has one", () => {
+    const repository = { name: "acme/backup" } as Backups["repository"];
+    expect(backupsLeft(["acme/boards"], undefined)).toEqual(["acme/boards"]);
+    expect(backupsLeft(["acme/boards"], { repository: null })).toEqual(["acme/boards"]);
+    expect(backupsLeft(["acme/boards"], { repository })).toEqual([]);
   });
 });
 

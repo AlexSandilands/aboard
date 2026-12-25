@@ -1,15 +1,14 @@
 // A provider's way to the board on each machine: the board's MCP server and its skills (docs/features/mcp.md#board-access).
 // Switching the provider on sets both up; Connect is for where that hasn't happened.
-import { CLOUD_MCP_NAME, type MachineSkillSync, type ProviderId, PROVIDERS } from "@repo/contracts";
+import { CLOUD_MCP_NAME, type ProviderId, PROVIDERS } from "@repo/contracts";
 import { useState } from "react";
 import { Button } from "~/components/ui/button";
 import { machineAnchor, useConnectBoard } from "~/state/fleet";
-import { useSkillSync } from "~/state/skills";
 import { CommandSnippet, SettingsLink, SettingsNote, SettingsRow, StatusDot } from "../shell/settingsLayout";
 import { useOpenSettings } from "../shell/settingsNavigation";
 import { MachineRows } from "./MachineRows";
 import type { RowSearch } from "./machineRows.logic";
-import { accessLine, type Line, skillsLine, type Standing, standingRow } from "./providersPage.logic";
+import { accessLine, type Line, type Standing, type StandingRow } from "./providersPage.logic";
 import { DetailSection } from "./SplitCard";
 
 export const StatusText = ({ line }: { line: Line }) => (
@@ -21,18 +20,17 @@ export const StatusText = ({ line }: { line: Line }) => (
 
 export function BoardAccess({
   id,
-  list,
+  rows,
   needsUpdate,
   search,
 }: {
   id: ProviderId;
-  list: readonly Standing[];
+  rows: readonly StandingRow[];
   /** The one over the machines above. */
   search: RowSearch;
   /** Whether a machine runs a version that can't be asked to connect a provider. */
   needsUpdate: (machineId: string) => boolean;
 }) {
-  const syncs = useSkillSync().data;
   const openSettings = useOpenSettings();
   const { label } = PROVIDERS[id];
   if (id === "t3-code") {
@@ -44,11 +42,11 @@ export function BoardAccess({
       </DetailSection>
     );
   }
-  const there = list.filter((s) => s.access !== null && s.access.state !== "absent");
+  // Those that have the CLI.
+  const there = rows.filter((row) => row.skills !== null);
   if (there.length === 0) return null;
   const rowId = `agents.providers.${id}.mcp`;
-  const syncOn = (s: Standing): MachineSkillSync | undefined => syncs?.find((sync) => sync.machineId === s.machine.id);
-  const only = list.length === 1 ? there[0]! : null;
+  const only = rows.length === 1 ? there[0]!.standing : null;
   return (
     <DetailSection
       title="Board access"
@@ -68,7 +66,7 @@ export function BoardAccess({
           <SettingsRow
             title="Skills"
             description="How to plan, track and review work on the board. Kept up to date for you."
-            status={<StatusText line={skillsLine(id, syncOn(only))} />}
+            status={<StatusText line={there[0]!.skills!} />}
             control={
               <Button size="sm" variant="ghost-muted" onClick={() => openSettings("skills")}>
                 See skills
@@ -77,18 +75,18 @@ export function BoardAccess({
           />
         </>
       ) : (
-        <MachineRows all={list.map(standingRow)} rows={there.map(standingRow)} search={search}>
-          {({ standing: s }) => {
+        <MachineRows all={rows} rows={there} search={search}>
+          {({ standing: s, skills }) => {
             const access = accessLine(s.access!);
             return (
               <SettingsRow
                 key={s.machine.id}
-                {...(s === there[0] ? { id: rowId } : {})}
+                {...(s === there[0]!.standing ? { id: rowId } : {})}
                 title={s.machine.name}
                 status={
                   <span className="flex flex-wrap items-center gap-x-4 gap-y-0.5">
                     <StatusText line={{ ...access, text: `MCP server: ${access.text.toLowerCase()}` }} />
-                    <StatusText line={skillsLine(id, syncOn(s))} />
+                    <StatusText line={skills!} />
                   </span>
                 }
                 control={<Connect id={id} standing={s} needsUpdate={needsUpdate(s.machine.id)} />}

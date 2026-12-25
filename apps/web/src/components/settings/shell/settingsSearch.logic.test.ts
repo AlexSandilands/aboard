@@ -2,7 +2,9 @@ import { describe, expect, it } from "vitest";
 import { settingsIndex, settingsLocation } from "./settingsIndex.logic";
 import {
   askEntries,
+  activeOption,
   initialActive,
+  optionAt,
   isSearchShortcut,
   looksLikeQuestion,
   moveResult,
@@ -151,6 +153,25 @@ describe("initialActive", () => {
     expect(initialActive("backup", 5)).toBe(1);
     expect(initialActive("how do I back up the board", 5)).toBe(0);
     expect(initialActive("zzzz", 0)).toBe(0);
+  });
+});
+
+describe("activeOption", () => {
+  const [a, b, c] = [{ id: "a" }, { id: "b" }, { id: "c" }];
+
+  it("moves from the Ask row to a setting that is found later, unless the Ask row was picked", () => {
+    expect(activeOption("worktrees", [], null)).toBe(0);
+    expect(activeOption("worktrees", [a], null)).toBe(1);
+    expect(activeOption("worktrees", [a], optionAt([], 0))).toBe(0);
+    expect(activeOption("how do I add a worktree", [a], null)).toBe(0);
+  });
+
+  it("stays on the picked result as others come and go, and starts again when it goes", () => {
+    const picked = optionAt([a, b], 2);
+    expect(activeOption("x", [a, c, b], picked)).toBe(3);
+    expect(activeOption("x", [b], picked)).toBe(1);
+    expect(activeOption("x", [a, c], picked)).toBe(1);
+    expect(activeOption("x", [], picked)).toBe(0);
   });
 });
 
