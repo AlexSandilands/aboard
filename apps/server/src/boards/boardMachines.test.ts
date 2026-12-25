@@ -630,8 +630,15 @@ describe("a machine of a server with several boards", { timeout: 30_000 }, () =>
     const reads: Array<(error: Error) => void> = [];
     for (const id of [home, ...all]) {
       const reading = new Promise<never>((_, reject) => reads.push(reject));
-      const asked = vi.spyOn(boardCtx(server, id).integrations.fleet, "request").mockReturnValue(reading);
-      await until(() => expect(asked.mock.calls.map(([, path]) => path.split("?")[0])).toContain(FLEET_CHANGES_PATH));
+      const { fleet } = boardCtx(server, id).integrations;
+      const request = fleet.request.bind(fleet);
+      const asked = vi.fn<() => void>();
+      vi.spyOn(fleet, "request").mockImplementation((machineId, path, ...rest) => {
+        if (!path.startsWith(FLEET_CHANGES_PATH)) return request(machineId, path, ...rest);
+        asked();
+        return reading;
+      });
+      await until(() => expect(asked).toHaveBeenCalled());
     }
     lines.length = 0;
     await host.archive(archived!);
