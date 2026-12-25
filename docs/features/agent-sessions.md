@@ -128,7 +128,7 @@ So Cortex asks each machine, once per time it connects, about the links with no 
 - **Only the machine of the same name** is asked, and this computer's runner also about links that name no machine, which
   a board server's own computer had.
 - **Only what it has** changes. `POST /fleet/links/status` with `find: true` says of each session whether its history is
-  there (`found`), as one that never was reads as not running too; a T3 thread is there when its T3 Code answers for it.
+  there (`found`, with its harness, as two may use one id), as one that never was reads as not running too; a T3 thread is there when its T3 Code answers for it.
   The link then names that machine and gets the status. The rest stay as they were.
 - **It never reads as an agent at work.** Nothing reads the link again unless its task runs on that machine, so a running
   session is stored as `unknown` and a busy thread as `idle`, as when a task leaves a machine.
@@ -571,9 +571,9 @@ A session's name is, in order:
 
 A T3 thread is the other way round: its title now, on the snapshot, comes before its label. While nobody gave it a label
 the board keeps the title there (`keptThreadTitle` in `services/links.ts`), following the thread when it is renamed, so
-the name stays when the snapshot doesn't (a backup, a bring). It tells its own label from one somebody gave by the
-snapshot it came from, so a thread renamed between a backup and the first read after it keeps the old title as its label;
-the web shows the new one. In a task with several threads, one with neither shows as
+the name stays when the snapshot doesn't (a backup, a bring). It marks a label it kept so
+(`titled` beside the ref in `ref_json`, which a backup carries): one somebody gave is never replaced, also when it reads
+the same as the title. In a task with several threads, one with neither shows as
 "T3 Code thread" with when it was linked.
 
 `claudeDir` is `$CLAUDE_CONFIG_DIR`, else `~/.claude`. Neither file format is documented, so a title that can't

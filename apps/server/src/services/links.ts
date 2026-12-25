@@ -55,13 +55,16 @@ export function classifyLinkInput(input: LinkInput, ticketSystems: readonly Tick
   throw new AppError("VALIDATION", `${rejectedValueText(value)} does not look like a ${input.kind} link`);
 }
 
-/** A session's window and a thread's role are stored beside the ref (see toLink); relinking a session keeps its window. */
-const refJson = (c: ClassifiedLink, window?: string | null, role?: "followup"): string | null => {
+/**
+ * A session's window, a thread's role and whether its label is its title are stored beside the ref (see toLink);
+ * relinking a session keeps its window.
+ */
+const refJson = (c: ClassifiedLink, window?: string | null, role?: "followup", titled?: boolean): string | null => {
   switch (c.kind) {
     case "pr":
       return c.ref ? JSON.stringify(c.ref) : null;
     case "t3_thread":
-      return JSON.stringify(role ? { ...c.ref, role } : c.ref);
+      return JSON.stringify({ ...c.ref, ...(role ? { role } : {}), ...(titled ? { titled } : {}) });
     case "ticket":
     case "issue":
       return JSON.stringify(c.ref);
@@ -84,14 +87,15 @@ const titleIn = (snapshot: unknown): string | null => {
 
 /**
  * What a T3 thread's link is called once this snapshot is stored: its title while nobody named it, so the name outlives
- * the snapshot, which backups leave out. A title kept so follows the thread's own; null leaves the label as it is.
+ * the snapshot, which backups leave out. `titled` beside the ref says the label is one kept so, which follows the
+ * thread's own; one somebody gave never does, also when it reads the same. Null leaves the label as it is.
  */
 function keptThreadTitle(row: LinkRow, snapshot: LinkSnapshot | null): string | null {
   if (row.kind !== "t3_thread" || !snapshot) return null;
   const title = titleIn(snapshot);
   const named = row.label?.trim();
-  const ours = !named || named === titleIn(parseJson(row.snapshot_json));
-  return ours && title && title !== named ? title : null;
+  const ref = parseJson<{ titled?: boolean }>(row.ref_json);
+  return ref && (!named || ref.titled === true) && title && title !== named ? title : null;
 }
 
 /** The link `value` (a URL or ticket key, as `link` takes them) names among a task's links, if any. */
@@ -391,13 +395,13 @@ export function createLinksService(
           // A thread asked for as a follow-up is one, however it was linked before: a machine sends the link of a
           // thread it started without the role, and that may arrive before the answer that carries the role.
           if (classified.kind === "t3_thread") {
-            const stored = parseJson<Partial<T3ThreadRef> & { role?: string }>(existing.ref_json);
+            const stored = parseJson<Partial<T3ThreadRef> & { role?: string; titled?: boolean }>(existing.ref_json);
             const role = opts.role === "followup" || stored?.role === "followup" ? "followup" : undefined;
             const moved = movedMachine(stored?.machine, classified.ref.machine);
             if (moved || role !== stored?.role) {
               const machine = classified.ref.machine ?? stored?.machine;
               const ref = machine ? { ...classified.ref, machine } : classified.ref;
-              repos.links.setRef(existing.id, refJson({ ...classified, ref }, undefined, role)!);
+              repos.links.setRef(existing.id, refJson({ ...classified, ref }, undefined, role, stored?.titled)!);
               if (moved) {
                 fx.log(task.id, actor, "link_updated", {
                   linkId: existing.id,
@@ -518,6 +522,7 @@ export function createLinksService(
         const title = keptThreadTitle(row, snapshot);
         if (title) {
           repos.links.setLabel(linkId, title);
+          repos.links.setRef(linkId, JSON.stringify({ ...parseJson<object>(row.ref_json), titled: true }));
           fx.task(row.task_id);
         }
         if (json === row.snapshot_json) return;

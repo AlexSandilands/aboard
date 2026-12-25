@@ -62,10 +62,10 @@ async function setup() {
     if (!t3.threads) return { ...reply, threads: [], threadsUnread: true };
     return { ...reply, threads: t3.threads.filter((t) => request.threads.includes(t.threadId)) };
   });
-  const session = (sessionId: string, on?: LinkMachine) =>
+  const session = (sessionId: string, on?: LinkMachine, harness: "claude-code" | "codex" = "claude-code") =>
     board.services.links.add(
       task.id,
-      { agentSession: { harness: "claude-code", sessionId, cwd: CWD, ...(on ? { machine: on } : {}) } },
+      { agentSession: { harness, sessionId, cwd: CWD, ...(on ? { machine: on } : {}) } },
       "claude",
     );
   const t3Thread = (threadId: string, on?: LinkMachine) =>
@@ -111,6 +111,15 @@ describe("links that name a machine this server doesn't have", () => {
     for (const before of left) expect(s.link(before.id)).toEqual(before);
   });
 
+  it("go there only for the harness that has the session, when another's has the same id", async () => {
+    const s = await setup();
+    const claude = s.session(HERE, GONE);
+    const codex = s.session(HERE, GONE, "codex");
+    await s.connect();
+    expect(s.link(claude.id)).toMatchObject({ ref: { machine: s.now }, snapshot: { status: "not_running" } });
+    expect(s.link(codex.id)).toEqual(codex);
+  });
+
   it("never look like an agent at work now, whatever the machine says of them", async () => {
     const s = await setup();
     s.t3.threads = [{ threadId: "th-1", snapshot: thread({ status: "working" }) }];
@@ -118,7 +127,7 @@ describe("links that name a machine this server doesn't have", () => {
     const busy = s.session(HERE, GONE);
     s.there.mockImplementation(async () => ({
       threads: s.t3.threads!,
-      sessions: [{ sessionId: HERE, snapshot: { status: "busy", inApp: false }, found: true }],
+      sessions: [{ sessionId: HERE, harness: "claude-code", snapshot: { status: "busy", inApp: false }, found: true }],
     }));
 
     await s.connect();

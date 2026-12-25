@@ -289,6 +289,11 @@ describe("dump", () => {
     expect(links.find((l) => l.id === id)).not.toHaveProperty("snapshot_json");
     s.links.setSnapshot(id, { ...read, status: "working" });
     expect(writeDumpDir(dir, s.backup.dump()).written).toEqual([]);
+    // Renamed since the backup: the name it came back with is still the thread's own.
+    s.backup.restoreTask(first, a.number, { actor: "user", force: true });
+    expect(s.links.get(id)).toMatchObject({ label: "Ship the thing", snapshot: null });
+    s.links.setSnapshot(id, { ...read, title: "Ship it all" });
+    expect(s.links.get(id).label).toBe("Ship it all");
   });
 
   it("removes temp files a crash left behind", () => {

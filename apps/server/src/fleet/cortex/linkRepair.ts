@@ -12,6 +12,7 @@ import {
 } from "@repo/contracts";
 import type { EventBus } from "../../bus.ts";
 import type { Services } from "../../services/types.ts";
+import { sessionKey } from "../../integrations/agents/agentSessions.ts";
 import { logInfo, messageOf, type Logger } from "../../integrations/util.ts";
 import type { FleetIntegration } from "./index.ts";
 
@@ -125,9 +126,14 @@ export function createLinkRepair(deps: {
         if (deps.services().links.foundOn(link.id, { was: linkMachineOf(link), machine, snapshot, readAt })) found++;
       };
       // Every session has a status, one the machine never heard of too: only `found` says it is there.
-      const there = new Map(reply.sessions.flatMap((r) => (r.found ? [[r.sessionId.toLowerCase(), r.snapshot]] : [])));
+      // By harness too: two may have used one id, and only one of them has its session there.
+      const there = new Map(
+        reply.sessions.flatMap(({ found: has, harness, sessionId, snapshot }) =>
+          has && harness ? [[sessionKey({ harness, sessionId: sessionId.toLowerCase() }), snapshot]] : [],
+        ),
+      );
       for (const { link, ref } of page) {
-        const snapshot = there.get(ref.sessionId);
+        const snapshot = there.get(sessionKey(ref));
         if (snapshot) put(link, quietSession(snapshot));
       }
       for (const { threadId, snapshot } of reply.threads) {

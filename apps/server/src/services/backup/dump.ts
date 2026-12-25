@@ -41,12 +41,14 @@ const TASK_ROWS_SQL: Record<(typeof TASK_BUNDLE_TABLES)[number], string> = {
 
 /**
  * A T3 thread's title is only in its snapshot until a poll here keeps it as the link's label (`links.setSnapshot`), and
- * an old board's data never had that: so a dump carries it as the label. One somebody gave stays.
+ * an old board's data never had that: so a dump carries it as the label, marked as the title. One somebody gave stays.
  */
 const withThreadTitle = (row: BackupRow): BackupRow => {
   if (row.kind !== "t3_thread" || row.label || typeof row.snapshot_json !== "string") return row;
   const title = parseJson<{ title?: unknown }>(row.snapshot_json)?.title;
-  return typeof title === "string" && title.trim() ? { ...row, label: title.trim() } : row;
+  if (typeof title !== "string" || !title.trim()) return row;
+  const ref = typeof row.ref_json === "string" ? parseJson<Record<string, unknown>>(row.ref_json) : null;
+  return { ...row, label: title.trim(), ...(ref ? { ref_json: JSON.stringify({ ...ref, titled: true }) } : {}) };
 };
 
 const rowsOf = (db: Db, table: string, sql: string): BackupRow[] => {

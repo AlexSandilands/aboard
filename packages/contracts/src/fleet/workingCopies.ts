@@ -215,7 +215,7 @@ export type ReassignInput = z.infer<typeof ReassignInput>;
 /**
  * What a runner may ask of its Cortex, over the connection the runner opened (ADR 0042): a tool call, a run's tool call
  * or pull request, one of a task's images for an agent on the machine to open, and which task a reference names, for a
- * machine that works for several boards, which board a call that names no task is for, a task's links as they are now,
+ * machine that works for several boards, which board a call is for, a task's links as they are now,
  * for a machine stopping what works on it, and whether a start Cortex sent may still launch its agent.
  */
 export const BridgeRequestMethod = z.enum([
@@ -293,14 +293,13 @@ export const FindTaskParams = z.object({ ref: z.string() });
 export type FindTaskParams = z.infer<typeof FindTaskParams>;
 
 /**
- * `chooseBoard`: which board an agent's call on a machine is for, when no task it names says so. Asked of the server, not
- * of one of its boards, once it says it answers (`choosesBoard` in its welcome). Which machine asks is the connection's to
- * say, never the call's.
+ * `chooseBoard`: which board an agent's call on a machine is for. Asked of the server, not of one of its boards, once
+ * it says it answers (`choosesBoard` in its welcome). Which machine asks is the connection's to say, never the call's.
  */
 export const ChooseBoardParams = z.object({
   /** The tool called: one that only reads may be answered by the default board. */
   tool: z.string(),
-  /** The tasks it names, which no board with a store on the machine has. */
+  /** The tasks it names, which say whose it is before the project does. */
   tasks: z.array(z.string()),
   /** The project it names, in its own words. */
   place: z.object({
@@ -526,7 +525,15 @@ export const fleetLinkStatusPath = "/fleet/links/status";
 
 export const LinkStatusReply = z.object({
   /** `found`, when asked: a session the machine never had reads as not running too. */
-  sessions: z.array(z.object({ sessionId: z.string(), snapshot: AgentSessionSnapshot, found: z.boolean().optional() })),
+  sessions: z.array(
+    z.object({
+      sessionId: z.string(),
+      /** Whose session it is, as two harnesses may use one id. Missing from a runner before `find`. */
+      harness: AgentSessionRef.shape.harness.optional(),
+      snapshot: AgentSessionSnapshot,
+      found: z.boolean().optional(),
+    }),
+  ),
   threads: z.array(z.object({ threadId: z.string(), snapshot: T3ThreadSnapshot })),
   /** Its T3 Code couldn't be asked, so a thread left out says nothing. */
   threadsUnread: z.boolean().optional(),

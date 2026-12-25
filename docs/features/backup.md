@@ -117,7 +117,7 @@ settings that are gone (`RETIRED_EXPORTED_SETTINGS`) are dropped.
 - **A link's `snapshot_json`, `synced_at` and `pr_changes_json`** are the GitHub and T3 pollers' cache, rewritten on
   every poll (`pr_changes_json` is when each PR state began, for Sail's custom PR triggers).
   Dumping them would make every scheduled run a commit; the pollers refill them after a restore. A T3 thread's title is carried as its
-  link's label (`withThreadTitle` in `dump.ts`).
+  link's label (`withThreadTitle` in `dump.ts`), marked as the title, so it still follows the thread after a restore.
 
 ### Restoring a board
 

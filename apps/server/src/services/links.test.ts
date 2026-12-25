@@ -409,6 +409,27 @@ describe("a T3 Code thread's title", () => {
     s.links.setSnapshot(id, titled("Two"));
     expect(s.links.get(id).label).toBe("Planning #7");
   });
+
+  it("never replaces one somebody gave that reads the same as the title then", () => {
+    const { s, task } = setup("in_progress", []);
+    const thread = { t3Thread: { environmentId: "env", threadId: "th" }, label: "Planning #7" };
+    const { id } = s.links.add(task.id, thread, "agent");
+    s.links.setSnapshot(id, titled("Planning #7"));
+    s.links.setSnapshot(id, titled("Renamed"));
+    expect(s.links.get(id).label).toBe("Planning #7");
+  });
+
+  it("is still followed once the thread is linked again as a follow-up or on another machine", () => {
+    const { s, task } = setup("in_progress", []);
+    const ref = { environmentId: "env", threadId: "th" };
+    const { id } = s.links.add(task.id, { t3Thread: ref }, "agent");
+    s.links.setSnapshot(id, titled("One"));
+    s.links.add(task.id, { t3Thread: { ...ref, machine: { id: "m", name: "engine" } } }, "agent", { role: "followup" });
+    s.links.setSnapshot(id, titled("Two"));
+    // What marks the label as the title is the board's own, not part of the ref.
+    expect(s.links.get(id)).toMatchObject({ label: "Two", role: "followup" });
+    expect(s.links.get(id)).toHaveProperty("ref", { ...ref, machine: { id: "m", name: "engine" } });
+  });
 });
 
 describe("a snapshot read that comes back late", () => {

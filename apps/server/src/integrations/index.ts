@@ -1198,7 +1198,14 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
         sessions: request.sessions.flatMap((ref) => {
           const snapshot = sessionsRead.get(sessionKey(ref));
           return snapshot
-            ? [{ sessionId: ref.sessionId, snapshot, ...(found ? { found: found.has(sessionKey(ref)) } : {}) }]
+            ? [
+                {
+                  sessionId: ref.sessionId,
+                  harness: ref.harness,
+                  snapshot,
+                  ...(found ? { found: found.has(sessionKey(ref)) } : {}),
+                },
+              ]
             : [];
         }),
         threads: [...(threads ?? [])].map(([threadId, snapshot]) => ({ threadId, snapshot })),
