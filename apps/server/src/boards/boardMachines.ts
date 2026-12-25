@@ -1,5 +1,7 @@
 import {
+  ChooseBoardParams,
   FLEET_FENCES_PATH,
+  type ChooseBoardReply,
   type FenceFloors,
   type OwnSailLimits,
   type PairedBoard,
@@ -13,7 +15,9 @@ import { sharedFieldsOf, type ServerMachineRecord, type SharedMachineFields } fr
 import { createMachineConnections, storedEpochs, type MachineConnections } from "../fleet/cortex/connections.ts";
 import { readDescriptor } from "../fleet/cortex/fleetClient.ts";
 import { logInfo, messageOf, type Logger } from "../integrations/util.ts";
+import { chooseBoardForMachine } from "../mcp/boardRouting.ts";
 import type { ServerStore } from "./store.ts";
+import type { Boards } from "./types.ts";
 
 // The machines of a server with several boards (ADR 0038). A machine is the server's: one list in server.sqlite, one
 // credential or token, one connection, and it works for every board. Each board keeps a row of its own with the same id
@@ -90,6 +94,8 @@ export interface SharedMachinesDeps {
   store: ServerStore;
   /** The boards that run now. */
   running: () => MachineBoard[];
+  /** Every board, whatever state it is in, for telling which one an agent's call is for. */
+  boards: () => Boards;
   /** The boards of a server that is moving away, which its machines stay connected through; none otherwise. */
   leaving?: () => MachineBoard[];
   /** The board a machine's credential was made on, if it runs. */
@@ -112,23 +118,24 @@ const sameShared = (a: SharedMachineFields, b: SharedMachineFields): boolean =>
  * The board a machine's ask is for, among those that run: the one it names, or for null the board it knows the server
  * by; one that knows it by no board goes to the one its credential was made on, else any. Never an archived one, as the
  * connection's other uses may fall back to while the server moves away: an agent's call there would be refused, or read
- * a copy that no longer runs. "archived" when the board it knows the server by doesn't run while others do: never
- * another in its place, which would answer for the machine's first store as its own and make every task of that board
- * look like one of two boards'. Null when nothing runs that it could be for.
+ * a copy that no longer runs. "gone" when the board it knows the server by doesn't run while others do. Null when nothing
+ * runs that it could be for.
  */
 export function askedBoard<B extends MachineBoard>(
   running: readonly B[],
   { boardId, knownAs, own }: { boardId: string | null; knownAs: string | null; own: MachineBoard | null },
-): B | "archived" | null {
+): B | "gone" | null {
   if (boardId !== null) return running.find((b) => b.id === boardId) ?? null;
   if (knownAs !== null) {
     const known = running.find((b) => b.ctx.instanceId === knownAs);
     if (known) return known;
     // While no board runs (the server moving away), it is said as that instead.
-    return running.length > 0 ? "archived" : null;
+    return running.length > 0 ? "gone" : null;
   }
   return running.find((b) => b.id === own?.id) ?? running[0] ?? null;
 }
+
+const NONE_RUNS = "No board on this server runs now: it may be moving to another host. Ask again once it runs";
 
 export function createSharedMachines(deps: SharedMachinesDeps): SharedMachines {
   const log = deps.log ?? console;
@@ -148,6 +155,41 @@ export function createSharedMachines(deps: SharedMachinesDeps): SharedMachines {
     if (!board) throw new Error("No board here runs, so no machine can connect.");
     return board;
   };
+  /**
+   * Why the board a machine first joined doesn't run. One that couldn't be opened isn't known by its instance id, so
+   * while there is one, it may be that one.
+   */
+  const goneAs = (knownAs: string | null): string => {
+    const boards = deps.boards();
+    if (boards.readable().some((b) => b.archived && b.ctx.instanceId === knownAs)) return "is archived";
+    return boards.all().some((b) => b.state === "failed") ? "was deleted or couldn't be opened" : "was deleted";
+  };
+
+  /**
+   * Which board a call an agent on the machine made is for (`chooseBoard`): asked of the server, as the board the
+   * machine first joined may be gone (docs/features/fleet.md).
+   */
+  const chooseFor = (instanceId: string, name: string, params: ChooseBoardParams): ChooseBoardReply => {
+    const running = deps.running();
+    if (running.length === 0) throw new Error(NONE_RUNS);
+    const machine = repo.byInstance(instanceId);
+    if (!machine) throw new Error(`This server doesn't have ${name} as a machine`);
+    // Only boards that run count: the machine keeps the store, and the folders, of one that is archived or deleted.
+    const matched = running.filter((b) =>
+      params.matched.some((id) => (id === null ? b.ctx.instanceId === machine.knownAs : b.id === id)),
+    );
+    const choice = chooseBoardForMachine(
+      deps.boards(),
+      machine.id,
+      params,
+      matched.map((b) => b.id),
+    );
+    if ("refused" in choice) return choice;
+    const chosen = running.find((b) => b.id === choice.boardId);
+    if (!chosen) throw new Error(`There is no board ${choice.boardId} on this server that runs now`);
+    return { store: chosen.ctx.instanceId === machine.knownAs ? null : chosen.id };
+  };
+
   const connections = createMachineConnections({
     board: (device, descriptor) => identityFor(descriptor.instanceId, deps.identityOf(anyBoard(device.id))),
     active: (deviceId) => anyBoard(deviceId).ctx.services.devices.active(deviceId),
@@ -168,18 +210,31 @@ export function createSharedMachines(deps: SharedMachinesDeps): SharedMachines {
     },
     ...(deps.asks
       ? {
-          ask: async ({ device, instanceId, connection }, boardId, method, params) => {
-            const board = askedBoard(deps.running(), {
-              boardId,
-              knownAs: repo.byInstance(instanceId)?.knownAs ?? null,
-              own: deps.boardOfDevice(device.id),
-            });
-            if (board === "archived") {
-              // The board it first joined has no tasks to find.
+          ask: async ({ device, instanceId, connection, chosen }, boardId, method, params) => {
+            if (method === "chooseBoard") return chooseFor(instanceId, device.name, ChooseBoardParams.parse(params));
+            const running = deps.running();
+            const knownAs = repo.byInstance(instanceId)?.knownAs ?? null;
+            let board = askedBoard(running, { boardId, knownAs, own: deps.boardOfDevice(device.id) });
+            if (board === "gone") {
+              // The board it first joined has no tasks to find. Never another board's here: every task of that one would
+              // look like one of two boards', its own store's and the first's.
               if (method === "findTask") return null;
-              throw new Error(
-                "The board this machine first joined is archived: name a task, project or folder of another board",
-              );
+              // A machine from before `chooseBoard` sends what names no board here. While one board runs, and none that
+              // couldn't be opened may be the one meant, it is that one's. What was chosen for the board that is gone (it
+              // went since) is for no other: a number names another task there.
+              const why = goneAs(knownAs);
+              const onlyOne =
+                running.length === 1 &&
+                !deps
+                  .boards()
+                  .all()
+                  .some((b) => b.state === "failed");
+              if (chosen || !onlyOne) {
+                throw new Error(
+                  `The board this machine first joined ${why}: name a task or a project of another board`,
+                );
+              }
+              board = running[0]!;
             }
             if (!board) {
               // An archived or deleted board's store stays on the machine until it is told; it has no tasks to find. One
@@ -187,9 +242,7 @@ export function createSharedMachines(deps: SharedMachinesDeps): SharedMachines {
               const record = boardId === null ? undefined : deps.store.boards.get(boardId);
               if (boardId !== null && method === "findTask" && (!record || record.archivedAt !== null)) return null;
               throw new Error(
-                boardId === null
-                  ? "No board on this server runs now: it may be moving to another host. Ask again once it runs"
-                  : `There is no board ${boardId} on this server that runs now`,
+                boardId === null ? NONE_RUNS : `There is no board ${boardId} on this server that runs now`,
               );
             }
             const machine = board.ctx.services.fleet.byInstance(instanceId);

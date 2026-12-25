@@ -73,6 +73,7 @@ import {
   type UpdateSailSettingInput,
   isOnMode,
   PREVIEW_WINDOW_MS,
+  type AgentHarness,
 } from "@repo/contracts";
 import { startOfDay, type OthersOnMachine } from "../sail/limits.ts";
 import { agentDefaultsFor } from "../sail/runnerOptions.ts";
@@ -326,8 +327,8 @@ export interface SailService {
     runs(ids: readonly string[]): Set<string>;
     attention(taskIds: readonly string[]): Map<string, string>;
   };
-  /** The run that made this headless session; null when Sail didn't. */
-  runForSession(sessionId: string): SailRun | null;
+  /** The run that made this headless session of the harness; null when Sail didn't. One with no `model` may be another's. */
+  runForSession(sessionId: string, harness: AgentHarness): SailRun | null;
   /**
    * When the board's setting for an automation (its switch or config) last changed; null when it has none. With a
    * project, the latest of the board's and that project's.
@@ -1490,7 +1491,7 @@ export function createSailService(
       runs: (ids) => repos.sailRuns.onMachine(ids, machineId),
       attention: (taskIds) => repos.sailRuns.attentionFor(taskIds, machineId),
     }),
-    runForSession: (sessionId) => repos.sailRuns.forSession(sessionId),
+    runForSession: (sessionId, harness) => repos.sailRuns.forSession(sessionId, harness),
     settingChangedAt,
     finishedWithWorktree: () => repos.sailRuns.finishedWithWorktree(),
     usage,

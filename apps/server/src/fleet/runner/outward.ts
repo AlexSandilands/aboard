@@ -59,9 +59,12 @@ export interface Outward {
   /**
    * Asks the server for `board` (null: the board it knows the server by), waiting up to `timeoutMs`. Rejects with
    * `CortexUnreachableError` while there is no connection to a server that takes asks, or it drops or doesn't answer in
-   * time, and with the server's own refusal otherwise.
+   * time, and with the server's own refusal otherwise. `chosen`: this machine has the server choose the board of its
+   * agents' calls first, so null is never answered by another board than the one meant.
    */
-  ask(board: string | null, method: string, params: unknown, timeoutMs: number): Promise<unknown>;
+  ask(board: string | null, method: string, params: unknown, timeoutMs: number, chosen?: boolean): Promise<unknown>;
+  /** Whether the server connected now answers which board a call is for (`chooseBoard`); null while none takes asks. */
+  choosesBoard(): boolean | null;
   /**
    * The number Cortex gave the connection that is open and let in now (ADR 0048); null while there is none, or the
    * server gave none. A start grant asked over one holds only while it is still this.
@@ -129,7 +132,7 @@ export function createOutward(deps: OutwardDeps): Outward {
   /** Since when no connection has been open: this runner's start, until its first one. */
   let downSince: Date | null = new Date();
   /** The open connection's asks, while it is to a server that takes them. */
-  let asker: { ws: WebSocket; lastId: number; waiting: Map<number, Waiting> } | null = null;
+  let asker: { ws: WebSocket; lastId: number; waiting: Map<number, Waiting>; choosesBoard: boolean } | null = null;
   /** The socket of a server on another protocol, which nothing is asked of until one of the two is updated. */
   let otherProtocol: WebSocket | null = null;
   /** The socket let in now, with the number its welcome gave it. */
@@ -257,7 +260,7 @@ export function createOutward(deps: OutwardDeps): Outward {
           // A server of another protocol is only there to be updated (or to update this machine): nothing is asked of it.
           otherProtocol = compatible ? null : ws;
           if (head.asks === true && compatible) {
-            asker = { ws, lastId: 0, waiting: new Map() };
+            asker = { ws, lastId: 0, waiting: new Map(), choosesBoard: head.choosesBoard === true };
           }
           beat(ws);
         } else {
@@ -408,7 +411,7 @@ export function createOutward(deps: OutwardDeps): Outward {
     }),
     board: () => target?.board ?? null,
     cortex: () => (target?.cortex ? { url: target.url, board: target.board, downSince } : null),
-    ask(board, method, params, timeoutMs) {
+    ask(board, method, params, timeoutMs, chosen = false) {
       const open = asker;
       if (!open && otherProtocol && otherProtocol === socket && socket.readyState === socket.OPEN) {
         return Promise.reject(
@@ -436,9 +439,11 @@ export function createOutward(deps: OutwardDeps): Outward {
         }, timeoutMs);
         timer.unref();
         open.waiting.set(id, { resolve, reject, timer });
-        open.ws.send(encodeFrame({ type: "ask", id, board, method } satisfies MachineFrame, body));
+        const head: MachineFrame = { type: "ask", id, board, method, ...(chosen ? { chosen } : {}) };
+        open.ws.send(encodeFrame(head, body));
       });
     },
+    choosesBoard: () => asker?.choosesBoard ?? null,
     epoch: () => (live && live.ws.readyState === live.ws.OPEN && live.ws === socket ? live.epoch : null),
     forget() {
       deps.file.remove();

@@ -1,6 +1,5 @@
 import { execFileSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
-import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -33,7 +32,7 @@ import { boardsServer, stopServers, type BoardsServer } from "../test/boards.ts"
 import { TEST_SIGN_IN, withoutProcesses } from "../test/harness.ts";
 import { createGithubSsh } from "../test/fakeGithubSsh.ts";
 import { testEnv } from "../test/gitEnv.ts";
-import { ownerBrowser, ownerBrowserAt } from "../test/moves.ts";
+import { freePort, onFreePort, ownerBrowser, ownerBrowserAt } from "../test/moves.ts";
 import { softAuthenticator } from "../test/softAuthenticator.ts";
 import { createPasskeysService } from "../services/access/passkeys.ts";
 import { localCortexConfig, serverConfig } from "../test/serverConfig.ts";
@@ -59,14 +58,6 @@ afterEach(async () => {
   vi.restoreAllMocks();
 });
 
-async function freePort(): Promise<number> {
-  const server = createServer();
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  const { port } = server.address() as { port: number };
-  await new Promise<void>((resolve) => server.close(() => resolve()));
-  return port;
-}
-
 /** A move's tries and checks, which a real one spaces out over seconds, a few tenths of a second apart. */
 const FAST_MOVES = { retryMs: [100, 200, 400], verifyEveryMs: 200, sendBackEveryMs: 200 };
 
@@ -75,7 +66,7 @@ async function cortex(
   given: IntegrationOverrides = {},
 ): Promise<{ now: () => BoardsServer; restarted: () => Promise<void> }> {
   const overrides: IntegrationOverrides = { serverMoveTiming: FAST_MOVES, ...given };
-  let current = await boardsServer({ role: "cortex", signIn: TEST_SIGN_IN, port: await freePort() }, overrides);
+  let current = await onFreePort((port) => boardsServer({ role: "cortex", signIn: TEST_SIGN_IN, port }, overrides));
   let restarting: Promise<void> = Promise.resolve();
   const hook = (s: BoardsServer) =>
     s.server.onServerMove({
@@ -268,9 +259,8 @@ describe("moving the whole server to another Cortex", () => {
       return fetch(input, init);
     };
     const fresh = await cortex();
-    const sending = await boardsServer(
-      { role: "cortex", signIn: TEST_SIGN_IN, port: await freePort() },
-      { serverMoveTiming: FAST_MOVES, moveFetch },
+    const sending = await onFreePort((port) =>
+      boardsServer({ role: "cortex", signIn: TEST_SIGN_IN, port }, { serverMoveTiming: FAST_MOVES, moveFetch }),
     );
     const { task } = await seed(sending);
     const [atOld, atNew] = await Promise.all([ownerBrowser(sending), ownerBrowser(fresh.now())]);

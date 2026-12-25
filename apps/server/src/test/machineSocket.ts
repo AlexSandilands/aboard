@@ -97,7 +97,7 @@ export function machineLine(
   hooks: MachineLineHooks = {},
 ): MachineLine {
   let socket: MemorySocket | null = null;
-  let welcomed: { board: PairedBoard; asks: boolean; epoch: number | null } | null = null;
+  let welcomed: { board: PairedBoard; asks: boolean; choosesBoard: boolean; epoch: number | null } | null = null;
   /** As the machine keeps it in its connection file: who the board was, and whether it is a Cortex. */
   let last: { board: PairedBoard; asks: boolean } | null = null;
   let downSince: Date | null = new Date();
@@ -170,7 +170,12 @@ export function machineLine(
           if (!frame) return on.terminate();
           const { head, body } = frame;
           if (head.type === "welcome") {
-            welcomed = { board: head.board, asks: head.asks === true, epoch: head.epoch ?? null };
+            welcomed = {
+              board: head.board,
+              asks: head.asks === true,
+              choosesBoard: head.choosesBoard === true,
+              epoch: head.epoch ?? null,
+            };
             last = welcomed;
             downSince = null;
             toBoard(on, { type: "heartbeat", status: "ready" });
@@ -218,6 +223,7 @@ export function machineLine(
         url: "https://cortex.test",
         board: last.board,
         downSince: () => downSince,
+        choosesBoard: () => (socket && welcomed?.asks ? welcomed.choosesBoard : null),
         epoch: () => (socket ? (welcomed?.epoch ?? null) : null),
         ask(method, params) {
           const on = socket;

@@ -121,6 +121,8 @@ export interface MachineAsker {
   instanceId: string;
   /** The connection the ask came over (ADR 0048). */
   connection: AskedOver;
+  /** The machine had the board chosen before it asked (`chosen` of its frame), so no other board may answer instead. */
+  chosen: boolean;
 }
 
 /** The connection an ask came over: its number, and whether the machine has kept every loss it was owed on it yet. */
@@ -321,7 +323,8 @@ export function createMachineConnections(deps: ConnectionsDeps): MachineConnecti
             revoked: () => revoked,
             live: () => connected.get(device.id) === connection && socket.readyState === socket.OPEN,
           };
-          const result = await deps.ask({ device, instanceId, connection: asked }, head.board, head.method, params);
+          const asker: MachineAsker = { device, instanceId, connection: asked, chosen: head.chosen === true };
+          const result = await deps.ask(asker, head.board, head.method, params);
           const bytes = new TextEncoder().encode(JSON.stringify(result ?? null));
           if (bytes.length > MAX_FLEET_BODY_BYTES) throw new Error("The answer is too large to send to the machine");
           answer = { head: { type: "answer", id: head.id, ok: true }, body: bytes };
@@ -371,7 +374,7 @@ export function createMachineConnections(deps: ConnectionsDeps): MachineConnecti
           protocolVersion: MACHINE_PROTOCOL_VERSION,
           // Says this is Cortex to every machine, which is how one knows its server (`cortex`), whatever its protocol:
           // a machine of another protocol keeps knowing it while it waits for its update. Its asks are refused above.
-          ...(deps.ask ? { asks: true } : {}),
+          ...(deps.ask ? { asks: true, choosesBoard: true } : {}),
           epoch,
         }),
       );

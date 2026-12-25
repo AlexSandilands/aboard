@@ -238,11 +238,11 @@ export function createRestoring(
     restoreTasks: (input, actor) =>
       withSaved(input, ({ dump, path }) => {
         host.refuseWhileLeaving("Tasks can't be restored");
-        const { backup } = liveBoard(input.folder).ctx.services;
+        const { services, integrations } = liveBoard(input.folder).ctx;
         const results = input.numbers.map((number): RestoreTasksResult["results"][number] => {
           try {
             // Picking a changed one is asking for the backup's version.
-            const restored = backup.restoreTask(dump, number, { force: true, actor, attachmentsFrom: path });
+            const restored = services.backup.restoreTask(dump, number, { force: true, actor, attachmentsFrom: path });
             return { number, ok: true, boardNumber: restored.number, error: null };
           } catch (error) {
             return {
@@ -253,6 +253,8 @@ export function createRestoring(
             };
           }
         });
+        // Only a whole board's restore is told to everyone (`board.reset`).
+        if (results.some((r) => r.ok)) integrations.linkRepair.restored();
         return { results };
       }),
 

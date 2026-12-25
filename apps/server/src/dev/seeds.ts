@@ -599,6 +599,44 @@ const threads: Scenario = (s, opts) => {
     archived: true,
   });
 
+  // As a bring leaves them: no status, on a runner of this computer from before, whose install is gone. A title was kept
+  // for the first thread only. With the pollers on, the runner here is asked for them (fleet/cortex/linkRepair.ts).
+  const here = thisComputer(s, opts);
+  const gone = { id: "sandbox-old-install", name: here ? s.fleet.get(here.machineId).name : "Workstation" };
+  const brought = addTask(s, project.id, {
+    title: "Threads and a session brought from another server",
+    status: "done",
+  });
+  for (const [threadId, label] of [
+    ["thread-brought-titled", "Build the checkout form"],
+    ["thread-brought-untitled", null],
+  ] as const) {
+    const t3Thread = { environmentId: "sandbox-env", threadId, machine: gone };
+    s.links.add(brought, { t3Thread, ...(label ? { label } : {}) }, AGENT);
+  }
+  s.links.add(
+    brought,
+    {
+      agentSession: {
+        harness: "codex",
+        sessionId: "00000000-0000-4000-8000-000000000030",
+        cwd: "/home/you/work/shop",
+        machine: gone,
+      },
+      label: "Reviewing the checkout form",
+    },
+    AGENT,
+  );
+  const lone = addTask(s, project.id, { title: "One thread brought from another server", status: "done" });
+  s.links.add(
+    lone,
+    {
+      t3Thread: { environmentId: "sandbox-env", threadId: "thread-brought-alone", machine: gone },
+      label: "Plan the checkout form",
+    },
+    AGENT,
+  );
+
   addTask(s, project.id, {
     title: "Ticket and plain links",
     status: "planned",

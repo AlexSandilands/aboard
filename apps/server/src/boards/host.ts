@@ -322,6 +322,7 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
   const machines = createSharedMachines({
     store,
     running: machineBoards,
+    boards: () => host,
     // While the whole server moves away (ADR 0043) its boards are archived, and its machines stay connected through
     // them: the move reaches a machine that hosts the new Cortex, or runs the old one again, that way.
     leaving: () =>

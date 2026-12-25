@@ -50,8 +50,12 @@ export function toLink(r: LinkRow): TaskLink {
     case "ticket":
       return { ...base, kind: "ticket", ref: parseJson<TicketRef>(r.ref_json) ?? { system: "", key: r.url } };
     case "t3_thread": {
-      // The role is stored beside the ref, not in it: agents write refs.
-      const { role, ...ref } = parseJson<T3ThreadRef & { role?: "followup" }>(r.ref_json) ?? {
+      // The role is stored beside the ref, not in it: agents write refs. So is `titled`: the label is the title.
+      const {
+        role,
+        titled: _titled,
+        ...ref
+      } = parseJson<T3ThreadRef & { role?: "followup"; titled?: boolean }>(r.ref_json) ?? {
         environmentId: "",
         threadId: "",
       };
@@ -115,6 +119,14 @@ export function createLinksRepo(sql: Sql) {
         `SELECT l.* FROM task_links l JOIN tasks t ON t.id = l.task_id
          WHERE l.kind = ? AND t.archived_at IS NULL AND t.deleted_at IS NULL ORDER BY l.created_at, l.rowid`,
         kind,
+      );
+    },
+    /** Session and thread links nothing was ever read of, those of archived tasks too. */
+    unreadAgents(): LinkRow[] {
+      return sql.all<LinkRow>(
+        `SELECT l.* FROM task_links l JOIN tasks t ON t.id = l.task_id
+         WHERE l.kind IN ('agent_session', 't3_thread') AND l.snapshot_json IS NULL AND t.deleted_at IS NULL
+         ORDER BY l.created_at, l.rowid`,
       );
     },
     /** The PRs the project's tasks work on that may still be open. A manual task's is the user's to look at, not its work. */

@@ -13,6 +13,7 @@ import type {
   OperationResolution,
   IssueSnapshot,
   LinkInput,
+  LinkMachine,
   MoveTaskInput,
   PlanInput,
   PlanPhase,
@@ -476,6 +477,8 @@ export interface SnapshotRead {
    * however late it is stored (liveAgentLinks). A read asked before the one stored already is dropped.
    */
   readAt?: string;
+  /** The machine it was read on, by its instance id: dropped when the session or thread is linked on another since. */
+  machineId?: string;
 }
 
 export interface LinksService {
@@ -516,6 +519,16 @@ export interface LinksService {
    * (`Core.stamp`), which never goes back, so a read asked before a run ended is never stamped after it.
    */
   readStamp(): string;
+  /** Session and thread links with no status yet, those of archived tasks too: what a bring or a restore leaves. */
+  unreadAgents(): TaskLink[];
+  /**
+   * Puts a session or thread link on the machine that turned out to have it, with what it said of it, unless the link
+   * changed since it was asked (`was`: the machine it named then). Whether it did.
+   */
+  foundOn(
+    linkId: string,
+    found: { was: string | null; machine: LinkMachine; snapshot: LinkSnapshot; readAt: string },
+  ): boolean;
   /** Records or forgets the named window a board-started session runs in (see AddLinkOptions). */
   setWindow(linkId: string, window: string | null): void;
   /** When each pull request fact began on these links (see nextPrChanges); links with none are left out. */

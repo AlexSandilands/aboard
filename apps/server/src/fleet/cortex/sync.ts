@@ -17,6 +17,7 @@ import {
   fleetTaskGiveUpPath,
   fleetLinkStatusPath,
   linkMachineOf,
+  LINK_STATUS_MAX,
   LinkStatusReply,
   type LinkStatusRequest,
   fleetTaskStopPath,
@@ -34,6 +35,7 @@ import {
   StoppedWork,
   type FenceFloors,
   taskLabel,
+  type AgentSessionRef,
   type CallToolReply,
   type HandBackReason,
   type TaskDetail,
@@ -74,9 +76,6 @@ export const HAND_BACK_RETRY_MS = 2 * 60_000;
 const HAND_BACK_ACTOR = "board";
 
 /** A machine that won't give a finished task back yet: something still works on it there. */
-/** How many sessions, and threads, one link status request asks about: the most the machine takes. */
-const LINK_STATUS_PAGE = 500;
-
 class HandBackRefused extends Error {
   override name = "HandBackRefused";
 }
@@ -245,6 +244,31 @@ export interface FleetSync {
   setRunCaller(call: RunCaller): void;
   start(): void;
   stop(): void;
+}
+
+/** What one `LinkStatusRequest` takes at a time. */
+const inPages = <T>(all: readonly T[]): T[][] =>
+  Array.from({ length: Math.ceil(all.length / LINK_STATUS_MAX) }, (_, i) =>
+    all.slice(i * LINK_STATUS_MAX, (i + 1) * LINK_STATUS_MAX),
+  );
+
+/**
+ * The sessions in as few lists as leave each id to one harness, usually one: two harnesses may use one id, and a runner
+ * from before it said whose status it answers with tells them apart only when they are asked about separately.
+ */
+function oneHarnessPerId<T extends { ref: Pick<AgentSessionRef, "harness" | "sessionId"> }>(
+  sessions: readonly T[],
+): T[][] {
+  const harnesses = new Map<string, string[]>();
+  const lists: T[][] = [];
+  for (const session of sessions) {
+    const { harness, sessionId } = session.ref;
+    const seen = harnesses.get(sessionId.toLowerCase()) ?? [];
+    if (!seen.includes(harness)) harnesses.set(sessionId.toLowerCase(), [...seen, harness]);
+    const nth = seen.includes(harness) ? seen.indexOf(harness) : seen.length;
+    (lists[nth] ??= []).push(session);
+  }
+  return lists;
 }
 
 export function createFleetSync(deps: FleetSyncDeps): FleetSync {
@@ -709,7 +733,8 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
    * Asks the machine how the sessions and threads it started for the tasks it holds are doing, and stores
    * each answer on its link (ADR 0042). With no copy there, nothing else brings their status back, and whether a
    * finished task may be let go is judged on it, and only on what it read: each held task's hold and its links there as
-   * they were asked about (`ReadLinks`). Null when the machine couldn't be asked: nothing is judged then.
+   * they were asked about (`ReadLinks`), without those whose T3 Code threads it couldn't read. Null when the machine
+   * couldn't be asked: nothing is judged then.
    */
   async function readLinksThere(machineId: string): Promise<ReadLinks | null> {
     const s = services();
@@ -733,16 +758,17 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
       asked.get(taskId)?.generation === services().holds.generation(taskId) &&
       services().holds.get(taskId)?.machineId === machineId;
     const threadIds = [...new Set(threads.map((l) => l.ref.threadId))];
+    /** Tasks with a thread its T3 Code couldn't be asked about: what is stored of it may be from before it worked. */
+    const unread = new Set<string>();
     try {
       // In pages of what one request takes, every one asked: a session not asked about can't be judged idle.
-      for (let at = 0; at < Math.max(sessions.length, threadIds.length); at += LINK_STATUS_PAGE) {
-        const page = {
-          sessions: sessions.slice(at, at + LINK_STATUS_PAGE),
-          threads: threadIds.slice(at, at + LINK_STATUS_PAGE),
-        };
+      const sessionPages = oneHarnessPerId(sessions).flatMap(inPages);
+      const threadPages = inPages(threadIds);
+      for (let at = 0; at < Math.max(sessionPages.length, threadPages.length); at++) {
+        const page = { sessions: sessionPages[at] ?? [], threads: threadPages[at] ?? [] };
         const body: LinkStatusRequest = { sessions: page.sessions.map((l) => l.ref), threads: page.threads };
         // What it answers is as of this ask, not of when it comes back: a run that ended meanwhile ended after it.
-        const read = { readAt: s.links.readStamp() };
+        const read = { readAt: s.links.readStamp(), machineId: instanceId };
         const res = await deps.fleet.request(machineId, fleetLinkStatusPath, json(body));
         if (!res.ok) throw new Error(await refusal(res, name));
         const reply = LinkStatusReply.parse(await res.json());
@@ -755,10 +781,18 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
         const inPage = new Set(page.threads);
         for (const link of threads) {
           if (!inPage.has(link.ref.threadId)) continue;
+          if (reply.threadsUnread) {
+            unread.add(link.taskId);
+            continue;
+          }
+          // Another T3 Code's thread, which may have the id of one here. A runner from before it said doesn't tell.
+          if (reply.environmentId && link.ref.environmentId !== reply.environmentId) continue;
           const snapshot = threadStatus.get(link.ref.threadId);
           if (snapshot && stillAsked(link.taskId)) s.links.setSnapshot(link.id, snapshot, read);
         }
       }
+      // Only now: their sessions' statuses are stored all the same.
+      for (const taskId of unread) asked.delete(taskId);
       return asked;
     } catch (error) {
       log.warn(`[fleet] couldn't read what ${name}'s sessions are doing: ${messageOf(error)}`);
@@ -859,11 +893,12 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
    * a hand-back would, while the task stays there. Its own sweep can't, having no copy of the task (ADR 0042). Once per
    * set of merged heads; a machine busy with the task is asked again with a later pass.
    */
-  async function cleanMerged(task: TaskSummary, machineId: string): Promise<void> {
+  async function cleanMerged(task: TaskSummary, machineId: string, read: ReadLinks): Promise<void> {
     const heads = mergedHeadsOf(task.links);
     if (heads.length === 0) return;
     const key = `${machineId}:${[...heads].sort().join(",")}`;
     if (cleanedFor.get(task.id) === key || stillWorking(task, machineId)) return;
+    if (!asRead(read, task.id, machineId)) return;
     const failed = cleanFailedAt.get(task.id);
     if (failed?.key === key && now().getTime() - failed.at < HAND_BACK_RETRY_MS) return;
     try {
@@ -931,13 +966,13 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
         }
         const reason = handBackReason(task);
         if (!reason) {
-          await cleanMerged(task, machineId);
+          await cleanMerged(task, machineId, read);
           continue;
         }
         const refused = refusedAt.get(task.id);
         if (refused !== undefined && at - refused < HAND_BACK_RETRY_MS) continue;
         if (stillWorking(task, machineId)) continue;
-        // Placed, moved or given a link there since the read: judged on the next one.
+        // Placed, moved or given a link there since the read, or a thread of it unread: judged on the next one.
         if (!asRead(read, task.id, machineId)) continue;
         await handBackOne(task, machineId, reason, read);
       }

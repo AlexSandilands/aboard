@@ -17,6 +17,7 @@ import {
   type SailRun,
   type SailRunFilter,
   type SailRunStatus,
+  type AgentHarness,
 } from "@repo/contracts";
 import { parseJson } from "../database.ts";
 import { jsonList, type Sql } from "./sql.ts";
@@ -462,13 +463,15 @@ export function createSailRunsRepo(sql: Sql) {
         )
         .map((r) => r.machine);
     },
-    /** The run that made this headless session, if any. */
-    forSession(sessionId: string): SailRun | null {
-      const row = sql.get<RunRow>(
-        "SELECT * FROM sail_runs WHERE session_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1",
-        sessionId,
-      );
-      return row ? toRun(row) : null;
+    /**
+     * The newest run that made this headless session, if any: of this harness, as another's may have the same id. An older
+     * run that doesn't say what it ran on (`model` null) may be of any.
+     */
+    forSession(sessionId: string, harness: AgentHarness): SailRun | null {
+      const runs = sql
+        .all<RunRow>("SELECT * FROM sail_runs WHERE session_id = ? ORDER BY created_at DESC, rowid DESC", sessionId)
+        .map(toRun);
+      return runs.find((run) => !run.model || run.model.provider === harness) ?? null;
     },
     /** Newest first. */
     // Newest first; rowid breaks a tie in created_at (runs made in one millisecond), which a random id can't.
