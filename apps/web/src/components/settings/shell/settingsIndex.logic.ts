@@ -7,6 +7,7 @@ import {
   SAIL_FIX_PRS,
   SAIL_REVIEW_PRS,
   SAIL_START_PLANNED,
+  BoardOperationId,
   BRAND,
   DEFAULT_KEYBINDINGS,
   KeybindingCommand,
@@ -17,7 +18,7 @@ import {
   PROVIDERS,
   type NotificationSwitch,
 } from "@repo/contracts";
-import { OPERATION_DESCRIPTIONS, OPERATION_GROUPS, operationTarget } from "~/components/models/operations.logic";
+import { OPERATION_DESCRIPTIONS, operationTarget } from "~/components/models/operations.logic";
 import { keybindingSectionId } from "../keybindings.logic";
 import { SETTINGS_GROUPS, sectionOf, type SettingsPageId, type SettingsSectionDef } from "./settingsNav.logic";
 
@@ -64,7 +65,6 @@ export const DYNAMIC_ROW_PREFIXES: ReadonlyArray<string> = [
   "project.general.machine-folder.",
   "agents.providers.machine-",
   "agents.skills.skill-",
-  "agents.skills.machine-",
 ];
 
 /** Orchestrate's row in the Sail list, which opens its detail. */
@@ -348,35 +348,34 @@ const WRITTEN: ReadonlyArray<Draft> = [
     ["failed", "retry", "dismiss", "proposals", "review", "attention"],
   ),
   // Agent controls
-  draft("sail.limits.concurrency", "Limits", "How many agent runs Sail has open at once.", ["caps", "concurrency"]),
-  draft(
-    "sail.limits.agent-defaults",
-    "Defaults for agent runs",
-    "Where Sail's agents run, how long they may take, and T3 Code access. Each automation can override them; models are set on the Models page.",
-    ["runner", "timeout", "headless", "t3 code", "defaults"],
-  ),
   draft(
     "sail.limits.max-concurrent",
-    "Agent runs at once",
-    "How many of Sail's agent runs can be open at once. Not a limit on your machine. Counts runs Sail has open. A T3 thread Sail started counts only against Start planned, while it is working; threads you start yourself never count.",
-    ["concurrency", "parallel", "limit", "simultaneous"],
+    "Agents at once",
+    "How many agents Sail may have going together, on each machine. Agents you start yourself don't count. A machine can have its own number, on the Cortex page.",
+    ["agent runs at once", "concurrency", "parallel", "limit", "simultaneous"],
   ),
   draft(
     "sail.limits.runner",
     "Where agents run",
-    "Auto: a T3 Code thread when T3 Code is connected, else a headless CLI in a worktree. Each automation can override it.",
-    ["runner", "headless", "t3 code", "auto", "cli"],
+    "Auto uses a T3 Code thread when T3 Code is connected, and a background run when it isn't. Each automation can set its own.",
+    ["runner", "headless", "background", "t3 code", "auto", "cli"],
+  ),
+  draft(
+    "sail.limits.advanced",
+    "Advanced agent controls",
+    "The time limit of a background run and what a T3 Code thread may do, for automations that don't set their own.",
+    ["defaults"],
   ),
   draft(
     "sail.limits.timeout",
-    "Timeout per headless run",
-    "A headless run still going after this long is stopped. Each automation can override it.",
-    ["time limit", "minutes", "stop", "headless"],
+    "Time limit",
+    "A background run is stopped after this many minutes. Each automation can set its own.",
+    ["timeout", "minutes", "stop", "headless", "background"],
   ),
   draft(
     "sail.limits.t3-access",
     "T3 Code access",
-    "The most access a T3 Code thread Sail starts gets, never more than T3 Code's own default.",
+    "The most a T3 Code thread that Sail starts may do. Never more than T3 Code's own default.",
     ["runtime mode", "permissions", "approval", "full access"],
   ),
   // Providers
@@ -392,30 +391,22 @@ const WRITTEN: ReadonlyArray<Draft> = [
     "An agent orchestrating an epic may start its tasks in new T3 threads and message them in your name.",
     ["epic", "orchestrator", "subagent", "worktree", "permission"],
   ),
-  draft(
-    "agents.providers.own-mcp",
-    "Your own MCP servers",
-    "The provider whose MCP servers ticket imports and automations with such tools run through. The board never installs one: set it up in that CLI on each machine.",
-    ["mcp", "mcp server", "ticket import", "jira", "tool slot", "own servers", "which provider"],
-  ),
-  draft(
-    "agents.providers.machines",
-    "Providers on each machine",
-    "What each machine has of the providers switched on: each CLI's version and path, the board's MCP server in it, its models and your own MCP servers, as the machine last said. Rescan asks again.",
-    ["machine", "fleet", "rescan", "version", "installed", "cli path", "offline", "last report", "this computer"],
-  ),
   // Skills
   draft(
-    "agents.skills.library",
-    "The board's skills",
-    "The skills every machine gets: the built-ins, yours and those automations brought. Add one by pasting or picking a SKILL.md, and switch one off or give it its own text on a machine.",
-    ["skill", "skill.md", "add skill", "built-in", "automation skill", "off", "override", "own text", "machine"],
-  ),
-  draft(
-    "agents.skills.machines",
-    "Skills on each machine",
-    "Whether each machine has the board's skills as they are now, a copy changed there by hand, and Sync now. Overwrite puts the board's text over a changed copy.",
-    ["skill sync", "sync now", "overwrite", "differs", "up to date", "machine", "fleet"],
+    "agents.skills",
+    "Skills",
+    "The skills every machine gets: the built-ins, yours and those automations brought. Switch each on or off, edit or duplicate it, add one from a SKILL.md, and choose between the server's version and one changed on a machine.",
+    [
+      "built-in",
+      "automation skill",
+      "off",
+      "duplicate",
+      "used by",
+      "keep that version",
+      "up to date",
+      "machine",
+      "fleet",
+    ],
   ),
   draft(
     "agents.skills.snippet",
@@ -708,7 +699,9 @@ function generated(): Draft[] {
         `agents.providers.${id}`,
         PROVIDERS[id].label,
         `Switch ${PROVIDERS[id].label} on for the board's machines. ${PROVIDERS[id].blurb}`,
-        ["provider", "switch on", "enable", "agent"],
+        id === "t3-code"
+          ? ["provider", "switch on", "enable", "agent", "pairing link", "connect", "token", "machine"]
+          : ["provider", "switch on", "enable", "agent"],
       ),
     ),
     ...OFFERED_PROVIDERS.map((id) =>
@@ -722,9 +715,29 @@ function generated(): Draft[] {
     ...OFFERED_PROVIDERS.filter((id) => PROVIDERS[id].cli).map((id) =>
       draft(
         `agents.providers.${id}.cli-path`,
-        `${PROVIDERS[id].label} CLI path`,
-        `Where ${PROVIDERS[id].cli} is on each machine, and what that machine found: its version, the board's MCP server in it, its models. Empty runs ${PROVIDERS[id].cli} from the PATH there.`,
-        ["executable", "binary", "path", "version", "installed", "machine", "mcp", "register", "rescan", "status"],
+        `${PROVIDERS[id].label} command`,
+        `Where ${PROVIDERS[id].cli} is on each machine, its version there and whether it's signed in. Empty runs ${PROVIDERS[id].cli} from the PATH there.`,
+        [
+          "cli path",
+          "executable",
+          "binary",
+          "version",
+          "installed",
+          "machine",
+          "sign in",
+          "login",
+          "rescan",
+          "status",
+          "offline",
+        ],
+      ),
+    ),
+    ...OFFERED_PROVIDERS.filter((id) => PROVIDERS[id].mcpArgs).map((id) =>
+      draft(
+        `agents.providers.${id}.mcp`,
+        `Connect ${PROVIDERS[id].label} to the board`,
+        `The board's MCP server and skills in ${PROVIDERS[id].label} on each machine, for the sessions you start yourself. Connect runs ${PROVIDERS[id].label}'s own command for it.`,
+        ["mcp server", "board access", "register", "skills", "mcp add", "connect", "machine"],
       ),
     ),
     draft(
@@ -765,29 +778,18 @@ function generated(): Draft[] {
         "preferred",
       ]),
     ),
-    ...OPERATION_GROUPS.map((group) =>
-      draft(
-        `agents.operations.${group.id}`,
-        `${group.title} models`,
-        `The model each of these runs on: ${group.operations.map((op) => OPERATIONS[op].label).join(", ")}.`,
-        ["operation", "model", "inherit", "tier"],
-      ),
-    ),
-    ...OPERATION_GROUPS.flatMap((group) =>
-      group.operations.map((op) =>
-        draft(operationTarget(op), `${OPERATIONS[op].label} model`, OPERATION_DESCRIPTIONS[op], [
-          "model",
-          "operation",
-          "inherit",
-          "tier",
-          "custom model",
-          "provider",
-          "effort",
-          "resolves to",
-          group.title.toLowerCase(),
-          ...(op === "reviewer" ? ["board reviewer"] : []),
-        ]),
-      ),
+    ...BoardOperationId.options.map((op) =>
+      draft(operationTarget(op), `${OPERATIONS[op].label} model`, OPERATION_DESCRIPTIONS[op], [
+        "model",
+        "operation",
+        "inherit",
+        "tier",
+        "custom model",
+        "provider",
+        "effort",
+        "resolves to",
+        ...(op === "reviewer" ? ["board reviewer"] : []),
+      ]),
     ),
     ...AUTOMATION_ENTRIES.map(({ key, title, description }) =>
       draft(`sail.automations.${key}`, title, description, ["automation", "sail", "switch", "inherit", "on", "off"]),
@@ -804,12 +806,8 @@ function generated(): Draft[] {
 // Cards that name a thing the user would call a section: the entry says "card" so a row of the same name sorts first.
 const CARD_IDS: ReadonlySet<string> = new Set([
   ORCHESTRATE_ID,
-  "sail.limits.concurrency",
-  "sail.limits.agent-defaults",
   "agents.models.tiers.list",
   "agents.models.custom.list",
-  "agents.skills.library",
-  ...OPERATION_GROUPS.map((group) => `agents.operations.${group.id}`),
 ]);
 
 /** Every page, section, card and row of Settings, in sidebar order. */

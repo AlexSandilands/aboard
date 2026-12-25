@@ -116,7 +116,7 @@ describe("settingsIndex", () => {
 // `\`agents.providers.${harness}.cli-path\``), whatever passes it on: a SettingsLink, openSettings, a picker's
 // settingsTarget, OverriddenInProjects, the redirects in settingsNav.logic.ts. Labels and keys that only happen to
 // start with a group's name don't contain a dot after it.
-const TARGET_LITERAL = new RegExp(`["\`]((?:${FIRST_WORDS})\\.[a-z0-9][a-z0-9._-]*(?:\\$\\{)?)`, "g");
+const TARGET_LITERAL = new RegExp(`["\`]((?:${FIRST_WORDS})\\.[a-z0-9][a-zA-Z0-9._-]*(?:\\$\\{)?)`, "g");
 
 function targetLiterals() {
   const found = new Map<string, string>();

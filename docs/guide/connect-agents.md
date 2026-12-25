@@ -19,7 +19,8 @@ screenshots in the PR instead.
 
 ## Add the server
 
-Each of these registers the server for your user, so every repo you open can use it:
+Switching an agent on in **Settings → Providers** adds the server to it on each of your machines, and **Connect** there does the
+same later ([Providers](settings.md#providers)). To add it by hand, or for an agent the board doesn't offer, each of these registers the server for your user, so every repo you open can use it:
 
 ```sh
 claude mcp add --scope user --transport http cortex http://127.0.0.1:4318/mcp      # Claude Code
@@ -54,7 +55,7 @@ The server explains the basics when an agent connects. For the full workflow:
 - **Claude Code, Codex, Antigravity:** nothing to copy. The board installs its skills, the workflow
   (`aboard`) and how to write a good [custom automation](custom-automations.md#asking-an-agent-for-one)
   (`aboard-automations`), into the global skills folder of each agent you switched on under **Settings → Providers**, on every machine, and keeps them current after an update. **Settings → Skills** lists them,
-  says how each machine stands and has **Sync now**; add skills of your own there too.
+  switches one off, says how each machine stands and has **Sync now**; add skills of your own there too.
 - **Other agents:** paste [`skills/aboard/AGENTS-snippet.md`](../../skills/aboard/AGENTS-snippet.md) into your
   `AGENTS.md` or `CLAUDE.md`. Paste it again after an update, since tools get renamed and an old copy sends agents to
   tools that no longer exist.
@@ -71,7 +72,7 @@ that only your computer may know, such as an alias from your SSH config: the pro
 ## Antigravity
 
 Switch **Antigravity** on in **Settings → Providers** for Google's `agy` CLI. Each machine finds `agy` on its
-PATH (it never runs the `antigravity` command, which is the Antigravity app), and the machine's status under **Settings → Cortex** says whether it is ready there. Register the server with the `agy mcp add` line above.
+PATH (it never runs the `antigravity` command, which is the Antigravity app), and the machine's status under **Settings → Cortex** says whether it is ready there. Switching it on registers the server with it too.
 
 **New Antigravity session…** in a task's hand-off menu starts `agy` with the task's prompt on the machine that runs the
 task ([Terminal sessions](hosting.md#terminal-sessions)). agy picks its own conversation id, so the session links

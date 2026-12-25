@@ -21,7 +21,7 @@ import {
   type SailConfig,
   type SailField,
   type SailMode,
-  type SailOnMode,
+  type SailOverview,
   type SailRun,
   type SailScopeEntry,
   type SailStatus,
@@ -100,18 +100,8 @@ export const SAIL_MODES: ReadonlyArray<{ value: SailMode; label: string }> = [
   { value: "on", label: "On" },
 ];
 
-/**
- * The board is the top scope, so Inherit there only falls back to the built-in default, which is Off: its switch
- * offers Off, Preview and On alone.
- */
-export const BOARD_MODES = SAIL_MODES.filter((mode) => mode.value !== "inherit");
-
-/**
- * The mode a switch turns an automation back on in: the last on-mode its scope had, else Preview for one that has
- * never made a real run (so it is tried first), else On.
- */
-export const restoreMode = (entry: Pick<SailScopeEntry, "lastOnMode">, hasRun: boolean): SailOnMode =>
-  entry.lastOnMode ?? (hasRun ? "on" : "preview");
+/** What an automation's page offers beside its switch, which is what turns it off: On, then Preview. */
+export const ON_MODES = SAIL_MODES.filter((mode) => mode.value === "on" || mode.value === "preview").reverse();
 
 /** What Preview means, for a Mode row; a custom automation with a check script says the script still runs. */
 export function modeDescription(
@@ -119,7 +109,7 @@ export function modeDescription(
   automation: Pick<SailAutomation, "needsAgent">,
   hasCheckScript: boolean,
 ): string {
-  if (mode === "off") return "Nothing runs. Its settings are kept.";
+  if (mode === "off") return "Off. On does its work right away. Preview only records what it would have done.";
   if (mode === "on") {
     return automation.needsAgent
       ? "Runs for real and counts toward your limits."
@@ -431,4 +421,31 @@ export function runReviewer(run: Pick<SailRun, "automation" | "output" | "model"
   if (!who || !label) return null;
   const provider = ProviderId.safeParse(who.provider);
   return { kind: "reviewer", provider: provider.success ? provider.data : null, label };
+}
+
+/** What is in Needs you: what went wrong, what waits for a yes, and tuning hints. */
+export interface NeedsYouCounts {
+  problems: number;
+  approvals: number;
+  suggestions: number;
+}
+
+export function needsYouCounts(overview: Pick<SailOverview, "autoPaused" | "hints" | "needsYou">): NeedsYouCounts {
+  const approvals = overview.needsYou.filter((n) => n.kind === "automation_request" || n.kind === "pr_approval").length;
+  return {
+    problems: overview.autoPaused.length + overview.needsYou.length - approvals,
+    approvals,
+    suggestions: overview.hints.length,
+  };
+}
+
+/** "2 problems · 1 waiting for your yes · 3 suggestions": what the folded line says is inside. */
+export function needsYouLine({ problems, approvals, suggestions }: NeedsYouCounts): string {
+  return [
+    problems > 0 ? `${problems} ${problems === 1 ? "problem" : "problems"}` : null,
+    approvals > 0 ? `${approvals} waiting for your yes` : null,
+    suggestions > 0 ? `${suggestions} ${suggestions === 1 ? "suggestion" : "suggestions"}` : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
 }

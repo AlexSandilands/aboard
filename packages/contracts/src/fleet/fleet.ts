@@ -112,6 +112,11 @@ export const MachineCapability = z.enum([
    */
   "skills",
   /**
+   * The `board.access` operation: puts the board's MCP server into one of its agent CLIs, or takes it out
+   * (docs/features/mcp.md#board-access).
+   */
+  "boardAccess",
+  /**
    * The `activity.read` operation: the commits made in its checkouts and its agents' token usage
    * (`ACTIVITY_READ_OPERATION`, docs/features/stats.md#commits).
    */

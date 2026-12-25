@@ -63,7 +63,7 @@ export const SkillFiles = z
   .refine((files) => Object.keys(files).length <= 20, "At most 20 files beside a skill");
 export type SkillFiles = z.infer<typeof SkillFiles>;
 
-/** One skill as a machine should have it: the text it writes, for this machine (its own override, if any). */
+/** One skill as every machine should have it. */
 export const SyncedSkill = z.object({
   name: SkillName,
   /** The whole `SKILL.md`. */
@@ -84,7 +84,7 @@ export const SKILLS_SYNC_OPERATION = defineMachineOperation({
   args: z.object({
     skills: z.array(SyncedSkill).max(SKILLS_SYNC_MAX),
     harnesses: z.array(SkillSyncHarness),
-    /** Skills to write even where the copy there was changed by hand: Overwrite. */
+    /** Skills to write even where the copy there was changed by hand: the built-ins, and Use the server's. */
     overwrite: z.array(SkillName).default([]),
   }),
   timeoutMs: 60_000,
@@ -123,17 +123,24 @@ export const SkillsSyncResult = z.object({
 });
 export type SkillsSyncResult = z.infer<typeof SkillsSyncResult>;
 
-/** `skill.read`: one of the machine's own skills, by its name, for an automation shared with it. */
+/**
+ * `skill.read`: one of the machine's own skills, by its name, for an automation shared with it; with `harness`, the copy
+ * that agent app has, for Keep that version (a machine from before it was sent reads the first it finds).
+ */
 export const SKILL_READ_OPERATION = defineMachineOperation({
   id: "skill.read",
   scopes: ["machine"],
-  args: z.object({ name: SkillName }),
+  args: z.object({ name: SkillName, harness: SkillSyncHarness.optional() }),
   timeoutMs: 15_000,
 });
 
-/** The skill's whole `SKILL.md`; null when the machine has none of that name. */
+/**
+ * The skill's whole `SKILL.md`; null when the machine has none of that name. `harness`: the agent app whose copy it is,
+ * when one was asked for (a machine from before that says none).
+ */
 export const SkillReadResult = z.object({
   skill: z.object({ name: SkillName, body: SkillBody }).nullable(),
+  harness: SkillSyncHarness.optional(),
 });
 export type SkillReadResult = z.infer<typeof SkillReadResult>;
 

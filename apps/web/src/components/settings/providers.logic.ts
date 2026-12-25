@@ -1,120 +1,26 @@
-// Pure helpers for Settings → Providers: what each provider's dot says, and what the list and the Add provider
-// dialog show. Detection comes from `GET /api/providers` (useProviders).
-import type { AgentHarness } from "@repo/contracts";
+// Pure helpers for the providers' settings that more than the Providers page uses.
+import type { AgentHarness, ProviderId } from "@repo/contracts";
 import {
   OFFERED_HARNESSES,
-  OFFERED_PROVIDERS,
   PROVIDERS,
-  ProviderId,
   providerOffered,
   type AppSettings,
-  mcpProviderOf,
-  BRAND,
-  userMcpServers,
+  mcpServersIn,
+  type UserMcp,
   HandoffTarget,
   type MachineProviders,
   type OperationSettings,
   type ProviderSetting,
-  type ProviderStatus,
   relaxedNotes,
   requestNeeds,
   resolveOperationModel,
 } from "@repo/contracts";
-import type { IntegrationDot, IntegrationTone } from "./integrations.logic";
-
-const dot = (tone: IntegrationTone, label: string): IntegrationDot => ({ tone, label });
-
-/** T3 Code: green once a saved token connects, amber when something is wrong, grey when it isn't set up. */
-export function t3Dot(t3: ProviderStatus["t3"] | undefined): IntegrationDot {
-  if (!t3) return dot("muted", "Checking");
-  if (!t3.detected) return dot("muted", "Not detected");
-  if (!t3.tokenSet) return dot("muted", "Detected, not connected");
-  if (t3.liveStatus === "error") return dot("warning", t3.error ?? "Connection failed");
-  return dot("success", t3.liveStatus === "ok" ? "Connected" : "Token saved");
-}
-
-/**
- * A CLI provider: green when its CLI runs and the board's MCP server is registered with it, amber with the reason when
- * either is missing. A CLI that doesn't run is only named: the card's Not working line under it says why. Whether the
- * harness reports the server as connected is detail, not a condition: it can't always tell.
- */
-export function cliDot(
-  name: string,
-  status: Pick<ProviderStatus, "cli" | "mcp"> | undefined,
-  /** The request for the status failed, so there is none to wait for. */
-  failed = false,
-): IntegrationDot {
-  if (!status?.cli) return failed ? dot("warning", `Couldn't check ${name}`) : dot("muted", "Checking");
-  if (!status.cli.found) {
-    return dot("warning", `${name} CLI not working`);
-  }
-  const mcp = status.mcp;
-  if (!mcp) return dot("success", "Ready");
-  if (!mcp.registered) return dot("warning", "MCP server not registered");
-  // Added for one project only: `claude mcp list` can't confirm it, and it isn't there in other folders.
-  if (mcp.scope === "local" && mcp.connected === null) {
-    return dot("warning", "MCP server is registered for one project only: add it with --scope user");
-  }
-  if (mcp.connected === false) {
-    return dot("success", `Ready, but ${name} reports the MCP server as not connected`);
-  }
-  return dot("success", "Ready");
-}
-
-/** A provider's dot in the list and its editor: grey while switched off, else what detection found. */
-export function providerDot(
-  id: ProviderId,
-  status: ProviderStatus | undefined,
-  setting: Pick<ProviderSetting, "enabled"> | undefined,
-  failed = false,
-): IntegrationDot {
-  if (setting && !setting.enabled) return dot("muted", "Off");
-  if (id === "t3-code")
-    return status ? t3Dot(status.t3) : failed ? dot("warning", "Couldn't check T3 Code") : t3Dot(undefined);
-  return cliDot(PROVIDERS[id].label, status, failed);
-}
-
-/** The line under a provider's name in the list: its CLI version, T3 Code's origin, or why neither is there. */
-export function providerSubtitle(id: ProviderId, status: ProviderStatus | undefined): string | null {
-  if (!status) return null;
-  if (id === "t3-code") {
-    if (!status.t3?.detected) return "Not running";
-    return status.t3.label ?? status.t3.origin ?? "Running";
-  }
-  if (!status.cli?.found) return "CLI not found";
-  return status.cli.version ? versionOf(status.cli.version) : "Installed";
-}
+import type { PlacedUserMcp } from "./agents/machineProviders.logic";
 
 /** "2.1.30 (Claude Code)" → "v2.1.30": the number, when the CLI prints one. */
 export function versionOf(raw: string): string {
   const match = /\d+\.\d+(?:\.\d+)?(?:[-+][\w.]+)?/.exec(raw);
   return match ? `v${match[0]}` : raw;
-}
-
-/** What the Add provider dialog says about a provider not added yet: whether this machine has it. */
-export function detectionLabel(
-  id: ProviderId,
-  status: ProviderStatus | undefined,
-): {
-  tone: IntegrationTone;
-  label: string;
-} {
-  if (!status) return { tone: "muted", label: "Checking…" };
-  if (id === "t3-code") {
-    return status.t3?.detected ? { tone: "success", label: "Running" } : { tone: "muted", label: "Not running" };
-  }
-  if (status.cli?.found) {
-    return {
-      tone: "success",
-      label: status.cli.version ? `Installed · ${versionOf(status.cli.version)}` : "Installed",
-    };
-  }
-  return { tone: "muted", label: "Not found" };
-}
-
-/** The providers the Add provider dialog offers: every offered one not added yet, in the registry's order. */
-export function addableProviders(providers: readonly Pick<ProviderSetting, "id">[]): ProviderId[] {
-  return OFFERED_PROVIDERS.filter((id) => !providers.some((p) => p.id === id));
 }
 
 /**
@@ -154,23 +60,6 @@ export function patchProvider(
   return providers.map((p) => (p.id === id ? { ...p, ...patch } : p));
 }
 
-/** The list without a provider. */
-export const withoutProvider = (providers: readonly ProviderSetting[], id: ProviderId): ProviderSetting[] =>
-  providers.filter((p) => p.id !== id);
-
-/**
- * The provider the editor shows: the one in `?provider=` (a link or a search result can name one not added yet, which
- * the editor offers to add), else the first added, else none (the empty state).
- */
-export function selectedProvider(
-  providers: readonly Pick<ProviderSetting, "id">[],
-  requested: string | null | undefined,
-): ProviderId | null {
-  const parsed = ProviderId.safeParse(requested);
-  if (parsed.success && providerOffered(parsed.data)) return parsed.data;
-  return shownProviders(providers)[0]?.id ?? null;
-}
-
 /**
  * What the provider's entry tells the user about the lockdowns its headless CLI keeps only in part (ADR 0022): plain
  * notes, nothing to accept or switch. Empty for a provider that keeps them all, or that runs nothing headless.
@@ -178,18 +67,6 @@ export function selectedProvider(
 export function providerNotes(id: ProviderId): string[] {
   const harness = PROVIDERS[id].harness;
   return harness ? relaxedNotes(harness) : [];
-}
-
-/**
- * A provider's row on the Providers page: on the surface only that one in use isn't held to every limit (ADR 0022: a
- * note, nothing to accept); what it is for and the notes themselves are behind its info.
- */
-export function providerRow(id: ProviderId, on: boolean): { info: string; status: string | null } {
-  const notes = providerNotes(id);
-  return {
-    info: [PROVIDERS[id].blurb, ...notes].join(" "),
-    status: on && notes.length > 0 ? "Not held to every limit." : null,
-  };
 }
 
 /** The offered harnesses the user added and switched on: what the tier and custom-model pickers offer. */
@@ -228,8 +105,8 @@ export function askMachine(machines: readonly MachineProviders[], chosen?: strin
 }
 
 /**
- * The id of a provider's CLI path row on a machine's card. The first card's is the provider's own
- * (`agents.providers.codex.cli-path`), which links and search open; every other card's names its machine.
+ * The id of the row with a provider's command on a machine. The first machine's is the provider's own
+ * (`agents.providers.codex.cli-path`), which links and search open; every other's names its machine.
  */
 export function cliPathRowId(provider: ProviderId, machineId: string, primary: boolean): string {
   return primary
@@ -280,7 +157,7 @@ export function askStatus(
   };
 }
 
-/** What the board-wide choice for the user's own MCP servers offers: each provider switched on, by label. */
+/** The providers that can be picked for the user's own MCP servers: each one switched on, by label. */
 export function mcpProviderItems(settings: Pick<AppSettings, "providers">): { value: AgentHarness; label: string }[] {
   return OFFERED_HARNESSES.filter((id) => settings.providers.some((p) => p.id === id && p.enabled)).map((id) => ({
     value: id,
@@ -288,42 +165,53 @@ export function mcpProviderItems(settings: Pick<AppSettings, "providers">): { va
   }));
 }
 
-/**
- * What runs the user's own MCP servers now, in words, and whether that needs the user: unset with one provider on is
- * that one; unset with several is nobody, so ticket imports and automations with such tools refuse until one is chosen.
- * A choice that isn't switched on refuses too.
- */
-export function mcpProviderState(settings: Pick<AppSettings, "providers" | "mcpProvider">): {
-  provider: AgentHarness | null;
-  detail: string;
-  tone: IntegrationTone;
-} {
-  const on = mcpProviderItems(settings).map((item) => item.value);
-  const choice = mcpProviderOf({}, settings);
-  if (!choice) {
-    return {
-      provider: null,
-      detail:
-        on.length === 0
-          ? "No provider is switched on."
-          : "Not chosen: ticket imports and automations that use your own MCP servers refuse until you choose one.",
-      tone: on.length === 0 ? "muted" : "warning",
-    };
-  }
-  const label = PROVIDERS[choice.provider].label;
-  if (!on.includes(choice.provider)) {
-    return { provider: choice.provider, detail: `${label} isn't switched on, so they refuse.`, tone: "warning" };
-  }
-  return {
-    provider: choice.provider,
-    detail: choice.from === "only" ? `${label}, the only provider switched on.` : `${label}.`,
-    tone: "success",
-  };
-}
+/** The provider select's value for "whichever has the server". */
+export const AUTOMATIC = "automatic";
 
 /**
- * The servers tool rules name that a provider's CLI doesn't list, for the warning under a ticket system or an
- * automation. None when the list is unknown (null), so a check that couldn't run never warns.
+ * The provider select of a ticket system or an automation whose tools name the user's own MCP servers: Automatic first,
+ * which takes the one that has them (ADR 0022), and what is wrong with the choice, if anything: on the first machine
+ * chosen for it where something is, else on them all where some of it can go to any. A list that couldn't be read warns of nothing.
  */
-export const serversMissing = (rules: readonly string[], installed: readonly string[] | null | undefined): string[] =>
-  installed ? userMcpServers(rules, BRAND.id).filter((server) => !installed.includes(server)) : [];
+export function mcpProviderSelect(
+  settings: Pick<AppSettings, "providers">,
+  picked: AgentHarness | null,
+  { servers, lists, pinned, any }: PlacedUserMcp,
+): { items: { value: string; label: string }[]; warning: string | null } {
+  const on = mcpProviderItems(settings);
+  const items: { value: string; label: string }[] = [{ value: AUTOMATIC, label: "Automatic" }, ...on];
+  if (picked && !on.some((item) => item.value === picked)) {
+    items.push({ value: picked, label: `${PROVIDERS[picked].label} (off)` });
+  }
+  const looked = picked ? [picked] : on.map((item) => item.value);
+  const places = [...pinned, ...(any ? [{ machine: null, lists }] : [])];
+  const warnings = places.flatMap((place) => mcpWarning(servers, looked, picked, place) ?? []);
+  return { items, warning: warnings[0] ?? null };
+}
+
+/** `machine` null: it can run on any, and `lists` has what the best of them has. */
+function mcpWarning(
+  servers: readonly string[],
+  looked: readonly AgentHarness[],
+  picked: AgentHarness | null,
+  { machine, lists }: { machine: string | null; lists: UserMcp["lists"] },
+): string | null {
+  if (servers.length === 0 || looked.length === 0) return null;
+  if (looked.some((id) => mcpServersIn(lists[id], servers) !== "lacks")) return null;
+  const named = (list: readonly string[]) => list.map((s) => `"${s}"`).join(", ");
+  // Several servers may each be on some machine, but a run needs them on the one it goes to.
+  const together = machine === null && servers.length > 1;
+  const where = machine ? ` on ${machine}` : together ? " on one machine" : "";
+  if (picked) {
+    const { label } = PROVIDERS[picked];
+    if (together) {
+      return `${label} doesn't have all of ${named(servers)}${where}: set up what's missing there, or choose Automatic.`;
+    }
+    const missing = servers.filter((server) => !lists[picked]?.includes(server));
+    const one = missing.length === 1;
+    return `${named(missing)} ${one ? "isn't" : "aren't"} installed in ${label}${where}: set ${one ? "it" : "them"} up there, or choose Automatic.`;
+  }
+  const them = servers.length === 1 ? "it" : "them";
+  const tried = looked.map((id) => PROVIDERS[id].label).join(", ");
+  return `No provider has ${named(servers)}${where} (looked in ${tried}): set ${them} up in one of them.`;
+}

@@ -495,6 +495,32 @@ describe("restore", { timeout: DISK_TEST_TIMEOUT }, () => {
     }
   });
 
+  it("restores a dump from when the board kept where each automation was last on, without that", () => {
+    const { s } = seed();
+    const dump = s.backup.dump();
+    const settings = [...dump.settings, { key: "sailLastPlaces", value_json: '{"custom:c1":{"places":[]}}' }];
+    const sail_settings = dump.sail_settings.map((row) => ({ ...row, last_on_at: "2026-12-01T00:00:00.000Z" }));
+    expect(sail_settings.length).toBeGreaterThan(0);
+    const dbPath = join(tempDir(), "data.sqlite");
+    restoreBoard(dbPath, {
+      ...dump,
+      settings,
+      sail_settings,
+      manifest: {
+        ...dump.manifest,
+        schemaVersion: "117_no_machine_skills.sql",
+        counts: { ...dump.manifest.counts, settings: settings.length },
+      },
+    });
+    const restored = openDatabase(dbPath);
+    try {
+      expect(createRepos(restored).sailSettings.all()).toHaveLength(sail_settings.length);
+      expect(createRepos(restored).settings.get("sailLastPlaces")).toBeUndefined();
+    } finally {
+      restored.close();
+    }
+  });
+
   it("rejects dumps from another app, format or a newer schema, and rolls back on a count mismatch", () => {
     const { s } = seed();
     const dump = s.backup.dump();

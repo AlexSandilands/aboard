@@ -619,3 +619,26 @@ export const useCortexPage = create<CortexPageState>()(
     },
   ),
 );
+
+/** Whether Needs you on the Automations page is unfolded, kept as it was left. */
+interface NeedsYouFoldState {
+  open: boolean;
+  setOpen: (open: boolean) => void;
+}
+
+export const useNeedsYouFold = create<NeedsYouFoldState>()(
+  persist(
+    (set) => ({
+      open: false,
+      setOpen: (open) => set({ open }),
+    }),
+    {
+      name: storageKey("needs-you"),
+      merge: (persisted, current) => ({
+        ...current,
+        open: (persisted as Partial<NeedsYouFoldState> | undefined)?.open === true,
+      }),
+      partialize: ({ open }) => ({ open }),
+    },
+  ),
+);

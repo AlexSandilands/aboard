@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { AgentHarness } from "./agentSessions.ts";
+import { providersOn } from "./providers.ts";
 
 // How much of each provider's subscription quota is left, read from its own CLI on this machine
 // (docs/features/plan-limits.md). Percentages are of the window's allowance used, 0 to 100.
@@ -44,7 +45,7 @@ export const ProviderLimits = z.object({
 });
 export type ProviderLimits = z.infer<typeof ProviderLimits>;
 
-/** GET /api/provider-limits: every enabled provider, in the user's Providers order. */
+/** GET /api/provider-limits: every enabled provider, in the Providers page's order. */
 export const ProviderLimitsResponse = z.object({
   providers: z.array(ProviderLimits),
   /** When Refresh may read again; null when it may now. */
@@ -58,13 +59,13 @@ export const PROVIDER_LIMITS_CACHE_MS = 5 * 60_000;
 export const PROVIDER_LIMITS_REFRESH_MS = 60_000;
 
 /**
- * The providers whose limits are read: every agent CLI switched on in Settings → Providers, in that order.
+ * The providers whose limits are read: every agent CLI switched on in Settings → Providers, in the page's order.
  * The server reads these and the Stats page lists them, so the two agree on what a section with nothing enabled is.
  */
 export const limitProviders = (settings: {
   providers: ReadonlyArray<{ id: string; enabled: boolean }>;
 }): AgentHarness[] =>
-  settings.providers.flatMap((p) => {
-    const harness = AgentHarness.safeParse(p.id);
-    return p.enabled && harness.success ? [harness.data] : [];
+  providersOn(settings).flatMap((id) => {
+    const harness = AgentHarness.safeParse(id);
+    return harness.success ? [harness.data] : [];
   });

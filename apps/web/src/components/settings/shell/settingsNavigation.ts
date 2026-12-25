@@ -1,6 +1,7 @@
 import { SAIL_ALL_RUNS } from "@repo/contracts";
 import { useNavigate, useRouter } from "@tanstack/react-router";
 import { useCallback } from "react";
+import { useRunsWindow } from "~/state/runsWindow";
 import { useSettingsNav } from "~/state/ui";
 import {
   automationOfTarget,
@@ -46,10 +47,11 @@ export function useOpenSettings() {
       const scope = scopeSearch(options.project === undefined ? current : options.project);
       useSettingsNav.getState().requestScroll(anchor ?? page, options.highlight);
       const at = { hash: anchor ?? "", hashScrollIntoView: false, replace: options.replace };
-      // The Automations page's Runs tab has a path of its own.
+      // The run history is a window over the Automations page, opened once the page is there: a move closes it.
       if (isRunsTarget(anchor)) {
-        const params = { automation: SAIL_ALL_RUNS };
-        void navigate({ to: "/settings/automations/runs/$automation", params, search: scope, ...at });
+        void navigate({ to: "/settings/$page", params: { page }, search: {}, replace: options.replace }).then(() =>
+          useRunsWindow.getState().show(SAIL_ALL_RUNS, scope),
+        );
         return;
       }
       const automation = automationOfTarget(anchor);

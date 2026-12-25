@@ -173,8 +173,8 @@ export const CustomAction = z.discriminatedUnion("kind", [
     /** Work on the branch of the task's open pull request when it has one, instead of a new branch. */
     onPrBranch: z.boolean().default(false),
     /**
-     * The provider whose MCP servers its tools name, over the board-wide choice (mcpProviderOf); absent follows the
-     * board. Only read when its tools name a server of the user's.
+     * The provider whose MCP servers its tools name; absent (Automatic), the one that has them (mcpProviderOf). Only
+     * read when its tools name a server of the user's.
      */
     mcpProvider: AgentHarness.optional(),
     /**

@@ -44,7 +44,6 @@ export const queryKeys = {
   sailRuns: (scope: SailRunsScope) => ["sailRuns", scope] as const,
   /** The full detection; also the prefix of the CLI-only one, so invalidating it refreshes both. */
   agentModels: ["agentModels"] as const,
-  userMcpServers: (provider: string) => ["providers", "mcpServers", provider] as const,
   sessionLaunchOptions: (taskId: string) => ["sessionLaunchOptions", taskId] as const,
   /** Where a task on Any machine would go if it started now (`["machinePick", taskId]`). */
   machinePick: (taskId: string) => ["machinePick", taskId] as const,

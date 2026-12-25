@@ -86,19 +86,6 @@ export function InfoHover({ label, children }: { label: string; children: ReactN
   );
 }
 
-/**
- * A row's status details on one compact line under its title: an optional badge, then the detail (a version, a path,
- * a scope). Long text wraps inside the line instead of pushing the control.
- */
-export function StatusLine({ badge, children }: { badge?: ReactNode; children?: ReactNode }) {
-  return (
-    <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 break-words">
-      {badge}
-      {children ? <span className="min-w-0 break-all">{children}</span> : null}
-    </span>
-  );
-}
-
 /** The muted heading above a card: an optional status before the title, an optional action at the end. */
 export function SettingsSectionHeader({
   title,
@@ -356,11 +343,14 @@ export function FoldedSettingsSection({
   title,
   summary,
   control,
+  holds,
   children,
 }: {
   id: string;
   title: string;
   summary?: ReactNode;
+  /** Ids of rows in it that aren't under its own id, for a link to one to open it too. */
+  holds?: readonly string[];
   control?: ReactNode;
   children: ReactNode;
 }) {
@@ -368,7 +358,11 @@ export function FoldedSettingsSection({
   const target = useSettingsNav((s) => s.scrollTarget);
   // A link to the section (or a row in it) lands inside the fold, so open it before the scroll runs.
   const [openedFor, setOpenedFor] = useState<number | null>(null);
-  if (target && target.nonce !== openedFor && (target.id === id || target.id.startsWith(`${id}.`))) {
+  if (
+    target &&
+    target.nonce !== openedFor &&
+    (target.id === id || target.id.startsWith(`${id}.`) || holds?.includes(target.id))
+  ) {
     setOpenedFor(target.nonce);
     if (!open) setOpen(true);
   }
@@ -398,13 +392,22 @@ export function FoldedSettingsSection({
 }
 
 /** An inline link to another setting: a page, section or row id (see `useOpenSettings`). */
-export function SettingsLink({ to, children }: { to: string; children: ReactNode }) {
+export function SettingsLink({
+  to,
+  project,
+  children,
+}: {
+  to: string;
+  /** The project whose own setting it is, for a row of the Projects page. */
+  project?: string;
+  children: ReactNode;
+}) {
   const openSettings = useOpenSettings();
   return (
     <button
       type="button"
       className="cursor-pointer rounded-sm text-foreground/80 underline underline-offset-2 outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
-      onClick={() => openSettings(to)}
+      onClick={() => openSettings(to, project ? { project } : {})}
     >
       {children}
     </button>

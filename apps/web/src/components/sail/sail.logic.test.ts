@@ -1,10 +1,11 @@
-import { clockTime, type SailAutomation, type SailRun, type SailStatus } from "@repo/contracts";
+import { clockTime, type SailAutomation, type SailOverview, type SailRun, type SailStatus } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
 import {
   boardModeToSave,
   boardSwitchValue,
   modeDescription,
-  restoreMode,
+  needsYouCounts,
+  needsYouLine,
   retryTitle,
   automationTitle,
   dismissableRun,
@@ -144,12 +145,18 @@ describe("board switch", () => {
   });
 });
 
-describe("restoreMode", () => {
-  it("brings back the last on-mode, else Preview for one that never ran, else On", () => {
-    expect(restoreMode({ lastOnMode: "on" }, false)).toBe("on");
-    expect(restoreMode({ lastOnMode: "preview" }, true)).toBe("preview");
-    expect(restoreMode({ lastOnMode: null }, false)).toBe("preview");
-    expect(restoreMode({ lastOnMode: null }, true)).toBe("on");
+describe("Needs you", () => {
+  const need = (kind: string) => ({ kind }) as unknown as SailOverview["needsYou"][number];
+
+  it("counts what went wrong, what waits for a yes and hints, and says so in a line", () => {
+    const counts = needsYouCounts({
+      autoPaused: [{}] as unknown as SailOverview["autoPaused"],
+      needsYou: ["failed_run", "setup", "automation_request", "pr_approval"].map(need),
+      hints: [{}] as unknown as SailOverview["hints"],
+    });
+    expect(counts).toEqual({ problems: 3, approvals: 2, suggestions: 1 });
+    expect(needsYouLine(counts)).toBe("3 problems · 2 waiting for your yes · 1 suggestion");
+    expect(needsYouLine({ problems: 1, approvals: 0, suggestions: 0 })).toBe("1 problem");
   });
 });
 

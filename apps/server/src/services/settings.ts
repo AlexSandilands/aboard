@@ -2,7 +2,7 @@ import { hostname } from "node:os";
 import {
   T3Access,
   AGENT_HARNESSES,
-  AgentHarness,
+  type AgentHarness,
   CliModel,
   cliEffortFor,
   CUSTOM_HANDOFFS_MAX,
@@ -34,7 +34,8 @@ import { PROVIDERS_DETECT_SEED_KEY } from "../db/codeMigrations.ts";
 import type { Repos } from "../db/repos/index.ts";
 import { AppError } from "../errors.ts";
 import { SAIL_ENGINE_KEY } from "./sail.ts";
-import { SAIL_IMPROVE_KEY, SAIL_LAST_PLACES_KEY } from "./sailKeys.ts";
+import { autoAfter, BOARD_ACCESS_AUTO_KEY } from "./access/boardAccess.ts";
+import { SAIL_IMPROVE_KEY, SKILLS_OFF_KEY } from "./sailKeys.ts";
 import type { Core, Effects } from "./core.ts";
 import { GENERAL_PROJECT_KEY } from "./projects.ts";
 import { applyTimeZone, keepingClock, storedTimeZone, TIME_ZONE_KEY } from "./timeZone.ts";
@@ -69,7 +70,6 @@ const DEFAULTS: StoredSettings = {
   reviewMaxRounds: DEFAULT_REVIEW_MAX_ROUNDS,
   headlessReviewEnabled: false,
   providers: [],
-  mcpProvider: null,
   handoffMenus: DEFAULT_HANDOFF_MENUS,
   customHandoffs: [],
   issueImportEnabled: true,
@@ -97,7 +97,7 @@ const DEFAULTS: StoredSettings = {
 export const EXPORTED_SETTINGS: ReadonlySet<string> = new Set<string>([
   SAIL_ENGINE_KEY,
   SAIL_IMPROVE_KEY,
-  SAIL_LAST_PLACES_KEY,
+  SKILLS_OFF_KEY,
   // Goes with the projects, so a restore doesn't make a second General.
   GENERAL_PROJECT_KEY,
   ...([
@@ -111,7 +111,6 @@ export const EXPORTED_SETTINGS: ReadonlySet<string> = new Set<string>([
     "reviewMaxRounds",
     "headlessReviewEnabled",
     "providers",
-    "mcpProvider",
     "handoffMenus",
     "customHandoffs",
     "issueImportEnabled",
@@ -147,6 +146,8 @@ export const RETIRED_EXPORTED_SETTINGS: ReadonlySet<string> = new Set([
   "issueImportBudgetUsd",
   "modelPriceOverrides",
   "modelPriceFetch",
+  "mcpProvider",
+  "sailLastPlaces",
 ]);
 
 /**
@@ -320,12 +321,6 @@ const storedTicketSystems = (stored: unknown): TicketSystem[] =>
       })
     : [];
 
-/** The stored board-wide provider for the user's own MCP servers, or null for one the board doesn't offer. */
-function storedMcpProvider(value: unknown): AgentHarness | null {
-  const parsed = AgentHarness.safeParse(value);
-  return parsed.success && providerOffered(parsed.data) ? parsed.data : null;
-}
-
 /** Stored settings over their defaults. Also read by summaries, which derive review state from max rounds. */
 export function loadSettings(repos: Repos): StoredSettings {
   const stored = repos.settings.all();
@@ -337,8 +332,6 @@ export function loadSettings(repos: Repos): StoredSettings {
     ) as unknown as StoredSettings),
     ticketSystems: storedTicketSystems(stored.get("ticketSystems")),
     operationModels: readOperationModels(stored.get("operationModels")),
-    // A hand edit that names no provider the board offers follows the only provider switched on, as unset does.
-    mcpProvider: storedMcpProvider(stored.get("mcpProvider")),
     timeZone: storedTimeZone(repos),
     modelProfiles: storedProfileList(stored.get("modelProfiles")),
     providers: storedProviderList(stored.get("providers")),
@@ -448,17 +441,12 @@ export function createSettingsService(
           repos.settings.set("headlessReviewEnabled", input.headlessReviewEnabled);
         }
         if (input.providers !== undefined) {
-          repos.settings.set(
-            "providers",
-            offeredProviderList(input.providers, load().providers).map(normalizeProvider),
-          );
+          const before = load();
+          const providers = offeredProviderList(input.providers, before.providers).map(normalizeProvider);
+          repos.settings.set("providers", providers);
+          const auto = repos.settings.all().get(BOARD_ACCESS_AUTO_KEY);
+          repos.settings.set(BOARD_ACCESS_AUTO_KEY, autoAfter(auto, before, { providers }));
           fx.providers();
-        }
-        if (input.mcpProvider !== undefined) {
-          if (input.mcpProvider !== null && !providerOffered(input.mcpProvider)) {
-            throw new AppError("VALIDATION", `${AGENT_HARNESSES[input.mcpProvider].label} can't be added yet`);
-          }
-          repos.settings.set("mcpProvider", input.mcpProvider);
         }
         if (input.handoffMenus !== undefined) {
           repos.settings.set("handoffMenus", { ...load().handoffMenus, ...input.handoffMenus });

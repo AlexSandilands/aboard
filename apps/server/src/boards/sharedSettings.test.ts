@@ -295,12 +295,18 @@ describe("Sail on a server with several boards", TIMEOUT, () => {
     expect(servicesOf(s, side).customAutomations.get(id).armedProjects[at.id]).toBeDefined();
   });
 
-  it("has a skill on every board, and drops a machine's choice of one that is deleted", async () => {
+  it("has a skill, and its switch, on every board", async () => {
     const { s, main, side } = await twoBoards();
     const heard = heardOn(contextOf(s, side));
     servicesOf(s, main).skills.add({ body: "---\nname: notes\ndescription: Take notes\n---\nTake notes." });
     expect(servicesOf(s, side).skills.get("notes").source).toBe("user");
     expect(heard).toEqual(["suggestions.changed", "skills.changed"]);
+    heard.length = 0;
+    servicesOf(s, main).skills.setOn("notes", false);
+    expect(servicesOf(s, side).skills.get("notes").on).toBe(false);
+    // An automation of that board's that names it says so.
+    expect(heard).toEqual(expect.arrayContaining(["skills.changed", "sail.changed"]));
+    expect(heard).not.toContain("settings.changed");
     servicesOf(s, side).skills.remove("notes");
     expect(servicesOf(s, main).skills.find("notes")).toBeNull();
   });
@@ -363,12 +369,13 @@ describe("what an agent asks for on an automation, on a server with several boar
     });
   });
 
-  describe("goes back where it was last on, never to every project of every board instead", TIMEOUT, () => {
-    const later = () => new Promise((resolve) => setTimeout(resolve, 5));
-    /** One that is on in a project of Side alone, and what each board would offer. */
-    const onInTool = async () => {
+  describe("goes on by a yes where it is in Preview, and never back on once it is switched off", TIMEOUT, () => {
+    const OFF = "It is off: switch it on in Settings → Automations, where its projects are picked";
+    const nowhere = { kind: "switch_on", everywhere: false, projects: [], boards: [], refusal: OFF };
+    /** One the user made, for a project of Side alone: in Preview there, as a new one starts. */
+    const inTool = async () => {
       const boards = await twoBoards();
-      const { s, main, side } = boards;
+      const { s, side } = boards;
       const at = project(s, side, "Tool");
       const { id } = servicesOf(s, side).customAutomations.create({
         name: "Notes",
@@ -378,269 +385,123 @@ describe("what an agent asks for on an automation, on a server with several boar
       const key = customAutomationKey(id);
       const set = (board: string, projectId: string | null, mode: "on" | "preview" | "off" | "inherit") =>
         servicesOf(s, board).sail.setScope(projectId ? "project" : "board", projectId, key, { mode });
-      set(side, at.id, "on");
       const request = (board: string) => servicesOf(s, board).automationRequests.get(id);
-      expect([request(main), request(side)]).toEqual([null, null]);
-      return { ...boards, at, id, set, request };
+      const approve = (board: string) => {
+        const { version } = request(board)!;
+        return asOwner(() => servicesOf(s, board).automationRequests.approve(id, version));
+      };
+      return { ...boards, at, id, key, set, request, approve };
     };
-    const THERE = 'It is for projects of the board "Side": say yes to it there';
-    const GONE = "Where it was on is archived or gone: switch it on where you want it in Settings → Automations";
 
-    it("when that project is archived, switched off before or not", async () => {
-      const { s, main, side, at, set, request } = await onInTool();
+    it("not where every project had it", async () => {
+      const { s, main, side, at, set, request, approve } = await inTool();
+      set(side, at.id, "inherit");
+      set(main, null, "on");
+      set(main, null, "off");
+      for (const board of [main, side]) {
+        expect(request(board)).toMatchObject(nowhere);
+        expect(() => approve(board)).toThrow(OFF);
+      }
+      expect(
+        servicesOf(s, side)
+          .sail.modes()
+          .filter((m) => m.mode === "on"),
+      ).toEqual([]);
+    });
+
+    it("not in the one project that had it, there or gone", async () => {
+      const { s, main, side, at, set, request, approve } = await inTool();
+      set(side, at.id, "on");
+      expect([request(main), request(side)]).toEqual([null, null]);
+      set(side, at.id, "off");
+      for (const board of [main, side]) {
+        expect(request(board)).toMatchObject(nowhere);
+        expect(() => approve(board)).toThrow(OFF);
+      }
+      // Left on, it counts for as long as its project is open.
+      set(side, at.id, "on");
       servicesOf(s, side).projects.update(at.id, { archived: true });
-      expect(request(main)).toMatchObject({ everywhere: false, refusal: THERE });
-      expect(request(side)).toMatchObject({ everywhere: false, projects: [], refusal: GONE });
+      for (const board of [main, side]) expect(request(board)).toMatchObject(nowhere);
       servicesOf(s, side).projects.update(at.id, { archived: false });
       expect([request(main), request(side)]).toEqual([null, null]);
-      set(side, at.id, "off");
-      expect(request(side)).toMatchObject({ everywhere: false, projects: [{ title: "Tool" }], refusal: null });
-      servicesOf(s, side).projects.update(at.id, { archived: true });
-      expect(request(main)).toMatchObject({ refusal: THERE });
-      expect(request(side)).toMatchObject({ everywhere: false, projects: [], refusal: GONE });
-    });
-
-    it("when that project is deleted, or its board is archived", async () => {
-      const { s, main, side, at, request } = await onInTool();
-      await s.host.archive(side);
-      expect(request(main)).toMatchObject({ everywhere: false, projects: [], boards: [], refusal: GONE });
-      await s.host.restore(side);
-      servicesOf(s, side).projects.delete(at.id);
-      for (const board of [main, side])
-        expect(request(board)).toMatchObject({ everywhere: false, projects: [], boards: [], refusal: GONE });
-    });
-
-    it("unless every project had it since", async () => {
-      const { main, side, at, set, request } = await onInTool();
-      set(side, at.id, "inherit");
-      await later();
-      set(main, null, "on");
-      set(main, null, "off");
-      for (const board of [main, side]) expect(request(board)).toMatchObject({ everywhere: true, refusal: null });
-      // On by itself there after that, it is that project's again.
-      await later();
-      set(side, at.id, "on");
-      set(side, at.id, "off");
-      expect(request(main)).toMatchObject({ everywhere: false, projects: [], refusal: THERE });
-      expect(request(side)).toMatchObject({ everywhere: false, projects: [{ title: "Tool" }], refusal: null });
-    });
-
-    it("unless every project had it after that project or epic was archived", async () => {
-      const { s, main, side, at, id, set, request } = await onInTool();
-      const services = servicesOf(s, side);
-      const everywhere = async () => {
-        await later();
-        set(main, null, "on");
-        await later();
-        set(main, null, "off");
-        for (const board of [main, side]) expect(request(board)).toMatchObject({ everywhere: true, refusal: null });
-      };
-      // Its own switch stays on, or in Preview, through all of it.
-      services.projects.update(at.id, { archived: true });
-      await everywhere();
-      services.projects.update(at.id, { archived: false });
-      set(side, at.id, "preview");
-      services.projects.update(at.id, { archived: true });
-      await everywhere();
-      services.projects.update(at.id, { archived: false });
-      set(side, at.id, "inherit");
-
-      const epic = services.tasks.create({ projectId: at.id, title: "Checkout", kind: "epic" });
-      services.sail.setScope("epic", epic.id, customAutomationKey(id), { mode: "on" }, at.id);
-      services.tasks.update(epic.id, { archived: true }, "user");
-      await everywhere();
-      services.tasks.update(epic.id, { archived: false }, "user");
-      services.tasks.delete([epic.id], {}, "user");
-      await everywhere();
-    });
-
-    it("when every project had it before that one did by itself, whatever becomes of that one", async () => {
-      const { s, main, side, at, id, set, request } = await onInTool();
-      const nowhere = { everywhere: false, projects: [], boards: [], refusal: GONE };
-      const everyProject = async (mode: "on" | "preview") => {
-        await later();
-        set(main, null, mode);
-        await later();
-        set(main, null, "off");
-        await later();
-      };
-      set(side, at.id, "inherit");
-      await everyProject("on");
-      expect(request(main)).toMatchObject({ everywhere: true, refusal: null });
-      set(side, at.id, "on");
-      set(side, at.id, "off");
-      expect(request(main)).toMatchObject({ everywhere: false, refusal: THERE });
-      await s.host.archive(side);
-      expect(request(main)).toMatchObject(nowhere);
-      await s.host.restore(side);
-      expect(request(main)).toMatchObject({ everywhere: false, refusal: THERE });
-
-      // Every project's again once they all had it since, and Tool's when its own switch outlasts theirs.
-      await everyProject("on");
-      for (const board of [main, side]) expect(request(board)).toMatchObject({ everywhere: true, refusal: null });
-      set(side, at.id, "on");
-      await everyProject("on");
       servicesOf(s, side).projects.delete(at.id);
       for (const board of [main, side]) expect(request(board)).toMatchObject(nowhere);
-
-      // Only previewed everywhere since: a yes then would switch on more than was on.
-      await everyProject("preview");
-      for (const board of [main, side]) expect(request(board)).toMatchObject(nowhere);
-      const again = await s.restart();
-      expect(servicesOf(again, main).automationRequests.get(id)).toMatchObject(nowhere);
     });
 
-    it("when that was before the server kept where, as it starts on this version", async () => {
-      const { s, main, side, at, id, set, request } = await onInTool();
-      set(side, at.id, "inherit");
-      set(main, null, "on");
-      set(main, null, "off");
-      await later();
-      set(side, at.id, "on");
-      set(side, at.id, "off");
-      expect(request(main)).toMatchObject({ refusal: THERE });
-      const { store } = s.host;
-      store.write(() => store.settings.delete("sailLastPlaces"));
-      const again = await s.restart();
-      servicesOf(again, side).projects.delete(at.id);
-      for (const board of [main, side]) {
-        const there = servicesOf(again, board).automationRequests.get(id);
-        expect(there).toMatchObject({ everywhere: false, projects: [], refusal: GONE });
-      }
-    });
-
-    it.each([
-      ["every project had it", true],
-      ["it was on nowhere else", false],
-    ])("not to a project it was only previewed in before that, though %s in between", async (_, between) => {
-      const { s, main, side } = await twoBoards();
-      const [site, tool] = [project(s, main, "Site"), project(s, side, "Tool")];
-      const { id } = servicesOf(s, main).customAutomations.create({
-        name: "Notes",
-        ...SCRIPT,
-        projectIds: [site.id],
-      } as never);
-      const set = (board: string, projectId: string | null, mode: "on" | "off" | "inherit") =>
-        servicesOf(s, board).sail.setScope(projectId ? "project" : "board", projectId, customAutomationKey(id), {
-          mode,
-        });
-      const request = (board: string) => servicesOf(s, board).automationRequests.get(id);
-      set(main, site.id, "inherit");
-      await later();
-      if (between) {
-        set(main, null, "on");
-        set(main, null, "off");
-        await later();
-      }
-      set(side, tool.id, "on");
-      set(side, tool.id, "off");
-      expect(request(main)).toMatchObject({ everywhere: false, projects: [], refusal: THERE });
-      expect(request(side)).toMatchObject({ everywhere: false, projects: [{ title: "Tool" }], refusal: null });
-      await s.host.archive(side);
-      expect(request(main)).toMatchObject({ everywhere: false, projects: [], refusal: GONE });
-      await s.host.restore(side);
-      servicesOf(s, side).projects.delete(tool.id);
-      for (const board of [main, side])
-        expect(request(board)).toMatchObject({ everywhere: false, projects: [], refusal: GONE });
-      // On there for real since, it is Site's.
-      set(main, site.id, "on");
-      set(main, site.id, "off");
-      expect(request(main)).toMatchObject({ everywhere: false, projects: [{ title: "Site" }], refusal: null });
-      expect(request(side)).toMatchObject({
-        everywhere: false,
-        projects: [],
-        refusal: 'It is for projects of the board "Main": say yes to it there',
-      });
-    });
-
-    it.each([
-      ["switched off", "off"],
-      ["left on", "on"],
-    ] as const)("not to the whole project after an epic of it alone, %s, is gone", async (_, last) => {
-      const { s, main, side, at, id, set, request } = await onInTool();
+    it("not in the one epic that had it", async () => {
+      const { s, main, side, at, key, set, request, approve } = await inTool();
       const { sail, tasks } = servicesOf(s, side);
       const epic = tasks.create({ projectId: at.id, title: "Checkout", kind: "epic" });
-      const setEpic = (mode: "on" | "off") => sail.setScope("epic", epic.id, customAutomationKey(id), { mode }, at.id);
       set(side, at.id, "off");
-      await later();
-      setEpic("on");
-      setEpic("off");
-      expect(request(side)).toMatchObject({ projects: [{ title: "Tool", epics: ["Checkout"] }], refusal: null });
-      setEpic(last);
-      const nowhere = { everywhere: false, projects: [], refusal: GONE };
-      tasks.delete([epic.id], {}, "user");
-      expect(request(side)).toMatchObject(nowhere);
-      expect(request(main)).toMatchObject({ everywhere: false, projects: [], refusal: THERE });
-      tasks.purge([epic.id], "user");
-      // Nor by a later write, which finds the project's older switch alone.
-      tasks.create({ projectId: at.id, title: "Another" });
-      for (const board of [main, side]) expect(request(board)).toMatchObject(nowhere);
+      sail.setScope("epic", epic.id, key, { mode: "on" }, at.id);
+      expect(request(side)).toBeNull();
+      sail.setScope("epic", epic.id, key, { mode: "off" }, at.id);
+      for (const board of [main, side]) {
+        expect(request(board)).toMatchObject(nowhere);
+        expect(() => approve(board)).toThrow(OFF);
+      }
+    });
+
+    it("not on a server its board was brought to", async () => {
+      const { s, main, side, at, id, set } = await inTool();
       set(side, at.id, "on");
       set(side, at.id, "off");
-      const [offered] = request(side)!.projects;
-      expect(offered).toMatchObject({ title: "Tool" });
-      expect(offered).not.toHaveProperty("epics");
-    });
-
-    it("to that project after it went from On to Preview, though every project had it before", async () => {
-      const { main, side, at, set, request } = await onInTool();
-      set(side, at.id, "inherit");
-      set(main, null, "on");
-      set(main, null, "off");
-      await later();
-      for (const mode of ["on", "preview", "off"] as const) set(side, at.id, mode);
-      expect(request(side)).toMatchObject({ everywhere: false, projects: [{ title: "Tool" }], refusal: null });
-      expect(request(main)).toMatchObject({ everywhere: false, projects: [], refusal: THERE });
-    });
-
-    it("after that project's board is restored alone on another server, from a backup", async () => {
-      const { s, main, side, at, id, set, request } = await onInTool();
-      set(side, at.id, "inherit");
-      const site = project(s, main, "Site");
-      set(main, null, "on");
-      set(main, null, "off");
-      await later();
-      set(main, site.id, "on");
-      set(main, site.id, "off");
-      servicesOf(s, main).projects.delete(site.id);
-      expect(request(main)).toMatchObject({ everywhere: false, projects: [], refusal: GONE });
       const dump = servicesOf(s, main).backup.dump();
       const other = await boardsServer({ role: "cortex", signIn: LOCAL_SIGN_IN });
       const services = servicesOf(other, other.host.defaultId());
       services.backup.restoreBoard(dump, { attachmentsFrom: null });
-      expect(services.automationRequests.get(id)).toMatchObject({ everywhere: false, projects: [], refusal: GONE });
+      expect(services.automationRequests.get(id)).toMatchObject(nowhere);
     });
 
-    it("to the open project it was on in, not to one in Preview that is archived", async () => {
-      const { s, side, at, set, request } = await onInTool();
-      const other = project(s, side, "Other");
-      set(side, at.id, "preview");
-      servicesOf(s, side).projects.update(at.id, { archived: true });
-      set(side, other.id, "on");
-      set(side, other.id, "off");
-      expect(request(side)).toMatchObject({ everywhere: false, projects: [{ title: "Other" }], refusal: null });
+    it("in the epic it is in Preview in", async () => {
+      const { s, side, at, key, set, request, approve } = await inTool();
+      const { sail, tasks } = servicesOf(s, side);
+      const epic = tasks.create({ projectId: at.id, title: "Checkout", kind: "epic" });
+      set(side, at.id, "off");
+      sail.setScope("epic", epic.id, key, { mode: "preview" }, at.id);
+      expect(request(side)).toMatchObject({ projects: [{ title: "Tool", epics: ["Checkout"] }], refusal: null });
+      approve(side);
+      expect(request(side)).toBeNull();
+      expect(sail.modes().find((m) => m.scopeId === epic.id)).toMatchObject({ mode: "on" });
     });
 
-    it("on each board where it was, one in Preview on both too", async () => {
-      const { s, main, side, at, id, set, request } = await onInTool();
+    it("on each board where it is in Preview, for its own projects", async () => {
+      const { s, main, side, at, set, request, approve } = await inTool();
       const here = project(s, main, "Site");
-      set(side, at.id, "preview");
-      expect(request(main)).toMatchObject({ everywhere: false, projects: [], refusal: THERE });
+      const there = 'It is for projects of the board "Side": say yes to it there';
+      expect(request(main)).toMatchObject({ everywhere: false, projects: [], refusal: there });
       set(main, here.id, "preview");
       expect(request(side)).toMatchObject({ everywhere: false, projects: [{ title: "Tool" }], refusal: null });
-      const { version, ...asked } = request(main)!;
-      expect(asked).toMatchObject({ everywhere: false, projects: [{ title: "Site" }], refusal: null });
-      asOwner(() => servicesOf(s, main).automationRequests.approve(id, version));
+      expect(request(main)).toMatchObject({ everywhere: false, projects: [{ title: "Site" }], refusal: null });
+      approve(main);
       expect(request(main)).toBeNull();
       // Side's own is still in Preview, and a yes there is still to give.
       expect(request(side)).toMatchObject({ projects: [{ title: "Tool" }], refusal: null });
+      servicesOf(s, side).projects.update(at.id, { archived: true });
+      set(main, here.id, "off");
+      expect(request(side)).toMatchObject(nowhere);
     });
 
     it("everywhere when it is in Preview everywhere, with one project in Preview by itself", async () => {
-      const { main, side, at, set, request } = await onInTool();
-      set(side, at.id, "preview");
+      const { main, side, set, request, approve } = await inTool();
       set(main, null, "preview");
       for (const board of [main, side]) expect(request(board)).toMatchObject({ everywhere: true, refusal: null });
+      approve(side);
+      expect([request(main), request(side)]).toEqual([null, null]);
+    });
+
+    it("with a change to one that is off, which stays off", async () => {
+      const { s, main, side, at, id, set, request, approve } = await inTool();
+      set(side, at.id, "off");
+      asRequester(by, () =>
+        servicesOf(s, main).automationRequests.propose({
+          ...(draft({ action: { kind: "shell", command: "false" } }) as object),
+          replaces: id,
+        } as never),
+      );
+      expect(request(main)).toMatchObject({ kind: "change", live: false, refusal: null });
+      expect(approve(main).action).toMatchObject({ command: "false" });
+      for (const board of [main, side]) expect(request(board)).toMatchObject(nowhere);
     });
   });
 });
@@ -737,7 +598,7 @@ describe("the first start with one set of settings", TIMEOUT, () => {
       for (const key of ["settingsShared", "sailSwitches", "providers"]) store.settings.delete(key);
     });
     store.close();
-    const row = { lastOnMode: null, lastOnAt: null, config: {}, updatedAt: "2026-01-01T00:00:00.000Z" };
+    const row = { lastOnMode: null, config: {}, updatedAt: "2026-01-01T00:00:00.000Z" };
     const custom = (id: string, name: string) => ({
       id,
       name,

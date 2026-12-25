@@ -9,7 +9,6 @@ interface SettingRow {
   config_json: string;
   updated_at: string;
   last_on_mode: SailOnMode | null;
-  last_on_at: string | null;
 }
 
 const toSetting = (r: SettingRow): SailSetting => ({
@@ -20,7 +19,6 @@ const toSetting = (r: SettingRow): SailSetting => ({
   mode: r.mode,
   config: JSON.parse(r.config_json || "{}") as Record<string, unknown>,
   lastOnMode: r.last_on_mode ?? null,
-  lastOnAt: r.last_on_at ?? null,
   updatedAt: r.updated_at,
 });
 
@@ -43,12 +41,11 @@ export function createSailSettingsRepo(sql: Sql) {
     },
     upsert(s: SailSetting): void {
       sql.run(
-        `INSERT INTO sail_settings (scope_kind, scope_id, automation, mode, config_json, updated_at, last_on_mode,
-           last_on_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        `INSERT INTO sail_settings (scope_kind, scope_id, automation, mode, config_json, updated_at, last_on_mode)
+         VALUES (?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT (scope_kind, scope_id, automation)
          DO UPDATE SET mode = excluded.mode, config_json = excluded.config_json, updated_at = excluded.updated_at,
-           last_on_mode = excluded.last_on_mode, last_on_at = excluded.last_on_at`,
+           last_on_mode = excluded.last_on_mode`,
         s.scopeKind,
         s.scopeId ?? "",
         s.automation,
@@ -56,7 +53,6 @@ export function createSailSettingsRepo(sql: Sql) {
         JSON.stringify(s.config),
         s.updatedAt,
         s.lastOnMode ?? null,
-        s.lastOnAt ?? null,
       );
     },
     delete(kind: SailScopeKind, id: string | null, automation: string): void {

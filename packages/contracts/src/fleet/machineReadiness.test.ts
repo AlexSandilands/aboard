@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   cliSessionAvailability,
   cliSessionsBlocked,
+  type AutomationInUse,
   configuredProviders,
   machineReadiness,
   type ProvidersInUseSettings,
@@ -241,6 +242,23 @@ describe("the providers a machine checks", () => {
     expect(configuredProviders(t3, [run("auto")])).toEqual(["t3-code", "claude-code"]);
     expect(configuredProviders({ ...t3, handoffMenus: { ...menusOff, "t3-code": true } }, [])).toEqual([
       "t3-code",
+      "claude-code",
+    ]);
+  });
+
+  it("count every provider that has the MCP servers an automation names on some machine, unless its model says", () => {
+    const menusOff = { "t3-code": false, "claude-code": false, codex: false, "copilot-cli": false, antigravity: false };
+    const none = settings({ handoffMenus: menusOff });
+    const run = (codex: string[], choice: AutomationInUse["choice"] = null): AutomationInUse => ({
+      operation: "customDetached",
+      choice,
+      needs: ["userMcp"],
+      mcp: { userMcp: { servers: ["jira"], lists: { "claude-code": ["jira"], codex } } },
+      runner: "headless",
+    });
+    expect(configuredProviders(none, [run(["jira"])])).toEqual(["claude-code", "codex"]);
+    expect(configuredProviders(none, [run([])])).toEqual(["claude-code"]);
+    expect(configuredProviders(none, [run(["jira"], { provider: "claude-code", model: "opus" })])).toEqual([
       "claude-code",
     ]);
   });

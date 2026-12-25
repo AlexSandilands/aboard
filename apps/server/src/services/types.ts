@@ -56,6 +56,7 @@ import type { ApprovalsService } from "./approvals.ts";
 import type { AttachmentsService } from "./attachments.ts";
 import type { SailService } from "./sail.ts";
 import type { ImageCopiesService } from "./imageCopies.ts";
+import type { BoardAccessService } from "./access/boardAccess.ts";
 import type { GithubBotsService } from "./access/githubBots.ts";
 import type { SecretsService } from "./access/secrets.ts";
 import type { BackupService } from "./backup/index.ts";
@@ -118,6 +119,8 @@ export interface Services {
   serverSecrets: SecretsService;
   /** The bot accounts of the GitHub Apps this server was ever connected to. */
   githubBots: GithubBotsService;
+  /** What Cortex added to each machine's agent CLIs. */
+  boardAccess: BoardAccessService;
   backup: BackupService;
   sail: SailService;
   recurring: RecurringService;

@@ -1,5 +1,6 @@
 import {
   taskLabel,
+  CLOUD_MCP_NAME,
   clampRuntimeMode,
   customHandoffWritesCode,
   isFollowUpThread,
@@ -244,7 +245,7 @@ function TaskLaunchContent({
       ? {
           label: `${taskLabel(task)} ${task.title}`,
           // The hand-off's own text: it has no planning variant, so there is no Plan with me.
-          promptFor: () => renderCustomHandoffPrompt(preset, task, boardUrl(), pastedMcpName()),
+          promptFor: () => renderCustomHandoffPrompt(preset, task, boardUrl(), CLOUD_MCP_NAME),
           planToggle: false,
           initialPlan: false,
           successDescription: `${taskLabel(task)} is linked to the new thread.`,
@@ -262,8 +263,8 @@ function TaskLaunchContent({
               mode: epic ? "orchestrate" : followup ? "followup" : plan ? "plan" : "work",
               linkedThread: true,
               epicBranch,
-              // A T3 Code thread runs on the user's own setup.
-              mcpName: pastedMcpName(),
+              // The machine that starts the thread puts in the name its agent has the board under (withBoardServerName).
+              mcpName: CLOUD_MCP_NAME,
             }),
           planToggle: !epic && !followup,
           // An epic has no suggested model, so it starts on T3's default model, which is also what planning uses.

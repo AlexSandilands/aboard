@@ -43,12 +43,12 @@ above instead.
 | **Workflow** | **Projects**                                  | Your projects in a list, with the archived ones below. For the one you pick: its name, icon, repository, where it runs, its planning and review, its checks, and archive, move or delete                                                                         |
 |              | **Tasks**                                     | The [planning skill](using-the-board.md#planning-several-tasks-at-once), [local review](local-review.md) and its models, recently deleted tasks and how long they are kept                                                                              |
 |              | **Source control & issues**                   | [GitHub](hosting.md#github) and your [issue trackers](#issue-trackers) in one list, and [importing issues](importing-issues.md)                                                                                                                                                                                     |
-| **Agents**   | [**Providers**](#providers)                   | Which agents your machines use                                                                                                                                                                                                                                       |
-|              | [**Models**](#models)                         | The Light, Standard and Deep tiers and custom models picked by a task label, Operations (the model each kind of run uses)                                                                                                                              |
+| **Agents**   | [**Providers**](#providers)                   | Which agents your machines use, and connecting them to the board                                                                                                                                                                                                                                       |
+|              | [**Models**](#models)                         | The Light, Standard and Deep tiers with what runs on each, and custom models picked by a task label                                                                                                                              |
 |              | [**Skills**](#skills)                         | The skills every machine's agents get, and [suggested changes](#suggested-changes)                                                                                                                                                                                   |
 |              | **Custom hand-offs**                          | Your own saved prompts for the hand-off menu ([using the board](using-the-board.md#custom-hand-offs))                                                                                                                                                                |
-| **Sail**     | [**Automations**](sail.md)                    | Status, Needs you, and every automation and [your own](custom-automations.md) in one list; the **Runs** tab has the [run history](sail.md#run-history)                                                                                                               |
-|              | [**Agent controls**](sail.md#limits)          | How many agents run at once, and the defaults for agent runs                                                                                                                                                                                                                     |
+| **Sail**     | [**Automations**](sail.md)                    | Status, Needs you, and every automation and [your own](custom-automations.md) in one list; **Runs** opens the [run history](sail.md#run-history)                                                                                                               |
+|              | [**Agent controls**](sail.md#limits)          | How many agents run at once, where they run, their time limit and T3 Code access                                                                                                                                                                                                                     |
 | **Server**   | [**Cortex**](fleet.md)                        | Cortex and its machines on a map or in a list, each machine's settings, its [time zone](hosting.md#its-time-zone), and [moving the server](hosting.md#moving-your-server)                                                                                                                                      |
 |              | [**Sign-in & devices**](hosting.md#your-devices) | How you sign in, where you're signed in, and the apps you connected                                                                                                                                                                                         |
 |              | [**Boards**](boards.md)                       | Your boards, and board files                                                                                                                                                                                                                                         |
@@ -164,64 +164,64 @@ models it runs; pick one to edit it on the right.
 - **Tiers**: a description (named in copied prompts), then one row per provider you switched on with the
   model and effort a session starts on when a task suggests that tier (**Default model** leaves the provider's
   default). **Preferred provider** is the one headless runs on that tier try first; with **First that can**, or when it
-  can't do the job, the first able provider in the Providers list runs it.
+  can't do the job, the first able one on the **Providers** page runs it.
 - **Custom models**: **Add model** adds one: a name, the task labels that pick it whatever the task's tier, and the
   same per-provider rows.
-- **Operations**: the model for each kind of run, in three groups: Review (the reviewer subagent, the board reviewer,
-  PR review and fixes), Sail (task runs, Orchestrate, Improve automations, custom automations) and Board tools (new
-  sessions, issue import, Ask). **Default** keeps the built-in choice. Under each row is what it resolves to right now,
-  on which provider and why, or why nothing can run it. Until a Claude Code, Codex or Antigravity provider is switched
-  on, nothing here can run, so the rows are greyed out under one note saying so. A project (under **Projects**)
-  and a task can still pick their own reviewer, and
-  each automation its own Model.
+- **Used by**, under each tier, says what runs on it, each with a link to where that is picked: an automation, local review,
+  issue import, a project's reviewers, a custom hand-off. An automation's model is on its own page ([Sail](sail.md#how-agents-run)); a project (under
+  **Projects**) and a task can still pick their own reviewer.
 
 ## Providers
 
-**Providers** has a switch for each agent your machines may use for the board's tasks: Claude Code, Codex,
-Antigravity and T3 Code. Until one is on, Sail starts no task, and Models and Operations stay hidden. Each CLI is
-installed and signed in on the machine itself: its status under **Settings → Cortex** says
-which are ready there, and connects the machine's T3 Code ([T3 Code](t3-code.md)).
+**Providers** lists the agents your machines may use for the board's tasks: Claude Code, Codex, Antigravity and T3 Code, each
+with a switch, its version and how it stands. Until one is on, Sail starts no task, and **Models** stays hidden. Pick one to set
+it up on the right:
 
-Every provider you switch on runs every job it can, with nothing to accept. Where one keeps a safeguard only in part, a
-note under its name says so. Codex's: it can't confine its file reads, so text anyone can write (a pull request, an
-issue, a repository's files) could make it copy a local file into what it returns, such as a review the board posts.
+- **Machines** (**Connection** with one machine): whether the machine has its CLI, which version, and whether it is signed in
+  there. A CLI is installed and signed in on the machine itself. Type a **command** or path only when the
+  machine should run another than the one on its PATH. For T3 Code, paste a pairing link once per machine and choose **Connect**
+  ([T3 Code](t3-code.md)).
+- **Board access**: whether the agents you start yourself, and T3 Code threads that run on it, can read and update your tasks.
+  Switching a provider on adds the board's **MCP server** and its [**skills**](#skills) on each machine that has it, one that
+  joins later too. **Connect** does it where that hasn't happened: on a provider that was on before an update, or where you took
+  the board out by hand. It runs the provider's own command, which is under **Or run the command yourself**. A board you switched off in the
+  provider's own config doesn't count as connected; the page says how to switch it on again. Switching the
+  provider off takes out again what the board put in, never an entry of your own or your other MCP servers. T3 Code has no
+  access of its own: a thread uses that of the agent it runs.
+- **In the app**: **Show in hand-off menus**, whether its "New … session" (or "New T3 Code thread") is offered on tasks and
+  lanes. For T3 Code also **Open thread links in**, the desktop app or the browser, and **Let agents start threads**: whether an
+  agent orchestrating an epic may start its tasks in new T3 threads or CLI sessions on your machines, and message those threads.
 
-Below the switches, **Menus and links** holds what is the same on every machine:
+**Rescan** asks every connected machine again. A machine that is offline shows its last report with how old it is, and one that
+runs an older version says it needs an update.
 
-- **Show in hand-off menus**, per provider: whether its "New … session" (or "New T3 Code thread") is offered on tasks
-  and lanes.
-- **Open thread links in** and **Let agents start threads**, for T3 Code: whether "Open in T3 Code" goes to the
-  desktop app or the browser, and whether an agent orchestrating an epic may start its tasks in new T3 threads or CLI sessions on your machines, and
-  message those threads.
-- **Your own MCP servers**: the provider that runs work needing an MCP server you set up yourself. Without it, such
-  work (a custom automation whose tools name your own server) runs on the only provider switched on, and with several
-  on it refuses and says so.
-
-**On each machine** then has a card per machine, this computer first, saying what that machine last reported and
-when: for each provider you switched on, whether its CLI was found and its version, whether the board's MCP server is
-added to it (with the command to add it when it isn't), how many models it lists and the MCP servers you set up in it.
-**CLI path** is set for that machine only; until you set one there, the machine keeps the path it has, and once you
-have, leaving it empty runs the CLI from the PATH there. A machine that is offline is greyed out, read-only, and shows
-its last report with how old it is; one that didn't answer says why, and one that runs an
-older version offers **Update**. **Rescan** on a card asks that machine again; **Rescan all** asks every connected
-one.
+Every provider you switch on runs every job it can, with nothing to accept. Where one keeps a safeguard only in part, its page
+says so. Codex's: it can't confine its file reads, so text anyone can write (a pull request, an issue, a repository's files)
+could make it copy a local file into what it returns, such as a review the board posts.
 
 Editing a custom automation or a recurring rule opens it as a page of its own; the top bar shows where
 you are (**Sail / Automations / Recurring task: Dependency bumps**), and **Esc** or **Cancel** goes back to the list.
 
 ## Skills
 
-**Skills** lists the skills the board installs on every machine, in the skills folder of each agent you
-switched on: **Built in** (the workflow, writing automations, planning and review, which change with each update),
-**Yours** and **From automations** (the skill an automation you imported or said yes to brought). **Add skill** takes
-a `SKILL.md` you paste or pick. Pick a skill to read or edit its text; **On each machine** switches it off on one, or
-gives it that machine's own text.
+**Skills** lists the skills the board installs on every machine, in the skills folder of each agent you switched on. The icon's
+colour says where one came from: **Built in** (the workflow, writing automations, planning and review), **Yours**, or **From
+automations** (the skill an automation you imported or said yes to brought). **Add skill** takes a `SKILL.md` you paste or
+pick.
 
-**Machines** says how each one stands: **Up to date**, or how many skills **differ** because someone changed the copy
-on that machine. The board never writes over such a copy unless you choose **Overwrite** for it. **Sync now** sends the
-skills at once; otherwise a machine gets them when it connects and after any change. A skill you delete, or switch off
-on a machine, is taken away there unless it was changed by hand. For agents that read no skills, **Copy snippet** copies
-the `AGENTS.md` snippet.
+- **Its switch** has it on every machine or on none. A custom automation that names one that is off says so and doesn't run
+  until you switch it on again. Reviews, planning and Sail's own automations go on using the skill you chose for them.
+- **Instructions** opens its text in the code editor. A built-in one is read-only, since each update replaces it: **Duplicate**
+  makes a copy that is yours to change.
+- **Used by** says what names it, with links.
+- **Machines** says how each one stands. A built-in skill changed by hand on a machine is put right at the next sync. For one of
+  yours you choose: **Use the server's** writes over that copy, and **Keep that version** makes it the skill on every machine.
+  Changed in two agents on one machine, such as Claude Code and Codex, it has a **Keep** for each.
+- **Delete** is for your own and those from automations. A deleted skill is taken away on each machine unless it was changed
+  there by hand.
+
+**Sync now** sends the skills at once; otherwise a machine gets them when it connects and after any change. For agents that read
+no skills, **Copy snippet** copies the `AGENTS.md` snippet.
 
 ## Appearance
 

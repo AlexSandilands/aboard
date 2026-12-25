@@ -198,8 +198,8 @@ describe("plan limits service", () => {
       },
     });
     expect((await service.read()).providers.map((p) => [p.provider, p.status, p.message])).toEqual([
-      ["antigravity", "error", "agy isn't on PATH."],
       ["copilot-cli", "unsupported", "Copilot CLI doesn't report its quota, so there is nothing to show."],
+      ["antigravity", "error", "agy isn't on PATH."],
     ]);
     expect(t.calls).toEqual([]);
   });

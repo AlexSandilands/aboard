@@ -1,54 +1,32 @@
-// The Operations list on the Models page: its groups, each operation's description, and the rows its picker offers at
-// board level. Which model an operation runs on is the operation resolver (packages/contracts/src/operations.ts).
+// The model settings of the kinds of run: what each is, and the rows its picker offers. Each is on the page of what it is
+// for (OpModelRow). Which model an operation runs on is the operation resolver (packages/contracts/src/operations.ts).
 import {
   INHERIT,
   OPERATIONS,
+  type BoardOperationId,
   type ModelChoice,
-  type OperationId,
   type OperationModels,
   type OperationSettings,
 } from "@repo/contracts";
 import { inheritDetail } from "./choicePicker.logic";
 
-export interface OperationGroup {
-  id: "review" | "sail" | "board";
-  title: string;
-  operations: readonly OperationId[];
-}
-
-/** The page's groups, in order; every operation is in one. */
-export const OPERATION_GROUPS: readonly OperationGroup[] = [
-  { id: "review", title: "Review", operations: ["reviewer", "boardReviewer", "prReview", "prFix"] },
-  {
-    id: "sail",
-    title: "Sail",
-    operations: ["taskRun", "orchestrate", "improve", "customTask", "customDetached"],
-  },
-  { id: "board", title: "Board tools", operations: ["launch", "issueImport", "ask", "projectChecklist"] },
-];
-
 /** What each operation is, in a line under its name. */
-export const OPERATION_DESCRIPTIONS: Record<OperationId, string> = {
+export const OPERATION_DESCRIPTIONS: Record<BoardOperationId, string> = {
   taskRun: "Sail's agent working on a task: Start planned tasks, Unstick and Orchestrate's restarts.",
-  launch: "A new T3 Code thread or CLI session started from a task's hand-off menu.",
   reviewer: "The subagent the implementing agent starts for a local review round.",
   boardReviewer: "The board's own read-only review, for a round no agent picks up.",
   prReview: "Review PRs: reads a pull request and posts its review on GitHub.",
   prFix: "Fix PRs: works on a pull request's failed checks, conflicts and review comments.",
   orchestrate: "Orchestrate's check over a project's work every few minutes.",
   improve: "Improve automations: the weekly audit that suggests changes to prompts and skills.",
-  customTask: "A custom automation's agent that works on a task.",
-  customDetached: "A custom automation's agent that runs on a schedule, with no task.",
   issueImport: "Fills in a task pasted as a ticket or GitHub issue URL.",
-  ask: "The Ask box in settings search.",
-  projectChecklist: "Reads a project's repository once to propose the checks it needs on each machine.",
 };
 
-/** The settings target of an operation's row. */
-export const operationTarget = (op: OperationId) => `agents.operations.${op}`;
+/** The settings target of an operation's row, on whichever page has it. */
+export const operationTarget = (op: BoardOperationId) => `agents.operations.${op}`;
 
 /** The board's models without one operation's, so its default shows through. */
-const withoutBoard = (settings: OperationSettings, op: OperationId): OperationSettings => {
+const withoutBoard = (settings: OperationSettings, op: BoardOperationId): OperationSettings => {
   const { [op]: _gone, ...rest } = settings.operationModels;
   return { ...settings, operationModels: rest };
 };
@@ -59,7 +37,7 @@ const withoutBoard = (settings: OperationSettings, op: OperationId): OperationSe
  * inherit is what Default already is, so it isn't offered twice.
  */
 export function boardPickerRows(
-  op: OperationId,
+  op: BoardOperationId,
   settings: OperationSettings,
 ): {
   unset: { label: string; detail: string | null };
@@ -75,7 +53,7 @@ export function boardPickerRows(
 }
 
 /** The value a board-level picker shows: what is saved, with inherit read as Default where that is what it means. */
-export function boardPickerValue(op: OperationId, models: OperationModels): ModelChoice | null {
+export function boardPickerValue(op: BoardOperationId, models: OperationModels): ModelChoice | null {
   const saved = models[op] ?? null;
   if (saved === INHERIT && !(OPERATIONS[op].taskScoped && OPERATIONS[op].default !== INHERIT)) return null;
   return saved;
@@ -83,6 +61,6 @@ export function boardPickerValue(op: OperationId, models: OperationModels): Mode
 
 /** What saving a pick sends: null removes the board's setting, so the operation's default applies. */
 export const boardUpdate = (
-  op: OperationId,
+  op: BoardOperationId,
   next: ModelChoice | null,
-): Partial<Record<OperationId, ModelChoice | null>> => ({ [op]: next });
+): Partial<Record<BoardOperationId, ModelChoice | null>> => ({ [op]: next });

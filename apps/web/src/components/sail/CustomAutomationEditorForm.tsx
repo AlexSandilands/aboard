@@ -210,11 +210,11 @@ export function CustomAutomationEditorForm({
         {isNew ? (
           step === REVIEW_STEP ? (
             <>
-              <Button variant="outline" disabled={pending} onClick={() => save(true)}>
-                Save and turn on
-              </Button>
-              <Button disabled={pending} onClick={() => save(false)}>
+              <Button variant="outline" disabled={pending} onClick={() => save(false)}>
                 Save in Preview
+              </Button>
+              <Button disabled={pending} onClick={() => save(true)}>
+                Save and turn on
               </Button>
             </>
           ) : null

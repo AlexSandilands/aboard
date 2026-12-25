@@ -259,7 +259,6 @@ describe("a cloud server's routes", () => {
     expect(await (await h.request("/api/fleet/providers")).json()).toEqual({ machines: [] });
     expect(await (await h.request("/api/agent-models")).json()).toEqual({ harnesses: [] });
     expect(await (await h.request("/api/providers")).json()).toMatchObject({ providers: [] });
-    expect(await (await h.request("/api/providers/claude-code/mcp-servers")).json()).toEqual({ servers: null });
     expect((await h.request("/api/fleet/providers?parts=nope")).status).toBe(400);
   });
 

@@ -1,23 +1,16 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import {
-  builtinSkills,
-  customAutomationKey,
-  SKILLS_SYNC_MAX,
-  type CustomAutomation,
-  type SailSetting,
-} from "@repo/contracts";
+import { builtinSkills, customAutomationKey, SKILLS_SYNC_MAX } from "@repo/contracts";
 import { openDatabase, transaction, type Db } from "../db/database.ts";
 import { createRepos, type Repos } from "../db/repos/index.ts";
 import { createSettingsRepo } from "../db/repos/settings.ts";
 import { createSql } from "../db/repos/sql.ts";
 import { messageOf, type Logger } from "../integrations/util.ts";
 import { replaceSharedRows, sharedRowsOf } from "../services/backup/shared.ts";
-import { SAIL_LAST_PLACES_KEY } from "../services/sailKeys.ts";
+import { SKILLS_OFF_KEY } from "../services/sailKeys.ts";
 import { SHARED_SETTINGS } from "../services/settingOwners.ts";
 import { switchesFollowed } from "../services/sharedRepos.ts";
-import { addPlaces, switchHistory, type LastPlaces } from "../services/switchHistory.ts";
 import { SERVER_DB_FILE } from "./onDisk.ts";
 import type { ServerStore } from "./store.ts";
 
@@ -49,31 +42,12 @@ export function sharedIsSet(store: Pick<Server, "db">): boolean {
   const { settings, sail_settings, sail_custom, skills } = sharedRowsOf(store.db);
   return (
     sail_settings.length + sail_custom.length + skills.length > 0 ||
-    settings.some(
-      ({ key, value_json }) =>
-        SHARED_SETTINGS.includes(String(key)) &&
-        value_json !== "[]" &&
-        // Kept by the server itself, of automations that may be gone.
-        key !== SAIL_LAST_PLACES_KEY,
-    )
+    settings.some(({ key, value_json }) => SHARED_SETTINGS.includes(String(key)) && value_json !== "[]")
   );
 }
 
-const lastPlacesIn = (settings: Pick<Repos["settings"], "get">): Record<string, LastPlaces> =>
-  (settings.get(SAIL_LAST_PLACES_KEY) as Record<string, LastPlaces> | undefined) ?? {};
-
-/**
- * Where an automation a board brings was last on, as its server noted it, or by its switches. For every project is
- * nowhere here: that switch stays behind, and what is left to go by would be where it was on before.
- */
-function broughtPlaces(repos: Repos, custom: CustomAutomation, rows: readonly SailSetting[]): LastPlaces | null {
-  const noted = lastPlacesIn(repos.settings)[customAutomationKey(custom.id)];
-  if (noted) return noted;
-  const last = switchHistory(repos).lastOn(custom, rows);
-  if (!last) return null;
-  const everywhere = last.by.some((row) => row.scopeKind === "board");
-  return { mode: last.mode, places: everywhere ? [] : last.by.map((row) => row.scopeId!) };
-}
+const offIn = (settings: Pick<Repos["settings"], "get">): string[] =>
+  (settings.get(SKILLS_OFF_KEY) as string[] | undefined) ?? [];
 
 /**
  * Adds what a board brought to a server that has its settings already: the custom automations and the skills whose names
@@ -84,24 +58,18 @@ function broughtPlaces(repos: Repos, custom: CustomAutomation, rows: readonly Sa
 export function addShared(store: Server, board: Db, added: Set<string>): void {
   const repos = createRepos(board);
   store.write(() => {
-    const places = lastPlacesIn(store.settings);
     for (const custom of repos.sailCustom.all()) {
       const key = customAutomationKey(custom.id);
       if (!added.has(custom.id)) {
         if (store.sailCustom.get(custom.id) || store.sailCustom.byName(custom.name)) continue;
         store.sailCustom.insert(custom);
         added.add(custom.id);
-        // What is noted under its id is of a time this server had it before, and deleted it.
-        delete places[key];
       }
       const rows = repos.sailSettings.all().filter((row) => row.automation === key);
-      const last = broughtPlaces(repos, custom, rows);
-      if (last) places[key] = addPlaces(places[key], last);
       transaction(board, () => {
         for (const row of rows) if (row.scopeKind !== "board") repos.sailSettings.upsert({ ...row, mode: "off" });
       });
     }
-    store.settings.set(SAIL_LAST_PLACES_KEY, places);
     const names = new Set([...builtinSkills(), ...store.skills.all()].map((skill) => skill.name.toLowerCase()));
     for (const skill of repos.skills.all()) {
       if (names.has(skill.name.toLowerCase()) || names.size >= SKILLS_SYNC_MAX) continue;
@@ -110,6 +78,9 @@ export function addShared(store: Server, board: Db, added: Set<string>): void {
       // Built-in ones have no row, and a row says when it was written.
       const source = skill.source as "user" | "automation";
       store.skills.put({ ...skill, source, automationId: by, updatedAt: skill.updatedAt! });
+      if (offIn(repos.settings).includes(skill.name)) {
+        store.settings.set(SKILLS_OFF_KEY, [...offIn(store.settings), skill.name].sort());
+      }
     }
   });
 }

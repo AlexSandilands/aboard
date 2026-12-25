@@ -78,8 +78,8 @@ function setup(
     listServers?: () => Promise<string[] | ClaudeMcpListing>;
     /** The MCP servers each provider's CLI lists (listUserMcpServers); unknown (null) by default. */
     installed?: Partial<Record<AgentHarness, string[] | null>>;
-    /** The machine picked for each import; engine by default. */
-    pick?: (need: ImportMachineNeed) => ImportMachinePick;
+    /** The machine picked for each import; engine by default, with the first provider that has the servers. */
+    pick?: (need: ImportMachineNeed) => { machineId: string; name: string } | (ImportMachinePick & { machineId: null });
     now?: () => number;
   } = {},
 ) {
@@ -127,7 +127,11 @@ function setup(
     machines: {
       pick: (need) => {
         needs.push(need);
-        return opts.pick ? opts.pick(need) : ENGINE;
+        const picked = opts.pick ? opts.pick(need) : ENGINE;
+        const has = (provider: AgentHarness) => need.servers.every((n) => opts.installed?.[provider]?.includes(n));
+        return picked.machineId === null
+          ? picked
+          : { ...picked, provider: need.providers.find(has) ?? need.providers[0]! };
       },
       async run(machineId, spec, args, jobId) {
         sent.push({ machineId, operation: spec.id, jobId });
@@ -255,7 +259,7 @@ describe("issue import", () => {
     const done = await run(task.id);
     expect(done).toMatchObject({ title: outcome.title, labels: ["jira"], import: { status: "done" } });
     // Any machine, one whose CLI has the server the tools name first.
-    expect(needs).toEqual([{ machineId: null, provider: "claude-code", servers: ["jira"] }]);
+    expect(needs).toEqual([{ machineId: null, providers: ["claude-code"], servers: ["jira"] }]);
     expect(sent).toEqual([{ machineId: ENGINE.machineId, operation: "import.ticket", jobId: `import-${task.id}` }]);
     expect(keyOf(jobs[0]!)).toBe("PROJ-7");
     expect(jobs[0]!.prompt).toContain(`System: Jira\nInstructions:\n${TEST_JIRA.importInstructions}`);
@@ -324,8 +328,8 @@ describe("issue import", () => {
     expect(jobs[1]!.deniedTools).toContain("mcp__github__create*");
   });
 
-  it("reads a ticket on the provider chosen for the user's own MCP servers, or the ticket system's own choice", async () => {
-    const { s, create, run, jobs, warnings } = setup({
+  it("reads a ticket on a provider that has its server, or the ticket system's own choice", async () => {
+    const { s, create, run, jobs, needs, warnings } = setup({
       installed: { codex: ["jira"], "claude-code": ["jira"] },
     });
     s.settings.update({
@@ -333,18 +337,20 @@ describe("issue import", () => {
         { id: "claude-code", enabled: true },
         { id: "codex", enabled: true },
       ],
-      mcpProvider: "claude-code",
     });
     expect((await run(create("PROJ-1").id)).import).toMatchObject({ status: "done" });
+    // Either may read it, in the Providers page's order; which one has the server is the machine's to say.
+    expect(needs[0]).toMatchObject({ providers: ["claude-code", "codex"], servers: ["jira"] });
     expect(jobs[0]).toMatchObject({ provider: "claude-code" });
     // The system's own choice wins; a built-in tool's rule is Claude Code's, and the log says Codex goes without it.
     s.settings.update({ ticketSystems: [{ ...JIRA, importTools: [...JIRA_TOOLS, "WebFetch"], mcpProvider: "codex" }] });
     expect((await run(create("PROJ-2").id)).import).toMatchObject({ status: "done" });
+    expect(needs[1]).toMatchObject({ providers: ["codex"] });
     expect(jobs[1]).toMatchObject({ provider: "codex", otherMcpServers: ["jira"] });
     expect(warnings.join("\n")).toContain("WebFetch is a Claude Code tool, so Codex reads the ticket without it.");
   });
 
-  it("refuses a ticket whose server isn't installed in the provider that runs them, and never runs elsewhere", async () => {
+  it("refuses a ticket whose server isn't installed in the provider picked for it, and never runs elsewhere", async () => {
     const { s, create, run, jobs } = setup({
       installed: { codex: ["github"], "claude-code": ["jira"] },
     });
@@ -353,7 +359,7 @@ describe("issue import", () => {
         { id: "claude-code", enabled: true },
         { id: "codex", enabled: true },
       ],
-      mcpProvider: "codex",
+      ticketSystems: [{ ...JIRA, mcpProvider: "codex" }],
     });
     const done = await run(create("PROJ-3").id);
     expect(done.import).toMatchObject({
@@ -361,12 +367,10 @@ describe("issue import", () => {
       error: expect.stringContaining('The MCP server "jira" isn\'t installed in Codex.'),
     });
     expect(jobs).toHaveLength(0);
-    // With two providers on and none chosen, it says so rather than pick the one that has the server.
-    s.settings.update({ mcpProvider: null });
-    expect((await run(create("PROJ-4").id)).import).toMatchObject({
-      status: "failed",
-      error: expect.stringContaining("more than one provider is switched on"),
-    });
+    // With none picked, the one that has the server reads it.
+    s.settings.update({ ticketSystems: [JIRA] });
+    expect((await run(create("PROJ-4").id)).import).toMatchObject({ status: "done" });
+    expect(jobs[0]).toMatchObject({ provider: "claude-code" });
   });
 
   it("on Claude Code, reads one `claude mcp list` for both the deny rules and the not-installed check", async () => {
@@ -701,7 +705,7 @@ describe("issue import", () => {
     });
     const done = await run(create(GH_URL).id);
     expect(done).toMatchObject({ title: issue.title, import: { status: "done" } });
-    expect(needs).toEqual([{ machineId: null, provider: "claude-code", servers: [] }]);
+    expect(needs).toEqual([{ machineId: null, providers: ["claude-code"], servers: [] }]);
     expect(jobs).toEqual([]);
     expect(warnings.join()).toContain(
       "not summarised, using the issue as written: no machine works for this board yet",

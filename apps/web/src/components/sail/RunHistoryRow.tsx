@@ -147,7 +147,7 @@ function RunDetail({ run, summary, cost }: { run: SailRun; summary: string; cost
   const model = run.model ? [run.model.provider, run.model.model, run.model.effort].filter(Boolean).join(" · ") : null;
   const rows: Array<[string, ReactNode]> = [];
   if (run.error && summary) rows.push(["Summary", summary]);
-  if (run.dryRun) rows.push(["Dry run", "Recorded what it would do; nothing was done."]);
+  if (run.dryRun) rows.push(["Preview", "Recorded what it would do; nothing was done."]);
   if (cost) rows.push(["Cost", cost]);
   if (model) rows.push(["Model", model]);
   if (run.runner) rows.push(["Runner", run.runner]);

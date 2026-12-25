@@ -105,7 +105,7 @@ describe("parseSettingsTarget", () => {
     expect(redirectSettingsTarget("integrations.t3-code.connection")).toBe("agents.providers.t3-code");
     expect(redirectSettingsTarget("agents.providers.t3-code.pairing")).toBe("agents.providers.t3-code");
     expect(redirectSettingsTarget("integrations.codex.status")).toBe("agents.providers.codex.cli-path");
-    expect(redirectSettingsTarget("agents.providers.claude-code.mcp")).toBe("agents.providers.claude-code.cli-path");
+    expect(redirectSettingsTarget("agents.providers.claude-code.mcp")).toBe("agents.providers.claude-code.mcp");
     expect(redirectSettingsTarget("agents.providers.t3-code.open-links-in")).toBe(
       "agents.providers.t3-code.open-links-in",
     );
@@ -153,13 +153,22 @@ describe("parseSettingsTarget", () => {
     expect(redirectSettingsTarget("tasks.review.rounds")).toBe("tasks.review.rounds");
   });
 
-  it("opens a model on the page of what it is for, not the list of operations", () => {
+  it("opens a model on the page of what it is for", () => {
     const page = (target: string) => parseSettingsTarget(target)?.page;
     expect(page("agents.operations.reviewer")).toBe("tasks");
     expect(page("agents.operations.boardReviewer")).toBe("tasks");
     expect(page("agents.operations.issueImport")).toBe("source-control");
-    expect(page("agents.operations.prReview")).toBe("models");
-    expect(page("agents.operations")).toBe("models");
+    expect(page("agents.operations.prReview")).toBe("automations");
+    expect(automationOfTarget("agents.operations.prReview")).toBe("review_prs");
+    expect(automationOfTarget(redirectSettingsTarget("models.operations.taskRun"))).toBe("start_planned");
+  });
+
+  it("sends the list of operations and the models that have no setting any more somewhere sensible", () => {
+    for (const old of ["agents.operations", "models.operations", "models.operations.ask", "agents.operations.launch"])
+      expect(parseSettingsTarget(old)).toEqual({ page: "models", anchor: "agents.models" });
+    expect(redirectSettingsTarget("agents.operations.review")).toBe("tasks.review");
+    expect(redirectSettingsTarget("agents.operations.sail")).toBe("sail.automations");
+    expect(redirectSettingsTarget("models.operations.customDetached")).toBe("sail.automations");
   });
 
   it("sends the sections Tasks and Source control had to what took their place", () => {
@@ -235,6 +244,8 @@ describe("sectionOf", () => {
 describe("what a target selects", () => {
   it("reads the provider a target is about", () => {
     expect(providerOfTarget("agents.providers.codex.cli-path")).toBe("codex");
+    expect(providerOfTarget("agents.providers.machine-devbox.codex.cli-path")).toBe("codex");
+    expect(providerOfTarget("agents.providers.machine-devbox")).toBeNull();
     expect(providerOfTarget("agents.providers.copilot-cli")).toBe("copilot-cli");
     expect(providerOfTarget("agents.providers")).toBeNull();
     expect(providerOfTarget("agents.providers.gemini")).toBeNull();
@@ -251,7 +262,7 @@ describe("what a target selects", () => {
     expect(automationOfTarget("sail.limits.runner")).toBeNull();
   });
 
-  it("knows a target on the Runs tab", () => {
+  it("knows a target in the run history", () => {
     expect(isRunsTarget("sail.runs")).toBe(true);
     expect(isRunsTarget("sail.runs.delete")).toBe(true);
     expect(isRunsTarget("sail.runsx")).toBe(false);
@@ -276,7 +287,7 @@ describe("settingsRedirect", () => {
     expect(settingsRedirect("nothing", "")).toEqual({ page: FIRST_SETTINGS_PAGE, anchor: null, runs: false });
   });
 
-  it("opens the Runs tab for its bookmarks, which the Automations page doesn't show", () => {
+  it("opens the run history for its bookmarks, which the Automations page doesn't show", () => {
     const runs = { page: "automations", anchor: "sail.runs", runs: true };
     expect(settingsRedirect("sail", "sail.runs")).toEqual(runs);
     expect(settingsRedirect("sail", "sail.runs", "p1")).toEqual(runs);
@@ -384,7 +395,7 @@ describe("settings paths", () => {
     expect(sectionOf("sail.automations.recurring")?.id).toBe("sail.automations");
   });
 
-  it("counts the Runs tab as a page, not an editor", () => {
+  it("counts the run history as a page, not an editor", () => {
     expect(isEditorPath("/settings/automations")).toBe(false);
     expect(isEditorPath("/settings/automations/runs/all")).toBe(false);
     expect(isEditorPath("/settings/automations/custom/new")).toBe(true);

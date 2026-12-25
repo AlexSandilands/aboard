@@ -21,19 +21,12 @@ import { useWhere } from "./useWhere";
  * The detail pane's "Where it runs": one row per project under All projects. It writes the same board, project and
  * epic switches as the lane and epic popovers, so all three always agree.
  */
-export function WhereItRuns({
-  automation,
-  everywhereMode = "on",
-}: {
-  automation: SailAutomation;
-  /** The mode the header turns an off automation on in: On, or Preview for one that has never run. */
-  everywhereMode?: "on" | "preview";
-}) {
+export function WhereItRuns({ automation }: { automation: SailAutomation }) {
   const where = useWhere(automation);
   return (
     <DetailSection title="Where it runs">
       {where.input && where.scopes ? (
-        <LiveProjects automation={automation} everywhereMode={everywhereMode} where={where} flush />
+        <LiveProjects automation={automation} where={where} flush />
       ) : (
         <div className="px-3 py-3 sm:px-4">
           <WhereLoading error={where.error} />
@@ -57,16 +50,10 @@ function WhereLoading({ error }: { error: Error | null }) {
 }
 
 /** The builder's Where step for a saved automation: the table, writing its switches as they change. */
-export function WhereProjects({
-  automation,
-  everywhereMode = "preview",
-}: {
-  automation: SailAutomation;
-  everywhereMode?: "on" | "preview";
-}) {
+export function WhereProjects({ automation }: { automation: SailAutomation }) {
   const where = useWhere(automation);
   if (!where.input || !where.scopes) return <WhereLoading error={where.error} />;
-  return <LiveProjects automation={automation} everywhereMode={everywhereMode} where={where} />;
+  return <LiveProjects automation={automation} where={where} />;
 }
 
 const NEW_PROJECT_WORD = { on: "on", preview: "in Preview", off: "off" } as const;
@@ -74,12 +61,10 @@ const NEW_PROJECT_WORD = { on: "on", preview: "in Preview", off: "off" } as cons
 /** The table over an automation's stored switches. */
 function LiveProjects({
   automation,
-  everywhereMode,
   where,
   flush = false,
 }: {
   automation: SailAutomation;
-  everywhereMode: "on" | "preview";
   where: ReturnType<typeof useWhere>;
   flush?: boolean;
 }) {
@@ -87,7 +72,7 @@ function LiveProjects({
   const elsewhere = useSailOverview().data?.elsewhere.filter((e) => e.automation === automation.key) ?? [];
   if (!input || !scopes) return null;
   if (automation.key === SAIL_REVIEW_PRS) {
-    return <ReviewPrsProjects automation={automation} everywhereMode={everywhereMode} where={where} flush={flush} />;
+    return <ReviewPrsProjects automation={automation} where={where} flush={flush} />;
   }
   const save = (writes: Parameters<typeof apply.mutate>[0]) => {
     if (writes.length > 0) apply.mutate(writes);
@@ -104,7 +89,7 @@ function LiveProjects({
     label: "On",
     isOn: (id) => stateOf(id) !== "off",
     onToggle: (id, on) => save(whereProject(input, id, on)),
-    onHeader: (on) => save(on ? whereOnEverywhere(input, everywhereMode) : whereOffEverywhere(input)),
+    onHeader: (on) => save(on ? whereOnEverywhere(input) : whereOffEverywhere(input)),
     headerLoss: (on) => headerLoss(input, shownIds, on),
     staysOn: staysOnText(elsewhere),
   };

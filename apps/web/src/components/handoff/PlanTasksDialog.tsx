@@ -1,4 +1,11 @@
-import { taskLabel, MAX_PLAN_TASKS, planTasksPrompt, type Project, type TaskSummary } from "@repo/contracts";
+import {
+  taskLabel,
+  MAX_PLAN_TASKS,
+  offSkillText,
+  planTasksPrompt,
+  type Project,
+  type TaskSummary,
+} from "@repo/contracts";
 import { boardUrl } from "~/lib/boardAddress";
 import { pastedMcpName } from "~/lib/serverRole";
 import { useState } from "react";
@@ -14,18 +21,22 @@ import {
   DialogTitle,
 } from "~/components/ui/dialog";
 import { useBoard, useSettings } from "~/state/queries";
+import { useSkillLibrary } from "~/state/skills";
 import { useBoardPick, useDialogs } from "~/state/ui";
 import { planSkillOf } from "./handoff.logic";
 
 /** The planning prompt for these tasks, with the skill the project (or the board) chose. */
 function usePlanPrompt(project: Project, tasks: readonly TaskSummary[]) {
   const settings = useSettings().data;
+  const skills = useSkillLibrary().data;
+  const skill = planSkillOf(project, settings);
   // A pasted prompt gets the suggested name for the board's MCP server.
   return () =>
     planTasksPrompt({
       project,
       tasks,
-      skill: planSkillOf(project, settings),
+      skill,
+      skillText: offSkillText(skill, skills ?? []),
       boardUrl: boardUrl(),
       mcpName: pastedMcpName(),
     });

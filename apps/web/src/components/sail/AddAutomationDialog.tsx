@@ -1,79 +1,37 @@
-// + Add automation: one place to start anything. Quick setup, a line to ask the user's own agent, recipes, import a
+// + Add automation: one place to start anything of your own. A line to ask the user's own agent, recipes, import a
 // file, or start from scratch. Switched-off built-ins stay in the main list, so they aren't repeated here.
 import { AUTOMATION_RECIPES, createAutomationPrompt } from "@repo/contracts";
 import { boardUrl } from "~/lib/boardAddress";
 import { pastedMcpName } from "~/lib/serverRole";
 import { useNavigate } from "@tanstack/react-router";
 import { FileUpIcon, SparklesIcon } from "lucide-react";
-import { useState } from "react";
 import { AskAgentMenu } from "~/components/handoff/HandoffActions";
 import { FROM_SETTINGS_LIST } from "~/components/settings/shell/settingsNavigation";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import { Dialog, DialogDescription, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from "~/components/ui/dialog";
-import { QuickSetup, type QuickSetupState } from "./QuickSetup";
 
-export function AddAutomationDialog({
-  open,
-  onOpenChange,
-  quickSetup,
-}: {
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  quickSetup: QuickSetupState;
-}) {
+export function AddAutomationDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
   const navigate = useNavigate();
-  const [choosing, setChoosing] = useState(false);
   const go = (to: () => void) => {
     onOpenChange(false);
     to();
   };
   return (
-    <Dialog
-      open={open}
-      onOpenChange={(next) => {
-        onOpenChange(next);
-        if (!next) setChoosing(false);
-      }}
-    >
+    <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogPopup className="max-w-2xl">
         <DialogHeader>
           <DialogTitle>Add automation</DialogTitle>
           <DialogDescription>
-            The built-in automations are already in the list: switch one on there. Here you add your own, or switch on a
-            sensible set at once.
+            The built-in automations are already in the list. Here you add your own.
           </DialogDescription>
         </DialogHeader>
         <DialogPanel className="@container space-y-5">
-          <section aria-label="Quick setup" className="rounded-lg border border-border/60 p-3">
-            {choosing ? (
-              <QuickSetup
-                state={quickSetup}
-                title="Quick setup"
-                onApplied={() => {
-                  setChoosing(false);
-                  onOpenChange(false);
-                }}
-              />
-            ) : (
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-                <div className="min-w-0 flex-1">
-                  <h3 className="text-sm font-medium text-foreground">Quick setup</h3>
-                  <p className="text-xs text-muted-foreground">
-                    Switch on a sensible set in one go: Notify, Assist or Hands-off.
-                  </p>
-                </div>
-                <Button size="xs" variant="outline" onClick={() => setChoosing(true)}>
-                  Choose…
-                </Button>
-              </div>
-            )}
-          </section>
           <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg bg-muted/30 px-3 py-2.5">
             <SparklesIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
             <p className="min-w-0 flex-1 text-sm text-foreground">
               <span className="font-medium">Quickest: ask your agent.</span>{" "}
-              <span className="text-muted-foreground">Its draft lands in Needs you, in Preview.</span>
+              <span className="text-muted-foreground">Its draft lands in Needs you, off until you say yes.</span>
             </p>
             <AskAgentMenu
               label="Ask an agent to write an automation"

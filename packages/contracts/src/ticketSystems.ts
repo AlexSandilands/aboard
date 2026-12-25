@@ -56,8 +56,8 @@ export const TicketSystem = z.object({
   /** What an import is told about reading this system's tickets: the tool to use, how to find an epic's children. */
   importInstructions: z.string().max(TICKET_INSTRUCTIONS_MAX),
   /**
-   * The provider whose MCP servers read this system's tickets, over the board-wide choice (mcpProviderOf). Absent
-   * follows the board.
+   * The provider whose MCP servers read this system's tickets. Absent (Automatic), the one that has the servers the
+   * import tools name (mcpProviderOf).
    */
   mcpProvider: AgentHarness.optional(),
   /**

@@ -7,7 +7,7 @@ import {
   CliModel,
   HEADLESS_HARNESSES,
   INHERIT,
-  mcpProviderOf,
+  mcpServersIn,
   MODEL_TIERS,
   ModelTier,
   modelEffortLevels,
@@ -27,6 +27,7 @@ import {
   type OperationResolution,
   type OperationSettings,
   type ResolvedModel,
+  type UserMcp,
 } from "@repo/contracts";
 import { effortLabel } from "~/components/handoff/cliEffort.logic";
 import {
@@ -52,8 +53,10 @@ export interface ChoicePickerInput {
   op: OperationId | null;
   /** What the run asks beyond the operation's needs. */
   needs?: readonly OperationNeed[];
-  /** The provider chosen for the run's own MCP servers over the board's (an automation's); only read with `userMcp`. */
+  /** The provider picked for the run's own MCP servers (an automation's); only read with `userMcp`. */
   mcpProvider?: AgentHarness | null;
+  /** The servers its tools name and which provider has them, with none picked; only read with `userMcp`. */
+  userMcp?: UserMcp | undefined;
   /** List inherit, the tiers and the custom models in a tab of their own. */
   choices: boolean;
   /** The inherit row: its name and what it comes down to now. Null leaves inherit out. */
@@ -141,7 +144,7 @@ export const findScanned = (
  */
 export function providerDisabledReason(
   harness: AgentHarness,
-  input: Pick<ChoicePickerInput, "settings" | "op" | "needs" | "lockedProvider" | "mcpProvider">,
+  input: Pick<ChoicePickerInput, "settings" | "op" | "needs" | "lockedProvider" | "mcpProvider" | "userMcp">,
 ): string | null {
   const label = harnessLabel(harness);
   if (input.lockedProvider && input.lockedProvider !== harness) {
@@ -153,14 +156,15 @@ export function providerDisabledReason(
   if (!input.op) return null;
   if (!HEADLESS_HARNESSES.includes(harness)) return `${label} can't run the board's operations yet.`;
   const needs = [...new Set([...OPERATIONS[input.op].needs, ...(input.needs ?? [])])];
-  // A run that uses the user's own MCP servers runs only on the provider chosen for them (ADR 0022).
+  // A run that uses the user's own MCP servers runs only on the provider picked for them, or one that has them (ADR 0022).
   if (needs.includes("userMcp")) {
-    const mcp = mcpProviderOf(mcpContext(input), input.settings);
-    if (!mcp) {
-      return `${OPERATIONS[input.op].label} uses your own MCP servers: choose the provider that runs them in Settings → Providers.`;
+    const { mcpProvider, userMcp } = mcpContext(input);
+    if (mcpProvider && mcpProvider.provider !== harness) {
+      return `It uses your own MCP servers, which run on ${harnessLabel(mcpProvider.provider)} (${mcpProvider.where}).`;
     }
-    if (mcp.provider !== harness) {
-      return `It uses your own MCP servers, which run on ${harnessLabel(mcp.provider)} (${mcp.where}).`;
+    if (!mcpProvider && userMcp && mcpServersIn(userMcp.lists[harness], userMcp.servers) === "lacks") {
+      const missing = userMcp.servers.filter((server) => !userMcp.lists[harness]?.includes(server));
+      return `${label} doesn't have ${listWords(missing.map((server) => `"${server}"`))}, which its tools name.`;
     }
   }
   const missing = missingNeeds(harness, needs);
@@ -175,24 +179,27 @@ export function providerDisabledReason(
  */
 export function providerWarning(
   harness: AgentHarness,
-  input: Pick<ChoicePickerInput, "settings" | "op" | "needs" | "lockedProvider" | "mcpProvider">,
+  input: Pick<ChoicePickerInput, "settings" | "op" | "needs" | "lockedProvider" | "mcpProvider" | "userMcp">,
 ): string | null {
   if (!input.op || providerDisabledReason(harness, input)) return null;
   const needs = [...new Set([...OPERATIONS[input.op].needs, ...(input.needs ?? [])])];
   const note = needsNote(harness, needs);
   if (!note) return null;
-  // It summarises GitHub issues; a ticket is read through the user's own MCP servers, on the provider chosen for them.
-  const mcp = input.op === "issueImport" ? mcpProviderOf({}, input.settings) : null;
+  // It summarises GitHub issues; a ticket is read through the user's own MCP servers.
   const tickets =
-    mcp && mcp.provider !== harness
-      ? ` A ticket import runs on ${harnessLabel(mcp.provider)} instead, the provider for your own MCP servers.`
+    input.op === "issueImport"
+      ? " An issue from your own tracker is read by the provider that has its MCP server."
       : "";
   return `${note}${tickets}`;
 }
 
-/** The picker's override for the user's own MCP servers, as the resolver takes it. */
-const mcpContext = (input: Pick<ChoicePickerInput, "mcpProvider">) =>
-  input.mcpProvider ? { mcpProvider: { provider: input.mcpProvider, set: "on this automation" } } : {};
+/** Which provider runs the user's own MCP servers, as the resolver takes it. */
+export const mcpContext = (
+  input: Pick<ChoicePickerInput, "mcpProvider" | "userMcp">,
+): Pick<OperationContext, "mcpProvider" | "userMcp"> =>
+  input.mcpProvider
+    ? { mcpProvider: { provider: input.mcpProvider, where: "set on this automation" } }
+    : { userMcp: input.userMcp };
 
 /**
  * The provider tabs: the providers the user added, in their order (switched-off ones greyed out), plus the saved
