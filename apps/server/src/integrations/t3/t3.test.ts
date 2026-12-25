@@ -17,6 +17,7 @@ import type {
 import { BRAND, CLOUD_MCP_NAME, normalizeWorkspaceKey, onBoardServer } from "@repo/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { EventBus } from "../../bus.ts";
+import type { TakenBoardName } from "../agents/userMcp.ts";
 import type { LinkSnapshot } from "../../services/types.ts";
 import { AppError } from "../../errors.ts";
 import { fakeSocket, success, type SentFrame } from "../../test/fakeT3Socket.ts";
@@ -1007,7 +1008,7 @@ describe("T3 thread launch", () => {
       services: () => services,
       boardName: async (instanceId) => {
         asked.push(instanceId);
-        return { name, shadowedBy: null };
+        return { name, taken: null };
       },
       fetch: t3Fetch(),
       openSocket: socket.open,
@@ -1022,15 +1023,15 @@ describe("T3 thread launch", () => {
     ).toEqual([`Call get_task ${onBoardServer(`${CLOUD_MCP_NAME}-2`)} first`, prompt]);
   });
 
-  it("starts no thread whose agent has another server under the board's name in that project", async () => {
+  it("starts no thread whose agent has another server under the board's name", async () => {
     const { services } = fakeServices({ token: "tok", projects: [acme] });
     const socket = fakeSocket((frame) => success(frame.id, { threadId: "th-new", resumed: false }));
-    let theirs = "https://other.example.com/mcp";
+    let taken: TakenBoardName = { name: CLOUD_MCP_NAME, harness: "claude-code", inProject: true };
     const t3 = createT3Integration({
       t3Home: makeT3Home(),
       bus: new EventBus(),
       services: () => services,
-      boardName: async () => ({ name: null, shadowedBy: { name: CLOUD_MCP_NAME, url: theirs } }),
+      boardName: async () => ({ name: null, taken }),
       fetch: t3Fetch(),
       openSocket: socket.open,
     });
@@ -1038,10 +1039,13 @@ describe("T3 thread launch", () => {
     const said = `Call get_task ${onBoardServer(CLOUD_MCP_NAME)} first`;
     const refusal = `Claude Code uses "${CLOUD_MCP_NAME}" for another MCP server`;
     await expect(start(said)).rejects.toThrow(refusal);
-    // Its address in the prompt says nothing: a task's text can link to it, and another board can be at the same one.
+    // An address in the prompt says nothing: a task's text can link to any.
     await expect(start(`${said}. See https://other.example.com/status`)).rejects.toThrow(refusal);
-    theirs = "https://board.example.com/b/other123/mcp";
-    await expect(start(`${said}: https://board.example.com/b/k3f9x2ab/?task=9`)).rejects.toThrow(refusal);
+    // Under the user's own config, where Connect puts the board in beside it.
+    taken = { name: CLOUD_MCP_NAME, harness: "codex", inProject: false };
+    await expect(start(said)).rejects.toThrow(
+      /^Codex uses "cortex" for another MCP server .* Connect Codex to the board/,
+    );
     expect(socket.sent).toHaveLength(0);
     // A prompt that names no server.
     await start("Let us work on it");

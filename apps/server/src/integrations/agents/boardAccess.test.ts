@@ -224,9 +224,8 @@ describe.each(PROVIDERS_WITH_CLI)("board access in %s", (provider) => {
 
   it("runs nothing for a job that was stopped while it waited its turn", async () => {
     let finish = () => {};
-    const busy = setup(provider, [], {
-      run: () => new Promise((resolve) => (finish = () => resolve({ code: 1, stdout: "", stderr: "no" }))),
-    });
+    const held = new Promise<void>((resolve) => (finish = resolve));
+    const busy = setup(provider, [], { run: () => held.then(() => ({ code: 1, stdout: "", stderr: "no" })) });
     const first = busy.access.connect(provider, null);
     const stale = { name: "cortex", url: "http://127.0.0.1:4999/mcp" };
     const t = setup(provider, [stale]);
@@ -284,17 +283,44 @@ describe.each(PROVIDERS_WITH_CLI)("board access in %s", (provider) => {
     expect(t.read()).toEqual([old]);
   });
 
-  it("leaves nothing behind when the command fails after it wrote the entry", async () => {
+  it("leaves an entry the user added while it ran, stopped or not", async () => {
+    for (const url of [URL_NOW, `${URL_NOW}?key=mine`]) {
+      for (const stopped of [false, true]) {
+        const mine = cortex(url);
+        const job = new AbortController();
+        const cli = setup(provider, [linear]);
+        const access = lasting({
+          ...cli.deps,
+          run: async (_exe, args) => {
+            cli.calls.push(args);
+            write(provider, cli.path, [linear, mine]);
+            if (stopped) job.abort(new Error("stopped"));
+            return { code: 1, stdout: "", stderr: "cortex already exists" };
+          },
+        });
+        await expect(access.connect(provider, null, job.signal)).rejects.toThrow("cortex already exists");
+        expect(cli.calls.map((args) => args[1])).toEqual(["add"]);
+        expect(cli.read()).toEqual([linear, mine]);
+      }
+    }
+  });
+
+  it("takes out only exactly what it added when it was stopped", async () => {
+    const mine = cortex(`${URL_NOW}?key=mine`);
+    const job = new AbortController();
     const cli = setup(provider, [linear]);
     const access = lasting({
       ...cli.deps,
-      run: async (...args) => {
-        const result = await cli.run(...args);
-        return args[1][1] === "add" ? { code: 1, stdout: "", stderr: "no answer" } : result;
+      run: async (_exe, args) => {
+        cli.calls.push(args);
+        write(provider, cli.path, [linear, mine]);
+        job.abort(new Error("stopped"));
+        return { code: 0, stdout: "", stderr: "" };
       },
     });
-    await expect(access.connect(provider, null)).rejects.toThrow("failed: no answer");
-    expect(cli.read()).toEqual([linear]);
+    await expect(access.connect(provider, null, job.signal)).rejects.toThrow("stopped");
+    expect(cli.calls).toHaveLength(1);
+    expect(cli.read()).toEqual([linear, mine]);
   });
 
   it("leaves an entry the user edited, though it still leads to the board", async () => {

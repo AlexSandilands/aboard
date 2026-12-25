@@ -36,8 +36,8 @@ const PROBE_TIMEOUT_MS = 2_000;
 const MAX_ERROR = 400;
 
 /**
- * Once `signal` aborts, nobody hears what was done, so no further change is started and what was added is taken out
- * again. A command that is running ends by itself (COMMAND_TIMEOUT_MS): killed, it could leave the user's config half
+ * Once `signal` aborts, nobody hears what was done, so no further change is started and what a command had added is taken
+ * out again. A command that is running ends by itself (COMMAND_TIMEOUT_MS): killed, it could leave the user's config half
  * written.
  */
 export interface BoardAccess {
@@ -193,22 +193,16 @@ export function createBoardAccess(deps: BoardAccessDeps): BoardAccess {
     }
     if (present) return { ours: isEntry(present, ours) ? ours : null };
     const name = freeBoardName(entriesOf(provider));
-    const written = () =>
-      entriesOf(provider).find((e) => e.name === name && e.url !== null && sameMcpUrl(e.url, url)) ?? null;
     signal.throwIfAborted();
-    try {
-      await command(provider, argsOf(provider).add(name, url));
+    // One that fails is left at that: an entry there now can be one the user added meanwhile, which the CLI refused to
+    // write over.
+    await command(provider, argsOf(provider).add(name, url));
+    const added = entriesOf(provider).find((e) => e.name === name && e.url !== null && sameMcpUrl(e.url, url));
+    if (signal.aborted) {
+      // Cortex never hears of it, so left behind it would pass for the user's and never be taken out.
+      if (added?.url === url) await remove(provider, name);
       signal.throwIfAborted();
-    } catch (error) {
-      // Cortex hears only that it failed, so an entry left behind would pass for the user's and never be taken out.
-      try {
-        if (written()) await remove(provider, name);
-      } catch {
-        // What stopped or failed it is the reason to give.
-      }
-      throw error;
     }
-    const added = written();
     if (!added) {
       const { label } = AGENT_HARNESSES[provider];
       throw new AppError("CONFLICT", `${label} said it added the board, but its config doesn't list it`);

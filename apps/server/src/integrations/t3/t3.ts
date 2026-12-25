@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import {
+  AGENT_HARNESSES,
   taskLabel,
   BRAND,
   type ConnectT3Result,
@@ -616,19 +617,22 @@ export interface T3Integration {
 }
 
 /**
- * The prompt, naming the board as the thread's agent has it. Refused where that name leads to another server in the
- * project's folder: the agent would do the board's work there. That goes by the entry alone, never by the prompt, whose
+ * The prompt, naming the board as the thread's agent has it. Refused where the agent hasn't got the board and the name
+ * leads to another server: it would do the board's work there. That goes by the entry alone, never by the prompt, whose
  * text can hold any address; one that leads to the board without this machine's runner is refused too, as nothing here
  * can tell.
  */
 function namingBoard(prompt: string, board: BoardServerName | null): string {
   if (!board) return prompt;
-  const { name, shadowedBy: other } = board;
+  const { name, taken } = board;
   if (name !== null) return withBoardServerName(prompt, name);
-  if (other && withBoardServerName(prompt, "") !== prompt) {
+  if (taken && withBoardServerName(prompt, "") !== prompt) {
+    const { label } = AGENT_HARNESSES[taken.harness];
     throw new AppError(
       "CONFLICT",
-      `In this project, Claude Code uses "${other.name}" for another MCP server than this machine's, so the thread might not reach the board. Rename or remove the project's entry (claude mcp get ${other.name} shows it), or add the board under another name.`,
+      taken.inProject
+        ? `In this project, ${label} uses "${taken.name}" for another MCP server than this machine's, so the thread might not reach the board. Rename or remove the project's entry (claude mcp get ${taken.name} shows it), or add the board under another name.`
+        : `${label} uses "${taken.name}" for another MCP server than this machine's and has no working entry for the board, so the thread might not reach it. Connect ${label} to the board on this machine under Providers in Settings, then start the thread again.`,
     );
   }
   return prompt;

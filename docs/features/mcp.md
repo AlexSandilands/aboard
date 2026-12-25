@@ -53,7 +53,9 @@ only switched off in the runs the board starts.
   starts it puts in the name the thread's agent has the board under there (`threadBoardName`, `withBoardServerName`).
   In Claude Code a name leads to one server, the project's own entry over the user's, so a name the project uses for
   another server is passed over; when it was the only one, the launch is refused, saying so (`namingBoard` in `t3/t3.ts`).
-  An entry that leads straight to Cortex is refused too: the machine can't tell, and no address in the prompt decides it.
+  So it is in any CLI where the board has no working entry and `cortex` is another server, as when the user took out the
+  `cortex-2` beside it; then it says to press Connect. A `cortex` that leads straight to Cortex is refused too: the machine
+  can't tell, and no address in the prompt decides it.
   Which agent a copied prompt is pasted into isn't known, so it says the names the machines reported for each provider,
   as `cortex (cortex-2 in Codex)` (`pastedMcpName` in the web's `lib/serverRole.ts`, `boardServerNames`). A CLI session,
   which always runs on a machine (the dialog renders its prompt with `SESSION_MCP` in `handoff/sessionMcp.ts`, and a CLI custom hand-off
@@ -569,7 +571,8 @@ with the same switch. **Switching it off** takes out what Cortex added, and noth
 
   One change runs at a time, as the CLIs rewrite their whole file. What the command said when it fails is the reason shown.
   A job that is stopped or runs out of time (90 seconds, waiting its turn included) starts no further command. One already
-  running ends by itself, since killing it could cut the config short, and what it added is taken out again.
+  running ends by itself, since killing it could cut the config short, and what it added is taken out again. After a
+  command that failed nothing is taken out, as an entry there may be one the user added meanwhile.
 - **On Cortex** (`fleet/cortex/boardAccess.ts`): once per machine and provider. One that is offline, joins later or gets
   the CLI later is connected when it is there; one that failed is tried again when it connects, at most every half hour. If the user removes
   the entry by hand, only **Connect** (`POST /api/fleet/:id/providers/:provider/board`) puts it back. What was added is kept in

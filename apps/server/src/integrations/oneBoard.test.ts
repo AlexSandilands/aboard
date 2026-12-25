@@ -196,15 +196,31 @@ describe("a run for each provider", () => {
     expect(await nameFor("claudeAgent")).toBe(CLOUD_MCP_NAME);
     // An instance that could be any agent's.
     expect(await nameFor("mine")).toBe(`${CLOUD_MCP_NAME} (${second} in Codex)`);
+    // Switched off or taken out by hand, it leaves the name prompts are written with to the other server.
+    const other = "https://other.example.com/mcp";
+    const gone = { name: null, taken: { name: CLOUD_MCP_NAME, harness: "codex", inProject: false } };
+    const read = (instanceId: string) => threadBoardName(instanceId, home, home, url);
     codex(false);
-    expect(await nameFor("codex")).toBeNull();
+    expect(await read("codex")).toEqual(gone);
+    writeFileSync(join(home, ".codex", "config.toml"), `[mcp_servers.${CLOUD_MCP_NAME}]\nurl = "${other}"\n`);
+    expect(await read("codex")).toEqual(gone);
+    expect(await read("mine")).toEqual({ name: CLOUD_MCP_NAME, taken: null });
+    writeFileSync(join(home, ".claude.json"), JSON.stringify({ mcpServers: {} }));
+    expect(await read("mine")).toEqual(gone);
+    writeFileSync(join(home, ".claude.json"), JSON.stringify({ mcpServers: { [CLOUD_MCP_NAME]: { url: other } } }));
+    expect(await read("claudeAgent")).toEqual({ name: null, taken: { ...gone.taken, harness: "claude-code" } });
+    // The board itself switched off, or nothing at all: the name leads nowhere else.
+    for (const text of [`[mcp_servers.${CLOUD_MCP_NAME}]\nurl = "${url}"\nenabled = false\n`, ""]) {
+      writeFileSync(join(home, ".codex", "config.toml"), text);
+      expect(await read("codex")).toEqual({ name: null, taken: null });
+    }
   });
 
   it("a T3 Code thread with Claude Code: never a name the project uses for another server", async () => {
     const url = "http://127.0.0.1:4318/mcp";
     const cwd = join(home, "repo");
     mkdirSync(cwd);
-    const other = { name: CLOUD_MCP_NAME, url: "https://other.example.com/mcp" };
+    const taken = { name: CLOUD_MCP_NAME, harness: "claude-code", inProject: true };
     const write = (user: Record<string, string>, local: Record<string, string>, project: Record<string, string>) => {
       const servers = (urls: Record<string, string>) => ({
         mcpServers: Object.fromEntries(Object.entries(urls).map(([name, at]) => [name, { url: at }])),
@@ -217,19 +233,21 @@ describe("a run for each provider", () => {
     };
     const read = () => threadBoardName("claudeAgent", home, cwd, url);
     const user = { [CLOUD_MCP_NAME]: url };
-    const theirs = { [CLOUD_MCP_NAME]: other.url };
+    const theirs = { [CLOUD_MCP_NAME]: "https://other.example.com/mcp" };
     write(user, theirs, {});
-    expect(await read()).toEqual({ name: null, shadowedBy: other });
+    expect(await read()).toEqual({ name: null, taken });
     write(user, {}, theirs);
-    expect(await read()).toEqual({ name: null, shadowedBy: other });
+    expect(await read()).toEqual({ name: null, taken });
     // The folder's own entry is over the project's.
     write(user, user, theirs);
-    expect(await read()).toEqual({ name: CLOUD_MCP_NAME, shadowedBy: null });
+    expect(await read()).toEqual({ name: CLOUD_MCP_NAME, taken: null });
     write({ ...user, "my-board": url }, theirs, {});
-    expect(await read()).toEqual({ name: "my-board", shadowedBy: null });
-    // Nobody's entry for the board is hidden here: there is none.
+    expect(await read()).toEqual({ name: "my-board", taken: null });
+    // The user has no entry for the board at all.
     write({}, theirs, {});
-    expect(await read()).toEqual({ name: null, shadowedBy: null });
+    expect(await read()).toEqual({ name: null, taken });
+    write({}, {}, {});
+    expect(await read()).toEqual({ name: null, taken: null });
   });
 
   it("Codex and Claude Code: nothing to switch off when only the old name is registered", async () => {

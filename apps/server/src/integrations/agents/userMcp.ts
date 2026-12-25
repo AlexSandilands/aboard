@@ -9,6 +9,7 @@ import {
   RUN_MCP_NAME,
   mcpRuleOf,
   namesOneTool,
+  CLOUD_MCP_NAME,
   t3InstanceHarness,
 } from "@repo/contracts";
 import { claudeOutput } from "./claudeCli.ts";
@@ -170,11 +171,22 @@ export async function otherBoardsIn(
   return [];
 }
 
+/** A name for the board that leads to another server in a CLI. */
+export interface TakenBoardName {
+  name: string;
+  harness: AgentHarness;
+  /** The folder has that server under the name (Claude Code), and not the user's own config. */
+  inProject: boolean;
+}
+
 /** What a CLI calls the board: null when it has no entry for it that works. */
 export interface BoardServerName {
   name: string | null;
-  /** Then, the server the name of the user's own entry for the board leads to in that folder instead. */
-  shadowedBy: McpEntry | null;
+  /**
+   * Then, the name that leads to another server instead: the one of the user's own entry for the board, or the one
+   * prompts are written with (CLOUD_MCP_NAME), as when the user took out the `cortex-2` that was beside it.
+   */
+  taken: TakenBoardName | null;
 }
 
 /**
@@ -197,19 +209,28 @@ export async function boardServerName(
       harness === "codex"
         ? await codexConfigEntries(userHome)
         : jsonEntries(await readText(mcpConfigPath(harness, userHome, process.env)));
-    return { name: nameIn(entries), shadowedBy: null };
+    const name = nameIn(entries);
+    // With no entry for the board that is on, whatever is under the name is another server.
+    const taken = name === null && entries.some((entry) => entry.name === CLOUD_MCP_NAME && !entry.disabled);
+    return { name, taken: taken ? { name: CLOUD_MCP_NAME, harness, inProject: false } : null };
   }
   const { user, local, project } = await claudeScopes(userHome, cwd);
   // Later ones replace the earlier of the same name, and the user's own stay first.
   const used = new Map([...user, ...project, ...local].map((entry) => [entry.name, entry]));
   const name = nameIn([...used.values()]);
-  const hidden = name === null ? nameIn([...user, ...project]) : null;
-  return { name, shadowedBy: hidden === null ? null : used.get(hidden)! };
+  if (name !== null) return { name, taken: null };
+  const lost = nameIn([...user, ...project]) ?? (used.has(CLOUD_MCP_NAME) ? CLOUD_MCP_NAME : null);
+  if (lost === null) return { name, taken: null };
+  return {
+    name,
+    taken: { name: lost, harness, inProject: [...local, ...project].some((entry) => entry.name === lost) },
+  };
 }
 
 /**
  * The same for the agent of a T3 Code thread, by the provider instance it runs on; what each CLI here calls it where the
- * instance's name doesn't say which one that is.
+ * instance's name doesn't say which one that is: then a name counts as taken when none has the board and one has another
+ * server under it.
  */
 export async function threadBoardName(
   instanceId: string,
@@ -221,12 +242,13 @@ export async function threadBoardName(
   if (harness) return boardServerName(harness, userHome, cwd, url);
   const apps = await Promise.all(
     AgentHarness.options.map(async (id) => {
-      const { name } = await boardServerName(id, userHome, cwd, url);
-      return { label: AGENT_HARNESSES[id].label, names: name ? [name] : [] };
+      const { name, taken } = await boardServerName(id, userHome, cwd, url);
+      return { label: AGENT_HARNESSES[id].label, names: name ? [name] : [], taken };
     }),
   );
   const has = apps.some((app) => app.names.length > 0);
-  return { name: has ? boardServerNames(apps) : null, shadowedBy: null };
+  if (has) return { name: boardServerNames(apps), taken: null };
+  return { name: null, taken: apps.find((app) => app.taken)?.taken ?? null };
 }
 
 /** Why a run can't use a server: it isn't set up in the provider that runs them. */
