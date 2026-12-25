@@ -66,8 +66,8 @@ async function joined(cloud: BoardsServer) {
     () => expect(contextOf(cloud.host.defaultId()).integrations.fleet.list().machines[0]?.connection).toBe("connected"),
     SERVER_WAIT,
   );
-  const tool = async (name: string, args: Record<string, unknown> = {}) => {
-    const res = await fetch(`${runner.server.url}/mcp`, {
+  const tool = async (name: string, args: Record<string, unknown> = {}, at = "/mcp") => {
+    const res = await fetch(`${runner.server.url}${at}`, {
       method: "POST",
       headers: { "content-type": "application/json", accept: "application/json, text/event-stream" },
       body: JSON.stringify({ jsonrpc: "2.0", id: 7, method: "tools/call", params: { name, arguments: args } }),
@@ -524,7 +524,18 @@ describe("an agent on a machine that names the board", { timeout: PROCESS_TEST_T
     expect(refusal(await tool("add_to_backlog", { title: "X", general: true, board: "Work" }))).toBe(
       `NOT_FOUND: There is no board "Work" here. Pass one of them. The boards here: "${homeName}", "Side".`,
     );
+    // A board's own address, as its runs have, is that board's alone.
+    const own = `/b/${side}/mcp`;
+    const errand = { title: "Errand", general: true };
+    expect(refusal(await tool("add_to_backlog", { ...errand, board: homeName }, own))).toBe(
+      `CONFLICT: This connection is for one board alone, so it can't reach "${homeName}".`,
+    );
+    expect(titles(contextOf(side))).not.toContain("Errand");
+    expect(refusal(await tool("add_to_backlog", { ...errand, board: "side" }, own))).toBeNull();
+    expect(titles(contextOf(side))).toContain("Errand");
+
     await cloud.host.archive(side);
+    expect((await tool("board_overview")).text).toMatch(new RegExp(`Board: ${homeName} \\(the default\\)$`));
     const archived = refusal(await tool("list_tasks", { board: "Side" }));
     expect(archived).toMatch(/^CONFLICT: .*"Side", which is archived.*The boards here: /);
   });

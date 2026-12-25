@@ -431,6 +431,26 @@ export function createRunnerStores(deps: RunnerStoresDeps): RunnerStores {
     }
   }
 
+  /** `text` as the refusal of the tool call `id`. */
+  const refusedCall = (id: unknown, text: string): Response =>
+    Response.json({ jsonrpc: "2.0", id: id ?? null, result: { content: [{ type: "text", text }], isError: true } });
+
+  /**
+   * The refusal of a call at one board's own address that names another as `board`, which must not end up here, as
+   * Cortex refuses it (`routeCall`); null for any other.
+   */
+  async function namesAnotherBoard(boardId: string, request: Request): Promise<Response | null> {
+    const call = await toolCallOf(request);
+    const cortex = first.runner?.cortex() ?? null;
+    if (!call || call === "batch" || !cortex || cortex.choosesBoard() === false) return null;
+    const wanted = typeof call.args.board === "string" ? call.args.board.trim() : "";
+    if (!wanted || wanted.toLowerCase() === boardId) return null;
+    const route = await chosenByCortex(cortex, call, callNames(call.args));
+    if (route.to !== "store") return refusedCall(call.id, route.message);
+    if (route.boardId === boardId) return null;
+    return refusedCall(call.id, `CONFLICT: This connection is for one board alone, so it can't reach "${wanted}".`);
+  }
+
   /**
    * The answer to an agent's call at the runner's own address that belongs to another board's store, or null for the
    * first store's: an MCP tool call or a task's REST route, by the task, folder or project it names.
@@ -470,12 +490,7 @@ export function createRunnerStores(deps: RunnerStoresDeps): RunnerStores {
         error: { code: -32600, message: "Send one tool call at a time: each may be for another board." },
       });
     }
-    const refused = (text: string): Response =>
-      Response.json({
-        jsonrpc: "2.0",
-        id: call.id ?? null,
-        result: { content: [{ type: "text", text }], isError: true },
-      });
+    const refused = (text: string): Response => refusedCall(call.id, text);
     const names = callNames(call.args);
     const route: StoreRoute & { line?: string | undefined } = chooses
       ? await chosenByCortex(cortex, call, names)
@@ -555,6 +570,8 @@ export function createRunnerStores(deps: RunnerStoresDeps): RunnerStores {
       if (dropping.has(board)) return beingRemoved();
       const store = open(board, false);
       if (!store) return notFound("This machine has no store of that board");
+      const elsewhere = request.method === "POST" && path === "/mcp" ? await namesAnotherBoard(board, request) : null;
+      if (elsewhere) return elsewhere;
       return answerBy(store, withPath(request, path), env);
     },
 

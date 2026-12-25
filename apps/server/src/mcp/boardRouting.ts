@@ -337,7 +337,10 @@ export function chooseBoardForMachine(
 ): { boardId: string; line?: string } | Refused {
   const chosen = (id: string, byDefault: boolean) => {
     const summary = boards.all().find((b) => b.id === id)!;
-    return { boardId: id, ...(hasSeveral(boards) ? { line: boardLine(boards, summary, byDefault) } : {}) };
+    return {
+      boardId: id,
+      ...(hasSeveral(boards) ? { line: boardLine(boards, summary, byDefault, { onMachine: true }) } : {}),
+    };
   };
   // A folder of the user's on this machine says more than the repository it is a checkout of, which boards may share. A
   // task the call names says more than either, and may be another board's.
@@ -450,14 +453,20 @@ export function guardArchivedBoard(server: McpServer, ctx: AppContext): void {
     register(name, config, READ_TOOLS.has(name) ? handler : answerRefused)) as typeof server.registerTool;
 }
 
-/** The last line of an answer while there are several boards: which one it is from. */
-function boardLine(boards: Boards, board: Pick<BoardSummary, "id" | "name">, byDefault: boolean): string {
+/** The last line of an answer while there are several boards: which one it is from. A machine reaches no archived one. */
+function boardLine(
+  boards: Boards,
+  board: Pick<BoardSummary, "id" | "name">,
+  byDefault: boolean,
+  { onMachine = false } = {},
+): string {
   const line = `Board: ${board.name}`;
   if (!byDefault) return line;
   const others = boards
     .all()
-    .filter((b) => b.id !== board.id)
+    .filter((b) => b.id !== board.id && !(onMachine && b.state === "archived"))
     .map((b) => `${b.name}${b.state === "archived" ? " (archived)" : ""}`);
+  if (others.length === 0) return `${line} (the default)`;
   return `${line} (the default; pass board for another: ${others.join(", ")})`;
 }
 
