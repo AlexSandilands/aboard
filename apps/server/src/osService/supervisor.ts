@@ -7,7 +7,7 @@ import {
   type ServicePart,
   type ServiceSwitches,
 } from "@repo/contracts";
-import type { Config } from "../config.ts";
+import { listeningOn, type Config } from "../config.ts";
 import { unknownMigrations } from "../db/database.ts";
 import { SERVER_DB_FILE } from "../boards/onDisk.ts";
 import { serverDatabaseIsNewer } from "../db/serverDatabase.ts";
@@ -124,7 +124,9 @@ export function createSupervisor(deps: SupervisorDeps): Supervisor {
       said[part] = null;
       if (part === "runner") started.onRestart(deps.onRestart);
       if (part === "cortex") started.onServerMove(serverMoveHooks());
-      log.info(`[service] the ${NAMES[part]} is listening on ${started.url}  (data: ${config.homeDir})`);
+      log.info(
+        `[service] the ${NAMES[part]} is listening on ${listeningOn(config, started.port)}  (data: ${config.homeDir})`,
+      );
     } catch (error) {
       retryAt[part] = Date.now() + (deps.retryMs ?? RETRY_MS);
       say(part, `the ${NAMES[part]} can't start yet: ${messageOf(error)}`);

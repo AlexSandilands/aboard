@@ -40,6 +40,8 @@ export const EVENT_REFETCHES: Partial<Record<EventType, ReadonlyArray<QueryKey>>
     queryKeys.customAutomations,
     // What an open window that adds boards says they do to Sail.
     queryKeys.boardFiles,
+    // Why an open task's pull request isn't merging follows Sail's switches and runs.
+    ["task"],
   ],
   "notifications.changed": [queryKeys.notifications],
   "integrations.changed": [queryKeys.integrations],
@@ -59,7 +61,8 @@ export const EVENT_REFETCHES: Partial<Record<EventType, ReadonlyArray<QueryKey>>
   // What a machine is ready for goes by the providers in use.
   "providers.changed": [queryKeys.agentModels, queryKeys.machineProviders, queryKeys.fleet],
   // Written in another window, or on another board of the server: most settings are one for all of them.
-  "settings.changed": [queryKeys.settings],
+  // Auto-review decides whether an open task's review is still going, and so why it isn't merging.
+  "settings.changed": [queryKeys.settings, ["task"]],
   "time_zone.changed": [["stats"]],
 };
 

@@ -145,6 +145,7 @@ export const GraphqlRepo = z.object({
   rebaseMergeAllowed: z.boolean().nullish(),
   autoMergeAllowed: z.boolean().nullish(),
   viewerPermission: z.string().nullish(),
+  defaultBranchRef: z.object({ name: z.string() }).nullish(),
 });
 export type GraphqlRepo = z.input<typeof GraphqlRepo>;
 
@@ -445,6 +446,7 @@ export function mapPrSnapshot(input: GraphqlPr, repoInput: GraphqlRepo, own: Own
     mergeable,
     headRef: pr.headRefName || null,
     baseRef: pr.baseRefName || null,
+    ...(repo.defaultBranchRef ? { defaultBranch: repo.defaultBranchRef.name } : {}),
     updatedAt: pr.updatedAt || null,
     autoMerge: pr.autoMergeRequest ? (asMergeMethod(pr.autoMergeRequest.mergeMethod) ?? "merge") : null,
     mergeMethods,
@@ -463,7 +465,8 @@ export function mapPrSnapshot(input: GraphqlPr, repoInput: GraphqlRepo, own: Own
 
 // ── Queries ──────────────────────────────────────────────────────────────
 
-const REPO_FIELDS = "squashMergeAllowed mergeCommitAllowed rebaseMergeAllowed autoMergeAllowed viewerPermission";
+const REPO_FIELDS =
+  "squashMergeAllowed mergeCommitAllowed rebaseMergeAllowed autoMergeAllowed viewerPermission defaultBranchRef { name }";
 const COMMENT_FIELDS = `comments(last: 5) { nodes {
           databaseId createdAt authorAssociation viewerDidAuthor author { __typename login } pullRequestReview { databaseId }
         } }`;

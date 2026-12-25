@@ -1,5 +1,5 @@
 import { BRAND, brandEnv } from "@repo/contracts";
-import { boardUrlOf, loadConfig, serviceConfigs } from "./config.ts";
+import { boardUrlOf, listeningOn, loadConfig, serviceConfigs } from "./config.ts";
 import { RESTART_EXIT_CODE } from "./fleet/runner/selfUpdate.ts";
 import { installLogStamp } from "./logging.ts";
 import { startServer } from "./server.ts";
@@ -26,7 +26,9 @@ export async function runServer(env: NodeJS.ProcessEnv, args: readonly string[] 
   });
   const config = loadConfig(env, args);
   let server = await startServer(config);
-  console.log(`[${BRAND.id}] listening on ${server.url} in the ${config.role} role  (data: ${config.homeDir})`);
+  console.log(
+    `[${BRAND.id}] listening on ${listeningOn(config, server.port)} in the ${config.role} role  (data: ${config.homeDir})`,
+  );
   // A cloud server answers to the address it is signed in at and no other.
   const address = config.signIn?.origin ? boardUrlOf({ ...config, port: server.port }) : server.url;
   if (config.signIn?.provider.kind === "local") {
@@ -66,7 +68,7 @@ export async function runServer(env: NodeJS.ProcessEnv, args: readonly string[] 
           server = await startServer({ ...config, port });
           server.onRestart(() => void shutdown(RESTART_EXIT_CODE));
           onServerMove();
-          console.log(`[${BRAND.id}] started again on the server move's copy, on ${server.url}`);
+          console.log(`[${BRAND.id}] started again on the server move's copy, on ${listeningOn(config, server.port)}`);
         })().catch((error: unknown) => {
           console.error(`[${BRAND.id}] couldn't start again on the server move's copy:`, error);
           process.exit(1);

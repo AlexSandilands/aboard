@@ -115,6 +115,15 @@ Starts go one at a time (`startLocal` keeps the one under way in `starting`): a 
 of where the server runs, an update install and a quit wait for it too, so two never start on one port and data dir. A
 start that finishes after a quit began stops what it started.
 
+A quit that has something to wait for hides the window, waits, then quits with code 0 (`quitAfter` in `main.ts`).
+`systemctl stop` and a session's end signal every process of the app, Chromium's GPU process included, and Chromium
+restarts that one while the app waits: from a zygote that is gone too, until it gives up and aborts the app. So a quit
+first appends `no-zygote`, and `disable-gpu-process-crash-limit` in case the restart still fails. They are set only then,
+so a graphics failure while the app runs still ends it. `pnpm --filter @repo/desktop quit-check` (Linux, after
+`pnpm desktop:build`) runs the app with a Cortex of its own on a throwaway home, stops it by SIGTERM to its main process,
+SIGTERM to all its processes and an ordinary quit, and checks that it and its server end with code 0. It runs with no
+display, so the tray and the window's own buttons are left out.
+
 ### The server's side
 
 `apps/server/src/run.ts` talks to the shell over `process.parentPort`:

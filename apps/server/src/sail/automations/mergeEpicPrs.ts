@@ -47,7 +47,7 @@ interface MergeData {
 export const MERGE_ATTEMPTS = 3;
 
 /** Earlier merge runs of this PR head; a retry only follows ones that ended without settling anything. */
-function mergeRuns(runs: readonly SailRun[], linkId: string, headOid: string) {
+export function mergeRuns(runs: readonly SailRun[], linkId: string, headOid: string) {
   const key = `merge:${linkId}:${headOid}`;
   const ofHead = runs.filter(
     (r) =>
@@ -84,7 +84,7 @@ const RETRY = { retry: true };
 const RECHECK = { retry: true, recheck: true };
 
 /** The task's PRs that go into the branch: polled, from origin (not a fork), with the branch as their base. */
-const prsInto = (task: TaskSummary, branch: string): PrLink[] =>
+export const prsInto = (task: TaskSummary, branch: string): PrLink[] =>
   task.links.filter(
     (l): l is PrLink => isPrLink(l) && l.snapshot?.baseRef === branch && l.snapshot.isCrossRepository !== true,
   );

@@ -17,6 +17,7 @@ import {
   resolutionNeedsTask,
   startedEpicTasks,
   type PlanInput,
+  type NotMerging,
   type TaskDetail,
   type TaskSummary,
   RUN_HERE,
@@ -173,6 +174,8 @@ export function createTasksService(
     relations: () => RelationsModule;
     approvals: () => Pick<ApprovalsService, "forNew" | "ownerFlagged" | "trustedCaller">;
     attachments: AttachmentsService;
+    /** Why a task flagged for auto-merge isn't merging, for its detail; optional as `usage` is. */
+    whyNotMerging?: (task: TaskSummary) => NotMerging | null;
     /** Tokens of the task's sessions for its detail; optional so tests that build tasks alone needn't. */
     usage?: Pick<UsageService, "taskUsage">;
     /**
@@ -463,6 +466,7 @@ export function createTasksService(
 
     detail(id): TaskDetail {
       const { record: task, summary, phases, reviews } = assembleOne(id);
+      const notMerging = deps.whyNotMerging?.(summary);
       return {
         ...summary,
         description: task.description,
@@ -478,6 +482,7 @@ export function createTasksService(
           .flatMap((t) => (t.resolution ? [{ ...taskRef(t)!, resolution: t.resolution }] : [])),
         reviews,
         usage: deps.usage?.taskUsage(id) ?? null,
+        ...(notMerging ? { notMerging } : {}),
       };
     },
 

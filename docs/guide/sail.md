@@ -468,6 +468,10 @@ the commit it checked:
 
 Without the flag both refuse and the merge stays yours.
 
+While a flagged task's pull request is open and Sail isn't merging it, the reason shows under **merge it**: its checks are
+still running, it goes into a branch other than the default one, **Into main** is off, and so on. When a setting stops it, a
+link beside the reason opens that setting. Agents see the same reason.
+
 ## Orchestrate
 
 **Orchestrate** is an agent that looks over a project every 30 minutes (**Every**, from 5 minutes to a day) and keeps

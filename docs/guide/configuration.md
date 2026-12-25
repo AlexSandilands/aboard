@@ -15,6 +15,8 @@ Cortex's folder however you start it. The runner's folder depends on what starts
   boards from there.
 - **A Cortex started without `--cortex`, as in the [cloud](hosting.md), or a runner started with `--runner`:** `ABOARD_HOME`.
 
+`aboard-server connect` and `aboard-server share-sessions` work on the runner in `ABOARD_HOME`, or in `ABOARD_RUNNER_HOME` when `ABOARD_HOME` isn't set.
+
 The browser and the
 desktop app open the same Cortex, so you see the same boards however you open them. If you have
 [several boards](boards.md), each has a folder of its own in there.
