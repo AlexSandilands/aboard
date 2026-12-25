@@ -510,8 +510,10 @@ describe("an agent on a machine of a Cortex", { timeout: 30_000 }, () => {
     const { services, project, agent, runner } = await working();
     const outward = runner.ctx.outward!;
     const ask = outward.ask.bind(outward);
-    vi.spyOn(outward, "ask").mockImplementationOnce(async (...args: Parameters<typeof ask>) => {
-      await ask(...args);
+    // The call's own answer: the ask before it, for which board it is, changes nothing.
+    vi.spyOn(outward, "ask").mockImplementation(async (...args: Parameters<typeof ask>) => {
+      const answer = await ask(...args);
+      if (args[1] !== "callTool") return answer;
       throw new CortexUnreachableError("the connection closed before it answered", true);
     });
 

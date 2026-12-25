@@ -7,8 +7,9 @@ import type { Services } from "../../services/types.ts";
 
 // Agents on a machine that works for several boards call one address, the runner's own (ADR 0038). A call that names a
 // task, a folder or a project of one board's store is that store's; one that names work of several is refused with the
-// ids, never guessed, as two boards can both have a #12. A call that names none is the first store's, as before. A store
-// of a Cortex keeps no copies (ADR 0042), so which tasks it has is asked of Cortex for its board.
+// ids, never guessed, as two boards can both have a #12. For a tool call Cortex says which board it is (`chooseBoard`), as
+// only it knows which boards run and what each has. `routeAmongStores` is for a Cortex from before that, and for a task's
+// REST route: a store of a Cortex keeps no copies (ADR 0042), so which tasks it has is asked of Cortex for its board.
 
 /** A store, as the router reads it. */
 export interface RoutedStore {
@@ -30,7 +31,10 @@ export interface FoundTask {
   label: string;
 }
 
-export type StoreRoute = { to: "store"; boardId: string | null } | { to: "ambiguous"; message: string };
+type Settled = { to: "store"; boardId: string | null } | { to: "ambiguous"; message: string };
+
+/** `refused`: Cortex couldn't be asked, or answered with a refusal, in `message`. */
+export type StoreRoute = Settled | { to: "refused"; message: string };
 
 const inside = (dir: string, path: string): boolean =>
   isAbsolute(path) && isInside(canonicalPath(path), canonicalPath(dir));
@@ -71,13 +75,19 @@ const hasProject = (store: RoutedStore, id: string): boolean =>
 
 const storeName = (store: RoutedStore): string => (store.boardId ? `board ${store.boardId}` : "the first board");
 
-/**
- * Which store a call that names no board belongs to. Tasks decide first (a folder two boards share says nothing then),
- * then projects, then folders.
- */
-export async function routeAmongStores(names: CallNames, stores: readonly RoutedStore[]): Promise<StoreRoute> {
-  if (stores.length < 2) return { to: "store", boardId: stores[0]?.boardId ?? null };
+const one = (candidates: ReadonlySet<RoutedStore>, what: string): Settled | null => {
+  if (candidates.size === 0) return null;
+  if (candidates.size === 1) return { to: "store", boardId: [...candidates][0]!.boardId };
+  return {
+    to: "ambiguous",
+    message:
+      `CONFLICT: this call names ${what} of several boards on this machine (${[...candidates].map(storeName).join(", ")}). ` +
+      "A call acts on one board: name the task by its id, or make one call for each.",
+  };
+};
 
+/** The store of the tasks a call names; null when it names none that any of the stores' boards has. */
+async function routeByTasks(names: Pick<CallNames, "tasks">, stores: readonly RoutedStore[]): Promise<Settled | null> {
   const byTasks = new Set<RoutedStore>();
   for (const ref of names.tasks) {
     const asked = await Promise.all(stores.map(async (store) => ({ store, answer: await taskIn(store, ref) })));
@@ -104,23 +114,30 @@ export async function routeAmongStores(names: CallNames, stores: readonly Routed
     }
     if (found[0]) byTasks.add(found[0].store);
   }
-  const one = (candidates: Set<RoutedStore>, what: string): StoreRoute | null => {
-    if (candidates.size === 0) return null;
-    if (candidates.size === 1) return { to: "store", boardId: [...candidates][0]!.boardId };
-    return {
-      to: "ambiguous",
-      message:
-        `CONFLICT: this call names ${what} of several boards on this machine (${[...candidates].map(storeName).join(", ")}). ` +
-        "A call acts on one board: name the task by its id, or make one call for each.",
-    };
-  };
-  const tasks = one(byTasks, "tasks");
-  if (tasks) return tasks;
-  const projects = one(
-    new Set(stores.filter((store) => names.projectIds.some((id) => hasProject(store, id)))),
-    "projects",
+  return one(byTasks, "tasks");
+}
+
+const withProject = (names: Pick<CallNames, "projectIds">, stores: readonly RoutedStore[]) =>
+  stores.filter((store) => names.projectIds.some((id) => hasProject(store, id)));
+const withFolder = (names: Pick<CallNames, "paths">, stores: readonly RoutedStore[]) =>
+  stores.filter((store) => names.paths.some((path) => hasPath(store, path)));
+
+/**
+ * The stores that have the project a call names, or, for one that names none by its id, the folder: what this machine
+ * knows of the board it is for. A project id no store has says nothing here, whatever folder goes with it.
+ */
+export const matchedStores = (names: Omit<CallNames, "tasks">, stores: readonly RoutedStore[]): RoutedStore[] =>
+  names.projectIds.length > 0 ? withProject(names, stores) : withFolder(names, stores);
+
+/**
+ * Which store a call that names no board belongs to, by what the stores have alone. Tasks decide first (a folder two
+ * boards share says nothing then), then projects, then folders. One that names nothing they have is the first store's.
+ */
+export async function routeAmongStores(names: CallNames, stores: readonly RoutedStore[]): Promise<Settled> {
+  if (stores.length < 2) return { to: "store", boardId: stores[0]?.boardId ?? null };
+  return (
+    (await routeByTasks(names, stores)) ??
+    one(new Set(withProject(names, stores)), "projects") ??
+    one(new Set(withFolder(names, stores)), "folders") ?? { to: "store", boardId: null }
   );
-  if (projects) return projects;
-  const folders = one(new Set(stores.filter((store) => names.paths.some((path) => hasPath(store, path)))), "folders");
-  return folders ?? { to: "store", boardId: null };
 }

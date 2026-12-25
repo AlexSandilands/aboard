@@ -33,6 +33,8 @@ import { canonicalPath, isInside } from "../../sail/worktrees.ts";
 import { endProcess } from "../processTree.ts";
 import { messageOf } from "../util.ts";
 import { track } from "../loopMonitor.ts";
+import { findClaudeTranscript } from "../usage/claudeUsage.ts";
+import { codexUsageFile } from "../usage/codexUsage.ts";
 import {
   copyCommand,
   defaultShell,
@@ -594,6 +596,11 @@ export interface AgentSessionsIntegration {
    * Cortex alone (ADR 0042). Keyed by `sessionKey`; a session it can't read is left out.
    */
   statusOf(refs: readonly AgentSessionRef[]): Promise<Map<string, AgentSessionSnapshot>>;
+  /**
+   * Which of these sessions this machine has: their history is in the harness's files here, or a run or a process here
+   * is theirs. Keyed by `sessionKey`. A status can't say, as one that was never here reads as not running.
+   */
+  found(refs: readonly AgentSessionRef[]): Promise<Set<string>>;
   /** Refreshes one link. False when it isn't an agent session. */
   refresh(link: TaskLink): Promise<boolean>;
   /** Refreshes the link of this session, if the board has one: its Sail run was linked or ended. */
@@ -657,14 +664,15 @@ export function createAgentSessionsIntegration(deps: {
   /**
    * Reads each session's status. A headless session Sail ran takes it from the run: working while the run goes,
    * finished or failed once it ended, unless the process is alive again (someone resumed it) and says so itself.
+   * `guessed`: the status is of a run that doesn't say which harness it ran on, so the session may be another's.
    */
   const read = async (
     refs: readonly AgentSessionRef[],
-  ): Promise<Map<string, { snapshot: AgentSessionSnapshot; going: boolean }>> => {
+  ): Promise<Map<string, { snapshot: AgentSessionSnapshot; going: boolean; guessed: boolean }>> => {
     const s = deps.services();
     const runs = new Map(
       refs.flatMap((ref) => {
-        const run = s.sail.runForSession(ref.sessionId);
+        const run = s.sail.runForSession(ref.sessionId, ref.harness);
         // A terminal run ends once its session opens, which then goes on in its terminal: its files say how it is.
         return run && run.runner !== "terminal" ? [[sessionKey(ref), run] as const] : [];
       }),
@@ -672,7 +680,7 @@ export function createAgentSessionsIntegration(deps: {
     const files = await reader.read(
       refs.filter((ref) => !runIsGoing(runs.get(sessionKey(ref)) ?? { status: "succeeded" })),
     );
-    const out = new Map<string, { snapshot: AgentSessionSnapshot; going: boolean }>();
+    const out = new Map<string, { snapshot: AgentSessionSnapshot; going: boolean; guessed: boolean }>();
     for (const ref of refs) {
       const key = sessionKey(ref);
       const run = runs.get(key);
@@ -684,9 +692,27 @@ export function createAgentSessionsIntegration(deps: {
         : fromRun
           ? { ...runSnapshot(run), ...(live?.title ? { title: live.title } : {}) }
           : live;
-      if (snapshot) out.set(key, { snapshot, going: !!run && runIsGoing(run) });
+      if (snapshot) {
+        out.set(key, { snapshot, going: !!run && runIsGoing(run), guessed: !!fromRun && !run.model });
+      }
     }
     return out;
+  };
+
+  /** Whether the harness keeps this session's history here. */
+  const hasFiles = async ({ harness, sessionId, cwd }: AgentSessionRef): Promise<boolean> => {
+    switch (harness) {
+      case "claude-code":
+        return (await findClaudeTranscript(deps.dirs.claudeDir, sessionId, cwd, true)) !== null;
+      case "codex":
+        return (await codexUsageFile(deps.dirs.codexHome, sessionId)) !== null;
+      case "copilot-cli":
+        return existsSync(join(deps.dirs.copilotDir, "session-state", sessionId));
+      case "antigravity":
+        return antigravityConversationOwner(deps.dirs, sessionId) !== null;
+      default:
+        return assertNever(harness, "harness");
+    }
   };
 
   /** Reads and stores each link's status. */
@@ -791,6 +817,18 @@ export function createAgentSessionsIntegration(deps: {
 
     async statusOf(refs) {
       return new Map([...(await read(refs))].map(([key, { snapshot }]) => [key, snapshot]));
+    },
+
+    async found(refs) {
+      const out = new Set<string>();
+      const statuses = await read(refs);
+      for (const ref of refs) {
+        const got = statuses.get(sessionKey(ref));
+        const status = got?.snapshot.status;
+        const seen = !got?.guessed && status !== undefined && status !== "unknown" && status !== "not_running";
+        if (seen || (await hasFiles(ref))) out.add(sessionKey(ref));
+      }
+      return out;
     },
 
     async refresh(link) {

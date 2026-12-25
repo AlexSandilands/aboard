@@ -48,6 +48,8 @@ export const BoardFrame = z.discriminatedUnion("type", [
      * knows its server is Cortex, so Cortex sends it to a machine of another protocol too, whose asks it refuses.
      */
     asks: z.boolean().optional(),
+    /** It answers `chooseBoard`. Missing from a Cortex before it, whose machines pick a call's board by themselves. */
+    choosesBoard: z.boolean().optional(),
     /**
      * This connection's number, which Cortex never gives twice, restarts included (ADR 0048). A start grant asked over
      * the connection holds only while it is the machine's live one. Missing from a board before the start lease.
@@ -93,7 +95,15 @@ export const MachineFrame = z.discriminatedUnion("type", [
     headers: FrameHeaders,
   }),
   // `board`: the server's id for the board the ask is for; null for the board the machine knows the server by.
-  z.object({ type: z.literal("ask"), id: FrameId, board: z.string().nullable(), method: z.string().min(1).max(64) }),
+  // `chosen`: the machine asks which board an agent's call is for (`chooseBoard`) before it sends it, so null means that
+  // board alone, and no other in its place once it is gone. Missing from a machine before `chooseBoard`.
+  z.object({
+    type: z.literal("ask"),
+    id: FrameId,
+    board: z.string().nullable(),
+    method: z.string().min(1).max(64),
+    chosen: z.boolean().optional(),
+  }),
 ]);
 export type MachineFrame = z.infer<typeof MachineFrame>;
 

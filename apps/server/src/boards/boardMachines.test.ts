@@ -86,13 +86,13 @@ describe("what a machine asks", () => {
   // `ctx` is all it is read for: the board's instance id.
   const board = (id: string, instanceId: string) => ({ id, ctx: { instanceId } }) as unknown as MachineBoard;
   const [main, side] = [board("main", "i-main"), board("side", "i-side")];
-  const idOf = (asked: ReturnType<typeof askedBoard>) => (asked === "archived" ? asked : asked?.id);
+  const idOf = (asked: ReturnType<typeof askedBoard>) => (asked === "gone" ? asked : asked?.id);
 
   it("goes to a board that runs, never to one archived while the server moves away", () => {
     const own = { boardId: null, knownAs: "i-side", own: null };
     expect(idOf(askedBoard([main, side], own))).toBe("side");
-    // The board it first joined, archived: never another in its place, not even the one its credential was made on.
-    expect(askedBoard([main, side], { ...own, knownAs: "i-gone", own: side })).toBe("archived");
+    // The board it first joined, archived or deleted: never another in its place, not even the one its credential was made on.
+    expect(askedBoard([main, side], { ...own, knownAs: "i-gone", own: side })).toBe("gone");
     expect(idOf(askedBoard([main, side], { ...own, knownAs: null }))).toBe("main");
     expect(askedBoard([main], { ...own, boardId: "side" })).toBeNull();
     // Every board archived (a server move): nothing, where the connection itself still goes through one of them.
@@ -589,10 +589,6 @@ describe("a machine of a server with several boards", { timeout: 30_000 }, () =>
       expect(got).not.toContain("CONFLICT");
       expect(got).toContain("Side task");
     }
-    // A call that names nothing is the first store's, whose board is archived: refused, never filed on another board.
-    const unnamed = await tool("add_to_backlog", { title: "Meant for the first board", general: true });
-    expect(unnamed).toContain("isError");
-    expect(other.services.tasks.summaries({}).map((t) => t.title)).toEqual(["Side task"]);
   });
 
   it("goes on routing task numbers to the boards that run once another board is archived", async () => {

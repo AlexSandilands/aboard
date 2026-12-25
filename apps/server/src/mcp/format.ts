@@ -205,8 +205,10 @@ export function linkText(
     }
     case "t3_thread": {
       const s = link.snapshot ? ` (${link.snapshot.title}, ${link.snapshot.status})` : "";
+      // The title is kept as the label too, and said once.
+      const given = link.label === link.snapshot?.title.trim() ? "" : label;
       // Marked so an orchestrator can tell which thread message_task_thread will not reach.
-      return `T3 thread${link.role === "followup" ? " (follow-up, never messaged by the board)" : ""}${s}${label} ${link.url}`;
+      return `T3 thread${link.role === "followup" ? " (follow-up, never messaged by the board)" : ""}${s}${given} ${link.url}`;
     }
     case "issue": {
       const s = link.snapshot ? ` (${link.snapshot.state})` : "";

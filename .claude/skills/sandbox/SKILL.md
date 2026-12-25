@@ -61,7 +61,8 @@ runner, on a made-up machine "Workstation" that never connects.
 - `review`: a task per local-review state (pending, running, stalled, failed, findings at every
   severity, clean after two rounds, re-review pending).
 - `threads`: PR links in each state (open, draft, failing, conflicting, merged, closed, not polled)
-  and T3 thread links in each status, plus Jira and plain links, agent sessions in each status, and threads and
+  and T3 thread links in each status, plus Jira and plain links, agent sessions in each status, threads and a session
+  brought from another server (with `--pollers`, found on this computer when they are there), and threads and
   sessions on a made-up machine "Engine".
 - `showcase`: a busy, realistic board for screenshots and demos: four projects with icons, labels,
   PRs, T3 threads, review findings, a blocked step and a handover on one screen, an epic with a

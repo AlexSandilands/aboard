@@ -692,7 +692,7 @@ describe("a Sail session through the services", () => {
     s.sail.start(run.id);
     s.sail.update(run.id, { runner: "headless", sessionId: A });
     const l = app.link(claude(A, app.home.root));
-    expect(s.sail.runForSession(B)).toBeNull();
+    expect(s.sail.runForSession(B, "claude-code")).toBeNull();
 
     await app.integrations.refreshLink(l.id);
     expect(s.links.get(l.id)).toMatchObject({ snapshot: { status: "busy", inApp: false } });
