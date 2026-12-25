@@ -323,13 +323,14 @@ function SessionRow({
         onClick={() => open(link)}
       >
         <HarnessIcon harness={link.ref.harness} className="size-4" />
-        <PanelLabel className="min-w-0 flex-1">{name ?? `${harness} session`}</PanelLabel>
+        {/* Keeps room to be read on a phone, where the machine's label gives way first. */}
+        <PanelLabel className="min-w-24 flex-1">{name ?? `${harness} session`}</PanelLabel>
         {link.ref.machine ? (
           // On a machine the folder joins its name, so the row says which checkout there it works in.
-          <MachineLabel name={link.ref.machine.name} folder={link.ref.cwd} className="max-w-[45%] shrink-0" />
+          <MachineLabel name={link.ref.machine.name} folder={link.ref.cwd} className="max-w-[45%]" />
         ) : movedFrom ? (
           // Left here when the task moved to a machine: said, since the task's other rows are that machine's.
-          <MachineLabel name="This machine" folder={link.ref.cwd} className="max-w-[45%] shrink-0" />
+          <MachineLabel name="This machine" folder={link.ref.cwd} className="max-w-[45%]" />
         ) : (
           <PanelLabel className="max-w-[35%] shrink-0 font-normal text-muted-foreground">
             {folderName(link.ref.cwd)}
