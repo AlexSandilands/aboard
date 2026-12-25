@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { syncBlurInputDraft } from "./blurInput.logic";
+import { failedBlurInputDraft, syncBlurInputDraft } from "./blurInput.logic";
 
 describe("syncBlurInputDraft", () => {
   it("replaces a stale or unsaved draft with an outside update", () => {
@@ -20,4 +20,9 @@ describe("syncBlurInputDraft", () => {
     expect(draft).toBe(value);
     expect(onSave).not.toHaveBeenCalled();
   });
+});
+
+it("shows the saved value again after a failed save, but keeps what was typed since", () => {
+  expect(failedBlurInputDraft("new", "new", "old")).toBe("old");
+  expect(failedBlurInputDraft("newer", "new", "old")).toBe("newer");
 });

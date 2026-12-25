@@ -8,7 +8,18 @@ import type {
   ProviderId,
 } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
-import { accessLine, firstProvider, listLine, offLine, skillsLine, standing, summary } from "./providersPage.logic";
+import {
+  accessLine,
+  boardSkills,
+  firstProvider,
+  headingLine,
+  listLine,
+  offLine,
+  skillsLine,
+  standing,
+  standingRow,
+  summary,
+} from "./providersPage.logic";
 
 const AT = "2026-12-24T08:00:00.000Z";
 const FOUND: ProviderCliStatus = { found: true, path: "/bin/x", version: "2.1.30 (Claude Code)", error: null };
@@ -159,6 +170,26 @@ describe("a provider's line in the list", () => {
     expect(listLine([good, lacking]).text).toBe("No board access on 1 of 2");
     expect(listLine([standing("claude-code", machine(), report(FOUND), access("connecting"))]).text).toBe("v2.1.30");
     expect(listLine([good]).text).toBe("v2.1.30");
+    // Its heading has the room to say it in full, and says what is wrong as the list does.
+    expect(headingLine([good])).toEqual({ tone: "success", text: good.line });
+    expect(headingLine([lacking])).toEqual(listLine([lacking]));
+    expect(headingLine([good, good])).toEqual(listLine([good, good]));
+    // Lacking board access is something to put right, though the CLI itself is fine.
+    expect([standingRow(good, null).attention, standingRow(lacking, null).attention]).toEqual([false, true]);
+  });
+
+  it("needs attention for its skills, on a machine where all else is right", () => {
+    const skills = (sync: object) => boardSkills("claude-code", good, sync as MachineSkillSync);
+    const synced = (differs: string[]) => ({
+      state: "synced",
+      harnesses: [{ harness: "claude", installed: ["a"], differs }],
+    });
+    expect(standingRow(good, skills(synced([]))).attention).toBe(false);
+    expect(standingRow(good, skills(synced(["b"]))).attention).toBe(true);
+    expect(standingRow(good, skills({ state: "failed", harnesses: [] })).attention).toBe(true);
+    // Without the CLI, Board access has no row for it.
+    const absent = standing("claude-code", machine(), report(MISSING), access("absent"));
+    expect(boardSkills("claude-code", absent, { state: "failed" } as MachineSkillSync)).toBeNull();
   });
 
   it("is Off for one that is switched off, unless no machine has it", () => {

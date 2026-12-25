@@ -7,6 +7,7 @@ export const queryKeys = {
   /** What the server says of this browser: who it is, and whether it can manage Cortex. */
   session: ["session"] as const,
   archivedTasks: ["archivedTasks"] as const,
+  archivedProjects: ["archivedProjects"] as const,
   movedTasks: ["movedTasks"] as const,
   oldBoards: ["oldBoards"] as const,
   boardFiles: ["boardFiles"] as const,

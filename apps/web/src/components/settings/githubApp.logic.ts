@@ -34,6 +34,10 @@ export function githubLine(status: GithubStatus | undefined): string {
   return gh?.authenticated ? "Through gh" : "Not connected";
 }
 
+/** This computer's `gh` where its rows are shown: while the server has one and no app takes its place. */
+export const ghInUse = (status: GithubStatus | undefined): GitHostStatus | null =>
+  status && status.app.state !== "connected" ? status.gh : null;
+
 /**
  * The rows of this computer's `gh` while it is the login in use: one for each host it is signed in to, else what it
  * takes to get there. The first is where a search for `gh` leads.

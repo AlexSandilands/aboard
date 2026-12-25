@@ -8,11 +8,11 @@ import {
   editorListSection,
   FIRST_SETTINGS_PAGE,
   isRunsTarget,
-  pageOfPath,
   parseSettingsTarget,
+  projectKept,
   providerOfTarget,
 } from "./settingsNav.logic";
-import { isScopedPage, scopeSearch } from "./settingsScope.logic";
+import { scopeSearch } from "./settingsScope.logic";
 
 /** History state for opening an editor sub-page from its list, so leaving it can step back instead. */
 export const FROM_SETTINGS_LIST = { settingsEditorFromList: true } as const;
@@ -38,12 +38,7 @@ export function useOpenSettings() {
         page: FIRST_SETTINGS_PAGE,
         anchor: null,
       };
-      // Only the Projects page has a project. Opened from elsewhere it shows the first unless told which; a move within
-      // it keeps the one it shows. (The run history's `?project=` is its own filter, not this.)
-      const current =
-        isScopedPage(page) && pageOfPath(router.state.location.pathname) === page
-          ? (router.state.location.search as { project?: string }).project
-          : undefined;
+      const current = projectKept(page, router.state.location);
       const scope = scopeSearch(options.project === undefined ? current : options.project);
       useSettingsNav.getState().requestScroll(anchor ?? page, options.highlight);
       const at = { hash: anchor ?? "", hashScrollIntoView: false, replace: options.replace };

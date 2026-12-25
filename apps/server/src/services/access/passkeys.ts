@@ -119,6 +119,8 @@ export function createPasskeysService(
         // A passkey the browser can offer without being told which (discoverable), and that asks who is there.
         authenticatorSelection: { residentKey: "required", userVerification: "required" },
         attestationType: "none",
+        // ES256, EdDSA and RS256. Left to itself the library offers ML-DSA first, which Proton Pass makes but can't use.
+        supportedAlgorithmIDs: [-7, -8, -257],
       }),
 
     async register(response, { origin, challenge }, name, { setupCode } = {}) {

@@ -5,7 +5,7 @@ import { scrub } from "../../logging.ts";
 import { imageFile, type ImageCopiesService } from "../../services/imageCopies.ts";
 import type { Services } from "../../services/types.ts";
 import { logInfo, type Logger } from "../util.ts";
-import { readDatabaseCopy, type DatabaseCopy } from "./databaseCopy.ts";
+import { offerToLitestream, readDatabaseCopy, type DatabaseCopy } from "./databaseCopy.ts";
 import type { BucketStore } from "./s3.ts";
 
 /** How often the board is checked for images to copy. A check that finds none asks the bucket nothing. */
@@ -61,7 +61,7 @@ export function createBucketIntegration(deps: {
   };
 
   const startedAt = now();
-  let database: DatabaseCopy = { lastCopiedAt: null, problem: null };
+  let database: DatabaseCopy = { lastCopiedAt: null, problem: null, taken: false };
   let imagesError: string | null = null;
   /** Images without a file here that the bucket doesn't have either, or only damaged. Asked for again after each comparison. */
   const notThere = new Set<string>();
@@ -174,6 +174,15 @@ export function createBucketIntegration(deps: {
     nextDatabase = at.getTime() + DATABASE_EVERY_MS;
     try {
       database = await readDatabaseCopy({ dbPath: deps.dbPath, bucket: deps.bucket, store, startedAt, now: at });
+      // An archived board's was closed, which writes the file as well.
+      if (!database.taken && !deps.readOnly) {
+        try {
+          offerToLitestream(deps.dbPath);
+        } catch (error) {
+          // Locked again, say: the next look offers it once more. The bucket itself was read.
+          log.warn(scrub(`[bucket] couldn't offer the database to Litestream: ${messageOf(error)}`));
+        }
+      }
       // Litestream is starting: the first copy is seconds away.
       if (database.lastCopiedAt === null && database.problem === null) nextDatabase = 0;
       else if (deps.readOnly && database.problem === null) nextDatabase = at.getTime() + ARCHIVED_DATABASE_EVERY_MS;

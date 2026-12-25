@@ -403,6 +403,8 @@ describe("a repository taken over that isn't known to be private", { timeout: PR
     expect(notices()[0]!.body).toContain(
       `has been paused since 1 December. The repository ${REPO} is public, so nothing is sent there`,
     );
+    // The board's own backup had worked, though when isn't known.
+    expect(notices()[0]!.body).not.toContain("None has worked yet");
 
     expect(await goOn(again, "public")).toMatchObject({
       repository: { held: null },

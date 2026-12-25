@@ -47,6 +47,15 @@ export function deviceGroups({ devices, current }: Pick<DeviceList, "devices" | 
   };
 }
 
+/** How many places the owner is signed in, a device that asks to manage Cortex too, and how many besides this one. */
+export function signedInCounts(
+  { browsers, asking }: Pick<DeviceGroups, "browsers" | "asking">,
+  current: string | null,
+): { all: number; others: number } {
+  const places = [...browsers, ...asking];
+  return { all: places.length, others: places.filter((d) => d.id !== current).length };
+}
+
 /** How many places of a longer list show at first. */
 const FEW = 5;
 

@@ -450,8 +450,9 @@ export function useSetMachineCliPath() {
 /** Each machine's board access (docs/features/mcp.md#board-access), under the machines key: `fleet.changed` refetches it. */
 const boardAccessKey = [...queryKeys.fleet, "board-access"] as const;
 
-export function useBoardAccess() {
+export function useBoardAccess(enabled = true) {
   return useQuery({
+    enabled,
     queryKey: boardAccessKey,
     queryFn: ({ signal }) => api<MachineBoardAccess[]>("/api/fleet/board-access", { signal }),
   });

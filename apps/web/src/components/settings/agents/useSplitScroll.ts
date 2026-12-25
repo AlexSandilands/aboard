@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useRef, type RefObject } from "react";
+import { useCallback, useLayoutEffect, useRef, useState, type RefObject } from "react";
 
 /**
  * For a split card on a phone, where the detail takes the list's place in one scroller: the detail starts at its top,
@@ -21,4 +21,26 @@ export function useSplitScroll(list: RefObject<HTMLElement | null>, opened: bool
   return useCallback(() => {
     left.current = scroller()?.scrollTop ?? 0;
   }, [scroller]);
+}
+
+/**
+ * Which half of a split card a phone shows, for a card whose detail always has something in it: the list until an item is
+ * opened, or a link leads to one (`start`). `list` goes on an element of the list.
+ */
+export function useSplitDetail(start: boolean) {
+  const list = useRef<HTMLDivElement>(null);
+  const [opened, setOpened] = useState(start);
+  const keepPlace = useSplitScroll(list, opened);
+  return {
+    list,
+    opened,
+    /** An item was picked. */
+    open: () => {
+      keepPlace();
+      setOpened(true);
+    },
+    back: () => setOpened(false),
+    /** A link led to an item, or to the page. */
+    follow: setOpened,
+  };
 }

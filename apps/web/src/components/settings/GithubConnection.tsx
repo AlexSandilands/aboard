@@ -9,7 +9,14 @@ import { useDisconnectGithub, useGithubStatus } from "~/state/githubApp";
 import { useUpdateSettings } from "~/state/mutations";
 import { DetailSection } from "./agents/SplitCard";
 import { Callout } from "./fleet/parts";
-import { disconnectEffect, ghRows, githubOutcome, githubOutcomeNote, installedOnText } from "./githubApp.logic";
+import {
+  disconnectEffect,
+  ghInUse,
+  ghRows,
+  githubOutcome,
+  githubOutcomeNote,
+  installedOnText,
+} from "./githubApp.logic";
 import type { GitHostRow } from "./integrations.logic";
 import { CommandSnippet, SettingsNote, SettingsRow } from "./shell/settingsLayout";
 
@@ -100,6 +107,7 @@ export function GithubConnection({ settings }: { settings: AppSettings }) {
   const offline = useOffline();
   const app = status.data?.app;
   const gh = status.data?.gh ?? null;
+  const shownGh = status.error ? null : ghInUse(status.data);
   const note = outcome ? githubOutcomeNote(outcome) : null;
   const connectButton = (label: string) => (
     <Button
@@ -126,7 +134,7 @@ export function GithubConnection({ settings }: { settings: AppSettings }) {
           </Callout>
         </div>
       ) : null}
-      {!status.error && app && app.state !== "connected" && gh ? <GhRows gh={gh} /> : null}
+      {shownGh ? <GhRows gh={shownGh} /> : null}
       {status.error ? (
         <SettingsRow
           id="integrations.github.app"

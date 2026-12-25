@@ -97,6 +97,8 @@ function MachineSettings({ machine, several, here }: { machine: Machine; several
   const update = useUpdateMachine();
   const save = (change: Omit<Parameters<typeof update.mutate>[0], "id">) =>
     update.mutate({ id: machine.id, ...change });
+  const saveText = (change: { name: string } | { note: string | null }) =>
+    update.mutateAsync({ id: machine.id, ...change });
   const offThere = machine.machineSharesSessions === false;
   return (
     <DetailSection title="Settings">
@@ -108,7 +110,7 @@ function MachineSettings({ machine, several, here }: { machine: Machine; several
             size="sm"
             className={SETTINGS_TEXT_WIDTH}
             value={machine.name}
-            onSave={(name) => (name.trim() ? save({ name: name.trim() }) : false)}
+            onSave={(name) => (name.trim() ? saveText({ name: name.trim() }) : false)}
           />
         }
       />
@@ -123,7 +125,7 @@ function MachineSettings({ machine, several, here }: { machine: Machine; several
             maxLength={MACHINE_NOTE_MAX}
             placeholder="Dedicated GPU"
             value={machine.note ?? ""}
-            onSave={(note) => save({ note: note.trim() || null })}
+            onSave={(note) => saveText({ note: note.trim() || null })}
           />
         }
       />
@@ -248,7 +250,7 @@ function AgentsAtOnce({ machineId, several }: { machineId: string; several: bool
           onSave={(text) => {
             const n = Number(text);
             if (!Number.isInteger(n) || n < 1 || n > 10 || n === limits.maxConcurrent) return false;
-            save.mutate({ maxConcurrent: n });
+            return save.mutateAsync({ maxConcurrent: n });
           }}
         />
       }

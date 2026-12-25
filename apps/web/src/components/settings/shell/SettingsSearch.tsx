@@ -18,8 +18,17 @@ import { orderMachines } from "../agents/machineProviders.logic";
 import { useThisComputerInstanceId } from "../fleet/thisComputer";
 import { isPageEntry } from "./settingsIndex.logic";
 import { DESKTOP_ONLY_SECTIONS, isTargetShown } from "./settingsNav.logic";
+import { useAbsentSettings } from "./useAbsentSettings";
 import { useSettingsSetup } from "./useSettingsSetup";
-import { askEntries, initialActive, isSearchShortcut, moveResult, searchSettings } from "./settingsSearch.logic";
+import {
+  activeOption,
+  askEntries,
+  isSearchShortcut,
+  moveResult,
+  optionAt,
+  type PickedOption,
+  searchSettings,
+} from "./settingsSearch.logic";
 
 // The Desktop app section only exists in the desktop shell; the preload runs before any of the page does.
 const ALL_ENTRIES = settingsIndex().filter((entry) => desktopBridge() || !DESKTOP_ONLY_SECTIONS.has(entry.sectionId));
@@ -49,18 +58,21 @@ export function SettingsSearch({
   const listRef = useRef<HTMLDivElement>(null);
   const listId = useId();
   const [query, setQuery] = useState("");
-  const [active, setActive] = useState(0);
+  // The option picked by hand; what was typed picks the rest of the time, as the results can still change.
+  const [picked, setPicked] = useState<PickedOption | null>(null);
   // Only what this setup has a page for: a result that opened another page would be a dead end.
   const setup = useSettingsSetup();
-  const entries = useMemo(
-    () => ALL_ENTRIES.filter((entry) => isTargetShown(entry.page, isPageEntry(entry), setup)),
-    [setup],
-  );
-  const results = useMemo(() => searchSettings(entries, query), [entries, query]);
   const question = query.trim();
   const searching = question !== "";
+  const absent = useAbsentSettings(searching);
+  const entries = useMemo(
+    () => ALL_ENTRIES.filter((entry) => isTargetShown(entry.page, isPageEntry(entry), setup) && !absent.has(entry.id)),
+    [setup, absent],
+  );
+  const results = useMemo(() => searchSettings(entries, query), [entries, query]);
   // The options are the Ask row, then the results: `active` counts both.
   const optionCount = results.length + 1;
+  const active = activeOption(query, results, picked);
   const askMutation = useAskSettings();
   const askState: AskState = askMutation.isPending
     ? { kind: "pending" }
@@ -127,6 +139,8 @@ export function SettingsSearch({
 
   const activateAsk = () => {
     if (ask.unavailable !== null || askMutation.isPending) return;
+    // Its answer is read there: a setting found meanwhile doesn't take the highlight.
+    setPicked({ ask: true });
     if (askTarget) choose(askTarget);
     // An answer that names no setting has nowhere to go; changing the question asks again.
     else if (!askMutation.data?.ok)
@@ -170,17 +184,16 @@ export function SettingsSearch({
             spellCheck={false}
             value={query}
             onChange={(event) => {
-              const next = event.currentTarget.value;
-              setQuery(next);
+              setQuery(event.currentTarget.value);
               // The answer belongs to the question that was asked.
               askMutation.reset();
-              setActive(initialActive(next, searchSettings(entries, next).length));
+              setPicked(null);
             }}
             onKeyDown={(event) => {
               if (event.nativeEvent.isComposing) return;
               if (event.key === "ArrowDown" || event.key === "ArrowUp") {
                 event.preventDefault();
-                setActive((current) => moveResult(current, event.key === "ArrowDown" ? 1 : -1, optionCount));
+                setPicked(optionAt(results, moveResult(active, event.key === "ArrowDown" ? 1 : -1, optionCount)));
               } else if (event.key === "Enter") {
                 if (!searching) return;
                 event.preventDefault();
@@ -239,7 +252,7 @@ export function SettingsSearch({
               state={askState}
               target={askTarget}
               onActivate={activateAsk}
-              onHover={() => setActive(0)}
+              onHover={() => setPicked({ ask: true })}
               onSetUp={() => askSetUp && choose(askSetUp)}
               machines={askChoices}
               machineId={machine?.machine.id ?? null}
@@ -267,7 +280,7 @@ export function SettingsSearch({
                       ? "bg-sidebar-row-active text-sidebar-foreground"
                       : "hover:bg-sidebar-row-hover",
                   )}
-                  onMouseMove={() => setActive(index + 1)}
+                  onMouseMove={() => setPicked({ id: entry.id })}
                   // The input keeps focus, so a click must not blur it before the pick lands.
                   onMouseDown={(event) => event.preventDefault()}
                   onClick={() => choose(entry)}

@@ -183,21 +183,7 @@ function MoveWindow({
           </DialogDescription>
         </DialogHeader>
         <DialogPanel className="flex flex-col gap-3 text-sm empty:hidden">
-          {fraction !== null ? (
-            <div
-              role="progressbar"
-              aria-label="Copied"
-              aria-valuemin={0}
-              aria-valuemax={100}
-              aria-valuenow={Math.round(fraction * 100)}
-              className="h-1.5 overflow-hidden rounded-full bg-muted"
-            >
-              <div
-                className="h-full rounded-full bg-primary transition-[width]"
-                style={{ width: `${fraction * 100}%` }}
-              />
-            </div>
-          ) : null}
+          {fraction !== null ? <Copied fraction={fraction} className="h-1.5" /> : null}
           {move.error && move.stage !== "done" ? (
             <Callout tone={move.stage === "waiting" ? "warning" : "error"}>
               <p className="break-words">{move.error}</p>

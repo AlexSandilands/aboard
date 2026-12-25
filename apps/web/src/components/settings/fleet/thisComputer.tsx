@@ -7,6 +7,7 @@ import { Spinner } from "~/components/ui/spinner";
 import { api } from "~/lib/api";
 import { desktopBridge } from "~/lib/desktopBridge";
 import { useReadOnly } from "~/state/connection";
+import { useFleet } from "~/state/fleet";
 import { queryKeys } from "~/state/queries";
 import { PageLine } from "../cortex/PageLine";
 import { CommandSnippet } from "../shell/settingsLayout";
@@ -24,6 +25,20 @@ export function useThisComputerInstanceId(): string | null {
   const bridge = thisComputerBridgeOf(desktopBridge());
   const computer = useQuery({ queryKey: THIS_COMPUTER_KEY, queryFn: () => bridge!.read(), enabled: bridge !== null });
   return computer.data?.instanceId ?? null;
+}
+
+/** Whether the Cortex page has the line about this computer: in the desktop app, until it is one of the machines. */
+export function useThisComputerLineShown(enabled: boolean): boolean {
+  const bridge = thisComputerBridgeOf(desktopBridge());
+  const fleet = useFleet(enabled && bridge !== null).data;
+  const computer = useQuery({
+    queryKey: THIS_COMPUTER_KEY,
+    queryFn: () => bridge!.read(),
+    enabled: enabled && bridge !== null,
+  });
+  if (!computer.data || !fleet) return false;
+  const kind = thisComputerView(computer.data, fleet.machines, false)?.kind;
+  return kind !== undefined && kind !== "here";
 }
 
 /**

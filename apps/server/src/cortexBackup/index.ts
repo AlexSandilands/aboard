@@ -302,8 +302,10 @@ export function createCortexBackup(
   /** Tells a board's inbox once the backup has failed for a day, and takes that back when it works again. */
   const tellBoard = ({ archived, ctx, name }: ReadableBoard): void => {
     if (archived) return;
-    const { failing, lastSuccessAt, toConfirm } = state();
+    const { failing, lastSuccessAt, folders, toConfirm } = state();
     const { notifications } = ctx.services;
+    // One taken over from a board has backups there already, though not when the last one was.
+    const saved = Object.keys(folders).length > 0;
     const day = (at: string) => new Date(at).toLocaleDateString("en-GB", { day: "numeric", month: "long" });
     try {
       const key = FAILING_NOTICE + (failing?.since ?? "");
@@ -314,8 +316,8 @@ export function createCortexBackup(
         kind: "backup_notice",
         title: "Your boards aren't being backed up",
         body:
-          `The backup to GitHub ${toConfirm?.asks ? "has been paused" : "has failed"} since ${day(failing.since)}. ${backupFailure(failing.error)} ` +
-          (lastSuccessAt ? `The last good one is from ${day(lastSuccessAt)}.` : "None has worked yet."),
+          `The backup to GitHub ${toConfirm?.asks ? "has been paused" : "has failed"} since ${day(failing.since)}. ${backupFailure(failing.error)}` +
+          (lastSuccessAt ? ` The last good one is from ${day(lastSuccessAt)}.` : saved ? "" : " None has worked yet."),
         dedupeKey: key,
       });
     } catch (cause) {

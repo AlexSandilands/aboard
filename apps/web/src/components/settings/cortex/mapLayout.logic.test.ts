@@ -2,6 +2,10 @@ import { describe, expect, it } from "vitest";
 import { CARDS_UP_TO } from "./machines.logic";
 import {
   BOX,
+  type Camera,
+  cameraFor,
+  HOME,
+  zoomLimits,
   clearStretches,
   constellation,
   curveTo,
@@ -12,6 +16,7 @@ import {
   nextStop,
   type Spot,
   tabStop,
+  keepMiddle,
 } from "./mapLayout.logic";
 
 const CARD_HALF_HEIGHT = 26;
@@ -184,5 +189,58 @@ describe("the keyboard on the map", () => {
     expect(nextStop(lit, 2, 1)).toBe(4);
     expect(nextStop(lit, 2, -1)).toBe(1);
     expect(nextStop([false, false], 1, 1)).toBe(1);
+  });
+});
+
+describe("the camera when the map's room changes", () => {
+  const [wide, narrow] = [
+    { width: 1000, height: 520 },
+    { width: 700, height: 420 },
+  ];
+
+  it("stays at the start, and keeps its zoom and what is in the middle elsewhere", () => {
+    expect(keepMiddle({ k: 1, x: 0, y: 0 }, wide, narrow)).toEqual({ k: 1, x: 0, y: 0 });
+    // The point a fifth of the way along and down is in the middle, before and after.
+    const seen = { k: 3, x: 500 - 200 * 3, y: 260 - 104 * 3 };
+    const after = keepMiddle(seen, wide, narrow);
+    expect(after.k).toBe(3);
+    expect((350 - after.x) / 3).toBeCloseTo(140);
+    expect((210 - after.y) / 3).toBeCloseTo(84);
+  });
+
+  /** The map of `count` machines with what the user chose, as it is drawn. */
+  const map = (count: number, of = "working ") => {
+    const cards = count <= CARDS_UP_TO;
+    const layout = cards ? narrowed(count, 1000) : constellation(count, 1000);
+    return { is: { of, width: 1000, height: layout.height }, zoom: zoomLimits(layout, cards) };
+  };
+  /** What part of the map, along and down, is in the middle of the view. */
+  const middle = ({ k, x, y }: Camera, { width, height }: { width: number; height: number }) => [
+    (width / 2 - x) / k / width,
+    (height / 2 - y) / k / height,
+  ];
+
+  it("keeps its place as the last machine more than fits as cards goes, and as one comes", () => {
+    const [lights, cards] = [map(CARDS_UP_TO + 1), map(CARDS_UP_TO)];
+    const k = lights.zoom.max;
+    expect(k).toBeGreaterThan(cards.zoom.max);
+    const seen = { k, x: 500 - 300 * k, y: 200 - 150 * k };
+    const inCards = cameraFor(seen, lights.is, cards.is, cards.zoom);
+    // No further in than cards go.
+    expect(inCards.k).toBe(cards.zoom.max);
+    const [along, down] = middle(seen, lights.is);
+    expect(middle(inCards, cards.is)[0]).toBeCloseTo(along!);
+    expect(middle(inCards, cards.is)[1]).toBeCloseTo(down!);
+
+    const back = cameraFor(inCards, cards.is, lights.is, lights.zoom);
+    expect(back.k).toBe(inCards.k);
+    expect(middle(back, lights.is)[0]).toBeCloseTo(along!);
+    expect(middle(back, lights.is)[1]).toBeCloseTo(down!);
+    expect(cameraFor(HOME, lights.is, cards.is, cards.zoom)).toEqual(HOME);
+  });
+
+  it("starts over when the user chooses to see something else", () => {
+    const [working, all] = [map(12), map(12, "")];
+    expect(cameraFor({ k: 3, x: -400, y: -200 }, working.is, all.is, all.zoom)).toEqual(HOME);
   });
 });

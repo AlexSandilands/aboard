@@ -67,7 +67,7 @@ describe("usedByTier", () => {
     expect(usedByTier("light", from())).toEqual([
       { key: "issueImport", name: "Issue import", to: "agents.operations.issueImport" },
       { key: "ask", name: "Ask", to: null },
-      { key: "projectChecklist", name: "Project checklists", to: null },
+      { key: "projectChecklist", name: "Project checklists", to: "projects" },
     ]);
     expect(names(usedByTier("standard", from()))).toEqual(["Backup reviewer", "PR reviews", "Orchestrate"]);
     expect(names(usedByTier("deep", from()))).toEqual(["Improve automations"]);

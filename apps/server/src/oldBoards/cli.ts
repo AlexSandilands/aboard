@@ -55,6 +55,9 @@ export function reportLines(report: OldFolderReport): string[] {
     lines.push("", "Work not committed or not pushed in Sail's worktrees and clones stays where it is:");
     for (const tree of report.worktrees) lines.push(`  ${tree.path} (${oldWorktreeWork(tree)})`);
   }
+  if (report.backups.length > 0) {
+    lines.push("", `Its backup to GitHub (${report.backups.join(", ")}) doesn't come: connect one on Cortex.`);
+  }
   return lines;
 }
 
@@ -93,6 +96,7 @@ export async function exportOldFolder(
       runners,
       machines: read.report.machines,
       worktrees: read.report.worktrees,
+      backups: read.report.backups,
       now,
     },
   );

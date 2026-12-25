@@ -36,6 +36,7 @@ import { z } from "zod";
 import type { BoardHost } from "../boards/host.ts";
 import { BRINGING_KEY } from "../boards/onDisk.ts";
 import type { Config } from "../config.ts";
+import { readBackupState } from "../cortexBackup/state.ts";
 import { AppError } from "../errors.ts";
 import { joinAddressOf } from "../http/addresses.ts";
 import type { RunGit } from "../integrations/backup/backup.ts";
@@ -208,11 +209,11 @@ function unseenLines(now: readonly string[], shown: readonly string[]): string[]
 }
 
 /**
- * Whether a bring left something for the owner to do by hand: a held task to look at, a machine to join again, or a
- * folder the runner refused. A folder that still waits isn't: the sweep sets it.
+ * Whether a bring left something for the owner to do by hand: a held task to look at, a machine to join again, a backup
+ * to connect again, or a folder the runner refused. A folder that still waits isn't: the sweep sets it.
  */
 export function leftByHand(brought: BroughtBoards, waiting: readonly WaitingFolder[]): boolean {
-  if (brought.machines.length > 0) return true;
+  if (brought.machines.length > 0 || brought.backups.length > 0) return true;
   return brought.boards.some((board) => {
     const waits = new Set(waiting.filter((w) => w.boardId === board.id).map((w) => w.line));
     return board.held.length > 0 || board.folders.some((line) => !waits.has(line));
@@ -358,7 +359,13 @@ export function createBoardBringing(
     });
     return result;
   };
-  const readBrought = (): Brought | null => Brought.safeParse(store.settings.get(BROUGHT_KEY)).data ?? null;
+  /** Of the repositories the old boards were backed up to: none once Cortex has a backup itself. */
+  const backupsLeft = (backups: readonly string[]): string[] =>
+    readBackupState(store)?.repository ? [] : [...backups];
+  const readBrought = (): Brought | null => {
+    const brought = Brought.safeParse(store.settings.get(BROUGHT_KEY)).data;
+    return brought ? { ...brought, backups: backupsLeft(brought.backups) } : null;
+  };
   const readWaiting = (): WaitingFolder[] => (store.settings.get(WAITING_KEY) as WaitingFolder[] | undefined) ?? [];
 
   /** Of `ids`, the boards still here. */
@@ -499,6 +506,7 @@ export function createBoardBringing(
               unreadable: brought.leftOut,
               machines: [],
               worktrees: [],
+              backups: [],
             },
             brought,
             removed: true,
@@ -522,6 +530,7 @@ export function createBoardBringing(
             unreadable: brought.leftOut,
             machines: [],
             worktrees: [],
+            backups: [],
           },
           brought,
           removed: false,
@@ -595,6 +604,7 @@ export function createBoardBringing(
               boards: done.boards,
               machines: read.report.machines,
               worktrees: read.report.worktrees,
+              backups: read.report.backups,
               at: now().toISOString(),
               dataDir: dir,
               removed: false,
@@ -609,7 +619,7 @@ export function createBoardBringing(
         );
         const built = result!;
         logInfo(log, "boards", `brought ${built.boards.length} board(s) from ${dir}`);
-        return BroughtBoards.parse(built);
+        return BroughtBoards.parse({ ...built, backups: backupsLeft(built.backups) });
       }),
 
     async removeOld({ typed, warned }) {
@@ -808,6 +818,7 @@ export function createBoardBringing(
             boards: built.boards,
             machines: machinesWith(read.header.machines),
             worktrees: read.header.worktrees,
+            backups: backupsLeft(read.header.backups),
             at,
           };
         } finally {

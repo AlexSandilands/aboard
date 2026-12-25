@@ -30,8 +30,9 @@ export const devicesKey = [...queryKeys.fleet, "devices"] as const;
 
 const devicePath = (id: string) => `${DEVICES_PATH}/${encodeURIComponent(id)}`;
 
-export function useDevices() {
+export function useDevices(enabled = true) {
   return useQuery({
+    enabled,
     queryKey: devicesKey,
     queryFn: ({ signal }) => api<DeviceList>(DEVICES_PATH, { signal }),
     refetchOnMount: "always",

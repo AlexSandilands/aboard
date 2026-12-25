@@ -700,6 +700,8 @@ export interface ModelRefusal {
   ok: false;
   /** Why nothing can run it, in words a person can act on. */
   reason: string;
+  /** Set when no provider on can do it: what one has to do for it (" that can …"), empty when any would. */
+  providerFor?: string;
 }
 
 export type OperationResolution = ResolvedModel | ModelRefusal;
@@ -882,7 +884,11 @@ export function resolveOperationModel(
   if (capable.length === 0) {
     const wanted = needs.filter((n) => NEED_CAPABILITY[n] !== null);
     const can = wanted.length > 0 ? ` that can ${listWords(wanted.map((n) => NEED_WORDS[n]))}` : "";
-    return { ok: false, reason: `${info.label} needs a provider${can}; add one in Settings → Providers.` };
+    return {
+      ok: false,
+      reason: `${info.label} needs a provider${can}; add one in Settings → Providers.`,
+      providerFor: can,
+    };
   }
 
   let provider: AgentHarness;

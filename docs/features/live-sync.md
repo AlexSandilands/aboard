@@ -16,8 +16,8 @@ to its TanStack Query cache.
 
 | Event                  | Carries                       | Client does                                         |
 | ---------------------- | ----------------------------- | --------------------------------------------------- |
-| `project.upserted`     | the project                   | Upserts it; an archived project drops its lane      |
-| `project.deleted`      | `projectId`                   | Removes the lane and its tasks                      |
+| `project.upserted`     | the project                   | Upserts it; an archived project drops its lane. Refetches Settings' archived projects |
+| `project.deleted`      | `projectId`                   | Removes the lane and its tasks, refetches the archived projects |
 | `task.upserted`        | the full `TaskSummary` (card) | Replaces the card; an archived task is removed      |
 | `task.deleted`         | `taskId`                      | Removes the card, resets an open panel's query; sent when a task goes to the trash (a restore sends `task.upserted`) |
 | `task.detail_changed`  | `taskId`                      | Invalidates that task's detail query                |

@@ -568,6 +568,23 @@ export const isWorking = (machine: Pick<MachineView, "running">) => machine.runn
 const inFilter = (machine: MachineView, filter: MachineFilter): boolean =>
   filter === "all" || (filter === "working" ? isWorking(machine) : machine.state === filter);
 
+/**
+ * What of the machines the user chose to have on the map: a filter that dims the rest leaves them all there. Not how many
+ * that is, which changes by itself as machines join and agents stop.
+ */
+export const chosenOnMap = ({
+  query,
+  filter,
+  only,
+}: {
+  query: string;
+  filter: MachineFilter;
+  only: boolean;
+}): string => {
+  const wanted = query.trim().toLowerCase();
+  return only && (wanted !== "" || filter !== "all") ? `${filter} ${wanted}` : "";
+};
+
 /** Whether a machine is one of those a search and a filter leave. The search reads its name, note and system. */
 export function matches(machine: MachineView, query: string, filter: MachineFilter): boolean {
   const wanted = query.trim().toLowerCase();

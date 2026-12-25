@@ -29,14 +29,16 @@ function wordRank(entry: SettingsIndexEntry, word: string): number | null {
   const title = titleRank(normalize(entry.title), word);
   if (title !== null) return title;
   if (entry.keywords.some((keyword) => normalize(keyword).includes(word))) return RANK.keyword;
-  if (normalize(`${entry.groupLabel} ${entry.pageLabel} ${entry.sectionLabel}`).includes(word)) return RANK.location;
+  if (normalize(`${entry.groupLabel} ${entry.pageLabel} ${entry.sectionLabel} ${entry.within ?? ""}`).includes(word))
+    return RANK.location;
   return normalize(entry.description).includes(word) ? RANK.description : null;
 }
 
 /**
  * The entries matching `query`, best first; ties keep page order. An empty query matches nothing: the caller shows
  * the list instead. A page's or section's own entry sorts after a row of the same rank, so a row isn't buried under it;
- * a page whose name matches comes first ("backup" finds Backups).
+ * a page whose name matches comes first ("backup" finds Backups). A section with a setting of its own name is left out
+ * beside it: they are one thing to whoever reads the list.
  */
 export function searchSettings(
   entries: ReadonlyArray<SettingsIndexEntry>,
@@ -59,8 +61,14 @@ export function searchSettings(
     matches.push({ entry, rank, order });
   });
   matches.sort((a, b) => a.rank - b.rank || kindOrder(a) - kindOrder(b) || a.order - b.order);
-  return matches.slice(0, limit).map((match) => match.entry);
+  const settings = new Set(matches.flatMap(({ entry }) => (entry.kind === "section" ? [] : [placeOf(entry)])));
+  return matches
+    .filter(({ entry }) => entry.kind !== "section" || isPageEntry(entry) || !settings.has(placeOf(entry)))
+    .slice(0, limit)
+    .map((match) => match.entry);
 }
+
+const placeOf = ({ page, title, within }: SettingsIndexEntry) => `${page}|${within ?? ""}|${title}`;
 
 function kindOrder({ entry, rank }: { entry: SettingsIndexEntry; rank: number }): number {
   if (entry.kind !== "section") return 1;
@@ -110,6 +118,29 @@ export function askEntries(entries: ReadonlyArray<SettingsIndexEntry>): Settings
     location: settingsLocation(entry),
     keywords: [...entry.keywords],
   }));
+}
+
+/** The option picked by hand, with the arrows or the pointer: the Ask row, or a result by its id. */
+export type PickedOption = { ask: true } | { id: string };
+
+/** The option at `index`, counting the Ask row as the first. */
+export const optionAt = (results: ReadonlyArray<Pick<SettingsIndexEntry, "id">>, index: number): PickedOption => {
+  const entry = results[index - 1];
+  return entry ? { id: entry.id } : { ask: true };
+};
+
+/**
+ * Which option is highlighted. One picked by hand stays so wherever it moves to as results come and go; with none, or
+ * one that has gone, it is where the highlight starts for the results there are now.
+ */
+export function activeOption(
+  query: string,
+  results: ReadonlyArray<Pick<SettingsIndexEntry, "id">>,
+  picked: PickedOption | null,
+): number {
+  if (picked && "ask" in picked) return 0;
+  const index = picked ? results.findIndex((entry) => entry.id === picked.id) : -1;
+  return index >= 0 ? index + 1 : initialActive(query, results.length);
 }
 
 /** Where the highlight starts when results appear: on the Ask row for a question (or nothing found), else the best hit. */

@@ -129,7 +129,7 @@ export const registerSuggestionTools: ToolRegistrar = (server, { services, actor
             [
               `Suggested a change to ${suggestion.title} (suggestion ${suggestion.id}).`,
               replaced ? `It replaces the open suggestion ${replaced.id} for the same target.` : null,
-              "The user reviews it under Settings > Skills > Suggestions and accepts or rejects it; nothing has changed yet.",
+              "The user reviews it under Settings > Skills > Suggested changes and accepts or rejects it; nothing has changed yet.",
             ]
               .filter(Boolean)
               .join("\n"),

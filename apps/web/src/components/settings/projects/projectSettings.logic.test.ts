@@ -1,0 +1,38 @@
+import { describe, expect, it } from "vitest";
+import { projectSettings } from "./projectSettings.logic";
+
+const repository = { workspaceRoot: null, repository: "github.com/acme/shop", onMachine: null };
+const folder = { workspaceRoot: null, repository: null, onMachine: { machineId: "m1", folder: "/home/me/notes" } };
+const neither = { workspaceRoot: null, repository: null, onMachine: null };
+const has = (
+  project: Parameters<typeof projectSettings>[0],
+  over: Partial<Parameters<typeof projectSettings>[1]> = {},
+) => {
+  const all = projectSettings(project, { general: false, machines: 2, boards: { canManage: true }, ...over });
+  return Object.entries(all).flatMap(([name, shown]) => (shown ? [name] : []));
+};
+
+describe("projectSettings", () => {
+  it("lets a repository's project run anywhere, once there are two machines to choose from", () => {
+    expect(has(repository)).toEqual(["repository", "placed", "runOn", "checks", "move"]);
+    for (const machines of [0, 1]) expect(has(repository, { machines })).not.toContain("runOn");
+  });
+
+  it("keeps a project known by a folder to its machine", () => {
+    expect(has(folder)).toEqual(["onMachine", "repository", "checks", "move"]);
+  });
+
+  it("asks a project with neither for one of them", () => {
+    expect(has(neither)).toEqual(["onMachine", "repository", "move"]);
+  });
+
+  it("has none of them for General, which can't move, until it is given a repository", () => {
+    expect(has(neither, { general: true })).toEqual([]);
+    expect(has(repository, { general: true })).toEqual(["repository", "placed", "runOn", "checks"]);
+  });
+
+  it("moves a project only for whoever can manage the boards", () => {
+    expect(has(repository, { boards: { canManage: false } })).not.toContain("move");
+    expect(has(repository, { boards: undefined })).not.toContain("move");
+  });
+});
