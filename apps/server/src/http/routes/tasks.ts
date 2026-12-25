@@ -158,14 +158,14 @@ export function registerTaskRoutes(app: Hono, { services, integrations }: AppCon
     }),
   );
   // Where the task runs (fleet.md#choosing-the-machine): set until it starts, by the user only. The panel's
-  // pick also hands the task over (`handOver`, ADR 0023).
+  // pick (`handOver`) also puts a task that started with no machine on the one picked.
   app.put(
     "/api/tasks/:id/run-on",
     handle(async (c) => {
-      const { runOn, handOver } = await parseBody(c, SetRunOnInput);
+      const { runOn, handOver, approving } = await parseBody(c, SetRunOnInput);
       return c.json(
         handOver
-          ? await integrations.chooseRunOn(taskId(c), runOn, actorOf(c))
+          ? await integrations.chooseRunOn(taskId(c), runOn, actorOf(c), approving)
           : services.tasks.setRunOn(taskId(c), runOn, actorOf(c)),
       );
     }),

@@ -4,6 +4,7 @@ import {
   RUN_HERE,
   SetRunOnInput,
   codeMachineOf,
+  goesAtPick,
   handsOverAtLaunch,
   movesForCode,
   resolveRunOn,
@@ -16,6 +17,7 @@ describe("SetRunOnInput", () => {
   it("takes a choice alone, or one that hands the task over", () => {
     expect(SetRunOnInput.parse({ runOn: null })).toEqual({ runOn: null });
     expect(SetRunOnInput.parse({ runOn: "engine", handOver: true })).toEqual({ runOn: "engine", handOver: true });
+    expect(SetRunOnInput.parse({ runOn: "engine", handOver: true, approving: "a.b" }).approving).toBe("a.b");
     expect(SetRunOnInput.safeParse({ runOn: "engine", handOver: "yes" }).success).toBe(false);
     expect(SetRunOnInput.safeParse({ handOver: true }).success).toBe(false);
   });
@@ -55,9 +57,12 @@ describe("runOnLocked", () => {
     expect(runOnLocked({ status: "planned", hold: null })).toBe(false);
   });
 
-  it("locks a task once it has started, or while a machine holds it", () => {
-    expect(runOnLocked({ status: "in_progress" })).toBe(true);
+  it("leaves a started task no machine holds open, and locks one that is held or done", () => {
+    expect(runOnLocked({ status: "in_progress" })).toBe(false);
+    expect(runOnLocked({ status: "review", hold: null })).toBe(false);
+    expect(runOnLocked({ status: "in_progress", hold: { machineId: "engine" } })).toBe(true);
     expect(runOnLocked({ status: "planned", hold: { machineId: "engine" } })).toBe(true);
+    expect(runOnLocked({ status: "done" })).toBe(true);
   });
 });
 
@@ -70,6 +75,18 @@ describe("handsOverAtLaunch", () => {
     expect(handsOverAtLaunch({ status: "backlog", kind: "epic" })).toBe(false);
     expect(handsOverAtLaunch({ status: "backlog", manual: true })).toBe(false);
     expect(handsOverAtLaunch({ status: "backlog", archivedAt: "2026-11-01T00:00:00.000Z" })).toBe(false);
+  });
+});
+
+describe("goesAtPick", () => {
+  it("is a code task in In Progress or Review that no machine holds", () => {
+    expect(goesAtPick({ status: "in_progress" })).toBe(true);
+    expect(goesAtPick({ status: "review", hold: null })).toBe(true);
+    for (const status of ["backlog", "planned", "done"]) expect(goesAtPick({ status })).toBe(false);
+    expect(goesAtPick({ status: "in_progress", hold: { machineId: "engine" } })).toBe(false);
+    expect(goesAtPick({ status: "in_progress", kind: "epic" })).toBe(false);
+    expect(goesAtPick({ status: "in_progress", manual: true })).toBe(false);
+    expect(goesAtPick({ status: "in_progress", archivedAt: "2026-11-01T00:00:00.000Z" })).toBe(false);
   });
 });
 

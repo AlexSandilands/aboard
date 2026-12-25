@@ -246,7 +246,7 @@ export interface Integrations {
    */
   machinePickNow(taskId: string): MachinePick | null;
   /** Saves where the task runs, handing nothing over: the task panel's pick (ADR 0029). */
-  chooseRunOn(taskId: string, runOn: string | null, actor: string): Promise<TaskDetail>;
+  chooseRunOn(taskId: string, runOn: string | null, actor: string, approving?: string): Promise<TaskDetail>;
   /** T3 Code's providers and models, for choosing each model tier's T3 model in settings. */
   t3ModelCatalog(): Promise<T3ModelCatalog>;
   /**

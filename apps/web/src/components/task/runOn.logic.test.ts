@@ -8,6 +8,7 @@ import {
   epicRunOnChipText,
   canChooseRunOn,
   canMoveForSession,
+  canPlaceNow,
   moveBlocker,
   moveOptions,
   moveStartBranch,
@@ -23,6 +24,8 @@ import {
   MACHINE_LIMIT_MAX,
   stepLimit,
   placementOf,
+  placeNowTitle,
+  placeOptions,
   stuckPrHandOver,
   placementTitle,
   heldSinceText,
@@ -382,6 +385,58 @@ describe("choosing the machine", () => {
       source: "task",
     });
     expect(placementOf(task({ runOn: "engine" }), project, machines)).toMatchObject({ atLaunch: true });
+  });
+});
+
+describe("a task that started with no machine", () => {
+  it("can be put on one from the panel, in In Progress and Review only, and not while a machine holds it", () => {
+    for (const status of ["in_progress", "review"] as const) {
+      expect(canPlaceNow(task({ status }), project, machines)).toBe(true);
+      // The hand-off window's pick is only saved, which would do nothing for it.
+      expect(canChooseRunOn(task({ status }), project, machines)).toBe(false);
+      expect(canPlaceNow(task({ status, hold: hold() }), project, machines)).toBe(false);
+      expect(canPlaceNow(task({ status, kind: "epic" }), project, machines)).toBe(false);
+      expect(canPlaceNow(task({ status, manual: true }), project, machines)).toBe(false);
+    }
+    for (const status of ["backlog", "planned", "done"] as const) {
+      expect(canPlaceNow(task({ status }), project, machines)).toBe(false);
+    }
+    expect(canPlaceNow(task({ status: "in_progress" }), project, [])).toBe(false);
+    expect(canPlaceNow(task({ status: "in_progress" }), { workspaceRoot: null, runOn: null }, machines)).toBe(false);
+  });
+
+  it("offers machines alone, and says why one can't have it now", () => {
+    const fleet = ["ready", "bare", "busy", "signedOut"].map((id) => machine(id));
+    const checkoutOf: CheckoutOf = (id) =>
+      id === "bare" ? { state: "not-set-up", path: null } : { state: "ready", path: "~/app" };
+    const waits = { busy: "not-taking-work", signedOut: "signed-out" } as const;
+    const waitOf = (id: string) =>
+      id in waits ? { reason: waits[id as keyof typeof waits], detail: "Not used here" } : null;
+    const options = placeOptions(project, [...fleet, studio], checkoutOf, () => false, waitOf);
+    expect(options.map((o) => [o.value, o.disabled, o.needsSetUp])).toEqual([
+      ["ready", false, false],
+      ["bare", true, false],
+      ["busy", true, false],
+      // It only can't start an agent there: the server puts the task on it.
+      ["signedOut", false, false],
+      ["studio", true, false],
+    ]);
+    expect(options.map((o) => o.detail)).toMatchObject({
+      0: "~/app",
+      1: "Not set up",
+      2: "Takes no new work",
+      3: "No agent signed in · no agent starts there yet",
+      4: "Can't be reached",
+    });
+  });
+
+  it("says that the task goes there now, and where it ran before", () => {
+    const ranOn = { machineId: "engine", machineName: "engine", prefix: "E" };
+    const started = task({ status: "in_progress" });
+    expect(placeNowTitle(placementOf(started, project, machines))).toBe(
+      "Started, but on no machine. Pick one and the task goes there now.",
+    );
+    expect(placeNowTitle(placementOf({ ...started, ranOn }, project, machines))).toContain("It ran on engine before.");
   });
 });
 

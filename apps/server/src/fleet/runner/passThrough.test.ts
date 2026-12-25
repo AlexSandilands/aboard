@@ -295,6 +295,29 @@ describe("an agent on a machine of a Cortex", { timeout: 30_000 }, () => {
     expect(here.tasks.summaries({})).toHaveLength(before);
   });
 
+  it("has the task its agent starts, from Planned or Backlog, or straight to Review", async () => {
+    const { machine, services, project, agent } = await working();
+    const plan = { phases: [{ title: "Build", steps: [{ title: "Write it" }] }] };
+    const make = (title: string) => asOwner(() => services.tasks.create({ projectId: project.id, title, plan }));
+    const starts = [
+      ["planned", "in_progress"],
+      ["backlog", "in_progress"],
+      ["planned", "review"],
+    ] as const;
+    for (const [from, to] of starts) {
+      const { id } = make(`${from} to ${to}`);
+      asOwner(() => services.tasks.move(id, { status: from }, "user"));
+      const moved = await agent.call("move_task", { task: id, status: to });
+      expect(moved).toMatchObject({ isError: false });
+      expect(moved.text).toContain("engine has it now");
+      expect(services.tasks.summary(id)).toMatchObject({
+        status: to,
+        hold: { machineId: machine.id },
+        ranOn: { machineId: machine.id },
+      });
+    }
+  });
+
   it("makes a task with its T3 Code thread, on this machine whether named by ref or by id", async () => {
     const { services, project, agent, runner } = await working();
     const environmentId = "env-here";

@@ -1038,6 +1038,14 @@ which the card and the panel show as `On <machine>` (the panel's chip and the ca
   epic, a manual or archived task, a task its owner hasn't [approved](cortex.md#approval), a machine that doesn't work
   for this board, isn't connected or needs an update, and a project with no folder there ("choose its folder there under
   Settings › Projects"). Two hand-overs of one task at once are refused (`handingOver`).
+- **An agent on a machine starting a task there takes it.** `move_task` passed on by a machine, of a code task no
+  machine holds, from Backlog or Planned to In Progress or Review, places the task on that machine and moves it in one
+  write (`fleetSync.moveFrom`): the work is there already. It starts nothing there and uses none of its slots. The
+  project's or epic's default doesn't matter, nor Any machine or No machine on the task. A task whose own Run on names
+  another machine isn't moved (CONFLICT): the agent is told to start it there with `start_task_thread` or ask the user.
+  When the machine can't take the task (not approved, no folder for the project, takes no new work), the move goes
+  through and the result says why the task is on no machine. A move to Done, and a call straight to Cortex, place
+  nothing. The task is placed before it is moved, as a local review round opens only for a task on a machine.
 
 ### Tasks on a machine of Cortex
 
@@ -1141,7 +1149,7 @@ Where a task runs is a property of the task (`packages/contracts/src/fleet/runOn
 board no longer has counts as no choice. The server reads it in one place, `services/machines/runOn.ts` `taskRunsOn`; the web
 app with `resolveRunOn` too (`components/task/runOn.logic.ts`).
 
-- **Setting it.** `PUT /api/tasks/:id/run-on {runOn, handOver?}` (`tasks.setRunOn`, which logs `run_on`) and
+- **Setting it.** `PUT /api/tasks/:id/run-on {runOn, handOver?, approving?}` (`tasks.setRunOn`, which logs `run_on`) and
   `PATCH /api/projects/:id {runOn}`. An agent sets it only to the machine the user named (`machine` on the
   [MCP tools](mcp.md#machines)), and that never hands over. A manual or archived task has none, and an unknown machine
   is refused. An epic has one for its tasks ([Any machine](#any-machine)), never `here`.
@@ -1154,10 +1162,15 @@ app with `resolveRunOn` too (`components/task/runOn.logic.ts`).
   repository; the hand-over finds out. A project keyed by a folder on a machine
   ([projects by machine and folder](cortex.md#projects-by-machine-and-folder)) runs there only. Re-saving the choice a
   task or project already has isn't checked.
-- **Locked once started.** A task that left Backlog and Planned, or that a machine holds, keeps its Run on (CONFLICT):
-  it stays until it is finished, pulled back or [reassigned](#reassigning-a-task).
+- **Locked once a machine has it.** A task that a machine holds, or that is Done, keeps its Run on (CONFLICT,
+  `runOnLocked`): it stays until it is finished, pulled back or [reassigned](#reassigning-a-task).
+- **Started, but on no machine.** A card dragged to In Progress or Review by hand starts nothing, so no machine has the
+  task. Its Run on stays open in the panel (`goesAtPick`), and picking a machine puts the task there at once, with the
+  same checks as any hand-over: one that can't take it is refused with why, and nothing is saved. As the task goes
+  now, only a machine can be picked, not the project's default, No machine or Any machine. The pick is the owner's
+  start of the task, so it [approves](cortex.md#approval) one that waits for it (`approving`). An agent can't make it.
 - **The pick only says where it will run** ([ADR 0029](../decisions/0029-a-cloud-boards-pick-only-says-where.md)).
-  The panel's pick sends `handOver` as ever, but `launchOn.choose` only saves it, whatever state the machine is in, so an
+  The panel's pick sends `handOver` as ever, but before the start `launchOn.choose` only saves it, whatever state the machine is in, so an
   edit before the start never waits on a machine. The task goes to its machine when Sail starts it (`handOverFirst`)
   or when a session or thread is started on it from the board, Planned as well as Backlog
   (`handsOverAtLaunch(task, inCloud)`). Until then the machine can change freely; after that it is a reassign.
@@ -1191,7 +1204,9 @@ app with `resolveRunOn` too (`components/task/runOn.logic.ts`).
   the machines under **Ready** with the project's folder there, **Needs setting up** ("Set up…", with a reason only when there is one more specific) and
   **Can't be reached**, each with its note. Once held it is the hold ("On devbox", "devbox · offline") with Pull back
   and [Reassign](#reassigning-a-task) in its popover; the popover says whether a held task has started there
-  (`heldSinceText`). The tooltip names the folder the task works in there: the project's checkout as the machine last
+  (`heldSinceText`). On a started task no machine has, the menu lists the machines alone under "Goes there as soon as you
+  pick", with one that can't take it now off and saying why (`canPlaceNow`, `placeOptions`); the hand-off window's strip,
+  whose pick is only saved, doesn't offer it. The tooltip names the folder the task works in there: the project's checkout as the machine last
   reported it (`useMachineProjects`); nothing while it isn't known. The hand-off window has the same choice in the strip
   under the composer, and it saves onto the task. A card's number carries the machine's prefix (`D182`): outlined for
   a task that will start there, tinted while held, greyed and struck through while the machine can't be reached, and
@@ -2824,7 +2839,7 @@ switch on. For an agent without a real one, set a stand-in script as the provide
 | `apps/server/src/fleet/cortex/sailSync.ts`                                            | Cortex sending its Sail settings to each machine, and what each has taken                                                                          |
 | `apps/server/src/services/machines/runnerSail.ts`                                                    | A runner taking Cortex's Sail settings                                                                                                             |
 | `apps/server/src/http/routes/tasks.ts`                                                      | `POST` and `DELETE /api/tasks/:id/hold`, `POST …/pull-back`, `POST …/reassign`, `PUT …/run-on`                                                     |
-| `packages/contracts/src/fleet/runOn.ts`                                                           | `RUN_HERE`, `ANY_MACHINE`, `resolveRunOn`, `runOnLocked`, `handsOverAtLaunch`, `needsMachine`                                                      |
+| `packages/contracts/src/fleet/runOn.ts`                                                           | `RUN_HERE`, `ANY_MACHINE`, `resolveRunOn`, `runOnLocked`, `goesAtPick`, `handsOverAtLaunch`, `needsMachine`                                        |
 | `packages/contracts/src/fleet/machineWait.ts`                                                     | Why a machine can't take a project's task now                                                                                                      |
 | `apps/server/src/services/machines/runOn.ts`                                                         | `taskRunsOn`: where a task runs, read on the server                                                                                                |
 | `apps/server/src/fleet/cortex/startOn.ts`                                             | Handing a task to its machine when Start planned starts it                                                                                         |

@@ -161,15 +161,19 @@ export const useSetEpicDelivery = (epicId: string, opts?: MutationOpts) =>
   );
 /**
  * Sets where a task runs: a connected machine's id, `here`, or null to follow its project (contracts runOn.ts). With
- * `handOver` (the task panel's pick) the task also goes to that machine now (ADR 0023).
+ * `handOver` (the task panel's pick) a started task no machine has goes to that machine now, `approving` being the task's
+ * version as shown, which a start needs from its owner.
  */
-export const useSetRunOn = (taskId: string, { handOver, ...opts }: MutationOpts & { handOver: boolean }) => {
+export const useSetRunOn = (
+  taskId: string,
+  { handOver, approving, ...opts }: MutationOpts & { handOver: boolean; approving?: string | undefined },
+) => {
   const queryClient = useQueryClient();
   return useApiMutation(
     (runOn: string | null) =>
       api<TaskDetail>(`/api/tasks/${enc(taskId)}/run-on`, {
         method: "PUT",
-        body: { runOn, ...(handOver ? { handOver } : {}) },
+        body: { runOn, ...(handOver ? { handOver, ...(approving ? { approving } : {}) } : {}) },
       }),
     opts,
     // A Backlog task's launch options are its machine's (ADR 0020): an open hand-off window loads them again.
