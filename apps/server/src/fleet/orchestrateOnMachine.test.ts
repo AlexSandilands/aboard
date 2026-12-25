@@ -59,6 +59,7 @@ function fakeHost(asked: PrRef[]): RunHost {
       };
     },
     listFiles: () => Promise.resolve([]),
+    changesSince: () => Promise.reject(new Error("not used")),
     getDiff: () => Promise.reject(new Error("not used")),
     getComments: () => Promise.resolve([]),
     getIssue: () => Promise.reject(new Error("not used")),

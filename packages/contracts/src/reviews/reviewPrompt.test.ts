@@ -80,6 +80,15 @@ describe("review prompts", () => {
 });
 
 describe("built-in review skill", () => {
+  it("has round 1 find everything and later rounds check the fixes and what changed", () => {
+    expect(BUILTIN_REVIEW_SKILL_BODY).toContain("**Round 1 is the only full review.**");
+    expect(BUILTIN_REVIEW_SKILL_BODY).toContain(
+      "**A later round checks the fixes and what changed since the last one.**",
+    );
+    expect(BUILTIN_REVIEW_SKILL_BODY).toContain("**A blocking or major defect needs a realistic way to happen:**");
+    expect(BUILTIN_REVIEW_SKILL_BODY).not.toContain("problems nobody has raised yet");
+  });
+
   it("has the reviewer open a UI task's screenshots and flag missing or bad ones", () => {
     expect(BUILTIN_REVIEW_SKILL_BODY).toContain("open every one and look at it");
     expect(BUILTIN_REVIEW_SKILL_BODY).toContain("**Screenshots (UI tasks):**");

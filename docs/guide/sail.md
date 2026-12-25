@@ -145,8 +145,9 @@ agent itself only reads the pull request and reports its findings; Sail posts th
   `["sh", "scripts/verify.sh"]` rather than `["pnpm", "verify"]`.
 - With local review on for the task, the PR waits: it is reviewed once the task is in Review and its local review has
   finished. A PR on a task still in Backlog, Planned or In Progress isn't reviewed until then.
-- From the second round it looks for regressions and for points still not fixed, and keeps new small points in an
-  "FYI (no action needed)" section. On the last round only major and blocking points count.
+- The first round is the full review. Later rounds check the earlier points and what changed since. New small points, and
+  new points in code it had already reviewed, go in an "FYI (no action needed)" section, unless they are serious and
+  could happen in normal use. On the last round only major and blocking points count.
 - The findings stay on GitHub, not on the board, so they don't mix with local review findings. The task gets a
   note "Sail reviewed PR #N at …" linking the review. **All runs** on an automation (and in a scheduled custom automation's editor) opens the same list for that
   automation alone.

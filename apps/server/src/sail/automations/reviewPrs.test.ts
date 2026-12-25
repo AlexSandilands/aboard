@@ -42,6 +42,7 @@ import {
   renderReview,
   reviewHandoff,
   reviewPrompt,
+  type EarlierReview,
   reviewPrs,
 } from "./reviewPrs.ts";
 import { fixPrs } from "./fixPrs.ts";
@@ -1161,7 +1162,9 @@ describe("review PRs: verdict, threshold and hand-off", () => {
     expect(prompt).toContain(
       "Round 1, at a1b2c3d: https://github.com/acme/app/pull/7#pullrequestreview-101 (review id 101): 1 major, 1 FYI",
     );
-    expect(prompt).toContain("regressions");
+    // The run can read only what changed since the commit of that round, which it doesn't name itself.
+    expect(requests[0]!.runTools!.pr).not.toHaveProperty("lastReviewed");
+    expect(requests[1]!.runTools!.pr).toMatchObject({ number: 7, lastReviewed: SHA_A });
     expect(prompt).toContain("FYI (no action needed)");
     expect(prompt).toContain("Don't raise again a point that was fixed or that the author declined");
     expect(prompt).not.toContain("this is the last round");
@@ -1272,6 +1275,95 @@ describe("review PRs: the task in the prompt", () => {
       expect(prompt).not.toContain("### Description");
       expect(prompt).toContain('"Needs a person: "');
       expect(prompt).toContain("## Your answer");
+    }
+  });
+});
+
+describe("review PRs: what each round is for", () => {
+  const promptOf = (over: Partial<Parameters<typeof reviewPrompt>[0]> = {}) =>
+    reviewPrompt({
+      task: { number: 7, title: "Add the thing" },
+      pr: {
+        url: "https://github.com/acme/app/pull/7",
+        host: "github.com",
+        repo: "acme/app",
+        number: 7,
+        title: "Add the thing",
+        headRef: "feat/thing",
+        headOid: SHA_B,
+      },
+      round: 1,
+      maxRounds: 3,
+      threshold: "major",
+      earlier: [],
+      skill: { source: "builtin" },
+      ...over,
+    });
+  const round = (n: number): EarlierReview => ({
+    round: n,
+    headOid: SHA_A,
+    reviewUrl: "https://github.com/acme/app/pull/7#pullrequestreview-101",
+    reviewId: 100 + n,
+    counts: { blocking: 0, major: 1, minor: 0, nit: 0 },
+    fyi: 0,
+  });
+  const ONLY_FULL = "This is your first review of this pull request, and the only full one.";
+  const SINCE = "sinceLastRound: true";
+
+  it("asks for everything in the first round, and offers no changes since", () => {
+    const prompt = promptOf();
+    expect(prompt).toContain(ONLY_FULL);
+    expect(prompt).toContain("read the whole diff, whatever its size");
+    expect(prompt).not.toContain(SINCE);
+    expect(prompt).not.toContain("Earlier reviews");
+    expect(prompt).not.toContain("ended without a review");
+  });
+
+  it("is still the first, full review when the rounds before it posted nothing", () => {
+    const prompt = promptOf({ round: 2 });
+    expect(prompt).toContain(ONLY_FULL);
+    expect(prompt).toContain("where the skill speaks of round 1, that is this one");
+    expect(prompt).not.toContain(SINCE);
+  });
+
+  it("sticks to the earlier points and what changed since in a later round, without banning a serious find", () => {
+    for (const n of [2, 3]) {
+      const prompt = promptOf({ round: n, earlier: Array.from({ length: n - 1 }, (_, i) => round(i + 1)) });
+      expect(prompt).not.toContain(ONLY_FULL);
+      expect(prompt).not.toContain("whatever its size");
+      expect(prompt).toContain("this round is for your earlier points and what changed since");
+      expect(prompt).toContain(`\`pr_diff(${SINCE})\``);
+      expect(prompt).toContain("read the whole diff instead");
+      expect(prompt).toContain("already there at your last round is FYI**, unless it is serious");
+      expect(prompt).toContain("don't ask for another guard");
+      expect(prompt).toContain("raise it every round until the task does");
+      expect(prompt.includes("this is the last round")).toBe(n === 3);
+    }
+  });
+
+  it("reads the whole diff again after a verdict that wasn't kept, under the same rule for older code", () => {
+    const fresh = { from: SHA_A, round: 1, why: "conflicts were resolved by hand", gate: null };
+    const prompt = promptOf({ round: 2, earlier: [round(1)], fresh });
+    expect(prompt).toContain("read the whole diff again this round");
+    expect(prompt).toContain('is still as "Earlier reviews" says');
+    expect(prompt).not.toContain("this round is for your earlier points");
+    expect(prompt).toContain("already there at your last round is FYI");
+  });
+
+  it("says the same to each of several reviewers, by its own rounds", () => {
+    expect(promptOf({ otherReviewers: 1 })).toContain(ONLY_FULL);
+    expect(promptOf({ otherReviewers: 1, round: 2, earlier: [round(1)] })).toContain(SINCE);
+  });
+
+  it("wants a realistic way for a blocking or major defect in every round, whatever the skill", () => {
+    const skill = { source: "global", name: "mine", path: "~/.claude/skills/mine/SKILL.md" } as const;
+    for (const prompt of [
+      promptOf(),
+      promptOf({ round: 2, earlier: [round(1)] }),
+      promptOf({ skill, skillText: "Mine." }),
+    ]) {
+      expect(prompt).toContain("A blocking or major defect needs a realistic way to happen: say in `body`");
+      expect(prompt).toContain("unless it could lose data or open a security hole");
     }
   });
 });
@@ -1591,7 +1683,7 @@ describe("review PRs: a base merge", () => {
     });
     const prompt = fresh(b);
     expect(prompt).toContain(
-      `the PR changes the verify step (\`${verifyFilePath()}\`), so it can't vouch for itself. Review the whole pull request`,
+      `the PR changes the verify step (\`${verifyFilePath()}\`), so it can't vouch for itself. Review the whole pull request again`,
     );
     expect(b.s.projects.get(b.project.id).checklist?.lastVerify ?? null).toBeNull();
   });
@@ -1620,7 +1712,7 @@ describe("review PRs: a base merge", () => {
       verify: null,
     });
     expect(fresh(b)).toContain(
-      "the PR changes `scripts/verify.sh`, which the verify step runs, so it can't vouch for itself. Review the whole pull request",
+      "the PR changes `scripts/verify.sh`, which the verify step runs, so it can't vouch for itself. Review the whole pull request again",
     );
     expect(b.s.projects.get(b.project.id).checklist?.lastVerify ?? null).toBeNull();
   });

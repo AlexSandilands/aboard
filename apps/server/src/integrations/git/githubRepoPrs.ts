@@ -2,6 +2,7 @@ import { normalizeLogin, parseReviewMarker, startsWithSailMark, type PrRef } fro
 import { z } from "zod";
 import type { OpenPrListing, PostedComment, RepoPr } from "./gitHost.ts";
 import type { GithubApi, GithubAt } from "./githubApi.ts";
+import { COMPARE_FILE_LIMIT, compareCommits, repoPath } from "./githubCompare.ts";
 import { isBotOf, NO_OWN_LOGINS, type OwnLogins } from "./githubSnapshot.ts";
 
 // GitHub's side of Review PRs' other-people's-PRs source (docs/features/sail.md#other-peoples-prs): the open PRs of
@@ -393,18 +394,8 @@ const RulesJson = z.array(
     .loose(),
 );
 
-const CompareJson = z
-  .object({
-    status: z.string(),
-    files: z.array(z.object({ filename: z.string(), patch: z.string().optional() }).loose()).optional(),
-  })
-  .loose();
-
 /** A patch with its hunk headers' line numbers dropped, so the same change on a moved base compares equal. */
 const normalizePatch = (patch: string): string => patch.replace(/^@@ -\d+(?:,\d+)? \+\d+(?:,\d+)? @@/gm, "@@");
-
-/** GitHub serves at most 300 files in a compare; past that it can't tell. */
-const COMPARE_FILE_LIMIT = 300;
 
 const ADD_COMMENT_MUTATION = `mutation AddPullRequestComment($input: AddCommentInput!) {
   addComment(input: $input) { commentEdge { node { id databaseId url } } }
@@ -434,11 +425,6 @@ const splitRepo = (repo: string): [string, string] => {
   const slash = repo.indexOf("/");
   return [repo.slice(0, slash), repo.slice(slash + 1)];
 };
-const repoPath = (repo: string) =>
-  repo
-    .split("/")
-    .map((part) => encodeURIComponent(part))
-    .join("/");
 
 /** GitHub's reads and writes for other people's PRs, over the API gh's token signs. */
 export function createGithubRepoPrs(api: GithubApi) {
@@ -458,16 +444,6 @@ export function createGithubRepoPrs(api: GithubApi) {
         ),
       ),
     ];
-  };
-
-  const compare = async (host: string, repo: string, base: string, head: string) => {
-    const raw = await api.rest(
-      { host, repo },
-      `/repos/${repoPath(repo)}/compare/${encodeURIComponent(base)}...${encodeURIComponent(head)}`,
-    );
-    const parsed = CompareJson.safeParse(raw);
-    if (!parsed.success) throw new Error("GitHub returned an unexpected compare shape");
-    return parsed.data;
   };
 
   const prNodeId = async (ref: PrRef): Promise<string> => {
@@ -507,8 +483,8 @@ export function createGithubRepoPrs(api: GithubApi) {
     async unchangedSince(ref: PrRef, base: string, head: string, baseRef: string): Promise<boolean> {
       if (base === head) return true;
       const [before, after] = await Promise.all([
-        compare(ref.host, ref.repo, baseRef, base),
-        compare(ref.host, ref.repo, baseRef, head),
+        compareCommits(api, ref, baseRef, base),
+        compareCommits(api, ref, baseRef, head),
       ]);
       const files = (c: typeof before) => c.files ?? [];
       if (files(before).length >= COMPARE_FILE_LIMIT || files(after).length >= COMPARE_FILE_LIMIT) return false;

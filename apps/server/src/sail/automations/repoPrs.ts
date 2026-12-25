@@ -534,7 +534,7 @@ export function repoPrPrompt(item: RepoPrData, skill: string): string {
     "",
     "## The review skill",
     "",
-    "Follow it for what to look for. Where it says to record findings or run git diff, ignore that: read through the tools above and answer as described.",
+    'Follow it for what to look for. Where it says to record findings or run git diff, ignore that: read through the tools above and answer as described. Whatever it says about rounds ("What this round is for", "Earlier rounds") is for other reviews: here the mode above says what to read, and "Judge" how to rate a point, whichever round finds it. So a blocking or major problem an earlier round missed holds up the approval all the same.',
     "",
     skill,
   ];

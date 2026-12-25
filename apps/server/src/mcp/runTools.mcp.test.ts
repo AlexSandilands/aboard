@@ -3,7 +3,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import type { PrRef } from "@repo/contracts";
-import { pageDiff, type GitHostReads, type HostPrFile } from "../integrations/git/gitHost.ts";
+import { pageDiff, type GitHostReads, type HostPrChanges, type HostPrFile } from "../integrations/git/gitHost.ts";
 import { asInternal } from "../http/publicGuard.ts";
 import { createTestHarness } from "../test/harness.ts";
 import { asOwner } from "../test/signIn.ts";
@@ -31,8 +31,10 @@ const filesOf = (count: number, lines: number): HostPrFile[] =>
   }));
 
 /** A git host that serves one PR and records every ref it was asked for. */
-function fakeHost(files: HostPrFile[]) {
+function fakeHost(files: HostPrFile[], changes?: HostPrChanges) {
   const asked: PrRef[] = [];
+  /** The commits a read of the changes was asked for: from, to and the base branch. */
+  const compared: string[][] = [];
   let listCalls = 0;
   const host: GitHostReads = {
     async getPr(ref) {
@@ -57,6 +59,12 @@ function fakeHost(files: HostPrFile[]) {
       asked.push(ref);
       listCalls += 1;
       return files;
+    },
+    async changesSince(ref, since, head, baseRef) {
+      asked.push(ref);
+      compared.push([since, head, baseRef]);
+      if (!changes) throw new Error("not used");
+      return changes;
     },
     async getDiff(ref, path, page) {
       return pageDiff(await host.listFiles(ref), path, page);
@@ -91,7 +99,7 @@ function fakeHost(files: HostPrFile[]) {
       throw new Error("not used");
     },
   };
-  return { host, asked, listCalls: () => listCalls };
+  return { host, asked, compared, listCalls: () => listCalls };
 }
 
 const fetchVia = (h: Harness) => (input: string | URL | Request, init?: RequestInit) => {
@@ -309,6 +317,76 @@ describe("/mcp/run/:token", () => {
     } finally {
       await client.close();
     }
+  });
+
+  describe("the changes since the reviewer's last round", () => {
+    const LAST = "1234567890abcdef";
+    const AGAIN: RunToolScope = { pr: { ...PR.pr!, lastReviewed: LAST } };
+    /** The run tools of a reviewer whose last round was at LAST, on a PR that changed as `changes` says since. */
+    const again = async (changes: HostPrChanges, scope = AGAIN) => {
+      fake = fakeHost(filesOf(3, 5), changes);
+      h.db.close();
+      h = createTestHarness({ role: "runner", integrations: { gitHost: fake.host } });
+      const client = await connect(h, h.integrations.runTools.tokens.mint("run-1", scope, 60_000).token);
+      const call = async (name: string, args: Record<string, unknown> = {}) =>
+        text(await client.callTool({ name, arguments: args }));
+      return { client, call };
+    };
+
+    it("are read with a switch alone, from the grant's commit, and paged with the switch kept", async () => {
+      const { client, call } = await again({ ok: true, files: filesOf(2, 500), baseOnly: 2, baseMerged: true });
+      try {
+        const files = await call("pr_files", { sinceLastRound: true, since: "evil" });
+        expect(files).toContain("Only what changed since your last round, at 1234567.");
+        expect(files).toContain("Left out: 2 files that only the base branch changed.");
+        expect(files).toContain("The base branch was merged in between");
+        expect(files).toMatch(/2 changed files; the whole diff is \d+ pages in pr_diff\(sinceLastRound: true\)\./);
+        const diff = await call("pr_diff", { sinceLastRound: true });
+        expect(diff).toContain("+src/f0.ts line 1\n");
+        expect(diff).toContain("Next: pr_diff(sinceLastRound: true, page: 2)");
+        const one = await call("pr_diff", { path: "src/f1.ts", sinceLastRound: true });
+        expect(one).toContain('Next: pr_diff(path: "src/f1.ts", sinceLastRound: true, page: 2)');
+        // A file that didn't change since is still there in the whole diff, which stays the default.
+        expect(await call("pr_diff", { path: "src/f2.ts", sinceLastRound: true })).toContain(
+          'src/f2.ts isn\'t among the files that changed since then. Its whole diff: pr_diff(path: "src/f2.ts").',
+        );
+        expect(await call("pr_diff", { path: "src/f2.ts" })).toContain("+src/f2.ts line 5");
+        expect(await call("pr_files")).toMatch(/^3 changed files;/);
+        expect(fake.compared).toEqual([[LAST, "abc123", "main"]]);
+      } finally {
+        await client.close();
+      }
+    });
+
+    it("say why they can't be told, and when nothing changed", async () => {
+      const gone = await again({ ok: false, reason: "that commit is gone" });
+      for (const tool of ["pr_files", "pr_diff"]) {
+        const said = await gone.call(tool, { sinceLastRound: true });
+        expect(said).toContain("can't be told apart: that commit is gone. Read the whole diff instead");
+      }
+      await gone.client.close();
+      const none = await again({ ok: true, files: [], baseOnly: 1, baseMerged: true });
+      const said = await none.call("pr_diff", { sinceLastRound: true });
+      expect(said).toContain("Left out: 1 file that only the base branch changed.");
+      expect(said).toContain("Nothing in the pull request changed since then.");
+      await none.client.close();
+    });
+
+    it("aren't offered to a reviewer with no earlier round", async () => {
+      const options = async (client: Client) =>
+        (await client.listTools()).tools
+          .filter((t) => "sinceLastRound" in (t.inputSchema.properties ?? {}))
+          .map((t) => t.name);
+      const changes: HostPrChanges = { ok: true, files: [], baseOnly: 0, baseMerged: false };
+      const first = await again(changes, PR);
+      expect(await options(first.client)).toEqual([]);
+      expect(await first.call("pr_diff", { sinceLastRound: true })).toContain("Diff of the pull request, page 1");
+      expect(fake.compared).toEqual([]);
+      await first.client.close();
+      const later = await again(changes);
+      expect(await options(later.client)).toEqual(["pr_files", "pr_diff"]);
+      await later.client.close();
+    });
   });
 
   it("shows comments with their ids, files and reviews", async () => {

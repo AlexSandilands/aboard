@@ -296,7 +296,7 @@ function freshSection(fresh: FreshReview): string[] {
   const lines = [
     "## Why this head is reviewed again",
     "",
-    `Round ${fresh.round} reviewed this pull request at ${shortSha(fresh.from)}. Its verdict wasn't kept for this head: ${fresh.why}. Review the whole pull request as it is now${fresh.gate ? `, and look hardest at what made ${fresh.gate.name} fail` : ""}.`,
+    `Round ${fresh.round} reviewed this pull request at ${shortSha(fresh.from)}. Its verdict wasn't kept for this head: ${fresh.why}. Review the whole pull request again as it is now, and look hardest at ${fresh.gate ? `what made ${fresh.gate.name} fail` : "what changed on the way here"}. What you may raise from code you had already reviewed is still as "Earlier reviews" says.`,
     "",
   ];
   if (fresh.gate?.tail?.trim()) {
@@ -314,6 +314,27 @@ function freshSection(fresh: FreshReview): string[] {
   return lines;
 }
 
+/**
+ * What to read this round: everything in the reviewer's first one, and after a verdict that wasn't kept; otherwise what
+ * changed since its last, which `pr_files` and `pr_diff` serve on their own (runTools.ts).
+ */
+function readSection(first: boolean, fresh: boolean, round: number): string[] {
+  if (first) {
+    return [
+      `**This is your first review of this pull request, and the only full one.** Go through every file \`pr_files\` lists and read the whole diff, whatever its size. Report everything you find now, not the first few points: later rounds only check the fixes and what changed since.${round > 1 ? " Your earlier rounds ended without a review, so where the skill speaks of round 1, that is this one." : ""}`,
+      "",
+    ];
+  }
+  const since =
+    "`pr_files(sinceLastRound: true)` and `pr_diff(sinceLastRound: true)` show only what changed since your last round, without the files that only merging the base branch changed";
+  return [
+    fresh
+      ? `**You have reviewed this pull request before, but read the whole diff again this round** ("Why this head is reviewed again" says why). ${since}: use them to see what is new.`
+      : `**You have reviewed this pull request before: this round is for your earlier points and what changed since.** ${since}. Read all of that. If they say it can't be told apart, or fail, read the whole diff instead. The whole diff is there without the option, for the code around a change.`,
+    "",
+  ];
+}
+
 /** The prompt of one review round. The agent only returns its findings; Sail posts them. */
 export function reviewPrompt({
   task,
@@ -329,6 +350,7 @@ export function reviewPrompt({
   otherReviewers = 0,
 }: ReviewPromptInput): string {
   const last = round >= maxRounds;
+  const first = earlier.length === 0;
   const which = `This is review round ${round} of ${maxRounds}, at head commit ${pr.headOid}.`;
   const lines = [
     `Review pull request #${pr.number} "${pr.title}" (${prUrl(pr)}), linked to ${BRAND.name} task ${taskLabel(task)} "${task.title}". ${which}`,
@@ -344,8 +366,9 @@ export function reviewPrompt({
     ...taskSection(task),
     "## How to review",
     "",
-    `The skill below was written for reviewing a branch before its pull request exists. Here the change is the pull request, and you read it through the \`${RUN_SERVER_NAME}\` MCP server's tools, which are bound to this pull request and read nothing else: \`pr_overview\` (title, description, branches, head commit), \`pr_files\` (every changed file, and how many diff pages each takes), \`pr_diff\` (the diff in pages: call it with no path for the whole diff in order, or with a \`path\` for one file, and follow each result's "Next" call until the last page) and \`pr_comments\`. Read the whole diff, whatever its size: it is never cut off, only paged. Read the code around it with your file tools in the checkout (\`git log --oneline -20\` shows its history; no other git command is available, so ignore the skill's git diff steps). The skill's first thing to read, the task, is the section "The task" above: you can't call get_task. The task's screenshots aren't available here (the local review looked at them), so raise no point about them. There is no \`${host.cli.name}\` and no network. Follow the skill for what to look for and how to rate it. Where it says to record findings anywhere, ignore that: return them as your answer, as described below.`,
+    `The skill below was written for reviewing a branch before its pull request exists. Here the change is the pull request, and you read it through the \`${RUN_SERVER_NAME}\` MCP server's tools, which are bound to this pull request and read nothing else: \`pr_overview\` (title, description, branches, head commit), \`pr_files\` (every changed file, and how many diff pages each takes), \`pr_diff\` (the diff in pages: call it with no path for the whole diff in order, or with a \`path\` for one file, and follow each result's "Next" call until the last page) and \`pr_comments\`. A diff is never cut off, only paged. Read the code around it with your file tools in the checkout (\`git log --oneline -20\` shows its history; no other git command is available, so ignore the skill's git diff steps). The skill's first thing to read, the task, is the section "The task" above: you can't call get_task. The task's screenshots aren't available here (the local review looked at them), so raise no point about them. There is no \`${host.cli.name}\` and no network. Follow the skill for what to look for and how to rate it. Where it says to record findings anywhere, ignore that: return them as your answer, as described below.${first ? "" : ' Its "Earlier rounds" is about rounds recorded on the board: follow "Earlier reviews" below instead.'}`,
     "",
+    ...readSection(first, fresh !== undefined, round),
     ...skillSection(skill, skillText),
     "",
     ...(fresh ? freshSection(fresh) : []),
@@ -362,9 +385,12 @@ export function reviewPrompt({
       ),
       "",
       "Read them and the replies to them with `pr_comments`. Then:",
-      '- Focus on regressions in the commits since, and on earlier points that are still not fixed. A "Needs a person" point is an exception to what follows: a reply declining it doesn\'t settle it (see The task).',
-      "- Don't raise again a point that was fixed or that the author declined with a reason (unless the reason is wrong).",
+      "- **Check each earlier point first.** Raise it again if it is still not fixed or the fix doesn't hold. (An FYI needs no fix: leave it.) If a fix covers only the place you named, look for the rest of that kind now, and list every place in one point.",
+      "- Don't raise again a point that was fixed or that the author declined with a reason (unless the reason is wrong). A \"Needs a person\" point is the exception: a reply declining it doesn't settle it, so raise it every round until the task does (see The task).",
+      "- **Then judge what changed since your last round** as carefully as a first review: it is new code, fixes included.",
+      "- **A new point in code that was already there at your last round is FYI**, unless it is serious and could happen in normal use, such as someone reading data they have no right to. Raise that at its real severity, however late it is.",
       "- New minor and nit points are FYI (no action needed): mark them `fyi: true`.",
+      "- When fixes to the same code keep bringing new rare cases, don't ask for another guard. Say so in one point and suggest a simpler approach that takes the cases away. If that would change what the task asks for, it is the user's choice: raise it as a \"Needs a person: \" point instead.",
       `- For each inline comment of those earlier reviews (their comments start with "${prReviewMarker()}", or "${legacyPrReviewMarker()}" on older ones) whose point is fixed at this commit, put its comment \`id\` (the number \`pr_comments\` shows for an inline comment) in \`fixed\`: Sail resolves its thread. Leave out a point that is still open or only partly fixed.`,
       "",
     );
@@ -375,9 +401,11 @@ export function reviewPrompt({
     "",
     `Rate each point blocking, major, minor or nit. Sail asks for a fix only for points at or above **${threshold}**${last ? `; this is the last round, so it asks for nothing below ${threshold} and won't review again` : ""}. A point below it, or one that needs no action, is still worth reporting: mark it \`fyi: true\`, and it goes into an "FYI (no action needed)" section of the review.`,
     "",
+    'A blocking or major defect needs a realistic way to happen: say in `body` how someone gets there. One that takes split-second timing or a settings file edited by hand is FYI, unless it could lose data or open a security hole. So is a small inconsistency that does no harm. This is about defects: an unmet acceptance criterion, a missing test, a "Needs a person" point and a document\'s contradictions keep the severity the skill gives them.',
+    "",
     "## Your answer",
     "",
-    `Answer with the structured result and nothing else: a summary (one paragraph: your verdict and the main risks) and every point you found. A point tied to code has \`file\` and \`line\`, a line of the file at that commit that the PR's diff touches; a point with no location leaves them out. Say what goes wrong and when in \`body\`, and give a \`suggestion\`. A clean change has no points.${earlier.length > 0 ? " List in `fixed` the ids of your earlier comments whose point is now fixed; leave it empty when there are none." : ""}`,
+    `Answer with the structured result and nothing else: a summary (one paragraph: your verdict and the main risks) and every point you found. Before you answer, look for each problem in the rest of what you read, and list every place it occurs in one point, not one point per place. A point tied to code has \`file\` and \`line\`, a line of the file at that commit that the PR's diff touches; a point with no location leaves them out. Say what goes wrong and when in \`body\`, and give a \`suggestion\`. A clean change has no points.${earlier.length > 0 ? " List in `fixed` the ids of your earlier comments whose point is now fixed; leave it empty when there are none." : ""}`,
   );
   return lines.join("\n");
 }
@@ -1401,7 +1429,15 @@ async function postReview(
       options: { ...config, modelChoice: data.slot.model },
       access: "read-only",
       // The PR is read through the board's run tools, bound to this one PR; the agent gets no gh and no network.
-      runTools: { pr: { host: data.host, repo: data.repo, number: data.number } },
+      // From its second round it can read only what changed since its own last one, whose commit is bound here.
+      runTools: {
+        pr: {
+          host: data.host,
+          repo: data.repo,
+          number: data.number,
+          ...(data.earlier.length > 0 ? { lastReviewed: data.earlier.at(-1)!.headOid } : {}),
+        },
+      },
       untrustedInput: true,
       // Checked before the agent starts: it reads the commit this run is about, or nothing.
       expectHead: data.headOid,

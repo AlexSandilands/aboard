@@ -18,7 +18,17 @@ import { messageOf } from "../integrations/util.ts";
 import type { MachineCodeState } from "../fleet/cortex/remoteWork.ts";
 import { hookVerdict } from "../integrations/agents/runPolicy.ts";
 import { RUN_SERVER_NAME, type PrSlice, type RunGrant, type RunTokens } from "./runTokens.ts";
-import { UNTRUSTED, cached, commentsPage, diffPage, filesPage, more, pageField, renderOverview } from "./runRender.ts";
+import {
+  UNTRUSTED,
+  cached,
+  commentsPage,
+  diffPage,
+  filesPage,
+  more,
+  pageField,
+  renderOverview,
+  sincePage,
+} from "./runRender.ts";
 
 // Board-served run tools (docs/decisions/0013-board-served-run-tools.md): `/mcp/run`, called with a run's token,
 // serves that headless run the tools of its grant's slices, each bound to its target, so any CLI that takes one MCP
@@ -66,7 +76,26 @@ export interface RunToolsContext {
 function registerPrReviewTools(server: McpServer, grant: RunGrant, target: PrSlice, host: GitHostReads): void {
   const ref = { host: target.host, repo: target.repo, number: target.number };
   const files = () => cached(grant, "files", () => host.listFiles(ref));
+  const pr = () => cached(grant, "pr", () => host.getPr(ref));
   const readOnly = { readOnlyHint: true, openWorldHint: false };
+  // Offered only to a reviewer with an earlier round: the commit is the grant's, never the agent's to name.
+  const since = target.lastReviewed;
+  const changes = (from: string) =>
+    cached(grant, "changes", async () => {
+      const { headSha, baseRef } = await pr();
+      return host.changesSince(ref, from, headSha, baseRef);
+    });
+  const sinceField = {
+    sinceLastRound: z
+      .boolean()
+      .optional()
+      .describe(
+        "true reads only what changed in the pull request since your own last review round, without the files that " +
+          "only merging the base branch changed. When that can't be told (a force-push), the result says so: read " +
+          "the whole diff then. Leave it out for the whole diff.",
+      ),
+  };
+  const sinceSchema: Partial<typeof sinceField> = since ? sinceField : {};
 
   server.registerTool(
     "pr_overview",
@@ -78,7 +107,7 @@ function registerPrReviewTools(server: McpServer, grant: RunGrant, target: PrSli
       inputSchema: {},
       annotations: readOnly,
     },
-    () => run(async () => textResult(renderOverview(await cached(grant, "pr", () => host.getPr(ref))))),
+    () => run(async () => textResult(renderOverview(await pr()))),
   );
 
   server.registerTool(
@@ -90,10 +119,18 @@ function registerPrReviewTools(server: McpServer, grant: RunGrant, target: PrSli
         "and removed, and how many pages its diff takes in pr_diff. Use it to plan your reading of a large pull " +
         "request, then read the files that matter with pr_diff(path). A file marked 'no diff served' is binary or too " +
         "large for the host: read it in your checkout instead. Long lists are paged.",
-      inputSchema: { page: pageField },
+      inputSchema: { page: pageField, ...sinceSchema },
       annotations: readOnly,
     },
-    ({ page = 1 }) => run(async () => textResult(filesPage(await files(), page, "pr_files(page: %)"))),
+    ({ page = 1, sinceLastRound }) =>
+      run(async () => {
+        if (!since || !sinceLastRound) return textResult(filesPage(await files(), page, "pr_files(page: %)"));
+        return textResult(
+          sincePage(await changes(since), since, (changed) =>
+            filesPage(changed, page, "pr_files(sinceLastRound: true, page: %)", "pr_diff(sinceLastRound: true)"),
+          ),
+        );
+      }),
   );
 
   server.registerTool(
@@ -113,20 +150,29 @@ function registerPrReviewTools(server: McpServer, grant: RunGrant, target: PrSli
           .optional()
           .describe("A changed file's path, as pr_files lists it. Omit it to read the whole diff in order."),
         page: pageField,
+        ...sinceSchema,
       },
       annotations: readOnly,
     },
-    ({ path, page = 1 }) =>
-      run(async () =>
-        textResult(
-          diffPage(
-            await files(),
-            path ?? null,
-            page,
-            path ? `pr_diff(path: ${JSON.stringify(path)}, page: %)` : "pr_diff(page: %)",
-          ),
-        ),
-      ),
+    ({ path, page = 1, sinceLastRound }) =>
+      run(async () => {
+        const only = since && sinceLastRound;
+        const args = [
+          ...(path ? [`path: ${JSON.stringify(path)}`] : []),
+          ...(only ? ["sinceLastRound: true"] : []),
+          "page: %",
+        ];
+        const next = `pr_diff(${args.join(", ")})`;
+        if (!only) return textResult(diffPage(await files(), path ?? null, page, next));
+        return textResult(
+          sincePage(await changes(since), since, (changed) => {
+            if (path && !changed.some((f) => f.path === path || f.previousPath === path)) {
+              return `${path} isn't among the files that changed since then. Its whole diff: pr_diff(path: ${JSON.stringify(path)}).`;
+            }
+            return diffPage(changed, path ?? null, page, next);
+          }),
+        );
+      }),
   );
 
   server.registerTool(
