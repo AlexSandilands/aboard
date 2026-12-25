@@ -552,7 +552,7 @@ session's transcript and a pasted image, stay far below it.
   `chooseBoard` is answered by the only board that runs, and refused while several do or one couldn't be opened. Any other archived or deleted board finds nothing either, so its store left on the machine never holds up a number; one that couldn't be opened is still asked, and refuses. The methods are `callTool` ([tools on a machine](#tools-on-a-machine)), `attachment` (a
   task's image, for an agent there), `findTask` (which task a reference names, for
   [routing among boards](#a-machine-for-several-boards)), `chooseBoard` (which board a tool call is for,
-  the same; the server answers it, for no board, and says it can with `choosesBoard: true` in `welcome`), `taskLinks` (a task's links now, for
+  the same; the server answers it, for no board, and says it can with `choosesBoard: true` in `welcome`), `boards` (the server's boards in a line, null while it has one; the server's to answer too), `taskLinks` (a task's links now, for
   [stopping](#stopping-a-running-task) it), `callRunTool` and `findRunPr` for a run Cortex sent
   ([asking the board](#asking-the-board)), and `startCheck`, which a Start planned run Cortex sent asks as the last
   word before its agent launches: Cortex answers with Start planned's own rule (`startRefusalOf`, no second agent
@@ -2636,20 +2636,24 @@ so Start planned and `machineAgentsFull` see all of it.
 
 **Agents on the machine** keep one address. Which board a tool call at the unprefixed `/mcp` is for is Cortex's to say,
 never the machine's guess (`chosenByCortex` in `fleet/runner/stores.ts`), as the machine may have no store of a board yet:
-the runner asks (`chooseBoard`) with the tool, the tasks it names, its `projectId`, its `repository`, its folder as the checkout's main folder
+the runner asks (`chooseBoard`) with the tool, the `board` it names, the tasks it names, its `projectId`, its `repository`, its folder as the checkout's main folder
 with its `origin` (`fleet/runner/namedFolder.ts`), so a git worktree anywhere counts as its repository, and the stores
 that have that project or folder: the folder as it was named, so a worktree a store made is that board's though another
-has the same checkout, and only when none has it, the main folder. For a call that names no task, Cortex (`chooseBoardForMachine` in `mcp/boardRouting.ts`) takes the one store whose
+has the same checkout, and only when none has it, the main folder. A `board` (a name or id) wins over the rest, as on Cortex. For a call that names no `board` and no task, Cortex (`chooseBoardForMachine` in `mcp/boardRouting.ts`) takes the one store whose
 board runs. Otherwise it goes by [its own rules](mcp.md#several-boards): the tasks, the project, folder or repository, then the default
 board for a read (or a tool that takes no project to name), and a refusal that names the boards for a change. It answers which store, which the runner makes if the
-board has none there yet, or the refusal to show. So a call finds its board also when the one the machine first joined is
+board has none there yet, and while there are several boards the line the result ends with (`Board: <name>`), or the refusal to
+show. The runner keeps both for the request (`fleet/runner/agentBoards.ts`), and `mcp/runnerTools.ts` takes `board` off before
+it passes the call on. Which boards there are is Cortex's to say too, as the stores here include those of boards that are gone:
+the runner asks (`boards`) when an agent connects or lists the tools, waits up to 5 seconds, and goes by the last answer
+while Cortex can't be reached. Only with several boards do its tools take `board` and its instructions name them. So a call finds its board also when the one the machine first joined is
 gone, as after a [first run that brings old boards in](board-moves.md). A Cortex that doesn't say `choosesBoard`
 isn't asked: the runner then goes by its own stores alone, else the first (`routeAmongStores` in `fleet/runner/route.ts`),
 where each store asks Cortex (`findTask`) which task a reference names. `/api/tasks/:ref` always goes that way. Cortex out of reach
 answers `UNAVAILABLE`. Every argument that names a task counts (`TASK_ARGUMENTS` in
 `http/toolCall.ts`, which Cortex's own board routing reads too): `task`, `tasks`, `epic`, `byTask`, `beforeTask`,
 `afterTask` and the `blockedBy` lists. A number two boards share is refused with both ids, unless the call also names a project only one of them has, and a
-folder two boards' projects share with both boards, never guessed; so is a change by a number while a board couldn't be
+folder two boards' projects share with both boards, never guessed: the agent passes `board`, or the project's `projectId`; so is a change by a number while a board couldn't be
 opened, as it may be that board's, or while an archived board has the number too. An id needs only the board that has it. A batch of tool calls is refused too, as each may be for another board. The front door
 runs the first store's guard before it looks, as that refusal names tasks. A run's own MCP address is its store's.
 

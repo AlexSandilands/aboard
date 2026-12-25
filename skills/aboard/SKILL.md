@@ -61,11 +61,13 @@ repository or project it names, so keep passing `workspacePath` (or `repository`
 repository. One that names none reads the default board, and is refused if it would change something; through a
 machine's runner, `draft_automation` and `suggest_change`, which take no project, go to the default board instead. Each board numbers its own tasks: a `#12`
 that two boards have is refused, with the boards listed, unless you also pass the folder, the task's uuid or `board` (a
-name or id). When the user or your first message names the board, pass `board` on every call. Results end with
+name or id). Two boards can have a project for the same folder or repository: a call that names only that is refused too,
+so pass `board` with it, or the project's `projectId` (from `list_projects` with that `board`) instead of the folder. When the user or your first message names the board, pass `board` on every call. Results end with
 `Board: <name>`: check it after you create something. When you don't know which board new work belongs on, ask the
 user. A board's link has its id in it: for `<board>/b/k3f9x2ab/?task=12`, call
-`get_task("12", board: "k3f9x2ab")`. An archived board can be read, not changed. `list_boards` lists them; only the user
-makes, renames, archives or deletes one. A board the user moved to another server stays behind read-only, and every
+`get_task("12", board: "k3f9x2ab")`. An archived board can be read, not changed, and only on Cortex itself, never through
+a runner. `list_boards`, which only Cortex itself has, lists them; through a runner, its instructions and a refusal name them.
+Only the user makes, renames, archives or deletes one. A board the user moved to another server stays behind read-only, and every
 change to it is refused with the address it moved to: carry on there, once the user connects you to it. The user can
 also move a project to another board of the same server: its tasks keep their uuids but may get new numbers there, and a
 number from before the move is answered with where the task is now and its uuid. Carry on with the uuid.

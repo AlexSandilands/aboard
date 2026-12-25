@@ -287,7 +287,9 @@ describe("a server with several boards", TIMEOUT, () => {
     expect(await tool(s, "add_to_backlog", { title: "X", repository: t.homeRepo })).toContain(
       '! CONFLICT: No board knows this project, but it may be on "Personal"',
     );
-    expect(await tool(s, "get_task", { task: "#1", board: "Personal" })).toContain("couldn't be opened:");
+    expect(await tool(s, "get_task", { task: "#1", board: "Personal" })).toMatch(
+      /couldn't be opened: .*The boards here: "Main", "Personal" \(couldn't be opened\)\.$/s,
+    );
   });
 
   it("has a prompt it hands out say which board it is about", async () => {

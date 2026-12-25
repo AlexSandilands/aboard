@@ -40,6 +40,7 @@ or repository an agent names, and its replies say which board they are about.
   "add this to my Personal board".
 - Two boards can both have a task #12. Copy the prompt from the task's own board, which names it, or tell the agent the
   board's name. When it isn't clear which board is meant, the agent is asked instead of changing the wrong one.
+- Two boards can have a project for the same folder or repository. Tell the agent which board a new task belongs on.
 - An agent can list your boards, but can't make, archive or delete one.
 
 Limits on how many agents run at once count every board a machine works for, since they share it.

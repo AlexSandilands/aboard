@@ -301,8 +301,8 @@ of this: no `board` argument, no `list_boards`, the same results.
   default board, where an unknown folder makes a project as it always did, but a write is refused while a board
   couldn't be opened, as it may be that board's.
 - **A call that names nothing** is the default board's when it reads, and refused when it writes, unless only one board is
-  active. From a machine's agent, which has no `board` to pass, the tools that take no project (`NAMELESS_TOOLS`:
-  `draft_automation`, `suggest_change`, `social_post`) go to the default board, as the reads of the same things do.
+  active. From a machine's agent, the tools that take no project (`NAMELESS_TOOLS`:
+  `draft_automation`, `suggest_change`, `social_post`) go, without `board`, to the default board, as the reads of the same things do.
 - **An archived board** can be read. Nothing new goes there, but a number it has counts as taken for a write: the
   agent may still mean that task.
 - **A refusal lists the boards** and asks for `board`. It never guesses on a write.
@@ -322,15 +322,18 @@ The address `/b/<id>/mcp` is one board's alone. A board gives it to its own head
 provider, so they can't reach another. A T3 Code thread and a prompt somebody pastes use the
 user's own connection instead, so `withBoardNote` ends their prompt with the board and the `board` to pass. That is added
 where the prompt is sent (`integrations/t3/t3.ts`), copied (`forThisBoard` in the web app) or handed out
-(`get_handoff_prompt`), and only while there are several boards. A session on a connected machine goes without: it talks to
-that machine, which works for one board.
+(`get_handoff_prompt`), and only while there are several boards. A session on a connected machine goes without: its
+prompt names the task by its uuid, which only one board has.
 
 A machine works for every board of its server ([ADR 0038](../decisions/0038-a-machine-works-for-every-board-of-one-server.md)),
 and its agents keep one address: a tool call goes to the board Cortex chooses by the rules above (`chooseBoard`,
 [fleet.md](fleet.md#a-machine-for-several-boards)), except that one that names no task goes first by a project or folder
-set up on the machine for one board alone. A machine's tools have no `board` argument, so a refusal there asks for a task or project
-(`NAME_ONE` in `mcp/boardRouting.ts`).
-`PASS_THROUGH_INSTRUCTIONS` and the shipped skill say so. No tool manages boards, on the server or on a machine.
+set up on the machine for one board alone. While the server has several boards, a machine's tools take `board` too, their
+results end with the same line, and the runner's instructions name the boards (`severalBoardsInstructions`, with
+`onMachine`); with one board, they say nothing of boards. The runner asks Cortex which there are (`boards`) each time an
+agent connects or lists the tools. What differs on a machine: it has no `list_boards`, and an archived board can't be
+used from it.
+The shipped skill says so. No tool manages boards, on the server or on a machine.
 
 ### Who did it
 

@@ -86,6 +86,16 @@ export async function toolCallOf(request: Request): Promise<ToolCall | "batch" |
   };
 }
 
+/** Whether `request` asks what the tools are or how to use them, which an agent does as it connects. */
+export async function describesTools(request: Request): Promise<boolean> {
+  try {
+    const sent = JSON.parse(await request.clone().text()) as JsonRpcCall | JsonRpcCall[] | null;
+    return [sent].flat().some((one) => one?.method === "initialize" || one?.method === "tools/list");
+  } catch {
+    return false;
+  }
+}
+
 interface JsonRpcCall {
   jsonrpc?: unknown;
   id?: unknown;

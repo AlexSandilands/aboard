@@ -570,7 +570,7 @@ function registerBoardSlice(server: McpServer, grant: RunGrant, app: AppContext)
     return;
   }
   // Outermost last: a name filter, then the project's bounds, then a runner's pass-through to its Cortex, then the tool.
-  if (app.config.role === "runner") guardRunnerTools(server, tc);
+  if (app.config.role === "runner") guardRunnerTools(server, tc, null);
   if (slice.projectId) boundToProject(server, app.services, slice.projectId);
   onlyNamed(server, allowed);
   registerBoardTools(server, tc);

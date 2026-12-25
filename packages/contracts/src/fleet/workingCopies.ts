@@ -215,7 +215,7 @@ export type ReassignInput = z.infer<typeof ReassignInput>;
 /**
  * What a runner may ask of its Cortex, over the connection the runner opened (ADR 0042): a tool call, a run's tool call
  * or pull request, one of a task's images for an agent on the machine to open, and which task a reference names, for a
- * machine that works for several boards, which board a call is for, a task's links as they are now,
+ * machine that works for several boards, which board a call is for, which boards there are, a task's links as they are now,
  * for a machine stopping what works on it, and whether a start Cortex sent may still launch its agent.
  */
 export const BridgeRequestMethod = z.enum([
@@ -225,6 +225,7 @@ export const BridgeRequestMethod = z.enum([
   "attachment",
   "findTask",
   "chooseBoard",
+  "boards",
   "taskLinks",
   "startCheck",
   "startGrant",
@@ -299,6 +300,8 @@ export type FindTaskParams = z.infer<typeof FindTaskParams>;
 export const ChooseBoardParams = z.object({
   /** The tool called: one that only reads may be answered by the default board. */
   tool: z.string(),
+  /** The board it names, by name or id, which wins over everything else it names. */
+  board: z.string().optional(),
   /** The tasks it names, which say whose it is before the project does. */
   tasks: z.array(z.string()),
   /** The project it names, in its own words. */
@@ -313,9 +316,22 @@ export const ChooseBoardParams = z.object({
 });
 export type ChooseBoardParams = z.infer<typeof ChooseBoardParams>;
 
-/** The store of the board it is for (null: the machine's first), or the refusal to answer the agent with. */
-export const ChooseBoardReply = z.union([z.object({ store: BoardId.nullable() }), z.object({ refused: z.string() })]);
+/**
+ * The store of the board it is for (null: the machine's first), with the line that says which board the answer is from
+ * while the server has several; or the refusal to answer the agent with.
+ */
+export const ChooseBoardReply = z.union([
+  z.object({ store: BoardId.nullable(), line: z.string().optional() }),
+  z.object({ refused: z.string() }),
+]);
 export type ChooseBoardReply = z.infer<typeof ChooseBoardReply>;
+
+/**
+ * `boards`: the server's boards in one line, as an agent that connects is told of them; null while it has only one, and
+ * agents are told nothing of boards. Asked of the server, as `chooseBoard` is.
+ */
+export const BoardsReply = z.object({ names: z.string().nullable() });
+export type BoardsReply = z.infer<typeof BoardsReply>;
 
 /**
  * `taskLinks`: a task's links as Cortex has them now. A machine stopping what works on a task it was carried reads them,

@@ -84,7 +84,26 @@ async function joined(cloud: BoardsServer) {
     });
     return res.text();
   };
-  return { runner, store, contextOf, tool, batch };
+  /** What an agent that connects now is told: the instructions, and the tools with their arguments. */
+  const told = async () => {
+    const ask = async <T>(method: string, params: unknown): Promise<T> => {
+      const res = await fetch(`${runner.server.url}/mcp`, {
+        method: "POST",
+        headers: { "content-type": "application/json", accept: "application/json, text/event-stream" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 8, method, params }),
+      });
+      return ((await res.json()) as { result: T }).result;
+    };
+    const clientInfo = { name: "test", version: "1" };
+    const hello = { protocolVersion: "2025-06-18", capabilities: {}, clientInfo };
+    const { instructions } = await ask<{ instructions: string }>("initialize", hello);
+    const { tools } = await ask<{
+      tools: Array<{ name: string; inputSchema: { properties?: Record<string, unknown> } }>;
+    }>("tools/list", {});
+    const taking = tools.filter((t) => t.inputSchema.properties?.board).map((t) => t.name);
+    return { instructions, tools: tools.map((t) => t.name), taking };
+  };
+  return { runner, store, contextOf, tool, batch, told };
 }
 
 const cortex = async (config: Partial<Config> = {}) =>
@@ -123,7 +142,7 @@ describe("an agent on a machine whose first board is gone", { timeout: PROCESS_T
 
     const cloud = await cortex({ oldBoardHome: old.config.homeDir });
     const starter = cloud.host.defaultId();
-    const { tool, store, contextOf } = await joined(cloud);
+    const { tool, store, contextOf, told } = await joined(cloud);
     await cloud.host.bringing!.bringOld(
       { kind: "owner", id: "browser", name: "Test browser" },
       { replaceStarter: true },
@@ -141,7 +160,10 @@ describe("an agent on a machine whose first board is gone", { timeout: PROCESS_T
       const got = await tool(name, args);
       expect({ name, args, refused: refusal(got) }).toEqual({ name, args, refused: null });
       expect(got.text).toContain(name === "list_tasks" ? "From the old board" : "app");
+      // One board again, though the machine has a store for each of two.
+      expect(got.text).not.toMatch(/\nBoard: /);
     }
+    expect((await told()).taking).toEqual([]);
     expect(refusal(await tool("add_to_backlog", { title: "From a worktree", workspacePath: app.worktree }))).toBeNull();
     expect(titles(contextOf(brought))).toContain("From a worktree");
     expect(
@@ -237,8 +259,7 @@ describe("an agent on a machine of a server with several boards", { timeout: PRO
 
     const unclear = refusal(await tool("list_tasks", { workspacePath: app.worktree }));
     expect(unclear).toMatch(/^CONFLICT: This project is on 2 boards: .*"Side"/);
-    // The tools on a machine have no `board` to pass.
-    expect(unclear).not.toMatch(/pass board/i);
+    expect(unclear).toMatch(/pass board/i);
     // A project's id is one board's.
     expect((await tool("list_tasks", { projectId: ours.id })).text).toContain("App at home");
 
@@ -280,7 +301,7 @@ describe("an agent on a machine of a server with several boards", { timeout: PRO
     expect(read.text).not.toContain("At the side");
     const write = refusal(await tool("add_to_backlog", { title: "Errand", general: true }));
     expect(write).toMatch(/^VALIDATION: Nothing in this call says which board it is for\..*"Side"/);
-    expect(write).not.toMatch(/pass board/i);
+    expect(write).toMatch(/pass board/i);
     // Tools with nothing to name a board by get the default board's answer: here, that the arguments are wrong.
     for (const name of ["draft_automation", "suggest_change"]) {
       expect(refusal(await tool(name))).not.toMatch(/which board/);
@@ -296,7 +317,7 @@ describe("an agent on a machine of a server with several boards", { timeout: PRO
     project(contextOf(side), "tool", "At the side");
     await cloud.host.archive(side);
     const got = refusal(await tool("list_tasks", { repository: "github.com/acme/tool" }));
-    expect(got).toMatch(/^CONFLICT: What this call names is on "Side", which is archived/);
+    expect(got).toMatch(/^CONFLICT: This call is for "Side", which is archived/);
   });
 
   it("goes by what the machine's stores have with a Cortex that doesn't answer which board it is", async () => {
@@ -393,7 +414,153 @@ describe("an agent on a machine of a server with several boards", { timeout: PRO
     });
     // Its number is the other board's task now, and that is the only board that runs.
     expect(refusal(await tool("add_note", { task: "#1", text: "For home" }))).toMatch(/first joined is archived/);
-    expect(chosen).toEqual([{ store: null }]);
+    expect(chosen).toMatchObject([{ store: null }]);
     expect(notesOn(contextOf(side), idOf(contextOf(side), "At the side"))).toEqual([]);
+  });
+});
+
+describe("an agent on a machine that names the board", { timeout: PROCESS_TEST_TIMEOUT }, () => {
+  /**
+   * As after old boards were brought in and the same folder was added on the default board: a folder project there, and
+   * the project of that checkout's repository on Side.
+   */
+  async function oneFolderOnTwoBoards() {
+    const app = checkout("app");
+    const cloud = await cortex();
+    const home = cloud.host.defaultId();
+    const side = (await cloud.host.create({ name: "Side", color: 3 })).id;
+    const machine = await joined(cloud);
+    await vi.waitFor(() => expect(machine.store(side)).toBeDefined(), SERVER_WAIT);
+    const ofHome = machine.contextOf(home);
+    const machineId = ofHome.integrations.fleet.list().machines[0]!.id;
+    const ours = ofHome.services.projects.create({ title: "app", onMachine: { machineId, folder: app.main } });
+    asOwner(() => ofHome.services.tasks.create({ projectId: ours.id, title: "App at home" }));
+    const theirs = project(machine.contextOf(side), "app", "App at the side");
+    // Both boards have the folder set up on the machine: the first by the project's own, Side by the user's choice.
+    const remote = { remote: "github.com/acme/app", remoteUrl: "https://github.com/acme/app.git" };
+    machine.store(side)!.services.workingCopies.adoptProject({ id: theirs.id, title: "app", ...remote }, app.main);
+    machine.store(null)!.services.workingCopies.adoptProject({ id: ours.id, title: "app", ...remote }, app.main);
+    const homeName = cloud.host.store.boards.get(home)!.name;
+    return { app, cloud, home, homeName, side, ours, theirs, ...machine };
+  }
+
+  it("files a task from a folder two boards have a project for, by the board or the project", async () => {
+    const { app, home, homeName, side, ours, theirs, tool, contextOf } = await oneFolderOnTwoBoards();
+    const plan = { phases: [{ title: "Do it", steps: [{ title: "Do it" }] }] };
+    for (const [name, more] of [
+      ["add_to_backlog", {}],
+      ["create_task", plan],
+    ] as const) {
+      const args = { ...more, workspacePath: app.worktree };
+      const unclear = refusal(await tool(name, { ...args, title: "Whose?" }));
+      expect(unclear).toMatch(/^CONFLICT: This project is on 2 boards: /);
+      expect(unclear).toContain(`The boards here: "${homeName}", "Side".`);
+      expect(unclear).toMatch(/Pass board/);
+
+      const made = await tool(name, { ...args, title: `${name} by name`, board: "sIDE" });
+      expect(refusal(made)).toBeNull();
+      expect(made.text).toMatch(/\n\nBoard: Side$/);
+      expect(refusal(await tool(name, { ...args, title: `${name} by id`, board: home }))).toBeNull();
+      const byProject = await tool(name, { ...more, title: `${name} by project`, projectId: theirs.id });
+      expect(byProject.text).toMatch(/\n\nBoard: Side$/);
+    }
+    expect(titles(contextOf(side)).toSorted()).toEqual(
+      [
+        "App at the side",
+        "add_to_backlog by name",
+        "add_to_backlog by project",
+        "create_task by name",
+        "create_task by project",
+      ].toSorted(),
+    );
+    expect(titles(contextOf(home)).toSorted()).toEqual(
+      ["App at home", "add_to_backlog by id", "create_task by id"].toSorted(),
+    );
+    // Each in the project that was there: the folder's on one board, the repository's on the other.
+    const added = contextOf(home).services.tasks.summaries({ projectId: ours.id });
+    expect(added).toHaveLength(3);
+    expect(contextOf(side).services.tasks.summaries({ projectId: theirs.id })).toHaveLength(5);
+  });
+
+  it("reads and moves a task the same way", async () => {
+    const { app, home, homeName, side, theirs, tool, contextOf } = await oneFolderOnTwoBoards();
+    expect(refusal(await tool("list_tasks", { workspacePath: app.main }))).toMatch(/on 2 boards: .*Pass board/);
+    const listed = await tool("list_tasks", { workspacePath: app.main, board: "Side" });
+    expect(listed.text).toContain("App at the side");
+    expect(listed.text).not.toContain("App at home");
+    expect((await tool("list_tasks", { projectId: theirs.id })).text).toContain("App at the side");
+
+    // Both boards number from 1, and the folder says nothing of which is meant.
+    const ofSide = contextOf(side);
+    const other = project(ofSide, "other", "Misfiled");
+    const { number, id } = ofSide.services.tasks.summaries({ projectId: other.id })[0]!;
+    const extra = contextOf(home).services;
+    asOwner(() => extra.tasks.create({ projectId: extra.projects.list()[0]!.id, title: "Second at home" }));
+    const move = { task: `#${number}`, moveToWorkspacePath: app.worktree };
+    const unclear = refusal(await tool("update_task", move));
+    expect(unclear).toMatch(/^CONFLICT: #2 is a task on 2 boards/);
+    expect(unclear).toContain("with its board as board");
+    const moved = await tool("update_task", { ...move, board: "Side" });
+    expect(refusal(moved)).toBeNull();
+    expect(moved.text).toMatch(/Board: Side$/);
+    expect(ofSide.services.tasks.summary(id).projectId).toBe(theirs.id);
+    expect(refusal(await tool("update_task", { task: id, moveToProjectId: other.id }))).toBeNull();
+    expect(ofSide.services.tasks.summary(id).projectId).toBe(other.id);
+    // The default board, when it was only the default, says there are others.
+    expect((await tool("board_overview")).text).toMatch(
+      new RegExp(`Board: ${homeName} \\(the default; pass board for another: Side\\)$`),
+    );
+  });
+
+  it("goes by the board before what else the call names, and is refused one it can't reach", async () => {
+    const { cloud, home, homeName, side, ours, tool, contextOf } = await oneFolderOnTwoBoards();
+    // Side has no such project or task, and no other board is looked in.
+    const elsewhere = await tool("list_tasks", { projectId: ours.id, board: "Side" });
+    expect(elsewhere.text).toMatch(/^No tasks yet[^]*Board: Side$/);
+    const atHome = idOf(contextOf(home), "App at home");
+    expect(refusal(await tool("add_note", { task: atHome, text: "x", board: "Side" }))).toMatch(/^NOT_FOUND/);
+    expect(notesOn(contextOf(home), atHome)).toEqual([]);
+
+    expect(refusal(await tool("add_to_backlog", { title: "X", general: true, board: "Work" }))).toBe(
+      `NOT_FOUND: There is no board "Work" here. Pass one of them. The boards here: "${homeName}", "Side".`,
+    );
+    await cloud.host.archive(side);
+    const archived = refusal(await tool("list_tasks", { board: "Side" }));
+    expect(archived).toMatch(/^CONFLICT: .*"Side", which is archived.*The boards here: /);
+  });
+
+  it("is offered the board only while the server has several, as they come and go", async () => {
+    const cloud = await cortex();
+    const { tool, told } = await joined(cloud);
+    const nothingOfBoards = async () => {
+      const { instructions, taking } = await told();
+      expect(taking).toEqual([]);
+      expect(instructions).not.toMatch(/several boards/i);
+      expect((await tool("board_overview")).text).not.toMatch(/\nBoard: /);
+    };
+    await nothingOfBoards();
+    const side = (await cloud.host.create({ name: "Side", color: 3 })).id;
+    const { instructions, tools, taking } = await told();
+    expect(taking).toEqual(tools);
+    expect(instructions).toMatch(/several boards: ".*", "Side"/);
+    // Cortex's own tool, which a machine doesn't have.
+    expect(tools).not.toContain("list_boards");
+    expect(instructions).not.toContain("list_boards");
+    await cloud.host.archive(side);
+    // Refused while the machine still answers a call that board made before.
+    await vi.waitFor(() => cloud.host.delete(side, "Side"), SERVER_WAIT);
+    await nothingOfBoards();
+  });
+
+  it("reaches a board this machine has no store of yet by its name", async () => {
+    const cloud = await cortex({ pollers: false });
+    const side = (await cloud.host.create({ name: "Side", color: 3 })).id;
+    const { store, tool, contextOf } = await joined(cloud);
+    const { fleet } = contextOf(side).integrations;
+    await vi.waitFor(() => expect(fleet.list().machines[0]?.connection).toBe("connected"), SERVER_WAIT);
+    await vi.waitFor(() => fleet.dropStore(fleet.list().machines[0]!.id, side), SERVER_WAIT);
+    expect(store(side) === undefined).toBe(true);
+    expect(refusal(await tool("add_to_backlog", { title: "Errand", general: true, board: "Side" }))).toBeNull();
+    expect(titles(contextOf(side))).toEqual(["Errand"]);
   });
 });

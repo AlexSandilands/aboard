@@ -65,11 +65,13 @@ repository or project it names, so keep passing \`workspacePath\` (or \`reposito
 repository. One that names none reads the default board, and is refused if it would change something; through a
 machine's runner, \`draft_automation\` and \`suggest_change\`, which take no project, go to the default board instead. Each board numbers its own tasks: a \`#12\`
 that two boards have is refused, with the boards listed, unless you also pass the folder, the task's uuid or \`board\` (a
-name or id). When the user or your first message names the board, pass \`board\` on every call. Results end with
+name or id). Two boards can have a project for the same folder or repository: a call that names only that is refused too,
+so pass \`board\` with it, or the project's \`projectId\` (from \`list_projects\` with that \`board\`) instead of the folder. When the user or your first message names the board, pass \`board\` on every call. Results end with
 \`Board: <name>\`: check it after you create something. When you don't know which board new work belongs on, ask the
 user. A board's link has its id in it: for \`<board>/b/k3f9x2ab/?task=12\`, call
-\`get_task("12", board: "k3f9x2ab")\`. An archived board can be read, not changed. \`list_boards\` lists them; only the user
-makes, renames, archives or deletes one. A board the user moved to another server stays behind read-only, and every
+\`get_task("12", board: "k3f9x2ab")\`. An archived board can be read, not changed, and only on Cortex itself, never through
+a runner. \`list_boards\`, which only Cortex itself has, lists them; through a runner, its instructions and a refusal name them.
+Only the user makes, renames, archives or deletes one. A board the user moved to another server stays behind read-only, and every
 change to it is refused with the address it moved to: carry on there, once the user connects you to it. The user can
 also move a project to another board of the same server: its tasks keep their uuids but may get new numbers there, and a
 number from before the move is answered with where the task is now and its uuid. Carry on with the uuid.
@@ -960,7 +962,7 @@ export const BOARD_AGENTS_SNIPPET = `## ${BRAND.name} (task board)
 Track work on the user's task board (Backlog → Planned → In Progress → Review → Done). It lives on Cortex, their board server; you reach it through your machine's runner, \`cortex\` at \`127.0.0.1:4318\`, which passes every call on to Cortex. Pass \`workspacePath\` = your cwd to identify the project (a git worktree finds its main repo's project; when you call Cortex itself, pass \`repository\`, your git remote, instead, or \`workspacePath\` through the runner for a folder with no remote), or \`general: true\` on \`add_to_backlog\` / \`create_task\` for work that belongs to no code project (it goes in the General project; never for work in a repo). Tasks are \`#42\`, steps \`"2.3"\`.
 
 - **Orient:** \`board_overview\` / \`list_tasks\` at the start of meaningful work. \`board_logbook(since: "7d")\` looks back over a period: tasks finished, review findings, Sail failures, stalls, notes.
-- **Several boards:** the user can keep more than one on the server, each with its own projects and task numbers (the server's instructions name them when you connect). A call goes to the board that has the task, folder, repository or project it names. One that could be about two is refused: pass \`board\` (a name or id) then, and whenever the user or your first message names the board; ask when you don't know. Results end with \`Board: <name>\`, and \`list_boards\` lists them.
+- **Several boards:** the user can keep more than one on the server, each with its own projects and task numbers (the server's instructions name them when you connect). A call goes to the board that has the task, folder, repository or project it names. One that could be about two (a number both have, a folder both have a project for) is refused: pass \`board\` (a name or id) then, or the \`projectId\` instead of the folder, and whenever the user or your first message names the board; ask when you don't know. Results end with \`Board: <name>\`, and \`list_boards\` lists them when you call Cortex itself.
 - **Resume:** always \`get_task\` before continuing an existing task; it has the plan, current step and handover notes. Add any **Missing links** it lists, and open any **Images** it lists (absolute file paths; often a screenshot of the bug).
 - **Backlog:** something worth doing comes up mid-task (an idea, a follow-up, a ticket for later)? \`add_to_backlog\` once, then carry on.
 - **Plan first:** tasks can't leave Backlog without a plan. \`set_plan\` (or \`create_task\` with a plan): phases with 3–8 concrete, verifiable steps, approach in \`context\`. Markdown checklists (\`## Phase\` / \`- [ ] step\`) are accepted. Set \`suggestedModel: {tier: "light" | "standard" | "deep", reason}\` by how much reasoning implementing it needs. Then \`move_task\` → \`in_progress\`.
