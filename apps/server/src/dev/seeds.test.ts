@@ -136,7 +136,7 @@ describe("seed scenarios", () => {
     const { details } = seeded("merging");
     const flagged = details.filter((t) => t.autoMerge === true);
     expect(Object.fromEntries(flagged.map((t) => [t.title, t.notMerging?.reason]))).toEqual({
-      "Show prices with tax": "Into main is off in Merge ready PRs",
+      "Show prices with tax": "Into main is off for this project in Merge ready PRs",
       "Send receipts by email": undefined,
       "Round totals to the cent": "its checks are pending",
       "Refund part of an order": expect.stringContaining("goes into release/2027-payments-provider-migration"),

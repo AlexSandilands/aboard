@@ -2,6 +2,7 @@ import {
   SAIL_ACTIVE_STATUSES,
   SAIL_MERGE_EPIC_PRS,
   type NotMerging,
+  type SailModeSource,
   type SailRun,
   type TaskSummary,
 } from "@repo/contracts";
@@ -21,25 +22,19 @@ function switchedOff(services: Services, task: TaskSummary, toMain: boolean): No
   if (services.sail.status().paused) return because("Sail is paused", "pause_sail");
   const automation = services.sail.automations().find((a) => a.key === SAIL_MERGE_EPIC_PRS);
   if (!automation) return null;
-  const resolve = (projectId: string | null, epicId: string | null = null) =>
-    services.sail.resolve(automation, projectId, epicId);
-  const resolved = resolve(task.projectId, task.parent?.id ?? null);
-  type Resolved = typeof resolved;
-  /** Whose setting stops it, when it isn't the one for all projects, so the user knows which to change. */
-  const whose = (stops: (at: Resolved) => boolean) =>
-    stops(resolve(null)) ? "" : stops(resolve(task.projectId)) ? " for this project" : " for its epic";
-  const off = (at: Resolved) => !at.enabled;
-  if (off(resolved)) return because(`Merge ready PRs is off${whose(off)}`, "merge_ready_prs");
+  const resolved = services.sail.resolve(automation, task.projectId, task.parent?.id ?? null);
+  // Whose own setting it is, so the user knows which to change: it wins over the one for all projects, whatever that says.
+  const whose = (source: SailModeSource | undefined) =>
+    source === "project" ? " for this project" : source === "epic" ? " for its epic" : "";
+  if (!resolved.enabled) return because(`Merge ready PRs is off${whose(resolved.source)}`, "merge_ready_prs");
   if (services.sail.isAutoPaused(automation.key, task.projectId)) {
     return because("Merge ready PRs paused itself in this project after failing several times", "merge_ready_prs");
   }
-  const notIntoMain = (at: Resolved) => at.config?.intoMain !== true;
-  if (toMain && notIntoMain(resolved)) {
-    return because(`Into main is off${whose(notIntoMain)} in Merge ready PRs`, "merge_ready_prs");
+  if (toMain && resolved.config?.intoMain !== true) {
+    return because(`Into main is off${whose(resolved.configSource.intoMain)} in Merge ready PRs`, "merge_ready_prs");
   }
-  const inPreview = (at: Resolved) => at.preview;
   if (resolved.preview) {
-    return because(`Merge ready PRs is in Preview${whose(inPreview)}, so it merges nothing`, "merge_ready_prs");
+    return because(`Merge ready PRs is in Preview${whose(resolved.source)}, so it merges nothing`, "merge_ready_prs");
   }
   return null;
 }

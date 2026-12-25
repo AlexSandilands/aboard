@@ -67,9 +67,12 @@ describe("why merge it isn't merging", () => {
   it("names the switch that stops it", () => {
     const { s, merging, why } = setup();
     merging("on", false);
-    expect(why()).toEqual({ reason: "Into main is off in Merge ready PRs", setting: "merge_ready_prs" });
+    expect(why()).toEqual({
+      reason: "Into main is off for this project in Merge ready PRs",
+      setting: "merge_ready_prs",
+    });
     merging("off");
-    expect(why()).toEqual({ reason: "Merge ready PRs is off", setting: "merge_ready_prs" });
+    expect(why()).toEqual({ reason: "Merge ready PRs is off for this project", setting: "merge_ready_prs" });
     merging("preview");
     expect(why()).toEqual({
       reason: "Merge ready PRs is in Preview for this project, so it merges nothing",
@@ -167,7 +170,7 @@ describe("why merge it isn't merging", () => {
     );
     setPr();
     merging("off");
-    expect(why()).toEqual({ reason: "Merge ready PRs is off", setting: "merge_ready_prs" });
+    expect(why()).toEqual({ reason: "Merge ready PRs is off for this project", setting: "merge_ready_prs" });
   });
 
   it("says whose setting stops it when it isn't the one for all projects", () => {
@@ -186,12 +189,20 @@ describe("why merge it isn't merging", () => {
     expect(why()?.reason).toBe("Merge ready PRs is in Preview for its epic, so it merges nothing");
   });
 
-  it("says Into main is off for this project only when it is on for all projects", () => {
-    const { s, merging, why } = setup();
+  it("names the project's own setting when the one for all projects is off too", () => {
+    const { s, project, merging, why } = setup();
+    const board = (mode: "on" | "off", intoMain: boolean) =>
+      s.sail.setScope("board", null, SAIL_MERGE_EPIC_PRS, { mode, config: { intoMain } });
+    board("off", false);
+    merging("off");
+    expect(why()?.reason).toBe("Merge ready PRs is off for this project");
     merging("on", false);
-    expect(why()?.reason).toBe("Into main is off in Merge ready PRs");
-    s.sail.setScope("board", null, SAIL_MERGE_EPIC_PRS, { mode: "on", config: { intoMain: true } });
     expect(why()?.reason).toBe("Into main is off for this project in Merge ready PRs");
+    board("on", true);
+    expect(why()?.reason).toBe("Into main is off for this project in Merge ready PRs");
+    board("on", false);
+    s.sail.setScope("project", project.id, SAIL_MERGE_EPIC_PRS, { mode: "inherit", config: {} });
+    expect(why()?.reason).toBe("Into main is off in Merge ready PRs");
   });
 
   it("tells agents, and that a switch doesn't hold merge_task_pr back", () => {
@@ -202,7 +213,7 @@ describe("why merge it isn't merging", () => {
     expect(text()).toContain("\nNot merging yet: its checks are pending\n");
     merging("on", false);
     expect(text()).toContain(
-      "\nSail isn't merging it: Into main is off in Merge ready PRs (only the user can change that; merge_task_pr doesn't need it)\n",
+      "\nSail isn't merging it: Into main is off for this project in Merge ready PRs (only the user can change that; merge_task_pr doesn't need it)\n",
     );
   });
 });
