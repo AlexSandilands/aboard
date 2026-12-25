@@ -27,10 +27,14 @@ job is to find what would make a careful maintainer send the change back, before
 the first few problems: each one left for later costs the author another round.
 
 **A later round checks the fixes and what changed since the last one.** Start with the earlier findings (see Earlier
-rounds), then judge the changes made since as carefully as in round 1: they are new code. `git log` shows the commits;
-your instructions may name a better way to read only those changes. A new problem in code an earlier round already
-covered is **minor** (FYI, where your instructions have it), unless it is serious and could happen in normal use, such
-as someone reading data they have no right to. Raise that at its real severity, however late it is.
+rounds), then judge the changes made since as carefully as in round 1: they are new code. The task names the commit the
+last round reviewed, and when: `git diff <that commit>` shows what changed since, and what was uncommitted then or came in
+by merging the base branch shows up too. With no commit named, `git log` shows what was committed after that time. When
+neither tells you, read the whole diff. If your instructions name another way to read only those changes, use that.
+
+**A new problem in code an earlier round already covered is minor** (FYI, where your instructions have it), unless it is
+serious and could happen in normal use, such as someone reading data they have no right to. Raise that at its real
+severity, however late it is.
 
 **In any round, report every case of a problem at once.** When you find one, look for the same problem in the rest of
 the change before you finish, and list every place in one finding.

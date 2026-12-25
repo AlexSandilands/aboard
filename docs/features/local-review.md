@@ -87,7 +87,9 @@ unless it could lose data or open a security hole. Unmet criteria, missing tests
 for documents keep their severity.
 
 Round 1 is the only full review: the skill asks for everything at once, with every place a problem occurs in one finding.
-A later round checks the fixes and judges what changed since. A new problem in code an earlier round covered is minor
+A later round checks the fixes and judges what changed since. `get_task` names the commit
+the last submitted round reviewed and when (`reviewLines` in `mcp/format.ts`), so its reviewer can diff from there; the
+board's own reviewer records no commit, so after one of its rounds only the time is given. A new problem in code an earlier round covered is minor
 there, unless it is serious and could happen in normal use. When fixes to the same code keep bringing rare cases, the
 reviewer suggests a simpler approach or raises a "Needs a person" finding. Sail's PR review uses the same skill, with FYI
 in place of minor ([Sail](sail.md)).

@@ -1316,6 +1316,14 @@ describe("review PRs: what each round is for", () => {
     expect(prompt).toContain("read the whole diff, whatever its size");
     expect(prompt).not.toContain(SINCE);
     expect(prompt).not.toContain("Earlier reviews");
+    expect(prompt).not.toContain("ended without a review");
+  });
+
+  it("is still the first, full review when the rounds before it posted nothing", () => {
+    const prompt = promptOf({ round: 2 });
+    expect(prompt).toContain(ONLY_FULL);
+    expect(prompt).toContain("where the skill speaks of round 1, that is this one");
+    expect(prompt).not.toContain(SINCE);
   });
 
   it("sticks to the earlier points and what changed since in a later round, without banning a serious find", () => {

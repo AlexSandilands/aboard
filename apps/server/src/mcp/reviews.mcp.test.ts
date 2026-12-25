@@ -123,6 +123,9 @@ describe("local review loop over MCP", () => {
     expect(second.text).toContain("Round 2 is open");
     expect(h.services.reviews.list(id)).toHaveLength(2);
     expect(second.text).toContain(`round: 2`);
+    // The new reviewer reads what changed since the last round by its commit.
+    const later = await call(reviewer, "get_task", { task: taskRef });
+    expect(later.text).toMatch(/Round 1 reviewed commit abc1234, submitted \d{4}-/);
     const clean = await call(reviewer, "submit_review", { task: taskRef, findings: [] });
     expect(clean.text).toContain("implementing agent should open the pull request now");
 
@@ -147,6 +150,17 @@ describe("local review loop over MCP", () => {
     const linked = await call(agent, "get_task", { task: taskRef });
     expect(linked.text).not.toContain("PR: the review loop has ended");
     await reviewer.close();
+  });
+
+  it("names no commit of the last round when none was recorded, or what was isn't one", async () => {
+    h.services.settings.update({ autoReview: true });
+    await call(agent, "move_task", { task: taskRef, status: "review" });
+    const before = await call(agent, "get_task", { task: taskRef });
+    expect(before.text).not.toContain("Round 1 reviewed");
+    await call(agent, "submit_review", { task: taskRef, headSha: "--output=x", findings: [] });
+    const { text } = await call(agent, "get_task", { task: taskRef });
+    expect(text).toMatch(/Round 1 reviewed a commit it didn't record, submitted \d{4}-/);
+    expect(text).not.toContain("--output");
   });
 
   it("tells an agent whose PR is already linked to finish the loop first and push fixes to it", async () => {

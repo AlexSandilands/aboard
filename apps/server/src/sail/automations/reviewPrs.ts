@@ -318,10 +318,10 @@ function freshSection(fresh: FreshReview): string[] {
  * What to read this round: everything in the reviewer's first one, and after a verdict that wasn't kept; otherwise what
  * changed since its last, which `pr_files` and `pr_diff` serve on their own (runTools.ts).
  */
-function readSection(first: boolean, fresh: boolean): string[] {
+function readSection(first: boolean, fresh: boolean, round: number): string[] {
   if (first) {
     return [
-      "**This is your first review of this pull request, and the only full one.** Go through every file `pr_files` lists and read the whole diff, whatever its size. Report everything you find now, not the first few points: later rounds only check the fixes and what changed since.",
+      `**This is your first review of this pull request, and the only full one.** Go through every file \`pr_files\` lists and read the whole diff, whatever its size. Report everything you find now, not the first few points: later rounds only check the fixes and what changed since.${round > 1 ? " Your earlier rounds ended without a review, so where the skill speaks of round 1, that is this one." : ""}`,
       "",
     ];
   }
@@ -368,7 +368,7 @@ export function reviewPrompt({
     "",
     `The skill below was written for reviewing a branch before its pull request exists. Here the change is the pull request, and you read it through the \`${RUN_SERVER_NAME}\` MCP server's tools, which are bound to this pull request and read nothing else: \`pr_overview\` (title, description, branches, head commit), \`pr_files\` (every changed file, and how many diff pages each takes), \`pr_diff\` (the diff in pages: call it with no path for the whole diff in order, or with a \`path\` for one file, and follow each result's "Next" call until the last page) and \`pr_comments\`. A diff is never cut off, only paged. Read the code around it with your file tools in the checkout (\`git log --oneline -20\` shows its history; no other git command is available, so ignore the skill's git diff steps). The skill's first thing to read, the task, is the section "The task" above: you can't call get_task. The task's screenshots aren't available here (the local review looked at them), so raise no point about them. There is no \`${host.cli.name}\` and no network. Follow the skill for what to look for and how to rate it. Where it says to record findings anywhere, ignore that: return them as your answer, as described below.${first ? "" : ' Its "Earlier rounds" is about rounds recorded on the board: follow "Earlier reviews" below instead.'}`,
     "",
-    ...readSection(first, fresh !== undefined),
+    ...readSection(first, fresh !== undefined, round),
     ...skillSection(skill, skillText),
     "",
     ...(fresh ? freshSection(fresh) : []),
