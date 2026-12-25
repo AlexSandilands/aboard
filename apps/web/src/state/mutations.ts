@@ -33,6 +33,7 @@ import type {
   ResumeResult,
   ReviewFinding,
   TaskReview,
+  SetRunOnInput,
   StartSessionInput,
   StartSessionResult,
   StartT3ThreadInput,
@@ -164,17 +165,10 @@ export const useSetEpicDelivery = (epicId: string, opts?: MutationOpts) =>
  * `handOver` (the task panel's pick) a started task no machine has goes to that machine now, `approving` being the task's
  * version as shown, which a start needs from its owner.
  */
-export const useSetRunOn = (
-  taskId: string,
-  { handOver, approving, ...opts }: MutationOpts & { handOver: boolean; approving?: string | undefined },
-) => {
+export const useSetRunOn = (taskId: string, opts?: MutationOpts) => {
   const queryClient = useQueryClient();
   return useApiMutation(
-    (runOn: string | null) =>
-      api<TaskDetail>(`/api/tasks/${enc(taskId)}/run-on`, {
-        method: "PUT",
-        body: { runOn, ...(handOver ? { handOver, ...(approving ? { approving } : {}) } : {}) },
-      }),
+    (body: SetRunOnInput) => api<TaskDetail>(`/api/tasks/${enc(taskId)}/run-on`, { method: "PUT", body }),
     opts,
     // A Backlog task's launch options are its machine's (ADR 0020): an open hand-off window loads them again.
     () => {

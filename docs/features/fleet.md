@@ -1170,9 +1170,11 @@ app with `resolveRunOn` too (`components/task/runOn.logic.ts`).
   now, only a machine can be picked, not the project's default, No machine or Any machine. The pick is the owner's
   start of the task, so it [approves](cortex.md#approval) one that waits for it (`approving`): the text as it was
   when the menu opened (`approvingFrom`), so a change since is refused. Nobody else can make it, not even on the machine
-  the project or epic runs on (`approvals.assertMayPlace`).
+  the project or epic runs on (`approvals.assertMayPlace`). Only a menu opened on such a task sends the pick as a start
+  (`handOver`, `runOnPick`). One opened before the task started only saves the choice, so if the task starts meanwhile
+  the pick is refused (CONFLICT) and nothing is approved or placed.
 - **The pick only says where it will run** ([ADR 0029](../decisions/0029-a-cloud-boards-pick-only-says-where.md)).
-  The panel's pick sends `handOver` as ever, but before the start `launchOn.choose` only saves it, whatever state the machine is in, so an
+  Before the start `launchOn.choose` only saves the pick, whatever state the machine is in, so an
   edit before the start never waits on a machine. The task goes to its machine when Sail starts it (`handOverFirst`)
   or when a session or thread is started on it from the board, Planned as well as Backlog
   (`handsOverAtLaunch(task, inCloud)`). Until then the machine can change freely; after that it is a reassign.

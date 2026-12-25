@@ -52,7 +52,7 @@ async function setup({ setUpThere = true } = {}) {
       return id;
     });
   const holder = (id: string) => services.tasks.summary(id).hold?.machineName ?? null;
-  const pick = (id: string, runOn: string | null) => board.integrations.chooseRunOn(id, runOn, "user");
+  const pick = (id: string, runOn: string | null) => board.integrations.chooseRunOn(id, runOn, "user", {});
   return { ...pair, services, project, laptop, move, planned, holder, pick };
 }
 
@@ -250,7 +250,7 @@ describe("picking a machine for a started task that has none", () => {
     const { id } = s.services.tasks.create({ projectId: s.project.id, title: "Not read yet", plan });
     asOwner(() => s.services.tasks.move(id, { status: "in_progress" }, "user"));
     const pick = (approving?: string) =>
-      asOwner(() => s.board.integrations.chooseRunOn(id, s.machine.id, "user", approving));
+      asOwner(() => s.board.integrations.chooseRunOn(id, s.machine.id, "user", { approving }));
     await expect(pick()).rejects.toMatchObject({ code: "CONFLICT" });
     expect(s.holder(id)).toBeNull();
     await pick(s.services.tasks.detail(id).gate!.version!);
@@ -262,7 +262,9 @@ describe("picking a machine for a started task that has none", () => {
     const version = (id: string) => s.services.tasks.detail(id).gate?.version;
     // What the panel sends: the text read as the menu opened, on the machine shown now.
     const pick = (id: string, read: string | null | undefined) =>
-      asOwner(() => s.board.integrations.chooseRunOn(id, s.machine.id, "user", approvingFrom(read, version(id))));
+      asOwner(() =>
+        s.board.integrations.chooseRunOn(id, s.machine.id, "user", { approving: approvingFrom(read, version(id)) }),
+      );
 
     const { id: waiting } = s.services.tasks.create({ projectId: s.project.id, title: "Not read yet", plan });
     asOwner(() => s.services.tasks.move(waiting, { status: "in_progress" }, "user"));
@@ -279,6 +281,22 @@ describe("picking a machine for a started task that has none", () => {
       // Read again, it goes.
       await pick(id, version(id));
       expect(s.holder(id)).toBe("engine");
+    }
+  });
+
+  it("starts and approves nothing with a pick made before the task was started", async () => {
+    const s = await setup();
+    for (const status of ["in_progress", "review"] as const) {
+      const { id } = s.services.tasks.create({ projectId: s.project.id, title: "Not read yet", plan });
+      // The owner picks where it will run while it is in Planned; it is moved before the pick arrives.
+      asOwner(() => s.services.tasks.move(id, { status }, "user"));
+      const version = s.services.tasks.detail(id).gate?.version;
+      expect(version).toBeTruthy();
+      await expect(asOwner(() => s.board.integrations.chooseRunOn(id, s.machine.id, "user"))).rejects.toMatchObject({
+        code: "CONFLICT",
+      });
+      expect(s.services.tasks.summary(id)).toMatchObject({ runOn: null, hold: null });
+      expect(s.services.tasks.detail(id).gate?.version).toBe(version);
     }
   });
 

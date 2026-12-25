@@ -1,4 +1,5 @@
 import {
+  approvingFrom,
   codeMachineOf,
   machineOptionOf,
   machineWait,
@@ -24,6 +25,7 @@ import {
   type T3LaunchOptions,
   type TaskBranch,
   type RunOnSource,
+  type SetRunOnInput,
   type TaskSummary,
 } from "@repo/contracts";
 
@@ -480,6 +482,28 @@ export function placeOptions(
     if (STOPS_PLACING.has(wait.reason)) return [{ ...o, detail: why, disabled: true }];
     return [{ ...o, detail: `${why} · no agent starts there yet` }];
   });
+}
+
+/** What the Run on menu was opened on, kept until it is opened again: a pick means what the user saw then. */
+export interface RunOnMenuOpened {
+  /** For a started task no machine has (canPlaceNow): a pick puts it there at once. */
+  placing: boolean;
+  /** The task's version to approve, if it needed one. */
+  version: string | null | undefined;
+}
+
+/**
+ * What a pick from the menu sends. Only one from a menu opened to place the task starts and approves it: from any other,
+ * a task an agent started meanwhile is refused.
+ */
+export function runOnPick(
+  opened: RunOnMenuOpened,
+  runOn: string | null,
+  versionNow: string | null | undefined,
+): SetRunOnInput {
+  if (!opened.placing) return { runOn };
+  const approving = approvingFrom(opened.version, versionNow);
+  return { runOn, handOver: true, ...(approving ? { approving } : {}) };
 }
 
 /** The panel's chip for a task that started with no machine (canPlaceNow), before one is picked. */

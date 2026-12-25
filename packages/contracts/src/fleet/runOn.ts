@@ -17,9 +17,10 @@ export const RunOn = z.string().trim().min(1).max(200);
 export type RunOn = z.infer<typeof RunOn>;
 
 /**
- * `PUT /api/tasks/:id/run-on`: null follows the epic's or project's default again. `handOver` (the task panel's pick) also
- * puts a started task no machine holds on the machine picked, at once (`goesAtPick`), with `approving` the task's version
- * as shown, which a start needs from its owner; any other pick is only saved. On a cloud board an epic takes it too, for
+ * `PUT /api/tasks/:id/run-on`: null follows the epic's or project's default again. `handOver` (a pick
+ * from the panel of a task shown as started, on no machine) puts it on the machine picked, at once (`goesAtPick`), with
+ * `approving` the task's version as shown, which a start needs from its owner. Any other pick is only saved, and refused
+ * when the task has started meanwhile. On a cloud board an epic takes it too, for
  * its tasks that don't choose themselves.
  */
 export const SetRunOnInput = z.object({

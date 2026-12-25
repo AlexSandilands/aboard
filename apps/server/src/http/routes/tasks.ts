@@ -157,17 +157,13 @@ export function registerTaskRoutes(app: Hono, { services, integrations }: AppCon
       return c.json(await integrations.fleetSync.reassign(taskId(c), machineId, actorOf(c)));
     }),
   );
-  // Where the task runs (fleet.md#choosing-the-machine): set until it starts, by the user only. The panel's
-  // pick (`handOver`) also puts a task that started with no machine on the one picked.
+  // Where the task runs (fleet.md#choosing-the-machine): set until it starts, by the user only. A pick
+  // made for a task that started with no machine (`handOver`) puts it there at once.
   app.put(
     "/api/tasks/:id/run-on",
     handle(async (c) => {
       const { runOn, handOver, approving } = await parseBody(c, SetRunOnInput);
-      return c.json(
-        handOver
-          ? await integrations.chooseRunOn(taskId(c), runOn, actorOf(c), approving)
-          : services.tasks.setRunOn(taskId(c), runOn, actorOf(c)),
-      );
+      return c.json(await integrations.chooseRunOn(taskId(c), runOn, actorOf(c), handOver ? { approving } : undefined));
     }),
   );
   app.put(

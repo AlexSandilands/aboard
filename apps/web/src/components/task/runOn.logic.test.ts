@@ -36,6 +36,7 @@ import {
   runOnChipText,
   runOnGroups,
   runOnOptions,
+  runOnPick,
   runsOnMachines,
   OTHER_MACHINES_FOLDER,
   withFolder,
@@ -389,6 +390,20 @@ describe("choosing the machine", () => {
 });
 
 describe("a task that started with no machine", () => {
+  it("goes there, approved as it was read, only with a pick from a menu opened once it had started", () => {
+    const opened = { placing: true, version: "text1.engine" };
+    expect(runOnPick(opened, "studio", "text2.studio")).toEqual({
+      runOn: "studio",
+      handOver: true,
+      approving: "text1.studio",
+    });
+    expect(runOnPick({ placing: true, version: null }, "studio", "text2.studio")).toEqual({
+      runOn: "studio",
+      handOver: true,
+    });
+    expect(runOnPick({ ...opened, placing: false }, "studio", "text1.engine")).toEqual({ runOn: "studio" });
+  });
+
   it("can be put on one from the panel, in In Progress and Review only, and not while a machine holds it", () => {
     for (const status of ["in_progress", "review"] as const) {
       expect(canPlaceNow(task({ status }), project, machines)).toBe(true);
