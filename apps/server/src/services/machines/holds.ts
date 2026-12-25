@@ -114,6 +114,8 @@ export interface HoldsService {
    * can't be handed over (an epic, a manual or archived task) and CONFLICT for one held by another machine than `from`.
    */
   place(taskId: string, machineId: string, actor: string, opts?: { forRun?: string; from?: string }): TaskDetail;
+  /** Runs `fn` as one write, so nothing sees a task started without the machine placed on it in the same call. */
+  inOneWrite<T>(fn: () => T): T;
   /**
    * Takes a task back from its machine: nothing comes back from it, as it kept no copy. `why` goes in the Logbook.
    * Nothing for a task no machine holds.
@@ -486,6 +488,8 @@ export function createHoldsService(
       });
       return deps.detail(taskId);
     },
+
+    inOneWrite: (fn) => core.write(() => fn()),
 
     unplace(taskId, actor, why = {}, expected) {
       return core.write((fx) => {

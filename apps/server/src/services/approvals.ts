@@ -150,6 +150,11 @@ export interface ApprovalsService {
   /** Throws NEEDS_APPROVAL on a cloud board for anyone but the owner, who alone moves a held task to another machine. */
   assertMayReassign(taskId: string): void;
   /**
+   * Throws NEEDS_APPROVAL on a cloud board for anyone but the owner, who alone picks a machine for a started task that has
+   * none: unlike `start`, also when it is the machine the task's project or epic runs on.
+   */
+  assertMayPlace(taskId: string): void;
+  /**
    * Throws NEEDS_APPROVAL for a task the owner hasn't approved, or a Trusted machine's they haven't given the go,
    * whatever its status. Changes nothing.
    */
@@ -427,6 +432,11 @@ export function createApprovalsService(
     assertMayReassign(taskId) {
       if (!inCloud || isOwner()) return;
       throw ownersOnly(`moves ${taskLabel(taskOf(taskId))} to another machine`);
+    },
+
+    assertMayPlace(taskId) {
+      if (!inCloud || isOwner()) return;
+      throw ownersOnly(`chooses the machine ${taskLabel(taskOf(taskId))} runs on`);
     },
 
     contentNow(taskId) {

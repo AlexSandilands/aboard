@@ -329,9 +329,15 @@ export interface TasksService {
   /**
    * Sets where the task runs (contracts runOn.ts): a connected machine's id, `here`, or null to follow its project.
    * Only the user sets it. Refused (CONFLICT) once the task has started or while a machine holds it, and
-   * (VALIDATION) for an epic, a manual or archived task, or a machine the board doesn't have.
+   * (VALIDATION) for an epic, a manual or archived task, or a machine the board doesn't have. `placing`: the user's
+   * pick for a started task no machine holds, whose hold comes in the same write (contracts `goesAtPick`).
    */
-  setRunOn(id: string, runOn: string | null, actor: string, opts?: { afterStart?: boolean }): TaskDetail;
+  setRunOn(
+    id: string,
+    runOn: string | null,
+    actor: string,
+    opts?: { afterStart?: boolean; placing?: boolean },
+  ): TaskDetail;
   /**
    * Status change and/or reorder. Throws PLAN_REQUIRED when leaving "backlog" without plan steps.
    * Moving a closed task out of Done clears its resolution. An epic's status can't be moved, except to reopen a closed

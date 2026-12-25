@@ -879,7 +879,7 @@ one part the maker says for itself, and it only ever makes a task wait.
 | `how`         | When                                                                                                                                                                         |
 | ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `own`         | The owner made the task, signed in, and not from an email; or an agent made it through this computer's runner, with `local` sign-in                                          |
-| `start`       | The owner started it from the board: a T3 Code thread, a custom hand-off, or a hand-over to a machine (`POST /api/tasks/:id/hold`). It stands if the start itself then fails |
+| `start`       | The owner started it from the board: a T3 Code thread, a custom hand-off, or a hand-over to a machine (`POST /api/tasks/:id/hold`, or a pick under Run on for a started task on none). It stands if the start itself then fails |
 | `sail`        | The owner turned Sail on for it on the board (`PATCH /api/tasks/:id` with `sail: true` and `approving`)                                                                      |
 | `planned`     | The owner moved it to Planned on the board (`POST /api/tasks/:id/move` with `approving`)                                                                                     |
 | `trusted`     | An agent on a [Trusted or Full trust](#machine-trust) machine made it; `trust` keeps the machine, its credential and the level                                               |
@@ -887,7 +887,7 @@ one part the maker says for itself, and it only ever makes a task wait.
 | `before_gate` | The task is older than the gate (migration 074)                                                                                                                              |
 | `moved`       | The task was brought in from an old board's folder ([ADR 0045](../decisions/0045-cortex-reads-the-old-board-folder-and-boards-travel-as-files.md))                           |
 
-Choosing a machine approves nothing, and neither does marking a plan step as started, as they start no agent. (The panel's
+Choosing a machine before the task starts approves nothing, and neither does marking a plan step as started, as they start no agent. (The panel's
 **Up next** has no Start button while a task needs approval, so it isn't taken for one.)
 
 **A yes is for what was read.** `gate.version` names the task as it is: its text, its plan with the steps' notes and its project,

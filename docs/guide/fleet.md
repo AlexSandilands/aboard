@@ -261,6 +261,10 @@ says more about both, and about what the waiting marks mean.
   you why.
 - **Once a task has started it stays where it started**, until it is finished, you pull it back, or you
   [reassign it](#reassigning-a-task).
+- **An agent that starts a task itself takes it to its machine.** When an agent working on a machine moves a task to
+  In Progress or Review, the task runs on that machine from then on, unless you had picked another machine for that task.
+- **A started task that no machine has** (you dragged its card to In Progress, say) still has the chip. Pick a machine
+  there and the task goes to it straight away.
 
 A task set to run on a machine shows the machine's letter in front of its number on the card, outlined: **E**182 starts
 on the machine whose prefix is E.

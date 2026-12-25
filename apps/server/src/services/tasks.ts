@@ -21,6 +21,7 @@ import {
   type TaskSummary,
   RUN_HERE,
   ANY_MACHINE,
+  goesAtPick,
   runOnLocked,
   movedAwayMessage,
   type MovedAwayNow,
@@ -877,7 +878,15 @@ export function createTasksService(
           }
         }
         const hold = repos.holds.get(id);
-        // A task pulled back from its machine stays here (`afterStart`); otherwise a started task keeps its place.
+        // Only the user's pick puts a started task on a machine, with its hold (`placing`): saved alone it would do nothing.
+        if (goesAtPick({ ...current, hold }) && !opts.placing && !opts.afterStart) {
+          throw new AppError(
+            "CONFLICT",
+            `${label} has started and no machine has it: the user picks one under Run on in the task, and it goes there ` +
+              "at once",
+          );
+        }
+        // A task pulled back from its machine stays here (`afterStart`); otherwise a finished task keeps its place.
         if (!epic && (hold || (!opts.afterStart && runOnLocked({ status: current.status, hold })))) {
           const where = hold ? (repos.fleet.get(hold.machineId)?.name ?? "a machine") : "this machine";
           throw new AppError(

@@ -375,6 +375,9 @@ export const registerTaskTools: ToolRegistrar = (server, tc) => {
         (direct ? "" : " (the result says how to link your own session or thread)") +
         ", to review when the work is done, and to done " +
         "when merged or verified. Mark every plan step done (or skipped) before moving on to review or done; the result lists any still open. Leaving Backlog requires a plan, except for a manual task; if you get PLAN_REQUIRED, call set_plan first. " +
+        (direct
+          ? ""
+          : "Moving a task no machine holds to in_progress or review puts it on the machine you call from; one the user set to run on another machine is refused. ") +
         "With auto-review on, moving to review opens a local review round and the result tells you how to run " +
         "the review loop; finish it before opening the PR (a PR opened earlier is reviewed on GitHub too), then always open the PR and link it, even if findings are still open at the round limit (list them in the PR description), or push to the PR already linked. Otherwise link the PR before moving to review. " +
         "beforeTask/afterTask optionally position it within the column. An epic's status follows its tasks, so it " +
@@ -396,15 +399,33 @@ export const registerTaskTools: ToolRegistrar = (server, tc) => {
           const id = services.tasks.resolveId(args.task);
           const before = services.tasks.detail(id);
           const wasDone = before.status === "done";
-          const summary = services.tasks.move(
-            id,
-            {
-              status: args.status,
-              ...(args.beforeTask ? { beforeId: services.tasks.resolveId(args.beforeTask) } : {}),
-              ...(args.afterTask ? { afterId: services.tasks.resolveId(args.afterTask) } : {}),
-            },
-            actor(args.actor),
-          );
+          const move = () =>
+            services.tasks.move(
+              id,
+              {
+                status: args.status,
+                ...(args.beforeTask ? { beforeId: services.tasks.resolveId(args.beforeTask) } : {}),
+                ...(args.afterTask ? { afterId: services.tasks.resolveId(args.afterTask) } : {}),
+              },
+              actor(args.actor),
+            );
+          // An agent on a machine works on it there, so the task it starts is that machine's.
+          const {
+            moved: summary,
+            taken,
+            refused,
+          } = passedOn
+            ? ctx.integrations.fleetSync.moveFrom(id, passedOn.machineId, args.status, actor(args.actor), move)
+            : { moved: move(), taken: false, refused: null };
+          // Finished by the same move (its PRs were merged already), it runs nowhere.
+          const machine =
+            summary.status === "done"
+              ? null
+              : taken
+                ? `${passedOn!.name} has it now: the task runs on the machine you called from.`
+                : refused
+                  ? `The task is on no machine, as ${passedOn!.name} can't take it: ${refused.replace(/[.\s]+$/, "")}.`
+                  : null;
           // Entering Review with every PR already merged completes the task straight away.
           const moved =
             summary.kind === "epic" && before.resolution !== null && summary.resolution === null
@@ -426,7 +447,7 @@ export const registerTaskTools: ToolRegistrar = (server, tc) => {
             summary.status === "review" && args.status === "review" && passedOn
               ? missingScreenshotsWarning(services.tasks.detail(id))
               : null;
-          return taskResult(ctx, id, [moved, screenshots, early, review].filter(Boolean).join("\n\n"), {
+          return taskResult(ctx, id, [moved, machine, screenshots, early, review].filter(Boolean).join("\n\n"), {
             closing: summary.kind !== "epic" && summary.status === "done" && !wasDone,
             passedOn,
             ...(summary.status === "in_progress" && args.status === "in_progress"

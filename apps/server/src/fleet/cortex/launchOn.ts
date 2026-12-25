@@ -1,9 +1,11 @@
 import {
+  ANY_MACHINE,
   SAIL_ACTIVE_STATUSES,
   RUN_HERE,
   type TaskCodeState,
   agentAtWorkOn,
   codeMachineOf,
+  goesAtPick,
   handsOverAtLaunch,
   machineT3Unavailable,
   movesForCode,
@@ -93,9 +95,16 @@ export interface LaunchHandOver {
   ): Promise<T>;
   /**
    * The task panel's pick (ADR 0029): saves the task's Run on and hands nothing over; the task goes to its machine
-   * when work on it starts.
+   * when work on it starts. With `place`, the pick was made for a task that started with no machine: it goes there now,
+   * or keeps things as they were and says why it can't. `approving`: the task's version as the user saw it. Without it a
+   * task that has started meanwhile is refused.
    */
-  choose(taskId: string, runOn: string | null, actor: string): Promise<TaskDetail>;
+  choose(
+    taskId: string,
+    runOn: string | null,
+    actor: string,
+    place?: { approving?: string | undefined },
+  ): Promise<TaskDetail>;
 }
 
 export function createLaunchHandOver(deps: {
@@ -423,12 +432,18 @@ export function createLaunchHandOver(deps: {
       }
     },
 
-    async choose(taskId, runOn, actor) {
+    async choose(taskId, runOn, actor, place) {
       // Before the choice is saved: a change to the task meanwhile would fail the hand-over going on.
       assertFree(taskId);
       // Cortex keeps the task until it starts, so the pick can change until then and no edit waits for the
       // machine (fleet.md#choosing-a-machine-on-cortex).
-      return deps.services().tasks.setRunOn(taskId, runOn, actor);
+      const task = deps.services().tasks.summary(taskId);
+      // Never placed on the status alone: a pick made before an agent started the task is no yes to start it.
+      if (!place || !goesAtPick(task)) return deps.services().tasks.setRunOn(taskId, runOn, actor);
+      if (runOn === null || runOn === RUN_HERE || runOn === ANY_MACHINE) {
+        throw new AppError("VALIDATION", `${taskLabel(task)} has started, so it goes to a machine now: name one`);
+      }
+      return deps.sync().handOver(taskId, runOn, actor, { picked: { approving: place.approving } });
     },
   };
 

@@ -40,6 +40,7 @@ import {
   anyPreviewText,
   canChooseRunOn,
   canMoveForSession,
+  canPlaceNow,
   codeValueOf,
   moveOptions,
   heldLabel,
@@ -49,6 +50,8 @@ import {
   movingText,
   stuckPrHandOver,
   placementOf,
+  placeNowTitle,
+  placeOptions,
   ranLabel,
   reassignOptions,
   reassignText,
@@ -56,12 +59,14 @@ import {
   runOnChipText,
   runOnGroups,
   runOnOptions,
+  runOnPick,
   sinceText,
   stripShowsMachine,
   machineNumberParts,
   withFolder,
   offlineCallout,
   type Placement,
+  type RunOnMenuOpened,
   type RunOnOption,
 } from "./runOn.logic";
 import { useRunOnSetUp } from "./RunOnSetUp";
@@ -74,7 +79,7 @@ type RunOnTask = Pick<
   TaskSummary,
   "id" | "number" | "numberPrefix" | "projectId" | "kind" | "manual" | "archivedAt" | "status" | "runOn" | "hold"
 > &
-  Partial<Pick<TaskSummary, "ranOn" | "epicRunOn" | "machinePick">>;
+  Partial<Pick<TaskSummary, "ranOn" | "epicRunOn" | "machinePick" | "gate">>;
 
 const NO_MACHINES: Machine[] = [];
 
@@ -105,6 +110,7 @@ export function useRunOn(task: RunOnTask, projectOverride?: Pick<Project, "works
     project,
     placement: placementOf(task, project, machines),
     choosable: canChooseRunOn(task, project, machines),
+    placeable: canPlaceNow(task, project, machines),
   };
 }
 
@@ -324,64 +330,71 @@ function useTaskRunOnMenu(
   project: Pick<Project, "workspaceRoot" | "runOn" | "repository"> | undefined,
   machines: Machine[],
   choosable: boolean,
-  /** The panel's pick hands the task over at once; the hand-off window's is only saved, and its launch does (ADR 0023). */
-  handOver: boolean,
+  /** The panel's, for a task that started with no machine: it goes to the machine picked now (canPlaceNow). */
+  placeable = false,
 ) {
   const label = taskLabel(task);
-  const setRunOn = useSetRunOn(task.id, {
-    handOver,
-    ...(handOver ? { errorTitle: `${label}'s machine wasn't changed` } : {}),
-  });
+  // As the menu opened: a pick doesn't start a task an agent moved, or approve what one changed, under it since.
+  const [opened, setOpened] = useState<RunOnMenuOpened>({ placing: placeable, version: task.gate?.version });
+  const { placing } = opened;
+  const setRunOn = useSetRunOn(task.id, { errorTitle: `${label}'s machine wasn't changed` });
   // Each machine's Projects view is read once the pointer or focus reaches the chip, not by every open panel: it
   // refetches on each fleet.changed, and the server reads every project's remote for it.
   const [warm, setWarm] = useState(false);
   const { checkoutOf, loading } = useProjectCheckouts(
     task.projectId,
     machines.filter(machineUsable).map((m) => m.id),
-    choosable && warm,
+    (choosable || placeable) && warm,
   );
   const waitOf = useMachineWaits(task.projectId);
-  const options = runOnOptions(project, machines, checkoutOf, loading, waitOf, {
-    epicRunOn: task.epicRunOn,
-    task: true,
-  });
-  const value = task.runOn ?? null;
+  const options = placing
+    ? placeOptions(project, machines, checkoutOf, loading, waitOf)
+    : runOnOptions(project, machines, checkoutOf, loading, waitOf, { epicRunOn: task.epicRunOn, task: true });
+  // It is on no machine, whatever was picked for it before it started, so none is ticked.
+  const value = placing ? null : (task.runOn ?? null);
   const current = options.find((o) => o.value === value)?.label ?? "Project default";
   const setUp = useRunOnSetUp({
     projectId: task.projectId,
     target: { kind: "task", taskId: task.id, label },
     current,
-    apply: (machineId) => setRunOn.mutate(machineId),
+    // Set up is only offered before the task starts, so its choice is only saved.
+    apply: (machineId) => setRunOn.mutate({ runOn: machineId }),
   });
   const onPick = (option: RunOnOption) => {
     if (setUp.pick(option)) return;
     setUp.chose();
-    setRunOn.mutate(option.value);
+    setRunOn.mutate(runOnPick(opened, option.value, task.gate?.version));
   };
   const warmUp = () => setWarm(true);
   return {
     options,
     value,
+    placing,
     onPick,
     dialog: setUp.dialog,
     pending: setRunOn.isPending,
     triggerProps: { onPointerEnter: warmUp, onFocus: warmUp },
-    onOpenChange: (open: boolean) => open && warmUp(),
+    onOpenChange: (open: boolean) => {
+      if (!open) return;
+      setOpened({ placing: placeable, version: task.gate?.version });
+      warmUp();
+    },
   };
 }
 
 /**
- * The task panel's chip beside Status. Before the task starts it picks where it runs; once a machine holds it, it
+ * The task panel's chip beside Status. Before the task starts it picks where it runs; for one that started with no
+ * machine it puts the task on the machine picked, at once; once a machine holds it, it
  * says so (with the edits waiting, or that the machine can't be reached) and its popover offers Pull back. Nothing
  * on a board with no machine, or for a task that runs here and can't be pointed elsewhere.
  */
 export function RunOnChip({ task }: { task: RunOnTask }) {
-  const { machines, project, placement, choosable } = useRunOn(task);
-  const menu = useTaskRunOnMenu(task, project, machines, choosable, true);
+  const { machines, project, placement, choosable, placeable } = useRunOn(task);
+  const menu = useTaskRunOnMenu(task, project, machines, choosable, placeable);
   const folder = useRunFolder(placement, task.projectId, project);
   const need = useMachineNeed(task);
   if (placement.state === "held") return <HeldChip task={task} placement={placement} folder={folder} />;
-  if (placement.state === "ran" && !choosable) {
+  if (placement.state === "ran" && !choosable && !placeable) {
     // History, not a control: nothing goes on there any more, so nothing to click.
     return (
       <span
@@ -393,7 +406,7 @@ export function RunOnChip({ task }: { task: RunOnTask }) {
       </span>
     );
   }
-  if (!choosable) return null;
+  if (!choosable && !placeable) return null;
   const waiting = need !== null && need.kind !== "choose";
   const Icon = waiting ? ClockIcon : placement.state === "any" ? ServerCogIcon : ServerIcon;
   const chip = runOnChipText(placement, waiting);
@@ -407,7 +420,11 @@ export function RunOnChip({ task }: { task: RunOnTask }) {
               type="button"
               aria-label="Run on"
               disabled={menu.pending}
-              title={withFolder(placementTitle(placement) ?? "Choose a machine", placement, folder)}
+              title={
+                placeable
+                  ? placeNowTitle(placement)
+                  : withFolder(placementTitle(placement) ?? "Choose a machine", placement, folder)
+              }
               className="inline-flex h-6 min-w-0 cursor-pointer items-center gap-1 rounded-md border border-dashed border-border px-1.5 text-xs text-foreground/80 outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default disabled:hover:bg-transparent data-popup-open:bg-accent [&_svg]:size-3.5 [&_svg]:shrink-0"
             />
           }
@@ -420,7 +437,12 @@ export function RunOnChip({ task }: { task: RunOnTask }) {
           <ChevronDownIcon aria-hidden className="opacity-60" />
         </MenuTrigger>
         <MenuPopup align="start" className="max-w-80 min-w-64">
-          <RunOnItems options={menu.options} value={menu.value} onPick={menu.onPick} />
+          <RunOnItems
+            options={menu.options}
+            value={menu.value}
+            onPick={menu.onPick}
+            {...(menu.placing ? { label: "Goes there as soon as you pick" } : {})}
+          />
         </MenuPopup>
       </Menu>
       {menu.dialog}
@@ -633,7 +655,7 @@ export function useRunOnStripShown(task: RunOnTask | undefined): boolean {
  */
 export function RunOnStripControl({ task, tone }: { task: RunOnTask; tone?: "warning" | "error" | undefined }) {
   const { machines, project, placement, choosable } = useRunOn(task);
-  const menu = useTaskRunOnMenu(task, project, machines, choosable, false);
+  const menu = useTaskRunOnMenu(task, project, machines, choosable);
   // On Any machine, the machine a session started now would go to: the launch picks again as it starts.
   const preview = useMachinePickPreview(task.id, placement.state === "any").data;
   const chip = cn(
@@ -699,7 +721,7 @@ export function RunOnStripControl({ task, tone }: { task: RunOnTask; tone?: "war
 export function EpicRunOnChip({ task }: { task: RunOnTask }) {
   const { machines, project } = useRunOn(task);
   const waitOf = useMachineWaits(task.projectId);
-  const setRunOn = useSetRunOn(task.id, { handOver: false, errorTitle: `${taskLabel(task)}'s machine wasn't changed` });
+  const setRunOn = useSetRunOn(task.id, { errorTitle: `${taskLabel(task)}'s machine wasn't changed` });
   if (task.archivedAt || machines.length === 0) return null;
   const options = runOnOptions(project, machines, undefined, undefined, waitOf, { epic: true });
   const value = task.runOn ?? null;
@@ -726,7 +748,7 @@ export function EpicRunOnChip({ task }: { task: RunOnTask }) {
         <ChevronDownIcon aria-hidden className="opacity-60" />
       </MenuTrigger>
       <MenuPopup align="start" className="max-w-80 min-w-64">
-        <RunOnItems options={options} value={value} onPick={(option) => setRunOn.mutate(option.value)} />
+        <RunOnItems options={options} value={value} onPick={(option) => setRunOn.mutate({ runOn: option.value })} />
       </MenuPopup>
     </Menu>
   );

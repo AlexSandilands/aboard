@@ -1401,7 +1401,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     },
     moveCheck: (taskId, to, kind) => launchOn.moveCheck(taskId, to, kind),
     machinePickNow: (taskId) => launchOn.pickNow(taskId),
-    chooseRunOn: (taskId, runOn, actor) => launchOn.choose(taskId, runOn, actor),
+    chooseRunOn: (taskId, runOn, actor, place) => launchOn.choose(taskId, runOn, actor, place),
     launchT3TaskThread: (taskId, input, actor) => t3.launchTaskThread(taskId, input, actor),
     launchTask: (taskId, input, actor) => taskLauncher.launch(taskId, input, actor),
     launchWhere: (taskId, via) => launchOn.startsOn(taskId, via, remoteWork.holder(taskId)),
