@@ -16,7 +16,15 @@ import { boardMcpUrl } from "../config.ts";
 import type { CallTool } from "../fleet/cortex/sync.ts";
 import { asInternal } from "../http/publicGuard.ts";
 import { PASS_THROUGH_INSTRUCTIONS, guardRunnerTools } from "./runnerTools.ts";
-import { boardsInstructions, guardArchivedBoard, reachesSeveralBoards, routeCall, withBoards } from "./boardRouting.ts";
+import {
+  boardNames,
+  guardArchivedBoard,
+  reachesSeveralBoards,
+  routeCall,
+  severalBoardsInstructions,
+  withBoards,
+} from "./boardRouting.ts";
+import { severalBoards } from "../fleet/runner/agentBoards.ts";
 import { CORTEX_INSTRUCTIONS } from "./cortexTools.ts";
 import { currentRequester } from "../services/requester.ts";
 import {
@@ -111,11 +119,18 @@ function createMcpServer(ctx: AppContext, request: Request): McpServer {
   // A runner passes every call on to its Cortex, and refuses them all until it has one (guardRunnerTools).
   const extra = runner ? PASS_THROUGH_INSTRUCTIONS : CORTEX_INSTRUCTIONS;
   const boards = reachesSeveralBoards(ctx, request);
+  // On a runner, what the server it works for said of its boards.
+  const onMachine = runner ? severalBoards.of(request) : null;
+  const boardsText = boards
+    ? severalBoardsInstructions(boardNames(ctx.server!.boards))
+    : onMachine?.names
+      ? severalBoardsInstructions(onMachine.names, { onMachine: true })
+      : "";
   // The assistant the owner talks to is told only what it can do (ADR 0035).
   const connector = cortex && isConnector();
   const instructions = connector
     ? `${CONNECTOR_INSTRUCTIONS}${boards ? connectorBoardsInstructions(ctx) : ""}`
-    : `${instructionsFor(runner ? PROJECT_BY_FOLDER : PROJECT_BY_REPOSITORY, runner)}${extra}${boards ? boardsInstructions(ctx) : ""}`;
+    : `${instructionsFor(runner ? PROJECT_BY_FOLDER : PROJECT_BY_REPOSITORY, runner)}${extra}${boardsText}`;
   // What the server calls itself, a runner too: agents register either as `cortex`, and apps show their own name for it.
   const server = new McpServer({ name: CLOUD_MCP_NAME, version: "0.1.0" }, { instructions });
   const fallbackActor = actorFromUserAgent(request.headers.get("user-agent"));
@@ -138,7 +153,7 @@ function createMcpServer(ctx: AppContext, request: Request): McpServer {
   if (boards) withBoards(server, ctx, request);
   guardArchivedBoard(server, ctx);
   // Before the tools: each is wrapped as it is registered.
-  if (runner) guardRunnerTools(server, tc);
+  if (runner) guardRunnerTools(server, tc, onMachine);
   // Last, so a tool the assistant the owner talks to isn't offered is never registered (ADR 0035).
   if (connector) offerConnectorTools(server);
   registerBoardTools(server, tc);

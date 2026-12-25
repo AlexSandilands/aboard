@@ -73,16 +73,15 @@ const hasProject = (store: RoutedStore, id: string): boolean =>
   store.services.projects.list().some((p) => p.id === id) ||
   store.services.workingCopies.boardProjects().some((p) => p.boardId === id);
 
-const storeName = (store: RoutedStore): string => (store.boardId ? `board ${store.boardId}` : "the first board");
-
 const one = (candidates: ReadonlySet<RoutedStore>, what: string): Settled | null => {
   if (candidates.size === 0) return null;
   if (candidates.size === 1) return { to: "store", boardId: [...candidates][0]!.boardId };
   return {
     to: "ambiguous",
     message:
-      `CONFLICT: this call names ${what} of several boards on this machine (${[...candidates].map(storeName).join(", ")}). ` +
-      "A call acts on one board: name the task by its id, or make one call for each.",
+      `CONFLICT: this call names ${what} that ${candidates.size} boards on this machine have, and a call acts on one ` +
+      "board. Name what only the board you mean has: a project by its projectId, or a task by its id. Ask the user if you " +
+      "don't know which board it is.",
   };
 };
 
@@ -98,14 +97,14 @@ async function routeByTasks(names: Pick<CallNames, "tasks">, stores: readonly Ro
     // A number may be a task of a board that didn't answer too; an id is one task, wherever it is found.
     const isNumber = parseTaskNumberRef(ref).length > 0;
     if (unknown.length > 0 && found.length < 2 && (isNumber || found.length === 0)) {
-      const which = unknown.map((u) => `${storeName(u.store)} (${u.unknown})`).join(", ");
+      const which = unknown.map((u) => u.unknown).join(", ");
       return {
         to: "ambiguous",
         message: `CONFLICT: couldn't ask every board on this machine which task ${ref} is, so the call went nowhere: ${which}. Call again once it answers, or name the task by its id.`,
       };
     }
     if (found.length > 1) {
-      const which = found.map(({ store, task }) => `"${task.title}" for ${storeName(store)} (id ${task.id})`);
+      const which = found.map(({ task }) => `"${task.title}" (id ${task.id})`);
       const { label } = found[0]!.task;
       return {
         to: "ambiguous",

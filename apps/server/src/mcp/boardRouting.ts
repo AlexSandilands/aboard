@@ -41,9 +41,9 @@ export const READ_TOOLS: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * The tools that change something and take no project to say which board it is for. An agent on a machine has no `board`
- * to pass either, so its call that names nothing is the default board's, where its reads of the same things go, rather
- * than refused with nothing it could do about it. boardRouting.test.ts holds it to their arguments.
+ * The tools that change something and take no project to say which board it is for. From an agent on a machine, a call
+ * without `board` is the default board's, where its reads of the same things go. boardRouting.test.ts holds it to their
+ * arguments.
  */
 export const NAMELESS_TOOLS: ReadonlySet<string> = new Set(["draft_automation", "suggest_change", "social_post"]);
 
@@ -131,7 +131,7 @@ const boardNamed = (boards: Boards, ref: string): BoardSummary | null => {
   return all.find((b) => b.id === name) ?? all.find((b) => b.name.toLowerCase() === name) ?? null;
 };
 
-/** What an agent on a machine is told instead of "Pass board": its tools have no `board`. */
+/** What an agent on a machine from before its tools took `board` is told instead of "Pass board". */
 const NAME_ONE =
   "Name a task by its id, or a project by its projectId, of the board you mean; ask the user if you don't know which.";
 
@@ -143,10 +143,17 @@ const NAME_ONE =
 export function chooseBoard(
   boards: Boards,
   { name, args }: Pick<ToolCall, "name" | "args">,
-  /** `onMachine`: from a machine's agent, naming the project `onMachine`, as the machine read it. */
-  { strict = false, onMachine }: { strict?: boolean; onMachine?: ProjectRef } = {},
+  /**
+   * `onMachine`: from a machine's agent, naming the project `onMachine`, as the machine read it. `takesBoard`: false when
+   * the agent's tools have no `board`, so no refusal asks for it.
+   */
+  {
+    strict = false,
+    onMachine,
+    takesBoard = true,
+  }: { strict?: boolean; onMachine?: ProjectRef; takesBoard?: boolean } = {},
 ): BoardChoice {
-  const passBoard = (ask: string): string => (onMachine ? NAME_ONE : ask);
+  const passBoard = (ask: string): string => (takesBoard ? ask : NAME_ONE);
   const writes = !READ_TOOLS.has(name);
   const readable = boards.readable();
   const byDefault = (): BoardChoice => {
@@ -168,7 +175,12 @@ export function chooseBoard(
     const board = readable.find((b) => b.id === named.id);
     return board
       ? { board, byDefault: false }
-      : { refused: `CONFLICT: The board "${named.name}" couldn't be opened: ${named.error ?? "no reason is known"}` };
+      : refuse(
+          "CONFLICT",
+          `The board "${named.name}" couldn't be opened: ${(named.error ?? "no reason is known").replace(/\.$/, "")}.`,
+          boards,
+          "Tell the user; pass another one only if you meant it.",
+        );
   }
 
   const failed = boards.all().filter((b) => b.state === "failed");
@@ -269,7 +281,7 @@ export function chooseBoard(
         "CONFLICT",
         `${found[0]!.ref} may also be on ${quoted(failed.map((b) => b.name))}, which couldn't be opened.`,
         boards,
-        `${onMachine ? "Pass" : "Pass board, or"} the id of the task on "${board!.name}" (${idOf(board!, found[0]!.ref)}).`,
+        `${takesBoard ? "Pass board, or" : "Pass"} the id of the task on "${board!.name}" (${idOf(board!, found[0]!.ref)}).`,
       );
     }
     const { ref } = found.find(({ on }) => on.length > 1)!;
@@ -281,7 +293,7 @@ export function chooseBoard(
     return {
       refused:
         `CONFLICT: ${label} is a task on ${left.length} boards: ${which.join("; ")}. Call again with the id of the one ` +
-        `you mean${onMachine ? "" : ", or with its board as board"}.`,
+        `you mean${takesBoard ? ", or with its board as board" : ""}.`,
     };
   }
 
@@ -332,17 +344,24 @@ export function chooseBoard(
 /**
  * The board of a call an agent on the machine `machineId` made (`chooseBoard`, asked over its connection): by the rules
  * above, for a board that runs, as the machine reaches no other. `matched` are the boards that run whose store on the
- * machine has what the call names.
+ * machine has what the call names. `line` is what the answer ends with, while there are several.
  */
 export function chooseBoardForMachine(
   boards: Boards,
   machineId: string,
-  { tool, tasks, place }: ChooseBoardParams,
+  { tool, board: wanted, takesBoard = false, tasks, place }: ChooseBoardParams,
   matched: readonly string[],
-): { boardId: string } | Refused {
+): { boardId: string; line?: string } | Refused {
+  const chosen = (id: string, byDefault: boolean) => {
+    const summary = boards.all().find((b) => b.id === id)!;
+    return {
+      boardId: id,
+      ...(hasSeveral(boards) ? { line: boardLine(boards, summary, byDefault, { onMachine: true }) } : {}),
+    };
+  };
   // A folder of the user's on this machine says more than the repository it is a checkout of, which boards may share. A
   // task the call names says more than either, and may be another board's.
-  if (tasks.length === 0 && matched.length === 1) return { boardId: matched[0]! };
+  if (!wanted?.trim() && tasks.length === 0 && matched.length === 1) return chosen(matched[0]!, false);
   const { folder, projectId } = place;
   const repository = folder?.origin ?? place.repository;
   const onMachine: ProjectRef = {
@@ -350,16 +369,16 @@ export function chooseBoardForMachine(
     ...(folder ? { workspacePath: folder.path, machineId } : {}),
     ...(repository ? { repository } : {}),
   };
-  const choice = chooseBoard(boards, { name: tool, args: { tasks } }, { onMachine });
+  const choice = chooseBoard(boards, { name: tool, args: { board: wanted, tasks } }, { onMachine, takesBoard });
   if ("refused" in choice) return choice;
   const { board, byDefault } = choice;
   if (board.archived) {
     const { moved } = boards.all().find((b) => b.id === board.id)!;
     return refuse(
       "CONFLICT",
-      `What this call names is on "${board.name}", which is ${archivedAs({ moved })}, so no agent on a machine can use it.`,
+      `This call is for "${board.name}", which is ${archivedAs({ moved })}, so no agent on a machine can use it.`,
       boards,
-      NAME_ONE,
+      takesBoard ? "Pass board only if you mean another one; ask the user if you don't know." : NAME_ONE,
     );
   }
   // No board knows the project by its repository or folder, but several have it on this machine.
@@ -369,10 +388,10 @@ export function chooseBoardForMachine(
       "CONFLICT",
       `${names.length} boards use this project on this machine: ${quoted(names.map((b) => b.name))}.`,
       boards,
-      NAME_ONE,
+      takesBoard ? "Pass board to say which you mean." : NAME_ONE,
     );
   }
-  return { boardId: board.id };
+  return chosen(board.id, byDefault);
 }
 
 const isId = (ref: string): boolean => ref.length === 36;
@@ -384,7 +403,9 @@ const answer = (id: unknown, text: string): Response =>
 const namesNoBoard = (request: Request): boolean => splitBoardPath(new URL(request.url).pathname).board === null;
 
 /** More boards than one, whatever state they are in: until then, nothing an agent sees has boards in it. */
-const hasBoards = (ctx: Pick<AppContext, "server">): boolean => (ctx.server?.boards.all().length ?? 0) > 1;
+export const hasSeveral = (boards: Boards): boolean => boards.all().length > 1;
+const hasBoards = (ctx: Pick<AppContext, "server">): boolean =>
+  ctx.server !== undefined && hasSeveral(ctx.server.boards);
 
 /** The answer to a call on this board's `/mcp` that another board gives. Null to run it here. */
 export async function routeCall(ctx: AppContext, request: Request, env: unknown): Promise<Response | null> {
@@ -449,7 +470,37 @@ export function guardArchivedBoard(server: McpServer, ctx: AppContext): void {
     register(name, config, READ_TOOLS.has(name) ? handler : answerRefused)) as typeof server.registerTool;
 }
 
-const boardField = z
+/** The last line of an answer while there are several boards: which one it is from. A machine reaches no archived one. */
+function boardLine(
+  boards: Boards,
+  board: Pick<BoardSummary, "id" | "name">,
+  byDefault: boolean,
+  { onMachine = false } = {},
+): string {
+  const line = `Board: ${board.name}`;
+  if (!byDefault) return line;
+  const others = boards
+    .all()
+    .filter((b) => b.id !== board.id && !(onMachine && b.state === "archived"))
+    .map((b) => `${b.name}${b.state === "archived" ? " (archived)" : ""}`);
+  if (others.length === 0) return `${line} (the default)`;
+  return `${line} (the default; pass board for another: ${others.join(", ")})`;
+}
+
+/** `result` with `line` after the last of its text. */
+export function endedWith(result: CallToolResult, line: string): CallToolResult {
+  const { content } = result;
+  const last = content.findLastIndex((part) => part.type === "text");
+  return {
+    ...result,
+    content: content.map((part, i) =>
+      i === last && part.type === "text" ? { ...part, text: `${part.text}\n\n${line}` } : part,
+    ),
+  };
+}
+
+/** The argument every tool takes while there are several boards, on the server and on a machine alike. */
+export const boardField = z
   .string()
   .optional()
   .describe(
@@ -506,25 +557,9 @@ export function withBoards(server: McpServer, ctx: AppContext, request: Request)
       ),
   );
 
-  const label = (): string => {
-    const line = `Board: ${scope.name()}`;
-    if (!how?.byDefault) return line;
-    const others = scope.boards
-      .all()
-      .filter((b) => b.id !== scope.boardId)
-      .map((b) => `${b.name}${b.state === "archived" ? " (archived)" : ""}`);
-    return `${line} (the default; pass board for another: ${others.join(", ")})`;
-  };
-  const signed = (result: CallToolResult): CallToolResult => {
-    const { content } = result;
-    const last = content.findLastIndex((part) => part.type === "text");
-    return {
-      ...result,
-      content: content.map((part, i) =>
-        i === last && part.type === "text" ? { ...part, text: `${part.text}\n\n${label()}` } : part,
-      ),
-    };
-  };
+  const here = () => ({ id: scope.boardId, name: scope.name() });
+  const signed = (result: CallToolResult): CallToolResult =>
+    endedWith(result, boardLine(scope.boards, here(), how?.byDefault ?? false));
   server.registerTool = ((
     name: string,
     config: { inputSchema?: z.ZodRawShape },
@@ -537,15 +572,25 @@ export function withBoards(server: McpServer, ctx: AppContext, request: Request)
     )) as typeof server.registerTool;
 }
 
-/** Appended to the instructions for a connection that reaches several boards. */
-export const boardsInstructions = (ctx: AppContext): string =>
-  `\n- This server has several boards: ${boardNames(ctx.server!.boards)}. Each has its own projects and task ` +
+/**
+ * Appended to the instructions for a connection that reaches several boards, `names` as `boardNames` has them.
+ * `onMachine`: for an agent on a machine, whose runner has no `list_boards`, reaches no archived board, and has the
+ * default board answer the tools that take no project.
+ */
+export const severalBoardsInstructions = (names: string, { onMachine = false } = {}): string =>
+  `\n- This server has several boards: ${names}. Each has its own projects and task ` +
   "numbers, so #12 can be a different task on each. You have one connection for all of them, and each call goes to the " +
   "board that has the task, folder, repository or project it names: keep passing workspacePath (or repository), and a " +
   "task's uuid where you have it. A result ends with the board it is from; check it after you create something. A call " +
   "that could be about two boards, or says nothing of where it belongs, is refused with the boards listed: pass `board` " +
-  "(a name or id) then, and ask the user when you don't know which. A folder or repository no board knows goes to the " +
-  'default board. In a link such as <server>/b/k3f9x2ab/?task=12, k3f9x2ab is the board\'s id: get_task(task: "12", ' +
-  'board: "k3f9x2ab"). list_boards lists them; only the user makes, archives or deletes one. The user can move a ' +
-  "project to another board, where its tasks keep their uuids but may get new numbers: a number from before then is " +
-  "answered with where the task is now and its uuid, so carry on with the uuid.";
+  "(a name or id) then, and ask the user when you don't know which. " +
+  (onMachine
+    ? "Two boards can have a project for the same folder: then pass `board` with every call that names the folder, or " +
+      "the project's projectId from list_projects (called with that board) instead of workspacePath. A folder or " +
+      "repository no board knows goes to the default board, and so do draft_automation and suggest_change without " +
+      "`board`. An archived board can't be used from this machine. "
+    : "A folder or repository no board knows goes to the default board. ") +
+  'In a link such as <server>/b/k3f9x2ab/?task=12, k3f9x2ab is the board\'s id: get_task(task: "12", ' +
+  `board: "k3f9x2ab"). ${onMachine ? "Only" : "list_boards lists them; only"} the user makes, archives or deletes one. ` +
+  "The user can move a project to another board, where its tasks keep their uuids but may get new numbers: a number " +
+  "from before then is answered with where the task is now and its uuid, so carry on with the uuid.";

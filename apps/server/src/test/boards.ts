@@ -77,5 +77,6 @@ export async function stopServers(): Promise<void> {
   const ended = [...homes];
   // First, so a folder that can't be removed fails the test that left it and none after it.
   homes.clear();
-  for (const home of ended) rmSync(home, { recursive: true, force: true });
+  // Retried, as on Windows a git process of the server's can hold a folder a moment longer (EPERM).
+  for (const home of ended) rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
 }

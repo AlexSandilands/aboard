@@ -92,8 +92,8 @@ went.
 
 ### Agents
 
-Agents use one connection, `/mcp`, and each call finds its board from what it names
-([MCP](mcp.md#several-boards)). What a board starts itself stays on it: its runs get `/b/<id>/mcp`, and the prompt of a thread or
+Agents use one connection, `/mcp`, and each call finds its board from what it names, or from the `board` it passes, on
+the server and through a machine's runner alike ([MCP](mcp.md#several-boards)). What a board starts itself stays on it: its runs get `/b/<id>/mcp`, and the prompt of a thread or
 session it starts says which board it is about.
 
 ### The web app

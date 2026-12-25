@@ -124,7 +124,7 @@ describe("an agent's call at a machine's one address", () => {
     };
     const route = await routeAmongStores(names({ tasks: ["#12"] }), [answering, silent]);
     expect(route.to).toBe("ambiguous");
-    expect(route.to === "ambiguous" && route.message).toMatch(/board side1234.*Cortex can't be reached/);
+    expect(route.to === "ambiguous" && route.message).toMatch(/Cortex can't be reached/);
     // An id is one task wherever it is: the board that has it is enough.
     const byId: RoutedStore = {
       ...answering,
