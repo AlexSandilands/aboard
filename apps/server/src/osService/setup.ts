@@ -11,8 +11,8 @@ import {
   standaloneRunner,
   type ServiceSwitches,
 } from "@repo/contracts";
-import { oldBoardHomeOf, serviceRunnerHome } from "../config.ts";
-import { runConnectCommand } from "../cli/connect.ts";
+import { oldBoardHomeOf, serviceConfigs, serviceRunnerHome } from "../config.ts";
+import { connectCommand, defaultDeps as connectDeps, runConnectCommand } from "../cli/connect.ts";
 import { createConnectionFile } from "../fleet/runner/connectionFile.ts";
 import { runServiceCommand } from "./cli.ts";
 import { readSwitches, writeSwitches } from "./switches.ts";
@@ -49,6 +49,8 @@ export interface SetupDeps {
   exportOld: () => Promise<number>;
   /** The board or Cortex this machine's runner connects to (its connection file), if any. */
   connectedTo: () => { name: string; url: string } | null;
+  /** The command that ends that connection, which a plain `connect stop` may not. */
+  disconnect: string;
   /** The port this computer's own Cortex listens on, the only address its runner's connection may name. */
   cortexPort: number;
 }
@@ -102,7 +104,7 @@ async function thisMachine(deps: SetupDeps): Promise<number> {
   if (connected && !ownCortex(connected.url, deps.cortexPort)) {
     throw new SetupError(
       `This machine's runner works for ${connected.name} at ${connected.url}, and a machine serves one Cortex. ` +
-        `To run Cortex here instead, end that first: \`${SERVER_LAUNCHER_NAME} connect stop\`, and remove the ` +
+        `To run Cortex here instead, end that first: ${deps.disconnect}, and remove the ` +
         "machine there. Nothing was changed.",
     );
   }
@@ -131,7 +133,7 @@ async function elsewhere(choice: SetupChoice, given: string | undefined, code: s
   if (was.cortex) {
     throw new SetupError(
       `This machine runs its own Cortex, whose runner works for it. Switch that off first, which keeps its data: ` +
-        `\`${SERVER_LAUNCHER_NAME} service cortex off\`, then \`${SERVER_LAUNCHER_NAME} connect stop\`.`,
+        `\`${SERVER_LAUNCHER_NAME} service cortex off\`, then ${deps.disconnect}.`,
     );
   }
   const connected = await deps.connect(code === undefined ? [url] : [url, code]);
@@ -204,11 +206,13 @@ function defaultDeps(): SetupDeps {
       : null,
     out: (line) => console.log(line),
     service: (args) => runServiceCommand(args),
-    connect: (args) => runConnectCommand(args),
+    // The service's runner, which never goes by `RUNNER_HOME`: it is the one that has to find the connection.
+    connect: (args) => runConnectCommand(args, connectDeps(serviceConfigs(env).runner)),
     connectedTo: () => {
       const connection = createConnectionFile(runnerHome).read();
       return connection ? { name: connection.board.name, url: connection.url } : null;
     },
+    disconnect: connectCommand("stop", runnerHome, env),
     cortexPort: Number(env[brandEnv("CORTEX_PORT")]) || DEFAULT_CORTEX_PORT,
     switches: () => readSwitches(runnerHome),
     setSwitches: (switches) => writeSwitches(runnerHome, switches),

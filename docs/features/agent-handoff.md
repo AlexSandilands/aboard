@@ -263,10 +263,6 @@ launch only. A task a machine holds shows that machine as a fixed chip, since it
 A line under the chips shows only for a warning or an error, never a hint, and the machine chip takes its colour
 (`launchElsewhere` in `components/task/runOn.logic.ts`, [ADR 0020](../decisions/0020-code-location-and-session-location.md)):
 
-- **Warning, a Backlog task**: any thread or session hands the task to its machine first and runs there
-  ([hand-over at launch](fleet.md#choosing-the-machine)). The line says so: "This hands #5 to engine first.
-  The session runs on engine, and the task stays there until you pull it back." The machine menu is called
-  **Run on** wherever it appears in a task's flow.
 - **Error, a Planned task**: its work can't start in a thread or session from here, which would run on this machine;
   Sail's Start planned starts it on its machine. Send is off and the line says to pick **This machine** or plan it
   with Plan with me.
@@ -277,6 +273,11 @@ A line under the chips shows only for a warning or an error, never a hint, and t
   project's checkout isn't a project in T3 Code there (`useHeldT3Entry`, `heldT3Entry`). The hand-off menu's entry reads
   "New T3 Code thread on engine…", disabled with the same reason. A runner too old to say counts as able: the launch
   then says.
+
+A Backlog or Planned task set to run on another machine shows no line: any thread or session hands it to that machine
+first and runs there ([hand-over at launch](fleet.md#choosing-the-machine)), as the chip already says. So the two lines
+about a Planned task above show only for a task that isn't handed over at launch (`atLaunch` false), which no task is
+today. The machine menu is called **Run on** wherever it appears in a task's flow.
 
 **Loading.** The options (models, refs, defaults) come from T3, so they take a moment. The prompt, the image button and
 **Plan with me** work straight away; the model, effort, access, workspace and branch controls show skeletons until the

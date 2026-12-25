@@ -1647,34 +1647,27 @@ if (app.requestSingleInstanceLock()) {
   app.on("before-quit", (event) => {
     quitting = true;
     updater.stop();
+    const quitAfter = (work: Promise<unknown>) => {
+      event.preventDefault();
+      // `systemctl stop` signals Chromium's own processes too. While this waits it starts the GPU process again, from a
+      // zygote that is gone, and aborts the app after a few failures: so without the zygote, and without that limit in
+      // case it still fails. Only now: a graphics failure while running must still end the app.
+      app.commandLine.appendSwitch("no-zygote");
+      app.commandLine.appendSwitch("disable-gpu-process-crash-limit");
+      // The graceful stop can take a few seconds; don't leave a window that looks frozen meanwhile.
+      window?.hide();
+      void work.finally(() => app.quit());
+    };
     // A restart in flight stops the server it started once it sees we're quitting; wait for that.
-    if (restart) {
-      event.preventDefault();
-      window?.hide();
-      void restart.finally(() => app.quit());
-      return;
-    }
+    if (restart) return quitAfter(restart);
     // A start under way sees we're quitting and stops what it started: wait for that, then quit.
-    if (starting) {
-      event.preventDefault();
-      window?.hide();
-      void starting.finally(() => app.quit());
-      return;
-    }
+    if (starting) return quitAfter(starting);
     // A quit while an update install stops the server waits for that stop, like a restart.
-    if (stopping) {
-      event.preventDefault();
-      window?.hide();
-      void stopping.finally(() => app.quit());
-      return;
-    }
+    if (stopping) return quitAfter(stopping);
     if (!server?.owned) return;
     const owned = server;
     server = null;
-    event.preventDefault();
-    // The graceful stop can take a few seconds; don't leave a window that looks frozen meanwhile.
-    window?.hide();
-    void owned.stop().finally(() => app.quit());
+    quitAfter(owned.stop());
   });
   void app.whenReady().then(start);
 } else {

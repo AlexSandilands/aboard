@@ -43,6 +43,7 @@ import {
   type PlanPhase,
   type PrSnapshot,
   type Project,
+  type NotMerging,
   type TaskDetail,
   type LogbookEntry,
   type TaskLink,
@@ -974,6 +975,16 @@ export const WHOSE_CHOICE: Record<"task" | "epic" | "project", string> = {
   project: "its project's default",
 };
 
+/** Why Sail isn't merging the flagged task. A switch is the user's, and holds back only Sail, not merge_task_pr. */
+function notMergingLine({ reason, setting, orElse }: NotMerging, epicBranch: boolean): string {
+  if (orElse) {
+    return `Not merging yet: ${reason} (the user can merge it by hand, or ${orElse}; never merge it with gh or git yourself)`;
+  }
+  if (!setting) return `Not merging yet: ${reason}`;
+  const still = epicBranch ? "" : "; merge_task_pr doesn't need it";
+  return `Sail isn't merging it: ${reason} (only the user can change that${still})`;
+}
+
 /** Full "where was I" rendering of a task. */
 export function renderTaskDetail(
   task: TaskDetail,
@@ -1083,6 +1094,7 @@ export function renderTaskDetail(
     lines.push(
       `Auto-merge: ${task.autoMerge ? "on (merge_task_pr, or Sail's Merge ready PRs with Into main on, may merge its PR)" : "off"}`,
     );
+    if (task.notMerging) lines.push(notMergingLine(task.notMerging, task.integrationBranch !== null));
   }
   if (task.priority) lines.push("Priority: yes (shown in the priority lane)");
   if (task.manual) {

@@ -68,6 +68,17 @@ const healthOf = async (server: RunningServer | null) =>
   server ? (((await (await fetch(`${server.url}/api/health`)).json()) as { role: string }).role ?? null) : null;
 
 describe("the background service", { timeout: PROCESS_TEST_TIMEOUT }, () => {
+  it("logs that a private runner listens on every interface, and records the address callers here use", async () => {
+    const { supervisor, runner, lines } = service(null, {}, { runner: { bind: "private" } });
+    await supervisor.start();
+    const { url, port } = supervisor.runner()!;
+    expect(lines.join("\n")).toContain(
+      `is listening on every network interface, port ${port}, for private networks only`,
+    );
+    expect(url).toBe(`http://127.0.0.1:${port}`);
+    expect(JSON.parse(readFileSync(join(runner.homeDir, "server.json"), "utf8"))).toMatchObject({ url });
+  });
+
   it("runs the runner alone by default, and stops it when it is switched off", async () => {
     const { supervisor, set } = service(null);
     await supervisor.start();

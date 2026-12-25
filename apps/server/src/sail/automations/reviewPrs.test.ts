@@ -2051,12 +2051,10 @@ describe("review PRs: several reviewers", () => {
     s.tasks.move(task.id, { status: "review" }, "agent");
     await pass();
     await pass();
-    expect(gateOn(h)).toBe("Review PRs' Codex · gpt-5.5 stopped at PR #7's head: retry its run, or merge it yourself");
+    expect(gateOn(h)).toBe("Review PRs' Codex · gpt-5.5 stopped at PR #7's head: retry its run");
     // A run that stopped before recording a model doesn't borrow the one its slot is set to.
     const unrecorded = s.sail.runsForTask(task.id).map((r) => (r.status === "failed" ? { ...r, model: null } : r));
-    expect(gateOn(h, unrecorded)).toBe(
-      "Review PRs' reviewer codex stopped at PR #7's head: retry its run, or merge it yourself",
-    );
+    expect(gateOn(h, unrecorded)).toBe("Review PRs' reviewer codex stopped at PR #7's head: retry its run");
   });
 
   it("names a pending reviewer by the model it is set to, and by its slot when that is a tier or inherit", () => {

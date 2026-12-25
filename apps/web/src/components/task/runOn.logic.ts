@@ -737,37 +737,24 @@ export function sessionMachine(
  * What the hand-off windows say about a task that runs on another machine (ADR 0020): `blocker` when the session can't
  * start from here (the window's Send is off), and the `status` line under the strip.
  *
- * - A Backlog task set to run on a machine is handed to it when the session starts, which then runs there: said as a
- *   warning, since the task stays there until it is pulled back.
+ * - A Backlog task set to run on a machine is handed to it when the session starts, which then runs there, as the
+ *   strip's chip says: nothing to add.
  * - A Planned task goes to its machine when Sail's Start planned starts it. Planning it doesn't start it, so a
  *   planning session runs on this machine, with a warning saying so; work would start it here, so it is refused.
  * - A task a machine holds gets its threads and sessions there, with nothing to say: the strip's chip names it.
  *
- * `kind` only words it ("thread" or "session"), `taskNumber` names the task in the hand-over ("#237"); whether that machine's T3 Code can start the thread is the T3 window's
- * to say (useHeldT3Entry).
+ * Whether that machine's T3 Code can start the thread is the T3 window's to say (useHeldT3Entry).
  */
 export function launchElsewhere(
   placement: Placement,
   planning: boolean,
-  kind: "t3" | "session" = "session",
-  taskNumber = "the task",
 ): { blocker: string | null; status: LaunchStatus | null } {
   const refused = (headline: string, detail: string) => ({
     blocker: `${headline} ${detail}`,
     status: { level: "error" as const, headline, detail },
   });
-  if (placement.state !== "will") return { blocker: null, status: null };
+  if (placement.state !== "will" || placement.atLaunch) return { blocker: null, status: null };
   const name = placement.machine.name;
-  if (placement.atLaunch) {
-    return {
-      blocker: null,
-      status: {
-        level: "warning",
-        headline: `This hands ${taskNumber} to ${name} first.`,
-        detail: `The ${kind === "t3" ? "thread" : "session"} runs on ${name}, and the task stays there until you pull it back.`,
-      },
-    };
-  }
   if (planning) {
     return {
       blocker: null,
