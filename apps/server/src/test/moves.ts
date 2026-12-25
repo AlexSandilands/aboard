@@ -1,3 +1,4 @@
+import { randomInt } from "node:crypto";
 import { createServer } from "node:net";
 import { SIGN_IN_PATH } from "@repo/contracts";
 import { expect } from "vitest";
@@ -13,16 +14,28 @@ export const PNG = Buffer.from(
   "base64",
 );
 
+const listens = (port: number) =>
+  new Promise<boolean>((resolve) => {
+    const probe = createServer();
+    probe.once("error", () => resolve(false));
+    probe.listen(port, "127.0.0.1", () => probe.close(() => resolve(true)));
+  });
+
+/**
+ * A port nothing listens on, for a server that needs to know its port before it starts or to start again on it. Not one
+ * the system picks (`listen(0)`): it gives those to outgoing connections too (from 32768 on Linux, 49152 on Windows and
+ * macOS), so one made by a test running beside this could take the port before the server binds it, or while it restarts.
+ */
 export async function freePort(): Promise<number> {
-  const server = createServer();
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  const { port } = server.address() as { port: number };
-  await new Promise<void>((resolve) => server.close(() => resolve()));
-  return port;
+  for (let attempt = 1; attempt <= 50; attempt += 1) {
+    const port = randomInt(20_000, 32_000);
+    if (await listens(port)) return port;
+  }
+  throw new Error("Found no free port between 20000 and 32000");
 }
 
 /** A server on a free port: another test running beside this one may take the port first, and then it tries another. */
-async function onFreePort(start: (port: number) => Promise<BoardsServer>): Promise<BoardsServer> {
+export async function onFreePort(start: (port: number) => Promise<BoardsServer>): Promise<BoardsServer> {
   for (let attempt = 1; ; attempt += 1) {
     try {
       return await start(await freePort());
