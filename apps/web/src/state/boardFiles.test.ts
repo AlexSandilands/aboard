@@ -28,7 +28,13 @@ describe("bringing the old boards in", () => {
     removed: false,
     warnings: [],
   } as unknown as OldBoardsView;
-  const brought = { boards: [], machines: [], worktrees: [], at: "2026-12-10T12:00:00.000Z" } satisfies BroughtBoards;
+  const brought = {
+    boards: [],
+    machines: [],
+    worktrees: [],
+    backups: [],
+    at: "2026-12-10T12:00:00.000Z",
+  } satisfies BroughtBoards;
 
   it("goes on to what is left when the folder can't be read after it, and holds its removal until it is", async () => {
     api.mockResolvedValueOnce(view);

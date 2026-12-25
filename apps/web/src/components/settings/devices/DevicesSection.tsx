@@ -27,6 +27,7 @@ import {
   isWaiting,
   revokeQuestion,
   shortList,
+  signedInCounts,
   signOutOthersQuestion,
   type DeviceIcon,
   type Question,
@@ -124,7 +125,7 @@ function SignedInPart({ browsers, asking, ...row }: { browsers: ListedDevice[]; 
   const signOut = useSignOutOthers();
   const [all, setAll] = useState(false);
   const { shown, more } = shortList(browsers, all);
-  const others = [...browsers, ...asking].filter((d) => d.id !== row.current).length;
+  const { others } = signedInCounts({ browsers, asking }, row.current);
   return (
     <SettingsSection
       id="server.devices.list"
@@ -219,7 +220,9 @@ function DeviceLists({ list, onAdd, windows }: { list: DeviceList; onAdd: () => 
   return (
     <>
       {/* Nobody signs in with `local`, so there is nowhere to list. */}
-      {browsers.length + asking.length > 0 ? <SignedInPart browsers={browsers} asking={asking} {...row} /> : null}
+      {signedInCounts({ browsers, asking }, list.current).all > 0 ? (
+        <SignedInPart browsers={browsers} asking={asking} {...row} />
+      ) : null}
       <AppsPart apps={apps} onAdd={onAdd} {...row} />
       {/* Made by hand for a script, from Add machine; a machine that joined is on the Cortex page. */}
       {machines.length > 0 ? (

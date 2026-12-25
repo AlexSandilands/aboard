@@ -598,7 +598,9 @@ On Railway, go back to a day instead: pick a backup in the service's **Backups**
 change. There are only backups to pick from if the **Daily** schedule was on.
 
 With a backup on Railway, or an earlier `server.sqlite`, the devices are those of that time too: one you revoked since then is
-let in again. Look through the list under **Settings → Sign-in & devices** and revoke it once more.
+let in again. Look through the list under **Settings → Sign-in & devices** and revoke it once more. Which devices can manage
+Cortex is of that time as well, wherever you start the copy: if none you still have can,
+[allow one from the server's machine](#who-can-manage-cortex).
 
 ## Moving your server
 

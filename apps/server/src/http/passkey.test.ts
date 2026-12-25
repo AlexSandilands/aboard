@@ -131,6 +131,15 @@ describe("the first passkey, with a setup link", () => {
     ]);
   });
 
+  it("offers ES256, EdDSA and RS256 for a new passkey, and nothing else", async () => {
+    const h = server();
+    const code = h.services.passkeys.issueSetupCode();
+    const asked = await browserOf(h).request(PASSKEY_NEW_OPTIONS_PATH, { method: "POST", json: { code } });
+    const { pubKeyCredParams } = (await asked.json()) as PublicKeyCredentialCreationOptionsJSON;
+    // softAuthenticator makes an ES256 key whatever is offered, so no ceremony here would notice another list.
+    expect(pubKeyCredParams.map(({ alg }) => alg)).toEqual([-7, -8, -257]);
+  });
+
   it("works once", async () => {
     const h = server();
     const code = h.services.passkeys.issueSetupCode();

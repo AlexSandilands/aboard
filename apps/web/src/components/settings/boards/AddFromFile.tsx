@@ -13,10 +13,11 @@ import {
 } from "~/components/ui/dialog";
 import { Spinner } from "~/components/ui/spinner";
 import { shownFirst, useAddedBoards, type AddedFromFile } from "~/state/addedBoards";
+import { useBackups } from "~/state/backups";
 import { useBringingSail, useImportBoardFile } from "~/state/boardFiles";
 import { useBoards } from "~/state/boards";
 import { Callout } from "../fleet/parts";
-import { fileBoardLine, fileProblem, pausesSail, readBoardFileHeader, sizeLine } from "./boardFiles.logic";
+import { backupsLeft, fileBoardLine, fileProblem, pausesSail, readBoardFileHeader, sizeLine } from "./boardFiles.logic";
 import { BroughtList, ComingBoard, ComingBoards, SailWillPause } from "./boardsComing";
 
 /** A file as chosen: what it says is in it, or why it can't be added; neither while it is read. */
@@ -75,6 +76,8 @@ export function AddFromFile() {
 
 /** What came and what it left to do. Only Done closes it: nothing else has it, and its links lead away and back. */
 function AddedWindow({ added: { fileName, brought, saved }, onDone }: { added: AddedFromFile; onDone: () => void }) {
+  // Its link leads to Backups and back here: once a repository is connected there, nothing is left to do.
+  const backups = backupsLeft(brought.backups, useBackups(brought.backups.length > 0).data);
   const colors = new Map(useBoards().data?.boards.map(({ id, color }) => [id, color]));
   return (
     <Dialog open>
@@ -94,7 +97,7 @@ function AddedWindow({ added: { fileName, brought, saved }, onDone }: { added: A
               </p>
             </Callout>
           )}
-          <BroughtList brought={brought} colors={colors} opens={saved} />
+          <BroughtList brought={{ ...brought, backups: [...backups] }} colors={colors} opens={saved} />
         </DialogPanel>
         <DialogFooter>
           <Button size="sm" onClick={onDone}>

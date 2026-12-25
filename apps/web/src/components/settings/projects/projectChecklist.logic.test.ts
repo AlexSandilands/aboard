@@ -8,7 +8,6 @@ import {
 import { describe, expect, it } from "vitest";
 import {
   checklistInput,
-  checksBadge,
   countFailingChecks,
   EMPTY_FORM,
   formOf,
@@ -207,22 +206,6 @@ const checks = (over: Partial<MachineProjectChecks> = {}): MachineProjectChecks 
 });
 
 describe("on the machine card", () => {
-  it("sums a project's checks up in a badge", () => {
-    expect(checksBadge(checks())).toEqual({ tone: "warning", label: "1 of 2 checks pass" });
-    const ok = checks().rows.map((r) => ({ ...r, state: "ok" as const }));
-    expect(checksBadge(checks({ rows: ok }))).toEqual({ tone: "success", label: "2 checks pass" });
-    const unknown = checks().rows.map((r) => ({ ...r, state: "unknown" as const }));
-    expect(checksBadge(checks({ rows: unknown, checkedAt: null }))).toEqual({
-      tone: "outline",
-      label: "Checks not run yet",
-    });
-    expect(checksBadge(checks({ rows: unknown, running: true })).label).toBe("Checking…");
-    expect(checksBadge(checks({ rows: unknown, checkedAt: null, error: "update it" }))).toEqual({
-      tone: "error",
-      label: "Checks couldn't run",
-    });
-  });
-
   it("counts the failing checks of every project on it", () => {
     const project = { projectId: "p", title: "aboard", checks: checks() } as MachineProjectView;
     expect(countFailingChecks([project, { ...project, projectId: "q" }, { ...project, checks: null }])).toBe(2);

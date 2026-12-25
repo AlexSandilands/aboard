@@ -72,12 +72,14 @@ import {
   DetailBody,
   DetailHeader,
   DetailSection,
+  SplitBack,
   SplitCard,
   SplitList,
   SplitListAction,
   SplitListGroup,
   SplitListItem,
 } from "./SplitCard";
+import { useSplitDetail } from "./useSplitScroll";
 import { T3TierPicker } from "./T3TierPicker";
 
 /** What the provider rows need: which providers to list, and T3 Code's catalog when it can be read. */
@@ -131,12 +133,18 @@ export function ModelsSection({ settings }: { settings: ModelsSettings }) {
   const [picked, setPicked] = useState<ModelItem | null>(() =>
     modelItemOfTarget(decodeURIComponent(window.location.hash.slice(1))),
   );
+  const split = useSplitDetail(picked !== null);
+  const open = (item: ModelItem) => {
+    setPicked(item);
+    split.open();
+  };
   const target = useSettingsNav((s) => s.scrollTarget);
   const [followed, setFollowed] = useState<number | null>(null);
   if (target && target.nonce !== followed) {
     setFollowed(target.nonce);
     const item = modelItemOfTarget(target.id);
     if (item) setPicked(item);
+    split.follow(item !== null);
   }
   const selected = selectedModelItem(picked, profiles);
 
@@ -147,7 +155,7 @@ export function ModelsSection({ settings }: { settings: ModelsSettings }) {
   const addProfile = () => {
     const name = "New model";
     // Selected before the save returns: the list gives the new model this id.
-    setPicked({ kind: "custom", id: profileIdFor(name, new Set(profiles.map((p) => p.id))) });
+    open({ kind: "custom", id: profileIdFor(name, new Set(profiles.map((p) => p.id))) });
     saveProfile({ kind: "add", name });
   };
 
@@ -176,65 +184,77 @@ export function ModelsSection({ settings }: { settings: ModelsSettings }) {
           }
         />
         <SplitCard
+          detailOpen={split.opened}
           list={
-            <SplitList label="Tiers and custom models">
-              <SplitListGroup id="agents.models.tiers.list">
-                {MODEL_TIERS.map(({ value, label }) => {
-                  const item: ModelItem = { kind: "tier", tier: value };
-                  return (
-                    <SplitListItem
-                      key={value}
-                      id={`agents.models.tiers.${value}`}
-                      icon={<PickerIcon icon={{ kind: "tier" }} className="text-muted-foreground" />}
-                      title={`${label} tier`}
-                      subtitle={modelSummary(settings.modelTiers[value], shown)}
-                      selected={sameModelItem(item, selected)}
-                      onSelect={() => setPicked(item)}
+            <div ref={split.list}>
+              <SplitList label="Tiers and custom models">
+                <SplitListGroup id="agents.models.tiers.list">
+                  {MODEL_TIERS.map(({ value, label }) => {
+                    const item: ModelItem = { kind: "tier", tier: value };
+                    return (
+                      <SplitListItem
+                        key={value}
+                        id={`agents.models.tiers.${value}`}
+                        icon={<PickerIcon icon={{ kind: "tier" }} className="text-muted-foreground" />}
+                        title={`${label} tier`}
+                        subtitle={modelSummary(settings.modelTiers[value], shown)}
+                        selected={sameModelItem(item, selected)}
+                        onSelect={() => open(item)}
+                      />
+                    );
+                  })}
+                </SplitListGroup>
+                <SplitListGroup id="agents.models.custom.list" label="Custom models">
+                  {profiles.map((profile) => {
+                    const item: ModelItem = { kind: "custom", id: profile.id };
+                    return (
+                      <SplitListItem
+                        key={profile.id}
+                        id={`agents.models.custom.${profile.id}`}
+                        icon={<PickerIcon icon={{ kind: "custom" }} className="text-muted-foreground" />}
+                        title={profile.name}
+                        subtitle={profile.labels.length ? profile.labels.join(", ") : modelSummary(profile, shown)}
+                        selected={sameModelItem(item, selected)}
+                        onSelect={() => open(item)}
+                      />
+                    );
+                  })}
+                  <EditingControls className="shrink-0">
+                    <SplitListAction
+                      icon={<PlusIcon className="size-4 shrink-0" />}
+                      label="Add model"
+                      disabled={profiles.length >= MODEL_PROFILES_MAX}
+                      onClick={addProfile}
                     />
-                  );
-                })}
-              </SplitListGroup>
-              <SplitListGroup id="agents.models.custom.list" label="Custom models">
-                {profiles.map((profile) => {
-                  const item: ModelItem = { kind: "custom", id: profile.id };
-                  return (
-                    <SplitListItem
-                      key={profile.id}
-                      id={`agents.models.custom.${profile.id}`}
-                      icon={<PickerIcon icon={{ kind: "custom" }} className="text-muted-foreground" />}
-                      title={profile.name}
-                      subtitle={profile.labels.length ? profile.labels.join(", ") : modelSummary(profile, shown)}
-                      selected={sameModelItem(item, selected)}
-                      onSelect={() => setPicked(item)}
-                    />
-                  );
-                })}
-                <EditingControls className="shrink-0">
-                  <SplitListAction
-                    icon={<PlusIcon className="size-4 shrink-0" />}
-                    label="Add model"
-                    disabled={profiles.length >= MODEL_PROFILES_MAX}
-                    onClick={addProfile}
-                  />
-                </EditingControls>
-              </SplitListGroup>
-            </SplitList>
+                  </EditingControls>
+                </SplitListGroup>
+              </SplitList>
+            </div>
           }
         >
-          <EditingControls>
-            {selected.kind === "tier" ? (
-              // Keyed per item, so a field left mid-edit doesn't carry its draft into the next item's field.
-              <TierDetail key={selected.tier} tier={selected.tier} settings={settings} providers={providers} />
-            ) : (
-              <CustomDetail
-                key={selected.id}
-                profile={profiles.find((p) => p.id === selected.id)!}
-                profiles={profiles}
-                providers={providers}
-                save={saveProfile}
-              />
-            )}
-          </EditingControls>
+          {selected.kind === "tier" ? (
+            // Keyed per item, so a field left mid-edit doesn't carry its draft into the next item's field.
+            <TierDetail
+              key={selected.tier}
+              tier={selected.tier}
+              settings={settings}
+              providers={providers}
+              onBack={split.back}
+            />
+          ) : (
+            <CustomDetail
+              key={selected.id}
+              profile={profiles.find((p) => p.id === selected.id)!}
+              profiles={profiles}
+              providers={providers}
+              save={saveProfile}
+              onRemove={() => {
+                saveProfile({ kind: "remove", id: selected.id });
+                split.back();
+              }}
+              onBack={split.back}
+            />
+          )}
         </SplitCard>
       </section>
     </SettingsSubsection>
@@ -245,10 +265,12 @@ function TierDetail({
   tier,
   settings,
   providers,
+  onBack,
 }: {
   tier: ModelTier;
   settings: ModelsSettings;
   providers: Providers;
+  onBack: () => void;
 }) {
   const updateSettings = useUpdateSettings();
   const uses = useTierUses(tier, settings);
@@ -260,30 +282,33 @@ function TierDetail({
     void saveTierChange(edits, updateSettings.mutateAsync, settings.modelTiers[tier], tier, change);
   return (
     <DetailBody>
-      <DetailHeader
-        icon={<PickerIcon icon={{ kind: "tier" }} className="size-6 text-muted-foreground" />}
-        title={`${label} tier`}
-        subtitle={description}
-      />
-      <DetailSection title="Tier">
-        <SettingsRow
-          title="Description"
-          description="How prompts copied from a task name this tier."
-          info={DESCRIPTION_INFO}
-          control={
-            <BlurInput
-              size="sm"
-              className={cn("w-full", SETTINGS_PICKER_WIDTH)}
-              aria-label={`${label} tier description`}
-              placeholder={setting.t3?.label ?? "e.g. Sonnet, medium"}
-              value={setting.description ?? ""}
-              onSave={(next) => save({ field: "description", value: next.trim() || null })}
-            />
-          }
+      <SplitBack label="Models" onBack={onBack} />
+      <EditingControls>
+        <DetailHeader
+          icon={<PickerIcon icon={{ kind: "tier" }} className="size-6 text-muted-foreground" />}
+          title={`${label} tier`}
+          subtitle={description}
         />
-      </DetailSection>
-      <ModelRows name={`${label} tier`} setting={setting} providers={providers} onChange={save} />
-      <UsedBy label={label} uses={uses} />
+        <DetailSection title="Tier">
+          <SettingsRow
+            title="Description"
+            description="How prompts copied from a task name this tier."
+            info={DESCRIPTION_INFO}
+            control={
+              <BlurInput
+                size="sm"
+                className={cn("w-full", SETTINGS_PICKER_WIDTH)}
+                aria-label={`${label} tier description`}
+                placeholder={setting.t3?.label ?? "e.g. Sonnet, medium"}
+                value={setting.description ?? ""}
+                onSave={(next) => save({ field: "description", value: next.trim() || null })}
+              />
+            }
+          />
+        </DetailSection>
+        <ModelRows name={`${label} tier`} setting={setting} providers={providers} onChange={save} />
+        <UsedBy label={label} uses={uses} />
+      </EditingControls>
     </DetailBody>
   );
 }
@@ -347,11 +372,15 @@ function CustomDetail({
   profiles,
   providers,
   save,
+  onRemove,
+  onBack,
 }: {
   profile: ModelProfile;
   profiles: readonly ModelProfile[];
   providers: Providers;
   save: (edit: ProfileEdit) => void;
+  onRemove: () => void;
+  onBack: () => void;
 }) {
   const index = profiles.findIndex((p) => p.id === profile.id);
   const change = (next: Extract<ProfileEdit, { kind: "change" }>["change"]) =>
@@ -359,99 +388,102 @@ function CustomDetail({
   const conflicts = labelConflicts(profiles).filter((c) => profile.labels.includes(c.label));
   return (
     <DetailBody>
-      <DetailHeader
-        icon={<PickerIcon icon={{ kind: "custom" }} className="size-6 text-muted-foreground" />}
-        title={profile.name}
-        subtitle={
-          profile.labels.length
-            ? `Tasks labelled ${profile.labels.join(", ")} run on it, whatever their tier.`
-            : "Picked by a task label, for an operation, or in an automation."
-        }
-        actions={
-          <>
-            <Button
-              size="icon-xs"
-              variant="ghost-muted"
-              aria-label={`Move ${profile.name} up`}
-              title="Move up"
-              disabled={index <= 0}
-              onClick={() => save({ kind: "move", id: profile.id, delta: -1 })}
-            >
-              <ArrowUpIcon />
-            </Button>
-            <Button
-              size="icon-xs"
-              variant="ghost-muted"
-              aria-label={`Move ${profile.name} down`}
-              title="Move down"
-              disabled={index < 0 || index === profiles.length - 1}
-              onClick={() => save({ kind: "move", id: profile.id, delta: 1 })}
-            >
-              <ArrowDownIcon />
-            </Button>
-            <Button size="xs" variant="ghost-destructive" onClick={() => save({ kind: "remove", id: profile.id })}>
-              Delete
-            </Button>
-          </>
-        }
-      />
-      <DetailSection title="Model">
-        <SettingsRow
-          title="Name"
-          control={
-            <BlurInput
-              size="sm"
-              className={cn("w-full", SETTINGS_PICKER_WIDTH)}
-              aria-label="Model name"
-              value={profile.name}
-              onSave={(next) => change({ field: "name", value: next })}
-            />
+      <SplitBack label="Models" onBack={onBack} />
+      <EditingControls>
+        <DetailHeader
+          icon={<PickerIcon icon={{ kind: "custom" }} className="size-6 text-muted-foreground" />}
+          title={profile.name}
+          subtitle={
+            profile.labels.length
+              ? `Tasks labelled ${profile.labels.join(", ")} run on it, whatever their tier.`
+              : "Picked by a task label, for an operation, or in an automation."
+          }
+          actions={
+            <>
+              <Button
+                size="icon-xs"
+                variant="ghost-muted"
+                aria-label={`Move ${profile.name} up`}
+                title="Move up"
+                disabled={index <= 0}
+                onClick={() => save({ kind: "move", id: profile.id, delta: -1 })}
+              >
+                <ArrowUpIcon />
+              </Button>
+              <Button
+                size="icon-xs"
+                variant="ghost-muted"
+                aria-label={`Move ${profile.name} down`}
+                title="Move down"
+                disabled={index < 0 || index === profiles.length - 1}
+                onClick={() => save({ kind: "move", id: profile.id, delta: 1 })}
+              >
+                <ArrowDownIcon />
+              </Button>
+              <Button size="xs" variant="ghost-destructive" onClick={onRemove}>
+                Delete
+              </Button>
+            </>
           }
         />
-        <SettingsRow
-          title="Labels"
-          description="Tasks carrying one run on this model."
-          info="Comma-separated, each normalised like a task label. When two custom models claim a label, the one higher in the list wins."
-          status={
-            conflicts.length ? (
-              <span className="text-warning-foreground">
-                {conflicts
-                  .map(
-                    ({ label, winner, shadowed }) =>
-                      `${label} is also on ${[winner, ...shadowed].filter((n) => n !== profile.name).join(" and ")}: ${winner} wins.`,
-                  )
-                  .join(" ")}
-              </span>
-            ) : null
-          }
-          control={
-            <BlurInput
-              size="sm"
-              className={cn("w-full", SETTINGS_PICKER_WIDTH)}
-              aria-label={`${profile.name} labels`}
-              placeholder="e.g. codex61, fast-lane"
-              value={profile.labels.join(", ")}
-              onSave={(next) => change({ field: "labels", value: parseLabelList(next) })}
-            />
-          }
-        />
-        <SettingsRow
-          title="Description"
-          description="How prompts copied from a task name this model."
-          info={DESCRIPTION_INFO}
-          control={
-            <BlurInput
-              size="sm"
-              className={cn("w-full", SETTINGS_PICKER_WIDTH)}
-              aria-label={`${profile.name} description`}
-              placeholder={profile.t3?.label ?? "e.g. Codex, high"}
-              value={profile.description ?? ""}
-              onSave={(next) => change({ field: "description", value: next.trim() || null })}
-            />
-          }
-        />
-      </DetailSection>
-      <ModelRows name={profile.name} setting={profile} providers={providers} onChange={change} />
+        <DetailSection title="Model">
+          <SettingsRow
+            title="Name"
+            control={
+              <BlurInput
+                size="sm"
+                className={cn("w-full", SETTINGS_PICKER_WIDTH)}
+                aria-label="Model name"
+                value={profile.name}
+                onSave={(next) => change({ field: "name", value: next })}
+              />
+            }
+          />
+          <SettingsRow
+            title="Labels"
+            description="Tasks carrying one run on this model."
+            info="Comma-separated, each normalised like a task label. When two custom models claim a label, the one higher in the list wins."
+            status={
+              conflicts.length ? (
+                <span className="text-warning-foreground">
+                  {conflicts
+                    .map(
+                      ({ label, winner, shadowed }) =>
+                        `${label} is also on ${[winner, ...shadowed].filter((n) => n !== profile.name).join(" and ")}: ${winner} wins.`,
+                    )
+                    .join(" ")}
+                </span>
+              ) : null
+            }
+            control={
+              <BlurInput
+                size="sm"
+                className={cn("w-full", SETTINGS_PICKER_WIDTH)}
+                aria-label={`${profile.name} labels`}
+                placeholder="e.g. codex61, fast-lane"
+                value={profile.labels.join(", ")}
+                onSave={(next) => change({ field: "labels", value: parseLabelList(next) })}
+              />
+            }
+          />
+          <SettingsRow
+            title="Description"
+            description="How prompts copied from a task name this model."
+            info={DESCRIPTION_INFO}
+            control={
+              <BlurInput
+                size="sm"
+                className={cn("w-full", SETTINGS_PICKER_WIDTH)}
+                aria-label={`${profile.name} description`}
+                placeholder={profile.t3?.label ?? "e.g. Codex, high"}
+                value={profile.description ?? ""}
+                onSave={(next) => change({ field: "description", value: next.trim() || null })}
+              />
+            }
+          />
+        </DetailSection>
+        <ModelRows name={profile.name} setting={profile} providers={providers} onChange={change} />
+      </EditingControls>
     </DetailBody>
   );
 }
@@ -488,8 +520,8 @@ function ModelRows({
             status={
               provider === "t3" && !providers.t3Ready ? (
                 <span>
-                  Connect T3 Code in <SettingsLink to="agents.providers.t3-code">Providers</SettingsLink> to pick its
-                  models.
+                  Connect T3 Code in <SettingsLink to="agents.providers.t3-code.connection">Providers</SettingsLink> to
+                  pick its models.
                 </span>
               ) : null
             }

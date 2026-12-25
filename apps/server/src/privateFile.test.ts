@@ -1,5 +1,5 @@
 import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { tmpdir, userInfo } from "node:os";
+import { tmpdir, type UserInfo } from "node:os";
 import { execFileSync } from "node:child_process";
 import { join, win32 } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -8,9 +8,17 @@ import { PROCESS_TEST_TIMEOUT } from "./test/timeouts.ts";
 
 // Files that hold a credential (a runner's connection.json): readable by the user alone, on every platform (U-C1c).
 
+/** A name no word of the script has in it, as the real one may ("riv" is in "private"). */
+const USERNAME = "kay-the-user";
+vi.mock("node:os", async (original) => {
+  const os = await original<{ userInfo: () => UserInfo<string> }>();
+  return { ...os, userInfo: () => ({ ...os.userInfo(), username: USERNAME }) };
+});
+
 const dirs: string[] = [];
 afterEach(() => {
   vi.restoreAllMocks();
+  vi.unstubAllEnvs();
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
@@ -51,6 +59,7 @@ describe("a private file", () => {
   };
 
   it("on Windows, sets one protected entry for this process's SID, never a name, and checks it by SID (R1)", () => {
+    vi.stubEnv("USERNAME", USERNAME);
     const { calls, run } = fakePowerShell();
     expect(restrictOnWindows("C:\\data\\connection.json", run)).toBe(true);
     expect(calls).toEqual([
@@ -66,8 +75,8 @@ describe("a private file", () => {
     // The token's SID: a short name could be a local account's as well as the domain user's, and no name is passed.
     expect(script).toContain("[Security.Principal.WindowsIdentity]::GetCurrent().User");
     expect(script).toContain("SetAccessRuleProtection($true, $false)");
-    expect(script).not.toContain(userInfo().username);
-    expect(calls[0]!.args.join(" ")).not.toContain(userInfo().username);
+    expect(script).not.toContain(USERNAME);
+    expect(calls[0]!.args.join(" ")).not.toContain(USERNAME);
     // The path is never part of the script, so nothing in it runs.
     expect(script).not.toContain("connection.json");
   });

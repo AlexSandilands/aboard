@@ -1,5 +1,6 @@
-import { readdirSync, statSync } from "node:fs";
+import { existsSync, readdirSync, statSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import type { BucketConfig } from "../../bucketConfig.ts";
 import type { BucketStore } from "./s3.ts";
 
@@ -27,6 +28,27 @@ export interface DatabaseCopy {
   lastCopiedAt: string | null;
   /** Why the newest changes aren't in the bucket. */
   problem: string | null;
+  /** Litestream has the database: it keeps files of its own beside it. */
+  taken: boolean;
+}
+
+/**
+ * Has Litestream try a database again that it doesn't have. It takes up a new board's as the file appears, and gives up on
+ * one that is locked just then ("register database with store … database is locked") until that file is written again.
+ * In WAL mode that is at the next checkpoint, some 4 MB of changes later, and until then the board isn't in the bucket.
+ * Setting the version to what it is changes nothing, and gives the checkpoint something to write.
+ */
+export function offerToLitestream(dbPath: string): void {
+  if (!existsSync(dbPath)) return;
+  const db = new DatabaseSync(dbPath);
+  try {
+    // Short: it holds up the server, and it is tried again.
+    db.exec("PRAGMA busy_timeout = 200");
+    const { user_version } = db.prepare("PRAGMA user_version").get() as { user_version: number };
+    db.exec(`PRAGMA user_version = ${user_version}; PRAGMA wal_checkpoint(PASSIVE);`);
+  } finally {
+    db.close();
+  }
 }
 
 /** Compares what Litestream has on the volume with what is in the bucket. Throws when the bucket can't be read. */
@@ -56,6 +78,7 @@ export async function readDatabaseCopy(deps: {
     const starting = deps.now.getTime() - deps.startedAt.getTime() < STUCK_MS;
     return {
       lastCopiedAt,
+      taken: false,
       problem: starting
         ? null
         : "Litestream isn't running beside this server, so the database isn't copied. The Docker image runs it.",
@@ -65,6 +88,7 @@ export async function readDatabaseCopy(deps: {
   const stuck = behind && deps.now.getTime() - here!.at > STUCK_MS;
   return {
     lastCopiedAt,
+    taken: true,
     problem: stuck ? "The latest changes haven't reached the bucket. Litestream's error is in the server's log." : null,
   };
 }

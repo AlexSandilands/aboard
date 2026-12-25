@@ -31,8 +31,9 @@ import { queryKeys } from "./queryKeys";
 const post = <T>(path: string, body: unknown = {}) => api<T>(`${BACKUPS_PATH}/${path}`, { method: "POST", body });
 
 /** How the backups are doing. Polled while shown, quickly while one is running. */
-export const useBackups = () =>
+export const useBackups = (enabled = true) =>
   useQuery({
+    enabled,
     queryKey: queryKeys.backups,
     queryFn: ({ signal }) => api<Backups>(BACKUPS_PATH, { signal }),
     refetchInterval: ({ state }) => (state.data?.status.running ? 1000 : 15_000),

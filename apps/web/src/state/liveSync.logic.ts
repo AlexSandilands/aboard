@@ -27,6 +27,9 @@ export const EVENT_REFETCHES: Partial<Record<EventType, ReadonlyArray<QueryKey>>
     // Its notifications went with it, read or not.
     queryKeys.notifications,
   ],
+  // One may have been archived, restored or deleted, in any window.
+  "project.upserted": [queryKeys.archivedProjects],
+  "project.deleted": [queryKeys.archivedProjects],
   // Also sent when a switch or config changes, so another window's edit refreshes the lanes' scopes. The scopes
   // themselves (sailScopeAll) are refetched by useBoardEvents only when no Where it runs edit is mid-way.
   "sail.changed": [

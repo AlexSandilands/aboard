@@ -559,6 +559,8 @@ export interface ResolvesTo {
   text: string;
   /** The resolver's notes: a preferred provider passed over, a tier with no model for the provider. */
   note: string | null;
+  /** `ModelRefusal.providerFor`: Settings says it with a link to Providers instead of `text`. */
+  providerFor?: string;
 }
 
 /**
@@ -567,7 +569,9 @@ export interface ResolvesTo {
  */
 export function resolvesTo(op: OperationId, ctx: OperationContext, settings: OperationSettings): ResolvesTo {
   const resolution = resolveOperationModel(op, ctx, settings);
-  if (!resolution.ok) return { ok: false, text: resolution.reason, note: null };
+  if (!resolution.ok) {
+    return { ok: false, text: resolution.reason, note: null, providerFor: resolution.providerFor };
+  }
   if (OPERATIONS[op].taskScoped && !ctx.task && isTaskOwnModel(resolution)) {
     return {
       ok: true,

@@ -1,16 +1,19 @@
 // Moving around the map: drag to move, scroll (or pinch) to zoom at the pointer, and flying to a
 // machine. The camera moves the elements itself; the map only renders again when what it shows changes.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { boxed, type MapLayout, type Spot } from "./mapLayout.logic";
+import {
+  boxed,
+  type Camera,
+  cameraFor,
+  type Drawn,
+  HOME,
+  type MapLayout,
+  type Spot,
+  zoomLimits,
+} from "./mapLayout.logic";
 
-export interface Camera {
-  k: number;
-  x: number;
-  y: number;
-}
 export type Level = "far" | "names" | "boxes";
 
-const HOME: Camera = { k: 1, x: 0, y: 0 };
 const calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 /**
@@ -32,6 +35,8 @@ export function useMapCamera(
   layout: MapLayout,
   width: number,
   cards: boolean,
+  /** What the user chose to have on it (`chosenOnMap`). */
+  of: string,
 ) {
   const camRef = useRef<Camera>(HOME);
   const movedRef = useRef<() => void>(() => {});
@@ -44,8 +49,7 @@ export function useMapCamera(
   }, [layout, width, cards]);
   const [view, setView] = useState({ level: "far" as Level, seen: "", home: true, k: 1 });
   const limits = useCallback(() => {
-    const { layout: l, cards: few } = now.current;
-    return few ? { min: 0.6, max: 2 } : { min: 0.7, max: l.boxesAt * 1.35 };
+    return zoomLimits(now.current.layout, now.current.cards);
   }, []);
 
   const apply = useCallback(
@@ -141,12 +145,18 @@ export function useMapCamera(
     [fly, limits],
   );
 
-  // Another number of machines, or another width: from the start.
+  const shown = useRef<Drawn | null>(null);
   useLayoutEffect(() => {
-    cancelAnimationFrame(flight.current);
-    aim.current = null;
-    apply(HOME);
-  }, [layout, apply]);
+    const was = shown.current;
+    const is = { of, width, height: layout.height };
+    shown.current = is;
+    const resized = was !== null && (was.width !== is.width || was.height !== is.height);
+    if (was?.of !== of || resized) {
+      cancelAnimationFrame(flight.current);
+      aim.current = null;
+    }
+    apply(cameraFor(camRef.current, was, is, limits()));
+  }, [layout, width, of, apply, limits]);
 
   useEffect(() => {
     const el = stageRef.current!;

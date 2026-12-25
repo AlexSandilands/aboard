@@ -139,13 +139,3 @@ export const SetMachineCliPathInput = z.object({
     .transform((p) => p || null),
 });
 export type SetMachineCliPathInput = z.infer<typeof SetMachineCliPathInput>;
-
-/** The newest `readAt` of a report's parts; null for one with none. */
-export function reportReadAt(report: MachineProviderReport): string | null {
-  let newest: string | null = null;
-  for (const part of ProviderReportPart.options) {
-    const at = report[part]?.readAt;
-    if (at && (!newest || at > newest)) newest = at;
-  }
-  return newest;
-}

@@ -87,6 +87,8 @@ Whatever closes this must not close out the owner. There is nobody else to let t
   permission.
 - `sign-in devices` can't tell a cookie from another sign-in setup, so it may list a device as able to manage that the
   server doesn't count. `sign-in allow` works all the same.
+- An older copy of the server brings back the devices of its time, with the permission. Started on another host with the same
+  sign-in setup, it may count one its owner no longer has, so signing in there gives nothing: `sign-in allow` does.
 - The machine page's switch goes by what the app says of itself, which nothing checks. The row says so and names the device.
 - Agents may still make and change recurring rules: what those make waits for approval.
 - **It doesn't contain a device completely.** One without the permission can approve tasks and start agents, and an agent

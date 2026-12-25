@@ -66,6 +66,7 @@ import {
 } from "../shell/settingsLayout";
 import {
   changedOn,
+  changedOnText,
   duplicateName,
   keepChoices,
   machineSkillLine,
@@ -73,6 +74,7 @@ import {
   showsMachines,
   skillGroups,
   skillOfTarget,
+  skillRow,
   skillRowId,
   usedBy,
 } from "./skills.logic";
@@ -80,12 +82,16 @@ import {
   DetailBody,
   DetailHeader,
   DetailSection,
+  SplitBack,
   SplitCard,
   SplitList,
   SplitListAction,
   SplitListGroup,
   SplitListItem,
 } from "./SplitCard";
+import { MachineRows, MachineRowsTools } from "./MachineRows";
+import { NO_ROW_SEARCH, type RowSearch } from "./machineRows.logic";
+import { useSplitDetail } from "./useSplitScroll";
 
 const NO_SKILLS: BoardSkill[] = [];
 const NO_SYNCS: MachineSkillSync[] = [];
@@ -129,6 +135,14 @@ export function SkillsSection() {
   const [picked, setPicked] = useState<string | null>(() =>
     skillOfTarget(decodeURIComponent(window.location.hash.slice(1))),
   );
+  const split = useSplitDetail(picked !== null);
+  const [search, setSearch] = useState(NO_ROW_SEARCH);
+  /** Null once the picked one is deleted. */
+  const open = (name: string | null) => {
+    setPicked(name);
+    if (name) split.open();
+    else split.back();
+  };
   // A link to one skill (search, a run's skill) picks it.
   const target = useSettingsNav((s) => s.scrollTarget);
   const [followed, setFollowed] = useState<number | null>(null);
@@ -136,6 +150,7 @@ export function SkillsSection() {
     setFollowed(target.nonce);
     const name = skillOfTarget(target.id);
     if (name) setPicked(name);
+    split.follow(name !== null);
   }
   const selected = pickedSkill(skills, picked);
 
@@ -151,57 +166,67 @@ export function SkillsSection() {
           }
         />
         <SplitCard
+          detailOpen={split.opened}
           list={
-            <SplitList label="Skills">
-              {skillGroups(skills).map((group) => (
-                <SplitListGroup key={group.source} label={group.label}>
-                  {group.skills.map((skill) => {
-                    const changed = skill.on ? changedOn(skill, syncs) : [];
-                    return (
-                      <SplitListItem
-                        key={skill.name}
-                        id={skillRowId(skill.name)}
-                        icon={<SkillTile source={skill.source} />}
-                        title={skill.name}
-                        subtitle={
-                          changed.length > 0 ? (
-                            <span className="text-warning-foreground">
-                              Changed on {changed.map((sync) => sync.machineName).join(", ")}
-                            </span>
-                          ) : (
-                            (skill.description ?? undefined)
-                          )
-                        }
-                        dimmed={!skill.on}
-                        selected={selected?.name === skill.name}
-                        onSelect={() => setPicked(skill.name)}
-                        trailing={
-                          <EditingControls>
-                            <Switch
-                              size="sm"
-                              aria-label={`${skill.name} on`}
-                              checked={skill.on}
-                              onCheckedChange={(on) => flip.mutate({ name: skill.name, on })}
-                            />
-                          </EditingControls>
-                        }
-                      />
-                    );
-                  })}
-                </SplitListGroup>
-              ))}
-              <EditingControls className="shrink-0">
-                <SplitListAction
-                  icon={<PlusIcon className="size-4" />}
-                  label="Add skill"
-                  onClick={() => setAdding(true)}
-                />
-              </EditingControls>
-            </SplitList>
+            <div ref={split.list}>
+              <SplitList label="Skills">
+                {skillGroups(skills).map((group) => (
+                  <SplitListGroup key={group.source} label={group.label}>
+                    {group.skills.map((skill) => {
+                      const changed = skill.on ? changedOn(skill, syncs) : [];
+                      return (
+                        <SplitListItem
+                          key={skill.name}
+                          id={skillRowId(skill.name)}
+                          icon={<SkillTile source={skill.source} />}
+                          title={skill.name}
+                          subtitle={
+                            changed.length > 0 ? (
+                              <span className="text-warning-foreground">{changedOnText(changed)}</span>
+                            ) : (
+                              (skill.description ?? undefined)
+                            )
+                          }
+                          dimmed={!skill.on}
+                          selected={selected?.name === skill.name}
+                          onSelect={() => open(skill.name)}
+                          trailing={
+                            <EditingControls>
+                              <Switch
+                                size="sm"
+                                aria-label={`${skill.name} on`}
+                                checked={skill.on}
+                                onCheckedChange={(on) => flip.mutate({ name: skill.name, on })}
+                              />
+                            </EditingControls>
+                          }
+                        />
+                      );
+                    })}
+                  </SplitListGroup>
+                ))}
+                <EditingControls className="shrink-0">
+                  <SplitListAction
+                    icon={<PlusIcon className="size-4" />}
+                    label="Add skill"
+                    onClick={() => setAdding(true)}
+                  />
+                </EditingControls>
+              </SplitList>
+            </div>
           }
         >
           {selected ? (
-            <SkillDetail key={selected.name} skill={selected} skills={skills} syncs={syncs} onPick={setPicked} />
+            <SkillDetail
+              key={selected.name}
+              skill={selected}
+              skills={skills}
+              syncs={syncs}
+              search={search}
+              onSearch={setSearch}
+              onPick={open}
+              onBack={split.back}
+            />
           ) : (
             <SettingsNote>Loading skills…</SettingsNote>
           )}
@@ -211,7 +236,7 @@ export function SkillsSection() {
         open={adding}
         onOpenChange={setAdding}
         onAdded={(name) => {
-          setPicked(name);
+          open(name);
           setAdding(false);
         }}
       />
@@ -295,13 +320,24 @@ function SkillDetail({
   skill,
   skills,
   syncs,
+  search,
+  onSearch,
   onPick,
+  onBack,
 }: {
   skill: BoardSkill;
   skills: readonly BoardSkill[];
   syncs: readonly MachineSkillSync[];
+  /** For the machines, once they are many. */
+  search: RowSearch;
+  onSearch: (search: RowSearch) => void;
   onPick: (name: string | null) => void;
+  onBack: () => void;
 }) {
+  const machines = useFleet().data?.machines;
+  const rows = syncs.map((sync) =>
+    skillRow(skill, sync, machines?.find((m) => m.id === sync.machineId)?.connection ?? "connecting"),
+  );
   const add = useAddSkill();
   const remove = useRemoveSkill();
   const uses = useUsedBy(skill.name);
@@ -324,6 +360,7 @@ function SkillDetail({
   };
   return (
     <DetailBody>
+      <SplitBack label="Skills" onBack={onBack} />
       <DetailHeader
         icon={<SkillTile source={skill.source} large />}
         title={skill.name}
@@ -379,9 +416,10 @@ function SkillDetail({
           title="Machines"
           info="Every machine gets the server's version. A built-in skill changed by hand on a machine is put right at the next sync; one of yours waits for you to choose."
         >
-          {syncs.map((sync) => (
-            <MachineSkillRow key={sync.machineId} sync={sync} skill={skill} />
-          ))}
+          <MachineRowsTools rows={rows} search={search} onSearch={onSearch} />
+          <MachineRows all={rows} rows={rows} search={search}>
+            {({ sync }) => <MachineSkillRow key={sync.machineId} sync={sync} skill={skill} />}
+          </MachineRows>
         </DetailSection>
       ) : null}
       <SkillTextDialog

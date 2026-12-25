@@ -37,6 +37,7 @@ import {
   type TaskDetail,
   type TaskSummary,
   type TrashedTask,
+  type Project,
 } from "@repo/contracts";
 import { useQueries, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo } from "react";
@@ -45,7 +46,12 @@ import { projectHasOrchestrateWork } from "~/components/sail/orchestrate.logic";
 import { followupEpicBranch } from "~/components/handoff/handoff.logic";
 import { deliverNotification } from "~/components/notifications/delivery";
 import { withCreated } from "~/components/notifications/notifications.logic";
-import { overridingProjects, type ProjectOverrideField } from "~/components/settings/shell/settingsScope.logic";
+import {
+  overridingProjects,
+  pageProject,
+  type ProjectOverrideField,
+  scopeProjects,
+} from "~/components/settings/shell/settingsScope.logic";
 import { ApiError, api, boardReady, eventsUrl } from "~/lib/api";
 import { boardKnown } from "~/lib/boardAddress";
 import { clockOf, type BoardClock } from "~/lib/boardClock.logic";
@@ -224,6 +230,18 @@ const hasRepositories = (board: BoardSnapshot) => board.projects.some((p) => p.r
 /** The board's project ids in lane order; re-renders only when they change. */
 export function useProjectIds(): ReadonlyArray<string> | undefined {
   return useQuery({ ...boardQuery, select: (board) => board.projects.map((p) => p.id) }).data;
+}
+
+/** The project the Projects page shows for a `?project=`, and whether it is General; re-renders only when they change. */
+export function usePageProject(requested: string | undefined): { project: Project; general: boolean } | null {
+  const select = useCallback(
+    (board: BoardSnapshot) => {
+      const project = pageProject(scopeProjects(board.projects), requested);
+      return project && { project, general: project.id === board.generalProjectId };
+    },
+    [requested],
+  );
+  return useQuery({ ...boardQuery, select }).data ?? null;
 }
 
 const NO_PROJECTS: never[] = [];

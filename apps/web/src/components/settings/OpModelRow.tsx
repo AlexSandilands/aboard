@@ -12,6 +12,7 @@ import {
 import { useUpdateSettings } from "~/state/mutations";
 import { useOperationSettings } from "~/state/queries";
 import { CONTROL_PICKER } from "./agents/SplitCard";
+import { NeedsProvider } from "./NeedsProvider";
 import { SettingsRow } from "./shell/settingsLayout";
 
 /** The model an operation runs on, in the section of Settings the operation belongs to. */
@@ -33,7 +34,11 @@ export function OpModelRow({ op, title, status }: { op: BoardOperationId; title:
           ) : (
             <span className="flex items-start gap-1.5">
               <CircleAlertIcon aria-hidden className="mt-0.5 size-3.5 shrink-0 text-warning/80" />
-              <span>{line.text}</span>
+              {line.providerFor === undefined ? (
+                <span>{line.text}</span>
+              ) : (
+                <NeedsProvider providerFor={line.providerFor} />
+              )}
             </span>
           )}
           {line.ok && line.note ? <span className="block text-muted-foreground/80">{line.note}</span> : null}

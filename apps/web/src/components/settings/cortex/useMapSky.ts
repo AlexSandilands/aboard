@@ -3,8 +3,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { drawCore, rgbOf } from "./drawCore";
 import { isWorking, type MachineView } from "./machines.logic";
-import { boxed, clearStretches, curveTo, type MapLayout, type Stretch } from "./mapLayout.logic";
-import type { Camera } from "./useMapCamera";
+import { boxed, type Camera, clearStretches, curveTo, type MapLayout, type Stretch } from "./mapLayout.logic";
 
 const noise = (i: number, salt: number) => {
   const v = Math.sin(i * 12.9898 + salt * 78.233) * 43758.5453;
