@@ -175,7 +175,14 @@ export function createBucketIntegration(deps: {
     try {
       database = await readDatabaseCopy({ dbPath: deps.dbPath, bucket: deps.bucket, store, startedAt, now: at });
       // An archived board's was closed, which writes the file as well.
-      if (!database.taken && !deps.readOnly) offerToLitestream(deps.dbPath);
+      if (!database.taken && !deps.readOnly) {
+        try {
+          offerToLitestream(deps.dbPath);
+        } catch (error) {
+          // Locked again, say: the next look offers it once more. The bucket itself was read.
+          log.warn(scrub(`[bucket] couldn't offer the database to Litestream: ${messageOf(error)}`));
+        }
+      }
       // Litestream is starting: the first copy is seconds away.
       if (database.lastCopiedAt === null && database.problem === null) nextDatabase = 0;
       else if (deps.readOnly && database.problem === null) nextDatabase = at.getTime() + ARCHIVED_DATABASE_EVERY_MS;

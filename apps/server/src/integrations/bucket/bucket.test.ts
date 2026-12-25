@@ -332,6 +332,21 @@ describe("the copy of the database", () => {
     db.close();
   });
 
+  it("is offered again at the next look when it is still locked, which is no trouble with the bucket", async () => {
+    const { bucket, dbPath } = setup();
+    const db = new DatabaseSync(dbPath);
+    db.exec("PRAGMA journal_mode = WAL; CREATE TABLE t (x); PRAGMA wal_checkpoint(TRUNCATE); BEGIN IMMEDIATE;");
+    const old = new Date("2026-01-01T00:00:00Z");
+    utimesSync(dbPath, old, old);
+    await bucket.pass();
+    expect(bucket.status().database.error).toBeNull();
+    expect(statSync(dbPath).mtimeMs).toBe(old.getTime());
+    db.exec("ROLLBACK");
+    await bucket.pass();
+    expect(statSync(dbPath).mtimeMs).not.toBe(old.getTime());
+    db.close();
+  });
+
   it("says when the bucket can't be read", async () => {
     const { bucket, fake } = setup();
     fake.state.refuse = "AccessDenied";

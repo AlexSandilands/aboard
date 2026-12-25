@@ -120,7 +120,7 @@ Either way:
   **Add machine**.
 - Work not committed or not pushed in Sail's worktrees and clones stays where it is, and the result lists it.
 - An old board's backup to GitHub isn't carried over: connect one for the whole server under **Settings › Backups**. The
-  result says which boards had one.
+  result says which repositories had one.
 
 What comes after depends on how they came:
 

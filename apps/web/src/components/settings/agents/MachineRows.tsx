@@ -59,7 +59,7 @@ export function MachineRows<R extends MachineRow>({
   const shown = rows.filter((row) => rowMatches(row, search));
   if (shown.length === 0) return <SettingsNote>No machine matches.</SettingsNote>;
   return (
-    <div className="relative max-h-112 overflow-y-auto overscroll-contain [&>*+*]:border-t [&>*+*]:border-border/60">
+    <div className="relative max-h-112 overflow-y-auto overscroll-contain [&>*+*]:border-t [&>*+*]:border-border/60 [&>[data-slot=settings-row]]:rounded-none">
       {shown.map(children)}
     </div>
   );

@@ -226,36 +226,33 @@ function ProviderDetail({
   return (
     <DetailBody>
       <SplitBack label="Providers" onBack={onBack} />
-      <EditingControls>
-        <DetailHeader
-          icon={<ProviderIcon id={id} className="size-6" />}
-          title={PROVIDERS[id].label}
-          subtitle={
-            !on ? (
-              "Switched off: nothing runs on it."
-            ) : list.length === 0 ? null : (
-              <StatusText line={headingLine(list)} />
-            )
-          }
-        />
-        <DetailSection
-          title={list.length > 1 ? "Machines" : "Connection"}
-          info={
-            t3
-              ? "T3 Code runs on each machine, and is paired once with a link it makes."
-              : "Each machine runs the command from its own PATH, unless you give it another path here."
-          }
-        >
-          {list.length === 0 ? (
-            <SettingsNote>
-              {loading ?? (
-                <>
-                  No machine yet: add one under <SettingsLink to="cortex">Cortex</SettingsLink>.
-                </>
-              )}
-            </SettingsNote>
-          ) : null}
-          <MachineRowsTools rows={rows} search={search} onSearch={onSearch} />
+      <DetailHeader
+        icon={<ProviderIcon id={id} className="size-6" />}
+        title={PROVIDERS[id].label}
+        subtitle={
+          !on ? "Switched off: nothing runs on it." : list.length === 0 ? null : <StatusText line={headingLine(list)} />
+        }
+      />
+      <DetailSection
+        title={list.length > 1 ? "Machines" : "Connection"}
+        info={
+          t3
+            ? "T3 Code runs on each machine, and is paired once with a link it makes."
+            : "Each machine runs the command from its own PATH, unless you give it another path here."
+        }
+      >
+        {list.length === 0 ? (
+          <SettingsNote>
+            {loading ?? (
+              <>
+                No machine yet: add one under <SettingsLink to="cortex">Cortex</SettingsLink>.
+              </>
+            )}
+          </SettingsNote>
+        ) : null}
+        <MachineRowsTools rows={rows} search={search} onSearch={onSearch} />
+        {/* Around the rows alone: searching them works on a board that takes no edits. */}
+        <EditingControls className="[&>*+*]:border-t [&>*+*]:border-border/50 [&>[data-slot=settings-row]]:rounded-none">
           <MachineRows all={rows} rows={rows} search={search}>
             {({ standing: s }) =>
               t3 ? (
@@ -266,15 +263,17 @@ function ProviderDetail({
               )
             }
           </MachineRows>
-          {on && notes.length > 0 ? (
-            <SettingsNote>
-              <span className="flex items-center gap-1">
-                Not held to every limit.
-                <InfoHover label="Which limits it isn't held to">{notes.join(" ")}</InfoHover>
-              </span>
-            </SettingsNote>
-          ) : null}
-        </DetailSection>
+        </EditingControls>
+        {on && notes.length > 0 ? (
+          <SettingsNote>
+            <span className="flex items-center gap-1">
+              Not held to every limit.
+              <InfoHover label="Which limits it isn't held to">{notes.join(" ")}</InfoHover>
+            </span>
+          </SettingsNote>
+        ) : null}
+      </DetailSection>
+      <EditingControls>
         {on ? <BoardAccess id={id} list={list} needsUpdate={needsUpdate} search={search} /> : null}
         {on ? <InTheApp id={id} settings={settings} /> : null}
       </EditingControls>
