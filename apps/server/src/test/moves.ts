@@ -21,15 +21,24 @@ const listens = (port: number) =>
     probe.listen(port, "127.0.0.1", () => probe.close(() => resolve(true)));
   });
 
+/** The ports given in this process, over all its test files. */
+const givenPorts = new Set<number>();
+
 /**
  * A port nothing listens on, for a server that needs to know its port before it starts or to start again on it. Not one
  * the system picks (`listen(0)`): it gives those to outgoing connections too (from 32768 on Linux, 49152 on Windows and
  * macOS), so one made by a test running beside this could take the port before the server binds it, or while it restarts.
+ * Never one given before: `fetch` keeps connections by address, and may use one to a server an earlier test stopped for
+ * the next server on its port, which fails with a reset (#349).
  */
 export async function freePort(): Promise<number> {
   for (let attempt = 1; attempt <= 50; attempt += 1) {
     const port = randomInt(20_000, 32_000);
-    if (await listens(port)) return port;
+    if (givenPorts.has(port)) continue;
+    if (await listens(port)) {
+      givenPorts.add(port);
+      return port;
+    }
   }
   throw new Error("Found no free port between 20000 and 32000");
 }
