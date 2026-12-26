@@ -119,16 +119,16 @@ const ROW_SHOWN = 120;
  * How far the board has to scroll down for a row to stay where it was when the strips changed: rows above it hold other
  * cards now, so they are taller or shorter. The row itself may have become too short to reach what was on screen of it.
  * Then its end is kept instead: under the pointer that holds a card over it, or else in sight below `edge`, where the
- * sticky headers end.
+ * sticky headers end. Never lower than its end was, so a row that didn't get shorter stays exactly where it was.
  */
 export function rowShift(
-  was: number,
+  was: { top: number; height: number },
   now: { top: number; height: number },
   keep: { pointerY: number } | { edge: number },
 ): number {
-  const lowest =
-    "pointerY" in keep ? keep.pointerY + ROW_END - now.height : Math.min(keep.edge, keep.edge + ROW_SHOWN - now.height);
-  return now.top - Math.max(was, lowest);
+  const end = Math.min(was.top + was.height, "pointerY" in keep ? keep.pointerY + ROW_END : keep.edge + ROW_SHOWN);
+  const lowest = "pointerY" in keep ? end - now.height : Math.min(keep.edge, end - now.height);
+  return now.top - Math.max(was.top, lowest);
 }
 
 /** The column a task's card is in, or null for an epic with a band (its header spans columns) or a card not shown. */

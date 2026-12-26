@@ -41,12 +41,15 @@ interface OpenOptions {
 interface Anchor {
   element: HTMLElement;
   top: number;
+  height: number;
   pointerY?: number;
   at: number;
 }
 
 /** An anchor is for the commit right after it was set; one that came to nothing must not hold a later one. */
 const ANCHOR_MS = 200;
+/** How long the anchor's row is held once the columns have changed: until the cards now on screen have been drawn. */
+const HOLD_MS = 500;
 
 interface StripsState {
   layout: StripState;
@@ -114,8 +117,16 @@ export function useColumnStrips(input: {
     const cell = element?.closest<HTMLElement>("[data-board-cell]");
     // The stuck priority lane stays put anyway, and what is under it wouldn't.
     if (!cell || cell.closest("[data-stuck]")) return;
-    anchor.current = { element: cell, top: cell.getBoundingClientRect().top, pointerY, at: performance.now() };
+    const { top, height } = cell.getBoundingClientRect();
+    anchor.current = { element: cell, top, height, pointerY, at: performance.now() };
   }, []);
+  const hold = useRef<(() => void) | null>(null);
+  /** Ends the hold on the anchor's row, for something else that scrolls the board. */
+  const letGo = useCallback(() => {
+    hold.current?.();
+    hold.current = null;
+  }, []);
+  useLayoutEffect(() => letGo, [letGo]);
 
   // Runs with every render of the board, since what an anchor waits for may turn out to change nothing. Before the
   // effects that set one: theirs is for the commit after this one.
@@ -123,7 +134,8 @@ export function useColumnStrips(input: {
     const held = anchor.current;
     anchor.current = null;
     if (!held || !scrollRef.current || !headerRef.current || performance.now() - held.at > ANCHOR_MS) return;
-    keepInPlace(scrollRef.current, headerRef.current, held);
+    letGo();
+    hold.current = holdInPlace(scrollRef.current, headerRef.current, held);
   });
 
   // Where the board is held while its columns change: at the open task's row (or the one's just closed), or else at the
@@ -136,7 +148,7 @@ export function useColumnStrips(input: {
     const id = lastTaskId.current;
     const card = id && scroller.querySelector<HTMLElement>(`[data-task-card="${CSS.escape(id)}"]`);
     anchor.current = null;
-    if (card && onScreen(card, scroller)) setAnchor(card);
+    if (card && onScreen(card, scroller, header)) setAnchor(card);
     if (!anchor.current) setAnchor(firstRow(scroller, header));
   }, [scrollRef, headerRef, setAnchor]);
   const openTaskChanged = useEffectEvent(() => {
@@ -220,9 +232,10 @@ export function useColumnStrips(input: {
   }, [strips, scrollRef, headerRef]);
 
   const release = useCallback(() => {
+    letGo();
     headerRef.current?.style.removeProperty("margin-bottom");
     headerRef.current?.parentElement?.style.removeProperty("padding-bottom");
-  }, [headerRef]);
+  }, [headerRef, letGo]);
 
   // A card in a strip is hidden, so it can't keep the keyboard's place: its column's button takes it.
   const focusStrip = useCallback(
@@ -246,15 +259,15 @@ export function useColumnStrips(input: {
     foldColumn,
     focusStrip,
     foldable: (status: TaskStatus) => canFold(layout, status),
+    letGo,
     release,
   };
 }
 
-/** Whether any of a card is between the board's edges. */
-function onScreen(card: HTMLElement, scroller: HTMLElement): boolean {
-  const rect = card.getBoundingClientRect();
-  const box = scroller.getBoundingClientRect();
-  return rect.height > 0 && rect.bottom > box.top && rect.top < box.bottom;
+/** Whether any of a card is between the sticky headers and the board's end. */
+function onScreen(card: HTMLElement, scroller: HTMLElement, header: HTMLElement): boolean {
+  const { top, bottom, height } = card.getBoundingClientRect();
+  return height > 0 && bottom > stickyEdge(scroller, header) && top < scroller.getBoundingClientRect().bottom;
 }
 
 /** Where the sticky headers end: the columns' own, and the priority lane while it is stuck under it. */
@@ -287,19 +300,49 @@ function scrollIntoRow(scroller: HTMLElement, column: HTMLElement) {
 }
 
 /**
+ * Keeps an anchor in place while the cards around it are drawn. A card that hasn't been on screen counts at an estimated
+ * height (its `contain-intrinsic-size`), as in a column that was a strip until now, so the rows change height again right
+ * after the commit. Any other scroll ends the hold. The browser's own anchoring is off meanwhile: it may choose another
+ * row, and its scrolls would look like someone else's. Returns what ends it.
+ */
+function holdInPlace(scroller: HTMLElement, header: HTMLElement, held: Anchor): () => void {
+  keepInPlace(scroller, header, held);
+  let at = scroller.scrollTop;
+  scroller.style.overflowAnchor = "none";
+  // Called after layout and before paint, so the board is never seen with the row out of place.
+  const observer = new ResizeObserver(() => {
+    const now = scroller.scrollTop;
+    // A board that got shorter is moved back to its new end, which isn't a scroll.
+    const clamped = now < at && now >= scroller.scrollHeight - scroller.clientHeight - 1;
+    if (Math.abs(now - at) > 1 && !clamped) return stop();
+    keepInPlace(scroller, header, held);
+    at = scroller.scrollTop;
+  });
+  observer.observe(header.parentElement!);
+  const stop = () => {
+    observer.disconnect();
+    window.clearTimeout(timer);
+    scroller.style.removeProperty("overflow-anchor");
+  };
+  const timer = window.setTimeout(stop, HOLD_MS);
+  return stop;
+}
+
+/**
  * Scrolls the board so an anchor is where it was. At either end there may be too little to scroll: under a held card
  * the difference is made up with space above or below the lanes, until the drag ends.
  */
-function keepInPlace(scroller: HTMLElement, header: HTMLElement, { element, top, pointerY }: Anchor) {
+function keepInPlace(scroller: HTMLElement, header: HTMLElement, { element, top, height, pointerY }: Anchor) {
   const now = element.getBoundingClientRect();
   if (now.height === 0) return;
-  const shift = rowShift(top, now, pointerY === undefined ? { edge: stickyEdge(scroller, header) } : { pointerY });
+  const keep = pointerY === undefined ? { edge: stickyEdge(scroller, header) } : { pointerY };
+  const shift = rowShift({ top, height }, now, keep);
   const before = scroller.scrollTop;
   scroller.scrollTop += shift;
   const short = shift - (scroller.scrollTop - before);
   if (pointerY === undefined || Math.abs(short) < 1) return;
   if (short < 0) {
-    header.style.marginBottom = `${-short}px`;
+    header.style.marginBottom = `${Number.parseFloat(getComputedStyle(header).marginBottom) - short}px`;
     return;
   }
   const content = header.parentElement!;

@@ -485,6 +485,7 @@ function BoardContent({ board, projectFilter }: { board: BoardSnapshot; projectF
     foldColumn,
     focusStrip,
     foldable,
+    letGo: letGoOfRow,
     release: releaseHeldRow,
   } = useColumnStrips({
     scrollRef,
@@ -910,10 +911,12 @@ function BoardContent({ board, projectFilter }: { board: BoardSnapshot; projectF
         // Consumed first, so a board that remounts within the window doesn't scroll again.
         useReveal.getState().consumeReveal(reveal.nonce);
         const card = scrollRef.current?.querySelector(cardSelector);
-        if (card) revealCard(scrollRef.current!, columnHeaderRef.current, card);
+        if (!card) return;
+        letGoOfRow();
+        revealCard(scrollRef.current!, columnHeaderRef.current, card);
       }
     }
-  }, [reveal, lanes, collapsedEpics, strips, openColumn, selectedTaskId, handleToggleCollapsed, tasksById]);
+  }, [reveal, lanes, collapsedEpics, strips, openColumn, letGoOfRow, selectedTaskId, handleToggleCollapsed, tasksById]);
 
   if (board.projects.length === 0) return <NoProjects />;
 

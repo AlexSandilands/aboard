@@ -140,7 +140,9 @@ from collapsing, which shows fewer cards and is saved; strips aren't saved.
   opened (`withOpenTask`, `withStripCount`).
 - **Nothing jumps.** Every change of columns changes the height of the rows, so the board scrolls to keep one where it
   was (`keepInPlace`): the row of the strip that was pressed, the open task's, or else the first on screen. When a row taller
-  than the window becomes too short for that, its end stays in sight instead (`rowShift`).
+  than the window becomes too short for that, its end stays in sight instead (`rowShift`). The row is held for half a
+  second, or until something else scrolls the board (`holdInPlace`): cards count at an estimated height until they have
+  been on screen, so a column that was a strip until now changes the rows' height once more as it is drawn.
 - **Focus.** When a focused card's column shrinks, or a card is dropped on a strip by keyboard, the focus goes to that
   strip's button in the header.
 - **The open task's column opens too**, so clicking a Done card doesn't put that card away.
