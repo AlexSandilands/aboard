@@ -111,6 +111,12 @@ query and mapping are `githubSnapshot.ts`):
 - **Right away.** A PR link added over REST or MCP is read at once (`prLinked` → `pollLink`, which honours **Keep pull requests up to date**). When a task panel opens, and every 20 s while it stays open and visible, the web calls
   `POST /api/tasks/:id/view` (`useTaskView`): the server reads the task's PR links that were last read more than 15 s ago
   and treats the task as open for 40 s, so its PRs are hot even if they're otherwise warm.
+- **After a merge.** A merge changes whether the other PRs into the same branch still merge cleanly, and GitHub works that
+  out anew only when asked, answering `unknown` until it has. So when a read finds a PR just merged, whoever merged it, the
+  open PRs into its base (and those stacked on it, `sharesBase`) are read 2 seconds later, and the ones still `unknown`
+  again after 5, 15, 30 and 60 seconds more (`AFTER_MERGE_READS_MS`); then they are left to their tier. Another merge
+  into the same base starts this over, so a run of merges costs one set of reads. Low on requests, it stops. Sail
+  looks again after each read.
 - **Back-off.** A PR GitHub can't find, or a host that answered with a rate limit or a refused token, is left alone
   for the warm interval (2 minutes) rather than asked again every tick.
 - A PR GitHub can't find comes back as an error on its alias; the rest of the batch is stored, and
@@ -440,7 +446,7 @@ still unknown, one merge mustn't finish a task whose other PR is open.
 | `apps/server/src/integrations/git/githubStatus.ts`           | `gh --version` and `gh auth status`, a rate-limited login confirmed with `gh api rate_limit`, the 30 s re-read while a host is unreachable |
 | `apps/server/src/integrations/git/githubRateLimits.ts`       | The rate-limit headers per host and resource, the board's share, the low-water mark |
 | `packages/contracts/src/gitHosts.ts`                     | Host kind definitions (`GITHUB_HOST`) and `GitHostStatus`       |
-| `apps/server/src/integrations/git/prPolling.ts`              | `prTier`, `prIsDue`: how often each PR is read                  |
+| `apps/server/src/integrations/git/prPolling.ts`              | `prTier`, `prIsDue`: how often each PR is read; `AFTER_MERGE_READS_MS`               |
 | `apps/server/src/integrations/git/gh.ts`                     | Running `gh`                                                    |
 | `apps/server/src/integrations/index.ts`                  | Starts the integrations, `refreshLink`, `mergePr`, `mergeTaskPr` |
 | `apps/server/src/integrations/git/mergeTaskPr.ts`            | `merge_task_pr`'s checks and merge into the default branch      |

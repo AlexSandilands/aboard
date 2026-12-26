@@ -157,8 +157,11 @@ Engine-wide settings are one `sailEngine` key in the `settings` table, and Pause
 
 | Setting                 | Default                        | Meaning                                                                                                  |
 | ----------------------- | ------------------------------ | -------------------------------------------------------------------------------------------------------- |
-| `maxConcurrent`         | 1                              | Sail's open agent runs at once (not a machine-wide limit)                                                |
+| `maxConcurrent`         | 5                              | Sail's open agent runs at once (not a machine-wide limit)                                                |
 | `agentDefaults`         | auto, 60 min, T3's default     | What agent automations run with unless they override it ([below](#agent-defaults))                       |
+
+Changing any of them stores them all. So a server whose user never changed one follows the default, which was 1 for
+`maxConcurrent` before #404, and any other keeps the number stored, even one stored along with another setting.
 
 Nothing limits what a run or a day may cost, or when agents run: only the timeout stops a run. The budgets, the daily
 run and spend caps and quiet hours were removed (migration 112): people only raised them.
@@ -208,7 +211,15 @@ the pause, so a restore never lifts it.
 
 The engine (`apps/server/src/sail/engine.ts`) runs a pass a second after a burst of board events, every
 60 seconds, and when Sail settings change. PR and T3 thread snapshots reach it as `task.upserted` events,
-so they need no hook of their own. Events published while the engine itself writes start no pass. A pass:
+so they need no hook of their own. Events published while the engine itself writes start no pass.
+
+A wait whose end is known gets a pass right then, so the 60 seconds are only a safety net. A `check` that holds
+something back until a time says so with `CheckContext.wakeAt`: the two minutes Review PRs leaves a PR after a push and its
+45-minute limit on a busy agent (`prAgentWait`'s `until`), and the wait for checks on a PR that has none
+(`checksWaitEnds` in `mergeGate.ts`). A rate limit's reset does too. The engine keeps only the earliest time asked for:
+the pass it starts asks again for the waits that still stand. A PR read that changes nothing on the board publishes no
+event, so the poller asks for a pass itself where Sail may be waiting for it (`SailEngine.wake`,
+[reads after a merge](github-prs.md#polling)). A pass:
 
 1. Stops if paused.
 2. For each automation, works out the projects where it's on or has an epic it's on for (and whether it's on for
@@ -1663,9 +1674,11 @@ the cap. Off until switched on. The headline automation: it starts an agent on a
   run stays `running` and holds a concurrency slot.
 - **The cap counts working agents.** A T3 run ends once the thread has started (so a restart strands nothing), which
   would free its slot at once. So `check` also counts `workingAgents`: tasks In Progress, In Review (the agent runs
-  its review loop there) or still Planned (the thread hasn't moved them yet) whose latest Start planned run began a T3 thread (the run's `threadUrl`, whatever the run's
+  its review loop there) or still Planned (the thread hasn't moved them yet) whose latest Start planned or Task sessions run began a T3 thread (the run's `threadUrl`, whatever the run's
   outcome: one that failed at the grace period may still move the task) that is `working`, `waiting` (subagents still
-  going), `input` or `approval` in its snapshot, and not settled or archived. `check` drops candidates that already
+  going), `input` or `approval` in its snapshot, and not settled or archived. Once the task is out for review
+  (`outForReview`: in Review, with an open PR that isn't a draft and no local round going), a `waiting` thread only
+  watches its PR and takes no slot (`agentTakesPlace`); it takes one again when it goes on working or asks you something. `check` drops candidates that already
   have a run (a failed or still-starting task would otherwise use up the room of those below it) and returns only as
   many as `maxConcurrent` leaves after those and the engine's running runs. A snapshot only counts as
   evidence when it was taken after the run ended (the launch-time poll sees a thread that hasn't run yet, "idle"). A
@@ -2242,13 +2255,17 @@ so the model is the run's model ([Models](#models)) when its T3 model is ready, 
   starting with a `git fetch` in the project's checkout. Fetches side by side in one checkout race for its ref locks
   and all but one fail ("Workspace preparation failed during provision worktree: … git fetch origin failed"), and the
   engine doesn't await agent actions, so every launch of a pass would start together. So each launch holds the
-  repository's gate (`sail/repoGate.ts`, keyed by the project folder) from the launch until T3's shell shows the
+  repository's gate (`sail/repoGate.ts`, keyed by the git folder a checkout shares with its worktrees, `refsKey`) from the launch until T3's shell shows the
   thread with a run that is past `preparing` (`threadWorkspace`, every 2 s), for up to three minutes (`T3_PREPARE_MS`;
   then the gate is let go and the run carries on), twice that when the preparation is retried. The headless runner's
-  worktree fetch takes the same gate (`gateFetches`). A runner has one gate for the machine, which every board's store
+  worktree fetch takes the same gate (`gateFetches`), and so do the base-merge check's and the making of an epic's
+  branch at a start (`ensureEpicBranch`, its push included). A runner has one gate for the machine, which every board's store
   shares (`runnerHost.repoGate`, made in `fleet/runner/stores.ts`), so two boards' runs in one checkout fetch in turn. What the user asks for doesn't, since a hold can last minutes:
-  launches from the dialog and `start_task_thread`, and an epic's branch (`ensureEpicBranch`). A wait for an
+  launches from the dialog and `start_task_thread`, sessions, and switching an epic to its own branch. A wait for an
   unreachable T3 lets the gate go meanwhile.
+- **A fetch that meets a locked ref is tried again** after 0.25, 1 and 3 seconds (`retryLockedFetches`), only when git says
+  it "cannot lock ref". The fetches outside the gate need it, and those inside it can still meet one of them. T3's own fetch
+  has the retry below.
 - **A failed preparation is retried once.** When the thread's run goes `failed` during that wait, the runner asks T3
   to prepare it again in the same thread (`retryPreparation`: T3's `prepared-run.retry` command, id
   `sail-<runId>-retry`), still holding the gate, so the link and thread stay. The shell may still show the old
@@ -3446,7 +3463,7 @@ while the key is set at that scope) removes the key so it inherits.
 | `apps/server/src/sail/worktrees.ts`, `cleanup.ts`                                                                                       | Headless runs' worktrees and their removal                                                                                                                                                               |
 | `apps/server/src/sail/pushGuard.ts`                                                                                                     | The push guard of a worktree and of a run with no task: the config and folder guards, the probe that picks one, the hash check                                                                           |
 | `apps/server/src/sail/pushCheck.ts`                                                                                                     | The push check after a run: the clone's reflog, pushes to the default branch and rewrites of the run's branch                                                                                            |
-| `apps/server/src/sail/repoGate.ts`                                                                                                      | One `git fetch` per repository at a time: Sail's T3 launches and headless worktrees                                                                                                                      |
+| `apps/server/src/sail/repoGate.ts`                                                                                                      | One `git fetch` per repository at a time for what Sail starts, and the retry on a locked ref                                                                                                              |
 | `apps/server/src/integrations/agents/headlessAgent.ts`                                                                                         | `claude -p` arguments for agent runs, the push deny rules, the outcome, `HeadlessDriver` and `DriverRunJob`                                                                                              |
 | `apps/server/src/integrations/agents/headlessDrivers.ts`                                                                                       | The Codex, Copilot CLI and Antigravity drivers, capabilities and the fallback to Claude Code                                                                                                             |
 | `apps/server/src/integrations/acp/`                                                                                                     | The ACP client (`client.ts`), the conversation driver (`driver.ts`) and Antigravity's profile and hook (`antigravity.ts`)                                                                                |
@@ -3482,7 +3499,7 @@ while the key is set at that scope) removes the key so it inherits.
 | `apps/server/src/sail/automations/mergeIntoMain.ts`                                                                                     | Merge ready PRs' Into main: candidates one per repository, the hold notice and the merge through `mergeAutoMergeTask`                                                                                    |
 | `apps/server/src/sail/automations/whyNotMerging.ts` | Why a task flagged **merge it** isn't merging, for its detail |
 | `apps/server/src/sail/epicBranch.ts`                                                                                                    | `ensureEpicBranch`: making an epic's integration branch on origin                                                                                                                                        |
-| `packages/contracts/src/sail/runThreads.ts`                                                                                                  | `t3RunWorking`: whether a T3 thread a run handed work to is still working on it, for Start planned, Fix PRs and the PR row                                                                               |
+| `packages/contracts/src/sail/runThreads.ts`                                                                                                  | `t3RunWorking`: whether a T3 thread a run handed work to is still working on it, for Fix PRs and the PR row; `agentTakesPlace`: whether it takes a slot                                                                               |
 | `apps/server/src/sail/threads.ts`                                                                                                       | `threadSeen`: whether the live poll has seen a thread lately                                                                                                                                             |
 | `packages/contracts/src/reviews/prReview.ts`                                                                                                    | The review verdict, `PrReviewRunOutput`, `currentPrReview`, the threshold rules, the header; reviewer slots, `resolvePrReviewers`, `prReviewsAtHead` and the combined verdict                            |
 | `apps/server/src/integrations/git/githubHost.ts`                                                                                            | GitHub's `postReview` (the comment review, with its head check and inline fallback), `ensurePr`, `setPrBody`, review threads and `agentHints` (the fix prompt's `gh` commands)                           |
