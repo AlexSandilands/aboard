@@ -157,6 +157,9 @@ export const useRename = () =>
   the user asked for (`WhereEdit`), not the writes it came to at the click. `shows` is asked again for every queued
   change of the same order as each is sent. Its `read` gives the data with only the changes before it, so a refused one
   is in none of them.
+- **A change that takes several requests commits each one** as it is answered (`savedPart`). A later one can be refused,
+  and the next change in the queue starts from what the earlier ones saved: every query they are in, not only the one
+  they answered with.
 - **Don't put the answer of an action in one of these queries** when it can be older than a change saved meanwhile (Run
   now and Propose on a checklist): invalidate the query and stay busy until it is read.
 - **Moving a card is one of these** (`moveTaskWrite`). It shows inside `mutate`, so a dropped card renders in its new slot

@@ -1,5 +1,13 @@
-import { type SailConfig, type SailMode, type SailModeRow, type SailScopeEntry, whereInput } from "@repo/contracts";
-import { MutationObserver, QueryClient } from "@tanstack/react-query";
+import {
+  type SailConfig,
+  type SailMode,
+  type SailModeRow,
+  type SailScopeEntry,
+  whereInput,
+  whereOnEverywhere,
+  whereProject,
+} from "@repo/contracts";
+import { MutationObserver, QueryClient, QueryObserver } from "@tanstack/react-query";
 import { beforeEach, expect, it, vi } from "vitest";
 import {
   boardSourceOn,
@@ -227,3 +235,47 @@ it("measures a project's switch against the board as it is, not as a refused cha
   expect(sent[1]).toMatchObject({ path: "/api/sail/projects/p/x", mode: "on" });
   expect([boardSourceOn(now(), "ownPrs"), sourceOn(now(), "p", "ownPrs")]).toEqual([false, true]);
 });
+
+it.each(["after it is refused", "before that"])(
+  "starts the next switch from the part of one that was saved, with an older read landing %s",
+  async (when) => {
+    const row = (id: string | null, mode: SailMode) =>
+      ({ automation: "x", scopeKind: id === null ? "board" : "project", scopeId: id, mode }) as SailModeRow;
+    const before = [row("off", "off")];
+    client.setQueryData(queryKeys.sailModes, before);
+    for (const id of [null, "off", "follows"]) client.setQueryData(queryKeys.sailScope(id), entries({}));
+    const reads: ((rows: SailModeRow[]) => void)[] = [];
+    const queryFn = () => new Promise<SailModeRow[]>((answer) => reads.push(answer));
+    const stop = new QueryObserver(client, {
+      queryKey: queryKeys.sailModes,
+      queryFn,
+      staleTime: Infinity,
+      retry: false,
+    }).subscribe(() => {});
+    void client.invalidateQueries({ queryKey: queryKeys.sailModes, exact: true });
+    expect(reads).toHaveLength(1);
+
+    const projects = ["off", "follows"].map((id) => ({ id, title: id }));
+    const inputOf = (read: ReadBefore) => whereInput(read<SailModeRow[]>(queryKeys.sailModes)!, "x", projects, []);
+    const save = make(whereWrite(client, "x"));
+    save((read) => whereOnEverywhere(inputOf(read)));
+    save((read) => whereProject(inputOf(read), "follows", false));
+    await settle();
+    expect(sent.map((s) => [s.path, s.mode])).toEqual([["/api/sail/board/x", "on"]]);
+    sent[0]!.answer({});
+    await settle();
+    expect(sent[1]).toMatchObject({ path: "/api/sail/projects/off/x", mode: "inherit" });
+    // From before the board was on.
+    if (when === "before that") reads[0]!(before);
+    await settle();
+    sent[1]!.refuse();
+    await settle();
+    if (when !== "before that") reads[0]!(before);
+    await settle();
+
+    expect(sent[2]).toMatchObject({ path: "/api/sail/projects/follows/x", mode: "off" });
+    const now = inputOf((key) => client.getQueryData(key));
+    expect([now.board, ...now.projects.map((p) => p.mode)]).toEqual(["on", "off", "off"]);
+    stop();
+  },
+);

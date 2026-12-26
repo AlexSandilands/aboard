@@ -8,7 +8,7 @@ import type {
 } from "@repo/contracts";
 import type { QueryClient, QueryKey } from "@tanstack/react-query";
 import { api } from "~/lib/api";
-import { type AtOnce, patchServerCopy, type ReadBefore, serverCopyOf, type Shown } from "./optimistic";
+import { type AtOnce, patchServerCopy, type ReadBefore, savedPart, serverCopyOf, type Shown } from "./optimistic";
 import { queryKeys } from "./queryKeys";
 import { type ScopeConfigEdit, type ScopeEdit, scopeKeyOf, shownScopeEdits } from "./shownChanges.logic";
 
@@ -70,8 +70,15 @@ async function putScope(
     sentConfigs.set(edit, body.config);
   }
   const entries = await api<SailScopeEntry[]>(scopeSettingPath(target, automation), { method: "PUT", body });
-  // The next save is built from this, also when a later PUT of the same edit is refused. Only this automation's: the
-  // others are saved at the same time, so theirs can be older here than what is known.
+  // The next save is built from this, its switch too, also when a later PUT of the same edit is refused.
+  const { config: sent } = body;
+  savedPart(
+    client,
+    shownScopes(client, (key) => serverCopyOf(client, key), automation, [
+      { edit, target, mode, config: sent && (() => sent) },
+    ]),
+  );
+  // Only this automation's: the others are saved at the same time, so theirs can be older here than what is known.
   const now = entries.find((e) => e.automation === automation);
   patchServerCopy<SailScopeEntry[]>(client, scopeKeyOf(target), (known) =>
     known.map((e) => (now && e.automation === automation ? now : e)),

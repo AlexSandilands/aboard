@@ -121,6 +121,11 @@ class Overlay {
     }
   }
 
+  /** The server has a part of a write whose rest is still being saved, and may yet be refused. */
+  savedPart(shows: Shown[]): void {
+    this.saved({ shows, ask: null, answered: new Set() });
+  }
+
   /** The server doesn't have it: what it last said shows again, with the writes that are still on their way. */
   failed(write: Write): void {
     this.writes.delete(write);
@@ -379,6 +384,12 @@ export function patchServerCopy<T>(client: QueryClient, queryKey: QueryKey, chan
   if (overlays.get(client)?.patchServer(queryKey, change as Shown["change"])) return;
   client.setQueryData<T>(queryKey, (data) => (data === undefined ? data : change(data)));
 }
+
+/**
+ * For a change that takes several requests: the server has what `shows` says, whatever becomes of the rest. The next
+ * change starts from it, and a read that began before it can't take it back.
+ */
+export const savedPart = (client: QueryClient, shows: Shown[]): void => overlayOf(client).savedPart(shows);
 
 /** What the server last said of a query, for a save that has to send more than its own change. */
 // oxlint-disable-next-line typescript/no-unnecessary-type-parameters -- names what the key holds, as getQueryData does
