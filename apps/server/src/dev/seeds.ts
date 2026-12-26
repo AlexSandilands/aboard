@@ -2132,6 +2132,15 @@ const epics: Scenario = (s) => {
       });
     }
   };
+  let sessionCount = 500;
+  const addSessions = (taskId: string) => {
+    for (const n of [1, 2, 3]) {
+      const sessionId = `00000000-0000-4000-8000-${String((sessionCount += 1)).padStart(12, "0")}`;
+      const agentSession = { harness: "claude-code" as const, sessionId, cwd: "/home/you/work/storefront" };
+      const link = s.links.add(taskId, { agentSession, label: `Attempt ${n}` }, AGENT);
+      s.links.setSnapshot(link.id, { status: n === 2 ? "busy" : "not_running", inApp: false });
+    }
+  };
   const addPr = (taskId: string, number: number, snapshot: Pick<PrSnapshot, "state" | "headRef">) => {
     const link = s.links.add(taskId, { value: `https://github.com/acme/storefront/pull/${number}` }, AGENT);
     s.links.setSnapshot(link.id, {
@@ -2152,12 +2161,7 @@ const epics: Scenario = (s) => {
   const asking = addTask(s, project.id, { title: "Five sessions, the oldest one asking", status: "in_progress" });
   addThreads(asking, 5, true);
   const cli = addTask(s, project.id, { title: "Three CLI sessions", status: "in_progress" });
-  for (const n of [1, 2, 3]) {
-    const sessionId = `00000000-0000-4000-8000-${String(500 + n).padStart(12, "0")}`;
-    const agentSession = { harness: "claude-code" as const, sessionId, cwd: "/home/you/work/storefront" };
-    const link = s.links.add(cli, { agentSession, label: `Attempt ${n}` }, AGENT);
-    s.links.setSnapshot(link.id, { status: n === 2 ? "busy" : "not_running", inApp: false });
-  }
+  addSessions(cli);
 
   const long = "that keeps every saved cart, address and voucher in step across devices";
   const all: TaskStatus[] = ["backlog", "planned", "in_progress", "review", "done"];
@@ -2179,12 +2183,14 @@ const epics: Scenario = (s) => {
     if (delivery === "merged") {
       addPr(created.id, 100 + created.number, { state: "merged", headRef: epicBranchName(created) });
     }
+    return created.id;
   };
   epic(`Five columns ${long}`, all, 8, "integration", 3);
   epic(`Two columns ${long}`, ["in_progress", "review"], 8, "integration");
   epic("Two columns, two links", ["planned", "in_progress"], 2, "main");
   epic(`One column ${long}`, ["review"], 8, "integration");
   epic("One column, no links", ["planned"], 0, "integration");
+  addSessions(epic("One column, CLI sessions", ["backlog"], 0, "integration"));
   epic(`Waiting for its merge ${long}`, ["done"], 8, "integration");
   epic("Merged, with a task added since", ["in_progress", "done"], 2, "merged");
   epic(`Merged and finished ${long}`, ["done"], 8, "merged");
