@@ -284,7 +284,7 @@ function MoveWindow({
             </Button>
           ) : null}
           {can.retry ? (
-            <Button size="sm" variant="outline" disabled={retry.isPending} onClick={() => retry.mutate(move.id)}>
+            <Button size="sm" variant="outline" busy={retry.isPending} onClick={() => retry.mutate(move.id)}>
               Try again now
             </Button>
           ) : null}
@@ -312,7 +312,7 @@ function MoveWindow({
             <Button
               size="sm"
               variant="outline"
-              disabled={dismiss.isPending}
+              busy={dismiss.isPending}
               onClick={() => dismiss.mutate(move.id, { onSuccess: onClose })}
             >
               Dismiss
@@ -344,7 +344,7 @@ function Arrived({ arrived, onStarted }: { arrived: ArrivedServerView; onStarted
         }
         action={
           arrived.canMoveBack ? (
-            <Button size="sm" variant="outline" disabled={start.isPending} onClick={() => setAsking(true)}>
+            <Button size="sm" variant="outline" busy={start.isPending} onClick={() => setAsking(true)}>
               <Undo2Icon /> Move back…
             </Button>
           ) : (

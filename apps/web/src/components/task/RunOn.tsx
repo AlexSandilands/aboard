@@ -267,16 +267,14 @@ export function StuckHandOverButton({ task }: { task: RunOnTask & Pick<TaskSumma
   const [machine] = machines;
   if (machine && machines.length === 1) {
     return (
-      <Button size="xs" variant="outline" title={title} disabled={handOver.isPending} onClick={() => give(machine.id)}>
-        {handOver.isPending ? <Spinner size="xs" /> : null}
+      <Button size="xs" variant="outline" title={title} busy={handOver.isPending} onClick={() => give(machine.id)}>
         Hand to {machine.name}
       </Button>
     );
   }
   return (
     <Menu>
-      <MenuTrigger render={<Button size="xs" variant="outline" title={title} disabled={handOver.isPending} />}>
-        {handOver.isPending ? <Spinner size="xs" /> : null}
+      <MenuTrigger render={<Button size="xs" variant="outline" title={title} busy={handOver.isPending} />}>
         Hand to a machine
       </MenuTrigger>
       <MenuPopup align="end">
@@ -372,7 +370,8 @@ function useTaskRunOnMenu(
     placing,
     onPick,
     dialog: setUp.dialog,
-    pending: setRunOn.isPending,
+    // A pick that only sets where it runs shows at once; one that sends the task there is known once it went.
+    pending: setRunOn.isPending && setRunOn.variables.handOver === true,
     triggerProps: { onPointerEnter: warmUp, onFocus: warmUp },
     onOpenChange: (open: boolean) => {
       if (!open) return;
@@ -540,13 +539,7 @@ function HeldChip({
               <Button variant="ghost" size="xs" onClick={() => setConfirm(null)}>
                 Cancel
               </Button>
-              <Button
-                variant={confirm === "force" ? "destructive" : "default"}
-                size="xs"
-                disabled={pending}
-                onClick={go}
-              >
-                {pending ? <Spinner size="xs" /> : null}
+              <Button variant={confirm === "force" ? "destructive" : "default"} size="xs" busy={pending} onClick={go}>
                 {typeof confirm === "object" ? "Reassign" : confirm === "force" ? "Take back" : "Pull back"}
               </Button>
             </div>
@@ -734,13 +727,12 @@ export function EpicRunOnChip({ task }: { task: RunOnTask }) {
           <button
             type="button"
             aria-label="Run on"
-            disabled={setRunOn.isPending}
             title={chip.title}
             className="inline-flex h-6 min-w-0 cursor-pointer items-center gap-1 rounded-md border border-dashed border-border px-1.5 text-xs text-foreground/80 outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default disabled:hover:bg-transparent data-popup-open:bg-accent [&_svg]:size-3.5 [&_svg]:shrink-0"
           />
         }
       >
-        {setRunOn.isPending ? <Spinner size="xs" /> : <Icon className="text-muted-foreground" />}
+        <Icon className="text-muted-foreground" />
         <span className="max-w-44 min-w-0 truncate">
           <span className="max-sm:hidden">{chip.full}</span>
           <span className="sm:hidden">{chip.short}</span>
@@ -818,8 +810,7 @@ export function MachineOfflineCallout({ placement }: { placement: Placement }) {
         {text}
       </p>
       {retry ? (
-        <Button variant="outline" size="xs" disabled={check.isPending} onClick={() => check.mutate(machine.id)}>
-          {check.isPending ? <Spinner size="xs" /> : null}
+        <Button variant="outline" size="xs" busy={check.isPending} onClick={() => check.mutate(machine.id)}>
           Try now
         </Button>
       ) : null}

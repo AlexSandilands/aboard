@@ -55,7 +55,7 @@ export function ExportAutomationButton({ custom }: { custom: CustomAutomation })
       <Button
         size="xs"
         variant="ghost-muted"
-        disabled={exporting.isPending}
+        busy={exporting.isPending}
         onClick={() => (missing ? setAsking(true) : run(null))}
       >
         Export

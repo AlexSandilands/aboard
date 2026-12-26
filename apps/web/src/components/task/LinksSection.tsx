@@ -10,7 +10,6 @@ import {
   type TaskLink,
   type TicketSystem,
 } from "@repo/contracts";
-import { useQueryClient } from "@tanstack/react-query";
 import {
   CircleCheckIcon,
   CircleDashedIcon,
@@ -57,9 +56,10 @@ import {
 import { Popover, PopoverPopup, PopoverTrigger } from "~/components/ui/popover";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { useChecksWait } from "~/hooks/useChecksWait";
+import { api } from "~/lib/api";
 import { cn } from "~/lib/utils";
-import { useAddLink, useMergePr, useRefreshLink, useRemoveLink } from "~/state/mutations";
-import { queryKeys, useBoard, useSettings } from "~/state/queries";
+import { useAddLink, useMergePr, useRefreshLink, useTaskPartEdit } from "~/state/mutations";
+import { useBoard, useSettings } from "~/state/queries";
 import { useDialogs } from "~/state/ui";
 import { copyToClipboard } from "./InlineInput";
 import {
@@ -118,16 +118,14 @@ export function UrlIcon({ url, className }: { url: string; className?: string })
 /** Anchor props: web URLs open in a new tab, app deep links (t3code://) in place. */
 export const linkProps = (href: string) => (isWebUrl(href) ? { href, target: "_blank", rel: "noreferrer" } : { href });
 
-/** Removes a link from the cached task right away, refetching if the server refuses. */
+/** Removes a link from the task, which shows at once. */
 export function useRemoveTaskLink(taskId: string) {
-  const queryClient = useQueryClient();
-  const { mutate: removeLink } = useRemoveLink();
-  return (linkId: string) => {
-    queryClient.setQueryData<TaskDetail>(queryKeys.task(taskId), (detail) =>
-      detail ? { ...detail, links: detail.links.filter((l) => l.id !== linkId) } : detail,
-    );
-    removeLink(linkId, { onError: () => void queryClient.invalidateQueries({ queryKey: queryKeys.task(taskId) }) });
-  };
+  const { mutate: edit } = useTaskPartEdit(taskId);
+  return (linkId: string) =>
+    edit({
+      send: () => api(`/api/links/${encodeURIComponent(linkId)}`, { method: "DELETE" }),
+      show: (detail) => ({ ...detail, links: detail.links.filter((l) => l.id !== linkId) }),
+    });
 }
 
 /** PRs, issues, tickets and URLs. The task's threads and agent sessions are in the Sessions section. */

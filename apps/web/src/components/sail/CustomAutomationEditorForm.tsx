@@ -76,6 +76,8 @@ export function CustomAutomationEditorForm({
   const create = useCreateCustomAutomation();
   const update = useUpdateCustomAutomation();
   const turnOn = useTurnOnCustomAutomation();
+  // Which of its two buttons is saving it: the one that turns it on too, or not.
+  const [turningOn, setTurningOn] = useState(false);
   const pending = create.isPending || update.isPending || turnOn.isPending;
   // A saved one's Where step edits its switches in place, so it needs its catalogue entry.
   const overview = useSailOverview(customId !== null).data;
@@ -131,6 +133,7 @@ export function CustomAutomationEditorForm({
   const mustConfirm = confirmScript && !scriptRead && formRunsScript(form);
 
   const save = (on: boolean) => {
+    setTurningOn(on);
     const problem = firstProblem(form);
     if (problem) {
       setStep(problem.step);
@@ -210,16 +213,16 @@ export function CustomAutomationEditorForm({
         {isNew ? (
           step === REVIEW_STEP ? (
             <>
-              <Button variant="outline" disabled={pending} onClick={() => save(false)}>
+              <Button variant="outline" busy={pending && !turningOn} disabled={pending} onClick={() => save(false)}>
                 Save in Preview
               </Button>
-              <Button disabled={pending} onClick={() => save(true)}>
+              <Button busy={pending && turningOn} disabled={pending} onClick={() => save(true)}>
                 Save and turn on
               </Button>
             </>
           ) : null
         ) : (
-          <Button disabled={pending} onClick={() => save(false)}>
+          <Button busy={pending} onClick={() => save(false)}>
             Save changes
           </Button>
         )}

@@ -2,12 +2,14 @@ import { type CreateRecurringRuleInput, type RecurringRuleView, type UpdateRecur
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { api } from "~/lib/api";
 import { toastManager } from "~/components/ui/toast";
+import { changeItem, shownIn } from "./optimistic";
 import { queryKeys } from "./queries";
+import { useAtOnce } from "./useAtOnce";
 
 /*
  * Recurring-task rules. Every change to one publishes `sail.changed`, and useBoardEvents refetches these
  * queries on it (so a rule created by a run, or edited in another window, shows up), which is why the mutations
- * here don't touch the cache.
+ * here don't touch the cache, but for a rule's switch, which moves at once.
  */
 
 const enc = encodeURIComponent;
@@ -42,6 +44,18 @@ export const useUpdateRecurringRule = () =>
   useRecurringMutation(({ id, ...input }: UpdateRecurringRuleInput & { id: string }) =>
     api<RecurringRuleView>(`/api/recurring/${enc(id)}`, { method: "PATCH", body: input }),
   );
+
+/** Pauses a rule or runs it again: its switch. */
+export const useSwitchRecurringRule = (projectId: string) =>
+  useAtOnce<{ id: string; enabled: boolean }, RecurringRuleView>("Couldn't switch the rule", () => ({
+    save: ({ id, enabled }) => api(`/api/recurring/${enc(id)}`, { method: "PATCH", body: { enabled } }),
+    shows: ({ id, enabled }) => [
+      shownIn<RecurringRuleView[]>(queryKeys.recurringRules(projectId), (rules) =>
+        changeItem(rules, id, (rule) => ({ ...rule, enabled })),
+      ),
+    ],
+    order: ({ id }) => `rule:${id}`,
+  }));
 
 export const useDeleteRecurringRule = () =>
   useRecurringMutation((id: string) => api<void>(`/api/recurring/${enc(id)}`, { method: "DELETE" }));

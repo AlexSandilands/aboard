@@ -84,10 +84,21 @@ function OpenSuggestion({ suggestion: s, taskLinks }: { suggestion: SuggestionVi
       description={`Suggested by ${s.actor} ${formatRelativeTimeLabel(s.createdAt)}`}
       control={
         <div className="flex items-center gap-1.5">
-          <Button size="xs" variant="outline" disabled={busy} onClick={() => reject.mutate(s.id)}>
+          <Button
+            size="xs"
+            variant="outline"
+            busy={reject.isPending}
+            disabled={busy}
+            onClick={() => reject.mutate(s.id)}
+          >
             Reject
           </Button>
-          <Button size="xs" disabled={busy || s.current !== "same" || needsComputer} onClick={onAccept}>
+          <Button
+            size="xs"
+            busy={accept.isPending}
+            disabled={busy || s.current !== "same" || needsComputer}
+            onClick={onAccept}
+          >
             {s.builtin ? "Save as my own skill" : "Accept"}
           </Button>
         </div>

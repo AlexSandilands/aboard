@@ -13,7 +13,7 @@ import { pauseDeliveryText } from "./fleet.logic";
 export function PauseSailButton() {
   const overview = useSailOverview();
   const paused = useSailStatus()?.paused ?? false;
-  const { mutate, isPending } = useSetSailPaused();
+  const { mutate } = useSetSailPaused();
   // Only read while paused: then it says which connected machines haven't got Pause Sail yet.
   const machines = useSailMachines(paused).data ?? [];
   const delivery = paused ? pauseDeliveryText(machines, paused) : null;
@@ -27,17 +27,10 @@ export function PauseSailButton() {
               variant="outline"
               size="xs"
               className="border-warning/50 bg-warning/8 text-warning-foreground"
-              disabled={isPending}
               onClick={() => mutate(false)}
             />
           ) : (
-            <Button
-              variant="ghost-muted"
-              size="icon-sm"
-              aria-label="Pause Sail"
-              disabled={isPending}
-              onClick={() => mutate(true)}
-            />
+            <Button variant="ghost-muted" size="icon-sm" aria-label="Pause Sail" onClick={() => mutate(true)} />
           )
         }
       >

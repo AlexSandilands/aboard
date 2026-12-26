@@ -90,14 +90,15 @@ export function MachineStatus({
       <Button
         size="sm"
         variant="outline"
-        disabled={reach.isPending || readOnly}
+        busy={reach.isPending}
+        disabled={readOnly}
         onClick={() => reach.mutate(machine.id)}
       >
         {reach.isPending ? "Trying…" : "Try now"}
       </Button>
     ),
     update: (
-      <Button size="sm" disabled={update.isPending || readOnly} onClick={() => startUpdate(false)}>
+      <Button size="sm" busy={update.isPending} disabled={readOnly} onClick={() => startUpdate(false)}>
         Update
       </Button>
     ),
@@ -120,7 +121,8 @@ export function MachineStatus({
         <Button
           size="sm"
           variant="outline"
-          disabled={check.isPending || readOnly}
+          busy={check.isPending}
+          disabled={readOnly}
           onClick={() => {
             check.mutate(machine.id);
             checkProjects.mutate(machine.id);
@@ -168,7 +170,8 @@ export function MachineStatus({
               <Button
                 size="sm"
                 variant="outline"
-                disabled={update.isPending || readOnly}
+                busy={update.isPending}
+                disabled={readOnly}
                 onClick={() => startUpdate(version.action!.now)}
               >
                 {version.action.label}
@@ -232,7 +235,13 @@ function Problem({
     if (id) start.mutate({ machineId: machine.id, fix: id, mode });
   };
   const askAgent = (
-    <Button size="sm" variant="outline" disabled={start.isPending || readOnly} onClick={() => run("agent")}>
+    <Button
+      size="sm"
+      variant="outline"
+      busy={start.isPending && start.variables.mode === "agent"}
+      disabled={start.isPending || readOnly}
+      onClick={() => run("agent")}
+    >
       Let Claude Code try
     </Button>
   );
@@ -245,14 +254,15 @@ function Problem({
       <Button
         size="sm"
         variant="ghost-muted"
-        disabled={dismiss.isPending || readOnly}
+        busy={dismiss.isPending}
+        disabled={readOnly}
         onClick={() => dismiss.mutate({ machineId: machine.id, fix: progress.fix })}
       >
         Stop
       </Button>
     </>
   ) : fix.kind === "run" ? (
-    <Button size="sm" variant="outline" disabled={start.isPending || readOnly} onClick={() => run(fix.mode)}>
+    <Button size="sm" variant="outline" busy={start.isPending} disabled={readOnly} onClick={() => run(fix.mode)}>
       {fix.label}
     </Button>
   ) : fix.kind === "connect-t3" ? (

@@ -34,7 +34,8 @@ export function MachineFolderRow({ project, machine, title }: { project: Project
     <Button
       size="xs"
       variant="ghost"
-      disabled={away || dismiss.isPending}
+      busy={dismiss.isPending}
+      disabled={away}
       onClick={() => dismiss.mutate({ machineId: machine.id, projectId: project.id })}
     >
       {label}

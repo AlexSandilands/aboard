@@ -61,9 +61,7 @@ export function RecentlyDeletedSection({ settings }: { settings: AppSettings }) 
       ) : null}
       {tasks.map((task) => {
         const project = projects.find((p) => p.id === task.projectId);
-        const busy =
-          (restore.isPending && restore.variables.includes(task.id)) ||
-          (purge.isPending && purge.variables.includes(task.id));
+        const busy = restore.isPending && restore.variables.includes(task.id);
         return (
           <SettingsRow
             key={task.id}
@@ -83,7 +81,7 @@ export function RecentlyDeletedSection({ settings }: { settings: AppSettings }) 
               .join(" · ")}
             control={
               <div className="flex gap-2">
-                <Button size="sm" variant="outline" disabled={busy} onClick={() => restore.mutate([task.id])}>
+                <Button size="sm" variant="outline" busy={busy} onClick={() => restore.mutate([task.id])}>
                   Restore
                 </Button>
                 <Button size="sm" variant="destructive-outline" disabled={busy} onClick={() => setPurging(task)}>
@@ -104,9 +102,7 @@ export function RecentlyDeletedSection({ settings }: { settings: AppSettings }) 
             : "It is removed with its plan, links and Logbook. This can't be undone."
         }
         confirmLabel="Delete now"
-        onConfirm={() => {
-          if (shownPurge) purge.mutate([shownPurge.id]);
-        }}
+        onConfirm={() => (shownPurge ? purge.mutateAsync([shownPurge.id]) : undefined)}
       />
     </SettingsSection>
   );

@@ -58,8 +58,8 @@ function PasskeyRow({ passkey, only, windows }: { passkey: Passkey; only: boolea
           <MenuItem
             variant="destructive"
             // Without one nobody could sign in, until a setup link is made on the server's computer.
-            disabled={only || revoke.isPending}
-            onClick={() => windows.ask(removePasskeyQuestion(passkey.name), () => revoke.mutate(passkey.id))}
+            disabled={only}
+            onClick={() => windows.ask(removePasskeyQuestion(passkey.name), () => revoke.mutateAsync(passkey.id))}
           >
             {only ? "Remove (add another first)" : "Remove…"}
           </MenuItem>

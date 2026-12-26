@@ -139,6 +139,7 @@ export function optimisticMove(
   board: BoardSnapshot,
   taskId: string,
   to: { status: TaskStatus; beforeId?: string | null; afterId?: string | null },
+  now = new Date().toISOString(),
 ): BoardSnapshot {
   const task = board.tasks.find((t) => t.id === taskId);
   if (!task) return board;
@@ -164,7 +165,6 @@ export function optimisticMove(
       if (t.id !== taskId) return t;
       // The server stamps every move as an update, so a column sorted by Recently updated puts the card where it
       // will stay rather than jumping once the server's event lands.
-      const now = new Date().toISOString();
       if (to.status === t.status) return { ...t, position, updatedAt: now };
       // Leaving its column reopens a closed task; the server clears the resolution the same way.
       // statusChangedAt puts it on top of Done, which is newest-first.
@@ -190,12 +190,14 @@ export const applyMove = (
     beforeId,
     afterId,
   }: { id: string; status?: TaskStatus; beforeId?: string | null; afterId?: string | null },
+  now?: string,
 ) =>
-  optimisticMove(board, id, {
-    status: status ?? board.tasks.find((t) => t.id === id)?.status ?? "backlog",
-    beforeId,
-    afterId,
-  });
+  optimisticMove(
+    board,
+    id,
+    { status: status ?? board.tasks.find((t) => t.id === id)?.status ?? "backlog", beforeId, afterId },
+    now,
+  );
 
 /** True when the task is back where it was before its move, e.g. a cancelled fetch restored the cache. */
 export function moveWasReverted(board: BoardSnapshot, original: TaskSummary): boolean {

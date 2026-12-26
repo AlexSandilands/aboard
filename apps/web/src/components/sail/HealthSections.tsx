@@ -170,10 +170,10 @@ export function HintNotice({ hint, target }: { hint: SailHint; target?: HintTarg
       <span className="min-w-0 flex-1 basis-48 text-foreground">{hint.text}</span>
       <span className="flex shrink-0 items-center gap-1">
         <EditingControls needsManage>
-          <Button size="xs" variant="outline" disabled={pending} onClick={() => void apply(hint, target)}>
+          <Button size="xs" variant="outline" busy={pending} onClick={() => void apply(hint, target)}>
             {hint.action.label}
           </Button>
-          <Button size="xs" variant="ghost-muted" disabled={dismiss.isPending} onClick={() => dismiss.mutate(hint.id)}>
+          <Button size="xs" variant="ghost-muted" onClick={() => dismiss.mutate(hint.id)}>
             Dismiss
           </Button>
         </EditingControls>
@@ -200,6 +200,7 @@ export function PausedRows({ pauses }: { pauses: readonly SailAutoPause[] }) {
           <Button
             size="xs"
             variant="outline"
+            busy={resume.isPending && resume.variables.projectId === pause.projectId}
             disabled={resume.isPending}
             onClick={() => resume.mutate({ automation: pause.automation, projectId: pause.projectId })}
           >

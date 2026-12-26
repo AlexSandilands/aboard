@@ -7,7 +7,6 @@ import { SailFlags } from "~/components/task/SailFlags";
 import { TaskSection } from "~/components/task/TaskSection";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
-import { Spinner } from "~/components/ui/spinner";
 import { cn } from "~/lib/utils";
 import { formatElapsedDurationLabel, formatRelativeTimeLabel } from "~/lib/timestampFormat";
 import { useDismissSailRun, useRetrySailRun } from "~/state/mutations";
@@ -178,7 +177,7 @@ function RunList({
  * was, so it can't repeat an action that already took effect.
  */
 function FlagNotice({ task, runId, reason }: { task: TaskDetail; runId: string; reason: AttentionReason }) {
-  const { mutate: dismiss, isPending } = useDismissSailRun();
+  const { mutate: dismiss } = useDismissSailRun(task.id);
   const readOnly = useReadOnly();
   return (
     <div className="mx-1.5 mb-1.5 flex min-w-0 items-start gap-2 rounded-md border border-border/60 bg-card/40 p-2 text-xs">
@@ -188,11 +187,11 @@ function FlagNotice({ task, runId, reason }: { task: TaskDetail; runId: string; 
       <Button
         size="xs"
         variant="outline"
-        disabled={isPending || readOnly}
+        disabled={readOnly}
         title="Clear this flag without retrying: nothing is redone"
         onClick={() => dismiss(runId)}
       >
-        {isPending ? <Spinner /> : <XIcon />}
+        <XIcon />
         Dismiss
       </Button>
     </div>
@@ -254,7 +253,8 @@ function RetryButton({ runId, title }: { runId: string; title: string }) {
       size="xs"
       variant="ghost"
       className="-my-0.5 shrink-0"
-      disabled={retry.isPending || readOnly}
+      busy={retry.isPending}
+      disabled={readOnly}
       title={title}
       onClick={() => retry.mutate(runId)}
     >

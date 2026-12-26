@@ -19,6 +19,7 @@ import { Switch } from "~/components/ui/switch";
 import { formatRelativeTimeLabel } from "~/lib/timestampFormat";
 import { cn } from "~/lib/utils";
 import {
+  addsCheck,
   useProjectChecklist,
   useProposeProjectChecklist,
   useRunProjectChecks,
@@ -108,7 +109,7 @@ function CheckEditor({
       </div>
       {error ? <p className="text-xs text-destructive-foreground">{error}</p> : null}
       <div className="flex flex-wrap gap-1.5">
-        <Button size="xs" type="submit" disabled={pending}>
+        <Button size="xs" type="submit" busy={pending}>
           Save
         </Button>
         <Button size="xs" variant="ghost" type="button" onClick={onCancel}>
@@ -124,7 +125,8 @@ function CheckItem({
   check,
   view,
   editing,
-  pending,
+  saving,
+  held,
   onEdit,
   onCancel,
   onSave,
@@ -134,7 +136,9 @@ function CheckItem({
   check: ProjectCheck;
   view: ProjectChecklistView;
   editing: boolean;
-  pending: boolean;
+  saving: boolean;
+  /** A check is being added: the list can't be changed until the server has it. */
+  held: boolean;
   onEdit: () => void;
   onCancel: () => void;
   onSave: (fields: ProjectCheckFields) => void;
@@ -150,7 +154,7 @@ function CheckItem({
       )}
     >
       {editing ? (
-        <CheckEditor initial={formOf(check)} pending={pending} onSave={onSave} onCancel={onCancel} />
+        <CheckEditor initial={formOf(check)} pending={saving} onSave={onSave} onCancel={onCancel} />
       ) : (
         <div className="flex min-w-0 flex-wrap items-start justify-between gap-x-3 gap-y-2">
           <div className="flex min-w-0 flex-1 basis-64 flex-col gap-1">
@@ -182,14 +186,14 @@ function CheckItem({
                 })
               : null}
             {draft ? (
-              <Button size="xs" disabled={pending} onClick={onAccept}>
+              <Button size="xs" disabled={held} onClick={onAccept}>
                 Accept
               </Button>
             ) : null}
             <Button size="xs" variant="ghost" onClick={onEdit}>
               Edit
             </Button>
-            <Button size="xs" variant="ghost" disabled={pending} onClick={onRemove}>
+            <Button size="xs" variant="ghost" disabled={held} onClick={onRemove}>
               {draft ? "Discard" : "Remove"}
             </Button>
           </div>
@@ -309,6 +313,7 @@ function ChecklistBody({
   startWriting: boolean;
 }) {
   const save = useSaveProjectChecklist(project.id);
+  const adding = save.isPending && addsCheck(save.variables);
   const propose = useProposeProjectChecklist(project.id);
   const run = useRunProjectChecks(project.id);
   const [editing, setEditing] = useState<string | null>(startWriting ? "new" : null); // a check's id, or "new"
@@ -358,7 +363,7 @@ function ChecklistBody({
               <Switch
                 aria-label="Run the checks"
                 checked={listed.enabled}
-                disabled={save.isPending}
+                disabled={adding}
                 onCheckedChange={(enabled) => save.mutate(checklistInput(checklist, undefined, enabled))}
               />
             ) : null}
@@ -394,7 +399,7 @@ function ChecklistBody({
         control={
           <>
             {checklist?.enabled && view.machines.length > 0 ? (
-              <Button size="sm" variant="ghost" disabled={run.isPending} onClick={() => run.mutate(undefined)}>
+              <Button size="sm" variant="ghost" busy={run.isPending} onClick={() => run.mutate(undefined)}>
                 Run now
               </Button>
             ) : null}
@@ -412,7 +417,8 @@ function ChecklistBody({
                 check={check}
                 view={view}
                 editing={editing === check.id}
-                pending={save.isPending}
+                saving={save.isPending}
+                held={adding}
                 onEdit={() => setEditing(check.id)}
                 onCancel={() => setEditing(null)}
                 onSave={(fields) =>

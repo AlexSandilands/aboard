@@ -63,7 +63,7 @@ export function useBoardAutomations() {
     onMode: (mode) => set.mutate({ automation: automation.key, mode }),
     onConfig: (config) => set.mutate({ automation: automation.key, config }),
   }));
-  return { message: null, items, pending: set.isPending, rejected };
+  return { message: null, items, rejected };
 }
 
 /**

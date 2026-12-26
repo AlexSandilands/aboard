@@ -29,7 +29,7 @@ export function AskPage({ session }: { session: Pick<SessionInfo, "askedAt" | "m
 
 function Ask({ asked }: { asked: boolean }) {
   const ask = useAskToManage();
-  const busy = useOffline() || ask.isPending;
+  const offline = useOffline();
   return (
     <>
       <div className="space-y-1.5">
@@ -48,12 +48,12 @@ function Ask({ asked }: { asked: boolean }) {
           <p className="max-w-sm text-xs text-muted-foreground">
             Your other devices show it now. Choose Allow on one that can manage Cortex, and this page opens by itself.
           </p>
-          <Button size="sm" variant="ghost" disabled={busy} onClick={() => ask.mutate(false)}>
+          <Button size="sm" variant="ghost" busy={ask.isPending} disabled={offline} onClick={() => ask.mutate(false)}>
             Cancel
           </Button>
         </div>
       ) : (
-        <Button size="sm" disabled={busy} onClick={() => ask.mutate(true)}>
+        <Button size="sm" busy={ask.isPending} disabled={offline} onClick={() => ask.mutate(true)}>
           Ask to manage Cortex
         </Button>
       )}

@@ -1,5 +1,6 @@
 import type {
   AutomationWeek,
+  SailOverview,
   SailRunFilter,
   SailRunPage,
   DeleteSailRunsInput,
@@ -9,7 +10,9 @@ import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tansta
 import { runHistoryParams } from "~/components/sail/runHistory.logic";
 import { toastManager } from "~/components/ui/toast";
 import { api } from "~/lib/api";
+import { shownIn } from "./optimistic";
 import { queryKeys } from "./queries";
+import { useAtOnce } from "./useAtOnce";
 
 /*
  * The run history page's data. Keys sit under `sailRuns`, so every sail.changed refetches them with the
@@ -67,15 +70,18 @@ export function useAutomationWeek(automation: string) {
 const errorToast = (title: string) => (error: unknown) =>
   toastManager.add({ type: "error", title, description: error instanceof Error ? error.message : String(error) });
 
-/** Hides a tuning hint until its situation changes. The overview refetches on the sail.changed it publishes. */
-export function useDismissHint() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: (id: string) => api<void>("/api/sail/hints/dismiss", { body: { id } }),
-    onSuccess: () => void queryClient.invalidateQueries({ queryKey: queryKeys.sail }),
-    onError: errorToast("Couldn't dismiss the hint"),
-  });
-}
+/** Hides a tuning hint until its situation changes. */
+export const useDismissHint = () =>
+  useAtOnce<string, void>("Couldn't dismiss the hint", () => ({
+    save: (id) => api("/api/sail/hints/dismiss", { body: { id } }),
+    shows: (id) => [
+      shownIn<SailOverview>(queryKeys.sail, (overview) => ({
+        ...overview,
+        hints: overview.hints.filter((hint) => hint.id !== id),
+      })),
+    ],
+    order: (id) => `hint:${id}`,
+  }));
 
 /** Runs an automation that paused itself in a project again, counting failures from now. */
 export function useResumeAutoPause() {

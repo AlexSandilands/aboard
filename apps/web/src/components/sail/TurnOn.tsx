@@ -118,7 +118,8 @@ function TurnOnWindow({
       });
     turnOn.mutate({ changes, mode }, { onSuccess: onClose });
   };
-  const waiting = keys.length === 0 || !modes || !board || turnOn.isPending;
+  const applying = turnOn.isPending ? turnOn.variables.mode : null;
+  const waiting = keys.length === 0 || !modes || !board;
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogPopup className="max-w-2xl">
@@ -164,10 +165,15 @@ function TurnOnWindow({
           ))}
         </DialogPanel>
         <DialogFooter>
-          <Button variant="ghost" disabled={waiting} onClick={() => apply("preview")}>
+          <Button
+            variant="ghost"
+            busy={applying === "preview"}
+            disabled={waiting || applying !== null}
+            onClick={() => apply("preview")}
+          >
             Start in Preview instead
           </Button>
-          <Button disabled={waiting} onClick={() => apply("on")}>
+          <Button busy={applying === "on"} disabled={waiting || applying !== null} onClick={() => apply("on")}>
             Turn on {keys.length}
           </Button>
         </DialogFooter>

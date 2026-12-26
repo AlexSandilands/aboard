@@ -162,7 +162,7 @@ export function ProjectOnMachineRow({
                 size="sm"
                 variant="outline"
                 className="shrink-0 self-start sm:self-center"
-                disabled={updateProject.isPending}
+                busy={updateProject.isPending}
                 onClick={() => updateProject.mutate({ id: project.id, repository: repositoryUrl(notice.remote) })}
               >
                 {notice.kind === "key" ? "Do it now" : "Use this address"}
@@ -212,7 +212,7 @@ export function ProjectOnMachineRow({
               <Button size="sm" variant="ghost" onClick={() => setEditing(false)}>
                 Cancel
               </Button>
-              <Button size="sm" disabled={!machineId || !folder.trim() || updateProject.isPending} onClick={save}>
+              <Button size="sm" busy={updateProject.isPending} disabled={!machineId || !folder.trim()} onClick={save}>
                 Save
               </Button>
             </div>

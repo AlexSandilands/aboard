@@ -23,8 +23,8 @@ const ROW = "flex min-w-0 items-center gap-2 px-3 py-1.5";
  * changes. Renders nothing with neither.
  */
 export function AttentionFlags({ task }: { task: TaskDetail }) {
-  const { mutate: dismiss, isPending: dismissing } = useDismissAttention();
-  const { mutate: restore, isPending: restoring } = useRestoreAttention();
+  const { mutate: dismiss } = useDismissAttention();
+  const { mutate: restore } = useRestoreAttention();
   const readOnly = useReadOnly();
   const [open, setOpen] = useState(false);
   const flags = stripFlags(task.attention);
@@ -44,7 +44,7 @@ export function AttentionFlags({ task }: { task: TaskDetail }) {
               <Button
                 size="xs"
                 variant="outline"
-                disabled={dismissing || readOnly}
+                disabled={readOnly}
                 title="Hide this flag. It comes back if what raised it changes."
                 onClick={() => dismiss({ taskId: task.id, key: flag.key })}
               >
@@ -56,12 +56,7 @@ export function AttentionFlags({ task }: { task: TaskDetail }) {
           {task.attention.length > 1 ? (
             <div className={ROW}>
               <span className="min-w-0 flex-1 text-xs text-muted-foreground">{task.attention.length} flags</span>
-              <Button
-                size="xs"
-                variant="ghost"
-                disabled={dismissing || readOnly}
-                onClick={() => dismiss({ taskId: task.id })}
-              >
+              <Button size="xs" variant="ghost" disabled={readOnly} onClick={() => dismiss({ taskId: task.id })}>
                 Dismiss all
               </Button>
             </div>
@@ -84,12 +79,7 @@ export function AttentionFlags({ task }: { task: TaskDetail }) {
               {dismissed.length} dismissed
             </button>
             {open && dismissed.length > 1 ? (
-              <Button
-                size="xs"
-                variant="ghost"
-                disabled={restoring || readOnly}
-                onClick={() => restore({ taskId: task.id })}
-              >
+              <Button size="xs" variant="ghost" disabled={readOnly} onClick={() => restore({ taskId: task.id })}>
                 Restore all
               </Button>
             ) : null}
@@ -105,7 +95,7 @@ export function AttentionFlags({ task }: { task: TaskDetail }) {
                   <Button
                     size="xs"
                     variant="outline"
-                    disabled={restoring || readOnly}
+                    disabled={readOnly}
                     onClick={() => restore({ taskId: task.id, key: flag.key })}
                   >
                     Restore

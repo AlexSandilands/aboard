@@ -136,7 +136,6 @@ function MachineSettings({ machine, several, here }: { machine: Machine; several
           <Switch
             aria-label="Takes new work"
             checked={machine.takesWork}
-            disabled={update.isPending}
             onCheckedChange={(takesWork) => save({ takesWork })}
           />
         }
@@ -158,7 +157,7 @@ function MachineSettings({ machine, several, here }: { machine: Machine; several
           <Switch
             aria-label="Share session history"
             checked={machine.shareSessions && !offThere}
-            disabled={offThere || update.isPending}
+            disabled={offThere}
             onCheckedChange={(shareSessions) => save({ shareSessions })}
           />
         }
@@ -271,7 +270,6 @@ function TasksItCreates({ machine, trust }: { machine: Machine; trust: MachineTr
         <Select
           items={TRUST_LEVELS}
           value={trust}
-          disabled={save.isPending}
           onValueChange={(next) => {
             const picked = MachineTrust.safeParse(next);
             if (!picked.success || picked.data === trust) return;
@@ -359,8 +357,8 @@ function RemoveMachine({ machine }: { machine: Machine }) {
         title="Remove this machine"
         description="Cortex stops sending it work. Nothing is uninstalled there."
         control={
-          <Button size="sm" variant="destructive-outline" disabled={remove.isPending} onClick={() => setAsking(true)}>
-            {remove.isPending ? "Removing…" : "Remove…"}
+          <Button size="sm" variant="destructive-outline" onClick={() => setAsking(true)}>
+            Remove…
           </Button>
         }
       >
@@ -370,7 +368,7 @@ function RemoveMachine({ machine }: { machine: Machine }) {
           title={`Remove ${machine.name}?`}
           description={`It's removed from every board. ${removeMachineText(machine)}`}
           confirmLabel="Remove machine"
-          onConfirm={() => remove.mutate(machine.id)}
+          onConfirm={() => remove.mutateAsync(machine.id)}
         />
       </SettingsRow>
     </DetailSection>

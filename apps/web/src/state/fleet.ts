@@ -1,5 +1,6 @@
 import {
   BRAND,
+  editChecklist,
   machineT3Ready,
   type ConnectMachineT3Response,
   type Machine,
@@ -44,11 +45,14 @@ import {
 import { useEffect } from "react";
 import { toastManager } from "~/components/ui/toast";
 import { api } from "~/lib/api";
+import { changeItem, patchServerCopy, shownIn, withValues } from "./optimistic";
 import { queryKeys, useSettingsSelect } from "./queries";
+import { useAtOnce } from "./useAtOnce";
 
 /*
  * The machines this board is connected to (Settings › Cortex). Every change publishes
- * `fleet.changed`, and useBoardEvents refetches the list on it, so the mutations here don't touch its cache.
+ * `fleet.changed`, and useBoardEvents refetches the list on it, so the mutations here don't touch its cache. The
+ * settings of a machine show at once (optimistic.ts); what asks something of one waits for its answer.
  */
 
 const enc = encodeURIComponent;
@@ -74,25 +78,26 @@ export function useMachineT3Ready(enabled = true): boolean {
 const failed = (title: string) => (error: unknown) =>
   toastManager.add({ type: "error", title, description: error instanceof Error ? error.message : String(error) });
 
-export function useUpdateMachine() {
-  return useMutation({
-    mutationFn: ({ id, ...input }: UpdateMachineInput & { id: string }) =>
-      api<Machine>(`/api/fleet/${enc(id)}`, { method: "PATCH", body: input }),
-    onError: failed("Couldn't save the machine"),
-  });
-}
+const shownOnMachine = (id: string, change: (machine: Machine) => Machine) =>
+  shownIn<FleetResponse>(queryKeys.fleet, (fleet) => ({
+    ...fleet,
+    machines: changeItem(fleet.machines, id, change),
+  }));
+
+export const useUpdateMachine = () =>
+  useAtOnce<UpdateMachineInput & { id: string }, Machine>("Couldn't save the machine", () => ({
+    save: ({ id, ...input }) => api(`/api/fleet/${enc(id)}`, { method: "PATCH", body: input }),
+    shows: ({ id, ...input }) => [shownOnMachine(id, (machine) => withValues(machine, input))],
+    order: ({ id }) => `machine:${id}`,
+  }));
 
 /** The machine's trust level. The server refuses this computer's own runner, which is always trusted. */
-export function useSetMachineTrust() {
-  return useMutation({
-    mutationFn: ({ id, ...input }: SetMachineTrustInput & { id: string }) =>
-      api<Machine>(`/api/fleet/${enc(id)}/trust`, {
-        method: "PUT",
-        body: input,
-      }),
-    onError: failed("Couldn't change the machine's trust"),
-  });
-}
+export const useSetMachineTrust = () =>
+  useAtOnce<SetMachineTrustInput & { id: string }, Machine>("Couldn't change the machine's trust", () => ({
+    save: ({ id, ...input }) => api(`/api/fleet/${enc(id)}/trust`, { method: "PUT", body: input }),
+    shows: ({ id, trust }) => [shownOnMachine(id, (machine) => ({ ...machine, trust }))],
+    order: ({ id }) => `machine:${id}`,
+  }));
 
 export function useRemoveMachine() {
   return useMutation({
@@ -363,19 +368,31 @@ function useChecklistMutation<Input>(
   const client = useQueryClient();
   return useMutation({
     mutationFn: request,
-    onSuccess: (view) => client.setQueryData(projectChecklistKey(projectId), view),
+    onSuccess: (view) => patchServerCopy(client, projectChecklistKey(projectId), () => view),
     onError: failed(failure),
   });
 }
 
-export function useSaveProjectChecklist(projectId: string) {
-  return useChecklistMutation(
-    projectId,
-    (input: SetProjectChecklistInput) =>
-      api<ProjectChecklistView>(`/api/projects/${enc(projectId)}/checklist`, { method: "PUT", body: input }),
-    "Couldn't save the checklist",
-  );
-}
+/** Whether a save adds a check: the server gives it its id, so it shows once that is known. */
+export const addsCheck = (input: SetProjectChecklistInput): boolean => input.checks.some((check) => !check.id);
+
+/** Saves the whole list, so nothing else may be changed while a check is being added (`addsCheck`): it isn't in it. */
+export const useSaveProjectChecklist = (projectId: string) =>
+  useAtOnce<SetProjectChecklistInput, ProjectChecklistView>("Couldn't save the checklist", (client) => ({
+    save: (input) => api(`/api/projects/${enc(projectId)}/checklist`, { method: "PUT", body: input }),
+    shows: (input) =>
+      addsCheck(input)
+        ? []
+        : [
+            shownIn<ProjectChecklistView>(projectChecklistKey(projectId), (view) => ({
+              ...view,
+              // Every check has its id, so none is made up here.
+              checklist: editChecklist(view.checklist, input, () => ""),
+            })),
+          ],
+    order: () => `checklist:${projectId}`,
+    saved: (view) => patchServerCopy(client, projectChecklistKey(projectId), () => view),
+  }));
 
 export function useProposeProjectChecklist(projectId: string) {
   return useChecklistMutation(

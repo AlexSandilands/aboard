@@ -8,7 +8,9 @@ import type {
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toastManager } from "~/components/ui/toast";
 import { api } from "~/lib/api";
+import { shownIn } from "./optimistic";
 import { queryKeys } from "./queries";
+import { useAtOnce } from "./useAtOnce";
 
 /*
  * The board's skills (Settings › Skills, docs/features/mcp.md#the-boards-skills): the list Cortex holds, and
@@ -68,22 +70,16 @@ const putSync = (queryClient: ReturnType<typeof useQueryClient>, sync: MachineSk
   );
 
 /** On or off, on every machine: the switch moves at once, and back when it is refused. */
-export function useSwitchSkill() {
-  const queryClient = useQueryClient();
-  const put = (name: string, on: boolean) =>
-    queryClient.setQueryData<BoardSkill[]>(queryKeys.skillLibrary, (list) =>
-      list?.map((skill) => (skill.name === name ? { ...skill, on } : skill)),
-    );
-  return useMutation({
-    mutationFn: ({ name, on }: { name: string; on: boolean }) =>
-      api<BoardSkill>(`/api/skill-library/${enc(name)}/switch`, { method: "PUT", body: { on } }),
-    onMutate: ({ name, on }) => put(name, on),
-    onError: (error, { name, on }) => {
-      put(name, !on);
-      failed("Couldn't switch the skill")(error);
-    },
-  });
-}
+export const useSwitchSkill = () =>
+  useAtOnce<{ name: string; on: boolean }, BoardSkill>("Couldn't switch the skill", () => ({
+    save: ({ name, on }) => api(`/api/skill-library/${enc(name)}/switch`, { method: "PUT", body: { on } }),
+    shows: ({ name, on }) => [
+      shownIn<BoardSkill[]>(queryKeys.skillLibrary, (list) =>
+        list.map((skill) => (skill.name === name ? { ...skill, on } : skill)),
+      ),
+    ],
+    order: ({ name }) => `skill:${name}`,
+  }));
 
 /** Keep that version: the copy changed on the machine, in the agent app named, becomes the skill for every machine. */
 export function useKeepMachineSkill() {

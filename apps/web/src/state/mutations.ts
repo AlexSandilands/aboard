@@ -1,4 +1,4 @@
-import { applyWhereWrites, type SailMode, type WhereTarget, type WhereWrite } from "@repo/contracts";
+import { ATTENTION_SAIL_KEY, type SailMode, type WhereTarget, type WhereWrite } from "@repo/contracts";
 import type {
   DeleteTasksResult,
   AddLinkResult,
@@ -7,7 +7,6 @@ import type {
   AskSettingsResult,
   SailConfig,
   SailEngineSettings,
-  SailModeRow,
   SailOnMode,
   SailOverview,
   SailRun,
@@ -37,7 +36,6 @@ import type {
   StartSessionInput,
   StartSessionResult,
   StartT3ThreadInput,
-  StepPatch,
   TaskDetail,
   TaskLink,
   TaskSummary,
@@ -48,19 +46,32 @@ import type {
   UpdateTaskInput,
   ProviderSetting,
 } from "@repo/contracts";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { type QueryClient, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useState } from "react";
 import { api, ApiError } from "~/lib/api";
 import { snapshotCardRects } from "~/components/board/cardMotion";
 import { toastManager } from "~/components/ui/toast";
 import { applyMove, moveWasReverted, rollbackMove } from "./boardReducer";
-import { queryKeys, WHERE_MUTATION_KEY } from "./queries";
+import { patchServerCopy, serverCopyOf, showAtOnce, shownIn, changeItem, withValues, type Shown } from "./optimistic";
+import { queryKeys } from "./queries";
+import {
+  dismissedFlags,
+  restoredFlags,
+  type ScopeEdit,
+  scopeKeyOf,
+  shownScopeEdits,
+  shownInTasks,
+  shownProjectEdit,
+  taskEdit,
+  withRead,
+} from "./shownChanges.logic";
+import { useAtOnce } from "./useAtOnce";
 import { settingsWriteOptions } from "./settingsWrites";
 
 /*
- * Mutation hooks. The server pushes every change back over /events, so these don't
- * patch the cache themselves (except the optimistic task move). Errors surface as
- * toasts unless the caller passes its own onError to mutate().
+ * Mutation hooks. The server pushes every change back over /events, so those that start, send or delete something don't
+ * patch the cache themselves: their button shows that it is busy. A switch, a choice or a number shows its new value at
+ * once and goes back if it isn't saved (useAtOnce, docs/features/live-sync.md#showing-a-change-at-once).
  */
 
 const enc = encodeURIComponent;
@@ -91,23 +102,59 @@ function useApiMutation<TVars, TResult>(
   });
 }
 
+/** Says that something is being done, for what no control on screen can show. */
+async function withLoadingToast<T>(title: string, run: () => Promise<T>): Promise<T> {
+  const toast = toastManager.add({ type: "loading", title, timeout: 0 });
+  try {
+    return await run();
+  } finally {
+    toastManager.close(toast);
+  }
+}
+
+/** Finds a task on the cached board. */
+const taskOnBoard = (client: QueryClient) => {
+  const tasks = client.getQueryData<BoardSnapshot>(queryKeys.board)?.tasks ?? [];
+  return (id: string) => tasks.find((task) => task.id === id);
+};
+
+/** Changes to one task reach the server in the order they were made. */
+const taskOrder = (id: string) => `task:${id}`;
+
+const titleOf = (opts: MutationOpts | undefined, title: string) => (opts?.silent ? null : (opts?.errorTitle ?? title));
+
+/** What the Logbook calls the user, who dismisses a flag from here. */
+const THE_USER = "user";
+
 // ── Projects ─────────────────────────────────────────────────────────────
 
+/** Changes a project. Its own settings show at once; its repository, its folder and archiving it once they are done. */
 export const useUpdateProject = (opts?: MutationOpts) =>
-  useApiMutation(
-    ({ id, ...input }: UpdateProjectInput & { id: string }) =>
-      api<UpdatedProject>(`/api/projects/${enc(id)}`, { method: "PATCH", body: input }),
-    opts,
+  useAtOnce<UpdateProjectInput & { id: string }, UpdatedProject>(titleOf(opts, "Couldn't save the project"), () => ({
+    save: ({ id, ...input }) => api(`/api/projects/${enc(id)}`, { method: "PATCH", body: input }),
+    shows: shownProjectEdit,
+    order: ({ id }) => `project:${id}`,
     // Keyed by its repository, but its folder isn't the checkout: nothing else says so until a task has nowhere to run.
-    ({ title, note }) => {
+    saved: ({ title, note }) => {
       if (note) toastManager.add({ type: "info", title: `${title} is known by its repository now`, description: note });
     },
-  );
+  }));
 /** The General project, unarchived or made again when needed. */
 export const useGeneralProject = (opts?: MutationOpts) =>
   useApiMutation(() => api<Project>("/api/projects/general", { method: "POST", body: {} }), opts);
+/** Saves a new order of every project. */
 export const useReorderProjects = (opts?: MutationOpts) =>
-  useApiMutation((ids: string[]) => api<void>("/api/projects/reorder", { body: { ids } }), opts);
+  useAtOnce<string[], void>(titleOf(opts, "Couldn't save the order"), () => ({
+    save: (ids) => api("/api/projects/reorder", { body: { ids } }),
+    shows: (ids) => [
+      shownIn<BoardSnapshot>(queryKeys.board, (board) => {
+        const byId = new Map(board.projects.map((p) => [p.id, p]));
+        const ordered = ids.flatMap((id) => byId.get(id) ?? []);
+        return { ...board, projects: [...ordered, ...board.projects.filter((p) => !ids.includes(p.id))] };
+      }),
+    ],
+    order: () => "projects",
+  }));
 export const useDeleteProject = (opts?: MutationOpts) =>
   useApiMutation((id: string) => api<void>(`/api/projects/${enc(id)}`, { method: "DELETE" }), opts);
 
@@ -121,37 +168,62 @@ export const useRetryImport = (opts?: MutationOpts) =>
     (taskId: string) => api<TaskSummary>(`/api/tasks/${enc(taskId)}/import/retry`, { method: "POST", body: {} }),
     opts,
   );
-/** Dismisses an agent's request for attention; the server's events take it off the card. */
+/** Dismisses an agent's request for attention. */
 export const useDismissAttentionRequest = (opts?: MutationOpts) =>
-  useApiMutation(
-    (taskId: string) => api<TaskSummary>(`/api/tasks/${enc(taskId)}/attention-request`, { method: "DELETE" }),
-    opts,
-  );
+  useAtOnce<string, TaskSummary>(titleOf(opts, "Couldn't dismiss it"), (client) => ({
+    save: (taskId) => api(`/api/tasks/${enc(taskId)}/attention-request`, { method: "DELETE" }),
+    shows: (taskId) =>
+      shownInTasks(
+        new Map([
+          [
+            taskId,
+            (task) => ({
+              ...task,
+              attentionRequest: null,
+              attention: task.attention.filter((flag) => flag.kind !== "agent_request"),
+            }),
+          ],
+        ]),
+        taskOnBoard(client),
+      ),
+    order: taskOrder,
+  }));
 /**
  * Dismisses one attention flag of a task by its reason's key, or with no key all of them. A flag stays hidden while
- * the state that raised it stands; the server's events take it off the card.
+ * the state that raised it stands.
  */
 export const useDismissAttention = (opts?: MutationOpts) =>
-  useApiMutation(
-    ({ taskId, key }: { taskId: string; key?: string }) =>
-      api<TaskSummary>(`/api/tasks/${enc(taskId)}/attention/dismissals`, { body: key ? { key } : {} }),
-    opts,
-  );
+  useAtOnce<{ taskId: string; key?: string }, TaskSummary>(titleOf(opts, "Couldn't dismiss it"), (client) => ({
+    save: ({ taskId, key }) =>
+      api(`/api/tasks/${enc(taskId)}/attention/dismissals`, { body: key === undefined ? {} : { key } }),
+    shows: ({ taskId, key }) =>
+      shownInTasks(new Map([[taskId, dismissedFlags(key, THE_USER, new Date().toISOString())]]), taskOnBoard(client)),
+    order: ({ taskId }) => taskOrder(taskId),
+  }));
 /** Shows a dismissed flag again, or with no key every dismissed flag of the task. */
 export const useRestoreAttention = (opts?: MutationOpts) =>
-  useApiMutation(
-    ({ taskId, key }: { taskId: string; key?: string }) =>
-      api<TaskSummary>(`/api/tasks/${enc(taskId)}/attention/dismissals${key ? `?key=${enc(key)}` : ""}`, {
-        method: "DELETE",
-      }),
-    opts,
-  );
-export const useUpdateTask = (opts?: MutationOpts) =>
-  useApiMutation(
-    ({ id, ...input }: UpdateTaskInput & { id: string }) =>
-      api<TaskDetail>(`/api/tasks/${enc(id)}`, { method: "PATCH", body: input }),
-    opts,
-  );
+  useAtOnce<{ taskId: string; key?: string }, TaskSummary>(titleOf(opts, "Couldn't restore it"), (client) => ({
+    save: ({ taskId, key }) =>
+      api(`/api/tasks/${enc(taskId)}/attention/dismissals${key ? `?key=${enc(key)}` : ""}`, { method: "DELETE" }),
+    shows: ({ taskId, key }) => shownInTasks(new Map([[taskId, restoredFlags(key)]]), taskOnBoard(client)),
+    order: ({ taskId }) => taskOrder(taskId),
+  }));
+
+/** The edits that move a card or change its size: the board slides the cards from where they are now. */
+const MOVES_CARDS = ["title", "labels", "priority", "projectId", "epicId", "archived"] as const;
+
+const taskEditWrite = (client: QueryClient) => ({
+  save: ({ id, ...input }: UpdateTaskInput & { id: string }) =>
+    api<TaskDetail>(`/api/tasks/${enc(id)}`, { method: "PATCH", body: input }),
+  shows: (input: UpdateTaskInput & { id: string }) => {
+    const find = taskOnBoard(client);
+    if (MOVES_CARDS.some((key) => input[key] !== undefined)) snapshotCardRects();
+    return shownInTasks(taskEdit(input, find, new Date().toISOString()), find);
+  },
+  order: ({ id }: { id: string }) => taskOrder(id),
+});
+
+export const useUpdateTask = (opts?: MutationOpts) => useAtOnce(titleOf(opts, "Couldn't save the task"), taskEditWrite);
 
 /** Sets an epic's delivery; switching to integration makes its branch on origin first, so it can take a moment. */
 export const useSetEpicDelivery = (epicId: string, opts?: MutationOpts) =>
@@ -165,18 +237,19 @@ export const useSetEpicDelivery = (epicId: string, opts?: MutationOpts) =>
  * `handOver` (the task panel's pick) a started task no machine has goes to that machine now, `approving` being the task's
  * version as shown, which a start needs from its owner.
  */
-export const useSetRunOn = (taskId: string, opts?: MutationOpts) => {
-  const queryClient = useQueryClient();
-  return useApiMutation(
-    (body: SetRunOnInput) => api<TaskDetail>(`/api/tasks/${enc(taskId)}/run-on`, { method: "PUT", body }),
-    opts,
+export const useSetRunOn = (taskId: string, opts?: MutationOpts) =>
+  useAtOnce<SetRunOnInput, TaskDetail>(titleOf(opts, "Couldn't change where it runs"), (client) => ({
+    save: (body) => api(`/api/tasks/${enc(taskId)}/run-on`, { method: "PUT", body }),
+    // A hand-over starts the task there, which shows once it has.
+    shows: ({ runOn, handOver }) =>
+      handOver ? [] : shownInTasks(new Map([[taskId, (task) => ({ ...task, runOn })]]), taskOnBoard(client)),
+    order: () => taskOrder(taskId),
     // A Backlog task's launch options are its machine's (ADR 0020): an open hand-off window loads them again.
-    () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.t3LaunchOptions(taskId) });
-      void queryClient.invalidateQueries({ queryKey: queryKeys.sessionLaunchOptions(taskId) });
+    saved: () => {
+      void client.invalidateQueries({ queryKey: queryKeys.t3LaunchOptions(taskId) });
+      void client.invalidateQueries({ queryKey: queryKeys.sessionLaunchOptions(taskId) });
     },
-  );
-};
+  }));
 /** Moves a held task to another machine, which goes on from what the old one pushed (fleet.md#reassigning-a-task). */
 export const useReassign = (taskId: string, opts?: MutationOpts) =>
   useApiMutation(
@@ -215,52 +288,32 @@ export const useMarkEpicMerged = (epicId: string, opts?: MutationOpts) =>
   useApiMutation(() => api<TaskSummary>(`/api/tasks/${enc(epicId)}/move`, { body: { status: "done" } }), opts);
 // ── Labels ───────────────────────────────────────────────────────────────
 
-/**
- * Replaces a task's labels. Calls share a scope so they reach the server in order: each sends the whole list,
- * so a later edit overtaking an earlier one would be undone by it.
- */
-export const useSetTaskLabels = (taskId: string) =>
-  useMutation({
-    mutationFn: (labels: string[]) =>
-      api<TaskDetail>(`/api/tasks/${enc(taskId)}`, { method: "PATCH", body: { labels } }),
-    scope: { id: `task-labels:${taskId}` },
-    onError: (error) => {
-      toastManager.add({
-        type: "error",
-        title: "Couldn't update the labels",
-        description: error instanceof Error ? error.message : String(error),
-      });
-    },
-  });
-
-/** Sets a label's colour override, or clears it with `hue: null`; the cached board updates at once. */
-export function useSetLabelColor(opts?: MutationOpts) {
-  const queryClient = useQueryClient();
-  const setColors = (labelColors: Record<string, number>) =>
-    queryClient.setQueryData<BoardSnapshot>(queryKeys.board, (board) => (board ? { ...board, labelColors } : board));
-  return useMutation({
-    mutationFn: ({ label, hue }: { label: string; hue: number | null }) =>
-      hue === null
-        ? api<Record<string, number>>(`/api/labels/${enc(label)}/color`, { method: "DELETE" })
-        : api<Record<string, number>>(`/api/labels/${enc(label)}/color`, { method: "PUT", body: { hue } }),
-    onMutate: ({ label, hue }) => {
-      const board = queryClient.getQueryData<BoardSnapshot>(queryKeys.board);
-      if (!board) return;
-      const { [label]: _previous, ...rest } = board.labelColors;
-      setColors(hue === null ? rest : { ...rest, [label]: hue });
-    },
-    onSuccess: setColors,
-    onError: (error) => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.board });
-      if (opts?.silent) return;
-      toastManager.add({
-        type: "error",
-        title: "Couldn't change the label colour",
-        description: error instanceof Error ? error.message : String(error),
-      });
-    },
-  });
+/** Replaces a task's labels: each call sends the whole list, so they reach the server in order as every edit does. */
+export function useSetTaskLabels(taskId: string) {
+  const update = useAtOnce("Couldn't update the labels", taskEditWrite);
+  const { mutate: save } = update;
+  const mutate = useCallback((labels: string[]) => save({ id: taskId, labels }), [save, taskId]);
+  return { ...update, mutate };
 }
+
+/** Sets a label's colour override, or clears it with `hue: null`. */
+export const useSetLabelColor = (opts?: MutationOpts) =>
+  useAtOnce<{ label: string; hue: number | null }, Record<string, number>>(
+    titleOf(opts, "Couldn't change the label colour"),
+    () => ({
+      save: ({ label, hue }) =>
+        hue === null
+          ? api(`/api/labels/${enc(label)}/color`, { method: "DELETE" })
+          : api(`/api/labels/${enc(label)}/color`, { method: "PUT", body: { hue } }),
+      shows: ({ label, hue }) => [
+        shownIn<BoardSnapshot>(queryKeys.board, (board) => {
+          const { [label]: _previous, ...rest } = board.labelColors;
+          return { ...board, labelColors: hue === null ? rest : { ...rest, [label]: hue } };
+        }),
+      ],
+      order: ({ label }) => `label:${label}`,
+    }),
+  );
 
 /**
  * Moves tasks to the trash: one through DELETE (with its epic's tasks when `withTasks`), several in one bulk write.
@@ -285,18 +338,29 @@ export const usePurgeTasks = (opts?: MutationOpts) =>
   useApiMutation((ids: readonly string[]) => api<void>("/api/tasks/trash/purge", { body: { tasks: ids } }), opts);
 /** Closes a task as done by / duplicate of another task, or won't do. Named apart from the panel's useCloseTask. */
 export const useResolveTask = (opts?: MutationOpts) =>
-  useApiMutation(
-    ({ id, ...input }: CloseTaskInput & { id: string }) =>
-      api<TaskDetail>(`/api/tasks/${enc(id)}/close`, { body: input }),
-    opts,
-  );
+  useAtOnce<CloseTaskInput & { id: string }, TaskDetail>(titleOf(opts, "Couldn't close the task"), (client) => ({
+    save: ({ id, ...input }) => api(`/api/tasks/${enc(id)}/close`, { body: input }),
+    // Won't do is a menu's choice, so it shows at once. One closed by another task waits in its window, and an epic
+    // closes its open tasks too.
+    shows: ({ id, resolution }) => {
+      const find = taskOnBoard(client);
+      if (resolution !== "wont_do" || find(id)?.kind === "epic") return [];
+      snapshotCardRects();
+      return shownInTasks(new Map([[id, (task) => ({ ...task, status: "done", resolution, resolvedBy: null })]]), find);
+    },
+    order: ({ id }) => taskOrder(id),
+  }));
 /**
  * Reopens a closed epic. Its status then follows its tasks, which the server works out, so the card isn't moved
  * optimistically: any status but Done reopens it, and the epic's event puts the card where it belongs.
  */
 export const useReopenEpic = (opts?: MutationOpts) =>
   useApiMutation(
-    ({ id }: { id: string }) => api<TaskSummary>(`/api/tasks/${enc(id)}/move`, { body: { status: "backlog" } }),
+    // Its menu has closed, so nothing is left there to show that it is busy.
+    ({ id }: { id: string }) =>
+      withLoadingToast("Reopening the epic…", () =>
+        api<TaskSummary>(`/api/tasks/${enc(id)}/move`, { body: { status: "backlog" } }),
+      ),
     opts,
   );
 export const useAddNote = (opts?: MutationOpts) =>
@@ -318,7 +382,9 @@ type MoveVars = MoveTaskInput & { id: string };
 export function useMoveTask(opts?: MutationOpts) {
   const queryClient = useQueryClient();
   // Each move's task before and after the optimistic write, keyed by the variables object.
-  const [moves] = useState(() => new WeakMap<MoveVars, { original: TaskSummary; moved: TaskSummary }>());
+  const [moves] = useState(
+    () => new WeakMap<MoveVars, { original: TaskSummary; moved: TaskSummary; detail: ReturnType<typeof showAtOnce> }>(),
+  );
   const mutation = useMutation({
     mutationFn: ({ id, ...input }: MoveVars) => api<TaskSummary>(`/api/tasks/${enc(id)}/move`, { body: input }),
     onMutate: async (vars) => {
@@ -328,14 +394,16 @@ export function useMoveTask(opts?: MutationOpts) {
       const move = moves.get(vars);
       const board = queryClient.getQueryData<BoardSnapshot>(queryKeys.board);
       if (board && move && moveWasReverted(board, move.original))
-        queryClient.setQueryData(queryKeys.board, applyMove(board, vars));
+        patchServerCopy<BoardSnapshot>(queryClient, queryKeys.board, (current) => applyMove(current, vars));
     },
+    onSuccess: (_task, vars) => moves.get(vars)?.detail.saved(),
     onError: (error, vars) => {
       const move = moves.get(vars);
       if (move) {
+        move.detail.failed();
         snapshotCardRects(move.original.id);
-        queryClient.setQueryData<BoardSnapshot>(queryKeys.board, (board) =>
-          board ? rollbackMove(board, move.original, move.moved) : board,
+        patchServerCopy<BoardSnapshot>(queryClient, queryKeys.board, (board) =>
+          rollbackMove(board, move.original, move.moved),
         );
       }
       if (!isPlanRequired(error) && !opts?.silent) {
@@ -352,11 +420,21 @@ export function useMoveTask(opts?: MutationOpts) {
       const board = queryClient.getQueryData<BoardSnapshot>(queryKeys.board);
       const original = board?.tasks.find((t) => t.id === vars.id);
       if (!board || !original) return;
-      const next = applyMove(board, vars);
+      const now = new Date().toISOString();
+      const moved = applyMove(board, vars, now).tasks.find((t) => t.id === vars.id);
       snapshotCardRects();
-      const moved = next.tasks.find((t) => t.id === vars.id);
-      if (moved) moves.set(vars, { original, moved });
-      queryClient.setQueryData(queryKeys.board, next);
+      if (moved) {
+        // An open task's panel reads its status from the detail.
+        const { status, resolution, resolvedBy } = moved;
+        const inDetail = shownIn<TaskDetail>(queryKeys.task(vars.id), (d) => ({
+          ...d,
+          status,
+          resolution,
+          resolvedBy,
+        }));
+        moves.set(vars, { original, moved, detail: showAtOnce(queryClient, [inDetail]) });
+      }
+      patchServerCopy<BoardSnapshot>(queryClient, queryKeys.board, (current) => applyMove(current, vars, now));
     },
     [queryClient, moves],
   );
@@ -388,10 +466,24 @@ export function isPlanRequired(error: unknown): boolean {
 export const useStartReview = (opts?: MutationOpts) =>
   useApiMutation((taskId: string) => api<TaskReview>(`/api/tasks/${enc(taskId)}/reviews`, { body: {} }), opts);
 export const useResolveFinding = (opts?: MutationOpts) =>
-  useApiMutation(
-    ({ taskId, finding, ...input }: ResolveFindingInput & { taskId: string; finding: string }) =>
-      api<ReviewFinding>(`/api/tasks/${enc(taskId)}/findings/${enc(finding)}`, { method: "PATCH", body: input }),
-    opts,
+  useAtOnce<ResolveFindingInput & { taskId: string; finding: string }, ReviewFinding>(
+    titleOf(opts, "Couldn't change the finding"),
+    () => ({
+      save: ({ taskId, finding, ...input }) =>
+        api(`/api/tasks/${enc(taskId)}/findings/${enc(finding)}`, { method: "PATCH", body: input }),
+      shows: ({ taskId, finding, status, note }) => [
+        shownIn<TaskDetail>(queryKeys.task(taskId), (detail) => ({
+          ...detail,
+          reviews: detail.reviews.map((review) => ({
+            ...review,
+            findings: changeItem(review.findings, finding, (f) =>
+              withValues(f, { status, resolutionNote: status === "open" ? null : note }),
+            ),
+          })),
+        })),
+      ],
+      order: ({ taskId }) => taskOrder(taskId),
+    }),
   );
 
 /** The loop prompt (or, after a board review, the fix instructions) to paste into any agent session. */
@@ -412,34 +504,25 @@ export const useAddPhase = (opts?: MutationOpts) =>
       api<PlanPhase>(`/api/tasks/${enc(taskId)}/phases`, { body: { title, afterPhaseId } }),
     opts,
   );
-export const useUpdatePhase = (opts?: MutationOpts) =>
-  useApiMutation(
-    ({ phaseId, title }: { phaseId: string; title: string }) =>
-      api<PlanPhase>(`/api/phases/${enc(phaseId)}`, { method: "PATCH", body: { title } }),
-    opts,
-  );
-export const useDeletePhase = (opts?: MutationOpts) =>
-  useApiMutation((phaseId: string) => api<void>(`/api/phases/${enc(phaseId)}`, { method: "DELETE" }), opts);
 export const useAddSteps = (opts?: MutationOpts) =>
   useApiMutation(
     ({ phaseId, steps, afterStepId }: { phaseId: string; steps: PlanStepInput[]; afterStepId?: string }) =>
       api<PlanStep[]>(`/api/phases/${enc(phaseId)}/steps`, { body: { steps, afterStepId } }),
     opts,
   );
-export const useUpdateStep = (opts?: MutationOpts) =>
-  useApiMutation(
-    ({ stepId, ...patch }: StepPatch & { stepId: string }) =>
-      api<PlanStep>(`/api/steps/${enc(stepId)}`, { method: "PATCH", body: patch }),
-    opts,
+/**
+ * A change to a task's plan or links: `send` saves it and `show` is what it does to the task. The caller gives both, as
+ * it has the plan it is made to.
+ */
+export const useTaskPartEdit = (taskId: string) =>
+  useAtOnce<{ send: () => Promise<unknown>; show: (detail: TaskDetail) => TaskDetail }, unknown>(
+    "Couldn't save the change",
+    () => ({
+      save: ({ send }) => send(),
+      shows: ({ show }) => [shownIn<TaskDetail>(queryKeys.task(taskId), show)],
+      order: () => taskOrder(taskId),
+    }),
   );
-export const useMoveStep = (opts?: MutationOpts) =>
-  useApiMutation(
-    ({ stepId, ...to }: { stepId: string; phaseId?: string; beforeId?: string | null; afterId?: string | null }) =>
-      api<PlanStep>(`/api/steps/${enc(stepId)}/move`, { body: to }),
-    opts,
-  );
-export const useDeleteStep = (opts?: MutationOpts) =>
-  useApiMutation((stepId: string) => api<void>(`/api/steps/${enc(stepId)}`, { method: "DELETE" }), opts);
 
 // ── Links ────────────────────────────────────────────────────────────────
 
@@ -463,8 +546,6 @@ export const useStartSession = (opts?: MutationOpts) =>
       api<StartSessionResult>(`/api/tasks/${enc(taskId)}/sessions`, { body: input }),
     opts,
   );
-export const useRemoveLink = (opts?: MutationOpts) =>
-  useApiMutation((linkId: string) => api<void>(`/api/links/${enc(linkId)}`, { method: "DELETE" }), opts);
 /** Reads a link now. An unchanged PR sends no event, so the task is refetched for its new `syncedAt` ("checked Ns ago"). */
 export const useRefreshLink = (opts?: MutationOpts) => {
   const queryClient = useQueryClient();
@@ -536,50 +617,38 @@ export function useUpdateProviders() {
 
 // ── Sail ────────────────────────────────────────────────────────────
 
+/** An automation's changes reach the server in the order they were made, as each sends its whole config at a scope. */
+const sailScopeOrder = (automation: string) => `sail-scope:${automation}`;
+
 /**
  * Sets one automation's mode and/or config at the board (`projectId` null), a project, or one of its epics
- * (`epicId`). The server replaces a scope's whole config, so `config` is a function from the latest cached config to
- * the new one: calls share a scope so they reach the server in order, and each is built when it runs, after the one
- * before has updated the cache. Building it from what the component last rendered would let a quick second edit undo
- * the first. The server's reply (the scope's entries) goes into the cache; other windows' changes arrive as
- * sail.changed.
+ * (`epicId`). The server replaces a scope's whole config, so `config` is a function from the config as it is to the new
+ * one, and is applied to what the server has when the change is sent. Built from what the component last rendered, a
+ * quick second edit would undo the first.
  */
 export function useSetSailScope(projectId: string | null, onRejected?: () => void, epicId?: string) {
-  const queryClient = useQueryClient();
-  const queryKey = projectId && epicId ? queryKeys.sailEpicScope(projectId, epicId) : queryKeys.sailScope(projectId);
-  const path = projectId ? `projects/${enc(projectId)}${epicId ? `/epics/${enc(epicId)}` : ""}` : "board";
-  return useMutation({
-    mutationFn: ({
-      automation,
-      mode,
-      config,
-    }: {
-      automation: string;
-      mode?: UpdateSailSettingInput["mode"];
-      config?: (current: SailConfig) => SailConfig;
-    }) => {
-      const entries = queryClient.getQueryData<SailScopeEntry[]>(queryKey);
-      const current = entries?.find((entry) => entry.automation === automation)?.config ?? {};
-      const body: UpdateSailSettingInput = { mode, config: config?.(current) };
-      return api<SailScopeEntry[]>(`/api/sail/${path}/${enc(automation)}`, { method: "PUT", body });
-    },
-    scope: { id: `sail-scope:${epicId ?? projectId ?? "board"}` },
-    onSuccess: (entries) => {
-      queryClient.setQueryData(queryKey, entries);
-      // A board or project change moves what everything below it inherits.
-      void queryClient.invalidateQueries({ queryKey: queryKeys.sailScopeAll });
-    },
-    // Here rather than in mutate()'s options: those only run for the latest call, and a save can be queued behind.
-    onError: (error) => {
-      onRejected?.();
-      void queryClient.invalidateQueries({ queryKey: queryKeys.sailScopeAll });
-      toastManager.add({
-        type: "error",
-        title: "Couldn't save the Sail setting",
-        description: error instanceof Error ? error.message : String(error),
-      });
-    },
-  });
+  const target: WhereTarget =
+    projectId === null
+      ? { kind: "board" }
+      : epicId
+        ? { kind: "epic", id: epicId, projectId }
+        : { kind: "project", id: projectId };
+  const set = useAtOnce<
+    { automation: string; mode?: SailMode; config?: (current: SailConfig) => SailConfig },
+    SailScopeEntry[]
+  >("Couldn't save the Sail setting", (client) => ({
+    save: ({ automation, mode, config }) => putScope(client, target, automation, mode, config),
+    shows: ({ automation, mode, config }) => shownScopes(client, automation, [{ target, mode, config }]),
+    order: ({ automation }) => sailScopeOrder(automation),
+    // A board or project change moves what everything below it inherits.
+    saved: () => void client.invalidateQueries({ queryKey: queryKeys.sailScopeAll }),
+  }));
+  const { mutateAsync } = set;
+  const mutate = useCallback(
+    (vars: Parameters<typeof mutateAsync>[0]) => void mutateAsync(vars).catch(() => onRejected?.()),
+    [mutateAsync, onRejected],
+  );
+  return { ...set, mutate };
 }
 
 /** What an edit does at one scope: its mode (unset keeps it) and config keys (undefined removes a key), saved together. */
@@ -589,13 +658,6 @@ export interface WhereScopeWrite {
   config?: Record<string, unknown>;
 }
 
-const whereScopeKey = (target: WhereTarget) =>
-  target.kind === "board"
-    ? queryKeys.sailScope(null)
-    : target.kind === "project"
-      ? queryKeys.sailScope(target.id)
-      : queryKeys.sailEpicScope(target.projectId, target.id);
-
 const whereScopePath = (target: WhereTarget) =>
   target.kind === "board"
     ? "board"
@@ -603,76 +665,63 @@ const whereScopePath = (target: WhereTarget) =>
       ? `projects/${enc(target.id)}`
       : `projects/${enc(target.projectId)}/epics/${enc(target.id)}`;
 
+/** One PUT of a scope's switch and config for an automation: `config` changes the one the server has. */
+function putScope(
+  client: QueryClient,
+  target: WhereTarget,
+  automation: string,
+  mode: SailMode | undefined,
+  config: ((current: SailConfig) => SailConfig) | undefined,
+) {
+  const saved = serverCopyOf<SailScopeEntry[]>(client, scopeKeyOf(target))?.find((e) => e.automation === automation);
+  const body: UpdateSailSettingInput = { mode, config: config?.(saved?.config ?? {}) };
+  return api<SailScopeEntry[]>(`/api/sail/${whereScopePath(target)}/${enc(automation)}`, { method: "PUT", body });
+}
+
+/** Shows changes to an automation's scopes in every scope that is loaded (see `shownScopeEdits`). */
+function shownScopes(client: QueryClient, automation: string, edits: readonly ScopeEdit[]): Shown[] {
+  const loaded = client
+    .getQueryCache()
+    .findAll({ queryKey: queryKeys.sailScopeAll })
+    .flatMap(({ queryKey: [, id, epicId] }): WhereTarget[] => {
+      if (typeof id !== "string" || id === queryKeys.sailModes[1]) return [];
+      return [typeof epicId === "string" ? { kind: "epic", id: epicId, projectId: id } : { kind: "project", id }];
+    });
+  return shownScopeEdits(
+    automation,
+    edits,
+    loaded,
+    (target) => client.getQueryData<SailScopeEntry[]>(scopeKeyOf(target)),
+    client.getQueryData<SailOverview>(queryKeys.sail)?.automations.find((a) => a.key === automation)?.defaults ?? {},
+  );
+}
+
 /**
  * Saves the scope writes an edit in the Where it runs widget came to (see `sailWhere.ts` in contracts), one PUT
  * each, in order. A scope's mode and config go in one PUT, and config keys merge over the scope's latest saved config
- * (the server replaces it whole), as `useSetSailScope` does. The widget's rows update at once; the scopes as they
- * were are put back if one is refused, and the event stream's refetches of them wait until the last write is in (see
- * `useBoardEvents`).
+ * (the server replaces it whole), as `useSetSailScope` does. If one is refused the ones before it stay: what the server
+ * kept is read again.
  */
 export function useApplyWhere(automation: string) {
-  const queryClient = useQueryClient();
-  const patched = (config: SailConfig, keys: Record<string, unknown>): SailConfig => {
-    const next = { ...config };
-    for (const [key, value] of Object.entries(keys)) {
-      if (value === undefined) delete next[key];
-      else next[key] = value;
-    }
-    return next;
-  };
-  return useMutation({
-    mutationKey: WHERE_MUTATION_KEY,
-    mutationFn: async (writes: ReadonlyArray<WhereScopeWrite>) => {
+  const patched =
+    (keys: Record<string, unknown>) =>
+    (config: SailConfig): SailConfig =>
+      Object.fromEntries(Object.entries({ ...config, ...keys }).filter(([, value]) => value !== undefined));
+  return useAtOnce<ReadonlyArray<WhereScopeWrite>, void>("Couldn't save where it runs", (client) => ({
+    save: async (writes) => {
       for (const { target, mode, config } of writes) {
-        const queryKey = whereScopeKey(target);
-        const current = config
-          ? (queryClient.getQueryData<SailScopeEntry[]>(queryKey)?.find((e) => e.automation === automation)?.config ??
-            {})
-          : {};
-        const entries = await api<SailScopeEntry[]>(`/api/sail/${whereScopePath(target)}/${enc(automation)}`, {
-          method: "PUT",
-          body: { mode, ...(config ? { config: patched(current, config) } : {}) },
-        });
-        if (config) queryClient.setQueryData(queryKey, entries);
+        await putScope(client, target, automation, mode, config && patched(config));
       }
     },
-    scope: { id: `sail-where:${automation}` },
-    onMutate: async (writes) => {
-      // A refetch already on its way would land over the optimistic rows.
-      await queryClient.cancelQueries({ queryKey: queryKeys.sailScopeAll });
-      const modes = queryClient.getQueryData<SailModeRow[]>(queryKeys.sailModes);
-      queryClient.setQueryData<SailModeRow[]>(queryKeys.sailModes, (rows) =>
-        rows
-          ? applyWhereWrites(
-              rows,
-              automation,
-              writes.flatMap((w) => (w.mode ? [{ target: w.target, mode: w.mode }] : [])),
-            )
-          : rows,
-      );
-      const scopes = writes.flatMap(({ target, config }) => {
-        if (!config) return [];
-        const queryKey = whereScopeKey(target);
-        const previous = queryClient.getQueryData<SailScopeEntry[]>(queryKey);
-        queryClient.setQueryData<SailScopeEntry[]>(queryKey, (entries) =>
-          entries?.map((e) => (e.automation === automation ? { ...e, config: patched(e.config, config) } : e)),
-        );
-        return [{ queryKey, previous }];
-      });
-      return { modes, scopes };
-    },
-    onSettled: () => queryClient.invalidateQueries({ queryKey: queryKeys.sailScopeAll }),
-    onError: (error, _writes, context) => {
-      // The server may have kept the writes before the refused one; the refetch after this shows what it did keep.
-      if (context?.modes) queryClient.setQueryData(queryKeys.sailModes, context.modes);
-      for (const { queryKey, previous } of context?.scopes ?? []) queryClient.setQueryData(queryKey, previous);
-      toastManager.add({
-        type: "error",
-        title: "Couldn't save where it runs",
-        description: error instanceof Error ? error.message : String(error),
-      });
-    },
-  });
+    shows: (writes) =>
+      shownScopes(
+        client,
+        automation,
+        writes.map(({ target, mode, config }) => ({ target, mode, config: config && patched(config) })),
+      ),
+    order: () => sailScopeOrder(automation),
+    saved: () => void client.invalidateQueries({ queryKey: queryKeys.sailScopeAll }),
+  }));
 }
 
 /**
@@ -719,69 +768,73 @@ export function useTurnOnAutomations() {
 }
 
 /** Updates the engine's limit and the defaults for agent runs. */
-export function useUpdateSailEngine() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: (input: UpdateSailEngineInput) =>
-      api<SailEngineSettings>("/api/sail/engine", { method: "PATCH", body: input }),
-    onSuccess: (engine) =>
-      queryClient.setQueryData<SailOverview>(queryKeys.sail, (current) => (current ? { ...current, engine } : current)),
-    onError: (error) =>
-      toastManager.add({
-        type: "error",
-        title: "Couldn't save the Sail limits",
-        description: error instanceof Error ? error.message : String(error),
-      }),
-  });
-}
+export const useUpdateSailEngine = () =>
+  useAtOnce<UpdateSailEngineInput, SailEngineSettings>("Couldn't save the Sail limits", () => ({
+    save: (input) => api("/api/sail/engine", { method: "PATCH", body: input }),
+    shows: ({ agentDefaults, ...limits }) => [
+      shownIn<SailOverview>(queryKeys.sail, (overview) => ({
+        ...overview,
+        engine: {
+          ...withValues(overview.engine, limits),
+          agentDefaults: withValues(overview.engine.agentDefaults, agentDefaults ?? {}),
+        },
+      })),
+    ],
+    order: () => "sail-engine",
+  }));
 
-/**
- * Lets machines suggest improvements to an automation (Improve automations' opt-in), or stops them. Written into the
- * overview at once; the sail.changed it publishes refetches it.
- */
-export function useSetImprove() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: ({ automation, improve }: { automation: string; improve: boolean }) =>
-      api<void>(`/api/sail/improve/${encodeURIComponent(automation)}`, { method: "PUT", body: { improve } }),
-    onSuccess: (_, { automation, improve }) =>
-      queryClient.setQueryData<SailOverview>(queryKeys.sail, (current) =>
-        current
-          ? { ...current, automations: current.automations.map((a) => (a.key === automation ? { ...a, improve } : a)) }
-          : current,
-      ),
-    onError: (error) =>
-      toastManager.add({
-        type: "error",
-        title: "Couldn't change whether machines suggest improvements",
-        description: error instanceof Error ? error.message : String(error),
-      }),
-  });
-}
+/** Lets machines suggest improvements to an automation (Improve automations' opt-in), or stops them. */
+export const useSetImprove = () =>
+  useAtOnce<{ automation: string; improve: boolean }, void>(
+    "Couldn't change whether machines suggest improvements",
+    () => ({
+      save: ({ automation, improve }) =>
+        api(`/api/sail/improve/${enc(automation)}`, { method: "PUT", body: { improve } }),
+      shows: ({ automation, improve }) => [
+        shownIn<SailOverview>(queryKeys.sail, (overview) => ({
+          ...overview,
+          automations: overview.automations.map((a) => (a.key === automation ? { ...a, improve } : a)),
+        })),
+      ],
+      order: ({ automation }) => `improve:${automation}`,
+    }),
+  );
 
-/** Pause Sail, and back. Runs already going finish; the board's sail status arrives over /events. */
-export function useSetSailPaused() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: (paused: boolean) => api<SailStatus>(`/api/sail/${paused ? "pause" : "resume"}`, { body: {} }),
-    onSuccess: ({ paused }) =>
-      queryClient.setQueryData<SailOverview>(queryKeys.sail, (current) => (current ? { ...current, paused } : current)),
-    onError: (error) =>
-      toastManager.add({
-        type: "error",
-        title: "Couldn't pause or resume Sail",
-        description: error instanceof Error ? error.message : String(error),
-      }),
-  });
-}
+/** Pause Sail, and back. Runs already going finish. */
+export const useSetSailPaused = () =>
+  useAtOnce<boolean, SailStatus>("Couldn't pause or resume Sail", () => ({
+    save: (paused) => api(`/api/sail/${paused ? "pause" : "resume"}`, { body: {} }),
+    shows: (paused) => [
+      shownIn<SailOverview>(queryKeys.sail, (overview) => ({ ...overview, paused })),
+      shownIn<BoardSnapshot>(queryKeys.board, (board) => ({ ...board, sail: { ...board.sail, paused } })),
+    ],
+    order: () => "sail-paused",
+  }));
 
 /** Lets Sail try a failed or skipped run again; sail.changed refreshes the runs. */
 export const useRetrySailRun = () =>
   useApiMutation((id: string) => api<SailRun>(`/api/sail/runs/${enc(id)}/retry`, { method: "POST" }));
 
-/** Dismisses a run's needs-attention flag without redoing its work; sail.changed refreshes the runs and cards. */
-export const useDismissSailRun = () =>
-  useApiMutation((id: string) => api<SailRun>(`/api/sail/runs/${enc(id)}/dismiss`, { method: "POST" }));
+/** Dismisses a run's needs-attention flag without redoing its work, on `taskId`'s card too when it is known. */
+export const useDismissSailRun = (taskId?: string) =>
+  useAtOnce<string, SailRun>("Couldn't dismiss the run", (client) => ({
+    save: (id) => api(`/api/sail/runs/${enc(id)}/dismiss`, { method: "POST" }),
+    shows: (id) => [
+      shownIn<SailOverview>(queryKeys.sail, (overview) => ({
+        ...overview,
+        needsYou: overview.needsYou.filter((need) => need.kind !== "failed_run" || need.run.id !== id),
+      })),
+      ...(taskId === undefined
+        ? []
+        : shownInTasks(
+            new Map([
+              [taskId, (task) => ({ ...task, attention: task.attention.filter((f) => f.key !== ATTENTION_SAIL_KEY) })],
+            ]),
+            taskOnBoard(client),
+          )),
+    ],
+    order: (id) => `sail-run:${id}`,
+  }));
 
 /**
  * Orchestrate's Run now in a project. The reply is the new state, written into the cache so the button shows the
@@ -802,23 +855,33 @@ export function useRunOrchestrateNow(projectId: string) {
   });
 }
 
-/** Marks one notification read. The server's notifications.changed event refreshes the inbox. */
-export function useMarkNotificationRead() {
-  return useApiMutation(
-    (id: string) => api<InboxNotification>(`/api/notifications/${enc(id)}/read`, { method: "POST" }),
-    {
-      silent: true,
-    },
-  );
-}
+/** Marks notifications read in the inbox: those that `which` picks of what is unread now, as more can arrive meanwhile. */
+const shownRead = (client: QueryClient, which: (n: InboxNotification) => boolean): Shown[] => {
+  const readAt = new Date().toISOString();
+  const items = client.getQueryData<NotificationList>(queryKeys.notifications)?.items ?? [];
+  const ids = new Set(items.filter((n) => n.readAt === null && which(n)).map((n) => n.id));
+  return [shownIn<NotificationList>(queryKeys.notifications, (list) => withRead(list, ids, readAt))];
+};
 
-/** Marks a task's unread notifications read, for when its panel opens. The notifications.changed event does the rest. */
-export function useMarkTaskNotificationsRead() {
-  return useApiMutation((taskId: string) => api<NotificationList>("/api/notifications/read", { body: { taskId } }), {
-    silent: true,
-  });
-}
+/** Marks one notification read. */
+export const useMarkNotificationRead = () =>
+  useAtOnce<string, InboxNotification>(null, (client) => ({
+    save: (id) => api(`/api/notifications/${enc(id)}/read`, { method: "POST" }),
+    shows: (id) => shownRead(client, (n) => n.id === id),
+    order: (id) => `notification:${id}`,
+  }));
 
-export function useMarkAllNotificationsRead() {
-  return useApiMutation(() => api<NotificationList>("/api/notifications/read-all", { method: "POST" }));
-}
+/** Marks a task's unread notifications read, for when its panel opens. */
+export const useMarkTaskNotificationsRead = () =>
+  useAtOnce<string, NotificationList>(null, (client) => ({
+    save: (taskId) => api("/api/notifications/read", { body: { taskId } }),
+    shows: (taskId) => shownRead(client, (n) => n.taskId === taskId),
+    order: (taskId) => `notifications:${taskId}`,
+  }));
+
+export const useMarkAllNotificationsRead = () =>
+  useAtOnce<void, NotificationList>("Couldn't mark them read", (client) => ({
+    save: () => api("/api/notifications/read-all", { method: "POST" }),
+    shows: () => shownRead(client, () => true),
+    order: () => "notifications",
+  }));

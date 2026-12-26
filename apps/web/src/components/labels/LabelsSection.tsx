@@ -1,6 +1,6 @@
 import { LABELS_PER_TASK_MAX, type TaskDetail } from "@repo/contracts";
 import { PlusIcon, RotateCcwIcon, ShuffleIcon } from "lucide-react";
-import { useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { useMemo, useState, type KeyboardEvent } from "react";
 
 import { PanelControl } from "~/components/task/PanelControl";
 import { LabelsSummary } from "~/components/task/SectionSummaries";
@@ -20,24 +20,9 @@ const HUE_GRADIENT = `linear-gradient(to right, ${Array.from({ length: 13 }, (_,
 
 /** The task's labels: add from those in use or create one, remove, and pick each label's colour. */
 export function LabelsSection({ task }: { task: TaskDetail }) {
-  const { mutate: setLabels } = useSetTaskLabels(task.id);
+  const { mutate: save } = useSetTaskLabels(task.id);
   const colors = useLabelColors();
-  // The list the user asked for while edits are in flight. Detail refetches between edits can still carry an
-  // older list, so the next edit builds on this one rather than on what the server last said.
-  const [pending, setPending] = useState<string[] | null>(null);
-  const inFlight = useRef(0);
-  const labels = pending ?? task.labels;
-
-  const save = (next: string[]) => {
-    setPending([...next].sort());
-    inFlight.current += 1;
-    setLabels(next, {
-      onSettled: () => {
-        inFlight.current -= 1;
-        if (inFlight.current === 0) setPending(null);
-      },
-    });
-  };
+  const labels = task.labels;
 
   return (
     <TaskSection title="Labels" summary={labels.length > 0 && <LabelsSummary labels={labels} />}>
