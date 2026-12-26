@@ -597,6 +597,16 @@ describe("epicBranchMerge", () => {
     expect(epicBranchMerge(epic, [pr("merged", branch, 4)])).toEqual({ merged: true, by: "pr", pr: open!.pr });
   });
 
+  it("waits for the open PR of a branch that existed already, whatever merged from it before", () => {
+    const links = [pr("merged", branch, 4), pr("open", branch, 9)];
+    expect(epicBranchMerge(epic, links)).toMatchObject({ merged: true, pr: { number: 4 } });
+    const adopted = { ...epic, integrationBranchAdopted: true };
+    expect(epicBranchMerge(adopted, links)).toMatchObject({ merged: false, pr: { number: 9 } });
+    expect(epicBranchMerge(adopted, [pr("merged", branch, 4), pr("merged", branch, 9)])).toMatchObject({
+      merged: true,
+    });
+  });
+
   it("ignores PRs from other branches, and a closed one that never merged", () => {
     expect(epicBranchMerge(epic, [pr("merged", "task/9", 2)])?.merged).toBe(false);
     expect(epicBranchMerge(epic, [pr("closed", branch, 3)])?.merged).toBe(false);

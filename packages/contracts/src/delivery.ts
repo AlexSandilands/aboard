@@ -109,14 +109,20 @@ export const MAIN_HOLD_KEY_PREFIX = "main-hold:";
  * main (or has no delivery chosen), and for anything that isn't an epic.
  */
 export function epicBranchMerge(
-  epic: Pick<TaskSummary, "kind" | "delivery" | "integrationBranch"> & { integrationMergedAt: string | null },
+  epic: Pick<TaskSummary, "kind" | "delivery" | "integrationBranch"> & {
+    integrationBranchAdopted?: boolean;
+    integrationMergedAt: string | null;
+  },
   links: readonly TaskLink[],
 ): IntegrationMerge | null {
   if (epic.kind !== "epic" || epic.delivery !== "integration" || !epic.integrationBranch) return null;
   const branch = epic.integrationBranch;
   const prs = links.flatMap((l) => (l.kind === "pr" && l.ref && l.snapshot?.headRef === branch ? [l] : []));
-  const merged = prs.find((l) => l.snapshot?.state === "merged");
-  const shown = merged ?? prs[0];
+  // A branch that existed already may have merged before the epic used it, and go on: its open pull request is what the
+  // epic's work goes in by.
+  const open = prs.find((l) => l.snapshot?.state === "open" || l.snapshot?.state === "draft");
+  const merged = epic.integrationBranchAdopted && open ? undefined : prs.find((l) => l.snapshot?.state === "merged");
+  const shown = merged ?? open ?? prs[0];
   const pr = shown?.ref ?? null;
   if (merged) return { merged: true, by: "pr", pr };
   if (epic.integrationMergedAt) return { merged: true, by: "manual", pr };

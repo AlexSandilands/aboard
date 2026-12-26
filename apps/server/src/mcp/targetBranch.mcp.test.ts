@@ -3,7 +3,7 @@ import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { taskTarget, type TaskDetail } from "@repo/contracts";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { createFakeGithub } from "../test/fakeGithub.ts";
+import { createFakeGithub, fakePr } from "../test/fakeGithub.ts";
 import { createFakeGithubApp } from "../test/fakeGithubApp.ts";
 import { createTestHarness } from "../test/harness.ts";
 import { asOwner, signInBrowser } from "../test/signIn.ts";
@@ -186,6 +186,17 @@ describe("target branches", () => {
     const id = task("#2").id;
     await byUser("PUT", `/api/tasks/${id}/delivery`, { delivery: "integration", branch: null });
     expect(target("#1")).toEqual({ branch: "epic/2-release", source: "epic", boardMade: true });
+  });
+
+  it("links an existing branch's open pull request into the default branch on the epic, and no other", async () => {
+    gh.prs.set("acme/app#4", fakePr({ headRefName: "release/4", baseRefName: "develop" }));
+    gh.prs.set("acme/app#5", fakePr({ headRefName: "release/4", baseRefName: "main" }));
+    const delivery = { repository, delivery: "integration" };
+    await call("create_epic", { ...delivery, title: "Release", deliveryBranch: "release/4" });
+    await call("create_epic", { ...delivery, title: "No PR yet", deliveryBranch: "develop" });
+    expect(task("#1").links.map((l) => l.url)).toEqual(["https://github.com/acme/app/pull/5"]);
+    expect(task("#2").links).toEqual([]);
+    expect(gh.mutations).toEqual([]);
   });
 
   it("keeps a started epic's tasks on their branch, and agents from moving started work onto another", async () => {

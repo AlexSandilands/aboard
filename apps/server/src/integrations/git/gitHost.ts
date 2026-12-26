@@ -656,6 +656,8 @@ export interface GitHost extends GitHostReads, GitHostCi {
   resolveReviewThread(at: RepoAt, threadId: string): Promise<void>;
   /** The open PR from `head` into the default branch, opened as a draft when there is none. Never merged. */
   ensurePr(input: EpicPrInput): Promise<{ number: number; url: string; created: boolean }>;
+  /** The open PR from `branch` into the repository's default branch, read now; null when there is none. */
+  openPrFrom(at: RepoAt, branch: string): Promise<{ number: number; url: string } | null>;
   /**
    * A PR from `head` in the place of `ref`: the same title, description, base and draft state, saying which one it
    * carries on from. The open one from `head` into that base when there is one. `ref` itself is left as it is.

@@ -806,6 +806,17 @@ export function createGithubHost(
         throw toAppError(error, "GitHub couldn't resolve the review thread: ");
       }
     },
+    async openPrFrom(at, branch) {
+      await requireSignedIn(at.host);
+      const [owner, name] = splitRepo(at.repo);
+      return asAppError(async () => {
+        const parsed = EpicPrData.safeParse(await api.graphql(at, EPIC_PR_QUERY, { owner, name, head: branch }));
+        if (!parsed.success) throw new Error("GitHub returned an unexpected repository shape");
+        const { defaultBranchRef, pullRequests } = parsed.data.repository;
+        const open = pullRequests.nodes.find((pr) => pr && pr.baseRefName === defaultBranchRef?.name);
+        return open ? { number: open.number, url: open.url } : null;
+      });
+    },
     async ensurePr(input) {
       await requireSignedIn(input.host);
       const [owner, name] = splitRepo(input.repo);

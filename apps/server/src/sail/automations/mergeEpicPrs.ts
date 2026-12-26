@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import {
   taskLabel,
+  taskTarget,
   SAIL_MERGE_EPIC_PRS,
   BRAND,
   describeCounts,
@@ -239,13 +240,30 @@ export function epicPrTitle(epic: Pick<TaskSummary, "number" | "title">, childPr
 
 const hashOf = (text: string) => createHash("sha1").update(text).digest("hex").slice(0, 12);
 
-/** The epic's own PR from its branch: one whose head is the branch, or (before its first poll) any PR linked on it. */
+/**
+ * The epic's own PR from its branch: one whose head is the branch, or (before its first poll) any PR linked on it. The
+ * one still open when there are several, as a branch the epic didn't make may have merged before.
+ */
 const epicPrLink = (epic: TaskSummary, branch: string): PrLink | "unpolled" | null => {
   const prs = epic.links.filter(isPrLink);
-  const own = prs.find((l) => l.snapshot?.headRef === branch);
+  const from = prs.filter((l) => l.snapshot?.headRef === branch);
+  const own = from.find((l) => l.snapshot?.state === "open" || l.snapshot?.state === "draft") ?? from[0];
   if (own) return own;
   return prs.some((l) => !l.snapshot) ? "unpolled" : null;
 };
+
+/** On the run that opened an epic's PR: which one, so Sail only ever writes the description of a PR it opened itself. */
+const OPENED_PR = "openedPr";
+
+/**
+ * Whether Sail keeps the PR's description. On a branch the board made it does; from a branch that existed already the
+ * PR may be somebody else's, with words of their own, so only when Sail opened it.
+ */
+const describesPr = (services: Services, epic: TaskSummary, url: string): boolean =>
+  !epic.integrationBranchAdopted ||
+  services.sail
+    .runsForTask(epic.id, 500)
+    .some((r) => r.automation === SAIL_MERGE_EPIC_PRS && r.status === "succeeded" && r.output?.[OPENED_PR] === url);
 
 const schema = z.object({ intoMain: z.boolean() });
 type MergeReadyConfig = z.infer<typeof schema>;
@@ -317,7 +335,8 @@ function intoEpicBranches(services: Services, tasks: readonly TaskSummary[], now
     const changes = services.links.prChanges(children.flatMap((c) => prsInto(c, branch).map((l) => l.id)));
 
     const merges = children.flatMap((task) =>
-      prsInto(task, branch).flatMap((link): Candidate[] => {
+      // A task with a target branch of its own goes there instead, by its own switch (mergeIntoMain.ts).
+      (taskTarget(task).source === "epic" ? prsInto(task, branch) : []).flatMap((link): Candidate[] => {
         const timing = { now: now.getTime(), headSince: headSeenSince(link, changes.get(link.id)) };
         if (notMergeable(services, task, link, branch, runsOf(task.id), timing) !== null) return [];
         const earlier = mergeRuns(runsOf(task.id), link.id, link.snapshot!.headOid!);
@@ -352,6 +371,7 @@ function intoEpicBranches(services: Services, tasks: readonly TaskSummary[], now
     const own = epicPrLink(epic, branch);
     if (own === "unpolled") return merges;
     if (own && own.snapshot?.state !== "open" && own.snapshot?.state !== "draft") return merges;
+    if (own && !describesPr(services, epic, own.url)) return merges;
     const body = epicPrBody(epic, children, runsOf);
     const data: EpicPrData = {
       kind: own ? "update_pr" : "open_pr",
@@ -398,8 +418,9 @@ async function actEpic(
     const link = task.links.find((l): l is PrLink => l.id === data.linkId && isPrLink(l));
     if (!link) return { status: "skipped", summary: "The PR link was removed" };
     // Re-checked on the latest state: a push, a new finding or the epic switching back since the check.
-    if (task.integrationBranch !== data.branch) {
-      return { status: "skipped", summary: `${taskLabel(task)}'s epic no longer delivers through ${data.branch}` };
+    const target = taskTarget(task);
+    if (target.source !== "epic" || target.branch !== data.branch) {
+      return { status: "skipped", summary: `${taskLabel(task)} no longer goes into ${data.branch}` };
     }
     if (link.snapshot?.headOid !== data.headOid) {
       return { status: "skipped", deferred: "head_moved", summary: `PR #${data.number} moved on before the merge` };
@@ -479,13 +500,19 @@ async function actEpic(
       body: data.body,
     });
     services.links.add(epic.id, { value: pr.url }, actor);
-    if (!pr.created) await gitHosts.setPrBody({ host: data.host, repo: data.repo, number: pr.number }, data.body);
+    if (!pr.created && describesPr(services, epic, pr.url)) {
+      await gitHosts.setPrBody({ host: data.host, repo: data.repo, number: pr.number }, data.body);
+    }
     return {
+      ...(pr.created ? { output: { [OPENED_PR]: pr.url } } : {}),
       summary: `${pr.created ? "Opened draft" : "Linked"} PR #${pr.number} from ${data.branch} for epic ${taskLabel(epic)}`,
     };
   }
   const link = epic.links.find((l): l is PrLink => l.id === data.linkId && isPrLink(l));
   if (!link) return { status: "skipped", summary: "The epic's PR link was removed" };
+  if (!describesPr(services, epic, link.url)) {
+    return { status: "skipped", summary: `PR #${link.ref.number}'s description isn't Sail's to change` };
+  }
   await gitHosts.setPrBody(link.ref, data.body);
   return { summary: `Updated the description of PR #${link.ref.number}` };
 }

@@ -19,6 +19,7 @@ import { NO_BASE_MERGE_CHECK, NO_RUNNER } from "../types.ts";
 
 import { epicPrBody, epicPrTitle, MERGE_ATTEMPTS, mergeEpicPrs, parseConventionalHeader } from "./mergeEpicPrs.ts";
 import { reviewPrs } from "./reviewPrs.ts";
+import { asOwner } from "../../test/signIn.ts";
 import { ownersTask } from "../../test/tasks.ts";
 
 /** On Cortex nothing starts on a task its owner hasn't approved: the tests' tasks are the owner's, approved as made. */
@@ -505,6 +506,50 @@ describe("merge into epic branch", () => {
     expect(bodies[0]!.body).toContain("#3 Next");
     await pass();
     expect(bodies).toHaveLength(1); // same body, same key
+  });
+
+  it("merges into a branch the epic didn't make, and leaves the words of a pull request it didn't open alone", async () => {
+    const { s, epic, setPr, toReview, pass, turnOn, merges, opened, bodies } = setup();
+    s.tasks.setDelivery(epic.id, "integration", "develop", "user", { adopted: true, byUser: true });
+    s.links.add(epic.id, { value: "https://github.com/acme/app/pull/90" }, "user");
+    const own = s.tasks.summary(epic.id).links[0]!;
+    s.links.setSnapshot(own.id, snapshot({ headRef: "develop", baseRef: "main" }));
+    turnOn();
+    toReview();
+    setPr({ baseRef: "develop" });
+    await pass();
+    await pass();
+    expect(merges.map((m) => m.input)).toEqual([{ base: "develop", headOid: SHA_A }]);
+    expect(opened).toEqual([]);
+    expect(bodies).toEqual([]);
+  });
+
+  it("keeps the description of the pull request it opened itself from such a branch", async () => {
+    const { s, epic, task, setPr, toReview, pass, turnOn, opened, bodies } = setup();
+    s.tasks.setDelivery(epic.id, "integration", "develop", "user", { adopted: true, byUser: true });
+    turnOn();
+    toReview();
+    setPr({ baseRef: "develop" });
+    await pass();
+    // As the refreshed read of the merged PR says.
+    setPr({ baseRef: "develop", state: "merged" });
+    await pass();
+    expect(opened.map((o) => o.head)).toEqual(["develop"]);
+    const own = s.tasks.summary(epic.id).links.find((l) => l.kind === "pr")!;
+    s.links.setSnapshot(own.id, snapshot({ state: "draft", headRef: "develop", baseRef: "main" }));
+    ownersTask(s, { projectId: task.projectId, title: "Next", epicId: epic.id });
+    await pass();
+    expect(bodies).toHaveLength(1);
+  });
+
+  it("leaves a task with a target branch of its own to its own switch", async () => {
+    const { s, task, setPr, toReview, pass, turnOn, merges } = setup();
+    asOwner(() => s.tasks.update(task.id, { targetBranch: BRANCH }, "user"));
+    turnOn();
+    toReview();
+    setPr();
+    await pass();
+    expect(merges).toEqual([]);
   });
 });
 

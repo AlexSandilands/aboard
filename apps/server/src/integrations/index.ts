@@ -1426,7 +1426,21 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
             `${opts.branch} is the default branch of ${at.repo}: deliver the epic through pull requests to it instead`,
           );
         }
-        return integrate(opts.branch, true);
+        const set = integrate(opts.branch, true);
+        if (set.integrationBranch !== opts.branch) return set;
+        // Its pull request into the default branch is the epic's, so the epic is Done when that merges. One that can't
+        // be looked for now is found when the first task merges (Merge ready PRs' ensurePr).
+        try {
+          const pr = await host.openPrFrom(at, opts.branch);
+          if (pr && s.tasks.summary(epicId).integrationBranch === opts.branch) {
+            s.links.add(epicId, { value: pr.url }, actor);
+          }
+        } catch (error) {
+          (overrides.log ?? console).warn(
+            `[epic] couldn't look for a pull request from ${opts.branch}: ${messageOf(error)}`,
+          );
+        }
+        return s.tasks.detail(epicId);
       }
       const project = s.projects.get(epic.projectId);
       const branch = epicBranchName(epic);
