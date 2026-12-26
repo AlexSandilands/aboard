@@ -103,7 +103,7 @@ export function SailFlags({ task }: { task: TaskDetail }) {
   );
 }
 
-/** Why "merge it" isn't merging, under the chips and in line with them. The server words it (whyNotMerging). */
+/** Why Sail isn't merging its PR, under the chips and in line with them. The server words it (whyNotMerging). */
 function NotMergingNote({ notMerging: { reason, setting, orElse } }: { notMerging: NotMerging }) {
   const openSettings = useOpenSettings();
   const link = setting ? NOT_MERGING_SETTINGS[setting] : null;

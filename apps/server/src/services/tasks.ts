@@ -180,7 +180,7 @@ export function createTasksService(
     relations: () => RelationsModule;
     approvals: () => Pick<ApprovalsService, "forNew" | "ownerFlagged" | "trustedCaller">;
     attachments: AttachmentsService;
-    /** Why a task flagged for auto-merge isn't merging, for its detail; optional as `usage` is. */
+    /** Why Merge ready PRs isn't merging the task, for its detail; optional as `usage` is. */
     whyNotMerging?: (task: TaskSummary) => NotMerging | null;
     /** Tokens of the task's sessions for its detail; optional so tests that build tasks alone needn't. */
     usage?: Pick<UsageService, "taskUsage">;

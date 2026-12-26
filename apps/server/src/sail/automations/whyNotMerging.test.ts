@@ -82,7 +82,8 @@ describe("why merge it isn't merging", () => {
     s.projects.update(project.id, { repository: "github.com/acme/store" });
     expect(why()?.reason).toBe(
       "PR #7 is in github.com/acme/app, but the task's project is github.com/acme/store. Move the task to the project of " +
-        "the PR's repository, or, if it is the same one renamed, change the project's address in Settings",
+        "the PR's repository. If the repository was renamed, change the project's address in Settings, or link the PR " +
+        "again by its new address",
     );
     expect(renderTaskDetail(s.tasks.detail(task.id), s.projects.get(project.id))).toContain(
       "Not merging yet: PR #7 is in github.com/acme/app",
@@ -90,6 +91,21 @@ describe("why merge it isn't merging", () => {
     // Outside an epic's branch nothing merges without the flag, so there is nothing to say.
     asOwner(() => s.tasks.update(task.id, { targetBranch: "develop" }, "user", { byUser: true }));
     expect(why()).toBeUndefined();
+  });
+
+  it("says how a project that is a folder on a machine gets to merge", () => {
+    const { s, task, why } = setup();
+    const machineId = s.fleet.add({
+      instanceId: crypto.randomUUID(),
+      name: "engine",
+      routes: [{ kind: "socket", deviceId: "device-engine" }],
+    }).id;
+    const folder = s.projects.create({ title: "Notes", onMachine: { machineId, folder: "/home/me/notes" } });
+    asOwner(() => s.tasks.update(task.id, { projectId: folder.id }, "user", { byUser: true }));
+    expect(why()?.reason).toBe(
+      "PR #7 is in github.com/acme/app, but the task's project, Notes, has no repository. Move the task to the project " +
+        "of the PR's repository, or give this one that address in Settings",
+    );
   });
 
   it("names the switch that stops it", () => {

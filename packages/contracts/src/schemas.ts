@@ -862,7 +862,7 @@ export const TaskSummary = z.object({
 export type TaskSummary = z.infer<typeof TaskSummary>;
 
 /**
- * Why Sail isn't merging a task flagged for auto-merge. `reason` reads after a colon ("Not merging yet: its checks are
+ * Why Sail isn't merging a task's PR. `reason` reads after a colon ("Not merging yet: its checks are
  * pending"); `setting` is the switch that stops it, when one does. `orElse` is set when Sail won't merge it as it is, and
  * says what would help besides the user merging it by hand ("change its base"): agents never merge by hand, so the web
  * and get_task each word that for their reader.
@@ -887,7 +887,10 @@ export const TaskDetail = TaskSummary.extend({
   children: z.array(TaskSummary),
   /** Tokens and API-equivalent cost of its sessions, threads and board runs; null when none were read. */
   usage: TaskUsage.nullable(),
-  /** Set while the task is flagged for auto-merge, has an open PR and Sail isn't merging it. */
+  /**
+   * Set while the task is flagged for auto-merge, has an open PR and Sail isn't merging it; also for one that merges
+   * into its epic's branch with no flag, when its PR is of another repository.
+   */
   notMerging: NotMerging.optional(),
 });
 export type TaskDetail = z.infer<typeof TaskDetail>;

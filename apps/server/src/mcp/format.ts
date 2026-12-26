@@ -997,7 +997,7 @@ export const WHOSE_CHOICE: Record<"task" | "epic" | "project", string> = {
   project: "its project's default",
 };
 
-/** Why Sail isn't merging the flagged task. A switch is the user's, and holds back only Sail, not merge_task_pr. */
+/** Why Sail isn't merging the task. A switch is the user's, and holds back only Sail, not merge_task_pr. */
 function notMergingLine({ reason, setting, orElse }: NotMerging, epicBranch: boolean): string {
   if (orElse) {
     return `Not merging yet: ${reason} (the user can merge it by hand, or ${orElse}; never merge it with gh or git yourself)`;

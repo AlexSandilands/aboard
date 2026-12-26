@@ -93,12 +93,16 @@ const reviewPrsOn = (services: Services, task: TaskSummary): boolean => {
  * project is keyed by it: any agent there can add one, and the address may be another project's.
  */
 export function inOtherRepository(services: Services, task: TaskSummary, link: PrLink): string | null {
-  const { title, repository } = services.projects.get(task.projectId);
+  const { title, repository, onMachine } = services.projects.get(task.projectId);
   if (repository && isOfRepository(link.ref, repository)) return null;
   const where = `PR #${link.ref.number} is in ${link.ref.host}/${link.ref.repo}`;
-  return repository
-    ? `${where}, but the task's project is ${repository}. Move the task to the project of the PR's repository, or, if it is the same one renamed, change the project's address in Settings`
-    : `${where}, but the task's project, ${title}, has no repository. Move the task to the project of the PR's repository`;
+  const move = "Move the task to the project of the PR's repository";
+  if (repository) {
+    // A PR linked before a rename keeps the old address, and one linked after has the new: either side may be behind.
+    return `${where}, but the task's project is ${repository}. ${move}. If the repository was renamed, change the project's address in Settings, or link the PR again by its new address`;
+  }
+  const orAddress = onMachine ? ", or give this one that address in Settings" : "";
+  return `${where}, but the task's project, ${title}, has no repository. ${move}${orAddress}`;
 }
 
 /**

@@ -15,7 +15,7 @@ import { awaitsApproval, headSeenSince, inOtherRepository, isPrLink, notMergeabl
 import { mergeRuns, prsInto } from "./mergeEpicPrs.ts";
 import { mainRuns } from "./mergeIntoMain.ts";
 
-// Why a task flagged "merge it" isn't merging (docs/features/sail.md#why-merge-it-isnt-merging): the checks that Merge ready PRs
+// Why a task's PR isn't merging (docs/features/sail.md#why-merge-it-isnt-merging): the checks that Merge ready PRs
 // makes, asked for one task, for the panel and get_task. It decides nothing about what merges.
 
 const because = (reason: string, setting: NotMerging["setting"] = null): NotMerging => ({ reason, setting });
