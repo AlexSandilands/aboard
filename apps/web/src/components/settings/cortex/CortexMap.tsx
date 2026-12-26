@@ -22,6 +22,7 @@ import { MachineTile, Orb, STATUS_DOT } from "./look";
 import type { MachineSearch } from "./MachineSearch";
 import { CARDS_UP_TO, chosenOnMap, CORTEX, matches, type CortexHome, type MachineView } from "./machines.logic";
 import {
+  BOX,
   constellation,
   fan,
   type MapLayout,
@@ -156,22 +157,22 @@ export function CortexMap({
     if (light && light.away <= roomOf(view.level, layout.cell) / 2) onSelect(light.id);
   };
 
-  // The search's Enter: go there.
+  // The search's Enter goes there, close in. Any other pick opens its settings over the large map, and moves out from
+  // under them. One effect: Enter does both at once, and the second flight would cut off the first.
   const flown = useRef(flyingTo);
-  useEffect(() => {
-    if (flyingTo === flown.current) return;
-    flown.current = flyingTo;
-    const spot = layout.spots[machines.findIndex((m) => m.id === flyingTo?.id)];
-    if (spot) flyTo(spot);
-  }, [flyingTo, flyTo, layout, machines]);
-
-  // A pick opens its settings over the large map: it moves out from under them.
-  const clear = useEffectEvent(() => {
+  const follow = useEffectEvent(() => {
+    const spotOf = (id: string | undefined) => layout.spots[machines.findIndex((m) => m.id === id)];
+    if (flyingTo !== flown.current) {
+      flown.current = flyingTo;
+      const found = spotOf(flyingTo?.id);
+      if (found) return flyTo(found);
+    }
+    const spot = spotOf(selected);
     const { k, x } = camRef.current;
-    const spot = layout.spots[machines.findIndex((m) => m.id === selected)];
-    if (spot && covered > 0 && spot.x * k + x > frame.width - covered - 90) flyTo(spot, k);
+    const half = cards ? (layout.cell / 2) * k : view.level === "boxes" ? BOX.width / 2 : 20;
+    if (spot && covered > 0 && spot.x * k + x + half > frame.width - covered) flyTo(spot, k);
   });
-  useEffect(() => clear(), [selected, covered]);
+  useEffect(() => follow(), [flyingTo, selected, covered]);
 
   // One tab stop for the machines, then the arrow keys: hundreds of stops would be a trap.
   const stop = tabStop(

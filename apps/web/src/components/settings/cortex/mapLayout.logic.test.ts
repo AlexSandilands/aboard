@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { PANEL } from "./largeMap.logic";
 import { CARDS_UP_TO } from "./machines.logic";
 import {
   BOX,
@@ -275,6 +276,26 @@ describe("the camera when the map is drawn again", () => {
   it("starts over when the user chooses to see something else", () => {
     const [working, all] = [map(12), map(12, { of: "" })];
     expect(cameraFor({ k: 3, x: -400, y: -200 }, working.is, all.is, all.zoom)).toEqual(start);
+  });
+});
+
+describe("all of the map beside the settings", () => {
+  it.each([
+    ["a tablet", { width: 768, height: 970 }, 3],
+    ["a tablet", { width: 768, height: 970 }, 200],
+    ["a phone on its side", { width: 844, height: 340 }, 200],
+    ["a laptop", { width: 1280, height: 750 }, 200],
+  ] as const)("can be reached on %s", (_, view, count) => {
+    const cards = count <= CARDS_UP_TO;
+    const layout = cards ? fan(count, 700) : constellation(count, 700);
+    const home = homeFor(layout, view, cards);
+    const beside = homeFor(layout, { ...view, width: view.width - PANEL }, cards);
+    const { min, max } = zoomLimits(layout, cards, home.k, beside.k);
+    expect(min).toBeLessThanOrEqual(beside.k);
+    expect(max).toBeGreaterThan(home.k);
+    expect(beside.x + layout.width * beside.k).toBeLessThanOrEqual(view.width - PANEL + 0.01);
+    // With nothing covered it goes no further out than before.
+    expect(zoomLimits(layout, cards, home.k).min).toBeCloseTo((cards ? 0.6 : 0.7) * home.k);
   });
 });
 

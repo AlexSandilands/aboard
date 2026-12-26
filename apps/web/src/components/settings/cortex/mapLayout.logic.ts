@@ -56,10 +56,13 @@ export interface Zoom {
 }
 /**
  * How far out and in the map goes: cards stay about their size, lights go on until they are boxes. `fit` is how far in
- * all of it is, so a zoom means the same in the large map.
+ * all of it is, so a zoom means the same in the large map; `beside` is that in what the settings leave of the room, which
+ * it always reaches.
  */
-export const zoomLimits = (l: Pick<MapLayout, "boxesAt">, cards: boolean, fit = 1): Zoom =>
-  cards ? { min: 0.6 * fit, max: 2 * fit } : { min: 0.7 * fit, max: l.boxesAt * 1.35 * fit };
+export const zoomLimits = (l: Pick<MapLayout, "boxesAt">, cards: boolean, fit = 1, beside = fit): Zoom =>
+  cards
+    ? { min: Math.min(0.6 * fit, beside), max: 2 * fit }
+    : { min: Math.min(0.7 * fit, beside), max: l.boxesAt * 1.35 * fit };
 
 /** What the map was drawn of, and in: `of` is what the user chose to see. */
 export interface Drawn {

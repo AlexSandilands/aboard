@@ -309,6 +309,7 @@ function Machines({
           host={host}
           onSize={setRoom}
           tools={many ? searchRow : null}
+          line={moveLine}
           settings={large.settings ? detail() : null}
           settingsOf={machine?.id ?? CORTEX}
           coversAll={settingsCoverAll(view)}

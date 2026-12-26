@@ -41,6 +41,7 @@ export function LargeMapWindow({
   host,
   onSize,
   tools,
+  line,
   settings,
   settingsOf,
   coversAll,
@@ -53,6 +54,8 @@ export function LargeMapWindow({
   onSize: (size: Size) => void;
   /** Search and filters, once there are enough machines. */
   tools: ReactNode;
+  /** Where a move of the server stands, with the window that follows it: one can be started from Cortex's settings here. */
+  line: ReactNode;
   /** The settings of what is picked, or null while they are closed. */
   settings: ReactNode;
   /** What they are of, by id. */
@@ -82,6 +85,8 @@ export function LargeMapWindow({
         if (details.reason !== "escape-key") return;
         // Claimed, or the app's own Escape would close Settings underneath as well.
         details.event.preventDefault();
+        // A field saves as it loses the focus, which one that is taken away never says.
+        if (shown && document.activeElement instanceof HTMLElement) document.activeElement.blur();
         onBack();
       }}
     >
@@ -95,7 +100,7 @@ export function LargeMapWindow({
         >
           <header className="drag-region flex shrink-0 flex-wrap items-center gap-x-4 border-b ps-4 pe-2 wco:pe-(--workspace-native-controls-inset)">
             <h2 className="flex h-12 items-center text-sm font-medium max-sm:flex-1">Cortex</h2>
-            <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-4 max-sm:order-last max-sm:basis-full max-sm:not-empty:pb-2">
+            <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-4 gap-y-1 not-empty:py-1.5 max-sm:order-last max-sm:basis-full max-sm:not-empty:pt-0">
               {tools}
             </div>
             <Button
@@ -108,6 +113,7 @@ export function LargeMapWindow({
               <XIcon />
             </Button>
           </header>
+          {line ? <div className="shrink-0 border-b">{line}</div> : null}
           <div className="relative min-h-0 flex-1 overflow-clip">
             <MapSlot host={host} onSize={onSize} inert={shown && coversAll} className="absolute inset-0" />
             {shown ? (

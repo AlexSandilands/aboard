@@ -472,6 +472,8 @@ full screen, so it is the same in the desktop app and on a phone.
 - **Escape** takes one layer a press (`nextLargeMap` in `largeMap.logic.ts`): the panel, then the large map, and only then
   Settings. In the search it clears that first.
 - **Focus** stays inside, and goes back to the button that opened it.
+- **A [move of the server](server-moves.md)** has its line there too, as one can be started from Cortex's settings in the
+  panel.
 
 ### Routes
 

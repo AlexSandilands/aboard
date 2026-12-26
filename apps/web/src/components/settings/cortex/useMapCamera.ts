@@ -43,6 +43,8 @@ export function useMapCamera(
   of: string,
 ) {
   const camRef = useRef<Camera>({ k: 1, x: 0, y: 0 });
+  /** Whether that is all of it. */
+  const homeRef = useRef(true);
   const movedRef = useRef<() => void>(() => {});
   const flight = useRef(0);
   /** Where the wheel is taking the zoom. */
@@ -52,15 +54,15 @@ export function useMapCamera(
     now.current = { layout, frame, covered, cards };
   }, [layout, frame, covered, cards]);
   const [view, setView] = useState({ level: "far" as Level, seen: "", home: true, k: 1 });
-  const limits = useCallback(() => {
-    const { layout: l, frame: f, cards: few } = now.current;
-    return zoomLimits(l, few, homeFor(l, f, few).k);
-  }, []);
   /** All of the map, in what the settings leave of the room. */
   const home = useCallback(() => {
     const { layout: l, frame: f, covered: c, cards: few } = now.current;
     return homeFor(l, { width: f.width - c, height: f.height }, few);
   }, []);
+  const limits = useCallback(() => {
+    const { layout: l, frame: f, cards: few } = now.current;
+    return zoomLimits(l, few, homeFor(l, f, few).k, home().k);
+  }, [home]);
   /** The middle of what is seen of it. */
   const middle = useCallback(() => {
     const { frame: f, covered: c } = now.current;
@@ -94,6 +96,7 @@ export function useMapCamera(
               .join();
       const all = home();
       const atHome = Math.abs(k - all.k) < 0.01 && Math.abs(c.x - all.x) < 1 && Math.abs(c.y - all.y) < 1;
+      homeRef.current = atHome;
       const step = Math.round(k * 20) / 20;
       setView((v) =>
         v.level === level && v.seen === seen && v.home === atHome && v.k === step
@@ -174,10 +177,13 @@ export function useMapCamera(
       cancelAnimationFrame(flight.current);
       aim.current = null;
     }
-    apply(cameraFor(camRef.current, was, is, limits()));
-  }, [layout, frame, cards, of, apply, limits]);
-  // What the settings cover changes only what "all of it" is.
-  useLayoutEffect(() => apply(camRef.current), [covered, apply]);
+    // All of it stays all of it, also beside the settings.
+    apply(homeRef.current || was?.of !== of ? home() : cameraFor(camRef.current, was, is, limits()));
+  }, [layout, frame, cards, of, apply, home, limits]);
+  // What the settings cover changes what "all of it" is, and nothing on the map, unless it was further out than it goes now.
+  useLayoutEffect(() => {
+    apply(camRef.current.k < limits().min ? home() : camRef.current);
+  }, [covered, apply, home, limits]);
 
   useEffect(() => {
     const el = stageRef.current!;
