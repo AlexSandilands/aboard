@@ -1,0 +1,82 @@
+import { describe, expect, it } from "vitest";
+import { cortexStars, cortexStill } from "./still.ts";
+import { drawnAsSvg } from "./svgPen.ts";
+
+describe("drawing as SVG", () => {
+  it("gives each shape its light and its dark colour, and one when they are the same", () => {
+    const svg = drawnAsSvg("t", (pen, dark) => {
+      pen.beginPath();
+      pen.moveTo(0, 0);
+      pen.lineTo(10, 5.55);
+      pen.strokeStyle = dark ? "rgba(255,255,255,1)" : "rgba(0,0,0,0.6)";
+      pen.lineWidth = 2;
+      pen.stroke();
+      pen.beginPath();
+      pen.arc(0, 0, 4, 0, Math.PI * 2);
+      pen.fillStyle = "rgba(255,0,0,1)";
+      pen.fill();
+    });
+    expect(svg).toBe(
+      '<defs></defs><path d="M0 0L10 5.5" style="stroke:light-dark(#0009,#ffff)" stroke-width="2"/>' +
+        '<path d="M4 0a4 4 0 1 1 -8 0a4 4 0 1 1 8 0" style="fill:#f00f"/>',
+    );
+  });
+
+  it("makes one path of lines alike, and keeps them apart across a gradient", () => {
+    const svg = drawnAsSvg("t", (pen) => {
+      const line = (y: number) => {
+        pen.beginPath();
+        pen.moveTo(0, y);
+        pen.lineTo(1, y);
+        pen.strokeStyle = "rgba(0,0,0,1)";
+        pen.stroke();
+      };
+      line(1);
+      line(2);
+      const glow = pen.createRadialGradient(0, 0, 1, 0, 0, 5);
+      glow.addColorStop(0, "rgba(1,2,3,0.25)");
+      pen.fillStyle = glow;
+      pen.fill();
+      line(3);
+    });
+    expect(svg.match(/<path/g)).toHaveLength(3);
+    expect(svg).toContain('d="M0 1L1 1M0 2L1 2"');
+    expect(svg).toContain('<radialGradient id="t0" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="5" fr="1">');
+    expect(svg).toContain('<stop offset="0" style="stop-color:rgba(1,2,3,0.25)"/>');
+  });
+
+  it("clips and moves as the canvas would, until restored", () => {
+    const svg = drawnAsSvg("t", (pen) => {
+      pen.save();
+      pen.translate(3, 4);
+      pen.beginPath();
+      pen.rect(0, 0, 2, 2);
+      pen.clip();
+      pen.scale(1, 0.5);
+      pen.fill();
+      pen.restore();
+      pen.fill();
+    });
+    expect(svg).toMatch(
+      /<g clip-path="url\(#t0\)"><path [^>]*transform="matrix\(1 0 0 0.5 3 4\)"\/><\/g><path [^>]*"\/>$/,
+    );
+    expect(svg).toContain('<clipPath id="t0"><path d="M0 0h2v2h-2z" transform="matrix(1 0 0 1 3 4)"/></clipPath>');
+  });
+});
+
+describe("the still of Cortex", () => {
+  it("is the same each time, whole, and refers to nothing that isn't in it", () => {
+    const still = cortexStill();
+    expect(cortexStill()).toBe(still);
+    expect(still).not.toMatch(/NaN|undefined|Infinity/);
+    const ids = new Set([...still.matchAll(/ id="([^"]+)"/g)].map((m) => m[1]));
+    const used = [...still.matchAll(/url\(#([^)]+)\)/g)].map((m) => m[1]);
+    expect(used.length).toBeGreaterThan(4);
+    expect(used.filter((id) => !ids.has(id))).toEqual([]);
+    expect(still).not.toMatch(/<script|url\((?!#)|href/);
+  });
+
+  it("stays small enough to send with every page", () => {
+    expect(cortexStill().length + cortexStars().length).toBeLessThan(80_000);
+  });
+});

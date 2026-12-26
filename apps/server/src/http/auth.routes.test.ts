@@ -72,7 +72,8 @@ describe("signing in to a cloud server", () => {
       const browser = testBrowser(h);
       const res = await browser.request(await browser.callback(account));
       expect(res.status).toBe(403);
-      expect(await res.text()).not.toContain("@");
+      // No address, whoever's; the page's own CSS has an `@media`.
+      expect((await res.text()).replace(/<style>.*?<\/style>/s, "")).not.toContain("@");
       expect(browser.cookies.size).toBe(0);
       expect((await browser.request("/api/board")).status).toBe(401);
     }

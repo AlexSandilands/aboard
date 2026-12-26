@@ -55,7 +55,7 @@ in [ADR 0026](../decisions/0026-cortex-sign-in-and-devices.md) and, for the choi
 `stand-in` is a fifth redirect provider for tests and the sandbox: a page with a button signs anyone in.
 
 1. Opening any page sends a browser that isn't signed in to `/auth`, the sign-in screen. The server writes it itself, as
-   everything of the web app needs a session. Its button goes to `/auth/sign-in`, which starts the provider's way:
+   everything of the web app needs a session (`http/pages.ts`, [how these pages look](#the-servers-own-pages)). Its button goes to `/auth/sign-in`, which starts the provider's way:
    a redirect provider gets a fresh state, a PKCE challenge and (OpenID Connect) a nonce, kept for ten minutes in a
    signed cookie that says when it was set, so a copy is no good after them either; the passkey page gets its challenge in the same cookie; Tailscale is asked who this is.
 2. The browser comes back: to `/auth/callback` from a redirect provider, whose code is traded for the account, or from
@@ -69,6 +69,17 @@ in after it was signed out. A browser stays signed in for 90 days. `POST /auth/s
 copy of the cookie is worth nothing either. Ten failed sign-ins in a minute from one address, on whichever boards, refuse
 that address for the rest of it; one still waiting for the provider's answer counts as failed until it succeeds, and so
 does a passkey or setup link that doesn't check out.
+
+#### The server's own pages
+
+Sign-in and its refusals, the passkey pages, letting the app sign in, connecting an app, a server move's question and
+Connect GitHub are pages the server writes itself, all through `page()` in `http/pages.ts`. Each has the logo and the
+product's name, and the black hole and stars of the map ([the Cortex look](appearance.md#the-cortex-look)).
+
+People sign in here, so the look asks nothing of the policy: `PAGE_CSP` allows no script, no image or font, and
+nothing from another site, only inline styles. The picture is therefore a still, in SVG and CSS, inside the page.
+It is hidden from screen readers and no button depends on it. `http/pages.test.ts` asks a server for each kind of
+page and compares the whole header; only the passkey pages may run a script, [their own](#passkeys).
 
 #### Local sign-in
 
@@ -1397,6 +1408,7 @@ notice says what happens (`remoteNotice` in `folderRemote.logic.ts`):
 | `apps/web/src/components/settings/GithubConnection.tsx`, `githubApp.logic.ts`           | GitHub in Settings (`GithubConnection`)                                                   |
 | `apps/web/src/components/settings/backup/BackupsPage.tsx`                                          | Both backups in Settings; the wording is in `backups.logic.ts`                         |
 | `apps/server/src/http/proxy.ts`                                                             | Which forwarding headers are believed                                                  |
+| `apps/server/src/http/pages.ts`                                                             | The layout and policy of the server's own pages                                        |
 | `apps/server/src/http/routes/auth.ts`, `http/authCookies.ts`                                | Signing in and out, its pages and the two cookies                                      |
 | `apps/server/src/http/routes/devices.ts`                                                    | `/api/session` and `/api/devices`                                                      |
 | `apps/server/src/http/routes/connect.ts`, `http/connectPaths.ts`                            | Connecting an app: metadata, authorize, confirm, token, register                       |

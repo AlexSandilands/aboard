@@ -40,9 +40,13 @@ versions before Cortex was the only server, reads as no choice, so the first run
   the machine on Cortex.
 - **The choice is one form.** The three places are radio cards (This computer chosen and marked Recommended) and
   **Continue**, which submits `place` (and `bring`) to `https://app.invalid/choose` (`shellFormChoice`), as the
-  address page submits to `connect`. A small diagram beside the cards follows the radio and the box by CSS `:has()`,
-  as the page runs no script; it is hidden from screen readers, as each card's line says the same. The app's mark
-  (the web favicon, `LOGO_SVG`) and the product name are at the top. Under 44rem the diagram goes under the form.
+  address page submits to `connect`. One picture beside the cards (`firstRunPicture.logic.ts`) shows the black hole of
+  the [Cortex look](appearance.md#the-cortex-look) and this computer: in the same box for This computer, joined to
+  a server further away for Somewhere else, joined to one in a cloud for In the cloud. It goes to the card under the
+  pointer, else the one with the keyboard's focus, else the chosen one, and shows whether the old boards come in. The page
+  runs no script, so CSS does it: `:has()` rules set a few variables in that order (`firstRunPictureCss`) and the
+  picture's parts read them, gliding over unless motion is reduced. It is hidden from screen readers, as each card's line
+  says the same. Under 44rem it goes under the form.
 - **Boards from before Cortex.** When this computer's old board server left its data (`data.sqlite` in
   `brandEnv("HOME")` or `~/.<id>`, `findOldBoard`), This computer's card has a **Bring in my old boards** box, ticked
   at first, and its line says which way it goes: ticked, the boards come in once the owner confirms in Settings;
@@ -272,7 +276,7 @@ and shows the app's sign-in page instead.
 ### The app's own pages
 
 Pages the app shows instead of a board (`shellPage.logic.ts`): the first run's Where should the server run? (a form of
-three radio cards of one short line each, This computer chosen and marked Recommended, with its diagram; with old
+three radio cards of one short line each, This computer chosen and marked Recommended, with its picture; with old
 boards, This computer's Bring in my old boards box and **Export the old boards to a file…** in the other two; wider
 than the other pages, which keep one narrow card) and its
 address page (which says "After sign-in, this computer will run tasks for this server. If another device manages it, allow this app there
@@ -284,7 +288,10 @@ as the first run does, and an empty line is left out. **Choose where the server 
 (`canChoose`). They are `data:` URLs without script: each button is a link to
 `https://app.invalid/<action>`, which the window catches while one of these pages is on screen (`shellActionOf`) and
 nowhere else. A Cortex page that fails to load shows Can't reach the server too. They take the default theme's colours from
-`STANDALONE_PAGE_TOKENS_CSS` in contracts, as the server's sign-in pages do. Filled buttons and tags take the message
+`STANDALONE_PAGE_TOKENS_CSS` in contracts and have the [Cortex look](appearance.md#the-cortex-look), as the server's
+sign-in pages do: the logo and the product's name (`brandLine`), the stars, and the black hole above the card, except on
+the first run, whose picture has it. The page the app answers the browser with after a sign-in (`answerPage` in
+`cortexSignIn.ts`) looks the same. Filled buttons and tags take the message
 action pair, which stays readable in dark, where white on the accent doesn't.
 
 ### Use this computer
@@ -507,6 +514,7 @@ home; `--desktop` waits a few seconds and reports the log if the shell exits at 
 | `apps/desktop/src/boards.logic.ts`, `boardServers.ts`                         | The board on screen, its origin, the IPC check, reading Cortex's boards and health                                                                                             |
 | `apps/desktop/src/cortexSignIn.ts`                                            | Signing in to Cortex through the browser: the loopback listener and the exchange                                                                                               |
 | `apps/desktop/src/shellPage.logic.ts`                                         | The app's own pages and their actions                                                                                                                                          |
+| `apps/desktop/src/firstRunPicture.logic.ts`                                   | The first run's picture and the CSS rules that move it to a choice                                                                                                             |
 | `apps/desktop/src/thisComputer.ts`                                            | Use this computer: this computer's runner, the native dialog, the join                                                                                                         |
 | `apps/web/src/components/desktop/DesktopCortexRow.tsx`, `useDesktopBoards.ts` | Settings' Cortex row                                                                                                                                      |
 | `apps/web/src/components/settings/fleet/thisComputer.tsx`                  | The Use this computer line                                                                                                                                              |

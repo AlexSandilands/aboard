@@ -1,4 +1,11 @@
-import { BRAND, PASSKEY_NEW_OPTIONS_PATH, PASSKEY_NEW_PATH, PASSKEY_PATH, PASSKEY_SCRIPT_PATH } from "@repo/contracts";
+import {
+  BRAND,
+  PASSKEY_NEW_OPTIONS_PATH,
+  PASSKEY_NEW_PATH,
+  PASSKEY_PATH,
+  PASSKEY_SCRIPT_PATH,
+  escapeHtml,
+} from "@repo/contracts";
 import type { AuthenticationResponseJSON, RegistrationResponseJSON } from "@simplewebauthn/server";
 import type { Context, Hono } from "hono";
 import { randomBytes } from "node:crypto";
@@ -14,7 +21,7 @@ import { clientAddressOf } from "../caller.ts";
 import { CANT_MANAGE } from "../managePaths.ts";
 import { PASSKEY_SCRIPT } from "../passkeyScript.ts";
 import { safeReturnTo, signInAgain, type SignInFlow } from "./auth.ts";
-import { escapeHtml, page } from "../pages.ts";
+import { page } from "../pages.ts";
 import type { DevicesChange } from "../../serverMoves/index.ts";
 
 /**

@@ -39,7 +39,11 @@ describe("signing in through the browser", () => {
 
     const page = await back(query.port!, { state: query.state!, code: "the-code" });
     expect(page.status).toBe(200);
-    expect(await page.text()).toContain("Signed in");
+    const html = await page.text();
+    expect(html).toContain("<h1>Signed in</h1>");
+    expect(html).toContain('<svg class="cortex"');
+    expect(html).not.toContain("<script");
+    expect(page.headers.get("content-security-policy")).toBe("default-src 'none'; style-src 'unsafe-inline'");
     expect(await signIn.done).toEqual({ status: "signed-in", session });
 
     const [to, init] = cortex.mock.calls[0]!;

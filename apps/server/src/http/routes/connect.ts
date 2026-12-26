@@ -7,6 +7,7 @@ import {
   REGISTER_PATH,
   SIGN_IN_PATH,
   TOKEN_PATH,
+  escapeHtml,
 } from "@repo/contracts";
 import type { Context, Hono } from "hono";
 import { randomBytes } from "node:crypto";
@@ -33,7 +34,7 @@ import {
 } from "../authCookies.ts";
 import { clientAddressOf } from "../caller.ts";
 import type { SignInFlow, StartSignIn } from "./auth.ts";
-import { escapeHtml, page } from "../pages.ts";
+import { page } from "../pages.ts";
 import { RESOURCE_PATH } from "../connectPaths.ts";
 
 // How an assistant app connects to a cloud server by signing in (docs/features/cortex.md#connecting-an-app, ADR 0035).
