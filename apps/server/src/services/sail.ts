@@ -49,6 +49,7 @@ import {
   type SailHint,
   type SailNeed,
   type SailOverview,
+  type RunAgent,
   type SailRun,
   type SailRunPage,
   type RunMachine,
@@ -210,6 +211,8 @@ export interface RecordRunInput {
 export interface SailService {
   overview(): SailOverview;
   status(): SailStatus;
+  /** How many runs `status` has as active, without reading them or any setting: a machine is asked every half minute. */
+  activeCount(): number;
   automations(): readonly Automation[];
   engine(): SailEngineSettings;
   /** Whether this server can run an agent at all: not in the cloud. */
@@ -352,6 +355,8 @@ export interface SailService {
    * that machine, where it went with the task (ADR 0042). Null for this server's own.
    */
   workedOn(run: Pick<SailRun, "machine" | "sentTo" | "taskId">): string | null;
+  /** The runs going on machines (`workedOn`), by what names their agents: its session, or the thread it is starting. */
+  runningOnMachines(): Array<{ machineId: string } & RunAgent>;
   /** On a cloud server: the run's agent went to this machine with its task, so it counts toward the machine's limit. */
   ranOn(runId: string, machineId: string): void;
   /** On a cloud server: the machine a run's agent went to (`sentTo`, or what `ranOn` recorded), or null. */
@@ -1269,6 +1274,7 @@ export function createSailService(
       };
     },
     status: () => loadSailStatus(repos),
+    activeCount: () => repos.sailRuns.countWithStatus(SAIL_ACTIVE_STATUSES),
     automations: () => deps.automations(),
     engine: () => loadSailEngine(repos),
 
@@ -1502,6 +1508,11 @@ export function createSailService(
     finishedWithWorktree: () => repos.sailRuns.finishedWithWorktree(),
     usage,
     workedOn,
+    runningOnMachines: () =>
+      repos.sailRuns.withStatus(["running"]).flatMap((run) => {
+        const machineId = run.dryRun ? null : workedOn(run);
+        return machineId === null ? [] : [{ machineId, sessionId: run.sessionId, threadUrl: run.threadUrl }];
+      }),
     ranOnOf: (run) => run.sentTo?.id ?? repos.sailRuns.ranOn(run.id),
 
     ranOn(runId, machineId) {

@@ -4,6 +4,7 @@ export interface Spot {
   y: number;
 }
 export interface MapLayout {
+  width: number;
   height: number;
   cx: number;
   cy: number;
@@ -29,42 +30,90 @@ export interface Camera {
   y: number;
 }
 
-/** The map from the start: all of it. */
-export const HOME: Camera = { k: 1, x: 0, y: 0 };
-
-interface Size {
+export interface Size {
   width: number;
   height: number;
 }
+
+/** The map from the start: all of it, in the middle of the view. Cards don't grow past half as big again. */
+export function homeFor(l: Size, view: Size, cards: boolean): Camera {
+  const k = Math.min(view.width / l.width, view.height / l.height, cards ? 1.5 : Infinity);
+  return { k, x: (view.width - l.width * k) / 2, y: (view.height - l.height * k) / 2 };
+}
+
+/**
+ * What to lay the map out for where only the large one is shown, as on a phone: the view's own shape, but never so small
+ * that the cards run into each other. The camera then takes it all in.
+ */
+export function roomFor(view: Size): Size {
+  const width = Math.max(560, view.width);
+  return { width, height: Math.max(420, Math.round((view.height * width) / view.width)) };
+}
+
 export interface Zoom {
   min: number;
   max: number;
 }
-/** How far out and in the map goes: cards stay about their size, lights go on until they are boxes. */
-export const zoomLimits = (l: Pick<MapLayout, "boxesAt">, cards: boolean): Zoom =>
-  cards ? { min: 0.6, max: 2 } : { min: 0.7, max: l.boxesAt * 1.35 };
+/**
+ * How far out and in the map goes: cards stay about their size, lights go on until they are boxes. `fit` is how far in
+ * all of it is, so a zoom means the same in the large map; `beside` is that in what the settings leave of the room, which
+ * it always reaches. The boxes keep their size whatever `fit` is, so they are in reach also where all of it is shrunk to
+ * fit, as on a phone.
+ */
+export const zoomLimits = (l: Pick<MapLayout, "boxesAt">, cards: boolean, fit = 1, beside = fit): Zoom =>
+  cards
+    ? { min: Math.min(0.6 * fit, beside), max: 2 * fit }
+    : { min: Math.min(0.7 * fit, beside), max: l.boxesAt * 1.35 * Math.max(1, fit) };
 
-/** The camera once the map's room has another size: as far in, with the same part of the map in the middle. */
-export function keepMiddle({ k, x, y }: Camera, from: Size, to: Size): Camera {
-  const along = (at: number, was: number, is: number) => is / 2 - (((was / 2 - at) / k) * is * k) / was;
-  return { k, x: along(x, from.width, to.width), y: along(y, from.height, to.height) };
-}
-
-/** What the map was drawn of: `of` is what the user chose to see. */
-export interface Drawn extends Size {
+/** What the map was drawn of, and in: `of` is what the user chose to see. */
+export interface Drawn {
   of: string;
+  /** The layout's own size. */
+  map: Size;
+  /** The room it is seen in. */
+  view: Size;
+  home: Camera;
 }
+
+export const sameSize = (a: Size, b: Size) => a.width === b.width && a.height === b.height;
 
 /**
  * The camera for a map drawn again. Something else the user chose to see starts over. Otherwise machines came, went or
- * changed, also from lights into cards or back: it stays as far in as the map now goes, with the same middle.
+ * changed, also from lights into cards or back, or the map has another room, as when it opens large: it stays as far in,
+ * next to all of it, as the map now goes, with the same middle.
  */
 export function cameraFor(camera: Camera, was: Drawn | null, is: Drawn, { min, max }: Zoom): Camera {
-  if (was?.of !== is.of) return HOME;
-  const k = Math.min(max, Math.max(min, camera.k));
-  const about = (at: number, size: number) => size / 2 - ((size / 2 - at) / camera.k) * k;
-  const within = k === camera.k ? camera : { k, x: about(camera.x, was.width), y: about(camera.y, was.height) };
-  return was.width === is.width && was.height === is.height ? within : keepMiddle(within, was, is);
+  if (was?.of !== is.of) return is.home;
+  const k = Math.min(max, Math.max(min, (camera.k / was.home.k) * is.home.k));
+  if (k === camera.k && sameSize(was.map, is.map) && sameSize(was.view, is.view)) return camera;
+  const along = (at: number, side: keyof Size) =>
+    is.view[side] / 2 - ((was.view[side] / 2 - at) / camera.k / was.map[side]) * is.map[side] * k;
+  return { k, x: along(camera.x, "width"), y: along(camera.y, "height") };
+}
+
+/** The camera with a spot at `middle`, as far in as the map goes: worked out at another zoom, it would land beside it. */
+export function cameraOn(spot: Spot, k: number, middle: Spot, { min, max }: Zoom): Camera {
+  const to = Math.min(max, Math.max(min, k));
+  return { k: to, x: middle.x - spot.x * to, y: middle.y - spot.y * to };
+}
+
+/** What the user had in view before the settings covered some of it: all of the map, wherever that is now, or a place. */
+export type Before = "home" | Camera;
+
+/**
+ * The camera once the settings cover more or less of the room (`covered`, before and now). Opening them moves nothing;
+ * closing them goes back to what was in view (`before`), as a machine may have moved out from under them since. Null when
+ * the user has moved the map themselves. Never further out than it goes now.
+ */
+export function cameraBeside(
+  camera: Camera,
+  before: Before | null,
+  covered: { was: number; is: number },
+  home: Camera,
+  min: number,
+): Camera {
+  const next = before !== null && covered.is < covered.was ? before : camera;
+  return next === "home" || next.k < min ? home : next;
 }
 
 /** A light close in, where it is a box. */
@@ -72,8 +121,10 @@ export const BOX = { width: 150, height: 52 };
 /** Whether the lights are boxes this far in; a little early, so a zoom that stops just short still shows them. */
 export const boxed = (l: MapLayout, k: number) => k >= l.boxesAt * 0.98;
 
-/** Five or fewer in one arc below Cortex; more go up its sides as well, so no line runs behind another card. */
-export function fan(count: number, width: number, adding = true): MapLayout {
+/**
+ * Five or fewer in one arc below Cortex; more go up its sides as well, so no line runs behind another card. In the
+ * middle where there is more height than they take. */
+export function fan(count: number, width: number, adding = true, room = 0): MapLayout {
   const total = Math.max(1, count + (adding ? 1 : 0));
   const cell = width >= 780 ? 150 : 138;
   const perRow = Math.max(2, Math.min(5, Math.floor((width - 12) / (cell + 10))));
@@ -84,9 +135,12 @@ export function fan(count: number, width: number, adding = true): MapLayout {
   }
   const pairs = (total - bottom) / 2;
   const cx = width / 2;
+  const needs = pairs > 0 ? 442 : 388;
+  const height = Math.max(room, needs);
+  const down = (height - needs) / 2;
   // Its name sits above it, so every line leaves from clear space below.
-  const cy = 136;
-  const floor = pairs > 0 ? 388 : 334;
+  const cy = 136 + down;
+  const floor = needs - 54 + down;
   const side = width / 2 - cell / 2 - 14;
   const step = Math.min(cell + (bottom < 5 ? 26 : 14), (width - 20 - cell) / Math.max(1, bottom - 1));
   const row = Array.from({ length: bottom }, (_, i) => {
@@ -103,7 +157,8 @@ export function fan(count: number, width: number, adding = true): MapLayout {
     ...up.map((p) => ({ x: cx + p.x, y: p.y })).reverse(),
   ];
   return {
-    height: floor + 54,
+    width,
+    height,
     cx,
     cy,
     orb: 88,
@@ -179,14 +234,11 @@ const jitter = (i: number, salt: number) => {
 const tall = (width: number) => Math.round(Math.min(520, Math.max(420, width * 0.6)));
 
 /** What a filter leaves, once it is few enough for cards: in the middle of a map that stays as tall as it was. */
-export function narrowed(count: number, width: number): MapLayout {
-  const l = fan(count, width, false);
-  const down = Math.max(0, (tall(width) - l.height) / 2);
-  return { ...l, height: l.height + down * 2, cy: l.cy + down, spots: l.spots.map((s) => ({ x: s.x, y: s.y + down })) };
+export function narrowed(count: number, width: number, height = tall(width)): MapLayout {
+  return fan(count, width, false, height);
 }
 
-export function constellation(count: number, width: number): MapLayout {
-  const height = tall(width);
+export function constellation(count: number, width: number, height = tall(width)): MapLayout {
   const cx = width / 2;
   const cy = height / 2;
   const inner = { x: Math.min(170, width * 0.24), y: 124 };
@@ -242,7 +294,7 @@ export function constellation(count: number, width: number): MapLayout {
       if (apart > boxesAt) boxesAt = apart;
     }
   });
-  return { height, cx, cy, orb: 84, cell, spots, add: null, pairs: 0, places: count, rings, boxesAt };
+  return { width, height, cx, cy, orb: 84, cell, spots, add: null, pairs: 0, places: count, rings, boxesAt };
 }
 
 /** The part of a line that shows, from 0 at Cortex to 1 at the machine. */

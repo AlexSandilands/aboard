@@ -315,7 +315,9 @@ describe("MCP on a cloud server", () => {
       const { machines } = fleet.list();
       vi.spyOn(fleet, "list").mockReturnValue({
         ...fleet.list(),
-        machines: machines.map((m) => (m.id === engine.id ? { ...m, connection: "connected", runsInFlight: 2 } : m)),
+        machines: machines.map((m) =>
+          m.id === engine.id ? { ...m, connection: "connected", runsInFlight: 0, agentsAtWork: 2 } : m,
+        ),
       });
       const { text } = await call("list_machines", {});
       expect(text).toMatch(/- bridge: offline[^\n]*; what runs there is unknown; holds #1 Ship it \(Backlog\)/);
