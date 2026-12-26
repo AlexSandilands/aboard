@@ -533,7 +533,7 @@ themselves, side by side. It looks for:
 
 - the same mistake made in several runs;
 - instructions that say the same thing twice, or contradict each other;
-- instructions that are out of date, where a run shows it.
+- instructions that are out of date, where a run or a later instruction shows it.
 
 Then it suggests at most **Most suggestions per run** (3) changes to those automations' prompts and the skills agents
 run with (**May suggest changes to** narrows that to skills or prompts). You decide each one under **Settings → Skills →
@@ -544,8 +544,9 @@ none of the automations you chose gets no run, so an idle week costs nothing.
 
 Its skill is built in, so it can't run without it and quietly propose nothing. The skill keeps suggestions few and lean:
 
-- each one cites what shows the problem: at least two tasks, or one that cost a failed run or a blocked task, or the
-  lines that repeat or contradict each other, quoted;
+- each one cites what shows the problem: at least two tasks or runs (a run with no task counts too), one that failed
+  or left a task blocked, or the lines themselves, quoted, where they repeat, contradict each other or were replaced
+  by a later one;
 - it rewrites or deletes the sentence that caused the problem rather than adding one, and a suggestion that makes
   the text longer says why in its first line;
 - one behaviour per suggestion, no generic advice ("be careful"), the target's own wording and layout kept;

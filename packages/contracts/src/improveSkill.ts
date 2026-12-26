@@ -90,8 +90,15 @@ When the fix needs the user's decision rather than an edit (two passages disagre
 
 ## 5. Write the change
 
-Propose only when at least two tasks show the problem, or one shows it at real cost (a failed run, a blocked task, a
-session going in circles). Repeats and contradictions show in the text itself, so quoting both passages is enough.
+Propose only on one of these:
+
+- at least two tasks or runs show the problem. A run counts whether or not it has a task: a scheduled automation's
+  often has none;
+- one task or run shows it at real cost (a failed run, a blocked task, a session going in circles);
+- the text repeats or contradicts itself or another text: quote both passages;
+- the text is outdated, shown as section 3 asks: one run where it no longer worked, or the later passage that replaced
+  it, quoted with the old one.
+
 No evidence, no suggestion: \`suggest_change\` refuses yours without it. Read the target with \`get_editable_prompt\`
 just before writing and pass its hash.
 
@@ -108,8 +115,9 @@ just before writing and pass its hash.
 
 \`rationale\`: the first line says what went wrong and how often ("3 of 5 tasks went to review round 3 over missing
 tests", or "the same rule is given twice"), then quote the sentence that causes it, say what the change does, and end
-with the length before → after in characters. \`evidence\`: the tasks (\`#42\`) and runs that show it, and for the text
-itself each passage, quoted, with its target key (at most 500 characters each).
+with the length before → after in characters. \`evidence\`: the tasks (\`#42\`) and runs that show it (one with no task by
+its automation, when it ran and what it said), and for the text itself each passage, quoted, with its target key (at
+most 500 characters each).
 
 ## 6. Hand over
 

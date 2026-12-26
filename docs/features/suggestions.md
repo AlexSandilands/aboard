@@ -139,7 +139,9 @@ how it runs as an automation: [sail.md](sail.md#automations).
   characters in all; one that doesn't fit is named, for the agent to read with `get_editable_prompt`. A removal is a
   change like any other, shown as a diff.
 - **No evidence, no suggestion.** `suggest` refuses a Dream run's suggestion with empty `evidence` (VALIDATION), so it
-  replaces nothing, notifies nobody and the agent can put it right. Other agents may leave it out.
+  replaces nothing, notifies nobody and the agent can put it right. Other agents may leave it out. What is enough is
+  the skill's to say (its section 5): two tasks or runs, one at real cost, or the quoted lines when the text itself
+  repeats, contradicts or was replaced. Runs with no task count, as a scheduled automation's often has none.
 - **Tools.** Task-less, headless, read-only and `untrustedInput`, like Orchestrate, served only the board tools in
   `IMPROVE_BOARD_TOOLS` as its [run tools](sail.md#run-tools)' board slice: reads, `get_session_transcript`, the
   three suggestion tools and `request_attention`. No other tool is served, so a tool the board adds is out until it is
