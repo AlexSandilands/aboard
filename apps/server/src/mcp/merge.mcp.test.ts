@@ -258,6 +258,26 @@ describe("merge_task_pr", () => {
     expect(after.lastNote?.text).toBe("PR #7 was merged already when merge_task_pr came to merge it");
   });
 
+  it("doesn't finish the task when somebody merged the PR elsewhere meanwhile", async () => {
+    gh.branches.set(
+      "o/r",
+      new Map([
+        ["main", "m"],
+        ["develop", "d"],
+        ["release/4", "r"],
+      ]),
+    );
+    const task = await reviewTask({ autoMerge: true, pr: { baseRefName: "develop" } });
+    asOwner(() => h.services.tasks.update(task.id, { targetBranch: "develop" }, "user", { byUser: true }));
+    // Its base was changed on GitHub since the last poll, then it was merged there.
+    Object.assign(gh.prs.get("o/r#7")!, { baseRefName: "release/4", state: "MERGED" });
+    const result = await call("merge_task_pr", { task: `#${task.number}` });
+    expect(result.isError).toBe(true);
+    expect(result.text).toContain("PR #7 was merged already, into release/4, but");
+    expect(merges()).toEqual([]);
+    expect(h.services.tasks.summary(task.id).status).toBe("review");
+  });
+
   it("uses the method asked for, and refuses one the repository doesn't allow", async () => {
     const task = await reviewTask({ autoMerge: true });
     const refused = await call("merge_task_pr", { task: `#${task.number}`, method: "rebase" });
@@ -515,7 +535,7 @@ describe("merge_task_pr", () => {
     const task = await reviewTask({ autoMerge: true });
     const s = h.services;
     const epic = s.tasks.createEpic({ projectId: task.projectId, title: "Checkout" }, [task.id], "user");
-    s.tasks.setDelivery(epic.id, "integration", "epic/2-checkout", "user");
+    s.tasks.setDelivery(epic.id, "integration", "epic/2-checkout", "user", { byUser: true });
     const result = await call("merge_task_pr", { task: `#${task.number}` });
     expect(result.text).toContain("Sail merges its pull request there");
     expect(merges()).toEqual([]);

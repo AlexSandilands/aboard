@@ -491,6 +491,12 @@ export function createTasksRepo(sql: Sql) {
         )
         .map(toRecord);
     },
+    /** Approved tasks of an epic, the trash included (services/approvals.ts' `seal`). */
+    approvedInEpics(): TaskRecord[] {
+      return sql
+        .all<TaskRow>("SELECT * FROM tasks WHERE approval_json IS NOT NULL AND parent_id IS NOT NULL")
+        .map(toRecord);
+    },
     /** Hard delete; events, plan and links cascade, and tasks closed against it lose the pointer (SET NULL). */
     delete(id: string): void {
       sql.run("DELETE FROM tasks WHERE id = ?", id);

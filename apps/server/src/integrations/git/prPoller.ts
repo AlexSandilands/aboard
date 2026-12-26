@@ -1,5 +1,5 @@
-import { EPIC_BRANCH_PREFIX, type PrSnapshot, type TaskLink } from "@repo/contracts";
-import type { LinksService, SettingsService } from "../../services/types.ts";
+import type { PrSnapshot, TaskLink } from "@repo/contracts";
+import type { LinksService, SettingsService, TasksService } from "../../services/types.ts";
 import { isHostWideError, toAppError, type GitHost } from "./gitHost.ts";
 import type { GitHosts } from "./gitHosts.ts";
 import {
@@ -28,6 +28,7 @@ export type PollLogger = Logger & Partial<Pick<Console, "debug">>;
 export interface PrPollerServices {
   links: Pick<LinksService, "listByKind" | "get" | "setSnapshot">;
   settings: Pick<SettingsService, "get">;
+  tasks: Pick<TasksService, "summary">;
 }
 
 type PrLink = Extract<TaskLink, { kind: "pr" }>;
@@ -88,13 +89,22 @@ export function createPrPoller(deps: {
   /**
    * The snapshots with when the branch each PR merged into has itself merged into the default branch, which ends its
    * task's "on <branch>" mark (contracts' `codeBranch`). Asked once per branch, and not again for a PR it is known of.
-   * An epic's own branch is left out: the epic's pull request says when that merged. A failed read is the next one's.
+   * The branch of the task's own epic is left out: the epic's pull request says when that merged. A failed read is the
+   * next one's.
    */
   const withReachedDefault = async (
     host: GitHost,
     at: { host: string; repo: string },
     read: readonly { link: RefPrLink; snapshot: PrSnapshot }[],
   ): Promise<{ link: RefPrLink; snapshot: PrSnapshot }[]> => {
+    const epicBranchOf = (taskId: string): string | null => {
+      try {
+        return deps.services().tasks.summary(taskId).integrationBranch;
+      } catch {
+        // Deleted while its pull request was read: there is no mark to end.
+        return null;
+      }
+    };
     const asked = new Map<string, Promise<string[]>>();
     const mergesOf = (branch: string): Promise<string[]> => {
       const merges =
@@ -110,7 +120,7 @@ export function createPrPoller(deps: {
       read.map(async ({ link, snapshot }) => {
         const { state, baseRef, defaultBranch, mergedAt } = snapshot;
         if (state !== "merged" || !baseRef || !defaultBranch || !mergedAt) return { link, snapshot };
-        if (baseRef === defaultBranch || baseRef.startsWith(EPIC_BRANCH_PREFIX)) return { link, snapshot };
+        if (baseRef === defaultBranch || baseRef === epicBranchOf(link.taskId)) return { link, snapshot };
         const known = link.snapshot?.reachedDefaultAt;
         const later = known ? [] : (await mergesOf(baseRef)).filter((m) => Date.parse(m) >= Date.parse(mergedAt));
         const reached = known ?? later.sort((a, b) => Date.parse(a) - Date.parse(b))[0];

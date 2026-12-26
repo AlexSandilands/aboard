@@ -27,6 +27,7 @@ import type { TaskRecord } from "../db/repos/tasks.ts";
 import { AppError, notFound } from "../errors.ts";
 import type { Core, Effects } from "./core.ts";
 import type { NotificationsService } from "./notifications.ts";
+import { targetFrom } from "./targets.ts";
 import type { LinkSnapshot, LinksService, SettingsService, TasksService } from "./types.ts";
 
 /** Resolves link input to a kind, canonical url and ref. */
@@ -169,21 +170,23 @@ export function createLinksService(
   const { repos } = core;
 
   /**
-   * Whether a merged PR took the task's work where it goes: into the target somebody named for it, or already into the
-   * default branch. A target that is the epic's or nobody's completes on any merge, as does a base the board didn't read.
+   * Whether a merged PR took the task's work where it goes: into its target branch (its own, its epic's or its
+   * project's), or already into the default branch. With no target any merge completes the task, as does one into a base
+   * the board didn't read.
    */
   const reachedTarget = (taskId: string, snapshot: PrSnapshot | null): boolean => {
-    const { source, branch } = taskTarget(deps.tasks.summary(taskId));
-    if ((source !== "task" && source !== "project") || !snapshot?.baseRef) return true;
+    const { branch } = taskTarget(deps.tasks.summary(taskId));
+    if (branch === null || !snapshot?.baseRef) return true;
     return snapshot.baseRef === branch || snapshot.baseRef === snapshot.defaultBranch;
   };
 
   /** Says once why the task stays in Review though its pull requests are done with: none went into its target. */
   const noteOtherBase = (taskId: string, merged: readonly PolledPr[]): void => {
-    const { branch } = taskTarget(deps.tasks.summary(taskId));
+    const target = taskTarget(deps.tasks.summary(taskId));
+    const { branch } = target;
     const [pr] = merged;
     const text =
-      `PR #${pr!.ref.number} merged into ${pr!.snapshot?.baseRef}, not into ${branch}, the task's target branch, so the ` +
+      `PR #${pr!.ref.number} merged into ${pr!.snapshot?.baseRef}, not into ${branch}, ${targetFrom(target)}, so the ` +
       `task stays in Review. Move it to Done if that is where its work belongs, or open a pull request into ${branch}.`;
     if (repos.logbook.ofTypes([taskId], ["note"]).some((note) => note.payload.text === text)) return;
     deps.tasks.addNote(taskId, text, GITHUB_ACTOR);
@@ -231,6 +234,20 @@ export function createLinksService(
     // A snapshot stored before this was: the head's recorded move, else the link's creation.
     const before = () => repos.links.prChanges([row.id]).get(row.id)?.newHead ?? row.created_at;
     return { ...next, headSeenAt: next.headSeenAt ?? prev.headSeenAt ?? before() };
+  };
+
+  /**
+   * The PR's snapshot with whether it took the task's work where that went (`tookWork`), decided as it is first seen
+   * merged: the target can change afterwards, and the work stays where it is. Nothing is said for a task with no target,
+   * nor for a merge stored before this was.
+   */
+  const withTookWork = (row: LinkRow, next: PrSnapshot): PrSnapshot => {
+    const prev = parseJson<PrSnapshot>(row.snapshot_json);
+    if (next.state !== "merged") return next;
+    if (prev?.state === "merged") return prev.tookWork ? { ...next, tookWork: true } : next;
+    const task = deps.task(row.task_id);
+    const had = task.kind !== "epic" && next.baseRef && taskTarget(deps.tasks.summary(task.id)).branch !== null;
+    return had && reachedTarget(task.id, next) ? { ...next, tookWork: true } : next;
   };
 
   /**
@@ -560,7 +577,8 @@ export function createLinksService(
         if (opts.readAt && row.synced_at && Date.parse(opts.readAt) < Date.parse(row.synced_at)) return;
         if (opts.machineId && linkMachineOf(toLink(row)) !== opts.machineId) return;
         const at = opts.readAt ?? core.stamp();
-        const stored = row.kind === "pr" && snapshot ? withHeadSeenAt(row, snapshot as PrSnapshot, at) : snapshot;
+        const stored =
+          row.kind === "pr" && snapshot ? withTookWork(row, withHeadSeenAt(row, snapshot as PrSnapshot, at)) : snapshot;
         const json = stored ? JSON.stringify(stored) : null;
         repos.links.setSnapshot(linkId, json, at);
         // One cleared before its title was ever kept (stored by a version that didn't) leaves it behind.

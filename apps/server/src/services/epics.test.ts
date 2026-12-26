@@ -670,7 +670,7 @@ describe("integration epics", () => {
     expect(s.tasks.summary(epic.id)).toMatchObject({ status: "done", integrationMerge: null });
     s.tasks.setDelivery(epic.id, "main", null, "user");
     expect(s.tasks.summary(epic.id)).toMatchObject({ status: "done", integrationMerge: null });
-    s.tasks.setDelivery(epic.id, "integration", "epic/5-main", "user");
+    s.tasks.setDelivery(epic.id, "integration", "epic/5-main", "user", { byUser: true });
     expect(s.tasks.summary(epic.id).status).toBe("review");
   });
 

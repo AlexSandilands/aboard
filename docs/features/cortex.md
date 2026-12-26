@@ -931,7 +931,8 @@ does: it is what the board and agents are shown, and a finished, archived or man
 gate, and only the owner starts a thread on one.
 
 **What takes it back.** An approval is stored with a fingerprint of what it was for: the title, the description, the
-plan's context, phases and steps, the project and the machine. Before every write commits, the fingerprint of each changed task is taken
+plan's context, phases and steps, the project, the machine, and the branch chosen for its work (its own target or its epic's
+branch, and which of the two: Sail merges into an epic's unasked; a project's default target only the owner sets). Before every write commits, the fingerprint of each changed task is taken
 again (`review` in `services/approvals.ts`), so no service has to remember to:
 
 - In Backlog or Planned, a difference made by anyone but the owner cancels the approval, with an `approval_cancelled` Logbook entry. So

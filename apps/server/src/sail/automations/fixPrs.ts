@@ -960,6 +960,13 @@ const isActive = (run: SailRun) => run.status === "queued" || run.status === "ru
  *
  * With no agent, it also resolves the review threads it replied it fixed, once that commit is on the PR.
  */
+/**
+ * The branch of an integration epic whose own PR Sail may push fixes to: one the board made, which only the epic's work
+ * is on. One that existed already is others' too, so its conflicts are theirs to settle.
+ */
+const fixableEpicBranch = (task: TaskSummary): string | null =>
+  task.kind === "epic" && !task.integrationBranchAdopted ? task.integrationBranch : null;
+
 export const fixPrs = defineAutomation({
   key: SAIL_FIX_PRS,
   title: "Fix PRs",
@@ -977,7 +984,7 @@ export const fixPrs = defineAutomation({
       services.tasks.summaries({ projectId: project.id }).flatMap((task): Candidate[] => {
         // An integration epic's own PR into the default branch is fixed too, for conflicts only: the epic stays open
         // (Done included, once its tasks are) until the user merges it.
-        const epicBranch = task.kind === "epic" ? task.integrationBranch : null;
+        const epicBranch = fixableEpicBranch(task);
         // An agent that writes code on an unapproved task would be a start of it (services/approvals.ts).
         if (task.archivedAt !== null || task.manual || isUnapproved(task)) return [];
         // A task's own PRs wait for the task to start: one linked from Backlog or Planned isn't anyone's work yet.
@@ -1260,6 +1267,10 @@ export const fixPrs = defineAutomation({
     }
     if (isUnapproved(task)) {
       return { status: "skipped", release: true, summary: `Skipped ${taskLabel(task)}: it needs approval` };
+    }
+    // Delivered another way since: what was its branch may be one others work on now.
+    if (task.kind === "epic" && link.snapshot.headRef !== fixableEpicBranch(task)) {
+      return { status: "skipped", summary: `PR #${data.number} isn't from a branch Sail keeps for ${taskLabel(task)}` };
     }
     const { state, headOid } = link.snapshot;
     if (state === "merged" || state === "closed") {

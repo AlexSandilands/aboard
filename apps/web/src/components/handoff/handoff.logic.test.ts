@@ -267,6 +267,17 @@ describe("initial picks", () => {
       ref: "epic/1",
     });
   });
+
+  it("starts it from origin when T3's list doesn't have the target branch", () => {
+    const { choice } = initialPicks(options, { baseBranch: "release/4" }, false);
+    expect(choice).toEqual({ mode: "new_worktree", ref: "origin/release/4" });
+    expect(toLaunchWorkspace(options, choice)).toEqual({
+      mode: "new_worktree",
+      baseRef: "release/4",
+      startFromOrigin: true,
+    });
+    expect(refLabel(options, choice)).toBe("From origin/release/4");
+  });
 });
 
 describe("syncPicks", () => {

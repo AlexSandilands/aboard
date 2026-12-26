@@ -377,6 +377,11 @@ export const PrSnapshot = z.object({
    * branch after it, as far as pull requests show it. The poller's (prPoller.ts), not a field of the PR.
    */
   reachedDefaultAt: IsoDate.optional(),
+  /**
+   * The PR took its task's work where that went when it merged: into its target branch, or straight into the default
+   * one. The board's own (links.setSnapshot), kept from poll to poll, as the target can change afterwards.
+   */
+  tookWork: z.literal(true).optional(),
   updatedAt: IsoDate.nullable(),
   // Optional so snapshots stored by the gh poller, before merging existed, still parse.
   /** The method auto-merge is set to merge with, or null when auto-merge is off. */

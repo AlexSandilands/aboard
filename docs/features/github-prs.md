@@ -138,6 +138,7 @@ query and mapping are `githubSnapshot.ts`):
 | `defaultBranch`    | The repository's default branch, to say when a PR flagged **merge it** goes into another one        |
 | `baseRefGone`      | `true` once the branch it goes into was deleted; otherwise absent                                  |
 | `mergedAt`         | When it merged, by the host                                                                        |
+| `tookWork`         | `true` when the merge took the task's work into the target the task had then ([Finishing on merge](#finishing-on-merge)); otherwise absent |
 | `reachedDefaultAt` | When the branch it merged into reached the default branch ([Finishing on merge](#finishing-on-merge)) |
 | `autoMerge`        | The method auto-merge will use, or null when it's off                                             |
 | `mergeMethods`     | The repo's allowed methods (`merge`, `squash`, `rebase`)                                           |
@@ -298,16 +299,21 @@ branch out altogether.
 **Setting it.** `Integrations.checkTargetBranch` asks the host whether the branch exists (`GitHost.findBranch`) and refuses
 one that doesn't, or that it can't ask about; names are case-sensitive and the board makes no branch for a task.
 `services/targets.ts` has the rules the board can tell by itself: a name git and a shell command both take, and not the
-branch of another open task (its open pull request's head, or its `Branch:` after a move between machines), nor the
-task's own. A move to a project of another repository drops it. The web's picker searches
+branch of another open task in any project of the same repository (`taskOnBranch`: its open pull request's head in that
+repository, its `Branch:` after a move between machines, or, once it has started, its T3 thread's branch), nor the
+task's own. A move to a project of another repository drops it, unless the move names it again. When a project gets another
+repository address, `Integrations.updateProject` saves it and then asks the new repository for the branches the project's open
+work goes into (its own target, its tasks' and its epics' existing branches), and says in `note` which are missing or couldn't be
+checked; they stay set, as a renamed repository still has them, and nothing starts from or merges into a missing one. A
+target sent in the same change is set only when it is there. Removing the address removes the project's target. The web's picker searches
 `GET /api/projects/:id/branches?query=` (`GitHost.listBranches`), since a repository may have more branches than one answer holds.
 
 **Changing it.** Before the task starts anyone may. The branch is part of what the owner approved, so an agent's change
 takes the approval back ([Cortex](cortex.md#approval)). Once it has started only the owner can (`byUser`). A
 task has started once work on it ever began (`isStarted` reads its logbook), so moving it back to Planned doesn't hand the choice back to
 agents. The same goes for everything else that would change where a started task goes (`assertMayRetarget`): another epic, another
-project, or the epic's own delivery. One move stays open to agents: onto a branch the board makes for an epic, whose pull
-request into the default branch the user merges. A started task with an unfinished pull request can't be moved by an agent to a
+project, or the epic's own delivery, whether the board makes that branch or not. Archiving or closing the task first makes no
+difference, and a session that only plans the task on a machine hasn't started it. A started task with an unfinished pull request can't be moved by an agent to a
 project of another repository at all, as its pull request would stay behind. The board never changes a pull request's
 base: until that is done on GitHub the panel says which branch the pull request goes into, and nothing merges it.
 
@@ -318,7 +324,9 @@ before target branches is sent no task with a named one (capability `targetBranc
 
 **Reviewing.** The local reviewer's brief and the board's own reviewer compare with `origin/<target>`. Review PRs records
 the base each review was read against: a pull request moved to another base is reviewed again at the same head, whole,
-and the older verdict doesn't let it merge.
+and the older verdict doesn't let it merge. The base is read again as the review is posted: one that was changed since the run
+started, even if it was changed back, refuses it (`StaleBaseError`), as the diff may have been another; nothing is posted, no round is used,
+and the next pass reviews against the base it has now.
 
 **Finishing.** See [Finishing on merge](#finishing-on-merge). **Merging:** who may merge where is
 in [ADR 0008](../decisions/0008-autopilot-engine.md), and how in [`merge_task_pr`](#merge_task_pr) and
@@ -460,10 +468,11 @@ with its PRs already finished. PRs that aren't polled and were never fetched (ot
 to) never hold it back, except on github.com, which always counts (`holdsTasks`): while the login's status is
 still unknown, one merge mustn't finish a task whose other PR is open.
 
-A task with a named target finishes only when a PR merged into that branch, or straight into the default one
+A task with a target, its own, its epic's or its project's, finishes only when a PR merged into that branch, or straight into the default one
 (`reachedTarget` in `services/links.ts`); merged anywhere else, it stays in Review with a note saying where it went. A Done
 task whose code isn't on the default branch shows an info **on `<branch>`** mark on its card and panel, and a
-[follow-up](agent-handoff.md#follow-up-finished-tasks) starts from that branch (`codeBranch` in `delivery.ts`). It goes once
+[follow-up](agent-handoff.md#follow-up-finished-tasks) starts from that branch (`codeBranch` in `delivery.ts`). Which branch that is was noted as the merge was first seen (`tookWork`), so changing
+the target later moves no mark. It goes once
 the branch itself merges: the poller asks the host for pull requests merged from it since (`GitHost.mergesOf`), once per branch and 30
 minutes, as that pull request is rarely linked on the board, and stamps `PrSnapshot.reachedDefaultAt`.
 

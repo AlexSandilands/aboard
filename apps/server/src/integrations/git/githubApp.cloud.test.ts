@@ -401,10 +401,12 @@ describe("an epic's integration branch on a cloud server", () => {
     await h.integrations.setEpicDelivery(epic.id, "main", "user");
     await making;
     expect(delivery().delivery).toBe("main");
+    // The branch was made for it all the same, so it is the epic's own when it switches again.
+    expect(await switchIt()).toMatchObject({ delivery: "integration", integrationBranchAdopted: false });
   });
 
-  it("uses a branch already on GitHub as it is", async () => {
-    const { gh, github, connect, epic, switchIt } = setUp();
+  it("takes a branch already on GitHub for its own only when the epic made it, else once it is named", async () => {
+    const { gh, github, h, connect, epic, switchIt, delivery } = setUp();
     const branch = `epic/${epic.number}-checkout`;
     gh.branches.set(
       "kay/board",
@@ -415,7 +417,15 @@ describe("an epic's integration branch on a cloud server", () => {
     );
     await connect();
     github.install({ id: 1, account: "kay", repositories: ["board"] });
-    expect(await switchIt()).toMatchObject({ delivery: "integration", integrationBranch: branch });
+    await expect(switchIt()).rejects.toThrow(/already has a branch epic\/\d+-checkout.*the board didn't make it/);
+    expect(delivery()).toMatchObject({ integrationBranch: null });
+    // Named, it is used as it is, as any branch that existed already.
+    await h.integrations.setEpicDelivery(epic.id, "integration", "user", { branch });
+    expect(delivery()).toMatchObject({
+      delivery: "integration",
+      integrationBranch: branch,
+      integrationBranchAdopted: true,
+    });
     expect(gh.mutations).toEqual([]);
     expect(gh.branches.get("kay/board")!.get(branch)).toBe("theirs");
   });

@@ -29,35 +29,28 @@ import { actsAsOwner, currentRequester, isOwner } from "./requester.ts";
 const fingerprint = (value: unknown): string => createHash("sha256").update(JSON.stringify(value)).digest("base64url");
 
 /**
- * The branch somebody named for the task's work, for it alone or for its epic; null when it goes where the board decides or
- * its project does, which the owner alone sets. An epic's own `epic/` branch isn't one: only the epic's pull request
- * takes that work any further.
+ * The branch chosen for the task's work, for it alone or for its epic, as part of what is approved; none when it goes
+ * where its project says, which the owner alone sets. Which of the two is part of it: into its epic's branch Sail merges
+ * it by itself, into its own only once it is flagged for auto-merge.
  */
-const namedBranch = (repos: Repos, task: TaskRecord): string | null => {
-  if (task.targetBranch) return task.targetBranch;
+const branchPart = (repos: Repos, task: TaskRecord): string[] => {
+  if (task.targetBranch) return [`branch ${task.targetBranch}`];
   const epic = task.parentId ? repos.tasks.getAny(task.parentId) : null;
-  return epic?.delivery === "integration" && epic.integrationBranchAdopted ? epic.integrationBranch : null;
+  return epic?.delivery === "integration" && epic.integrationBranch ? [`epic branch ${epic.integrationBranch}`] : [];
 };
-
-/** Only when there is one, so that what was approved before targets existed still reads the same. */
-const branchPart = (branch: string | null): string[] => (branch === null ? [] : [`branch ${branch}`]);
 
 /**
  * What the owner reads before saying yes, as one fingerprint: the title, the description, the plan without its progress,
- * and the branch named for its work.
+ * and the branch chosen for its work.
  */
-export function contentOf(repos: Repos, task: TaskRecord): string {
+export const contentOf = (repos: Repos, task: TaskRecord): string => contentWith(repos, task, branchPart(repos, task));
+
+function contentWith(repos: Repos, task: TaskRecord, branch: readonly string[]): string {
   const steps = repos.plans.stepsFor([task.id]);
   const phases = repos.plans
     .phasesFor([task.id])
     .map((phase) => [phase.title, steps.filter((s) => s.phaseId === phase.id).map((s) => s.title)]);
-  return fingerprint([
-    task.title,
-    task.description ?? "",
-    task.planContext ?? "",
-    phases,
-    ...branchPart(namedBranch(repos, task)),
-  ]);
+  return fingerprint([task.title, task.description ?? "", task.planContext ?? "", phases, ...branch]);
 }
 
 /**
@@ -146,7 +139,7 @@ export function versionOf(
     task.planContext ?? "",
     plan,
     task.projectId,
-    ...branchPart(namedBranch(repos, task)),
+    ...branchPart(repos, task),
   ];
   // Apart, so that picking a machine while reading a task doesn't take over a text changed meanwhile (approvingFrom).
   return `${fingerprint(text).slice(0, TEXT_LENGTH)}.${fingerprint(machineFor(repos, task)).slice(0, MACHINE_LENGTH)}`;
@@ -217,7 +210,10 @@ export interface ApprovalsService {
    * its agents' tasks to Planned. Null for anyone else. The level is the one approval uses too (M40, R10).
    */
   trustedCaller(): string | null;
-  /** Fills in what was approved for tasks from before the gate: at start, and after a restore. */
+  /**
+   * Fills in what was approved for tasks from before the gate, and the epic's branch for those approved before it was
+   * part of that: at start, and after a restore.
+   */
   seal(): void;
   /** After a restore: only the owner's keeps the approvals the backup has, and a machine's trust only as it is now. */
   restored(): void;
@@ -472,7 +468,8 @@ export function createApprovalsService(
     contentNow(taskId) {
       const task = taskOf(taskId);
       // The project's default is the owner's to change, which cancels no approval; a start built before it still goes nowhere.
-      const branch = namedBranch(repos, task) ?? repos.projects.get(task.projectId)?.targetBranch ?? "";
+      const chosen = branchPart(repos, task).length > 0;
+      const branch = chosen ? "" : (repos.projects.get(task.projectId)?.targetBranch ?? "");
       return `${contentOf(repos, task)}.${task.projectId}.${branch}`;
     },
 
@@ -525,8 +522,15 @@ export function createApprovalsService(
     },
 
     seal() {
+      // Approved in an epic with a branch of its own by a version that didn't count the branch. One put in such an epic
+      // since loses its approval in the write that does it, or is marked as drifted, so nothing else reads like this.
+      const branchless = (task: TaskRecord): boolean =>
+        !task.targetBranch &&
+        task.approval?.drifted === false &&
+        branchPart(repos, task).length > 0 &&
+        task.approval.content === contentWith(repos, task, []);
       // A machine's too: the tasks it held when it was updated.
-      const tasks = repos.tasks.unsealed();
+      const tasks = [...repos.tasks.unsealed(), ...repos.tasks.approvedInEpics().filter(branchless)];
       if (tasks.length === 0) return;
       core.write(() => {
         for (const task of tasks) repos.tasks.setApproval(task.id, sealed(task, task.approval!));

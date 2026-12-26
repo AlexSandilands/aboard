@@ -5,7 +5,6 @@ import {
   startedEpicTasks,
   type EpicDelivery,
   type TaskSummary,
-  taskTarget,
 } from "@repo/contracts";
 import { GitBranchIcon } from "lucide-react";
 import { Badge } from "~/components/ui/badge";
@@ -22,7 +21,9 @@ type EpicLike = Pick<
   TaskSummary,
   "id" | "projectId" | "number" | "title" | "kind" | "delivery" | "integrationBranch" | "archivedAt" | "resolution"
 > &
-  Partial<Pick<TaskSummary, "integrationBranchAdopted" | "integrationMerge" | "rollup" | "links">>;
+  Partial<
+    Pick<TaskSummary, "integrationBranchAdopted" | "integrationMerge" | "rollup" | "links" | "projectTargetBranch">
+  >;
 
 const OPTIONS: ReadonlyArray<{ value: EpicDelivery; label: string }> = [
   { value: "main", label: "Pull requests to main" },
@@ -30,10 +31,13 @@ const OPTIONS: ReadonlyArray<{ value: EpicDelivery; label: string }> = [
 ];
 
 /** What the delivery means for the epic, in a line. */
-export function deliveryDescription(epic: EpicLike): string {
+export function deliveryDescription(
+  epic: Pick<EpicLike, "integrationBranch"> & Partial<Pick<EpicLike, "projectTargetBranch">>,
+): string {
+  const own = "A task with a target branch of its own goes there instead.";
   return epic.integrationBranch
-    ? `Tasks start from ${epic.integrationBranch} and open their pull requests against it. Sail's Merge ready PRs merges them there; you merge the epic's pull request into main.`
-    : "Each task opens a pull request to the default branch, and you merge it.";
+    ? `Tasks start from ${epic.integrationBranch} and open their pull requests against it. Sail's Merge ready PRs merges them there; you merge the epic's pull request into main. ${own}`
+    : `Each task opens a pull request to ${epic.projectTargetBranch ?? "the default branch"}, and you merge it. ${own}`;
 }
 
 /**
@@ -329,7 +333,7 @@ export function OnBranchChip({
 }) {
   const branch = useFollowupCodeBranch(task);
   if (!branch) return null;
-  const epic = taskTarget(task).source === "epic";
+  const epic = branch === task.integrationBranch;
   const label = epic
     ? `Merged into ${branch}, the epic's branch, which isn't on main yet`
     : `Merged into ${branch}, its target branch, which hasn't merged into the default branch since`;

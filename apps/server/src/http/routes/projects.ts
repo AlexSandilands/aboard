@@ -60,8 +60,7 @@ export function registerProjectRoutes(app: Hono, { services, integrations }: App
     "/api/projects/:id",
     handle(async (c) => {
       const input = await parseBody(c, UpdateProjectInput);
-      if (input.targetBranch) await integrations.checkTargetBranch(idParam(c), input.targetBranch);
-      return c.json((await integrations.folderProjects.update(idParam(c), input)) satisfies UpdatedProject);
+      return c.json((await integrations.updateProject(idParam(c), input)) satisfies UpdatedProject);
     }),
   );
   // A project with tasks a machine holds is deleted once they are back: 202 with the project, saying what it waits for.

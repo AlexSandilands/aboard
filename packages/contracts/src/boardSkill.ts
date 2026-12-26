@@ -318,7 +318,7 @@ band across the columns its tasks are in, with a roll-up of how many are done.
   for a session the user starts, and \`get_handoff_prompt(task, subagent: true)\` the one for a subagent you
   start. Draft plans for Backlog tasks, get the user's approval, then \`set_plan\` and move them to \`planned\` before starting them.
 - **Delivery**: an epic's tasks are delivered through **pull requests to main** (the default: each task's PR
-  goes to the default branch and the user merges it) or an **integration branch** (\`epic/<number>-<slug>\`:
+  goes to the project's target branch, the default branch unless the user set another, and the user merges it) or an **integration branch** (\`epic/<number>-<slug>\`:
   the tasks start from it and open their PRs against it, Sail merges each one there once it is reviewed
   and green, and the user merges the epic's single PR into the default branch). When the user names a branch that exists
   already, pass it as \`deliveryBranch\` and the board uses that one as it is. An integration epic stays in
@@ -326,7 +326,8 @@ band across the columns its tasks are in, with a roll-up of how many are done.
   that from the epic's PR linked on it, and \`epic_overview\` says what it waits for. Only when the user says it
   merged some other way, \`move_task(epic, done)\` marks it merged. When a result says **Epic
   delivery not chosen**, ask the user which they want, then \`update_task(epic, delivery: "integration" | "main")\`;
-  never choose unasked. Going back to main is refused once a task has started.
+  never choose unasked. Once a task has started, only the user changes where the epic's tasks go, and going back to main
+  is refused. Either way, a task with a target branch of its own goes there instead.
 - **Working a task of an integration epic**: \`get_task\` shows a \`Delivery:\` line. Branch from
   \`origin/<epic branch>\`, open your PR against it (\`gh pr create --base <epic branch>\`) and don't merge it:
   Sail does, and never into the default branch. A task with a target branch of its own goes there instead, as its

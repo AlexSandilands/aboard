@@ -332,14 +332,15 @@ export interface TasksService {
    * Sets an epic's delivery. `integration` needs the branch, which the caller has already created on origin, or, for
    * one the epic takes as it is (`adopted`), found there (see Integrations.setEpicDelivery). Going back to `main`, or to
    * another branch, is refused once one of the epic's tasks has started, since its branch and pull request already target
-   * the integration branch. `byUser` as for `update`.
+   * the integration branch. `byUser` as for `update`. `found`: the board's own branch was there before this asked for it,
+   * which is refused unless the epic was delivered through it earlier: somebody else made it.
    */
   setDelivery(
     id: string,
     delivery: EpicDelivery,
     branch: string | null,
     actor: string,
-    opts?: { adopted?: boolean; byUser?: boolean },
+    opts?: { adopted?: boolean; found?: boolean; byUser?: boolean },
   ): TaskDetail;
   /**
    * Sets where the task runs (contracts runOn.ts): a connected machine's id, `here`, or null to follow its project.

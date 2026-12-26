@@ -18,6 +18,7 @@ import {
   providerActive,
   taskLabel,
   epicBranchName,
+  repositoryAddressOf,
   repositoryAt,
   type SailRun,
   type StartSessionInput,
@@ -37,7 +38,7 @@ import {
 import { joinAddressOf } from "../http/addresses.ts";
 import { createWorktreeCleanup } from "../sail/cleanup.ts";
 import { assertTargetName, targetFrom } from "../services/targets.ts";
-import { ensureEpicBranch, goneFromOrigin } from "../sail/epicBranch.ts";
+import { ensureEpicBranch, goneFromOrigin, type EpicBranch } from "../sail/epicBranch.ts";
 import { createSailEngine } from "../sail/engine.ts";
 import { createSailRunner } from "../sail/actions.ts";
 import type { Runner } from "../sail/types.ts";
@@ -51,7 +52,7 @@ import { defaultRunGit } from "./backup/backup.ts";
 import { createTaskStopper } from "./agents/stopTask.ts";
 import { createBucketIntegration } from "./bucket/index.ts";
 import { createBucketStore } from "./bucket/s3.ts";
-import { toAppError, type GitHost, type RepoAt } from "./git/gitHost.ts";
+import { toAppError, type GitHost, type HostBranch, type RepoAt } from "./git/gitHost.ts";
 import { createGitHosts, gitHostActions, gitHostIssues } from "./git/gitHosts.ts";
 import { createGithubApp, githubRepositories, projectWanting } from "./git/githubApp.ts";
 import { createGithubHost } from "./git/githubHost.ts";
@@ -1124,6 +1125,11 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     }
     return { defaultBranch: found.defaultBranch };
   };
+  /**
+   * The epic branches made since this server started, by epic: one whose delivery wasn't set after all (another switch
+   * came first) is there the next time, and the board's all the same.
+   */
+  const madeBranches = new Set<string>();
   /** Each epic's count of delivery switches asked for: a branch made for an earlier one sets nothing once it is done. */
   const deliverySwitches = new Map<string, number>();
   let warmTimer: NodeJS.Timeout | null = null;
@@ -1391,6 +1397,55 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
       const { at, host } = await repositoryHost(projectId, "a target branch");
       await existingBranch(host, at, branch);
     },
+    async updateProject(projectId, input) {
+      const s = deps.services();
+      const before = s.projects.get(projectId).repository ?? null;
+      // An address that is none is refused as the change is made (services/projects.ts).
+      const next = input.repository ? repositoryAddressOf(input.repository) : null;
+      if (!next || next === before) {
+        if (input.targetBranch) await integrations.checkTargetBranch(projectId, input.targetBranch);
+        return folderProjects.update(projectId, input);
+      }
+      if (input.targetBranch) assertTargetName(input.targetBranch);
+      const updated = await folderProjects.update(
+        projectId,
+        input.targetBranch ? { ...input, targetBranch: null } : input,
+      );
+      // Another repository, or the same one renamed: what the project's work goes into has to be there too.
+      const wanted = new Map<string, string>();
+      const want = (branch: string | null | undefined, whose: string) => {
+        if (branch && !wanted.has(branch)) wanted.set(branch, whose);
+      };
+      want(input.targetBranch, "the project's target branch, which wasn't set");
+      want(updated.targetBranch, "the project's target branch");
+      for (const task of s.tasks.summaries({ projectId })) {
+        if (task.status === "done") continue;
+        if (task.kind !== "epic") want(task.targetBranch, `${taskLabel(task)}'s target branch`);
+        else if (task.integrationBranchAdopted) want(task.integrationBranch, `epic ${taskLabel(task)}'s branch`);
+      }
+      if (wanted.size === 0) return updated;
+      const missing: string[] = [];
+      let unread: string | null = null;
+      try {
+        const { at, host } = await repositoryHost(projectId, "its target branches");
+        for (const [branch, whose] of wanted) {
+          if (!(await host.findBranch(at, branch)).exists) missing.push(`${branch} (${whose})`);
+          else if (branch === input.targetBranch) s.projects.update(projectId, { targetBranch: branch });
+        }
+      } catch (error) {
+        unread =
+          `The board couldn't check that ${next} has the branches this project's work goes into ` +
+          `(${[...wanted].map(([branch, whose]) => `${branch}: ${whose}`).join("; ")}): ${messageOf(error)}`;
+      }
+      const notes = [
+        updated.note,
+        missing.length > 0
+          ? `${next} has no branch ${missing.join(", nor ")}. Push it there, or choose another: no work starts from it, or merges into it, until then.`
+          : null,
+        unread,
+      ].filter((note) => note !== null);
+      return { ...s.projects.get(projectId), note: notes.length > 0 ? notes.join("\n") : null };
+    },
     async targetBranches(projectId, query) {
       const { at, host } = await repositoryHost(projectId, "a target branch");
       try {
@@ -1408,10 +1463,16 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
       const asked = (deliverySwitches.get(epicId) ?? 0) + 1;
       deliverySwitches.set(epicId, asked);
       const byUser = opts.byUser === true;
-      const integrate = (branch: string, adopted = false) =>
+      const integrate = (branch: string, how: { adopted?: boolean; found?: boolean }) =>
         deliverySwitches.get(epicId) === asked
-          ? s.tasks.setDelivery(epicId, "integration", branch, actor, { adopted, byUser })
+          ? s.tasks.setDelivery(epicId, "integration", branch, actor, { ...how, byUser })
           : s.tasks.detail(epicId);
+      /** The board's own branch, now that it is there: `created` false when it was before this. */
+      const integrateOwn = (branch: string, created: boolean) => {
+        const key = `${epicId}\n${branch}`;
+        if (created) madeBranches.add(key);
+        return integrate(branch, { found: !madeBranches.has(key) });
+      };
       if (delivery === "main") return s.tasks.setDelivery(epicId, "main", null, actor, { byUser });
       // Already on it: nothing to make. A branch kept from an earlier switch is used again.
       const has = epic.delivery === "integration" ? epic.integrationBranch : null;
@@ -1427,7 +1488,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
             `${opts.branch} is the default branch of ${at.repo}: deliver the epic through pull requests to it instead`,
           );
         }
-        const set = integrate(opts.branch, true);
+        const set = integrate(opts.branch, { adopted: true });
         if (set.integrationBranch !== opts.branch) return set;
         // Its pull request into the default branch is the epic's, so the epic is Done when that merges. One that can't
         // be looked for now is found when the first task merges (Merge ready PRs' ensurePr).
@@ -1461,12 +1522,13 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
         }
         const host = await hosts.resolve(at.host);
         if (!host) throw new AppError("VALIDATION", `No git host this server knows serves ${at.host}`);
+        let made: HostBranch;
         try {
-          await host.ensureBranch(at, branch);
+          made = await host.ensureBranch(at, branch);
         } catch (error) {
           throw failed(error);
         }
-        return integrate(branch);
+        return integrateOwn(branch, made.created);
       }
       if (!project.workspaceRoot) {
         throw new AppError(
@@ -1474,12 +1536,13 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
           `${project.title} has no workspace folder, so there is no repository to make the epic's branch in`,
         );
       }
+      let made: EpicBranch;
       try {
-        await ensureEpicBranch(overrides.sailGit ?? defaultRunGit, project.workspaceRoot, branch);
+        made = await ensureEpicBranch(overrides.sailGit ?? defaultRunGit, project.workspaceRoot, branch);
       } catch (error) {
         throw new AppError("VALIDATION", `${couldnt}${messageOf(error)}`);
       }
-      return integrate(branch);
+      return integrateOwn(branch, made.created);
     },
     testT3: () => t3.test(),
     connectT3: (value) => t3.connect(value),

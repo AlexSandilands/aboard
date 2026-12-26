@@ -374,6 +374,15 @@ export function selectedRef(options: Pick<T3LaunchOptions, "refs">, choice: Work
   return choice.mode === "new_worktree" ? defaultBaseRef(options.refs) : options.refs.find((r) => r.current);
 }
 
+/**
+ * The branch a new worktree starts from by origin's copy when T3's list doesn't have it (it lists only so many, as last
+ * fetched); null when it is listed, or when nothing says it is on origin.
+ */
+function unlistedBase(options: Pick<T3LaunchOptions, "refs">, choice: WorkspaceChoice): string | null {
+  if (choice.mode !== "new_worktree" || !choice.ref?.startsWith("origin/") || selectedRef(options, choice)) return null;
+  return choice.ref.slice("origin/".length);
+}
+
 /** What the launch request sends for a workspace choice. Null when the choice can't be launched. */
 export function toLaunchWorkspace(
   options: Pick<T3LaunchOptions, "refs" | "previousWorktree" | "workspaceRoot" | "defaults">,
@@ -387,6 +396,9 @@ export function toLaunchWorkspace(
   }
   const ref = selectedRef(options, choice);
   if (choice.mode === "new_worktree") {
+    // T3 fetches it from origin as it makes the worktree, as for a start of Sail's.
+    const unlisted = unlistedBase(options, choice);
+    if (unlisted) return { mode: "new_worktree", baseRef: unlisted, startFromOrigin: true };
     if (!ref) return null;
     // A remote ref already names the origin commit; "start from origin" only applies to local branches.
     return {
@@ -431,6 +443,7 @@ export function refLabel(
 ): string {
   if (choice.mode === "previous") return options.previousWorktree?.branch ?? "detached";
   const ref = selectedRef(options, choice);
+  if (unlistedBase(options, choice)) return `From ${choice.ref}`;
   if (!ref) return "No branch";
   if (choice.mode !== "new_worktree") return ref.name;
   return `From ${options.defaults.startFromOrigin && !ref.isRemote ? `origin/${ref.name}` : ref.name}`;

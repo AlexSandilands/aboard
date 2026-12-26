@@ -12,6 +12,8 @@ export interface FakePr extends GraphqlPr {
   /** What the fresh read before a merge reports. */
   mergeStateStatus?: string;
   isMergeQueueEnabled?: boolean;
+  /** When its base branch was last changed. */
+  baseChangedAt?: string;
   /** The branch it goes into was deleted. */
   baseDeleted?: boolean;
   /** The PR's commits, oldest first, for the fresh thread read; its head alone when unset. */
@@ -143,6 +145,8 @@ export function createFakeGithub(opts: { hosts?: string[] } = {}) {
             pullRequest: {
               id: `PR_${key}`,
               headRefOid: pr.headRefOid,
+              baseRefName: pr.baseRefName,
+              timelineItems: { nodes: pr.baseChangedAt ? [{ createdAt: pr.baseChangedAt }] : [] },
               isMergeQueueEnabled: pr.isMergeQueueEnabled ?? false,
               mergeStateStatus: pr.mergeStateStatus ?? "CLEAN",
             },

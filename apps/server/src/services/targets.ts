@@ -1,4 +1,13 @@
-import { taskLabel, type TaskTarget } from "@repo/contracts";
+import {
+  basesOf,
+  isOfRepository,
+  notStartedYet,
+  taskLabel,
+  type TargetFields,
+  type TaskLink,
+  type TaskSummary,
+  type TaskTarget,
+} from "@repo/contracts";
 import type { Repos } from "../db/repos/index.ts";
 import { toLink } from "../db/repos/links.ts";
 import type { TaskRecord } from "../db/repos/tasks.ts";
@@ -20,26 +29,69 @@ export function assertTargetName(branch: string): void {
   if (problem) throw new AppError("VALIDATION", `${branch} can't be a target branch: ${problem}`);
 }
 
+/** An integration epic's branch and whose it is, for the epic itself and for its tasks; no branch otherwise. */
+export function integrationBranchOf(
+  record: TaskRecord,
+  parent: TaskRecord | undefined,
+): Pick<TaskSummary, "integrationBranch" | "integrationBranchAdopted"> {
+  const epic = record.kind === "epic" ? record : parent;
+  return epic?.delivery === "integration" && epic.integrationBranch
+    ? { integrationBranch: epic.integrationBranch, integrationBranchAdopted: epic.integrationBranchAdopted }
+    : { integrationBranch: null, integrationBranchAdopted: false };
+}
+
+/** What decides where a stored task's work goes. A manual one reads as any other, as an agent can switch that. */
+export const targetFieldsOf = (repos: Repos, task: TaskRecord): TargetFields => ({
+  ...integrationBranchOf(task, task.parentId ? (repos.tasks.get(task.parentId) ?? undefined) : undefined),
+  targetBranch: task.targetBranch,
+  projectTargetBranch: repos.projects.get(task.projectId)?.targetBranch ?? null,
+});
+
+/** Every project of the project's repository, itself included: a branch of the one is the same branch in the others. */
+export function projectsOfRepository(repos: Repos, projectId: string): string[] {
+  const repository = repos.projects.get(projectId)?.repository;
+  return repository ? repos.projects.byRepository(repository).map((p) => p.id) : [projectId];
+}
+
+/** What repositories call their default branch, for a board that has read no pull request to tell it. */
+const USUAL_DEFAULTS = ["main", "master"];
+
 /**
  * The open task whose own work is on `branch`, in any project of the repository: merged into, that work would be under
- * another's, and be deleted with it. Told from its open pull request, or the branch it goes on on since it moved machines.
- * An epic has none: its branch is made for others' work to go into.
+ * another's, and be deleted with it. Told from its open pull request, the branch it goes on on since it moved machines,
+ * or, once it has started, the branch its T3 thread is on. An epic has none: its branch is made for others' work to go
+ * into.
  */
 export function taskOnBranch(repos: Repos, branch: string, projectId: string): TaskRecord | null {
   const repository = repos.projects.get(projectId)?.repository;
-  const projects = repository ? repos.projects.byRepository(repository).map((p) => p.id) : [projectId];
-  const open = projects
+  const open = projectsOfRepository(repos, projectId)
     .flatMap((id) => repos.tasks.list({ projectId: id }))
     .filter((task) => task.kind !== "epic" && task.status !== "done");
   const byId = new Map(open.map((task) => [task.id, task]));
   const moved = open.find((task) => task.workingBranch?.name === branch);
   if (moved) return moved;
-  for (const link of repos.links.forTasks([...byId.keys()]).map(toLink)) {
-    if (link.kind !== "pr" || !link.snapshot || link.snapshot.isCrossRepository) continue;
-    const { headRef, state } = link.snapshot;
-    if (headRef === branch && (state === "open" || state === "draft")) return byId.get(link.taskId) ?? null;
-  }
-  return null;
+  // A linked pull request may be of another repository, whose branches have names of their own.
+  const links = repos.links
+    .forTasks([...byId.keys()])
+    .map(toLink)
+    .filter((l) => l.kind !== "pr" || !repository || (l.ref !== null && isOfRepository(l.ref, repository)));
+  const defaults = new Set([
+    ...USUAL_DEFAULTS,
+    ...links.flatMap((l) => (l.kind === "pr" && l.snapshot?.defaultBranch ? [l.snapshot.defaultBranch] : [])),
+  ]);
+  const isOn = (link: TaskLink, task: TaskRecord): boolean => {
+    if (link.kind === "pr") {
+      const { headRef, state, isCrossRepository } = link.snapshot ?? {};
+      return headRef === branch && !isCrossRepository && (state === "open" || state === "draft");
+    }
+    if (link.kind !== "t3_thread" || link.role === "followup" || link.snapshot?.archived) return false;
+    // A thread that only plans sits on whatever the project's folder has checked out, and one that works there is on
+    // the branch its work goes into.
+    if (link.snapshot?.branch !== branch || notStartedYet(task.status) || defaults.has(branch)) return false;
+    return !basesOf(targetFieldsOf(repos, task)).includes(branch);
+  };
+  const link = links.find((l) => isOn(l, byId.get(l.taskId)!));
+  return link ? byId.get(link.taskId)! : null;
 }
 
 /** Throws VALIDATION when `branch` can't be what work in the project goes into. `taskId`: the task it is chosen for. */

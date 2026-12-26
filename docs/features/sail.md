@@ -784,7 +784,8 @@ head>`, ignoring case): when the file differs, or the PR touches a file it names
   with the `gh` token as a GraphQL `addPullRequestReview` with `event: COMMENT`: it can never approve or request
   changes, and it comes from the user's own `gh` login. It first reads the PR's live head and refuses with
   `StaleReviewError` when that isn't the commit that was reviewed (a push while the agent worked): nothing is posted,
-  the run is skipped, and the new head is reviewed next as the same round. GitHub refuses a whole review over one
+  the run is skipped, and the new head is reviewed next as the same round. A base branch changed since the run started refuses it the same way
+  (`StaleBaseError`, [Reviewing](github-prs.md#target-branches)). GitHub refuses a whole review over one
   comment on a line outside the diff, so it then posts again with the inline comments in the body; a body is cut to
   what GitHub takes. GitHub can also create the review and answer with an error ("An internal error occurred, please
   try again"): after such a transient error `postReview` first reads the account's own reviews on the PR
@@ -1290,7 +1291,8 @@ via: "nudge" | "t3" | "headless" }`.
 - **An integration epic's own PR.** For an epic delivered through an integration branch
   ([epics](epics.md#delivery)), the epic's PR from that branch into the default branch is a candidate too, for the
   conflict trigger only, even once the epic is Done (it stays open until the user merges it). It never gets a nudge:
-  a thread linked on an epic orchestrates its tasks. The agent merges the default branch into the epic's branch and
+  a thread linked on an epic orchestrates its tasks. A branch the board didn't make for the epic (`integrationBranchAdopted`) is left alone
+  (`fixableEpicBranch`): others work on it. The agent merges the default branch into the epic's branch and
   pushes there; pushing to `epic/*` needs no deny-rule change, since only the default branch is denied.
 
 **Merge ready PRs** (`merge_epic_prs`, #123, #127; `automations/mergeEpicPrs.ts`, `mergeIntoMain.ts`). Needs no

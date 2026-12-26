@@ -70,6 +70,7 @@ import { z } from "zod";
 import {
   isTransientHostError,
   rateLimitOf,
+  StaleBaseError,
   StaleReviewError,
   type PostedReview,
   type ReviewComment,
@@ -1482,6 +1483,8 @@ async function postReview(
       { host: data.host, repo: data.repo, number: data.number },
       {
         reviewedSha: data.headOid,
+        // The verdict counts for a merge into this branch only (reviewHoldsFor), so that is what must have been read.
+        ...(data.baseRef ? { base: { ref: data.baseRef, since: new Date(run.startedAt ?? run.createdAt) } } : {}),
         body: rendered.body,
         comments: rendered.comments,
         // A post GitHub answered with an error is looked for by this reviewer's own header, never another's.
@@ -1496,6 +1499,17 @@ async function postReview(
         status: "skipped",
         deferred: "head_moved",
         summary: `PR #${data.number} moved on while it was being reviewed`,
+      };
+    }
+    // Nor for a base changed meanwhile: read again first, so the next pass reviews this head against the branch it goes
+    // into now.
+    if (error instanceof StaleBaseError) {
+      const link = services.tasks.summary(task.id).links.find((l) => l.id === data.linkId);
+      if (link) await gitHosts.rereadPr(link);
+      return {
+        status: "skipped",
+        release: true,
+        summary: `PR #${data.number}'s base branch was changed while it was being reviewed`,
       };
     }
     // A branch that was rewritten (a force-push) no longer descends from the commit either. Only when GitHub still

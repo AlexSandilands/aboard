@@ -485,6 +485,28 @@ describe("integration branch delivery in the prompts", () => {
     const main = taskHandoffPrompt({ task: { ...epic, delivery: "main" }, boardUrl: "http://x", mode: "orchestrate" });
     expect(main).not.toContain("integration branch");
   });
+
+  it("tells the orchestrator where tasks go that don't follow the epic, whichever way it is delivered", () => {
+    const epic = { ...task, kind: "epic" as const };
+    const told = (over: Partial<typeof epic> & Record<string, unknown>) =>
+      taskHandoffPrompt({ task: { ...epic, ...over }, boardUrl: "http://x", mode: "orchestrate" });
+    for (const over of [
+      { delivery: null },
+      { delivery: "main" as const },
+      { delivery: "integration" as const, integrationBranch: "epic/9-hand" },
+    ]) {
+      expect(told(over)).toContain(
+        "A task whose get_task has a `Target:` line goes into the branch that names instead",
+      );
+    }
+    expect(told({ delivery: "main" })).toContain("Each task starts from the default branch");
+    expect(told({ delivery: "main", projectTargetBranch: "develop" })).toContain(
+      "Each task starts from `origin/develop`, this project's target branch,",
+    );
+    // The epic's branch comes before the project's.
+    const both = told({ delivery: "integration", integrationBranch: "epic/9-hand", projectTargetBranch: "develop" });
+    expect(both).not.toContain("origin/develop");
+  });
 });
 
 describe("which sessions write code (ADR 0020)", () => {

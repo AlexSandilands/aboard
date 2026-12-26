@@ -5,6 +5,7 @@ import { defaultRunGh, type RunGh } from "./gh.ts";
 import {
   branchNameProblem,
   isTransientHostError,
+  StaleBaseError,
   StaleReviewError,
   toAppError,
   type GitHost,
@@ -43,7 +44,12 @@ import { messageOf, type Logger } from "../util.ts";
 
 const ACTION_STATE_QUERY = `query PullRequestActionState($owner: String!, $name: String!, $number: Int!) {
   repository(owner: $owner, name: $name) {
-    pullRequest(number: $number) { id headRefOid isMergeQueueEnabled mergeStateStatus }
+    pullRequest(number: $number) {
+      id headRefOid baseRefName isMergeQueueEnabled mergeStateStatus
+      timelineItems(last: 1, itemTypes: [BASE_REF_CHANGED_EVENT, AUTOMATIC_BASE_CHANGE_SUCCEEDED_EVENT]) {
+        nodes { ... on BaseRefChangedEvent { createdAt } ... on AutomaticBaseChangeSucceededEvent { createdAt } }
+      }
+    }
   }
 }`;
 const ActionState = z.object({
@@ -51,11 +57,19 @@ const ActionState = z.object({
     pullRequest: z.object({
       id: z.string(),
       headRefOid: z.string(),
+      baseRefName: z.string().nullish(),
       isMergeQueueEnabled: z.boolean().nullish(),
       mergeStateStatus: z.string().nullish(),
+      /** The last change of the PR's base, by a person or by GitHub as the branch it was stacked on merged. */
+      timelineItems: z
+        .object({ nodes: z.array(z.object({ createdAt: z.string().nullish() }).nullable()).nullish() })
+        .nullish(),
     }),
   }),
 });
+
+/** How far this computer's clock may run ahead of GitHub's when a time of the one is compared with the other's. */
+const CLOCK_SLACK_MS = 60_000;
 
 const RESOLVE_THREAD_MUTATION = `mutation ResolveReviewThread($threadId: ID!) {
   resolveReviewThread(input: { threadId: $threadId }) { thread { id isResolved } }
@@ -703,10 +717,17 @@ export function createGithubHost(
     async postReview(ref, input) {
       await requireSignedIn(ref.host);
       try {
-        const { id, headRefOid: head } = await actionState(ref);
+        const { id, headRefOid: head, baseRefName, timelineItems } = await actionState(ref);
         const sha = input.reviewedSha.toLowerCase();
         if (sha.length < 7 || !(head.toLowerCase().startsWith(sha) || sha.startsWith(head.toLowerCase()))) {
           throw new StaleReviewError(head, input.reviewedSha);
+        }
+        if (input.base) {
+          const changed = timelineItems?.nodes?.at(-1)?.createdAt;
+          const since = input.base.since.getTime() - CLOCK_SLACK_MS;
+          if (!baseRefName || baseRefName !== input.base.ref || (changed && Date.parse(changed) >= since)) {
+            throw new StaleBaseError(baseRefName ?? "a branch GitHub doesn't name", input.base.ref);
+          }
         }
         // After the last read, immediately before each send (a resend with a fresh token too): the caller's last word
         // on posting at all.

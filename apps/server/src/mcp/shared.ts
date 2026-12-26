@@ -239,12 +239,13 @@ export const manualField = z
 export const deliveryField = z
   .enum(["main", "integration"])
   .describe(
-    "How the epic's tasks are delivered. main: each task opens a pull request to the default branch and the user " +
-      "merges it. integration: the board makes the branch epic/<number>-<slug> on origin, or uses the one deliveryBranch names; the tasks start from it " +
+    "How the epic's tasks are delivered. main: each task opens a pull request to its project's target branch, the " +
+      "default branch unless the user set another, and the user merges it. integration: the board makes the branch epic/<number>-<slug> on origin, or uses the one deliveryBranch names; the tasks start from it " +
       "and open their pull requests against it, Sail merges each one there once it is reviewed and green, and " +
       "the user merges the epic's own pull request into the default branch; the epic stays in Review after its " +
-      "tasks are done until that branch has merged. Set it only after the user has chosen; " +
-      "ask first, never on your own. Back to main only while none of the epic's tasks has started.",
+      "tasks are done until that branch has merged. Either way a task with a targetBranch of its own goes there instead. Set it only after the user has chosen; " +
+      "ask first, never on your own. Once one of its tasks has started only the user changes where they go, and " +
+      "back to main isn't possible.",
   );
 
 export const reviewModelField = z

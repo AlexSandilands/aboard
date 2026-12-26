@@ -12,10 +12,10 @@ import {
 } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
 import { AppError } from "../../errors.ts";
-import { createFakeGithub, createGithubStack, fakePr } from "../../test/fakeGithub.ts";
+import { createFakeGithub, createGithubStack, fakePr, type FakePr } from "../../test/fakeGithub.ts";
 import { defaultSettings } from "../../test/fixtures.ts";
 import { GhError, type RunGh } from "./gh.ts";
-import { isTransientHostError, rateLimitOf, StaleReviewError } from "./gitHost.ts";
+import { isTransientHostError, rateLimitOf, StaleBaseError, StaleReviewError } from "./gitHost.ts";
 import { GithubApiError } from "./githubApi.ts";
 import { mapPrSnapshot } from "./githubSnapshot.ts";
 import { MergeTargetError } from "./prMerge.ts";
@@ -174,8 +174,13 @@ describe("github poller", () => {
   });
 
   it("reads when the branch a PR merged into has merged into the default branch since", async () => {
-    const links = [1, 2, 3, 4, 5].map((n) => ghLink(`l${n}`, n));
-    const { gh, github, snapshots } = setup(links);
+    const links = [1, 2, 3, 4, 5, 6].map((n) => ghLink(`l${n}`, n));
+    const { gh, github, snapshots } = setup(links, { target: { integrationBranch: "epic/3-x" } });
+    gh.prs.set("o/r#6", fakePr({ state: "MERGED", baseRefName: "epic/9-other", mergedAt: "2026-10-02T10:00:00Z" }));
+    gh.prs.set(
+      "o/r#95",
+      fakePr({ state: "MERGED", baseRefName: "main", headRefName: "epic/9-other", mergedAt: "2026-10-03T10:00:00Z" }),
+    );
     const merged = (baseRefName: string, mergedAt: string, over = {}) =>
       fakePr({ state: "MERGED", baseRefName, mergedAt, ...over });
     gh.prs.set("o/r#1", merged("develop", "2026-10-02T10:00:00Z"));
@@ -197,11 +202,13 @@ describe("github poller", () => {
       undefined,
       undefined,
       undefined,
+      "2026-10-03T10:00:00Z",
     ]);
-    // One question a branch, none for the default branch or an epic's.
+    // One question a branch, none for the default branch or the task's own epic's: another `epic/` name is a branch like
+    // any other.
     const asked = gh.requests.filter((r) => r.operation === "BranchMerges").map((r) => r.variables.head);
-    expect(asked).toHaveLength(2);
-    expect(new Set(asked)).toEqual(new Set(["develop", "release"]));
+    expect(asked).toHaveLength(3);
+    expect(new Set(asked)).toEqual(new Set(["develop", "release", "epic/9-other"]));
   });
 
   it("says when a closed PR's base branch is gone", async () => {
@@ -1340,6 +1347,23 @@ describe("github postReview", () => {
     expect(refusal).toMatchObject({ code: "CONFLICT", head: "abcdef1234567890" });
     expect((refusal as Error).message).toContain("abcdef1");
     expect(gh.mutations).toEqual([]);
+  });
+
+  it("refuses when the PR's base isn't the one the reviewer read against, also when it was changed and changed back", async () => {
+    const { gh, github } = setup([ghLink("l1", 7)]);
+    const since = new Date("2026-10-01T10:00:00Z");
+    const post = (over: Partial<FakePr>) => {
+      gh.prs.set("o/r#7", fakePr({ headRefOid: "abcdef1234567890", ...over }));
+      const input = { reviewedSha: "abcdef1", base: { ref: "develop", since }, body: "x", comments: [] };
+      return github.postReview(ref, input).catch((error: unknown) => error);
+    };
+    expect(await post({ baseRefName: "main" })).toBeInstanceOf(StaleBaseError);
+    expect(await post({ baseRefName: "develop", baseChangedAt: "2026-10-01T10:05:00Z" })).toBeInstanceOf(
+      StaleBaseError,
+    );
+    expect(gh.mutations).toEqual([]);
+    // Changed before the reviewer started: the diff it read is the one the PR has.
+    expect(await post({ baseRefName: "develop", baseChangedAt: "2026-10-01T09:00:00Z" })).toMatchObject({ id: 901 });
   });
 
   it("puts the inline comments in the body when GitHub refuses them", async () => {

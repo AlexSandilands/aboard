@@ -1552,6 +1552,19 @@ describe("fix PRs: an integration epic's own PR", () => {
     expect(requests).toHaveLength(3);
     expect(requests[2]!.prompt).toContain("This is conflict-only fix attempt 3 of at most 5 on this PR.");
   });
+
+  it("never pushes to a branch the board didn't make for the epic", async () => {
+    const { s, project, requests, pass, turnOn } = setup();
+    turnOn();
+    const epic = s.tasks.createEpic({ projectId: project.id, title: "Checkout" }, [], "user");
+    s.links.add(epic.id, { value: "https://github.com/acme/app/pull/90" }, "user");
+    asOwner(() => s.tasks.setDelivery(epic.id, "integration", "develop", "user", { adopted: true, byUser: true }));
+    const link = s.tasks.summary(epic.id).links[0]!;
+    const conflict = { headRef: "develop", baseRef: "main", headOid: SHA_C, mergeable: "conflicting" as const };
+    s.links.setSnapshot(link.id, snapshot(conflict));
+    await pass();
+    expect(requests).toHaveLength(0);
+  });
 });
 
 describe("fix PRs: review summaries and PR comments", () => {

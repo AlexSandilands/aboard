@@ -989,7 +989,7 @@ describe("start planned tasks: one attempt per entry into Planned", () => {
     const { s, task, pass, requests, turnOn } = setup();
     const t = task("Flagged");
     const epic = s.tasks.createEpic({ projectId: t.projectId, title: "Checkout" }, [t.id], "user");
-    s.tasks.setDelivery(epic.id, "integration", "epic/9-checkout", "user");
+    asOwner(() => s.tasks.setDelivery(epic.id, "integration", "epic/9-checkout", "user"));
     turnOn({ baseRef: "feat/sail" });
     await pass();
     expect(requests[0]?.workspace).toEqual({ prBase: "epic/9-checkout" });

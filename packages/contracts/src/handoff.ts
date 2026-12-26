@@ -356,7 +356,7 @@ export function taskHandoffPrompt({
 function followupCodeLine(task: HandoffPromptInput["task"], codeBranch: string | null): string {
   const prs = (task.links ?? []).filter((l) => l.kind === "pr").map((l) => l.url);
   const prText = prs.length === 0 ? "" : `Its pull request${prs.length === 1 ? "" : "s"}: ${prs.join(", ")}. `;
-  if (codeBranch && taskTarget(task).source !== "epic") {
+  if (codeBranch && codeBranch !== task.integrationBranch) {
     return (
       `${prText}It merged into \`${codeBranch}\`, its target branch, and the board hasn't seen that branch merge into the ` +
       `default branch since: the code is on \`origin/${codeBranch}\`.`
@@ -435,17 +435,28 @@ function subagentPrompt(task: HandoffPromptInput["task"], boardUrl: string, on: 
   ].join("\n");
 }
 
+/** For the orchestrator, whichever way the epic is delivered: the first target that is set wins (`taskTarget`). */
+const ownTargets =
+  "A task whose get_task has a `Target:` line goes into the branch that names instead: start_task_thread starts it from " +
+  "there, and a subagent's worktree has to be made from there (`origin/<that branch>`)";
+
 /** What the orchestrator is told about the epic's delivery: the branch its tasks use, or the question to ask. */
 function orchestrateDeliveryLines(task: HandoffPromptInput["task"]): string[] {
   const branch = task.integrationBranch;
   if (branch) {
     return [
       `   This epic is delivered through the integration branch \`${branch}\`: each task starts from it and opens its pull request against it, and Sail merges the pull request there once its review is finished and its checks pass. start_task_thread starts from it by itself; give subagents worktrees from \`origin/${branch}\`. A task blocked by another starts once that one is Done, which is when its pull request merged into the branch. I merge the epic's own pull request into the default branch, and the epic stays in Review until then even when all its tasks are Done (epic_overview says what it waits for). Don't mark it merged yourself; if I tell you it merged some other way, move_task(epic, done) records that.`,
+      `   ${ownTargets}, and Sail merges it there only if I flagged it for auto-merge.`,
     ];
   }
-  if (task.delivery) return [];
+  const project = task.projectTargetBranch;
+  const where =
+    `   Each task starts from ${project ? `\`origin/${project}\`, this project's target branch,` : "the default branch"} and opens ` +
+    `its pull request against it. ${ownTargets}.`;
+  if (task.delivery) return [where];
   return [
-    "   If epic_overview says the epic's delivery isn't chosen, ask me before starting anything whether to deliver it through pull requests to main or an integration branch (it explains both), and set it with update_task only once I've answered.",
+    where,
+    "   If epic_overview says the epic's delivery isn't chosen, ask me before starting anything whether to deliver it through pull requests to main (or to where each task's target says) or an integration branch (it explains both), and set it with update_task only once I've answered.",
   ];
 }
 

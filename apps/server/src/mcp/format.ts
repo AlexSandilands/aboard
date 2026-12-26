@@ -693,8 +693,8 @@ export function socialBreakHint(): string {
 export function deliveryHint(epic: { number: number }): string {
   return (
     `Epic ${taskLabel(epic)}'s tasks look like they build on each other. Ask the user how to deliver them, and never ` +
-    "choose without their answer. Pull requests to main (the default): each task opens a pull request to the default " +
-    "branch, the user merges it, and a task waiting on it starts after that. Integration branch: the tasks start from " +
+    "choose without their answer. Pull requests to main (the default): each task opens a pull request to its project's " +
+    "target branch (the default branch unless the user set another), the user merges it, and a task waiting on it starts after that. Integration branch: the tasks start from " +
     "a branch of the epic's own and open their pull requests against it, Sail merges each one there once it is " +
     "reviewed and green, and the user merges the epic's single pull request into the default branch at the end. " +
     `Once they decide, call update_task(task: "${taskLabel(epic)}", delivery: "integration" | "main").`
@@ -1067,7 +1067,7 @@ export function renderTaskDetail(
   // A Done task's work is finished, so the "start from / open your PR against" advice no longer applies: while the
   // epic's branch is unmerged its code is only there, and after that it is on the default branch with the epic.
   const delivery = opts.codeBranch
-    ? taskTarget(task).source === "epic"
+    ? opts.codeBranch === task.integrationBranch
       ? `Delivery: merged into ${opts.codeBranch}, the epic's integration branch; not on the default branch yet (it gets there when the epic merges)`
       : `Delivery: merged into ${opts.codeBranch}, its target branch; the board hasn't seen that branch merge into the default branch since`
     : deliveryLine(task);

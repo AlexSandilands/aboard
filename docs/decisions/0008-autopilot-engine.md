@@ -63,7 +63,9 @@ scheduled agent run, or rules inside the server that start an agent only when an
 - **Into a target branch somebody named, by the same path and the same flag.** (Amended by board task #20.) A task can
   have a target branch of its own, an epic can deliver through a branch that existed before it, and a project can have a
   default target (`taskTarget`: the first of the task's, its epic's, its project's and the repository's default branch
-  that is set). What may be merged where, without the user's click:
+  that is set). "Reviewed" is what the gate above has always meant: every review that is switched on for the task has finished
+  clean, so a task with none switched on merges on its checks alone, here as into the default branch. What may be merged
+  where, without the user's click:
 
   | The task goes into | Sail merges when | `merge_task_pr` merges when |
   | --- | --- | --- |
@@ -76,7 +78,8 @@ scheduled agent run, or rules inside the server that start an agent only when an
   plan after that takes nothing back.) The pull request must be of the project's own repository, whose target and switches
   these are, so a task moved to another project doesn't take its pull request under that one's rules, and a
   task in a project with no repository, such as General, merges nothing. An epic's branch the board didn't make also keeps
-  its own branch rules: Sail doesn't use an administrator's bypass there. The board still merges only into a branch it was told of, never into whatever a
+  its own branch rules: Sail doesn't use an administrator's bypass there, and Fix PRs never pushes to it. A branch that
+  already has the name of an epic's own counts as one the board didn't make, and is only used when chosen as such. The board still merges only into a branch it was told of, never into whatever a
   pull request happens to target: one opened against the wrong branch would go in unattended, and a stacked one into
   another task's branch. So a target that is another open task's own branch is refused, and just before each merge
   `checkSailMergeTarget` compares the pull request's base, as the host has it then, with the task's target as the board
@@ -84,7 +87,7 @@ scheduled agent run, or rules inside the server that start an agent only when an
   default branch, doesn't get round Into main. When the board can't tell (no default branch, a base that is gone), it
   doesn't merge and says why. An `epic/` name no longer opens the gate by itself: the base has to be this task's epic's
   branch. Agents may set a task's target while planning, which needs the owner's approval again, and never once work on it has
-  begun; only the owner sets a project's. The points above that say "the default branch" of `merge_task_pr` and
+  begun, whichever way it would change (an epic's branch of the board's own included); only the owner sets a project's. The points above that say "the default branch" of `merge_task_pr` and
   `into: "default"` are now the task's target and `into: "target"`, and `mergeIntoDefaultBranch` is `mergeIntoTarget`.
 - **Retrying a run is not a limit.** (#138.) `retry_autopilot_run` (and the panel's Retry) hands a failed or
   skipped run back to the engine by retiring its dedupe key. The engine still decides, under the switches, pause and

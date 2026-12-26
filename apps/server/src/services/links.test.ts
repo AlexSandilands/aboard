@@ -138,6 +138,47 @@ describe("moving Review tasks to Done when their PR merges", () => {
       expect(status()).toBe("done");
     });
 
+    it("follows its epic's branch the same way, made by the board or not", () => {
+      for (const [branch, adopted] of [
+        ["epic/2-checkout", false],
+        ["develop", true],
+      ] as const) {
+        const { s, task, links, status } = setup("planned");
+        const epic = s.tasks.createEpic({ projectId: task.projectId, title: "Checkout" }, [task.id], "user");
+        asOwner(() => s.tasks.setDelivery(epic.id, "integration", branch, "user", { adopted, byUser: true }));
+        s.tasks.move(task.id, { status: "review" }, "agent");
+        s.links.setSnapshot(links[0]!.id, into("release/4"));
+        expect(status()).toBe("review");
+        const note = s.tasks.detail(task.id).events.filter((e) => e.type === "note" && e.actor === GITHUB_ACTOR);
+        expect(note).toMatchObject([{ payload: { text: expect.stringContaining(`not into ${branch}`) } }]);
+        // Straight into the default branch is where the epic's work ends up too.
+        s.links.setSnapshot(links[0]!.id, into("main"));
+        s.tasks.move(task.id, { status: "in_progress" }, "agent");
+        s.tasks.move(task.id, { status: "review" }, "agent");
+        expect(status()).toBe("done");
+      }
+    });
+
+    it("remembers a merge that took the work there, whatever the target becomes", () => {
+      const { s, task, links } = targeted();
+      const taken = () => {
+        const link = s.tasks.summary(task.id).links.find((l) => l.kind === "pr")!;
+        return link.kind === "pr" ? link.snapshot?.tookWork : null;
+      };
+      s.links.setSnapshot(links[0]!.id, { ...into("develop"), state: "open" });
+      expect(taken()).toBeUndefined();
+      s.links.setSnapshot(links[0]!.id, into("develop"));
+      expect(taken()).toBe(true);
+      asOwner(() => s.tasks.update(task.id, { targetBranch: "release/4" }, "user", { byUser: true }));
+      s.links.setSnapshot(links[0]!.id, into("develop"));
+      expect(taken()).toBe(true);
+
+      const other = targeted();
+      other.s.links.setSnapshot(other.links[0]!.id, into("release/4"));
+      const stray = other.s.tasks.summary(other.task.id).links.find((l) => l.kind === "pr")!;
+      expect(stray.kind === "pr" && stray.snapshot?.tookWork).toBeUndefined();
+    });
+
     it("follows the project's default target the same way", () => {
       const { s, task, links, status } = setup();
       asOwner(() => s.projects.update(task.projectId, { targetBranch: "develop" }));

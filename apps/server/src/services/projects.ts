@@ -870,6 +870,8 @@ export function createProjectsService(
           assertRepositoryFree(next.repository, id);
           // Keyed by its repository from now on: the folder that was its key on a machine goes.
           if (next.repository) next.onMachine = null;
+          // A branch of a repository it no longer has.
+          else if (input.targetBranch === undefined) next.targetBranch = null;
         }
         if (input.onMachine !== undefined) {
           if (!hooks.byRepository) {
@@ -909,16 +911,17 @@ export function createProjectsService(
           });
         }
         next.runOn = runOnOf(next);
-        if (input.targetBranch !== undefined && input.targetBranch !== (current.targetBranch ?? null)) {
-          if (input.targetBranch !== null) assertTargetBranch(repos, input.targetBranch, id, null);
-          next.targetBranch = input.targetBranch;
-          // Its tasks' summaries say where their work goes.
-          for (const task of repos.tasks.list({ projectId: id })) fx.task(task.id);
-        }
+        if (input.targetBranch !== undefined) next.targetBranch = input.targetBranch;
         if (input.collapsed !== undefined) next.collapsed = input.collapsed;
         if (input.archived !== undefined)
           next.archivedAt = input.archived ? (current.archivedAt ?? next.updatedAt) : null;
         repos.projects.update(next);
+        if ((next.targetBranch ?? null) !== (current.targetBranch ?? null)) {
+          // Asked with its repository as it is now, which the same change may have set.
+          if (next.targetBranch) assertTargetBranch(repos, next.targetBranch, id, null);
+          // Its tasks' summaries say where their work goes.
+          for (const task of repos.tasks.list({ projectId: id })) fx.task(task.id);
+        }
         keepKeyFolder(current, next);
         fx.project(id);
         // Where its work without a task runs follows its folder's machine or its repository (workPlaces.placeOf): the

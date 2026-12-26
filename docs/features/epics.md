@@ -218,8 +218,9 @@ the epic's branch.
   `create_epic(delivery)` all go through `Integrations.setEpicDelivery`. Switching to integration first makes the
   branch. Cortex has no checkout, so it makes it on GitHub with its login there, the app or this computer's `gh` ([Cortex](cortex.md#github)); a project
   without a repository address is refused. `GitHost.ensureBranch` reads the repository's default branch and newest commit and whether the branch exists in one
-  GraphQL query, then `createRef` makes it from that commit. The same rules hold: never the default branch, an existing
-  branch (one made at the same moment included) used as it is, and a refusal (not connected, not installed, an empty
+  GraphQL query, then `createRef` makes it from that commit. The same rules hold: never the default branch, and never a branch
+  of that name that was there before (the board made it for the epic, or it is [chosen as an existing one](#delivery-existing-branch)). Such a
+  branch, and a refusal (not connected, not installed, an empty
   repository, a rule) leaves the delivery as it was, with the reason; `create_epic` still creates the epic and says why
   its delivery wasn't set. A machine that starts a run of one of the epic's tasks makes the branch in its own checkout
   if it is missing (`ensureEpicBranch` in `sail/epicBranch.ts`: fetch origin, then push `origin/<default branch>` to
@@ -227,9 +228,10 @@ the epic's branch.
   `tasks.setDelivery` stores it, logs `delivery_changed` and republishes the epic's tasks.
 - <a id="delivery-existing-branch"></a>**A branch that exists already.** `PUT /api/tasks/:id/delivery {delivery: "integration", branch}`, the Delivery menu's
   picker, or `deliveryBranch` on `create_epic` / `update_task`. It has to exist on the host and not be the default
-  branch, another epic's branch or an open task's own. The board uses it as it is (`integration_branch_adopted`,
-  `integrationBranchAdopted`): it never makes it again when it is gone, and never deletes it. An open PR from it
-  into the default branch is linked on the epic; Merge ready PRs opens a draft one only when there is none, and writes the
+  branch, another unfinished epic's branch or an open task's own, in any project of the repository. The board uses it as it is (`integration_branch_adopted`,
+  `integrationBranchAdopted`): it never makes it again when it is gone, never deletes it, and Fix PRs never pushes to it. An open PR from it
+  into the default branch is linked on the epic; Merge ready PRs opens a draft one only when there is none, or only one that merged before the last
+  of the epic's work went in, and writes the
   description only of one it opened itself (`describesPr`). **Sail merges the epic's reviewed and green tasks into it as
   into a branch of the board's**, with no flag on the task, so choosing `develop` here lets Sail merge there. An agent's
   choice takes back the approval of the epic's tasks that haven't started, and once one has started only the user can
@@ -238,7 +240,9 @@ the epic's branch.
   default branch; until then `deriveEpicStatus` gets `awaitingMerge` and holds it in Review. The board knows the branch
   merged when a PR linked on the epic whose head is the branch (`snapshot.headRef`) shows `merged` in the poller's
   snapshot (`epicBranchMerge` in `packages/contracts/src/delivery.ts`): Sail's draft PR, or one the user links by
-  hand. No git is run for it. `TaskSummary.integrationMerge` carries `{ merged, by: "pr" | "manual" | null, pr }` for
+  hand. No git is run for it. A branch that existed already merges more than once, so there only a PR into the default branch counts, and only one that
+  merged after the last of the epic's tasks went into the branch (`epicPullRequest`): a release cut before that took only part of it.
+  `TaskSummary.integrationMerge` carries `{ merged, by: "pr" | "manual" | null, pr }` for
   such an epic (null for any other). While all its tasks are Done and it hasn't merged, the band's integration badge
   reads **waiting for merge into main** (warning colour) until it goes with the merge, and the delivery popover names the PR (a link) or says to link
   one.
@@ -253,11 +257,12 @@ the epic's branch.
   with `markedMerged`; a PR merge logs `mergedPr` instead). It is refused while the epic has open tasks or none, and for
   any epic that doesn't deliver through a branch; other status moves of an epic are refused as before. Changing the
   delivery clears the mark, and so does a task of the epic being open again (reopened, or added): the mark covered the
-  branch as it stood, so the epic waits for a merge again once its tasks finish. A merge seen through the epic's PR stays on record (that PR did merge); Merge ready PRs doesn't open another PR once the epic's has merged, so that new work is delivered by hand. Unlinking the merged PR (or reopening a task) pulls a Done epic back to Review or the
+  branch as it stood, so the epic waits for a merge again once its tasks finish. On a branch the board made, a merge seen through the epic's PR stays on record (that PR did merge); Merge ready PRs doesn't open another PR once the epic's has merged, so that new work is delivered by hand. Unlinking the merged PR (or reopening a task) pulls a Done epic back to Review or the
   task's column, and a later merge or finish brings it back.
 - **Going back** to main, or on to another branch, is refused once one of its tasks has started (`startedEpicTasks`: In Progress, Review, or
-  Done without being closed), since their branches and PRs already target the epic's branch. An agent is also refused
-  when work on a task ever began, one moved back to Planned included, both for leaving an epic branch and for taking up an existing one
+  Done without being closed), since their branches and PRs already target the epic's branch. A task with a target of its own doesn't
+  count. An agent is refused any change of the branch
+  when work on a task ever began, one moved back to Planned, archived or closed since included, the board's own branch too
   ([Changing it](github-prs.md#target-branches)).
 - **A fork's pull request is never the epic's.** Its branch may have the same name (`develop`, say), so the board skips a
   cross-repository pull request when it looks for the epic's own, and when it reads whether the branch was merged.

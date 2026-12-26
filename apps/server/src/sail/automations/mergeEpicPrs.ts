@@ -12,6 +12,7 @@ import {
   TASK_STATUSES,
   type SailRun,
   type TaskSummary,
+  lastMergeInto,
 } from "@repo/contracts";
 import { z } from "zod";
 import { AppError } from "../../errors.ts";
@@ -242,12 +243,21 @@ const hashOf = (text: string) => createHash("sha1").update(text).digest("hex").s
 
 /**
  * The epic's own PR from its branch: one whose head is the branch, or (before its first poll) any PR linked on it. The
- * one still open when there are several, as a branch the epic didn't make may have merged before.
+ * one still open when there are several. A branch that existed already merges more than once: only its PRs into the
+ * default branch are the epic's, and one that merged before the last of the epic's work went in needs a next one, so
+ * it counts as none.
  */
 const epicPrLink = (epic: TaskSummary, branch: string): PrLink | "unpolled" | null => {
+  const adopted = epic.integrationBranchAdopted === true;
   const prs = epic.links.filter((l): l is PrLink => isPrLink(l) && !l.snapshot?.isCrossRepository);
-  const from = prs.filter((l) => l.snapshot?.headRef === branch);
-  const own = from.find((l) => l.snapshot?.state === "open" || l.snapshot?.state === "draft") ?? from[0];
+  const from = prs.filter(
+    ({ snapshot }) => snapshot?.headRef === branch && (!adopted || snapshot.baseRef === snapshot.defaultBranch),
+  );
+  const own =
+    from.find((l) => l.snapshot?.state === "open" || l.snapshot?.state === "draft") ?? from.at(adopted ? -1 : 0);
+  if (own && adopted && own.snapshot?.state === "merged" && !epic.integrationMerge?.merged) {
+    return prs.some((l) => !l.snapshot) ? "unpolled" : null;
+  }
   if (own) return own;
   return prs.some((l) => !l.snapshot) ? "unpolled" : null;
 };
@@ -400,8 +410,9 @@ function intoEpicBranches(services: Services, tasks: readonly TaskSummary[], now
           data,
         }
       : {
-          // With the merged count, so a failed attempt is tried again after the next merge.
-          dedupeKey: `epic-pr:${epic.id}:${branch}:${merged.length}`,
+          // With the merged count, or the last merge into a branch that existed already, whose PRs come one after
+          // another: so a failed attempt is tried again after the next merge.
+          dedupeKey: `epic-pr:${epic.id}:${branch}:${epic.integrationBranchAdopted ? lastMergeInto(branch, merged) : merged.length}`,
           summary: `open a draft PR from ${branch} for epic ${taskLabel(epic)}`,
           taskId: epic.id,
           data,

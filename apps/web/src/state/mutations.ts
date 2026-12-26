@@ -98,9 +98,10 @@ export const useUpdateProject = (opts?: MutationOpts) =>
     ({ id, ...input }: UpdateProjectInput & { id: string }) =>
       api<UpdatedProject>(`/api/projects/${enc(id)}`, { method: "PATCH", body: input }),
     opts,
-    // Keyed by its repository, but its folder isn't the checkout: nothing else says so until a task has nowhere to run.
+    // Its folder isn't the checkout, or the repository lacks a branch its work goes into: nothing else says so until a
+    // task has nowhere to run or start from.
     ({ title, note }) => {
-      if (note) toastManager.add({ type: "info", title: `${title} is known by its repository now`, description: note });
+      if (note) toastManager.add({ type: "info", title: `${title} has another repository now`, description: note });
     },
   );
 /** The General project, unarchived or made again when needed. */

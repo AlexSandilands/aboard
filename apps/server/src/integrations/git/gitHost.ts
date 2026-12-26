@@ -348,6 +348,11 @@ export interface ReviewComment {
 export interface PostReviewInput {
   /** The commit the reviewer read (a prefix will do). The review is refused when the PR's head is another. */
   reviewedSha: string;
+  /**
+   * The branch the reviewer read the change against, and when it began: the review is refused (StaleBaseError) when the
+   * PR goes into another now, or its base was changed at all since, as part of what was read may be of another diff.
+   */
+  base?: { ref: string; since: Date };
   body: string;
   comments: readonly ReviewComment[];
   /**
@@ -384,6 +389,19 @@ export class StaleReviewError extends AppError {
   ) {
     super("CONFLICT", `The PR's head is ${head.slice(0, 7)}, not the ${reviewed.slice(0, 7)} that was reviewed`);
     this.name = "StaleReviewError";
+  }
+}
+
+/** The PR's base was changed while the review ran, so its diff may be another than the one read. Nothing was posted. */
+export class StaleBaseError extends AppError {
+  constructor(base: string, reviewed: string) {
+    super(
+      "CONFLICT",
+      base === reviewed
+        ? `The PR's base was changed while it was read, and is ${base} again`
+        : `The PR goes into ${base}, not into ${reviewed}, which it was read against`,
+    );
+    this.name = "StaleBaseError";
   }
 }
 

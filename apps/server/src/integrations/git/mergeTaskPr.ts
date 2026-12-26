@@ -210,6 +210,7 @@ export async function mergeTaskPr(
 
   const via = input.via ?? "merge_task_pr";
   let already = false;
+  let mergedInto = baseRef;
   try {
     await merges.mergeIntoTarget(link, {
       base: baseRef,
@@ -232,7 +233,19 @@ export async function mergeTaskPr(
     });
   } catch (error) {
     if (!(error instanceof AlreadyMergedError)) throw error;
+    // Somebody may have changed its base first: merged elsewhere, it took the task's work nowhere it should go.
+    const merged = services.links.get(link.id);
+    const into = merged.kind === "pr" ? merged.snapshot : null;
+    const current = services.tasks.summary(taskId);
+    const target = taskTarget(current);
+    if (target.branch && into?.baseRef && into.baseRef !== target.branch && into.baseRef !== into.defaultBranch) {
+      throw refuse(
+        current,
+        `PR #${link.ref.number} was merged already, into ${into.baseRef}, but ${targetFrom(target)} is ${target.branch}`,
+      );
+    }
     already = true;
+    mergedInto = into?.baseRef ?? baseRef;
   }
 
   services.tasks.addNote(
@@ -248,7 +261,7 @@ export async function mergeTaskPr(
     task: services.tasks.summary(task.id),
     number: link.ref.number,
     url: link.url,
-    base: baseRef,
+    base: mergedInto,
     method,
     ...(already ? { alreadyMerged: true as const } : {}),
   };

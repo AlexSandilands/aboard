@@ -10,6 +10,7 @@ import {
   deriveEpicRollup,
   deriveProgress,
   epicBranchMerge,
+  lastMergeInto,
   START_GRANT_MS,
   START_GRANT_SLACK_MS,
   type PlanPhase,
@@ -22,6 +23,8 @@ import {
   type TaskRelation,
   type TaskReview,
   type TaskSummary,
+  type IntegrationMerge,
+  type TaskLink,
 } from "@repo/contracts";
 import type { Repos } from "../db/repos/index.ts";
 import type { StartGrantRecord } from "../db/repos/holds.ts";
@@ -32,6 +35,7 @@ import type { FindingRecord, ReviewRecord } from "../db/repos/reviews.ts";
 import type { TaskRecord } from "../db/repos/tasks.ts";
 import { isUncovered, versionOf } from "./approvals.ts";
 import { loadSettings } from "./settings.ts";
+import { integrationBranchOf } from "./targets.ts";
 
 export interface AssembledTask {
   record: TaskRecord;
@@ -88,15 +92,20 @@ export function taskRef(task: TaskRecord | undefined): TaskRef | null {
   return task ? { id: task.id, number: task.number, numberPrefix: task.numberPrefix, title: task.title } : null;
 }
 
-/** An integration epic's branch and whose it is, for the epic itself and for its tasks; no branch otherwise. */
-export function integrationBranchOf(
-  record: TaskRecord,
-  parent: TaskRecord | undefined,
-): Pick<TaskSummary, "integrationBranch" | "integrationBranchAdopted"> {
-  const epic = record.kind === "epic" ? record : parent;
-  return epic?.delivery === "integration" && epic.integrationBranch
-    ? { integrationBranch: epic.integrationBranch, integrationBranchAdopted: epic.integrationBranchAdopted }
-    : { integrationBranch: null, integrationBranchAdopted: false };
+/**
+ * Whether an integration epic's branch has merged (contracts' epicBranchMerge), from `links`, the epic's own. For a
+ * branch that existed already it reads when the epic's work last went in too, off its tasks' pull requests, archived
+ * ones included: a merge before that took only some of it.
+ */
+export function epicMergeOf(repos: Repos, epic: TaskRecord, links: readonly TaskLink[]): IntegrationMerge | null {
+  return epicBranchMerge(epic, links, lastWorkIn(repos, epic));
+}
+
+/** When the last of an epic's work merged into its branch, one that existed already; null for any other. */
+function lastWorkIn(repos: Repos, epic: TaskRecord): string | null {
+  if (epic.kind !== "epic" || !epic.integrationBranchAdopted || !epic.integrationBranch) return null;
+  const children = repos.tasks.childrenOf([epic.id]).map((c) => c.id);
+  return lastMergeInto(epic.integrationBranch, repos.links.forTasks(children).map(toLink));
 }
 
 /**
@@ -309,7 +318,7 @@ export function assembleSummaries(repos: Repos, records: readonly TaskRecord[]):
       targetBranch: record.targetBranch,
       projectTargetBranch: projectTargets.get(record.projectId) ?? null,
       workingBranch: record.workingBranch,
-      integrationMerge: epicBranchMerge(record, links),
+      integrationMerge: epicMergeOf(repos, record, links),
       review,
       suggestedModel: record.suggestedModel,
       import: issueImport,

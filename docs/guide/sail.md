@@ -399,7 +399,7 @@ Ready means all of these hold:
 - it is in Review;
 - its local review has finished with no blocking or major finding open, and Review PRs (when it's on) found nothing at
   or above the fix threshold at the current commit;
-- no reviewer asked for changes;
+- no reviewer asked for changes (with every review switched off, nothing waits for one);
 - its checks pass (when none have reported, it waits ten minutes after each push in case they just haven't started, or about one minute
   in a GitHub repository that has no CI; the pull request's row on the task says when the wait ends);
 - it merges cleanly.
@@ -434,11 +434,12 @@ start means the epic stops every time a task is done. An epic can instead delive
   Sail popover: **Delivery: Pull requests to main** (the default) or **Integration branch**. The board makes
   the branch `epic/<number>-<title>` on origin from your default branch, on GitHub, so the choice waits until the board is
   [signed in there](hosting.md#github): with your `gh` on your own computer, or with its app, installed on the repository.
-  A branch of that name already there is used as it is. To use another branch that exists, such as a long-running feature
+  To use a branch that exists, such as a long-running feature
   branch, pick it below the two choices: the board links its open pull request into the default branch if there is one, never
-  deletes the branch, and **Merge ready PRs merges the epic's ready tasks into it** as into one the board made. Agents ask you about this when they plan
+  deletes the branch or has Fix PRs push to it, and **Merge ready PRs merges the epic's ready tasks into it** as into one the board made. Agents ask you about this when they plan
   an epic whose tasks depend on each other; they never choose for you.
-- The epic isn't Done until that branch has merged into main. With every task done it waits in **Review**, with a
+- The epic isn't Done until that branch has merged into main. If you picked a branch that existed already, that means a merge
+  after the last task's pull request went into it: a release made halfway doesn't finish the epic, and Merge ready PRs opens the next pull request. With every task done it waits in **Review**, with a
   **waiting for merge into main** badge, and finishes by itself once you merge its pull request (the draft one Sail
   keeps, or one you link on the epic). If the branch merged some other way, or there's no pull request to watch, open the
   badge and press **Mark merged into main**.
@@ -457,10 +458,11 @@ start means the epic stops every time a task is done. An epic can instead delive
   **Ready to merge into the epic branch** under Needs attention and you get a notification. Merge it yourself.
 - After the first merge it opens a **draft pull request** from the epic's branch into the default branch, links it
   on the epic and keeps its description listing every task with its pull request and reviews. If it conflicts with
-  the default branch, Fix PRs merges the default branch in. **Only you merge that pull request.** When the task
+  the default branch, Fix PRs merges the default branch in, on a branch the board made. **Only you merge that pull request.** When the task
   pull requests were squashed into the branch, a rebase merge lands one commit per task on the default branch; a
   squash makes the whole epic one commit.
-- You can go back to pull requests to main until one of the epic's tasks has started.
+- You can go back to pull requests to main until one of the epic's tasks has started. A task with a
+  [target branch](using-the-board.md#target-branch) of its own goes there either way, so it doesn't count.
 
 Switch **Merge ready PRs** on for the epic (or its project).
 

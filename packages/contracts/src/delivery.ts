@@ -62,16 +62,23 @@ export const basesOf = (task: TargetFields): Array<string | null> => [
   taskTarget(task).branch,
 ];
 
-type ChildLike = Pick<TaskSummary, "id" | "number" | "status" | "resolution" | "archivedAt" | "blockedBy">;
+type ChildLike = Pick<TaskSummary, "id" | "number" | "status" | "resolution" | "archivedAt" | "blockedBy"> &
+  Pick<TargetFields, "targetBranch" | "manual">;
+
+/** Whether an epic's task goes where the epic does: one with a target of its own doesn't, nor a person's to-do. */
+export const followsEpicDelivery = (child: Pick<TargetFields, "targetBranch" | "manual">): boolean =>
+  !child.targetBranch && !child.manual;
 
 /**
- * An epic's tasks that have started: past Planned (In Progress, Review, or Done without being closed). Once one has,
- * its branch and pull request already target the epic's base, so the delivery can no longer switch back to main.
+ * An epic's tasks that have started on its delivery: past Planned (In Progress, Review, or Done without being closed),
+ * and not going elsewhere. Once one has, its branch and pull request already target the epic's base, so the delivery
+ * can no longer switch back to main.
  */
 export function startedEpicTasks<T extends ChildLike>(children: readonly T[]): T[] {
   return children.filter(
     (c) =>
       c.archivedAt === null &&
+      followsEpicDelivery(c) &&
       (c.status === "in_progress" || c.status === "review" || (c.status === "done" && c.resolution === null)),
   );
 }
@@ -105,11 +112,54 @@ export const SAIL_MERGE_EPIC_PRS = "merge_epic_prs";
  */
 export const MAIN_HOLD_KEY_PREFIX = "main-hold:";
 
+const isOpenPr = (snapshot: PrSnapshot | null | undefined): boolean =>
+  snapshot?.state === "open" || snapshot?.state === "draft";
+
+/** When the last of `links`' pull requests merged into `branch`; null when none has, as far as the board has read. */
+export function lastMergeInto(branch: string, links: readonly TaskLink[]): string | null {
+  const times = links.flatMap((l) =>
+    l.kind === "pr" && l.snapshot?.state === "merged" && l.snapshot.baseRef === branch && l.snapshot.mergedAt
+      ? [l.snapshot.mergedAt]
+      : [],
+  );
+  return times.reduce<string | null>((a, b) => (a && Date.parse(a) >= Date.parse(b) ? a : b), null);
+}
+
+/**
+ * The epic's own pull request from its branch among its `links`, and whether that took the epic's work into the default
+ * branch. A branch the board made has only the epic's work on it, so any merge of it counts. One that existed already
+ * has a life of its own: only its pull requests into the default branch are the epic's, and only a merge since the last
+ * of the epic's work went in (`workIn`, lastMergeInto of its tasks' links) took all of it along. Null for none.
+ */
+export function epicPullRequest<L extends TaskLink>(
+  epic: Pick<TaskSummary, "integrationBranch"> & { integrationBranchAdopted?: boolean },
+  links: readonly L[],
+  workIn: string | null,
+): { link: L & PrTaskLink; merged: boolean } | null {
+  const adopted = epic.integrationBranchAdopted === true;
+  const own = links.flatMap((l): Array<L & PrTaskLink> => {
+    // A fork's branch can have the same name, and isn't the epic's.
+    if (l.kind !== "pr" || !l.ref || !l.snapshot || l.snapshot.isCrossRepository) return [];
+    const { headRef, baseRef, defaultBranch } = l.snapshot;
+    if (headRef !== epic.integrationBranch) return [];
+    return adopted && (!baseRef || baseRef !== defaultBranch) ? [] : [l as L & PrTaskLink];
+  });
+  const took = ({ snapshot }: PrTaskLink): boolean =>
+    snapshot?.state === "merged" &&
+    (!adopted ||
+      (workIn !== null && snapshot.mergedAt !== undefined && Date.parse(snapshot.mergedAt) >= Date.parse(workIn)));
+  const merged = own.find(took);
+  const open = own.find((l) => isOpenPr(l.snapshot));
+  const link = merged ?? open ?? own[0];
+  return link ? { link, merged: merged !== undefined } : null;
+}
+type PrTaskLink = Extract<TaskLink, { kind: "pr" }> & { ref: NonNullable<Extract<TaskLink, { kind: "pr" }>["ref"]> };
+
 /**
  * Whether an integration epic's branch has merged into the default branch, and how the board knows: its PR from the
- * branch (any linked PR whose head is the branch) shows merged, or the user marked it merged by hand. `pr` is that PR
- * even while it is open, so the panel can link to what the epic is waiting for. Null for an epic that delivers to
- * main (or has no delivery chosen), and for anything that isn't an epic.
+ * branch (epicPullRequest) shows merged, or the user marked it merged by hand. `pr` is that PR even while it is open,
+ * so the panel can link to what the epic is waiting for. Null for an epic that delivers to main (or has no delivery
+ * chosen), and for anything that isn't an epic. `workIn` matters only for a branch that existed already.
  */
 export function epicBranchMerge(
   epic: Pick<TaskSummary, "kind" | "delivery" | "integrationBranch"> & {
@@ -117,20 +167,12 @@ export function epicBranchMerge(
     integrationMergedAt: string | null;
   },
   links: readonly TaskLink[],
+  workIn: string | null = null,
 ): IntegrationMerge | null {
   if (epic.kind !== "epic" || epic.delivery !== "integration" || !epic.integrationBranch) return null;
-  const branch = epic.integrationBranch;
-  // A fork's branch can have the same name, and isn't the epic's.
-  const prs = links.flatMap((l) =>
-    l.kind === "pr" && l.ref && l.snapshot?.headRef === branch && !l.snapshot.isCrossRepository ? [l] : [],
-  );
-  // A branch that existed already may have merged before the epic used it, and go on: its open pull request is what the
-  // epic's work goes in by.
-  const open = prs.find((l) => l.snapshot?.state === "open" || l.snapshot?.state === "draft");
-  const merged = epic.integrationBranchAdopted && open ? undefined : prs.find((l) => l.snapshot?.state === "merged");
-  const shown = merged ?? open ?? prs[0];
-  const pr = shown?.ref ?? null;
-  if (merged) return { merged: true, by: "pr", pr };
+  const own = epicPullRequest(epic, links, workIn);
+  const pr = own?.link.ref ?? null;
+  if (own?.merged) return { merged: true, by: "pr", pr };
   if (epic.integrationMergedAt) return { merged: true, by: "manual", pr };
   return { merged: false, by: null, pr };
 }
@@ -150,45 +192,39 @@ export function awaitingBranchMerge(task: Pick<TaskSummary, "integrationMerge" |
   );
 }
 
+const newestMerge = (merged: readonly PrSnapshot[]): PrSnapshot | null => {
+  const timeOf = (pr: PrSnapshot) => (pr.mergedAt ? Date.parse(pr.mergedAt) : 0);
+  return merged.reduce<PrSnapshot | null>((a, b) => (a && timeOf(a) > timeOf(b) ? a : b), null);
+};
+
 /**
- * The epic's integration branch when a Done task's code is only there: the task merged into it and the epic's branch
- * hasn't merged into the default branch yet. Null for anything else (a task closed without being done, a task in an
- * epic delivered to main or with a target of its own, or once the branch merged). `epic` is the task's parent, looked
- * up by the caller.
+ * The branch a Done task's code is on while it isn't on the default branch: its epic's, until the epic's branch has
+ * merged, or a target somebody named, until a pull request has taken that one into the default branch. Null for
+ * anything else, a task closed without being done included. `epic` is the task's parent, looked up by the caller.
+ *
+ * Told from the merge that took the work where it went at the time (`tookWork`), so that a target changed or cleared
+ * since moves no mark; for one from before the board noted that, from the newest merge into where the task goes now.
  */
-export function unmergedEpicBranch(
-  task: Pick<TaskSummary, "kind" | "status" | "resolution" | "integrationBranch"> & TargetFields,
+export function codeBranch(
+  task: Pick<TaskSummary, "kind" | "status" | "resolution" | "integrationBranch"> &
+    Partial<Pick<TaskSummary, "links">> &
+    TargetFields,
   epic: Pick<TaskSummary, "integrationMerge"> | null | undefined,
 ): string | null {
   if (task.kind === "epic" || task.status !== "done" || task.resolution !== null) return null;
   const target = taskTarget(task);
-  return target.source === "epic" && epic?.integrationMerge?.merged === false ? target.branch : null;
-}
-
-/**
- * The target somebody named for a Done task (its own, or its project's) while its work is only there: its last pull
- * request merged into that branch, and no pull request has taken the branch into the default one since.
- */
-function unmergedTargetBranch(
-  task: Pick<TaskSummary, "kind" | "status" | "resolution"> & Partial<Pick<TaskSummary, "links">> & TargetFields,
-): string | null {
-  if (task.status !== "done" || task.resolution !== null) return null;
-  const { source } = taskTarget(task);
-  if (source !== "task" && source !== "project") return null;
   const merged = (task.links ?? []).flatMap((l) =>
     l.kind === "pr" && l.snapshot?.state === "merged" ? [l.snapshot] : [],
   );
-  const timeOf = (pr: PrSnapshot) => (pr.mergedAt ? Date.parse(pr.mergedAt) : 0);
-  const last = merged.reduce<PrSnapshot | null>((a, b) => (a && timeOf(a) > timeOf(b) ? a : b), null);
+  const took = newestMerge(merged.filter((pr) => pr.tookWork));
+  const inEpicBranch = (): string | null => (epic?.integrationMerge?.merged === false ? task.integrationBranch : null);
+  if (!took && target.source === "epic") return inEpicBranch();
+  if (!took && target.source === "repository") return null;
+  const arrived = merged.filter((pr) => pr.baseRef === target.branch || pr.baseRef === pr.defaultBranch);
+  const last = took ?? newestMerge(arrived) ?? newestMerge(merged);
   // Without the default branch's name (a snapshot from before it was read) there is nothing to compare with.
   if (!last?.baseRef || !last.defaultBranch || last.baseRef === last.defaultBranch) return null;
+  // The epic's own pull request says when its branch merged.
+  if (last.baseRef === task.integrationBranch) return inEpicBranch();
   return last.reachedDefaultAt ? null : last.baseRef;
-}
-
-/** The branch a Done task's code is on while it isn't on the default branch, its epic's or its own target; else null. */
-export function codeBranch(
-  task: Parameters<typeof unmergedEpicBranch>[0] & Parameters<typeof unmergedTargetBranch>[0],
-  epic: Parameters<typeof unmergedEpicBranch>[1],
-): string | null {
-  return unmergedEpicBranch(task, epic) ?? unmergedTargetBranch(task);
 }

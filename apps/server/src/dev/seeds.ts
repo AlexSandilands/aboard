@@ -1648,7 +1648,7 @@ const sail: Scenario = (s, opts) => {
   // Auto-merge, the last held by something only the user can settle (an account that can't merge).
   s.sail.setScope("board", null, "merge_epic_prs", { mode: "on" });
   const epic = s.tasks.summaries({}).find((t) => t.kind === "epic");
-  if (epic) s.tasks.setDelivery(epic.id, "integration", epicBranchName(epic), "user");
+  if (epic) s.tasks.setDelivery(epic.id, "integration", epicBranchName(epic), "user", { byUser: true });
   const flagged = s.tasks
     .summaries({})
     .filter((t) => t.kind !== "epic" && t.status === "review" && !t.integrationBranch)

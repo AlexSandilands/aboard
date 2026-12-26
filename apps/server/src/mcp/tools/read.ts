@@ -434,7 +434,9 @@ export const registerReadTools: ToolRegistrar = (server, tc) => {
         const project = safeProject(services, epic.projectId);
         const header = `Epic ${taskLabel(epic)} ${epic.title} [${statusLabel(epic.status)}]  ·  ${projectLabel(project)}`;
         const t3 = project ? startLine(epic) : "Starting tasks: its project is missing.";
-        const delivery = deliveryLine(epic) ?? "Delivery: pull requests to the default branch, which the user merges.";
+        const own = "A task with a target branch of its own (its Target line) goes there instead.";
+        const usual = `Delivery: pull requests to ${epic.projectTargetBranch ?? "the default branch"}, which the user merges`;
+        const delivery = `${deliveryLine(epic) ?? usual}. ${own}`;
         const hint = epicDeliveryHint(ctx, epic.id);
         const ask = hint ? `\n\nEpic delivery not chosen:\n- ${hint}` : "";
         return textResult(

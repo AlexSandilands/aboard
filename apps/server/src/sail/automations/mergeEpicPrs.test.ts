@@ -36,6 +36,7 @@ const snapshot = (over: Partial<PrSnapshot> = {}): PrSnapshot => ({
   mergeable: "mergeable",
   headRef: "feat/thing",
   baseRef: BRANCH,
+  defaultBranch: "main",
   updatedAt: null,
   headOid: SHA_A,
   ...over,
@@ -71,6 +72,8 @@ function setup() {
         snapshot({
           state: "merged",
           headOid: input.headOid,
+          baseRef: input.base,
+          mergedAt: new Date().toISOString(),
           title: ("snapshot" in link ? link.snapshot?.title : undefined) ?? undefined,
         }),
       );
@@ -611,6 +614,62 @@ describe("merge into epic branch", () => {
     expect(opened.map((o) => o.head)).toEqual(["develop"]);
     // Theirs merging says nothing of the epic's work.
     expect(s.tasks.summary(epic.id).status).toBe("review");
+  });
+
+  describe("on a branch the epic didn't make, which merges more than once", () => {
+    const at = (minute: number) => new Date(Date.UTC(2026, 9, 1, 10, minute)).toISOString();
+    const develop = () => {
+      const t = setup();
+      asOwner(() =>
+        t.s.tasks.setDelivery(t.epic.id, "integration", "develop", "user", { adopted: true, byUser: true }),
+      );
+      t.turnOn();
+      t.toReview();
+      const epicPr = (n: number, over: Partial<PrSnapshot>) => {
+        const value = `https://github.com/acme/app/pull/${n}`;
+        t.s.links.add(t.epic.id, { value }, "user");
+        const link = t.s.tasks.summary(t.epic.id).links.find((l) => l.url === value)!;
+        t.s.links.setSnapshot(link.id, snapshot({ headRef: "develop", baseRef: "main", ...over }));
+      };
+      const mergeInto = (minute: number) => t.setPr({ baseRef: "develop", state: "merged", mergedAt: at(minute) });
+      return { ...t, epicPr, mergeInto, status: () => t.s.tasks.summary(t.epic.id).status };
+    };
+
+    it("opens the next pull request when one merged before the last of the epic's work went in", async () => {
+      const { s, task, epic, opened, epicPr, mergeInto, pass, status } = develop();
+      epicPr(90, { state: "merged", mergedAt: at(1) });
+      mergeInto(5);
+      expect(status()).toBe("review");
+      await pass();
+      expect(opened.map((o) => o.head)).toEqual(["develop"]);
+      epicPr(91, { state: "merged", mergedAt: at(6) });
+      expect(status()).toBe("done");
+      // And again after the release that took it, for work added since.
+      const next = ownersTask(s, {
+        projectId: task.projectId,
+        title: "Next",
+        plan,
+        epicId: epic.id,
+        links: [{ value: "https://github.com/acme/app/pull/8" }],
+      });
+      s.tasks.update(next.id, { autoReview: false }, "user");
+      s.tasks.move(next.id, { status: "review" }, "agent");
+      const link = s.tasks.summary(next.id).links[0]!;
+      s.links.setSnapshot(link.id, snapshot({ baseRef: "develop", state: "merged", mergedAt: at(9) }));
+      expect(s.tasks.summary(next.id).status).toBe("done");
+      expect(status()).toBe("review");
+      await pass();
+      expect(opened.map((o) => o.head)).toEqual(["develop", "develop"]);
+    });
+
+    it("counts no pull request of the branch's into another one", async () => {
+      const { opened, epicPr, mergeInto, pass, status } = develop();
+      mergeInto(1);
+      epicPr(90, { baseRef: "release/4", state: "merged", mergedAt: at(5) });
+      expect(status()).toBe("review");
+      await pass();
+      expect(opened.map((o) => o.head)).toEqual(["develop"]);
+    });
   });
 
   it("leaves a task with a target branch of its own to its own switch", async () => {
