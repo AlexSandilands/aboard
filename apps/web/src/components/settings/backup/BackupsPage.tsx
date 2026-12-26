@@ -61,7 +61,7 @@ export function BackupsPage() {
         title="Disconnect GitHub?"
         description="Cortex stops backing up there and forgets its key. The backups already there stay."
         confirmLabel="Disconnect"
-        onConfirm={() => disconnect.mutate()}
+        onConfirm={() => disconnect.mutateAsync()}
       />
     </>
   );

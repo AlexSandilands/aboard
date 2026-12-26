@@ -15,10 +15,17 @@ import { PanelControl, ROW_HOVER_ACTION_CLASS } from "~/components/task/PanelCon
 import { TaskSection } from "~/components/task/TaskSection";
 import { ReviewBadge } from "./ReviewBadge";
 import { Badge } from "~/components/ui/badge";
+import { Spinner } from "~/components/ui/spinner";
 import { Switch } from "~/components/ui/switch";
 import { toastManager } from "~/components/ui/toast";
 import { cn } from "~/lib/utils";
-import { fetchReviewPrompt, useResolveFinding, useStartReview, useUpdateTask } from "~/state/mutations";
+import {
+  fetchReviewPrompt,
+  useResolveFinding,
+  useStartReview,
+  useUpdateTask,
+  withLoadingToast,
+} from "~/state/mutations";
 import { useSettingsSelect } from "~/state/queries";
 import {
   findingLocation,
@@ -40,7 +47,7 @@ const STATUS_LABEL: Record<ReviewFinding["status"], string> = {
 const autoReviewOf = (settings: AppSettings) => settings.autoReview;
 
 const copyReviewPrompt = (taskId: string) =>
-  void fetchReviewPrompt(taskId).then(
+  void withLoadingToast("Loading the review prompt…", () => fetchReviewPrompt(taskId)).then(
     (prompt) => copyPrompt(prompt, "review prompt"),
     (error: unknown) =>
       toastManager.add({
@@ -88,7 +95,7 @@ export function ReviewSection({ task }: { task: TaskDetail }) {
               disabled={starting || controls.runBusy}
               onClick={() => startReview(task.id)}
             >
-              <PlayIcon className="size-3.5" />
+              {starting ? <Spinner size="sm" /> : <PlayIcon className="size-3.5" />}
               Run review
             </PanelControl>
           ) : null}
@@ -169,7 +176,7 @@ function FindingList({ taskId, findings }: { taskId: string; findings: ReadonlyA
 }
 
 function FindingRow({ taskId, finding }: { taskId: string; finding: ReviewFinding }) {
-  const { mutate: resolve, isPending } = useResolveFinding();
+  const { mutate: resolve } = useResolveFinding();
   const [expanded, setExpanded] = useState(finding.status === "open");
   const [declining, setDeclining] = useState(false);
   const location = findingLocation(finding);
@@ -206,15 +213,15 @@ function FindingRow({ taskId, finding }: { taskId: string; finding: ReviewFindin
           <div className={cn("flex shrink-0 items-center", ROW_HOVER_ACTION_CLASS)}>
             {open ? (
               <>
-                <PanelControl part="icon" title="Mark fixed" disabled={isPending} onClick={() => set("fixed")}>
+                <PanelControl part="icon" title="Mark fixed" onClick={() => set("fixed")}>
                   <CheckIcon className="size-3.5" />
                 </PanelControl>
-                <PanelControl part="icon" title="Won't fix…" disabled={isPending} onClick={() => setDeclining(true)}>
+                <PanelControl part="icon" title="Won't fix…" onClick={() => setDeclining(true)}>
                   <XIcon className="size-3.5" />
                 </PanelControl>
               </>
             ) : (
-              <PanelControl part="icon" title="Reopen" disabled={isPending} onClick={() => set("open")}>
+              <PanelControl part="icon" title="Reopen" onClick={() => set("open")}>
                 <RotateCcwIcon className="size-3.5" />
               </PanelControl>
             )}

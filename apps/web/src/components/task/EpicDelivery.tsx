@@ -79,9 +79,11 @@ export function EpicDeliveryControl({ epic }: { epic: EpicLike }) {
         ))}
       </ToggleGroup>
       <p className="text-2xs text-muted-foreground">
-        {set.isPending && set.variables === "integration"
-          ? `Making ${epicBranchName(epic)} on GitHub…`
-          : deliveryDescription(epic)}
+        {!set.isPending
+          ? deliveryDescription(epic)
+          : set.variables === "integration"
+            ? `Making ${epicBranchName(epic)} on GitHub…`
+            : "Saving…"}
       </p>
       {ready === false && value !== "integration" ? (
         <p className="text-2xs text-muted-foreground">
@@ -162,7 +164,7 @@ function EpicMergeStatus({ epic }: { epic: EpicLike }) {
         size="xs"
         variant="outline"
         className="self-start"
-        disabled={mark.isPending}
+        busy={mark.isPending}
         onClick={() => mark.mutate(undefined)}
       >
         Mark merged into main

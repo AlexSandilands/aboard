@@ -5,6 +5,7 @@ import { NO_GIT_HOSTS, type GitHostActions } from "../integrations/git/gitHosts.
 import type { HeldFreshness } from "../fleet/cortex/freshness.ts";
 import { elapsed, logInfo, messageOf } from "../integrations/util.ts";
 import type { Logger } from "../integrations/util.ts";
+import { track } from "../integrations/loopMonitor.ts";
 import { asRequester } from "../services/requester.ts";
 import type { Services } from "../services/types.ts";
 import { agentsFull, machineAgentsFull } from "./limits.ts";
@@ -465,7 +466,7 @@ export function createSailEngine(deps: {
     lastPassAt = at.getTime();
     // Reminders only tell the user something, so Pause Sail doesn't hold them back.
     try {
-      if (deps.reminders !== false) self(() => sendReminders(s, at, judgeable));
+      if (deps.reminders !== false) self(() => track("Sail: reminders", () => sendReminders(s, at, judgeable)));
     } catch (error) {
       log.warn(`[sail] reminders failed: ${messageOf(error)}`);
     }
@@ -481,7 +482,8 @@ export function createSailEngine(deps: {
     for (const until of held.values()) wakeAt(Date.parse(until));
     for (const automation of s.sail.automations()) {
       if (deps.placement && !deps.placement.runsHere(automation)) continue;
-      await runAutomation(s, automation, engine, at, held).catch((error: unknown) => {
+      const look = () => runAutomation(s, automation, engine, at, held);
+      await track(`Sail: ${automation.key}`, look).catch((error: unknown) => {
         log.warn(`[sail] ${automation.key} failed: ${messageOf(error)}`);
       });
     }

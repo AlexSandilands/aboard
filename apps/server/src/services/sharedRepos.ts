@@ -20,6 +20,8 @@ import { isServersSetting, isUsersSetting } from "./settingOwners.ts";
 
 /** The repos of the server's database that hold what every board shares. */
 export interface SharedRepos {
+  /** Moves with every change to that database (db/repos/changes.ts). */
+  changes: () => string | null;
   settings: SettingsRepo;
   /** Its rows are Sail's switches for every project; a project's or an epic's own are its board's. */
   sailSettings: SailSettingsRepo;
@@ -194,6 +196,10 @@ export function withShared(own: Repos, server: SharedRepos, changing: () => Shar
 
   return {
     ...own,
+    changes() {
+      const [board, shared] = [own.changes(), server.changes()];
+      return board === null || shared === null ? null : `${board}/${shared}`;
+    },
     settings,
     sailSettings,
     sailCustom,

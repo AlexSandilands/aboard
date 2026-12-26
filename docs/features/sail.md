@@ -47,8 +47,9 @@ mode), and a toggle that gives what the scope above already gives saves Inherit 
 server acts on each, so the order is part of the contract: a write that turns the board on sends it first, so nothing
 is off on the way, which would drop a Run now request or restart a schedule (`whereEverywhere` keeps projects set Off,
 and `whereOnEverywhere`, the table header's on click, clears them too), and `whereOffEverywhere` clears epics and
-projects before the board. `useApplyWhere` sends them in order and the event stream holds back the switches'
-refetch until the last is in (`WHERE_MUTATION_KEY`). The tests run every board × project × epic
+projects before the board. `useApplyWhere` sends them in order, and the page shows what they
+come to at once, in every scope below that follows the changed one too (`shownScopeEdits`,
+[live-sync](live-sync.md#showing-a-change-at-once)). The tests run every board × project × epic
 combination against `resolveSail`.
 
 An epic's setting covers only the tasks in it (`parent_id`). A task with no epic skips that level, and so does a
@@ -3293,7 +3294,7 @@ task panel's Sail section) is in [board-layout.md](board-layout.md#sail-on-the-b
     planned tasks, Review PRs, Fix PRs, Merge ready PRs) leaves out the General project, which the board names with
     `generalProjectId` on its snapshot. Only the table leaves it out: no row's switch can reach it, and a header click clears General's own setting along with the rest. It reads `useSailModes` and the board's projects and
     unarchived epics (epics only for an automation with `epicScope`), writes through `useApplyWhere` (one PUT per write,
-    shown at once and refetched on error), and a blocked automation can't be switched on or into Preview from it: anything that would is disabled and shows why;
+    shown at once, and as it was again when refused), and a blocked automation can't be switched on or into Preview from it: anything that would is disabled and shows why;
     **Settings**, the fields whose `tier` is `essential`; and **Advanced**, closed, with every other field.
     Its heading says how many differ from their default ("Agent, Fix skill · 2 changed", `advancedChangedCount`). A
     field without a tier is advanced. Every row has one short description line, the rest behind an info button

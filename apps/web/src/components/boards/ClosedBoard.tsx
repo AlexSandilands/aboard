@@ -29,7 +29,7 @@ export function ClosedBoard({ list }: { list: BoardList }) {
         </EmptyHeader>
         <EmptyContent>
           {board?.state === "failed" && list.canManage ? (
-            <Button size="sm" variant="outline" disabled={retry.isPending} onClick={() => retry.mutate(board.id)}>
+            <Button size="sm" variant="outline" busy={retry.isPending} onClick={() => retry.mutate(board.id)}>
               <RefreshCwIcon />
               {retry.isPending ? "Trying…" : "Try again"}
             </Button>

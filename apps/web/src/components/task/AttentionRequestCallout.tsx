@@ -3,14 +3,13 @@ import { XIcon } from "lucide-react";
 
 import { AttentionIcon } from "~/components/board/attention";
 import { Button } from "~/components/ui/button";
-import { Spinner } from "~/components/ui/spinner";
 import { formatRelativeTimeLabel } from "~/lib/timestampFormat";
 import { useDismissAttentionRequest } from "~/state/mutations";
 import { EditingControls } from "~/components/layout/OfflineBanner";
 
 /** What an agent asked the user to look at, with a Dismiss. Renders nothing when no agent has asked. */
 export function AttentionRequestCallout({ task }: { task: TaskDetail }) {
-  const { mutate: dismiss, isPending } = useDismissAttentionRequest();
+  const { mutate: dismiss } = useDismissAttentionRequest();
   const request = task.attentionRequest;
   if (!request) return null;
   return (
@@ -26,8 +25,8 @@ export function AttentionRequestCallout({ task }: { task: TaskDetail }) {
         <span className="whitespace-pre-wrap text-muted-foreground [overflow-wrap:anywhere]">{request.message}</span>
       </div>
       <EditingControls>
-        <Button size="xs" variant="outline" disabled={isPending} onClick={() => dismiss(task.id)}>
-          {isPending ? <Spinner /> : <XIcon />}
+        <Button size="xs" variant="outline" onClick={() => dismiss(task.id)}>
+          <XIcon />
           Dismiss
         </Button>
       </EditingControls>

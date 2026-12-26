@@ -370,17 +370,31 @@ runner: Cortex hands it to the task's machine or answers `NEEDS_RUNNER`
 
 Everything runs on one thread, so a job that keeps it busy delays every request behind it. The stall monitor
 (`integrations/loopMonitor.ts`, started with the integrations, one per process even when Cortex has this computer's runner inside it or the server has several boards) has a 100 ms timer that notices when it fires late; a
-stall of 200 ms or more is logged, at most one line a minute, with the jobs that were running:
+stall of 200 ms or more is logged, at most one line a minute, with the jobs that ran during it, the longest first with
+how long it took:
 
 ```text
-[loop] the event loop was blocked for 812 ms while running: GET /api/tasks/:id, usage sweep; 2 more stalls since the last line, the longest 950 ms
+[loop] the event loop was blocked for 812 ms while running: Sail: auto_archive (640 ms), Sail: review_prs (90 ms), GET /api/tasks/:id; 2 more stalls since the last line, the longest 950 ms
 ```
 
-Jobs name themselves with `track(label, fn)`: the usage sweep, the agent-session, T3 and PR polls, worktree cleanup,
-and every `/api`, `/mcp` and `/machine` request (with ids folded, by a middleware in `app.ts`). A synchronous job that
-has already finished by the timer's next tick is still named. Work on a big input (files, folders, many rows) should
-yield: read with `fs/promises` and give the loop a turn between slices, as the usage sweep does
-([token-usage.md](features/token-usage.md#the-sweep)).
+Jobs name themselves with `track(label, fn)`: everything on a timer (the usage sweep, the agent-session, T3 and PR polls,
+the watchdogs, clean-ups, copies and backups), each of Sail's automations in a pass, the work on a machine's log and on
+what a machine asks, and every `/api`, `/mcp` and `/machine` request (with ids folded, by a middleware in `app.ts`). Name
+a new one too. Track the work, not a long wait for an answer: a job that waits is "running" in every stall meanwhile. A
+job that has already finished by the timer's next tick is still named; one that goes on past it has only the time up to
+its first wait. Work on a big input (files, folders, many rows) should yield: read with `fs/promises` and give the loop a
+turn between slices, as the usage sweep does ([token-usage.md](features/token-usage.md#the-sweep)).
+
+What the server does by itself must not grow faster than the board. On a board of 420 tasks each pass of Sail once took
+1.7 s, because every automation, and Auto-archive for every Done epic, assembled every task's summary again:
+
+- `assembleSummaries` (`services/summaries.ts`) keeps what it assembled until the database changes. `repos.changes()`
+  (`db/repos/changes.ts`) is a stamp that every write moves, of this connection or another, and of the server's own
+  database too where a board has one; inside a transaction there is none and nothing is kept. So a summary may depend only
+  on the database, never on the time or on something in memory, and nobody may change one they were given.
+- A check reads its project once and filters, rather than asking again per task or epic.
+- `sail/idlePass.test.ts` counts the queries and rows of a pass on two sizes of board. To measure by hand, seed the
+  `large` board (`dev/largeSeed.ts`, `pnpm sandbox --seed large`).
 
 ## Testing
 

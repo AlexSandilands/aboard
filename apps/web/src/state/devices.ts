@@ -16,7 +16,9 @@ import { useState } from "react";
 import { isWaiting } from "~/components/settings/devices/devices.logic";
 import { toastManager } from "~/components/ui/toast";
 import { ApiError, api } from "~/lib/api";
+import { type AtOnce, changeItem, patchServerCopy, shownIn } from "./optimistic";
 import { queryKeys } from "./queries";
+import { useAtOnce } from "./useAtOnce";
 
 /*
  * Who may use the server (Settings › Sign-in & devices), and which devices can manage Cortex (ADR 0051). No event says
@@ -44,7 +46,7 @@ const failed = (title: string) => (error: unknown) =>
   toastManager.add({ type: "error", title, description: error instanceof Error ? error.message : String(error) });
 
 const patchList = (client: QueryClient, change: (devices: ListedDevice[]) => ListedDevice[]): void => {
-  client.setQueryData<DeviceList>(devicesKey, (list) => list && { ...list, devices: change(list.devices) });
+  patchServerCopy<DeviceList>(client, devicesKey, (list) => ({ ...list, devices: change(list.devices) }));
 };
 
 /**
@@ -67,14 +69,18 @@ export async function changeDevice(
   await client.invalidateQueries({ queryKey: devicesKey });
 }
 
-export function useRenameDevice() {
-  const client = useQueryClient();
-  return useMutation({
-    mutationFn: ({ id, name }: { id: string; name: string }) =>
-      changeDevice(client, id, { method: "PATCH", body: { name } }),
-    onError: failed("Couldn't rename the device"),
-  });
-}
+const shownOnDevice = (id: string, change: Partial<ListedDevice>) =>
+  shownIn<DeviceList>(devicesKey, (list) => ({
+    ...list,
+    devices: changeItem(list.devices, id, (device) => ({ ...device, ...change })),
+  }));
+
+export const useRenameDevice = () =>
+  useAtOnce<{ id: string; name: string }, void>("Couldn't rename the device", (client) => ({
+    save: ({ id, name }) => changeDevice(client, id, { method: "PATCH", body: { name } }),
+    shows: ({ id, name }) => [shownOnDevice(id, { name })],
+    order: ({ id }) => `device:${id}`,
+  }));
 
 export function useRevokeDevice() {
   const client = useQueryClient();
@@ -85,38 +91,20 @@ export function useRevokeDevice() {
 }
 
 /**
- * Shows the change at once. A write that fails puts back what was shown before it, itself: the list may not be readable
- * either, and would go on saying that a device lost a permission it still has.
+ * The switch: whether a device can manage Cortex. It moves at once, and goes back if the server refuses it, even when
+ * the list can't be read again: it would go on saying that a device lost a permission it still has.
  */
-export async function setCanManage(
+export const canManageWrite = (
   client: QueryClient,
-  { id, canManage }: { id: string; canManage: boolean },
-): Promise<void> {
-  await client.cancelQueries({ queryKey: devicesKey });
-  const before = client.getQueryData<DeviceList>(devicesKey)?.devices.find((d) => d.id === id);
-  const show = (shown: Pick<ListedDevice, "canManage" | "askedAt">) =>
-    patchList(client, (devices) => devices.map((d) => (d.id === id ? { ...d, ...shown } : d)));
-  show({ canManage, askedAt: null });
-  try {
-    await api<unknown>(canManagePath(id), { method: "PUT", body: { canManage } });
-  } catch (error) {
-    if (before) show({ canManage: before.canManage, askedAt: before.askedAt });
-    throw error;
-  }
-}
+): Omit<AtOnce<{ id: string; canManage: boolean }, unknown>, "failed"> => ({
+  save: ({ id, canManage }) => api(canManagePath(id), { method: "PUT", body: { canManage } }),
+  shows: ({ id, canManage }) => [shownOnDevice(id, { canManage, askedAt: null })],
+  // One after another over every device: the server keeps the last one that can manage.
+  order: () => "can-manage",
+  saved: () => void settled(client),
+});
 
-/** The switch: whether a device can manage Cortex. */
-export function useSetCanManage() {
-  const client = useQueryClient();
-  return useMutation({
-    // One after another: a second change would else take the first one's unconfirmed value for what to put back.
-    scope: { id: "can-manage" },
-    mutationFn: (change: { id: string; canManage: boolean }) => setCanManage(client, change),
-    onError: failed("Couldn't change who can manage Cortex"),
-    // Not waited for, as the next change is held back until this one is done.
-    onSettled: () => void settled(client),
-  });
-}
+export const useSetCanManage = () => useAtOnce("Couldn't change who can manage Cortex", canManageWrite);
 
 /** What an answer to an ask, or an ask, changes: who asks, and the list that shows it. */
 const settled = (client: QueryClient) =>

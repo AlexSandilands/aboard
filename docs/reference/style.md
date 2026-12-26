@@ -70,6 +70,10 @@ Rules carried over (from `C:\Code\t3code\docs\internals\web-ui.md` + AGENTS.md "
 - Density flips at `sm:` (`h-9 sm:h-8`), focus `ring-2 ring-inset ring-ring`, disabled `opacity-64`, press `scale-[0.97]`.
 - Popups enter/exit via `data-starting-style:`/`data-ending-style:` `scale-98 opacity-0`.
 - Theme-only rules use `@variant dark/light`, never `.dark` selectors in CSS.
+- **No control waits in silence** ([live-sync](../features/live-sync.md#mutations)). A `Switch`, `Select` or number shows its new value at once and is
+  never disabled because it is saving. A `Button` that starts or deletes something takes `busy`: a spinner stands in for its icon and it can't be
+  pressed again, with `aria-busy` for screen readers. `ConfirmDialog` does it by itself when `onConfirm` returns a promise: it stays open and busy
+  until that is done, and open to try again when it fails.
 - **No continuously repainting animations.** Spinners use `motion-safe:visible-animate-spin`; pulses are `steps()`.
   There are two exceptions, both deliberate product choices. One is the Sail pill (`.sail-pill` in `index.css`): a conic-gradient arc circles its border
   and a glow breathes while a run is going, so it reads as alive. It runs only while

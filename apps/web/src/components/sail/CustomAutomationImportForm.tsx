@@ -427,14 +427,8 @@ export function CustomAutomationImportForm({
           </Button>
         ) : null}
         <Button
-          disabled={
-            !bundle ||
-            !draft ||
-            Boolean(problem) ||
-            needsScriptConfirm(bundle, draft) ||
-            importing.isPending ||
-            turnOn.isPending
-          }
+          disabled={!bundle || !draft || Boolean(problem) || needsScriptConfirm(bundle, draft)}
+          busy={importing.isPending || turnOn.isPending}
           onClick={submit}
         >
           Import

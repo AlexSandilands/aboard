@@ -17,6 +17,7 @@ import type { Services } from "../../services/types.ts";
 import { messageOf, type Logger } from "../../integrations/util.ts";
 import type { FleetIntegration } from "./index.ts";
 import type { RemoteWork } from "./remoteWork.ts";
+import { track } from "../../integrations/loopMonitor.ts";
 
 // Cortex's side of the board's skills (docs/features/mcp.md#the-boards-skills): it sends each connected machine the
 // whole list it should have (services/skills.ts toInstall) as the task-less `skills.sync` job, when the machine
@@ -233,7 +234,7 @@ export function createSkillSyncs(deps: {
       if (settle) clearTimeout(settle);
       settle = setTimeout(() => {
         settle = null;
-        for (const id of connectedIds()) if (syncable(id)) void run(id);
+        for (const id of connectedIds()) if (syncable(id)) void track("skills to a machine", () => run(id));
       }, CHANGES_SETTLE_MS);
       settle.unref?.();
     },

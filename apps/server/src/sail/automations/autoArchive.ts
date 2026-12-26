@@ -33,7 +33,12 @@ export const autoArchive = defineAutomation({
   defaults: { days: 14 },
   check: ({ services, projects, now }) =>
     projects.flatMap(({ project, config }): Candidate[] => {
-      const done = services.tasks.summaries({ projectId: project.id, status: "done" });
+      const all = services.tasks.summaries({ projectId: project.id });
+      const done = all.filter((t) => t.status === "done");
+      const childrenOf = new Map<string, TaskSummary[]>();
+      for (const t of all) {
+        if (t.parent) childrenOf.set(t.parent.id, [...(childrenOf.get(t.parent.id) ?? []), t]);
+      }
       const older = (t: TaskSummary, days: number) => Date.parse(t.statusChangedAt) < now.getTime() - days * DAY_MS;
       const epicArchived = new Map<string, boolean>();
       const inLiveEpic = (t: TaskSummary): boolean => {
@@ -59,7 +64,7 @@ export const autoArchive = defineAutomation({
           if (!own.enabled || !own.config) return [];
           const days = Number(own.config.days);
           // An epic in Done has every unarchived task Done (any resolution).
-          const children = services.tasks.summaries({ projectId: project.id, epicId: epic.id });
+          const children = childrenOf.get(epic.id) ?? [];
           if (!older(epic, days) || hasUnmergedPr(epic) || children.some(hasUnmergedPr)) return [];
           // Nor an epic one of whose tasks a machine still holds.
           if (children.some((child) => child.hold)) return [];

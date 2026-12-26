@@ -15,6 +15,7 @@ import {
 import { messageOf, logInfo, type Logger } from "../../integrations/util.ts";
 import { PING_EVERY_MS, bytesOf, decodeFrame, encodeFrame, keepAlive } from "../shared/socket.ts";
 import type { RouteHandle } from "./tunnel.ts";
+import { track } from "../../integrations/loopMonitor.ts";
 
 // The connections machines opened to this board (docs/features/fleet.md#a-machine-that-connects-by-itself, ADR 0027).
 // Each is a route like any other: the fleet client's requests go out over it by its address, `connection://<device id>`.
@@ -324,7 +325,8 @@ export function createMachineConnections(deps: ConnectionsDeps): MachineConnecti
             live: () => connected.get(device.id) === connection && socket.readyState === socket.OPEN,
           };
           const asker: MachineAsker = { device, instanceId, connection: asked, chosen: head.chosen === true };
-          const result = await deps.ask(asker, head.board, head.method, params);
+          const { ask } = deps;
+          const result = await track(`a machine's ${head.method}`, () => ask(asker, head.board, head.method, params));
           const bytes = new TextEncoder().encode(JSON.stringify(result ?? null));
           if (bytes.length > MAX_FLEET_BODY_BYTES) throw new Error("The answer is too large to send to the machine");
           answer = { head: { type: "answer", id: head.id, ok: true }, body: bytes };

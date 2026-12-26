@@ -18,7 +18,7 @@ import {
   useCreateRecurringRule,
   useDeleteRecurringRule,
   useRecurringRules,
-  useUpdateRecurringRule,
+  useSwitchRecurringRule,
 } from "~/state/recurring";
 import { anchorSchedule, lastTaskLabel, nextDueLabel, remainingSuggestions } from "./recurring.logic";
 
@@ -70,7 +70,7 @@ export function ProjectRuleRows({ project, withAdd = false }: { project: Project
   const clock = useBoardClock();
   const paused = useBoard().data?.sail.paused ?? false;
   // A rule has no switch above it any more: it acts unless Sail is paused.
-  const update = useUpdateRecurringRule();
+  const flip = useSwitchRecurringRule(project.id);
   const remove = useDeleteRecurringRule();
   const [deleting, setDeleting] = useState<RecurringRuleView | null>(null);
   const list = rules.data ?? [];
@@ -113,8 +113,7 @@ export function ProjectRuleRows({ project, withAdd = false }: { project: Project
                   <Switch
                     aria-label={`${rule.enabled ? "Pause" : "Enable"} ${rule.name}`}
                     checked={rule.enabled}
-                    disabled={update.isPending}
-                    onCheckedChange={(enabled) => update.mutate({ id: rule.id, enabled })}
+                    onCheckedChange={(enabled) => flip.mutate({ id: rule.id, enabled })}
                   />
                   <IconAction label={`Edit ${rule.name}`} onClick={() => onEdit(rule.id)}>
                     <PencilIcon />
@@ -146,7 +145,7 @@ export function ProjectRuleRows({ project, withAdd = false }: { project: Project
         title={`Delete ${deleting?.name ?? "rule"}?`}
         description="Tasks it already made stay."
         confirmLabel="Delete"
-        onConfirm={() => deleting && remove.mutate(deleting.id)}
+        onConfirm={() => (deleting ? remove.mutateAsync(deleting.id) : undefined)}
       />
     </>
   );
@@ -207,6 +206,7 @@ function RuleExamples({ project }: { project: Project }) {
             <Button
               size="xs"
               variant="outline"
+              busy={addSuggested.isPending && addSuggested.variables.name === suggestion.name}
               disabled={addSuggested.isPending}
               onClick={() =>
                 addSuggested.mutate({

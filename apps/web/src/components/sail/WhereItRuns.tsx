@@ -107,7 +107,6 @@ function LiveProjects({
         onChange: (id, preview) => save(whereProjectPreview(input, id, preview)),
       }}
       newProjects={`New projects: ${NEW_PROJECT_WORD[board]}.`}
-      disabled={apply.isPending}
       blocked={automation.blocked}
       flush={flush}
       empty={automation.needsRepo ? "No projects with a repository yet." : undefined}
@@ -150,7 +149,6 @@ export function DraftProjects({
       columns={[column]}
       differs={(id) => !everywhere && projectIds.includes(id)}
       newProjects={`New projects: ${everywhere ? "on" : "off"}.`}
-      disabled={false}
       blocked={null}
     />
   );

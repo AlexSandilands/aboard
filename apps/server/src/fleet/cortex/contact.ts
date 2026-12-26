@@ -1,6 +1,7 @@
 import { DISCONNECT_AFTER_MS, HEARTBEAT_EVERY_MS } from "@repo/contracts";
 import type { Services } from "../../services/types.ts";
 import { elapsed, logInfo, messageOf, type Logger } from "../../integrations/util.ts";
+import { track } from "../../integrations/loopMonitor.ts";
 
 // When a machine counts as disconnected (docs/features/fleet.md#disconnected-machines): nothing heard from it for five
 // minutes, over whichever route. Anything it says is contact: its heartbeat, an answer to a call, a check of its link.
@@ -124,7 +125,7 @@ export function createMachineContact(deps: {
       online.clear();
       timer = setInterval(() => {
         try {
-          look();
+          track("look for disconnected machines", look);
         } catch (error) {
           log.warn(`[fleet] couldn't look for disconnected machines: ${messageOf(error)}`);
         }

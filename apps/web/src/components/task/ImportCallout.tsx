@@ -20,7 +20,7 @@ import { useReadOnly } from "~/state/connection";
  */
 export function ImportCallout({ task }: { task: TaskDetail }) {
   const { mutate: retry, isPending } = useRetryImport();
-  const { mutate: dismiss, isPending: dismissing } = useDismissAttention();
+  const { mutate: dismiss } = useDismissAttention();
   const readOnly = useReadOnly();
   // Present while the failure still flags the task; gone once dismissed, when the callout stays as plain information.
   const flag = task.attention.find((a) => a.kind === "import_failed");
@@ -41,15 +41,15 @@ export function ImportCallout({ task }: { task: TaskDetail }) {
             <span className="text-muted-foreground [overflow-wrap:anywhere]">{failure.reason}</span>
             <span className="text-xs text-muted-foreground/80">The task is usable as it is.</span>
           </div>
-          <Button size="xs" variant="outline" disabled={isPending || readOnly} onClick={() => retry(task.id)}>
-            {isPending ? <Spinner /> : <RefreshCwIcon />}
+          <Button size="xs" variant="outline" busy={isPending} disabled={readOnly} onClick={() => retry(task.id)}>
+            <RefreshCwIcon />
             Retry
           </Button>
           {flag ? (
             <Button
               size="xs"
               variant="ghost"
-              disabled={dismissing || readOnly}
+              disabled={readOnly}
               title="Stop flagging this task for the failed import"
               onClick={() => dismiss({ taskId: task.id, key: flag.key })}
             >
@@ -75,7 +75,8 @@ export function ImportCallout({ task }: { task: TaskDetail }) {
             size="xs"
             variant="ghost"
             title="Start the import again if it seems stuck"
-            disabled={isPending || readOnly}
+            busy={isPending}
+            disabled={readOnly}
             onClick={() => retry(task.id)}
           >
             Retry

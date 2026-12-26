@@ -1,6 +1,7 @@
 import type { AppContext } from "../app.ts";
 import type { Db } from "../db/database.ts";
 import { catchUpWithZone } from "./zone.ts";
+import { track } from "../integrations/loopMonitor.ts";
 
 const TRASH_PURGE_INTERVAL_MS = 60 * 60 * 1000;
 
@@ -14,7 +15,7 @@ export function startWork(ctx: AppContext & { db: Db }, { pollers }: { pollers: 
   if (config.role !== "runner") services.machinePicks.recover();
   // The trash keeps deleted tasks for the retention setting; past it they go for good, checked now and hourly. The
   // images' sweep goes with it: a runner that takes no uploads still drops what it kept of tasks it gave back.
-  const purgeTrash = () => {
+  const emptyTrash = () => {
     try {
       services.tasks.purgeExpired();
     } catch (error) {
@@ -26,6 +27,7 @@ export function startWork(ctx: AppContext & { db: Db }, { pollers }: { pollers: 
       console.error("Cleaning up images failed:", error);
     }
   };
+  const purgeTrash = () => track("emptying the trash", emptyTrash);
   purgeTrash();
   const trashTimer = setInterval(purgeTrash, TRASH_PURGE_INTERVAL_MS).unref();
   services.projects.ensureGeneral();

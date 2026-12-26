@@ -269,7 +269,7 @@ export function ThreadButton({
 }
 
 export function SessionChip({ taskId, link }: { taskId: string; link: SessionLink }) {
-  const { open } = useSessionActions(taskId);
+  const { open } = useSessionActions(taskId, { fromMenu: true });
   const status = sessionStatusPresentation(link.snapshot);
   return (
     <Menu>

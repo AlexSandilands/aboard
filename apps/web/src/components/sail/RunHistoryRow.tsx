@@ -243,7 +243,7 @@ function RetryButton({ runId }: { runId: string }) {
         size="xs"
         variant="outline"
         className="shrink-0"
-        disabled={retry.isPending}
+        busy={retry.isPending}
         title="Let Sail try this again on its next pass"
         onClick={() => retry.mutate(runId)}
       >

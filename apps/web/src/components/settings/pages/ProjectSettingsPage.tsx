@@ -80,7 +80,7 @@ export function ProjectSettingsPage() {
   const boards = useBoards().data;
   const updateProject = useUpdateProject();
   const deleteProject = useDeleteProject();
-  const unarchive = useUnarchiveProject();
+  const unarchive = useUnarchiveProject("Restoring the project…");
   // Held here, not in the project's detail: once it has moved the project is gone from this board, and the dialog
   // still says how the move went. Archive and delete are here for the same reason, for their toasts.
   const [moving, setMoving] = useState<{ project: Project; board?: string } | null>(null);
@@ -107,7 +107,7 @@ export function ProjectSettingsPage() {
       },
     );
   const remove = (target: Project) =>
-    deleteProject.mutate(target.id, {
+    deleteProject.mutateAsync(target.id, {
       onSuccess: () => {
         back();
         toastManager.add({ type: "success", title: "Project deleted", description: target.title });
@@ -142,7 +142,7 @@ export function ProjectSettingsPage() {
                 key={project.id}
                 project={project}
                 general={project.id === board.data.generalProjectId}
-                busy={updateProject.isPending || deleteProject.isPending}
+                archiving={updateProject.isPending}
                 onBack={back}
                 onArchive={() => archive(project)}
                 onDelete={() => remove(project)}
@@ -279,6 +279,7 @@ function ArchivedProjects() {
                   size="xs"
                   variant="ghost-muted"
                   aria-label={`Restore ${project.title}`}
+                  busy={unarchive.isPending && unarchive.variables === project.id}
                   disabled={unarchive.isPending}
                   onClick={() => unarchive.mutate(project.id)}
                 >
@@ -296,7 +297,7 @@ function ArchivedProjects() {
 function ProjectDetail({
   project,
   general,
-  busy,
+  archiving,
   onBack,
   onArchive,
   onDelete,
@@ -305,10 +306,10 @@ function ProjectDetail({
   project: Project;
   /** Whether it is the project for work that isn't code, which has a repository only if it was given one. */
   general: boolean;
-  busy: boolean;
+  archiving: boolean;
   onBack: () => void;
   onArchive: () => void;
-  onDelete: () => void;
+  onDelete: () => Promise<unknown>;
   /** With the board to offer first: null when it can't move to another board. */
   onMove: (board?: string) => void;
 }) {
@@ -423,7 +424,7 @@ function ProjectDetail({
               description="Archiving hides it and keeps everything. Deleting removes it and all its tasks for good."
             >
               <div className="flex flex-wrap items-center gap-2 pt-3">
-                <Button size="sm" variant="outline" disabled={busy} onClick={onArchive}>
+                <Button size="sm" variant="outline" busy={archiving} onClick={onArchive}>
                   Archive
                 </Button>
                 {onMove ? (
@@ -436,7 +437,7 @@ function ProjectDetail({
                   size="sm"
                   variant="destructive-outline"
                   className="ms-auto"
-                  disabled={busy}
+                  disabled={archiving}
                   onClick={() => setDeleting(true)}
                 >
                   Delete…

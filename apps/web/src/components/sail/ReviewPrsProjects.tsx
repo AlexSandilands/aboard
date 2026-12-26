@@ -273,7 +273,6 @@ export function ReviewPrsProjects({
         onChange: (id, preview) => save(whereProjectPreview(input, id, preview)),
       }}
       newProjects={reviewNewProjects(scopes)}
-      disabled={apply.isPending}
       blocked={automation.blocked}
       flush={flush}
       empty="No projects with a repository yet."

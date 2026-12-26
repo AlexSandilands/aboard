@@ -42,13 +42,13 @@ export function ScopeSkeleton() {
 }
 
 /** Pause Sail is set: one line, with Resume. */
-export function PausedNotice({ onResume, disabled }: { onResume: () => void; disabled?: boolean }) {
+export function PausedNotice({ onResume }: { onResume: () => void }) {
   return (
     <Alert variant="warning" className="px-2.5 py-1.5 text-xs">
       <PauseIcon />
       <AlertDescription>Paused: no new runs start.</AlertDescription>
       <AlertAction>
-        <Button size="compact" variant="warning-outline" disabled={disabled} onClick={onResume}>
+        <Button size="compact" variant="warning-outline" onClick={onResume}>
           Resume
         </Button>
       </AlertAction>

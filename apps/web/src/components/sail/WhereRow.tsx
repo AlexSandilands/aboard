@@ -40,7 +40,7 @@ export function WhereRow({
       preview={state === "preview"}
       where={description.sentence}
       blocked={automation.blocked}
-      disabled={apply.isPending || cantManage}
+      disabled={cantManage}
       onChange={(next) => {
         const writes = scopeToggle(input, scope, next);
         if (writes.length > 0) apply.mutate(writes);

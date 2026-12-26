@@ -19,6 +19,7 @@ import { messageOf, type Logger } from "../../integrations/util.ts";
 import type { FleetIntegration } from "./index.ts";
 import type { RemoteWork } from "./remoteWork.ts";
 import { folderTarget } from "../shared/repositoryOf.ts";
+import { track } from "../../integrations/loopMonitor.ts";
 
 // The board's side of each project's checklist (docs/features/fleet.md#a-projects-checklist): it runs the
 // accepted checks on every machine the project is set up on (every 10 minutes, and on demand), as the task-less
@@ -295,9 +296,10 @@ export function createProjectChecks(deps: {
 
     start() {
       if (timer) return;
-      timer = setInterval(tick, TICK_MS);
+      const tracked = () => track("project checks", tick);
+      timer = setInterval(tracked, TICK_MS);
       timer.unref?.();
-      tick();
+      tracked();
     },
 
     stop() {

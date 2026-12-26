@@ -163,7 +163,7 @@ function PlanEditorBody({
       </DialogPanel>
       <DialogFooter>
         <DialogClose render={<Button variant="ghost" />}>Cancel</DialogClose>
-        <Button disabled={!plan || setPlan.isPending} onClick={save}>
+        <Button busy={setPlan.isPending} disabled={!plan} onClick={save}>
           {hasPlan ? "Save plan" : "Create plan"}
         </Button>
       </DialogFooter>

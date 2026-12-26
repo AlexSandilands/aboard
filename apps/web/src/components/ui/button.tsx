@@ -7,6 +7,7 @@ import { cva, type VariantProps } from "class-variance-authority";
 import type * as React from "react";
 
 import { cn } from "~/lib/utils";
+import { Spinner } from "./spinner";
 
 // No will-change on the press scale: it made every button a compositor layer of its own, dozens on the board, and the
 // compositor re-layered all of them on every frame of a panel or sidebar slide. The press still scales, just painted.
@@ -78,20 +79,32 @@ type ButtonSize = NonNullable<VariantProps<typeof buttonVariants>["size"]>;
 interface ButtonProps extends useRender.ComponentProps<"button"> {
   variant?: ButtonVariant;
   size?: ButtonSize;
+  /** What it started isn't known to be done yet: it can't be pressed, and a spinner takes the place of its icon. */
+  busy?: boolean | undefined;
 }
 
-function Button({ className, variant, size, render, ...props }: ButtonProps) {
+function Button({ className, variant, size, render, busy = false, ...props }: ButtonProps) {
   const typeValue: React.ButtonHTMLAttributes<HTMLButtonElement>["type"] = render ? undefined : "button";
 
+  const working = busy && {
+    disabled: true,
+    "aria-busy": true,
+    children: (
+      <>
+        <Spinner />
+        {props.children}
+      </>
+    ),
+  };
   const defaultProps = {
-    className: cn(buttonVariants({ className, size, variant })),
+    className: cn(buttonVariants({ className, size, variant }), busy && "[&>svg:not([role=status])]:hidden"),
     "data-slot": "button",
     type: typeValue,
   };
 
   return useRender({
     defaultTagName: "button",
-    props: mergeProps<"button">(defaultProps, props),
+    props: mergeProps<"button">(defaultProps, props, working || undefined),
     render,
   });
 }

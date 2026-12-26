@@ -262,7 +262,7 @@ function CardLabels({ labels }: { labels: ReadonlyArray<string> }) {
  * panel or start a drag, like the card's links.
  */
 function PriorityButton({ task }: { task: TaskSummary }) {
-  const { mutate: updateTask, isPending } = useUpdateTask();
+  const { mutate: updateTask } = useUpdateTask();
   const readOnly = useReadOnly();
   const label = task.priority ? `Remove priority from ${taskLabel(task)}` : `Mark ${taskLabel(task)} as priority`;
   return (
@@ -280,7 +280,7 @@ function PriorityButton({ task }: { task: TaskSummary }) {
             )}
             aria-label={label}
             aria-pressed={task.priority}
-            disabled={isPending || readOnly}
+            disabled={readOnly}
             {...linkHandlers}
             onClick={(event) => {
               event.stopPropagation();
@@ -298,7 +298,7 @@ function PriorityButton({ task }: { task: TaskSummary }) {
 
 /** Quick archive for Done cards. Must not open the panel or start a drag, like the card's links. */
 export function ArchiveButton({ task }: { task: TaskSummary }) {
-  const { mutate: updateTask, isPending } = useUpdateTask();
+  const { mutate: updateTask } = useUpdateTask();
   const readOnly = useReadOnly();
   return (
     <Tooltip>
@@ -309,7 +309,7 @@ export function ArchiveButton({ task }: { task: TaskSummary }) {
             size="icon-xs"
             className="-my-1 -me-1 size-6 shrink-0"
             aria-label={`Archive ${taskLabel(task)}`}
-            disabled={isPending || readOnly}
+            disabled={readOnly}
             {...linkHandlers}
             onClick={(event) => {
               event.stopPropagation();

@@ -1,7 +1,6 @@
 import type { TaskDetail } from "@repo/contracts";
 import { RotateCwIcon } from "lucide-react";
 import { Button } from "~/components/ui/button";
-import { Spinner } from "~/components/ui/spinner";
 import { useRetrySailRun } from "~/state/mutations";
 import { useSailOverview, useSailRuns } from "~/state/queries";
 import { flagRetryRun, retryTitle } from "./sail.logic";
@@ -24,11 +23,12 @@ export function FlagRetryButton({ task }: { task: Pick<TaskDetail, "id" | "atten
       size="xs"
       variant="outline"
       className="shrink-0"
-      disabled={retry.isPending || readOnly}
+      busy={retry.isPending}
+      disabled={readOnly}
       title={retryTitle(run)}
       onClick={() => retry.mutate(run.id)}
     >
-      {retry.isPending ? <Spinner /> : <RotateCwIcon />}
+      <RotateCwIcon />
       Retry
     </Button>
   );

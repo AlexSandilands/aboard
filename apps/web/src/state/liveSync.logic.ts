@@ -30,12 +30,13 @@ export const EVENT_REFETCHES: Partial<Record<EventType, ReadonlyArray<QueryKey>>
   // One may have been archived, restored or deleted, in any window.
   "project.upserted": [queryKeys.archivedProjects],
   "project.deleted": [queryKeys.archivedProjects],
-  // Also sent when a switch or config changes, so another window's edit refreshes the lanes' scopes. The scopes
-  // themselves (sailScopeAll) are refetched by useBoardEvents only when no Where it runs edit is mid-way.
+  // Also sent when a switch or config changes, so another window's edit refreshes the scopes. An edit of this window's
+  // that is several writes keeps showing whole meanwhile (optimistic.ts).
   "sail.changed": [
     queryKeys.sailRunsAll,
     queryKeys.sailOrchestrateAll,
     queryKeys.sail,
+    queryKeys.sailScopeAll,
     queryKeys.recurring,
     queryKeys.customAutomations,
     // What an open window that adds boards says they do to Sail.
@@ -71,7 +72,6 @@ const RECONNECT_EXTRA: ReadonlyArray<QueryKey> = [
   queryKeys.board,
   // Every task's detail: task.detail_changed names one.
   ["task"],
-  queryKeys.sailScopeAll,
 ];
 
 /** Drops keys another key in the list already covers as a prefix. */

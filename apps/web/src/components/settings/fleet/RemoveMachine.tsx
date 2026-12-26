@@ -24,7 +24,7 @@ export function RemoveMachineCallout({
         <Button
           size="sm"
           variant="destructive"
-          disabled={remove.isPending}
+          busy={remove.isPending}
           onClick={() => remove.mutate(machine.id, { onSuccess: onRemoved })}
         >
           Remove

@@ -18,6 +18,8 @@ import { useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 
 import { Button } from "~/components/ui/button";
+import { AddingRows } from "./AddingRows";
+import { useAdding } from "./useAdding";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "~/components/ui/empty";
 import { Input } from "~/components/ui/input";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "~/components/ui/menu";
@@ -208,52 +210,65 @@ function PlanPhases({ task, actions }: { task: TaskDetail; actions: PlanActions 
   );
 }
 
-function AddPhaseRow({ onAdd }: { onAdd: (title: string) => void }) {
+function AddPhaseRow({ onAdd }: { onAdd: (title: string) => Promise<unknown> }) {
   const [adding, setAdding] = useState(false);
   const [draft, setDraft] = useState("");
+  const added = useAdding(onAdd);
+  const rows = (
+    <AddingRows
+      adding={added}
+      className="mt-1 flex min-h-8 items-center gap-1.5 pe-1 text-[13px] font-medium text-muted-foreground"
+    />
+  );
   if (adding) {
     const submit = () => {
       const title = draft.trim();
-      if (title) onAdd(title);
       setDraft("");
       setAdding(false);
+      if (title) added.add(title);
     };
     return (
-      <div className="flex items-center gap-1.5 ps-1 pe-1 pt-1">
-        <PlusIcon className="size-3.5 shrink-0 text-muted-foreground/70" />
-        <Input
-          autoFocus
-          aria-label="New phase title"
-          size="sm"
-          value={draft}
-          placeholder="Phase title"
-          onChange={(event) => setDraft(event.currentTarget.value)}
-          onKeyDown={(event) => {
-            if (event.key === "Enter" && !event.nativeEvent.isComposing) {
-              event.preventDefault();
-              submit();
-            } else if (event.key === "Escape") {
-              event.preventDefault();
-              event.stopPropagation();
-              setDraft("");
-              setAdding(false);
-            }
-          }}
-          onBlur={submit}
-        />
-      </div>
+      <>
+        {rows}
+        <div className="flex items-center gap-1.5 ps-1 pe-1 pt-1">
+          <PlusIcon className="size-3.5 shrink-0 text-muted-foreground/70" />
+          <Input
+            autoFocus
+            aria-label="New phase title"
+            size="sm"
+            value={draft}
+            placeholder="Phase title"
+            onChange={(event) => setDraft(event.currentTarget.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" && !event.nativeEvent.isComposing) {
+                event.preventDefault();
+                submit();
+              } else if (event.key === "Escape") {
+                event.preventDefault();
+                event.stopPropagation();
+                setDraft("");
+                setAdding(false);
+              }
+            }}
+            onBlur={submit}
+          />
+        </div>
+      </>
     );
   }
   return (
-    <button
-      type="button"
-      onClick={() => setAdding(true)}
-      className={cn(
-        "mt-1 flex h-8 w-full items-center gap-1.5 rounded-lg ps-1 text-left text-[13px] font-medium text-muted-foreground/70 outline-none hover:bg-black/[0.035] hover:text-foreground/80 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring dark:hover:bg-white/[0.04]",
-      )}
-    >
-      <PlusIcon className="size-3.5" />
-      Add phase
-    </button>
+    <>
+      {rows}
+      <button
+        type="button"
+        onClick={() => setAdding(true)}
+        className={cn(
+          "mt-1 flex h-8 w-full items-center gap-1.5 rounded-lg ps-1 text-left text-[13px] font-medium text-muted-foreground/70 outline-none hover:bg-black/[0.035] hover:text-foreground/80 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring dark:hover:bg-white/[0.04]",
+        )}
+      >
+        <PlusIcon className="size-3.5" />
+        Add phase
+      </button>
+    </>
   );
 }

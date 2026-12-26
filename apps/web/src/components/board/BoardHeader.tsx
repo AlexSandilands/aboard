@@ -101,7 +101,7 @@ export function BoardHeader({ scopedProjects }: { scopedProjects: ReadonlyArray<
                   variant="ghost-muted"
                   size="icon-sm"
                   aria-label="New general task"
-                  disabled={newGeneralTask.pending}
+                  busy={newGeneralTask.pending}
                   onClick={newGeneralTask.start}
                 />
               }

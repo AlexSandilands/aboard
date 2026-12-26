@@ -145,7 +145,7 @@ export function SetUpWaiting({
           {problem === null ? "Cancel" : "Close"}
         </Button>
         {problem === null ? null : (
-          <Button disabled={retrying} onClick={onRetry}>
+          <Button busy={retrying} onClick={onRetry}>
             {retrying ? "Trying…" : "Try again"}
           </Button>
         )}
@@ -238,7 +238,7 @@ export function SetUpCheckout({ machine, view, then, onSetUp, onClose }: SetUpCh
               <p role="alert" className="min-w-0 break-words">
                 {blocked}
               </p>
-              <Button size="sm" variant="outline" disabled={retrying} onClick={retry}>
+              <Button size="sm" variant="outline" busy={retrying} onClick={retry}>
                 {retrying ? "Trying…" : "Try again"}
               </Button>
             </div>
@@ -396,6 +396,7 @@ export function SetUpCheckout({ machine, view, then, onSetUp, onClose }: SetUpCh
           Cancel
         </Button>
         <Button
+          busy={busy}
           disabled={blocked !== null || busy || (mode === "use" ? !checked?.ok : !dest.trim() || !url)}
           onClick={submit}
         >

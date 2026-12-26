@@ -11,6 +11,7 @@ import type { EventBus } from "../../bus.ts";
 import type { Services } from "../../services/types.ts";
 import { logInfo, messageOf, type Logger } from "../../integrations/util.ts";
 import type { FleetIntegration } from "./index.ts";
+import { track } from "../../integrations/loopMonitor.ts";
 
 // A board's side of Sail on a connected machine (docs/features/fleet.md#sail-on-the-machine): what holds the runs it
 // sends there (the machine's limits, Pause Sail, the approval gate) goes to every machine whenever it changes. The
@@ -105,7 +106,7 @@ export function createSailSync(deps: {
       again = new Set();
       for (const id of ids) {
         // Not reachable now: the next round of its log sends it.
-        sync(id).catch((error: unknown) => {
+        track("Sail's settings to a machine", () => sync(id)).catch((error: unknown) => {
           // Stopped meanwhile: the database may be closed, and nobody is left to tell.
           if (!unsubscribe) return;
           if (deps.fleet.list().machines.find((m) => m.id === id)?.connection === "connected") {

@@ -54,7 +54,7 @@ import { pauseDeliveryText } from "./fleet.logic";
 export function SailAutomations() {
   const navigate = useNavigate();
   const overview = useSailOverview();
-  const { message, items, pending = false, rejected = 0 } = useBoardAutomations();
+  const { message, items, rejected = 0 } = useBoardAutomations();
   const cantManage = useCantManage();
   const customs = useCustomAutomations().data;
   const projects = useBoard().data?.projects.filter((p) => p.archivedAt === null) ?? [];
@@ -94,7 +94,7 @@ export function SailAutomations() {
             }}
           />
           <section className="space-y-2.5">
-            <AutomationsSplit items={listed} pending={pending} rejected={rejected} />
+            <AutomationsSplit items={listed} rejected={rejected} />
           </section>
         </>
       ) : (
@@ -143,7 +143,6 @@ function StatusStrip({ overview, anyOn }: { overview: SailOverview; anyOn: boole
             size="xs"
             variant={paused ? "outline" : "ghost-muted"}
             className={cn("scroll-mt-4", paused && "border-warning/50 bg-warning/8 text-warning-foreground")}
-            disabled={setPaused.isPending}
             onClick={() => setPaused.mutate(!paused)}
           >
             {paused ? <PlayIcon /> : <PauseIcon />}
@@ -199,6 +198,11 @@ function NeedsYou({
                 <Button
                   size="xs"
                   variant="outline"
+                  busy={
+                    resume.isPending &&
+                    resume.variables.automation === pause.automation &&
+                    resume.variables.projectId === pause.projectId
+                  }
                   disabled={resume.isPending}
                   onClick={() => resume.mutate({ automation: pause.automation, projectId: pause.projectId })}
                 >
@@ -231,6 +235,7 @@ function NeedsYou({
                         <Button
                           size="xs"
                           variant="outline"
+                          busy={retry.isPending && retry.variables === need.run.id}
                           disabled={retry.isPending}
                           onClick={() => retry.mutate(need.run.id)}
                         >
@@ -240,12 +245,7 @@ function NeedsYou({
                     ) : null}
                     <AskToFix run={need.run} automationTitle={need.title} task={need.task} />
                     <EditingControls>
-                      <Button
-                        size="xs"
-                        variant="ghost-muted"
-                        disabled={dismissRun.isPending}
-                        onClick={() => dismissRun.mutate(need.run.id)}
-                      >
+                      <Button size="xs" variant="ghost-muted" onClick={() => dismissRun.mutate(need.run.id)}>
                         Dismiss
                       </Button>
                     </EditingControls>
@@ -285,6 +285,7 @@ function NeedsYou({
                       <Button
                         size="xs"
                         variant="ghost-muted"
+                        busy={dismissRequest.isPending && dismissRequest.variables === customId}
                         disabled={dismissRequest.isPending}
                         onClick={() => dismissRequest.mutate(customId)}
                       >
@@ -353,19 +354,14 @@ function NeedsYou({
                 <Button
                   size="xs"
                   variant="outline"
-                  disabled={hint.pending}
+                  busy={hint.applying.has(h.id)}
                   onClick={() => void hint.apply(h, h.automation ? targetFor(h.automation) : undefined)}
                 >
                   {h.action.label}
                 </Button>
               </EditingControls>
               <EditingControls needsManage>
-                <Button
-                  size="xs"
-                  variant="ghost-muted"
-                  disabled={hint.dismiss.isPending}
-                  onClick={() => hint.dismiss.mutate(h.id)}
-                >
+                <Button size="xs" variant="ghost-muted" onClick={() => hint.dismiss.mutate(h.id)}>
                   Dismiss
                 </Button>
               </EditingControls>

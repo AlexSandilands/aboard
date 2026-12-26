@@ -10,6 +10,7 @@ import { messageOf, type Logger } from "../../integrations/util.ts";
 import type { FleetIntegration } from "./index.ts";
 import type { RemoteWork } from "./remoteWork.ts";
 import { folderTarget } from "../shared/repositoryOf.ts";
+import { track } from "../../integrations/loopMonitor.ts";
 
 // The board's schedule of activity reports (docs/features/stats.md#commits): Cortex reads, with the task-less
 // `activity.read`, what each connected machine made in each project it has a checkout of and what its agents used:
@@ -178,9 +179,10 @@ export function createActivityReports(deps: {
 
     start() {
       if (timer) return;
-      timer = setInterval(tick, TICK_MS);
+      const tracked = () => track("activity reports", tick);
+      timer = setInterval(tracked, TICK_MS);
       timer.unref?.();
-      tick();
+      tracked();
     },
 
     stop() {

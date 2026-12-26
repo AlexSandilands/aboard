@@ -41,6 +41,27 @@ describe("loop monitor", () => {
     m.stop();
   });
 
+  it("says how long each job had, the longest first, an async one that ended by the tick included", async () => {
+    const m = monitor();
+    m.start();
+    const job = (label: string, ms: number) =>
+      track(label, async () => {
+        await Promise.resolve();
+        clock += ms;
+      });
+    const poll = track("a poll", () => new Promise<void>((resolve) => setTimeout(resolve, 1_000)));
+    await job("Sail: review_prs", 40);
+    await job("Sail: auto_archive", 600);
+    await job("Sail: review_prs", 60);
+    tick();
+    expect(warn.mock.calls[0]![0]).toMatch(
+      /while running: Sail: auto_archive \(600 ms\), Sail: review_prs \(100 ms\), a poll$/,
+    );
+    vi.advanceTimersByTime(1_000);
+    await poll;
+    m.stop();
+  });
+
   it("logs at most one line a minute and counts the stalls in between into the next", () => {
     const m = monitor();
     m.start();
