@@ -45,6 +45,7 @@ import { createConnectionFile } from "./connectionFile.ts";
 import { createOutward } from "./outward.ts";
 import { bytesOf, decodeFrame, encodeFrame, keepAlive } from "../shared/socket.ts";
 import { ownerBrowserAt } from "../../test/moves.ts";
+import { removeFolder } from "../../test/removeFolder.ts";
 import { leaveUnplaced } from "../../test/unplaced.ts";
 
 // Real servers on real sockets: a machine that connects to its board by itself (ADR 0027).
@@ -55,15 +56,6 @@ afterEach(async () => {
 });
 
 const quiet = { warn: () => {}, info: () => {} };
-
-/** On Windows a closed server's files can stay open a moment longer, and removing its folder then fails with EPERM. */
-const removeDir = (dir: string) =>
-  rmSync(dir, {
-    recursive: true,
-    force: true,
-    maxRetries: 10,
-    retryDelay: 200,
-  });
 
 async function start(config: Partial<Config>, overrides: IntegrationOverrides = {}): Promise<RunningServer> {
   const full = serverConfig(config);
@@ -86,7 +78,7 @@ async function start(config: Partial<Config>, overrides: IntegrationOverrides = 
   );
   cleanups.push(async () => {
     await server.close();
-    if (!config.homeDir) removeDir(full.homeDir);
+    if (!config.homeDir) await removeFolder(full.homeDir);
   });
   return server;
 }
@@ -294,7 +286,7 @@ describe("a machine that connects by itself", { timeout: 30_000 }, () => {
 
   it("doesn't count as disconnected when its board was the one away", async () => {
     const config = serverConfig();
-    cleanups.push(() => removeDir(config.homeDir));
+    cleanups.push(() => removeFolder(config.homeDir));
     const first = await startServer(config, withoutProcesses({ log: quiet }));
     const machine = first.ctx.services.fleet.add({
       instanceId: randomUUID(),
@@ -352,7 +344,7 @@ describe("a machine that connects by itself", { timeout: 30_000 }, () => {
 
   it("connects again by itself after the board was away, and the board uses it at once", async () => {
     const config = serverConfig();
-    cleanups.push(() => removeDir(config.homeDir));
+    cleanups.push(() => removeFolder(config.homeDir));
     const first = await startServer(config, withoutProcesses({ log: quiet }));
     const runner = await start({ role: "runner" });
     connectTo(runner, first, (await credential(first)).token);
@@ -902,7 +894,7 @@ describe("a machine of a board in the cloud", { timeout: 30_000 }, () => {
 
   it("works on a project the board knows by its repository's address alone, in the machine's own clone", async () => {
     const home = realpathSync.native(mkdtempSync(join(tmpdir(), "cloud-machine-")));
-    cleanups.push(() => removeDir(home));
+    cleanups.push(() => removeFolder(home));
     const folder = join(home, "app");
     mkdirSync(folder);
     git(folder, "init", "--quiet");
@@ -1009,7 +1001,7 @@ describe("a task of a board in the cloud and the machine it runs on", { timeout:
     const machines: Record<string, { id: string; runner: RunningServer; leave: () => Promise<void> }> = {};
     for (const name of names) {
       const home = realpathSync.native(mkdtempSync(join(tmpdir(), "cloud-machine-")));
-      cleanups.push(() => removeDir(home));
+      cleanups.push(() => removeFolder(home));
       const folder = join(home, "app");
       mkdirSync(folder);
       git(folder, "init", "--quiet");
@@ -1463,7 +1455,7 @@ describe("a wiped machine of a board in the cloud", { timeout: 60_000 }, () => {
         cookieSecret: "a cookie secret that only tests use",
       },
     });
-    cleanups.push(() => removeDir(config.homeDir));
+    cleanups.push(() => removeFolder(config.homeDir));
     const first = await startServer(config, withoutProcesses({ log: quiet }));
     const { services, integrations } = first.ctx;
     const project = services.projects.create({

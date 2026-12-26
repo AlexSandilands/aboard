@@ -19,9 +19,9 @@ import { SERVER_WAIT } from "../../test/timeouts.ts";
 // Reassigning a task from a machine that went away to another one (docs/features/fleet.md#reassigning-a-task), with
 // real git: one origin, and each machine's own clone and worktrees. "engine" has the task, "laptop" takes it over.
 
-const stops: Array<() => void> = [];
-afterEach(() => {
-  for (const stop of stops.splice(0).toReversed()) stop();
+const stops: Array<() => Promise<void> | void> = [];
+afterEach(async () => {
+  for (const stop of stops.splice(0).toReversed()) await stop();
 });
 
 const PLAN = { phases: [{ title: "Build", steps: [{ title: "Write it" }, { title: "Test it" }] }] };

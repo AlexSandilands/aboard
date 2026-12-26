@@ -1022,7 +1022,7 @@ describe("repositoryRootOf", () => {
 
 describe("git worktrees", { timeout: PROCESS_TEST_TIMEOUT }, () => {
   /** A checkout with `apps/web` and a linked worktree of it, both by their real paths (git writes those). */
-  const withWorktree = (
+  const withWorktree = async (
     fn: (paths: { main: string; worktree: string }) => void,
     opts: { insideMain?: boolean } = {},
   ) => {
@@ -1040,13 +1040,13 @@ describe("git worktrees", { timeout: PROCESS_TEST_TIMEOUT }, () => {
       git(main, "worktree", "add", "--quiet", "-b", "wt", worktree);
       fn({ main, worktree });
     } finally {
-      fx.cleanup();
+      await fx.cleanup();
     }
   };
   const key = (path: string | null | undefined) => (path ? normalizeWorkspaceKey(path) : null);
 
-  it("maps a path reached through a link into the middle of a worktree to the same path in the main checkout", () => {
-    withWorktree(({ main, worktree }) => {
+  it("maps a path reached through a link into the middle of a worktree to the same path in the main checkout", async () => {
+    await withWorktree(({ main, worktree }) => {
       const alias = join(mkdtempSync(join(tmpdir(), "tb-alias-")), "apps");
       // A junction on Windows, which needs no rights there; a link elsewhere.
       symlinkSync(join(worktree, "apps"), alias, "junction");
@@ -1056,8 +1056,8 @@ describe("git worktrees", { timeout: PROCESS_TEST_TIMEOUT }, () => {
     });
   });
 
-  it("maps a path in a linked worktree to the same path in the main checkout", () => {
-    withWorktree(({ main, worktree }) => {
+  it("maps a path in a linked worktree to the same path in the main checkout", async () => {
+    await withWorktree(({ main, worktree }) => {
       expect(key(mainCheckoutOf(worktree)?.path)).toBe(key(main));
       const nested = mainCheckoutOf(join(worktree, "apps", "web"));
       expect(key(nested?.path)).toBe(key(join(main, "apps", "web")));
@@ -1070,7 +1070,7 @@ describe("git worktrees", { timeout: PROCESS_TEST_TIMEOUT }, () => {
     });
   });
 
-  it("doesn't map submodules or worktrees of a bare repository", () => {
+  it("doesn't map submodules or worktrees of a bare repository", async () => {
     const fx = createGitFixture();
     try {
       // A submodule's .git file points at its gitdir, which has no commondir.
@@ -1083,12 +1083,12 @@ describe("git worktrees", { timeout: PROCESS_TEST_TIMEOUT }, () => {
       git(fx.origin, "worktree", "add", "--quiet", bareWorktree, "main");
       expect(mainCheckoutOf(bareWorktree)).toBeNull();
     } finally {
-      fx.cleanup();
+      await fx.cleanup();
     }
   });
 
-  it("resolves a worktree path to the main checkout's project, deepest first", () => {
-    withWorktree(({ main, worktree }) => {
+  it("resolves a worktree path to the main checkout's project, deepest first", async () => {
+    await withWorktree(({ main, worktree }) => {
       const { services: s } = machineServer();
       const repo = s.projects.create({ workspaceRoot: main });
       const web = s.projects.create({ workspaceRoot: join(main, "apps", "web") });
@@ -1099,8 +1099,8 @@ describe("git worktrees", { timeout: PROCESS_TEST_TIMEOUT }, () => {
     });
   });
 
-  it("finds the deepest main-checkout project for a worktree inside the main repo", () => {
-    withWorktree(
+  it("finds the deepest main-checkout project for a worktree inside the main repo", async () => {
+    await withWorktree(
       ({ main, worktree }) => {
         const { services: s } = machineServer();
         const repo = s.projects.create({ workspaceRoot: main });
@@ -1113,8 +1113,8 @@ describe("git worktrees", { timeout: PROCESS_TEST_TIMEOUT }, () => {
     );
   });
 
-  it("prefers a project bound to the worktree itself", () => {
-    withWorktree(({ main, worktree }) => {
+  it("prefers a project bound to the worktree itself", async () => {
+    await withWorktree(({ main, worktree }) => {
       const { services: s } = machineServer();
       s.projects.create({ workspaceRoot: main });
       const bound = s.projects.create({ workspaceRoot: worktree });
@@ -1122,8 +1122,8 @@ describe("git worktrees", { timeout: PROCESS_TEST_TIMEOUT }, () => {
     });
   });
 
-  it("keeps a worktree's own project for a path through it with `.` in it", () => {
-    withWorktree(({ main, worktree }) => {
+  it("keeps a worktree's own project for a path through it with `.` in it", async () => {
+    await withWorktree(({ main, worktree }) => {
       const { services: s } = machineServer();
       const ofMain = s.projects.create({ workspaceRoot: main });
       const bound = s.projects.create({ workspaceRoot: worktree });
@@ -1133,8 +1133,8 @@ describe("git worktrees", { timeout: PROCESS_TEST_TIMEOUT }, () => {
     });
   });
 
-  it("creates an unknown worktree's project at the main checkout", () => {
-    withWorktree(({ main, worktree }) => {
+  it("creates an unknown worktree's project at the main checkout", async () => {
+    await withWorktree(({ main, worktree }) => {
       const { services: s } = machineServer();
       const { project, created } = s.projects.resolveOrCreate({ workspacePath: join(worktree, "apps", "web") });
       expect(created).toBe(true);
@@ -1149,7 +1149,7 @@ describe("git worktrees", { timeout: PROCESS_TEST_TIMEOUT }, () => {
 });
 
 describe("git worktrees on another branch", { timeout: PROCESS_TEST_TIMEOUT }, () => {
-  it("creates the project at the main checkout's root for a folder only the worktree's branch has", () => {
+  it("creates the project at the main checkout's root for a folder only the worktree's branch has", async () => {
     const fx = createGitFixture();
     try {
       const main = realpathSync.native(fx.checkout);
@@ -1162,7 +1162,7 @@ describe("git worktrees on another branch", { timeout: PROCESS_TEST_TIMEOUT }, (
       expect(created).toBe(true);
       expect(normalizeWorkspaceKey(project.workspaceRoot!)).toBe(normalizeWorkspaceKey(main));
     } finally {
-      fx.cleanup();
+      await fx.cleanup();
     }
   });
 });

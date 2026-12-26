@@ -1,4 +1,4 @@
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -12,6 +12,7 @@ import {
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { z } from "zod";
 import { fakeAcpEnv, startRunToolsServer, writeFakeAcpAgent, type FakeAcpPlan } from "../../test/fakeAcpAgent.ts";
+import { removeFolder } from "../../test/removeFolder.ts";
 import { PROCESS_TEST_TIMEOUT } from "../../test/timeouts.ts";
 import type { AgentArgsInput, HeadlessDriver } from "./headlessAgent.ts";
 import { HEADLESS_DRIVERS, headlessDriverFor } from "./headlessDrivers.ts";
@@ -217,14 +218,7 @@ describe("headless driver conformance suite", { timeout: PROCESS_TEST_TIMEOUT },
     }
   });
 
-  afterAll(() => {
-    rmSync(dir, {
-      recursive: true,
-      force: true,
-      maxRetries: 10,
-      retryDelay: 200,
-    });
-  });
+  afterAll(() => removeFolder(dir));
 
   it("covers every registered driver in HEADLESS_DRIVERS, here or in the conversation suite", () => {
     const registered = (Object.entries(HEADLESS_DRIVERS) as Array<[AgentHarness, HeadlessDriver | null]>)
@@ -427,14 +421,9 @@ describe("headless driver conformance suite: conversation drivers", { timeout: P
   });
 
   afterAll(async () => {
-    agent.cleanup();
+    await agent.cleanup();
     await server.close();
-    rmSync(dir, {
-      recursive: true,
-      force: true,
-      maxRetries: 10,
-      retryDelay: 200,
-    });
+    await removeFolder(dir);
   });
 
   describe.each(CONVERSATION_MATRIX)("%s", (harness) => {

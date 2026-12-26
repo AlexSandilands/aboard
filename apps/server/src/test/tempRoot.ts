@@ -1,7 +1,8 @@
-import { existsSync, mkdtempSync, readdirSync, realpathSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import type { TestProject } from "vitest/node";
+import { removeFolder } from "./removeFolder.ts";
 
 declare module "vitest" {
   export interface ProvidedContext {
@@ -20,7 +21,7 @@ const SET = ["TMPDIR", "TEMP", "TMP", "GIT_CEILING_DIRECTORIES"] as const;
  * the temp folder (`/tmp/.git`) can't make a plain test folder look like a checkout. The workers start after this
  * runs, so they inherit the variables. Its name is short: a Unix socket's path has room for about a hundred bytes.
  */
-export default function setup(project: TestProject): () => void {
+export default function setup(project: TestProject): () => Promise<void> {
   const root = realpathSync.native(mkdtempSync(join(tmpdir(), "t-")));
   const saved = Object.fromEntries(SET.map((key) => [key, process.env[key]]));
   // tmpdir() reads TMPDIR on POSIX and TEMP or TMP on Windows.
@@ -28,11 +29,11 @@ export default function setup(project: TestProject): () => void {
   const ceiling = saved.GIT_CEILING_DIRECTORIES;
   process.env.GIT_CEILING_DIRECTORIES = ceiling ? `${root}${delimiter}${ceiling}` : root;
   project.provide("tempRoot", root);
-  return () => {
+  return async () => {
     // The run's folder and each worker's in it (`afterFile.ts`): one failure for the run, whichever test made it.
     const folders = [root, ...readdirSync(root).map((name) => join(root, name))];
     const strays = folders.map((folder) => join(folder, ".git")).filter((stray) => existsSync(stray));
-    rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    await removeFolder(root);
     for (const [key, value] of Object.entries(saved)) {
       if (value === undefined) delete process.env[key];
       else process.env[key] = value;
