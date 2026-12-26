@@ -34,6 +34,7 @@ import { ProjectOnMachineRow } from "../projects/ProjectOnMachineRow";
 import { ProjectRepositoryRow } from "../projects/ProjectRepositoryRow";
 import { ProjectReviewerRow } from "../projects/ProjectReviewerRow";
 import { ProjectRunOnRow } from "../projects/ProjectRunOnRow";
+import { ProjectTargetBranchRow } from "../projects/ProjectTargetBranchRow";
 import { projectSettings } from "../projects/projectSettings.logic";
 import { useArchivedProjects, useUnarchiveProject } from "../projects/useArchivedProjects";
 import { ProjectReviewSkillRow } from "../ReviewSettingsSection";
@@ -388,6 +389,7 @@ function ProjectDetail({
               />
             ) : null}
             {has.repository ? <ProjectRepositoryRow key={project.repository} project={project} /> : null}
+            {has.targetBranch ? <ProjectTargetBranchRow project={project} /> : null}
             {/* One machine: its folder is all there is to say about where it runs. */}
             {has.placed && joined.length === 1 && machines[0] ? (
               <MachineFolderRow project={project} machine={machines[0]} title="Folder" />
