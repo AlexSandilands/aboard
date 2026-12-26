@@ -205,8 +205,8 @@ machine the user named, and never picks one.
   ([Placing it](fleet.md#held-tasks)). The result says "engine has it now", or in one line why engine can't take it, with
   the task moved all the same. A task the user set to run on another machine isn't moved: the refusal names that machine
   and says to start it there or ask the user, never to change the machine.
-- `list_machines` lists each machine with online or offline, ready or why not, how many runs it last said it has going
-  (agents, Sail runs, reviews; unknown while it is offline), the board's tasks it holds, the user's note, and, given a
+- `list_machines` lists each machine with online or offline, ready or why not, how many agents are at work there
+  ([however they run](fleet.md#the-cortex-page); unknown while it is offline), the board's tasks it holds, the user's note, and, given a
   project, its default machine. Ready is the board's own check ([Waiting for a machine](fleet.md#waiting-for-a-machine))
   and says nothing of free slots.
 - `add_to_backlog`, `create_task`, `update_task`, `set_plan` and `get_task` say when a task that hasn't

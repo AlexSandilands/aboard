@@ -2,6 +2,8 @@ import { prReviewDedupeKey, reviewHandoffKey, SAIL_REVIEW_PRS, type SailRun } fr
 import { describe, expect, it } from "vitest";
 import { createTestHarness } from "../../test/harness.ts";
 import { createRepos } from "./index.ts";
+import { createSailRunsRepo } from "./sailRuns.ts";
+import type { Sql } from "./sql.ts";
 
 function setup() {
   const h = createTestHarness();
@@ -155,5 +157,23 @@ describe("sailRuns model", () => {
     insert({});
     expect(repo.get("run-1")?.model).toEqual(model);
     expect(repo.get("run-2")?.model).toBeNull();
+  });
+});
+
+describe("countWithStatus", () => {
+  it("counts by the index of the statuses, without reading a run", () => {
+    const { db } = createTestHarness();
+    const sent: string[] = [];
+    const repo = createSailRunsRepo({
+      all: (query: string) => {
+        sent.push(query);
+        return [{ n: 2 }];
+      },
+    } as unknown as Sql);
+    expect(repo.countWithStatus(["running"])).toBe(2);
+    const plan = db.prepare(`EXPLAIN QUERY PLAN ${sent[0]!}`).all("[]") as Array<{ detail: string }>;
+    expect(plan.map((r) => r.detail)).toContainEqual(
+      expect.stringMatching(/^SEARCH sail_runs USING COVERING INDEX sail_runs_status/),
+    );
   });
 });

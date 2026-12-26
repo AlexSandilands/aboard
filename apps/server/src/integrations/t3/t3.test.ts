@@ -137,6 +137,7 @@ describe("mapThreadSnapshot", () => {
       archived: false,
       lastActivityAt: null,
       model: null,
+      harness: null,
       branch: null,
     });
   });
@@ -147,7 +148,7 @@ describe("mapThreadSnapshot", () => {
         id: "t",
         settledOverride: "settled",
         archivedAt: "2026-01-02T00:00:00Z",
-        modelSelection: { model: "claude-opus-5-5" },
+        modelSelection: { instanceId: "claudeAgent", model: "claude-opus-5-5" },
         branch: "feat/x",
       }),
     );
@@ -155,6 +156,7 @@ describe("mapThreadSnapshot", () => {
       settled: true,
       archived: true,
       model: "claude-opus-5-5",
+      harness: "claude-code",
       branch: "feat/x",
     });
   });

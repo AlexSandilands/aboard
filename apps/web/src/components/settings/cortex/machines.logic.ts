@@ -257,7 +257,7 @@ export function machineView(
     os: osName(machine),
     // An older runner doesn't say.
     kind: machine.kind ?? "server",
-    running: machine.connection === "connected" ? (machine.runsInFlight ?? 0) : 0,
+    running: machine.connection === "connected" ? (machine.agentsAtWork ?? 0) : 0,
     ...standing(machine, problems),
   };
 }
@@ -284,7 +284,7 @@ export function standing(machine: Machine, problems: readonly MachineProblem[]):
     return { state: "attention", line: wrong > 1 ? `${wrong} things to fix` : (problems[0]?.short ?? "Update failed") };
   }
   if (isUnread(machine)) return { state: "connecting", line: "Checking…" };
-  const running = machine.runsInFlight ?? 0;
+  const running = machine.agentsAtWork ?? 0;
   if (running > 0) return { state: "working", line: `${agents(running)} running` };
   if (isUpdating(machine)) return { state: "ready", line: "Updating…" };
   return machine.takesWork ? { state: "ready", line: "Ready" } : { state: "resting", line: "No new work" };
@@ -366,7 +366,7 @@ export function statusSummary(
   }
   if (isUnread(machine)) return { title: "Checking…", line: "It is saying what it has set up.", action: "none" };
   if (isUpdating(machine)) return updating(version);
-  const running = machine.runsInFlight ?? 0;
+  const running = machine.agentsAtWork ?? 0;
   if (!machine.takesWork) {
     return {
       title: "Not taking new work",

@@ -519,6 +519,8 @@ export interface LinksService {
    * (`Core.stamp`), which never goes back, so a read asked before a run ended is never stamped after it.
    */
   readStamp(): string;
+  /** The session and thread links of the tasks that are on a machine, archived ones aside, with the machine's id. */
+  agentsOnMachines(): Array<{ machineId: string; link: TaskLink }>;
   /** Session and thread links with no status yet, those of archived tasks too: what a bring or a restore leaves. */
   unreadAgents(): TaskLink[];
   /**
