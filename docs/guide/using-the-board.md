@@ -338,6 +338,11 @@ To hide the strip, turn off **Show side nav** in **Customize sections**.
 Collapse a column (Done starts collapsed) or just one project's cell, and collapse, reorder or hide the
 sections of the task panel. Your layout is saved per browser.
 
+When there isn't room for five columns, say on a laptop with a task open, the quieter ones shrink to narrow strips with
+their name and count: Done first, then Backlog, then Planned. Click a strip to open its column, and another shrinks to
+make room. You can drop a card on a strip, or hold it there a moment to open the column first. Closing the task puts
+the columns back. On a phone the board scrolls sideways instead.
+
 Each column header has a sort button. Pick **Newest created** for Backlog and a new task shows at the top, even
 while the column is collapsed. The other orders are Oldest created, Recently updated, Needs a plan first, Number
 (either way) and Due date. **Manual** (Recently finished in Done) is the order you drag cards into. A column in any

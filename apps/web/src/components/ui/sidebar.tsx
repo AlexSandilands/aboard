@@ -14,7 +14,7 @@ import { Sheet, SheetDescription, SheetHeader, SheetPopup, SheetTitle } from "~/
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { useResizeDrag } from "~/hooks/useResizeDrag";
 import { useIsMobile } from "~/hooks/useMediaQuery";
-import { finishSlides, slideDuration, slideOffset, slidesOn, startSlide } from "~/lib/slide";
+import { finishSlides, roomChanged, slideDuration, slideOffset, slidesOn, startSlide } from "~/lib/slide";
 import { gapStartWidth, slideStartOffset } from "~/lib/slide.logic";
 import { readStoredNumber, writeStoredNumber } from "~/lib/storage";
 import { resolveSidebarState, type ResponsiveSidebarState } from "./sidebarState";
@@ -106,10 +106,9 @@ function useSidebarSlide(
     const sidebar = sidebarRef.current;
     // Over the board with snapshot motion, a View Transition moves the sidebar and the board (setOpen, index.css).
     const duration = sidebarSnapshotMotion() ? 0 : slideDuration();
-    if (!sidebar || duration === 0 || collapsible !== "offcanvas") return;
-    const container = sidebar.querySelector<HTMLElement>("[data-slot='sidebar-container']");
-    const gap = sidebar.querySelector<HTMLElement>("[data-slot='sidebar-gap']");
-    if (!container || !gap) return;
+    const container = sidebar?.querySelector<HTMLElement>("[data-slot='sidebar-container']");
+    const gap = sidebar?.querySelector<HTMLElement>("[data-slot='sidebar-gap']");
+    if (duration === 0 || collapsible !== "offcanvas" || !container || !gap) return roomChanged();
     // The container's class has already moved it to its new place; the slide starts it from where it was.
     const current = slidesOn(container, gap).length > 0 ? slideOffset(container) : 0;
     const width = container.offsetWidth;
@@ -124,6 +123,7 @@ function useSidebarSlide(
       width,
       duration,
     });
+    roomChanged();
   }, [open, side, collapsible, sidebarRef]);
 }
 

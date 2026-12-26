@@ -5,6 +5,7 @@ import {
   flipDurationMs,
   planCardMotion,
   settleSnapshot,
+  withBoardScroll,
   type BoardView,
   type CardRect,
   type CardSnapshot,
@@ -36,6 +37,24 @@ export function dropAnimation(): DropAnimation | null {
       styles: { active: { opacity: "0" } },
       className: { dragOverlay: "is-dropping" },
     }),
+  };
+}
+
+/**
+ * A card dropped on a column strip has no slot to settle into (its own isn't drawn), so it shrinks away under the
+ * pointer instead.
+ */
+export function stripDropAnimation(): DropAnimation | null {
+  if (prefersReducedMotion()) return null;
+  return async ({ dragOverlay }) => {
+    // The card itself, inside the overlay dnd-kit moves. The class is the sign that it is landing (`isDragging`).
+    dragOverlay.node.classList.add("is-dropping");
+    const card = dragOverlay.node.firstElementChild ?? dragOverlay.node;
+    await card.animate([{}, { opacity: 0, transform: "scale(0.6)" }], {
+      duration: 150,
+      easing: EASE_OUT,
+      fill: "forwards",
+    }).finished;
   };
 }
 
@@ -121,6 +140,14 @@ export function snapshotCardRects(rolledBackId?: string) {
     )?.getBoundingClientRect();
     if (from) snapshot.rects.set(rolledBackId, relativeRect(from, scroller));
   }
+}
+
+/**
+ * Tells the slide about to start that the board scrolled by itself since the snapshot, to keep something in place.
+ * Call it before `useBoardFlip` runs.
+ */
+export function discountBoardScroll(by: { left?: number; top?: number }) {
+  if (pending) pending = withBoardScroll(pending, { left: by.left ?? 0, top: by.top ?? 0 });
 }
 
 /**

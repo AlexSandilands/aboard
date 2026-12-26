@@ -140,6 +140,9 @@ export interface Point {
   y: number;
 }
 
+/** Whether two ends are drawn at one place: two cards in the same strip have no line between them. */
+export const sameBox = (a: Box, b: Box) => a.left === b.left && a.top === b.top && a.width === b.width;
+
 /** A curve from one card to another with the arrowhead that sits on its blocked end. */
 export interface EdgeGeometry {
   start: Point;
