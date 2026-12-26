@@ -71,14 +71,8 @@ import {
   type SessionPicks,
   type SessionWhere,
 } from "./sessionLaunch.logic";
-import { useMovePick, useRunOn, type MovePick } from "~/components/task/RunOn";
-import {
-  launchElsewhere,
-  moveBlocker,
-  moveStartBranch,
-  moveStatus,
-  withMoveSessionBranch,
-} from "~/components/task/runOn.logic";
+import { useMovePick, type MovePick } from "~/components/task/RunOn";
+import { moveBlocker, moveStartBranch, moveStatus, withMoveSessionBranch } from "~/components/task/runOn.logic";
 
 /** What says which model a hand-off's choice comes down to. */
 const selectModelSettings = ({ modelTiers, modelProfiles, operationModels }: AppSettings) => ({
@@ -299,9 +293,6 @@ function Composer({
   const model = ready?.model ?? "";
   const levels = modelLevels(scanned.data, harness, model.trim() || null);
   const badModel = modelError(model);
-  // Where the session runs (fleet.md#choosing-the-machine): a Backlog task set to run on another machine is
-  // handed to it first; a Planned one is only planned here.
-  const { placement } = useRunOn(task);
   // A session that writes code on a started task runs where the strip's pick is, moving the task there.
   const moveLine = move.moveTo
     ? moveStatus(
@@ -312,12 +303,6 @@ function Composer({
         workspace ? workspaceStart(workspace) : undefined,
       )
     : null;
-  const elsewhere =
-    task.kind === "epic"
-      ? { blocker: null, status: null }
-      : move.offered
-        ? { blocker: moveBlocker(moveLine), status: moveLine }
-        : launchElsewhere(placement, plan);
   const blocker = !ready
     ? failure
       ? "The launch options didn't load"
@@ -330,7 +315,7 @@ function Composer({
           ? fix
             ? "The project's folder isn't a git repository"
             : "Choose a branch"
-          : (badModel ?? elsewhere.blocker ?? images.blocker);
+          : (badModel ?? moveBlocker(moveLine) ?? images.blocker);
 
   const pick = (change: (picks: SessionPicks) => SessionPicks) => setPickState((state) => pickSessionBy(state, change));
   const pickModel = (next: string | null, nextLevels: readonly CliEffort[]) =>
@@ -412,7 +397,8 @@ function Composer({
           className="field-sizing-content mx-2 mt-2 block max-h-72 min-h-26 w-[calc(100%-1rem)] resize-none bg-transparent px-3 pt-2 pb-2 text-sm leading-relaxed outline-none placeholder:text-muted-foreground"
         />
         <LaunchImageThumbs state={images} />
-        <div className="flex min-w-0 items-center gap-1 px-3 pb-3">
+        {/* Wraps on a phone, as the T3 Code window does: the controls beside the model picker can't shrink. */}
+        <div className="flex min-w-0 items-center gap-1 px-3 pb-3 max-sm:flex-wrap">
           {ready ? (
             <>
               <CliModelPicker
@@ -460,7 +446,7 @@ function Composer({
       </div>
       <HandoffWhereStrip
         runOnTask={task.kind === "epic" || (fix && !move.offered) ? undefined : task}
-        status={elsewhere.status}
+        status={moveLine}
         move={move}
         info={
           options ? (
