@@ -194,7 +194,7 @@ describe("the tasks machines held", () => {
     const lists = heldLists([task(1, "engine"), "#E7 Copy: you asked to delete it", "2 more notes on held tasks"]);
     expect(lists).toHaveLength(2);
     expect(lists[1]).toEqual({
-      label: "2 notes to read on tasks a machine held",
+      label: "2 notes on held tasks: some may need doing again here",
       groups: [
         { rows: [{ number: "#E7", title: "Copy: you asked to delete it" }, { title: "2 more notes on held tasks" }] },
       ],

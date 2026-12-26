@@ -16,7 +16,7 @@ import { heldLists, holdsLine } from "./boardFiles.logic";
 
 // What the windows that bring boards in have in common: the old folder's and a board file's.
 
-/** More notes than this on a board fold away behind their count. */
+/** More lines of a kind than this on a board fold away behind their count. */
 const NOTES_SHOWN = 3;
 const NONE: readonly never[] = [];
 
@@ -27,6 +27,7 @@ export function ComingBoard({
   archived,
   line,
   notes = NONE,
+  folders = NONE,
   held = NONE,
   action,
 }: {
@@ -35,11 +36,17 @@ export function ComingBoard({
   archived: boolean;
   line: string;
   notes?: readonly string[];
+  /** Project folders that weren't set, each with what to do. */
+  folders?: readonly string[];
   /** Tasks machines held. */
   held?: readonly HeldNote[];
   action?: ReactNode;
 }) {
-  const folds = notes.length > NOTES_SHOWN;
+  const lists = [
+    { lines: notes, label: `${notes.length} notes on its projects and tasks` },
+    { lines: folders, label: `${folders.length} project folders to check` },
+  ];
+  const shown = lists.flatMap(({ lines }) => (lines.length > NOTES_SHOWN ? [] : lines));
   return (
     <li className="flex flex-col gap-1.5 px-3 py-2.5">
       <div className="flex items-start gap-3">
@@ -47,9 +54,9 @@ export function ComingBoard({
         <div className="min-w-0 flex-1">
           <p className="text-sm font-medium break-words">{name}</p>
           <p className="text-xs text-muted-foreground tabular-nums">{archived ? `${line} · Archived` : line}</p>
-          {notes.length > 0 && !folds ? (
+          {shown.length > 0 ? (
             <ul className="mt-1 flex flex-col gap-1 text-xs text-foreground/80">
-              {notes.map((note, i) => (
+              {shown.map((note, i) => (
                 // oxlint-disable-next-line react/no-array-index-key -- two projects can have the same line
                 <li key={i} className="wrap-anywhere">
                   {note}
@@ -61,9 +68,11 @@ export function ComingBoard({
         {action}
       </div>
       {/* The window's whole width: beside the dot and the link, a row has no room for its title. */}
-      {folds ? (
-        <FoldedList label={`${notes.length} notes on its projects and tasks`} groups={[{ rows: notes.map(rowOf) }]} />
-      ) : null}
+      {lists.map(({ lines, label }) =>
+        lines.length > NOTES_SHOWN ? (
+          <FoldedList key={label} label={label} groups={[{ rows: lines.map(rowOf) }]} />
+        ) : null,
+      )}
       {heldLists(held).map((list) => (
         <FoldedList key={list.label} {...list} />
       ))}
@@ -110,7 +119,8 @@ export function BroughtList({
             color={colors.get(board.id)}
             archived={board.archived}
             line={holdsLine(board.counts)}
-            notes={[...combinedLines(board.projects), ...board.folders]}
+            notes={combinedLines(board.projects)}
+            folders={board.folders}
             held={board.held}
             action={
               // Deleted here since, it has no page to open.

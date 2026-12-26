@@ -162,7 +162,11 @@ export function heldLists(held: readonly HeldNote[], now = new Date(), locale?: 
   }
   if (lines.length > 0) {
     lists.push({
-      label: `${plural(lines.length, "note")} to read on tasks a machine held`,
+      // Most are something the owner asked for that wasn't carried out.
+      label:
+        lines.length === 1
+          ? "1 note on a held task: it may need doing again here"
+          : `${lines.length.toLocaleString()} notes on held tasks: some may need doing again here`,
       groups: [{ rows: lines.map(rowOf) }],
     });
   }

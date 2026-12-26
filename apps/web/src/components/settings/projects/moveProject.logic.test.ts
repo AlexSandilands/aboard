@@ -216,9 +216,29 @@ describe("the result", () => {
     expect(
       foldersLeft({ folders: [{ machine: "laptop", done: true, note: "laptop runs an old version; update it" }] }),
     ).toEqual({
-      title: "Its folder is chosen there too, on 1 machine.",
+      title: "Its folder is chosen there too, but 1 machine needs a look.",
       rows: [{ title: "laptop: the folder is chosen there too. laptop runs an old version; update it" }],
     });
+    // A warning is said in the title, and comes before the machines with nothing to do.
+    expect(
+      foldersLeft({
+        folders: [
+          { machine: "shuttle", done: true, note: null },
+          { machine: "laptop", done: true, note: "Update it." },
+          { machine: "desk", done: false, note: null },
+        ],
+      }),
+    ).toEqual({
+      title: "Its folder has to be chosen again on 1 of 3 machines, and 1 more needs a look.",
+      rows: [
+        { title: "desk: choose its folder again there." },
+        { title: "laptop: the folder is chosen there too. Update it." },
+        { title: "shuttle: the folder is chosen there too." },
+      ],
+    });
+    expect(foldersLeft({ folders: [{ machine: "shuttle", done: true, note: null }] })?.title).toBe(
+      "Its folder is chosen there too, on 1 machine.",
+    );
     expect(foldersLeft({ folders: [] })).toBeNull();
   });
 });

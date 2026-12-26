@@ -162,14 +162,20 @@ export function resultLine(result: ProjectMoveResult): string {
 export function foldersLeft({ folders }: Pick<ProjectMoveResult, "folders">): PreviewNote | null {
   if (folders.length === 0) return null;
   const left = folders.filter(({ done }) => !done).length;
+  // Chosen there, but with something to know: the machine couldn't forget the old board, say.
+  const noted = folders.filter(({ done, note }) => done && note !== null).length;
+  const look = `${noted === 1 ? "needs" : "need"} a look`;
+  const rank = ({ done, note }: (typeof folders)[number]) => (done ? (note === null ? 2 : 1) : 0);
   return {
     title:
       left === 0
-        ? `Its folder is chosen there too, on ${count(folders.length, "machine")}.`
-        : `Its folder has to be chosen again on ${left === folders.length ? count(left, "machine") : `${left} of ${folders.length} machines`}.`,
-    // Those left to do first.
+        ? noted === 0
+          ? `Its folder is chosen there too, on ${count(folders.length, "machine")}.`
+          : `Its folder is chosen there too, but ${count(noted, "machine")} ${look}.`
+        : `Its folder has to be chosen again on ${left === folders.length ? count(left, "machine") : `${left} of ${folders.length} machines`}${noted === 0 ? "" : `, and ${noted} more ${look}`}.`,
+    // Those left to do first, then those to look at.
     rows: folders
-      .toSorted((a, b) => Number(a.done) - Number(b.done))
+      .toSorted((a, b) => rank(a) - rank(b))
       .map(({ machine, done, note }) => ({
         title: `${machine}: ${done ? `the folder is chosen there too.${note ? ` ${note}` : ""}` : (note ?? "choose its folder again there.")}`,
       })),

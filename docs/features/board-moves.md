@@ -29,8 +29,9 @@ here, each start logs where it is and where to bring them in (`BoardBringing.not
   again**.
 - **Long lists fold.** The windows that bring boards in, a file's too, say how many first: held tasks are one line
   (`heldLists`), "12 tasks were held by engine", with what holds for all of them said once, and the tasks, by machine,
-  behind it in a box that scrolls (`FoldedList` in `settings/shell/`). A board's other notes fold past three, and the
-  worktrees always do. A result kept from before the tasks came as data has sentences, which show as notes to read.
+  behind it in a box that scrolls (`FoldedList` in `settings/shell/`). A board's project folders to check
+  and its other notes each fold past three, and the worktrees always do. What the owner asked of a held task, and every
+  held task of a result kept from before they came as data, is a sentence, listed as notes that may need doing again.
 - **What is left.** Once they are here the line says what is left to do (`oldBoardsLeft`), and **What's left…** opens the
   window again: each board with **Open** and what became of its folders, the machines to join again with their command,
   the GitHub repository the old boards were backed up to, which has to be connected again in Backups (`backups`, gone once

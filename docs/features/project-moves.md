@@ -34,7 +34,7 @@ settings index.
    Cortex, where a folder project's [noticed remote](cortex.md#projects-by-machine-and-folder) counts as its
    repository), the switch is on and can't be turned off, and the preview is asked again with it.
 4. **Move project** runs `POST /api/project-moves`. The dialog then says how many tasks moved and how many were
-   renumbered, and on how many machines the project's folder has to be chosen again (each machine's line behind it), with **Open <board>** and **Stay here**.
+   renumbered, and on how many machines the project's folder has to be chosen again or needs a look (each machine's line behind it), with **Open <board>** and **Stay here**.
 
 The dialog is held by the settings page, not by the project's section, so it still shows the result once the project
 has left the board.
