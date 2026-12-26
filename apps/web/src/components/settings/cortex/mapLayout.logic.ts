@@ -90,6 +90,20 @@ export function cameraFor(camera: Camera, was: Drawn | null, is: Drawn, { min, m
   return { k, x: along(camera.x, "width"), y: along(camera.y, "height") };
 }
 
+/**
+ * The camera once the settings cover more or less of the room (`covered`, before and now). Opening them moves nothing;
+ * closing them gives all of the map its room back, if that is what was seen. Never further out than it goes now.
+ */
+export function cameraBeside(
+  camera: Camera,
+  atHome: boolean,
+  covered: { was: number; is: number },
+  home: Camera,
+  min: number,
+): Camera {
+  return (atHome && covered.is < covered.was) || camera.k < min ? home : camera;
+}
+
 /** A light close in, where it is a box. */
 export const BOX = { width: 150, height: 52 };
 /** Whether the lights are boxes this far in; a little early, so a zoom that stops just short still shows them. */

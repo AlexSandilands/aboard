@@ -4,6 +4,7 @@ import { CARDS_UP_TO } from "./machines.logic";
 import {
   BOX,
   type Camera,
+  cameraBeside,
   cameraFor,
   type Drawn,
   homeFor,
@@ -296,6 +297,40 @@ describe("all of the map beside the settings", () => {
     expect(beside.x + layout.width * beside.k).toBeLessThanOrEqual(view.width - PANEL + 0.01);
     // With nothing covered it goes no further out than before.
     expect(zoomLimits(layout, cards, home.k).min).toBeCloseTo((cards ? 0.6 : 0.7) * home.k);
+  });
+});
+
+describe("opening large with the settings beside it, and closing both", () => {
+  const page = { width: 860, height: 470 };
+  it.each([
+    [1280, 750, 3],
+    [1440, 850, 3],
+    [1440, 850, 200],
+    [1920, 1030, 3],
+    [1920, 1030, 200],
+  ])("leaves all of the map seen, at %i x %i with %i machines", (width, height, count) => {
+    const cards = count <= CARDS_UP_TO;
+    const layout = cards ? fan(count, page.width) : constellation(count, page.width);
+    const large = { width, height };
+    const home = homeFor(layout, large, cards);
+    const beside = homeFor(layout, { width: width - PANEL, height }, cards);
+    const { min } = zoomLimits(layout, cards, home.k);
+    const closed = cameraBeside(beside, true, { was: PANEL, is: 0 }, home, min);
+    expect(closed).toEqual(home);
+    const drawn = (view: typeof page) => ({ of: "", map: layout, view, home: homeFor(layout, view, cards) });
+    const back = cameraFor(closed, drawn(large), drawn(page), zoomLimits(layout, cards, drawn(page).home.k));
+    expect(back.k).toBeCloseTo(drawn(page).home.k);
+    expect(back.x).toBeCloseTo(drawn(page).home.x);
+    expect(back.y).toBeCloseTo(drawn(page).home.y);
+  });
+  it("moves nothing when they open, or where the user had moved it", () => {
+    const [camera, home] = [
+      { k: 1, x: 5, y: 6 },
+      { k: 0.8, x: 0, y: 0 },
+    ];
+    expect(cameraBeside(camera, true, { was: 0, is: PANEL }, home, 0.5)).toBe(camera);
+    expect(cameraBeside(camera, false, { was: PANEL, is: 0 }, home, 0.5)).toBe(camera);
+    expect(cameraBeside({ ...camera, k: 0.4 }, false, { was: PANEL, is: 0 }, home, 0.5)).toBe(home);
   });
 });
 

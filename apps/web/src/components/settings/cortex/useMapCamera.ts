@@ -4,6 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import {
   boxed,
   type Camera,
+  cameraBeside,
   cameraFor,
   type Drawn,
   homeFor,
@@ -180,9 +181,11 @@ export function useMapCamera(
     // All of it stays all of it, also beside the settings.
     apply(homeRef.current || was?.of !== of ? home() : cameraFor(camRef.current, was, is, limits()));
   }, [layout, frame, cards, of, apply, home, limits]);
-  // What the settings cover changes what "all of it" is, and nothing on the map, unless it was further out than it goes now.
+  const coveredRef = useRef(covered);
   useLayoutEffect(() => {
-    apply(camRef.current.k < limits().min ? home() : camRef.current);
+    const was = coveredRef.current;
+    coveredRef.current = covered;
+    apply(cameraBeside(camRef.current, homeRef.current, { was, is: covered }, home(), limits().min));
   }, [covered, apply, home, limits]);
 
   useEffect(() => {
