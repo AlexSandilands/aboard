@@ -116,8 +116,8 @@ just before writing and pass its hash.
 \`rationale\`: the first line says what went wrong and how often ("3 of 5 tasks went to review round 3 over missing
 tests", or "the same rule is given twice"), then quote the sentence that causes it, say what the change does, and end
 with the length before → after in characters. \`evidence\`: the tasks (\`#42\`) and runs that show it (one with no task by
-its automation, when it ran and what it said), and for the text itself each passage, quoted, with its target key (at
-most 500 characters each).
+its automation and the reason \`board_logbook\` gives), and for the text itself each passage, quoted, with its target
+key (at most 500 characters each).
 
 ## 6. Hand over
 
