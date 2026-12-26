@@ -3,7 +3,15 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { drawCore, rgbOf } from "./drawCore";
 import { isWorking, type MachineView } from "./machines.logic";
-import { boxed, type Camera, clearStretches, curveTo, type MapLayout, type Stretch } from "./mapLayout.logic";
+import {
+  boxed,
+  type Camera,
+  clearStretches,
+  curveTo,
+  type MapLayout,
+  type Size,
+  type Stretch,
+} from "./mapLayout.logic";
 
 const noise = (i: number, salt: number) => {
   const v = Math.sin(i * 12.9898 + salt * 78.233) * 43758.5453;
@@ -37,6 +45,8 @@ const wrap = (v: number, size: number) => ((v % size) + size) % size;
 
 interface Scene {
   layout: MapLayout;
+  /** The room it is seen in. */
+  frame: Size;
   machines: readonly MachineView[];
   lit: readonly boolean[];
   cards: boolean;
@@ -44,15 +54,22 @@ interface Scene {
   agents: number;
 }
 
-/** Draws the scene. It stops while the map is out of sight or the window hidden, and stands still for reduced motion. */
+/**
+ * Draws the scene. It stops while the map is out of sight, behind something (`behind`) or the window hidden, and stands
+ * still for reduced motion.
+ */
 export function useMapSky(
   stageRef: { current: HTMLDivElement | null },
   camRef: { current: Camera },
   movedRef: { current: () => void },
   scene: Scene,
+  /** Something covers all of it, which an IntersectionObserver doesn't notice. */
+  behind: boolean,
 ) {
   const [still, setStill] = useState(false);
   const now = useRef(scene);
+  const behindRef = useRef(behind);
+  const settleRef = useRef<() => void>(() => {});
   // Lines fade in when the map is laid out again.
   const laid = useRef({ layout: scene.layout, at: -Infinity });
   useLayoutEffect(() => {
@@ -64,7 +81,9 @@ export function useMapSky(
     const host = stageRef.current!;
     const canvas = host.querySelector("canvas")!;
     const ctx = canvas.getContext("2d")!;
-    const calm = matchMedia("(prefers-reduced-motion: reduce)");
+    const motion = matchMedia("(prefers-reduced-motion: reduce)");
+    // Kept, as a list read on every frame never says it changed: in Chromium the read takes the change in first.
+    let calm = motion.matches;
     let seen = true;
     let frame = 0;
     let colours = { glow: "", line: "", card: "", rgb: [0, 0, 0] as readonly [number, number, number], dark: true };
@@ -135,7 +154,7 @@ export function useMapSky(
     };
 
     const draw = (ms: number) => {
-      const { layout: l, machines: all, lit: on, cards: few, focus: at } = now.current;
+      const { layout: l, frame: room, machines: all, lit: on, cards: few, focus: at } = now.current;
       const { k, x: px, y: py } = camRef.current;
       const t = ms / 1000;
       if (ms - read > 1000 || ms < read) {
@@ -151,8 +170,7 @@ export function useMapSky(
         read = ms;
       }
       const ratio = Math.min(2, devicePixelRatio || 1);
-      const w = host.clientWidth;
-      const h = l.height;
+      const { width: w, height: h } = room;
       if (canvas.width !== Math.round(w * ratio) || canvas.height !== Math.round(h * ratio)) {
         canvas.width = Math.round(w * ratio);
         canvas.height = Math.round(h * ratio);
@@ -169,7 +187,7 @@ export function useMapSky(
       const many = all.length;
       const near = few ? k : Math.min(2, Math.sqrt(k));
       const clear = few || !boxed(l, k) ? null : clearAt(l, k);
-      const come = calm.matches ? 1 : Math.min(1, Math.max(0, (ms - laid.current.at) / 420));
+      const come = calm ? 1 : Math.min(1, Math.max(0, (ms - laid.current.at) / 420));
       all.forEach((m, i) => {
         if (!l.spots[i]) return;
         const curve = curveTo(l, i, few);
@@ -282,32 +300,48 @@ export function useMapSky(
       draw(ms);
       frame = requestAnimationFrame(loop);
     };
-    const resting = () => calm.matches || !seen || document.hidden;
+    const resting = () => calm || !seen || behindRef.current || document.hidden;
+    /** One frame, unless nobody can see it: `settle` draws it as it is by the time they can. */
+    const once = () => {
+      if (!behindRef.current) draw(4000);
+    };
     const settle = () => {
       cancelAnimationFrame(frame);
       setStill(resting());
-      if (resting()) draw(4000);
+      if (resting()) once();
       else frame = requestAnimationFrame(loop);
     };
+    settleRef.current = settle;
     movedRef.current = () => {
-      if (resting()) draw(4000);
+      if (resting()) once();
     };
     const sight = new IntersectionObserver(([entry]) => {
       seen = entry!.isIntersecting;
       settle();
     });
     sight.observe(host);
-    calm.addEventListener("change", settle);
+    const motionChanged = () => {
+      calm = motion.matches;
+      settle();
+    };
+    motion.addEventListener("change", motionChanged);
     document.addEventListener("visibilitychange", settle);
     settle();
     return () => {
       cancelAnimationFrame(frame);
       movedRef.current = () => {};
+      settleRef.current = () => {};
       sight.disconnect();
-      calm.removeEventListener("change", settle);
+      motion.removeEventListener("change", motionChanged);
       document.removeEventListener("visibilitychange", settle);
     };
   }, [camRef, movedRef, stageRef]);
+  // Before the browser paints, so the map isn't seen a frame old as what covered it goes.
+  useLayoutEffect(() => {
+    if (behindRef.current === behind) return;
+    behindRef.current = behind;
+    settleRef.current();
+  }, [behind]);
   return still;
 }
 

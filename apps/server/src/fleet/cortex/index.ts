@@ -19,6 +19,7 @@ import {
   MachineStatus,
   MachineUpdateState,
   compareReleaseVersions,
+  countAgents,
   machineProtocolCompatible,
   machineWait,
   runnerInstallCommand,
@@ -48,6 +49,7 @@ import type { FleetClient, MachineTarget } from "./fleetClient.ts";
 import { FleetClientError } from "../shared/addresses.ts";
 import { logInfo, messageOf, type Logger } from "../../integrations/util.ts";
 import type { MachineConnections } from "./connections.ts";
+import { createBoardAgents, type BoardAgents } from "./agentsAtWork.ts";
 import { createMachineLink, type LinkProbe, type LinkState, type MachineLink } from "./link.ts";
 import { providersInUse } from "./providersInUse.ts";
 import type { OpenRoute } from "./tunnel.ts";
@@ -88,6 +90,10 @@ export interface FleetDeps {
   boards?: {
     /** Replaces the machine on this board with `run`, and has the server's other boards follow (SharedMachines). */
     replace<T>(oldId: string, freshId: string, actor: string, run: () => T): T;
+    /** What each of the other boards has on each machine, by its id. Reads the list of boards: ask once for them all. */
+    agents(): Array<ReadonlyMap<string, BoardAgents>>;
+    /** This board's agents on a machine changed: the others show them too. `runsOn`: where a run started or ended. */
+    agentsChanged(runsOn: readonly string[]): void;
   };
   /**
    * A machine's credential was revoked here (removed, joined again, replaced): what its trust approved is withdrawn on
@@ -187,6 +193,8 @@ export interface FleetIntegration {
    * without a machine in each. Null clears it.
    */
   demoReport(id: string, report: DemoMachineReport | null): Machine;
+  /** What this board alone has at work on each machine, for the server's other boards to count (`agentsAtWork`). */
+  agents(): ReadonlyMap<string, BoardAgents>;
   /**
    * Another board here changed the server's machine `id`, or it connected there (ADR 0038): its link starts again
    * when its routes or name changed, else checks them now, and the page is told.
@@ -292,7 +300,40 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
     return old && { id: old.id, name: old.name, refusal: replaceRefusal(old, record) };
   };
 
-  const compose = (record: MachineRecord): Machine => {
+  const boardAgents = createBoardAgents({
+    services: deps.services,
+    bus: deps.bus,
+    changed(machines) {
+      changed();
+      const runsOn = machines.flatMap(({ id, runs }) => (runs ? [id] : []));
+      deps.boards?.agentsChanged(runsOn);
+      // How many runs it has is its own word, read every half minute: asked now that one started or ended.
+      for (const id of runsOn) {
+        void live
+          .get(id)
+          ?.link.check()
+          .catch(() => {});
+      }
+    },
+  });
+  /** What every board has at work, read once for however many machines are shown. */
+  type AllAgents = ReadonlyArray<ReadonlyMap<string, BoardAgents>>;
+  const allAgents = (): AllAgents => [boardAgents.all(), ...(deps.boards?.agents() ?? [])];
+  const agentsAtWork = (record: MachineRecord, status: MachineStatus | null, all: AllAgents): number | null => {
+    if (!status) return null;
+    const boards = all.flatMap((board) => board.get(record.id) ?? []);
+    return countAgents(
+      {
+        tasks: boards.flatMap((b) => b.tasks),
+        runs: boards.flatMap((b) => b.runs),
+        headless: status.agentsInFlight ?? status.runsInFlight,
+        machine: record.instanceId,
+      },
+      clock(),
+    );
+  };
+
+  const compose = (record: MachineRecord, agents: AllAgents = allAgents()): Machine => {
     const entry = live.get(record.id);
     const trust = deps.services().machineTrust.of(record);
     const state: LinkState = entry?.link.state() ?? {
@@ -321,6 +362,7 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
       platform: record.platform,
       logins: record.logins,
       runsInFlight: entry?.status?.runsInFlight ?? null,
+      agentsAtWork: agentsAtWork(record, entry?.status ?? null, agents),
       selfUpdate: entry?.status?.selfUpdate ?? null,
       t3: entry?.status?.t3 ?? null,
       pushes: entry?.status?.pushes ?? null,
@@ -733,14 +775,19 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
   }
 
   return {
-    list: () => ({
-      machines: fleet().list().map(compose),
-      installCommand: runnerInstallCommand(BRAND.version, { baseUrl: deps.releaseUrl }),
-      releaseAvailable,
-      providersInUse: providersInUse(deps.services()),
-      joinAddress: deps.joinAddress(),
-      cortexOn: deps.cortexOn(),
-    }),
+    list() {
+      const agents = allAgents();
+      return {
+        machines: fleet()
+          .list()
+          .map((machine) => compose(machine, agents)),
+        installCommand: runnerInstallCommand(BRAND.version, { baseUrl: deps.releaseUrl }),
+        releaseAvailable,
+        providersInUse: providersInUse(deps.services()),
+        joinAddress: deps.joinAddress(),
+        cortexOn: deps.cortexOn(),
+      };
+    },
 
     acceptConnection(device, socket) {
       deps.connections.accept(device, socket).catch((error: unknown) => {
@@ -971,16 +1018,20 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
 
     request,
 
+    agents: () => boardAgents.all(),
+
     start() {
       if (started) return;
       started = true;
       ended = false;
+      boardAgents.start();
       for (const machine of fleet().list()) if (!live.has(machine.id)) startLink(machine);
     },
 
     stop() {
       started = false;
       ended = true;
+      boardAgents.stop();
       for (const entry of live.values()) closeLink(entry);
       live.clear();
       if (deps.ownsConnections !== false) deps.connections.close();

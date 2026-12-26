@@ -98,7 +98,7 @@ export function liveAgentLinks(task: Pick<TaskSummary, "links">, handoffs: reado
 }
 
 /** How long a just-linked thread counts as busy before the live poll has read its status. */
-const JUST_STARTED_MS = 2 * 60_000;
+export const JUST_STARTED_MS = 2 * 60_000;
 
 /**
  * The T3 thread the board sends a task's messages to (review nudges, Fix PRs, Unstick, message_task_thread): the one
@@ -161,6 +161,87 @@ export const linkedAgents = (task: Pick<TaskSummary, "links">, now = Date.now())
     if (l.snapshot.settled || l.snapshot.archived || !BUSY_THREAD.has(l.snapshot.status)) return false;
     return Boolean(l.ref.machine) || (l.syncedAt !== null && now - Date.parse(l.syncedAt) < UNSEEN_MS);
   });
+
+/** What names the agent of a run that is still going: its headless session, or the thread it is starting. */
+export type RunAgent = Pick<SailRun, "sessionId" | "threadUrl">;
+
+export interface MachineAgents {
+  /** The tasks on the machine, on every board. */
+  tasks: ReadonlyArray<Pick<TaskSummary, "links">>;
+  /** The runs going there that the server knows the agent of. */
+  runs: readonly RunAgent[];
+  /** The headless agents the machine last said it has going, those of `runs` among them. */
+  headless: number;
+  /** The machine's instance id: a link on another one isn't an agent there. */
+  machine: string;
+}
+
+type SessionLink = Extract<TaskLink, { kind: "agent_session" }>;
+
+/** Whether a session may be the agent of a thread: one the board doesn't know the CLI of may be any. */
+const mayBeOf = (session: SessionLink, thread: ThreadLink): boolean =>
+  !thread.snapshot?.harness || thread.snapshot.harness === session.ref.harness;
+
+/**
+ * How many agents are at work on a machine, however they run: its headless runs, and the T3 threads and CLI sessions
+ * linked to its tasks (`linkedAgents`), whoever started them. Each counts once: a run's own session or thread is that
+ * run, and one linked to several tasks is one.
+ *
+ * An agent in T3 Code links its own session beside its thread. The two are paired by task and CLI, a thread with one
+ * session at most, and a pair is one agent. A session in an app that only says it is open (Codex's, for as long as T3
+ * Code has its thread loaded) is no word of its own on work: where the task has a thread it may be of, the thread's
+ * status decides.
+ */
+export function countAgents({ tasks, runs, headless, machine }: MachineAgents, now = Date.now()): number {
+  const known = runs.filter((r) => r.sessionId !== null || r.threadUrl !== null);
+  const sessionKey = (id: string) => `session:${id.toLowerCase()}`;
+  const ofRuns = new Set(
+    known.flatMap((r) => [...(r.sessionId ? [sessionKey(r.sessionId)] : []), ...(r.threadUrl ? [r.threadUrl] : [])]),
+  );
+  const threads = new Set<string>();
+  /** Each session that counts unless a thread is its agent, with the threads at work it may be of. */
+  const sessions = new Map<string, Set<string>>();
+  /** Those only open, which a thread on one of their tasks speaks for. */
+  const spokenFor = new Set<string>();
+  for (const task of tasks) {
+    const here = task.links.filter((l) => linkMachineOf(l) === machine);
+    const working = linkedAgents({ links: here }, now);
+    const live = working.filter((l): l is ThreadLink => l.kind === "t3_thread");
+    for (const thread of live) threads.add(thread.url);
+    /** The threads whose status is known, at work or not. */
+    const read = here.filter((l): l is ThreadLink => l.kind === "t3_thread" && l.snapshot !== null);
+    for (const link of working) {
+      if (link.kind !== "agent_session") continue;
+      const key = sessionKey(link.ref.sessionId);
+      if (ofRuns.has(key)) continue;
+      const mayBe = sessions.get(key) ?? new Set<string>();
+      sessions.set(key, mayBe);
+      // One just linked hasn't said yet whether it is in an app.
+      if (link.snapshot?.inApp === false) continue;
+      for (const thread of live) if (mayBeOf(link, thread)) mayBe.add(thread.url);
+      if (link.snapshot?.status === "running" && read.some((t) => mayBeOf(link, t))) spokenFor.add(key);
+    }
+  }
+  for (const key of spokenFor) sessions.delete(key);
+
+  /** The session each thread is paired with. One that could be of several makes way for one that couldn't. */
+  const paired = new Map<string, string>();
+  const pair = (session: string, tried: Set<string>): boolean => {
+    for (const thread of sessions.get(session)!) {
+      if (tried.has(thread)) continue;
+      tried.add(thread);
+      const other = paired.get(thread);
+      if (other === undefined || pair(other, tried)) {
+        paired.set(thread, session);
+        return true;
+      }
+    }
+    return false;
+  };
+  const alone = [...sessions.keys()].filter((session) => !pair(session, new Set())).length;
+  // A run that has just started isn't in what the machine last said yet.
+  return Math.max(headless, known.length) + [...threads].filter((url) => !ofRuns.has(url)).length + alone;
+}
 
 /**
  * The links that say the task's agent is about to change its code: a `busyLinks` entry whose T3 thread is `working`

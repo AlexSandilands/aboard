@@ -65,6 +65,8 @@ describe("a board review of a task on a machine", () => {
     review.catch(() => {});
     await vi.waitFor(() => expect(active).toBe(true));
     expect(runner.integrations.runnerHost.jobs.runningFor(task.id)).toBe(true);
+    // An agent at work there, though it is no run of the machine's.
+    expect(runner.integrations.runnerHost.machineAgentsInFlight()).toBe(1);
     const stopped = await board.integrations.stopTask(task.id, "requested");
     expect(stopped.stopped).toEqual(["a review"]);
     // Ended, not left to run on in the task's worktree once the job is given up on.

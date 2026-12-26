@@ -31,15 +31,15 @@ export const registerMachineTools: ToolRegistrar = (server, tc) => {
     (args) =>
       run(() => {
         /**
-         * What the machine is busy with: the runs it last said it has going (an agent, a Sail run, a review), and the
+         * What the machine is busy with: its agents at work however they run (Machine.agentsAtWork), and the
          * board's tasks it holds. What runs on a machine that is offline isn't known; the tasks it holds still are.
          */
-        const workOn = (machine: { id: string; connection: string; runsInFlight: number | null }): string => {
+        const workOn = (machine: { id: string; connection: string; agentsAtWork: number | null }): string => {
           const held = services.holds
             .forMachine(machine.id)
             .map(({ taskId }) => services.tasks.summary(taskId))
             .map((task) => `${taskLabel(task)} ${task.title} (${statusLabel(task.status)})`);
-          const runs = machine.runsInFlight;
+          const runs = machine.agentsAtWork;
           const busy =
             machine.connection !== "connected"
               ? "what runs there is unknown"

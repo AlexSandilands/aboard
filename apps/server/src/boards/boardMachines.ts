@@ -8,6 +8,7 @@ import {
   type PairedBoard,
   type SailLimits,
 } from "@repo/contracts";
+import type { BoardAgents } from "../fleet/cortex/agentsAtWork.ts";
 import type { AppContext } from "../app.ts";
 import type { MachineRecord } from "../db/repos/fleet.ts";
 import { AppError } from "../errors.ts";
@@ -65,6 +66,13 @@ export interface SharedMachines {
    * open after that follow it as they open.
    */
   takeIn(boards: readonly MachineBoard[], firstBoard: MachineBoard | null): void;
+  /** What each board that runs, other than `boardId`, has at work on each machine (Machine.agentsAtWork), by its id. */
+  agents(boardId: string): Array<ReadonlyMap<string, BoardAgents>>;
+  /**
+   * The agents of `boardId` on a machine changed: the other boards' pages read the machines again. `runsOn` are the
+   * machines a run of it started or ended on, which every board asks for their status, as each keeps its own.
+   */
+  agentsChanged(boardId: string, runsOn: readonly string[]): void;
   /** Whether the list is the machines' place yet. Before, a board keeps its own. */
   ready(): boolean;
   /** Takes new work, for every board (ADR 0038). */
@@ -341,6 +349,18 @@ export function createSharedMachines(deps: SharedMachinesDeps): SharedMachines {
 
   const shared: SharedMachines = {
     identityFor,
+    agents: (boardId) =>
+      deps
+        .running()
+        .filter((b) => b.id !== boardId)
+        .map((b) => b.ctx.integrations.fleet.agents()),
+    agentsChanged(boardId, runsOn) {
+      for (const b of deps.running()) {
+        if (b.id === boardId) continue;
+        b.ctx.bus.publish({ type: "fleet.changed" });
+        for (const id of runsOn) void b.ctx.integrations.fleet.refresh(id);
+      }
+    },
     addressOn: (instanceId, board) => {
       const knownAs = repo.byInstance(instanceId)?.knownAs;
       return knownAs === undefined || knownAs === board.instanceId ? "" : `/b/${board.id}`;

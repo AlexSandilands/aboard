@@ -29,6 +29,7 @@ import {
   type TaskLink,
   isFollowUpThread,
   t3DesktopThreadUrl,
+  t3InstanceHarness,
   type CarriedThread,
   type BoardRef,
   withBoardNote,
@@ -96,7 +97,11 @@ export const ShellThread = z.object({
   archivedAt: z.string().nullish(),
   // Display-only fields: an odd value degrades to null instead of failing the whole shell parse.
   settledOverride: z.string().nullish().catch(null),
-  modelSelection: z.object({ model: z.string().nullish() }).loose().nullish().catch(null),
+  modelSelection: z
+    .object({ model: z.string().nullish(), instanceId: z.string().nullish().catch(null) })
+    .loose()
+    .nullish()
+    .catch(null),
   latestVisibleMessage: z.object({ updatedAt: z.string().nullish() }).loose().nullish().catch(null),
   latestUserMessageAt: z.string().nullish().catch(null),
   latestRunStartedAt: z.string().nullish().catch(null),
@@ -184,6 +189,7 @@ export function mapThreadSnapshot(thread: ShellThread): T3ThreadSnapshot {
     archived: thread.archivedAt != null,
     lastActivityAt: threadLastActivityAt(thread),
     model: thread.modelSelection?.model ?? null,
+    harness: thread.modelSelection?.instanceId ? t3InstanceHarness(thread.modelSelection.instanceId) : null,
     branch: thread.branch ?? null,
   };
 }

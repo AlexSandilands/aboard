@@ -174,6 +174,7 @@ function sampleMachine(id: string, over: Partial<Machine> = {}): Machine {
     platform: null,
     logins: null,
     runsInFlight: null,
+    agentsAtWork: null,
     selfUpdate: null,
     t3: null,
     pushes: null,

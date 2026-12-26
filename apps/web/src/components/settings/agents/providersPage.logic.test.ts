@@ -38,6 +38,7 @@ const machine = (over: Partial<Machine> = {}): Machine =>
     t3: { state: "connected", detail: null },
     clonesProjects: false,
     runsInFlight: 0,
+    agentsAtWork: 0,
     versionState: "same",
     ...over,
   }) as Machine;
