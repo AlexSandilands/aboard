@@ -37,14 +37,16 @@ const cannot = (what: string): never => {
 /** One recording of a drawing. */
 class SvgPen implements Pen {
   readonly shapes: Shape[] = [];
-  fillStyle: unknown = "#000";
-  strokeStyle: unknown = "#000";
+  fillStyle: unknown = "rgba(0,0,0,1)";
+  strokeStyle: unknown = "rgba(0,0,0,1)";
   lineWidth = 1;
   globalAlpha = 1;
   setLineDash(segments: number[]) {
     if (segments.length) cannot("a dashed line");
   }
   private d = "";
+  /** The path ends in a line, which a canvas would join to an arc. */
+  private inLine = false;
   private matrix = UNMOVED;
   private clipped: Shape["clip"] = null;
   private readonly saved: Array<() => void> = [];
@@ -72,12 +74,15 @@ class SvgPen implements Pen {
   }
   beginPath() {
     this.d = "";
+    this.inLine = false;
   }
   moveTo(x: number, y: number) {
     this.d += `M${short(x)} ${short(y)}`;
+    this.inLine = true;
   }
   lineTo(x: number, y: number) {
     this.d += `L${short(x)} ${short(y)}`;
+    this.inLine = true;
   }
   rect(x: number, y: number, w: number, h: number) {
     this.d += `M${short(x)} ${short(y)}h${short(w)}v${short(h)}h${short(-w)}z`;
@@ -85,17 +90,20 @@ class SvgPen implements Pen {
   arc(x: number, y: number, r: number, from: number, to: number, back = false) {
     if (Math.abs(to - from) < TAU)
       return back ? cannot("part of a circle backwards") : this.ellipse(x, y, r, r, 0, from, to);
+    if (this.inLine) cannot("a circle joined to a line");
     // SVG draws no arc that ends where it began: two halves make the circle.
     const [round, sweep] = [short(r), back ? 0 : 1];
     const half = (dx: number) => `a${round} ${round} 0 1 ${sweep} ${short(dx)} 0`;
     this.d += `M${short(x + r)} ${short(y)}${half(-2 * r)}${half(2 * r)}`;
   }
   ellipse(x: number, y: number, rx: number, ry: number, _turn: 0, from: number, to: number) {
+    if (this.inLine) cannot("an arc joined to a line");
     if (to <= from || to - from >= TAU) cannot("an ellipse that isn't an arc of one, forwards");
     const at = (a: number) => `${short(x + Math.cos(a) * rx)} ${short(y + Math.sin(a) * ry)}`;
     this.d += `M${at(from)}A${short(rx)} ${short(ry)} 0 ${to - from > Math.PI ? 1 : 0} 1 ${at(to)}`;
   }
   clip() {
+    if (this.clipped) cannot("a clip inside a clip");
     this.clipped = { d: this.d, matrix: this.matrix };
   }
   fill() {
@@ -104,7 +112,8 @@ class SvgPen implements Pen {
   stroke() {
     this.add(this.strokeStyle, this.lineWidth);
   }
-  createRadialGradient(_x0: number, _y0: number, r0: number, x: number, y: number, r: number) {
+  createRadialGradient(x0: number, y0: number, r0: number, x: number, y: number, r: number) {
+    if (x0 !== x || y0 !== y) cannot("a gradient around two points");
     const gradient: Gradient = { at: [x, y, r, r0], stops: [] };
     return Object.assign(gradient, {
       addColorStop: (at: number, colour: string) => void gradient.stops.push([at, colour]),
@@ -112,6 +121,9 @@ class SvgPen implements Pen {
   }
   private add(paint: unknown, width: number | null) {
     if (this.globalAlpha !== 1) cannot("with globalAlpha");
+    if (typeof paint === "string" ? !paint.startsWith("rgba(") : width !== null) {
+      cannot("a colour that isn't rgba(), or a line in a gradient");
+    }
     this.shapes.push({ d: this.d, paint: paint as Shape["paint"], width, matrix: this.matrix, clip: this.clipped });
   }
 }

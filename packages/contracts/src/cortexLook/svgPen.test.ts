@@ -97,6 +97,12 @@ describe("drawing as SVG", () => {
     ["a dashed line", (pen) => pen.setLineDash([3, 5])],
     ["with globalAlpha", (pen) => ((pen.globalAlpha = 0.5), pen.fill())],
     ["part of a circle backwards", (pen) => pen.arc(0, 0, 1, 0, 2, true)],
+    ["joined to a line", (pen) => (pen.lineTo(1, 1), pen.arc(0, 0, 1, 0, Math.PI * 2))],
+    ["joined to a line", (pen) => (pen.moveTo(1, 1), pen.arc(0, 0, 1, 0, 2))],
+    ["a clip inside a clip", (pen) => (pen.clip(), pen.clip())],
+    ["around two points", (pen) => pen.createRadialGradient(0, 0, 1, 2, 0, 5)],
+    ["isn't rgba()", (pen) => ((pen.fillStyle = "red"), pen.fill())],
+    ["a line in a gradient", (pen) => ((pen.strokeStyle = pen.createRadialGradient(0, 0, 1, 0, 0, 5)), pen.stroke())],
     ["an ellipse", (pen) => pen.ellipse(0, 0, 2, 1, 0, 0, Math.PI * 2)],
   ])("refuses what it can't draw: %s", (what, draw) => {
     expect(() => drawnAsSvg("t", draw)).toThrow(what);
