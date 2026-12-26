@@ -7,6 +7,7 @@ import { AppError } from "../../errors.ts";
 import { DUMP_ENTRIES } from "../../services/backup/files.ts";
 import { isBackupRepo, isFlatDump, machineFolders, writeRepoIndex } from "../../services/backup/repo.ts";
 import { childEnvironment } from "../childEnv.ts";
+import { endChild } from "../processTree.ts";
 import type { Logger } from "../util.ts";
 
 // Running git, and the clone of the backup repository: getting it, bringing it up to date, committing and pushing it, and
@@ -25,14 +26,25 @@ export interface GitResult {
   stdout: string;
   stderr: string;
 }
-/** `env` is set on top of the environment git otherwise gets. */
-export type RunGit = (args: string[], cwd: string, env?: Record<string, string>) => Promise<GitResult>;
+/**
+ * `env` is set on top of the environment git otherwise gets. Once `signal` aborts git is killed, and the call fails with
+ * the signal's reason when it has ended: until then it holds `cwd`, which Windows won't remove meanwhile.
+ */
+export type RunGit = (
+  args: string[],
+  cwd: string,
+  env?: Record<string, string>,
+  signal?: AbortSignal,
+) => Promise<GitResult>;
 
 // GIT_TERMINAL_PROMPT=0 makes a missing credential fail instead of waiting for input nobody will type. A parent's git config by environment (a Sail push guard, when
 // the board runs inside an agent's run) stays out of it, as it does for agents (childEnvironment).
-export const defaultRunGit: RunGit = (args, cwd, env) =>
+export const defaultRunGit: RunGit = (args, cwd, env, signal) =>
   new Promise((resolve, reject) => {
-    execFile(
+    signal?.throwIfAborted();
+    const stop = () => endChild(child);
+    // Not execFile's own `signal`: that answers as it kills git, before git has ended.
+    const child = execFile(
       "git",
       args,
       {
@@ -44,13 +56,35 @@ export const defaultRunGit: RunGit = (args, cwd, env) =>
         env: childEnvironment({ GIT_TERMINAL_PROMPT: "0", ...env }),
       },
       (error, stdout, stderr) => {
+        signal?.removeEventListener("abort", stop);
         if (!error) return resolve({ code: 0, stdout, stderr });
+        if (signal?.aborted) return reject(signal.reason as Error);
         if ((error as NodeJS.ErrnoException).code === "ENOENT") return reject(new Error("git was not found on PATH"));
         if (error.killed) return reject(new Error(`git ${args[0] ?? ""} timed out`));
         resolve({ code: typeof error.code === "number" ? error.code : 1, stdout, stderr });
       },
     );
+    signal?.addEventListener("abort", stop, { once: true });
   });
+
+/**
+ * `runGit` for work that `signal` stops: it starts no more git once it has aborted, and a call that was going then
+ * answers only when every other one has ended too, so work that ran several at once leaves none behind.
+ */
+export function stoppableGit(runGit: RunGit, signal: AbortSignal): RunGit {
+  const going = new Set<Promise<GitResult>>();
+  return async (args, cwd, env) => {
+    signal.throwIfAborted();
+    const run = runGit(args, cwd, env, signal);
+    going.add(run);
+    try {
+      return await run;
+    } finally {
+      going.delete(run);
+      if (signal.aborted) await Promise.allSettled(going);
+    }
+  };
+}
 
 /** "Back up: 2 tasks changed, 1 added" from `git status --porcelain` lines (task files sit in their board's folder). */
 export function commitMessage(changes: readonly string[]): string {

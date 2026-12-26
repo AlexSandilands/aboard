@@ -114,7 +114,7 @@ describe("activity.read: commits", () => {
         update: () => {},
         exec: operationExec(fixture.checkout, signal, Date.now() + 60_000),
       });
-      await expect(reading).rejects.toThrow("The operation was aborted");
+      await expect(reading).rejects.toThrow("stopped");
     } finally {
       unsubscribe("child_process", onChild);
     }

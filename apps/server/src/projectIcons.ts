@@ -1,7 +1,7 @@
 import type { IconCandidate } from "@repo/contracts";
 import { lstatSync, readdirSync, realpathSync } from "node:fs";
 import { basename, extname, isAbsolute, join, relative, sep } from "node:path";
-import { defaultRunGit, type RunGit } from "./integrations/backup/backup.ts";
+import { defaultRunGit, stoppableGit, type RunGit } from "./integrations/backup/backup.ts";
 
 // Images already in a project's folder, offered by the icon picker. The scan only lists; the picker fetches a file
 // and resizes it in the browser like an upload, so nothing is stored here.
@@ -38,13 +38,15 @@ function compareRanks(a: string, b: string): number {
   return nameA - nameB || depthA - depthB || (pathA < pathB ? -1 : pathA > pathB ? 1 : 0);
 }
 
-async function listWithGit(root: string, runGit: RunGit): Promise<string[] | null> {
+async function listWithGit(root: string, runGit: RunGit, signal?: AbortSignal): Promise<string[] | null> {
   try {
     // Tracked plus untracked files that aren't ignored, relative to `root` even when it is a sub-folder of the repo.
     const result = await runGit(["ls-files", "-z", "--cached", "--others", "--exclude-standard"], root);
     if (result.code !== 0) return null;
     return result.stdout.split("\0").filter(Boolean);
   } catch {
+    // A scan that was stopped isn't one git couldn't do, which is walked instead.
+    signal?.throwIfAborted();
     return null;
   }
 }
@@ -81,9 +83,15 @@ function listWithWalk(root: string): string[] {
 /**
  * The images in `root` the picker offers: png, jpeg, webp, gif, svg and ico files under 2 MB, icon-like names first,
  * at most 60. A git folder is listed by git, so ignored files are left out; any other folder is walked a few levels.
+ * Fails only when `signal` stops it.
  */
-export async function findIconCandidates(root: string, runGit: RunGit = defaultRunGit): Promise<IconCandidate[]> {
-  const listed = (await listWithGit(root, runGit)) ?? listWithWalk(root);
+export async function findIconCandidates(
+  root: string,
+  runGit: RunGit = defaultRunGit,
+  signal?: AbortSignal,
+): Promise<IconCandidate[]> {
+  const git = signal ? stoppableGit(runGit, signal) : runGit;
+  const listed = (await listWithGit(root, git, signal)) ?? listWithWalk(root);
   const found: IconCandidate[] = [];
   // Ranked before any stat, so a repo with thousands of images only touches the best few dozen.
   for (const path of listed.filter((p) => imageType(p)).sort(compareRanks)) {
@@ -106,13 +114,25 @@ const CACHE_MS = 10_000;
 const cache = new Map<string, { at: number; found: Promise<IconCandidate[]> }>();
 
 /** `findIconCandidates`, reused for a few seconds per folder. */
-export function findIconCandidatesCached(root: string, runGit?: RunGit): Promise<IconCandidate[]> {
-  const hit = cache.get(root);
-  if (hit && Date.now() - hit.at < CACHE_MS) return hit.found;
-  const found = findIconCandidates(root, runGit);
+export async function findIconCandidatesCached(
+  root: string,
+  runGit?: RunGit,
+  signal?: AbortSignal,
+): Promise<IconCandidate[]> {
+  for (;;) {
+    signal?.throwIfAborted();
+    const hit = cache.get(root);
+    if (!hit || Date.now() - hit.at >= CACHE_MS) break;
+    // Another caller's scan that was stopped isn't this one's answer: look again.
+    const found = await hit.found.catch(() => null);
+    if (found) return found;
+  }
+  const found = findIconCandidates(root, runGit, signal);
   cache.set(root, { at: Date.now(), found });
-  // A failed scan shouldn't be remembered.
-  found.catch(() => cache.delete(root));
+  // A scan that was stopped shouldn't be remembered.
+  found.catch(() => {
+    if (cache.get(root)?.found === found) cache.delete(root);
+  });
   return found;
 }
 
@@ -125,10 +145,15 @@ export interface IconFile {
  * The file behind a candidate path, or null. Only a path the scan lists is served, and its real path must still be
  * inside `root` (a folder in the path could be a link out), so a request can't read anything else on the machine.
  */
-export async function resolveIconFile(root: string, path: string): Promise<IconFile | null> {
+export async function resolveIconFile(
+  root: string,
+  path: string,
+  runGit?: RunGit,
+  signal?: AbortSignal,
+): Promise<IconFile | null> {
   const contentType = imageType(path);
   if (!contentType) return null;
-  const found = await findIconCandidatesCached(root);
+  const found = await findIconCandidatesCached(root, runGit, signal);
   if (!found.some((candidate) => candidate.path === path)) return null;
   try {
     const realRoot = realpathSync(root);

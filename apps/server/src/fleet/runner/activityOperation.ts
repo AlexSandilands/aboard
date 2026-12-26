@@ -13,8 +13,9 @@ import {
 import type { UsageService } from "../../services/usage.ts";
 import { defaultBranchOf } from "../../sail/worktrees.ts";
 import { isPlainFolder } from "../../services/projects.ts";
-import type { RunGit } from "../../integrations/backup/backup.ts";
+import { stoppableGit, type RunGit } from "../../integrations/backup/backup.ts";
 import { childEnvironment } from "../../integrations/childEnv.ts";
+import { endChild } from "../../integrations/processTree.ts";
 import { defineOperation, type MachineOperation } from "./operations.ts";
 
 // `activity.read` (docs/features/stats.md#commits): what was made in this machine's checkout of a project and what its
@@ -72,13 +73,16 @@ async function gitPipe(
 ): Promise<{ code: number; stdout: string; stderr: string }> {
   signal.throwIfAborted();
   const env = childEnvironment({ GIT_TERMINAL_PROMPT: "0" });
-  const opts = { cwd, env, signal, windowsHide: true } as const;
+  const opts = { cwd, env, windowsHide: true } as const;
   const a = spawn("git", first.args, opts);
   const b = second ? spawn("git", second, opts) : null;
   let stdout = "";
   let stderr = "";
   (b ?? a).stdout.setEncoding("utf8").on("data", (chunk: string) => (stdout += chunk));
-  for (const child of b ? [a, b] : [a]) {
+  const children = b ? [a, b] : [a];
+  const stop = () => children.forEach(endChild);
+  signal.addEventListener("abort", stop, { once: true });
+  for (const child of children) {
     child.stderr.setEncoding("utf8").on("data", (chunk: string) => (stderr += chunk));
     // The reader may stop early (an error): the writer's broken pipe is that, not a second failure.
     child.stdin.on("error", () => {});
@@ -97,6 +101,8 @@ async function gitPipe(
       child.on("close", (code) => resolve(code ?? 1));
     });
   const [firstCode, code] = await Promise.all([ended(a), b ? ended(b) : 0]);
+  signal.removeEventListener("abort", stop);
+  signal.throwIfAborted();
   if (failure) throw failure as Error;
   return { code: code || firstCode, stdout, stderr };
 }
@@ -176,11 +182,8 @@ export async function readCommits(input: {
   signal: AbortSignal;
 }): Promise<ActivityCommit[]> {
   const { cwd, since, signal } = input;
-  // A read that was stopped starts no more git: the runner may be closing, and its checkout be on its way out.
-  const runGit: RunGit = async (...args) => {
-    signal.throwIfAborted();
-    return input.runGit(...args);
-  };
+  // A read that was stopped leaves no git going: the runner may be closing, and its checkout be on its way out.
+  const runGit = stoppableGit(input.runGit, signal);
   const logs = await reflogs(cwd, runGit);
   /** Every entry made here, of all time, per branch, oldest first: what a squash is compared with. */
   const madeOf = new Map<string, Made[]>();
