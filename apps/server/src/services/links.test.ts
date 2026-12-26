@@ -187,6 +187,18 @@ describe("moving Review tasks to Done when their PR merges", () => {
       expect(codeBranch(s.tasks.summary(task.id), null, "github.com/acme/app")).toBeNull();
     });
 
+    it("isn't finished by any once its project has no repository, and says so", () => {
+      const { s, task, links, status, notes } = targeted();
+      s.links.remove(links[0]!.id, "user");
+      s.projects.update(task.projectId, { repository: null });
+      const link = s.links.add(task.id, { value: "https://github.com/acme/docs/pull/3" }, "agent");
+      s.links.setSnapshot(link.id, into("main"));
+      expect(status()).toBe("review");
+      const stored = s.links.get(link.id);
+      expect(stored.kind === "pr" && stored.snapshot?.tookWork).toBeUndefined();
+      expect(notes()[0]!.payload.text).toContain("the task's project has no repository");
+    });
+
     it("says so when only one of another repository merged", () => {
       const { s, task, links, status, notes } = targeted();
       s.links.remove(links[0]!.id, "user");

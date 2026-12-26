@@ -96,6 +96,27 @@ describe("the pull request opened in the place of a closed release", () => {
     expect(urls()).toEqual([pull(90), pull(91)]);
   });
 
+  it("is found merged though the next release is open already, linked or not", async () => {
+    for (const linkedFirst of [false, true]) {
+      const { epic, show, github, poll, urls, status } = setup();
+      github.open = { number: 92, url: pull(92) };
+      if (linkedFirst) show(epic.id, pull(92), {});
+      github.merges = [{ url: pull(91), mergedAt: at(7) }];
+      await poll();
+      expect(urls()).toContain(pull(91));
+      show(epic.id, pull(91), { state: "merged", mergedAt: at(7) });
+      expect(status()).toBe("done");
+    }
+  });
+
+  it("isn't taken for there because of a fork's open one from a branch of the same name", async () => {
+    const { epic, show, github, poll, urls } = setup();
+    show(epic.id, pull(95), { isCrossRepository: true });
+    github.open = { number: 91, url: pull(91) };
+    await poll();
+    expect(urls()).toContain(pull(91));
+  });
+
   it("isn't looked for on a branch the board made, nor for a finished epic or another repository's", async () => {
     const own = setup("epic/1-checkout");
     const done = setup();

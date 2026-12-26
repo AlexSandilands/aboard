@@ -658,8 +658,8 @@ describe("Merge ready PRs: into a target branch", () => {
       createRepos(t.db).holds.insert({ taskId: task.id, machineId: machine.id, heldAt: new Date().toISOString() });
       t.s.tasks.update(task.id, { autoReview: true }, "user");
       const review = (sha: string | undefined) => {
-        t.s.reviews.openRound(task.id, { trigger: "manual", actor: "agent" });
-        t.s.reviews.submit(task.id, { ...(sha ? { headSha: sha } : {}), findings: [] }, "reviewer");
+        const { round } = t.s.reviews.openRound(task.id, { trigger: "manual", actor: "agent" });
+        t.s.reviews.submit(task.id, { round, ...(sha ? { headSha: sha } : {}), findings: [] }, "reviewer");
       };
       review(headSha);
       t.setPr(task.id, { baseRef: targetBranch ?? "main" });
@@ -716,6 +716,26 @@ describe("Merge ready PRs: into a target branch", () => {
       await pass();
       expect(merged).toEqual([]);
       s.reviews.submit(task.id, { round: next.round, headSha: SHA_A, findings: [] }, "second");
+      tick();
+      setPr(task.id, { baseRef: "release/4", title: "read again" });
+      await pass();
+      expect(merged.map((m) => m.input.base)).toEqual(["release/4"]);
+    });
+
+    it("doesn't count a late review that names no round as one of the change against the new branch", async () => {
+      const { s, task, setPr, pass, merged, review } = locallyReviewed(SHA_A);
+      asOwner(() => s.tasks.update(task.id, { targetBranch: "release/4" }, "user", { byUser: true }));
+      setPr(task.id, { baseRef: "release/4" });
+      s.settings.update({ reviewMaxRounds: 5 });
+      // The round for the new branch came back without its commit, then the first reviewer's review comes in.
+      review(undefined);
+      const late = s.reviews.submit(task.id, { headSha: SHA_A, findings: [] }, "first");
+      expect(late).toMatchObject({ status: "submitted", headSha: SHA_A, roundNamed: false });
+      await pass();
+      expect(merged).toEqual([]);
+      review(SHA_A);
+      // Nor does another late one take back what a review that named its round said.
+      s.reviews.submit(task.id, { findings: [] }, "first");
       tick();
       setPr(task.id, { baseRef: "release/4", title: "read again" });
       await pass();

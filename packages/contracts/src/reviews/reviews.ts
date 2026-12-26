@@ -101,6 +101,11 @@ export const TaskReview = z.object({
    * repository's default branch. Unset for a round from before the board noted it.
    */
   targetBranch: z.string().nullable().optional(),
+  /**
+   * The submitted review named this round. One that didn't may be a late review of an earlier round, for another branch:
+   * its findings count, but not as a review against `targetBranch`.
+   */
+  roundNamed: z.boolean().optional(),
   summary: z.string().nullable(),
   /** Why the round failed or stalled. */
   error: z.string().nullable(),
@@ -325,7 +330,7 @@ export const ReviewFindingInput = z.object({
 export type ReviewFindingInput = z.infer<typeof ReviewFindingInput>;
 
 export const SubmitReviewInput = z.object({
-  /** Defaults to the latest pending or running round. */
+  /** Defaults to the latest pending or running round, or a new one; then it allows no merge into a named target. */
   round: z.number().int().positive().optional(),
   summary: z.string().optional(),
   headSha: z.string().trim().min(1).optional(),

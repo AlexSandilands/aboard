@@ -524,9 +524,9 @@ describe("restore", { timeout: DISK_TEST_TIMEOUT }, () => {
     }
   });
 
-  /** A task's local review rounds as they were before the branch each was compared with was noted. */
+  /** A task's local review rounds as they were before what each was compared with was noted. */
   const roundsBeforeTargets = (bundle: BoardDump["tasks"][number]) =>
-    bundle.task_reviews.map(({ target_branch: _tb, ...round }) => round);
+    bundle.task_reviews.map(({ target_branch: _tb, round_named: _rn, ...round }) => round);
 
   it("restores a dump from when the board kept where each automation was last on, without that", () => {
     const { s } = seed();

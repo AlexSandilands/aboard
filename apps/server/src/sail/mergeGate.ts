@@ -151,13 +151,16 @@ const sameCommit = (a: string, b: string): boolean => {
  */
 function localReviewElsewhere(services: Services, task: TaskSummary, branch: string, head: string): string | null {
   if (!isNamedTarget(taskTarget(task)) || !(task.autoReview ?? services.settings.get().autoReview)) return null;
-  const last = services.reviews.list(task.id).findLast((round) => round.status === "submitted");
+  const submitted = services.reviews.list(task.id).filter((round) => round.status === "submitted");
+  // One that didn't name its round may be a late one of an earlier round: only its findings count, before this.
+  const last = submitted.findLast((round) => round.roundNamed);
+  const again = "it needs another local review round (start_review), or your own merge";
+  if (!last && submitted.length > 0) return `its local review didn't say which round it was for: ${again}`;
   if (!last) {
     return services.reviews.effectiveAutoReview(task.id)
       ? "it has had no local review yet"
       : "it has had no local review, and one needs the task on a machine: start work on it there, turn local review off for it, or merge it yourself";
   }
-  const again = "it needs another local review round (start_review), or your own merge";
   if (!last.headSha) return `its local review didn't say which commit it read: ${again}`;
   if (!sameCommit(last.headSha, head)) {
     return `its local review read ${last.headSha.slice(0, 7)}, and the PR is at ${head.slice(0, 7)} now: ${again}`;

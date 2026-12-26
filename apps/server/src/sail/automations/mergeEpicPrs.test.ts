@@ -759,6 +759,16 @@ describe("merge into epic branch", () => {
       expect(opened).toMatchObject([{ repo: "acme/app", head: "develop" }]);
     });
 
+    it("isn't finished by any pull request once its project has no repository", () => {
+      const { s, epic, project, epicPr, mergeInto, status } = develop();
+      mergeInto(1);
+      s.projects.update(project.id, { repository: null });
+      epicPr(90, { state: "merged", mergedAt: at(5) });
+      expect(status()).toBe("review");
+      s.tasks.move(epic.id, { status: "done" }, "user");
+      expect(status()).toBe("done");
+    });
+
     it("follows its tasks' pull requests as they are read, linked and removed after the tasks are done", () => {
       const { s, task, epicPr, mergeInto, status } = develop();
       mergeInto(1);

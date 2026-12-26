@@ -484,7 +484,7 @@ to) never hold it back, except on github.com, which always counts (`holdsTasks`)
 still unknown, one merge mustn't finish a task whose other PR is open.
 
 A task with a target, its own, its epic's or its project's, finishes only when a PR merged into that branch, or straight into the default one
-(`reachedTarget` in `services/links.ts`), in the project's own repository; merged anywhere else, it stays in Review with a note saying where it went. A Done
+(`reachedTarget` in `services/links.ts`), in the project's own repository (a project that has lost its address has none, so then nothing finishes it but a person, except on a branch the board made); merged anywhere else, it stays in Review with a note saying where it went. A Done
 task whose code isn't on the default branch shows an info **on `<branch>`** mark on its card and panel, and a
 [follow-up](agent-handoff.md#follow-up-finished-tasks) starts from that branch (`codeBranch` in `delivery.ts`). Which branch that is was noted as the merge was first seen (`tookWork`), so changing
 the target later moves no mark. A merge from before that was noted counts only in the project's repository. It goes once

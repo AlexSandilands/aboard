@@ -9,8 +9,9 @@ import { WARM_INTERVAL_MS } from "./prPolling.ts";
 /**
  * Links the pull request somebody opened in the place of a closed one from an epic's branch that existed already. The
  * epic is Done when that one merges, and nothing else may ever look for it: Merge ready PRs opens none after its own was
- * closed on purpose, and does nothing where it is off. Run with each poll over the links it covers; an epic is asked
- * about at the warm interval, and only while its closed one has no successor.
+ * closed on purpose, and does nothing where it is off. Run with each poll over the links it covers; an epic with a closed
+ * one is asked about at the warm interval until it is Done. One that merged with all the epic's work comes first, also
+ * while a later release is open: that one says nothing of this epic any more.
  */
 export function createReleaseFinder(deps: {
   services: () => Pick<Services, "tasks" | "projects" | "links">;
@@ -25,39 +26,42 @@ export function createReleaseFinder(deps: {
     if (!repository || !isOfRepository(closed.ref, repository)) return;
     const ofProject = (l: TaskLink): l is RefPrLink =>
       l.kind === "pr" && l.ref !== null && isOfRepository(l.ref, repository);
-    /** The epic while it waits for another pull request from the branch, else null. */
+    /** The epic while it waits for its branch to be released, else null. */
     const waiting = () => {
       const epic = tasks.summary(closed.taskId);
       if (epic.kind !== "epic" || epic.status === "done" || epic.archivedAt !== null) return null;
       if (!epic.integrationBranchAdopted || epic.integrationBranch !== branch) return null;
-      const succeeded = epic.links.some(
-        (l) =>
-          ofProject(l) &&
-          (!l.snapshot ||
-            (l.snapshot.headRef === branch &&
-              l.snapshot.baseRef === l.snapshot.defaultBranch &&
-              (l.snapshot.state === "open" || l.snapshot.state === "draft"))),
-      );
-      return succeeded ? null : epic;
+      return epic;
     };
     const epic = waiting();
     if (!epic) return;
     const at = { host: closed.ref.host, repo: closed.ref.repo };
-    const open = await host.openPrFrom(at, branch);
-    let found = open?.url;
+    const work = tasks
+      .summaries({ projectId: epic.projectId, includeArchived: true })
+      .filter((t) => t.parent?.id === epic.id)
+      .flatMap((t) => t.links.filter(ofProject));
+    // One that merged before the last of the epic's work went in is an earlier release.
+    const lastIn = lastMergeInto(branch, work);
+    const releases = lastIn
+      ? (await host.mergesOf(at, branch)).filter((m) => Date.parse(m.mergedAt) >= Date.parse(lastIn))
+      : [];
+    const linked = (url: string) => epic.links.some((l) => l.url === url);
+    // The epic has the one that took its work so far, and waits for tasks still open, or for the next read of it.
+    if (releases.some((m) => linked(m.url))) return;
+    let found = releases.sort((a, b) => Date.parse(a.mergedAt) - Date.parse(b.mergedAt))[0]?.url;
     if (!found) {
-      // Merged before it was ever seen open. One from before the last of the epic's work went in is an earlier release.
-      const work = tasks
-        .summaries({ projectId: epic.projectId, includeArchived: true })
-        .filter((t) => t.parent?.id === epic.id)
-        .flatMap((t) => t.links.filter(ofProject));
-      const lastIn = lastMergeInto(branch, work);
-      if (!lastIn) return;
-      const since = (await host.mergesOf(at, branch)).filter((m) => Date.parse(m.mergedAt) >= Date.parse(lastIn));
-      found = since.sort((a, b) => Date.parse(a.mergedAt) - Date.parse(b.mergedAt))[0]?.url;
+      const openAlready = epic.links.some(
+        (l) =>
+          ofProject(l) &&
+          l.snapshot?.headRef === branch &&
+          l.snapshot.baseRef === l.snapshot.defaultBranch &&
+          !l.snapshot.isCrossRepository &&
+          (l.snapshot.state === "open" || l.snapshot.state === "draft"),
+      );
+      if (!openAlready) found = (await host.openPrFrom(at, branch))?.url;
     }
     // The epic's delivery may have changed, or one may have been linked, while the host was asked.
-    if (found && waiting()) links.add(epic.id, { value: found }, GITHUB_ACTOR);
+    if (found && !linked(found) && waiting()) links.add(epic.id, { value: found }, GITHUB_ACTOR);
   };
 
   return async (links, now) => {

@@ -95,7 +95,8 @@ the last submitted round reviewed and when (`reviewLines` in `mcp/format.ts`), s
 board's own reviewer's commit is read by the machine it runs on, which gives none when the worktree held anything
 uncommitted or moved on while it was read; then only the time is given. A round also notes the branch it was handed out to be compared with (`targetBranch`). A
 merge into a [named target branch](github-prs.md#target-branches) goes by both when Review PRs is off: after a push or a new target, the
-task needs another round, and with local review on it needs a first one also while it is on no machine to have it. A new problem in code an earlier round covered is minor
+task needs another round. Only a review that names its round counts for that (`TaskReview.roundNamed`): one that doesn't may be a late one of a
+round for the old branch, so the board keeps its findings and nothing else. With local review on, the task needs a first one also while it is on no machine to have it. A new problem in code an earlier round covered is minor
 there, unless it is serious and could happen in normal use. When fixes to the same code keep bringing rare cases, the
 reviewer suggests a simpler approach or raises a "Needs a person" finding. Sail's PR review uses the same skill, with FYI
 in place of minor ([Sail](sail.md)).

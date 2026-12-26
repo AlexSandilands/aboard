@@ -333,6 +333,7 @@ export function createReviewsService(
           status: "submitted",
           reviewer: actor,
           headSha: input.headSha ?? round.headSha,
+          roundNamed: input.round !== undefined,
           summary: input.summary?.trim() || null,
           error: null,
           updatedAt: now,

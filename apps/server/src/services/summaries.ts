@@ -106,11 +106,11 @@ export function epicMergeOf(repos: Repos, epic: TaskRecord, links: readonly Task
 
 /**
  * Whether a link is of the project's own repository, for a branch with an ordinary name (`develop`), which any other
- * repository may have too. A branch the board made has the epic's number in its name.
+ * repository may have too: with no repository, none is. A branch the board made has the epic's number in its name.
  */
 function ofProjectsRepository(repos: Repos, projectId: string): (link: TaskLink) => boolean {
   const repository = repos.projects.get(projectId)?.repository;
-  return (link) => !repository || (link.kind === "pr" && link.ref !== null && isOfRepository(link.ref, repository));
+  return (link) => !!repository && link.kind === "pr" && link.ref !== null && isOfRepository(link.ref, repository);
 }
 
 /** When the last of an epic's work merged into its branch; null for none. */

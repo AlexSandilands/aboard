@@ -173,14 +173,15 @@ export function createLinksService(
   /**
    * Whether a merged PR took the task's work where it goes: into its target branch (its own, its epic's or its
    * project's), or already into the default branch, in the project's own repository: another one has a `develop` or
-   * `main` too. With no target any merge completes the task, as does one into a base the board didn't read.
+   * `main` too, so a project that has none (any more) says of no merge that it is the one. Only a branch the board made
+   * tells by its name alone. With no target any merge completes the task, as does one into a base the board didn't read.
    */
   const reachedTarget = (taskId: string, ref: PolledPr["ref"] | null, snapshot: PrSnapshot | null): boolean => {
     const task = deps.tasks.summary(taskId);
-    const { branch } = taskTarget(task);
+    const { branch, boardMade } = taskTarget(task);
     if (branch === null) return true;
     const repository = repos.projects.get(task.projectId)?.repository;
-    if (repository && ref && !isOfRepository(ref, repository)) return false;
+    if (repository ? ref && !isOfRepository(ref, repository) : !boardMade) return false;
     if (!snapshot?.baseRef) return true;
     return snapshot.baseRef === branch || snapshot.baseRef === snapshot.defaultBranch;
   };
@@ -196,8 +197,12 @@ export function createLinksService(
     const pr = merged.find((l) => !elsewhere(l)) ?? merged[0];
     const into = `${pr!.snapshot?.baseRef ?? "a branch the board doesn't know"}${elsewhere(pr!) ? ` of ${pr!.ref.repo}` : ""}`;
     const text =
-      `PR #${pr!.ref.number} merged into ${into}, not into ${branch}, ${targetFrom(target)}, so the ` +
-      `task stays in Review. Move it to Done if that is where its work belongs, or open a pull request into ${branch}.`;
+      repository || target.boardMade
+        ? `PR #${pr!.ref.number} merged into ${into}, not into ${branch}, ${targetFrom(target)}, so the ` +
+          `task stays in Review. Move it to Done if that is where its work belongs, or open a pull request into ${branch}.`
+        : `PR #${pr!.ref.number} merged into ${into} of ${pr!.ref.repo}, but the task's project has no repository, so the ` +
+          `board can't tell whether that is where its work goes (${branch}, ${targetFrom(target)}). The task stays in ` +
+          "Review: move it to Done if it is.";
     if (repos.logbook.ofTypes([taskId], ["note"]).some((note) => note.payload.text === text)) return;
     deps.tasks.addNote(taskId, text, GITHUB_ACTOR);
   };
