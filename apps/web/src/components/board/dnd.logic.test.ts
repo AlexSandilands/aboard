@@ -4,6 +4,9 @@ import type { Lane } from "./board.logic";
 import {
   canDropIn,
   computeDrop,
+  drawnRects,
+  onTop,
+  stripUnderCard,
   containersAroundStuckLane,
   homeRowId,
   hitsAroundStuckLane,
@@ -396,5 +399,47 @@ describe("sortedLandingIndex", () => {
 
   it("counts the moved card as just updated", () => {
     expect(sortedLandingIndex(cell, card("t1", "2025-01-01"), "backlog", byUpdated, "2026-02-01")).toBe(0);
+  });
+});
+
+describe("strips", () => {
+  const box = (left: number, width: number, height = 200) => ({
+    left,
+    top: height ? 100 : 0,
+    right: left + width,
+    bottom: height ? 100 + height : 0,
+    width,
+    height,
+  });
+
+  it("leaves out droppables that aren't drawn: the cards in a strip", () => {
+    const rects = new Map([
+      ["card", box(80, 240)],
+      ["hidden", box(0, 0, 0)],
+    ]);
+    expect([...drawnRects(rects).keys()]).toEqual(["card"]);
+  });
+
+  it("finds the strip a keyboard drag stepped onto by its corner, and no full column", () => {
+    const rects = new Map([
+      ["backlog", box(20, 48)],
+      ["planned", box(80, 48)],
+      ["in_progress", box(140, 240)],
+    ]);
+    const cells = [...rects.keys()].map((id) => ({ id }));
+    expect(stripUnderCard(cells, rects, { left: 80, top: 100 })?.id).toBe("planned");
+    expect(stripUnderCard(cells, rects, { left: 20, top: 150 })?.id).toBe("backlog");
+    expect(stripUnderCard(cells, rects, { left: 20, top: 400 })).toBeNull();
+    expect(stripUnderCard(cells, rects, { left: 140, top: 100 })).toBeNull();
+  });
+
+  it("drops a card on top of the strip's column", () => {
+    const task = { id: "t", rowId: "p", status: "planned", projectId: "p", epicId: null } as const;
+    const drop = (status: TaskStatus, ids: string[]) =>
+      computeDrop({ task, target: { rowId: "p", status }, cellTaskIds: onTop("t", ids), overTaskId: null });
+    expect(drop("backlog", ["a", "b"])).toEqual({ kind: "move", status: "backlog", beforeId: "a" });
+    expect(drop("backlog", [])).toEqual({ kind: "move", status: "backlog" });
+    expect(drop("done", ["a"])).toEqual({ kind: "move", status: "done" });
+    expect(drop("planned", ["t", "b"])).toEqual({ kind: "noop" });
   });
 });

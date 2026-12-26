@@ -82,7 +82,8 @@ Starting blocked tasks automatically is the sail's job and reads `blocked`; noth
   it waits on, with an arrowhead at the blocked end. **Shift** draws the whole chain both ways, and each level
   further out is a little darker (`edgeColor`). Lines to a Done blocker are dashed and faint. A related card that
   isn't shown (in a collapsed column or lane, or filtered out) gets a short stub toward its column or lane with
-  its number. Selecting a card softens its lines. The overlay takes no pointer events and scrolls with the board.
+  its number. One in a column shrunk to a [strip](board-layout.md#narrow-strips) gets a line to its row's piece of the
+  strip, shared by all the related cards in there (`shownEnd`). Selecting a card softens its lines. The overlay takes no pointer events and scrolls with the board.
   It measures the cards when the focus or the tasks change, again on resize (in the same frame, so the lines keep
   up as the board reflows), when cards are added or removed, once 350 ms later as cards settle, at the end of a
   board transition, and, with the priority lane pinned, as the board scrolls. While the focus card itself isn't on
@@ -126,6 +127,6 @@ Starting blocked tasks automatically is the sail's job and reads `blocked`; noth
 | `apps/server/src/mcp/tools/tasks.ts`, `mcp/format.ts`  | The arguments, and how relations render for agents                      |
 | `packages/contracts/src/derive.ts`                     | `isBlocked`                                                             |
 | `apps/web/src/components/board/dependencies.logic.ts`  | Chain traversal, picker candidates, colours and curve geometry (tested) |
-| `apps/web/src/components/board/DependencyLines.tsx`    | The overlay: hover and Shift, measuring, stubs, the fade after a board transition |
+| `apps/web/src/components/board/DependencyLines.tsx`    | The overlay: hover and Shift, measuring, stubs, ends in strips, the fade after a board transition |
 | `apps/web/src/components/board/TaskCard.tsx`           | The lock                                                                |
 | `apps/web/src/components/task/RelationsSection.tsx`    | The panel section and picker                                            |

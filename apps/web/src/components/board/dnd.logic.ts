@@ -1,4 +1,6 @@
+import type { UniqueIdentifier } from "@dnd-kit/core";
 import type { TaskStatus, TaskSummary } from "@repo/contracts";
+import { STRIP_WIDTH } from "./columnStrips.logic";
 import { findRow, PRIORITY_ROW_ID, replaceRowCells, STATUS_ORDER, type Lane } from "./board.logic";
 
 /** The card as the drop rules see it: where it shows, and where it belongs. */
@@ -309,3 +311,44 @@ export function sortedLandingIndex(
   const index = others.findIndex((other) => compare(moved, other) < 0);
   return index < 0 ? others.length : index;
 }
+
+/**
+ * The measured droppables a drag can reach. The cards of a column shrunk to a strip stay mounted but aren't drawn, so
+ * they measure as nothing at the window's corner, where the nearest-corner fallback would find them.
+ */
+export function drawnRects<R extends { width: number; height: number }>(
+  rects: ReadonlyMap<UniqueIdentifier, R>,
+): Map<UniqueIdentifier, R> {
+  return new Map([...rects].filter(([, rect]) => rect.width > 0 && rect.height > 0));
+}
+
+/** Whether a cell of this width is drawn as a strip. A pixel over, for rounding under browser zoom. */
+export const isStripWidth = (width: number) => width > 0 && width <= STRIP_WIDTH + 1;
+
+/**
+ * The strip a keyboard drag was just stepped onto: the card's top left corner is put on the strip's. A strip is so much
+ * narrower than the card that its corners are no nearer than the next column's, so nearest corners can't tell.
+ */
+export function stripUnderCard<T extends { id: UniqueIdentifier }>(
+  containers: ReadonlyArray<T>,
+  rects: ReadonlyMap<UniqueIdentifier, Rect & { width: number }>,
+  card: { left: number; top: number },
+): T | null {
+  const near = (container: T) => {
+    const rect = rects.get(container.id);
+    return (
+      rect !== undefined &&
+      isStripWidth(rect.width) &&
+      Math.abs(rect.left - card.left) <= 2 &&
+      card.top >= rect.top - 2 &&
+      card.top < rect.bottom
+    );
+  };
+  return containers.find(near) ?? null;
+}
+
+/** A cell's cards with the dropped one first: a drop on a strip shows no slots to choose from, so it goes on top. */
+export const onTop = (taskId: string, cellTaskIds: ReadonlyArray<string>) => [
+  taskId,
+  ...cellTaskIds.filter((id) => id !== taskId),
+];

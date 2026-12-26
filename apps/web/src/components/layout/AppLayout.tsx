@@ -11,6 +11,7 @@ import {
 import { TaskPanel } from "~/components/task/TaskPanel";
 import { TaskWindow } from "~/components/task/TaskWindow";
 import { boardTransitionRunning } from "~/lib/boardMotion";
+import { roomChanged } from "~/lib/slide";
 import { taskHomeIsPanel } from "~/lib/windowZoom";
 import { useBoards } from "~/state/boards";
 import { taskToMarkRead } from "~/state/connection.logic";
@@ -78,17 +79,24 @@ export function AppLayout() {
   useEffect(() => {
     boardMounted = true;
   }, []);
+  // A task opened onto a board with no panel open gets none behind its window: it closes back onto its card.
+  const panelShown = panelId !== null && !(inWindow && taskId && !taskHomeIsPanel(taskId));
+  const panelClosing = !taskId;
+  // After the panel's own layout effect, which starts its slide.
+  useLayoutEffect(() => {
+    roomChanged();
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- the panel coming or going is the trigger
+  }, [panelShown, panelClosing]);
 
   return (
     <>
       <MarkNotificationsRead taskId={taskId} />
       <MemoBoard />
-      {/* A task opened onto a board with no panel open gets none behind its window: it closes back onto its card. */}
-      {panelId && !(inWindow && taskId && !taskHomeIsPanel(taskId)) ? (
+      {panelId && panelShown ? (
         <TaskPanel
           taskId={panelId}
           inWindow={inWindow}
-          closing={!taskId}
+          closing={panelClosing}
           slideIn={!restored}
           onClose={() => void closeTask()}
           onClosed={() => setClosingId(null)}

@@ -39,6 +39,24 @@ export function dropAnimation(): DropAnimation | null {
   };
 }
 
+/**
+ * A card dropped on a column strip has no slot to settle into (its own isn't drawn), so it shrinks away under the
+ * pointer instead.
+ */
+export function stripDropAnimation(): DropAnimation | null {
+  if (prefersReducedMotion()) return null;
+  return async ({ dragOverlay }) => {
+    // The card itself, inside the overlay dnd-kit moves. The class is the sign that it is landing (`isDragging`).
+    dragOverlay.node.classList.add("is-dropping");
+    const card = dragOverlay.node.firstElementChild ?? dragOverlay.node;
+    await card.animate([{}, { opacity: 0, transform: "scale(0.6)" }], {
+      duration: 150,
+      easing: EASE_OUT,
+      fill: "forwards",
+    }).finished;
+  };
+}
+
 const FLIP_ANIMATION_ID = "card-flip";
 
 let pending: CardSnapshot | null = null;

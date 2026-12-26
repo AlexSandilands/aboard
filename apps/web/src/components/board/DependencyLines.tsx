@@ -1,16 +1,18 @@
 import { taskLabel } from "@repo/contracts";
-import type { Project, TaskSummary } from "@repo/contracts";
+import type { Project, TaskStatus, TaskSummary } from "@repo/contracts";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { onBoardTransitionEnd } from "~/lib/boardMotion";
 import { useAppearance } from "~/state/ui";
 import { isInPriorityLane } from "./board.logic";
+import { cellKey } from "./dnd.logic";
 import {
   arrowPath,
   curvePath,
   dependencyEdges,
   edgeColor,
   edgeGeometry,
+  sameBox,
   stubDirection,
   type Box,
   type DependencyEdge,
@@ -32,8 +34,8 @@ interface Layout {
 /**
  * Lines between the card under the pointer (or the open one) and the cards it blocks and is blocked by: green to
  * what finishing it unblocks, red to what it waits on. Holding Shift draws the whole chain both ways, each level
- * further out a little darker. Related cards that aren't shown (in a collapsed column or lane, or filtered out)
- * get a short stub toward where they are.
+ * further out a little darker. A card in a column shrunk to a strip has its lines drawn to the strip. Related cards that
+ * aren't shown (in a collapsed column or lane, or filtered out) get a short stub toward where they are.
  *
  * The overlay sits inside the scrolling content, so scrolling carries it along; it measures the cards' boxes when
  * the focus, the tasks or the content's size change, and, with the priority lane pinned, as the board scrolls (the
@@ -44,6 +46,8 @@ export function DependencyLines({
   container,
   tasks,
   projects,
+  rows,
+  strips,
   priorityLane,
   pinnedLane,
   selectedTaskId,
@@ -53,6 +57,10 @@ export function DependencyLines({
   container: HTMLElement | null;
   tasks: ReadonlyArray<TaskSummary>;
   projects: ReadonlyArray<Project>;
+  /** The row each shown card is in, by task id. */
+  rows: ReadonlyMap<string, string>;
+  /** The columns shrunk to strips. */
+  strips: ReadonlyArray<TaskStatus>;
   /** The priority lane is shown, above every project: its cards sit before the first lane. */
   priorityLane: boolean;
   /** The priority lane is pinned: its cards stay put while the content scrolls, so scrolling moves them in it. */
@@ -118,7 +126,7 @@ export function DependencyLines({
       const origin = root.getBoundingClientRect();
       const boxes = new Map<string, Box>();
       for (const id of wanted) {
-        const el = root.querySelector(`[data-task-card="${CSS.escape(id)}"]`);
+        const el = shownEnd(root, id, strips, rows.get(id), byId.get(id)?.status);
         if (!el) continue;
         const r = el.getBoundingClientRect();
         boxes.set(id, { left: r.left - origin.left, top: r.top - origin.top, width: r.width, height: r.height });
@@ -179,7 +187,8 @@ export function DependencyLines({
       window.clearTimeout(settle);
       measureRef.current = null;
     };
-  }, [container, wanted, pinnedLane]);
+    // Opening a strip shows and hides cards without adding or removing them, so it measures again by itself.
+  }, [container, wanted, pinnedLane, strips, rows, byId]);
 
   // Drawn where the cards now are before the first frame shows them, then faded in.
   useEffect(
@@ -217,6 +226,7 @@ export function DependencyLines({
         const style = { opacity: settled ? opacity * 0.6 : opacity };
         const key = `${edge.blockerId}>${edge.blockedId}`;
         if (from && to) {
+          if (sameBox(from, to)) return null;
           const geometry = edgeGeometry(from, to);
           return (
             <g key={key} style={style}>
@@ -261,6 +271,24 @@ export function DependencyLines({
       })}
     </svg>
   );
+}
+
+/**
+ * What a line to a task ends on: its card, or the face of the strip its card is in. That card is mounted and not drawn,
+ * or isn't there at all when its cell is collapsed to its first few. Null when the board shows neither.
+ */
+function shownEnd(
+  root: HTMLElement,
+  taskId: string,
+  strips: ReadonlyArray<TaskStatus>,
+  rowId: string | undefined,
+  status: TaskStatus | undefined,
+): Element | null {
+  const card = root.querySelector(`[data-task-card="${CSS.escape(taskId)}"]`);
+  if (card && card.getClientRects().length > 0) return card;
+  if (card) return card.closest("[data-board-cell]")?.querySelector("[data-strip-face]") ?? null;
+  if (!rowId || !status || !strips.includes(status)) return null;
+  return root.querySelector(`[data-strip-face="${CSS.escape(cellKey(rowId, status))}"]`);
 }
 
 /** A short line out of a card, ending in a dot and the number of the card it leads to. */
