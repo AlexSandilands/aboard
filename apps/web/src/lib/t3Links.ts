@@ -1,4 +1,5 @@
 import { isWebUrl } from "~/components/task/links.logic";
+import { desktopBridge } from "~/lib/desktopBridge";
 import {
   t3BrowserThreadUrl,
   t3DesktopThreadUrl,
@@ -29,8 +30,18 @@ export function t3LinkTargets(
   return { primary: desktop, secondary: browser };
 }
 
-/** Web URLs open in a new tab, app deep links (t3code://) in place. */
+/**
+ * Whether a link opens as a new window. A web URL does. An app deep link (t3code://) opens in place in a browser, where a
+ * new tab would stay behind empty. The desktop app hands a new window to the system without opening one, while a link in
+ * place starts a navigation of the page that the shell has to cancel, after which the page's zoom could jump.
+ */
+const opensNewWindow = (href: string) => isWebUrl(href) || desktopBridge() !== null;
+
+/** The props of an anchor to a web URL or an app deep link; `openHref` is the same for a button. */
+export const linkProps = (href: string) =>
+  opensNewWindow(href) ? { href, target: "_blank", rel: "noreferrer" } : { href };
+
 export function openHref(href: string) {
-  if (isWebUrl(href)) window.open(href, "_blank", "noreferrer");
+  if (opensNewWindow(href)) window.open(href, "_blank", "noreferrer");
   else window.location.assign(href);
 }

@@ -10,6 +10,7 @@ import {
   type TaskLink,
   type TicketSystem,
 } from "@repo/contracts";
+import { linkProps } from "~/lib/t3Links";
 import {
   CircleCheckIcon,
   CircleDashedIcon,
@@ -69,7 +70,6 @@ import {
   hostnameOf,
   ISSUE_STATE,
   isClaudeArtifactUrl,
-  isWebUrl,
   groupLinks,
   CHECKS_WAIT_WHY,
   prReviewLine,
@@ -114,9 +114,6 @@ export const LINK_KIND_ICON: Record<TaskLink["kind"], FC<{ className?: string }>
 export function UrlIcon({ url, className }: { url: string; className?: string }) {
   return isClaudeArtifactUrl(url) ? <ClaudeAI className={className} /> : <GlobeIcon className={className} />;
 }
-
-/** Anchor props: web URLs open in a new tab, app deep links (t3code://) in place. */
-export const linkProps = (href: string) => (isWebUrl(href) ? { href, target: "_blank", rel: "noreferrer" } : { href });
 
 /** Removes a link from the task, which shows at once. */
 export function useRemoveTaskLink(taskId: string) {

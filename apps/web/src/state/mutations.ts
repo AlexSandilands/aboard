@@ -783,7 +783,7 @@ export const useUpdateSailEngine = () =>
     order: () => "sail-engine",
   }));
 
-/** Lets machines suggest improvements to an automation (Improve automations' opt-in), or stops them. */
+/** Lets machines suggest improvements to an automation (Dream's opt-in), or stops them. */
 export const useSetImprove = () =>
   useAtOnce<{ automation: string; improve: boolean }, void>(
     "Couldn't change whether machines suggest improvements",

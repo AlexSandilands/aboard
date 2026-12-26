@@ -200,7 +200,7 @@ describe("a cloud server's services", () => {
   it("takes the switches of what its machines run, which is every built-in", async () => {
     const { services } = withTask();
     const on = (key: string) => services.sail.setScope("board", null, key, { mode: "on" });
-    // Improve automations included: each machine reviews its own runs (suggestions.md#the-improve-automation).
+    // Dream included: each machine reviews its own runs (suggestions.md#dream).
     for (const key of [SAIL_START_PLANNED, SAIL_REVIEW_PRS, SAIL_FIX_PRS, SAIL_ORCHESTRATE, SAIL_IMPROVE]) {
       expect(await codeOf(() => on(key))).toBeUndefined();
     }

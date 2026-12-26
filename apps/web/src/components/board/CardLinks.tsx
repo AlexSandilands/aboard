@@ -30,7 +30,7 @@ import { prReviewLine } from "~/components/task/links.logic";
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "~/components/ui/menu";
 import { Spinner } from "~/components/ui/spinner";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
-import { t3LinkTargets } from "~/lib/t3Links";
+import { linkProps, t3LinkTargets } from "~/lib/t3Links";
 import { cn } from "~/lib/utils";
 import { useChecksWait } from "~/hooks/useChecksWait";
 import { useDialogs } from "~/state/ui";
@@ -253,7 +253,7 @@ export function ThreadButton({
   return (
     <Tooltip>
       <TooltipTrigger
-        render={<a href={target.href} aria-label={target.label} className={chipClassName} {...linkHandlers} />}
+        render={<a {...linkProps(target.href)} aria-label={target.label} className={chipClassName} {...linkHandlers} />}
       >
         <T3Icon />
         {status ? <span aria-hidden className={cn("size-1.5 shrink-0 rounded-full", status.dot)} /> : null}

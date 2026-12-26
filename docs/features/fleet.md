@@ -1214,7 +1214,7 @@ app with `resolveRunOn` too (`components/task/runOn.logic.ts`).
   `movedAway`).
 - **What the board shows.** The task panel's chip beside Status picks the machine before the task starts: a menu of
   the project's (or epic's) default, **No machine** ("Stays on the board until you choose one"), **Any machine**, then
-  the machines under **Ready** with the project's folder there, **Needs setting up** ("Set up…", with a reason only when there is one more specific) and
+  the machines under **Ready** with the project's folder there, **Needs setting up** (a **Set up…** button, with a reason only when there is one more specific) and
   **Can't be reached**, each with its note. Once held it is the hold ("On devbox", "devbox · offline") with Pull back
   and [Reassign](#reassigning-a-task) in its popover; the popover says whether a held task has started there
   (`heldSinceText`). On a started task no machine has, the menu lists the machines alone under "Goes there as soon as you
@@ -1229,7 +1229,10 @@ app with `resolveRunOn` too (`components/task/runOn.logic.ts`).
   `runOnOptions` / `runOnGroups` in `runOn.logic.ts`.
 - **Setting up from the menu.** Picking a machine under Needs setting up opens the Set up dialog
   (`components/task/RunOnSetUp.tsx`) with a line saying what happens next; the choice is saved only once the folder is
-  set, and Cancel keeps the old one. A clone takes a while, so the choice waits in memory (`PendingRunOn`, in the app
+  set, and Cancel keeps the old one. Until the machine's projects are read the dialog says it is asking; when they can't
+  be, or don't have this project, it says why with **Try again** (`setUpProblem`, `SetUpWaiting`). The form itself, here and
+  from a project's Folder row, does the same while the machine is away or its list can't be read again (`setUpBlocked`): what was typed stays, and nothing can
+  be saved or cloned. Picking the current machine again drops a choice still waiting for a clone (`pickOutcome`). A clone takes a while, so the choice waits in memory (`PendingRunOn`, in the app
   shell) and is saved once the machine reports the folder ready; a clone that fails or is cancelled drops it with a
   toast. Closing the tab before then drops it too.
 - **A machine that can't be reached** greys the chip and the card's prefix, and the panel says since when, with Try
@@ -2321,7 +2324,7 @@ on. Cortex refuses before asking while that last status says off. A status is re
 after the owner turns it on again Cortex still refuses; the machine refuses on its own as soon as the owner turns it
 off.
 
-The switches keep transcripts from being read from elsewhere (`POST /fleet/transcript`), and an Improve run sent to the
+The switches keep transcripts from being read from elsewhere (`POST /fleet/transcript`), and a Dream run sent to the
 machine reads its sessions that way too (`get_session_transcript`), so it is refused like anyone else. What they don't
 stop is what the board shows about each session on its card: the hourly activity report (`activity.read`) sends their
 token counts, and `POST /fleet/links/status` each linked session's status and title (Claude Code's name for it, which

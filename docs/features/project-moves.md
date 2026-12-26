@@ -62,7 +62,7 @@ the board's counter (`counters.task_number`, and a machine's own counter for `#E
 task's number may still be named in a commit or a note there. A task whose number is taken gets the board's next one and
 keeps the old one in `tasks.moved_from_json` (`TaskSummary.movedFrom`):
 
-- its card shows a **was #12 on Main** badge, and the task panel shows the same beside its number;
+- the task panel shows **was #12 on Main** beside its number (the card doesn't: on every card of a moved project it is noise);
 - `get_task` says "Was #12 on the board "Main" until it moved here with its project on …";
 - the command palette finds it by the old number.
 

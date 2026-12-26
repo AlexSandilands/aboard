@@ -165,7 +165,7 @@ agent itself only reads the pull request and reports its findings; Sail posts th
 
 Review PRs can have more than one agent review each pull request, each on its own model, since different models catch
 different things. Each reviewer reviews on its own and posts its own review, named after its provider and model
-("… Sail review · Claude Code · opus"), and keeps its own rounds.
+("… Sail review · Claude Code · claude-opus-5-5"), and keeps its own rounds.
 
 - **Reviewers** is a table of them, in order: each row's model, its rounds (Review PRs' own, or 1 to review each PR
   once and then leave the loop), and whether it reviews **Every PR** or only **On request**. Drag a row's grip to
@@ -318,7 +318,7 @@ server of your own (a custom automation whose tools or slots name one) goes to t
 that has it, unless the automation chose one for itself; with two that have it, the first in the Providers list. With none, it
 fails and names the server. The board never installs the server: set it up in that
 provider's CLI on the machine yourself. Codex runs every kind of run: a scheduled
-custom agent with no task (the board guards its pushes as it does a task's), the board reviewer, and the runs that read text anyone can write: Orchestrate, Improve automations, a custom automation's
+custom agent with no task (the board guards its pushes as it does a task's), the board reviewer, and the runs that read text anyone can write: Orchestrate, Dream, a custom automation's
 untrusted check items (the board serves those their tools) and PR review. For those the model
 picker shows a warning on Codex: it can't keep its file reads inside its folder, so text in a pull request, a CI log,
 an issue or a task's notes could make it leak local files into what it writes. Codex counts like any other provider
@@ -517,9 +517,10 @@ same section. It clears the flag and nothing else: the run stays as it was and S
 unlike Retry it can't repeat something that already took effect (such as posting a second review). A new problem on
 the task flags it again.
 
-## Improve automations
+## Dream
 
-**Improve automations** audits how agents did and suggests changes to the text they run with. It is off until you
+**Dream** looks back over how agents did and suggests changes to the text they run with. While it runs, Sail says
+**Dreaming**. (It was called Improve automations; its settings and history are the same.) It is off until you
 switch it on, and it looks only at the automations you choose: on an automation's page, switch on **Let machines
 suggest improvements** (off by default, on any automation that starts an agent, yours included).
 
@@ -527,23 +528,31 @@ It runs once a week (**Day** and **Time**, Monday 07:00 by default) in each proj
 each machine that ran one of those automations there over the last **Look back** days (7). Each machine reviews its
 own runs: its run sees only the Sail runs and session transcripts of that machine, never another's. It reads review
 rounds and findings, failed or retried runs, blocked steps, stalls and agents' notes, looks closer at the few tasks that
-went worst, and at their session transcripts only when the notes don't say why. Then it suggests at most **Most
-suggestions per run** (3) rewrites of those automations' prompts and the skills agents run with (**May suggest changes
-to** narrows that to skills or prompts). You decide each one under **Settings → Skills → Suggested changes**
-([Suggested changes](settings.md#suggested-changes)). It never edits anything itself: its only tools besides reading are
-`suggest_change` and an attention request, and a suggestion over the limit, for another automation's prompt, or for a
-kind of target you didn't allow, is dropped. A machine that ran none of the automations you chose gets no run, so an
-idle week costs nothing.
+went worst, and at their session transcripts only when the notes don't say why. It also reads the prompts and skills
+themselves, side by side. It looks for:
+
+- the same mistake made in several runs;
+- instructions that say the same thing twice, or contradict each other;
+- instructions that are out of date, where a run or a later instruction shows it.
+
+Then it suggests at most **Most suggestions per run** (3) changes to those automations' prompts and the skills agents
+run with (**May suggest changes to** narrows that to skills or prompts). You decide each one under **Settings → Skills →
+Suggested changes** ([Suggested changes](settings.md#suggested-changes)). It never edits anything itself: its only tools
+besides reading are `suggest_change` and an attention request. A suggestion with no evidence is refused, and one over
+the limit, for another automation's prompt, or for a kind of target you didn't allow, is dropped. A machine that ran
+none of the automations you chose gets no run, so an idle week costs nothing.
 
 Its skill is built in, so it can't run without it and quietly propose nothing. The skill keeps suggestions few and lean:
 
-- each one cites the tasks that show the problem: at least two, or one that cost a failed run or a blocked task;
+- each one cites what shows the problem: at least two tasks or runs (a run with no task counts too), one that failed
+  or left a task blocked, or the lines themselves, quoted, where they repeat, contradict each other or were replaced
+  by a later one;
 - it rewrites or deletes the sentence that caused the problem rather than adding one, and a suggestion that makes
   the text longer says why in its first line;
 - one behaviour per suggestion, no generic advice ("be careful"), the target's own wording and layout kept;
 - with weak evidence it suggests nothing, which is a good week.
 
-To use your own rules instead, pick a skill under **Improve skill**. If the board no longer has that skill the run
+To use your own rules instead, pick a skill under **Dream skill**. If the board no longer has that skill the run
 fails and says which skill it couldn't read, instead of running without one; pick another, or **Built-in**.
 
 Its handover remembers what it suggested, so the next run sees whether you accepted it and whether the problem went

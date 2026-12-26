@@ -192,7 +192,7 @@ and Review PRs, which takes only Auto or Headless, keeps its own runner when the
 from the most specific scope that sets it, else the board's agent default, else the automation's built-in default
 (`readRunnerOptions(config, board)` falls back the same way). The model isn't one of them: it is set on each automation's page ([Models](#models)), and a custom automation's
 Model field defaults to Inherit. A run with no
-task (Improve automations, a scheduled custom automation) and a custom agent given extra tools are always headless, whatever
+task (Dream, a scheduled custom automation) and a custom agent given extra tools are always headless, whatever
 the board's runner, so a board default of T3 Code can't make them fail.
 
 Review rounds, comment rounds and the fix threshold were engine settings (`prReviewRounds`, `prCommentRounds`,
@@ -776,8 +776,10 @@ head>`, ignoring case): when the file differs, or the PR touches a file it names
   `fyi`). `renderReview` builds one review from it: the summary under `📋 <displayName> Sail review`
   (`prReviewHeader`, from `BRAND`), points with no place in the diff and the FYI ones in the body, and the rest as
   inline comments starting with `📋 <displayName> Sail · <severity>`. Both name who wrote the review, from the
-  provider and model the run recorded (`reviewerLabel`): `📋 <displayName> Sail review · Claude Code · opus` and
-  `📋 <displayName> Sail · Claude Code · opus · <severity>`, so a PR with several reviewers shows whose each
+  provider and model the run recorded (`reviewerLabel`): `📋 <displayName> Sail review · Claude Code · claude-opus-5-5` and
+  `📋 <displayName> Sail · Claude Code · claude-opus-5-5 · <severity>`. The model is the full name the agent's own output
+  gives for the one that was asked for (`usedModel` in `usage/runUsage.ts`, kept by `keepUsage` as the run's
+  `RunnerResult.usedModel`); an output that names none, or none that fits, leaves the name asked for (`opus`). So a PR with several reviewers shows whose each
   point is; a run that recorded no provider posts them plain. The reply parsers match by prefix, so the label changes
   nothing they read. `ctx.gitHosts.postReview` (GitHub's `GitHost`, `githubHost.ts`) sends it
   with the `gh` token as a GraphQL `addPullRequestReview` with `event: COMMENT`: it can never approve or request
@@ -1408,14 +1410,14 @@ branches**, always on with it, for epics with integration delivery ([epics](epic
   `epic-pr-body:<linkId>:<hash of the body>` changes exactly when the body does, so nothing in it is a time. A closed
   epic PR is left alone. Nothing in Sail merges it.
 
-**Improve automations** (`improve_automations`, #133; `automations/improveAutomations.ts`). Needs an agent, is in the
+**Dream** (`improve_automations`, #133; `automations/improveAutomations.ts`). Needs an agent, is in the
 Upkeep group and is off until switched on. It reviews only the automations whose page has **Let machines suggest
 improvements** switched on (off by default; on every automation that starts an agent, built-in or custom). Weekly
 (`weekday`, `time`), per project, Cortex sends a task-less headless agent to each machine that ran one of those
 automations in the window, and that agent sees only that machine's runs and sessions. It audits their runs, failures
 and review rounds and writes at most `maxSuggestions` Suggestions, to those automations' prompts and the board's skills,
 through `suggest_change`; nothing changes until the owner accepts one in Settings › Skills › Suggested changes. The design, tools and
-cap are in [suggestions.md](suggestions.md#the-improve-automation). Its `improve` operation defaults to the Deep tier.
+cap are in [suggestions.md](suggestions.md#dream). Its `improve` operation defaults to the Deep tier.
 
 **Orchestrate** (`orchestrate`, #138; `automations/orchestrate.ts`). Needs an agent and is off until switched on.
 The built-in version of the T3 Code "babysitter" threads: a scheduled agent per project that keeps its work moving. The server
@@ -2140,7 +2142,7 @@ the editor too: it runs as you and can do anything you can, such as approve PRs 
 comes from anyone who can comment, so it should check who wrote it) and a switch ("I've read the script above and I understand it runs on my machine as me"), which
 **Import** waits for. It also offers the
 file in `AUTOMATION_EXAMPLES` (`automationExamples.ts`). The "Improve prompts and skills" example that was here is now the built-in
-[Improve automations](suggestions.md#the-improve-automation); a copy someone imported is an ordinary custom automation and is unaffected.
+[Dream](suggestions.md#dream); a copy someone imported is an ordinary custom automation and is unaffected.
 
 An imported copy of the old **Review repo PRs** check script keeps working until deleted; Review PRs'
 [other people's PRs](#other-peoples-prs) does the same as a built-in.
@@ -2188,10 +2190,10 @@ with that error.
   still unreachable when the ten minutes end. A board restart during the wait fails the run like any run a restart
   strands.
 - **`label`** is what the run is, short, and leaves the task's number out: "Review PRs · PR #73 round 1",
-  "Fix PRs · PR #73", "Start planned", "<custom name>", "Improve automations". Each automation supplies it, and the runner
+  "Fix PRs · PR #73", "Start planned", "<custom name>", "Dream". Each automation supplies it, and the runner
   names the session with `sailSessionName(label, task)`. A run on a task is `#<n> <task title> · Sail:
 <label>` (the title cut to about 60 characters with `…`, the automation part never cut), the task first like a
-  thread started by hand, so the useful part survives a truncated sidebar. A run with no task (Improve automations, Orchestrate,
+  thread started by hand, so the useful part survives a truncated sidebar. A run with no task (Dream, Orchestrate,
   a scheduled or item-driven custom agent) is `Sail · <label>`, and `Sail session` without a label. That
   one name is the session link's label, `claude --name` and the T3 thread's title (`TaskThreadInput.title`, default
   the task's number and title). `isSailSessionName` still recognises the old `Sail · ` prefix, so session
@@ -2207,7 +2209,7 @@ with that error.
 - **`workspace`**: `{ baseRef }` starts a new branch from that ref (default: the default branch); `{ branch }`
   starts from an existing branch, such as a pull request's, and the agent pushes back to it. The default
   branch is refused either way, except for a read-only run, which can't push.
-- **No task.** A run with no task (Improve automations, a scheduled custom agent) is headless only: its CLI in an empty temporary folder that is
+- **No task.** A run with no task (Dream, a scheduled custom agent) is headless only: its CLI in an empty temporary folder that is
   removed afterwards, with no worktree and no session link. T3 Code and `nudge` fail for it. An editing one (a
   scheduled custom agent) gets the [task-less push guard](#a-run-with-no-task), on every provider.
 - **`shape`**: the request's entry in `REQUEST_SHAPES`, which the
@@ -2340,7 +2342,7 @@ and keeps every server on an edit run; it runs such automations anyway, with the
   model preferred another; with none that has them, it fails with the reason. Codex runs every request: edits (a scheduled one too, behind the [task-less push guard](#a-run-with-no-task)), the
   structured operations on the user's own input (the [board reviewer](local-review.md#the-board-reviewer)), the
   no-tools ones (the settings Ask, GitHub [issue import](issue-import.md)) and those that read text anyone
-  can write (PR review, Orchestrate, Improve automations, a custom automation's untrusted check items, project
+  can write (PR review, Orchestrate, Dream, a custom automation's untrusted check items, project
   checklists), with its [notes](#lockdown-notes), like any other provider. Antigravity runs them all too, fully locked down,
   every one [over ACP](#the-acp-driver). The Copilot CLI's driver runs only edit and plain read-only runs, and the board doesn't
   offer it. Every operation goes through the shared
@@ -2349,7 +2351,7 @@ and keeps every server on an edit run; it runs such automations anyway, with the
   `structuredRun.ts`).
 - **Needs.** What a run needs comes from its request shape (`REQUEST_SHAPES`, contracts `requestShapes.ts`, through
   `runNeeds`): the board reviewer needs `outputSchema` and `readOnly` (isolated read-only, for the user's own diff); Ask
-  needs `outputSchema` and `noTools`; PR review, Orchestrate and Improve automations need `outputSchema`, `untrusted`
+  needs `outputSchema` and `noTools`; PR review, Orchestrate and Dream need `outputSchema`, `untrusted`
   and `runTools` (the board serves them their tools, so they need no tool rules); a GitHub issue import needs
   `noTools`, `outputSchema` and `untrusted` (its text is in the prompt), and a ticket import `userMcp` instead of
   `noTools` (it reads through the user's own MCP servers). A run asks `userMcp` when its `tools` name an MCP server
@@ -2607,7 +2609,7 @@ mcp_servers.stub.tools.get_ticket.approval_mode="approve"` listed only `mcp__stu
 
 Every Antigravity run goes over the Agent Client Protocol: `agy acp`, a JSON-RPC conversation on stdio, with the board
 as the client. The read-only and no-tools runs (the board reviewer, Ask, issue import, project checklists,
-PR review, Orchestrate, Improve automations, untrusted check items) are held apart from the user's setup; an edit (a
+PR review, Orchestrate, Dream, untrusted check items) are held apart from the user's setup; an edit (a
 task run, a PR fix, an automation's agent) works in its worktree with the user's own setup and keeps a conversation
 they can reopen ([Edits](#acp-edits)).
 
@@ -2848,7 +2850,7 @@ and tool rules of one CLI's syntax ([ADR 0013](../decisions/0013-board-served-ru
   the agent passes, and with a project a tool that changes the board (anything not in `READ_TOOLS` in `mcp/runTools.ts`) refuses a
   task outside it. It may also name `start_task_session(task, note)`, the run-only tool that asks the board for a new
   session on a task in the project ([Task sessions](#task-sessions), [ADR 0018](../decisions/0018-run-tools-may-ask-the-board.md)).
-  Orchestrate, Improve automations and untrusted check items each have their set (`ORCHESTRATE_BOARD_TOOLS`,
+  Orchestrate, Dream and untrusted check items each have their set (`ORCHESTRATE_BOARD_TOOLS`,
   `IMPROVE_BOARD_TOOLS`, `CHECK_ITEM_BOARD_TOOLS`). A tool the board adds is in none of them until it is placed:
   `mcp.test.ts` fails until each registered tool is in a set or on its list of tools no run that reads untrusted text
   is served.
@@ -3051,7 +3053,7 @@ each with what it needs from the provider and a default that is a tier or inheri
 | Board reviewer (`boardReviewer`)                | standard | structured output, isolated read-only                                                                            |
 | PR review (`prReview`)                          | standard | structured output, untrusted lockdown, run tools                                                                 |
 | Orchestrate (`orchestrate`)                     | standard | structured output, untrusted lockdown, run tools                                                                 |
-| Improve automations (`improve`)                 | deep     | structured output, untrusted lockdown, run tools                                                                 |
+| Dream (`improve`)                               | deep     | structured output, untrusted lockdown, run tools                                                                 |
 | Custom agents on a task (`customTask`)          | inherit  | edit                                                                                                             |
 | Custom agents without a task (`customDetached`) | light    | nothing                                                                                                          |
 | Issue import (`issueImport`)                    | light    | structured output, untrusted lockdown (and no tools for a GitHub issue, the user's own MCP servers for a ticket) |
@@ -3381,7 +3383,7 @@ Links from before the feature was called Sail (`/settings/autopilot`, `#autopilo
 The fields are a form generated from the automation's `fields`: a switch, number, text, 24-hour time or select per
 field, and for `skill` the review skill picker (built-in skill plus skills found on disk; a skill is stored as a
 `ReviewSkillRef`, and an unset one is the built-in skill, labelled with the field's `builtinLabel` when it has one,
-such as Improve automations' own skill). The board's fields are edited in the detail, as above; where an automation runs in
+such as Dream's own skill). The board's fields are edited in the detail, as above; where an automation runs in
 each project is its **Where it runs** table. A project has no form for its own config: a value already stored for a
 project still applies over the board's, so the detail lists such projects under **Projects' own settings**
 (`ProjectsOwnSettings`), each with **Clear own settings** (it saves the scope's config as empty, which the
