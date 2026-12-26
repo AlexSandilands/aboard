@@ -81,8 +81,8 @@ export function createGitHosts(hosts: readonly GitHost[]): GitHosts {
 /**
  * What a Sail action may do on a git host, as the user's signed-in account: post a review, resolve review
  * threads Sail answered, merge a task's PR into its epic's integration branch (checkSailMergeTarget), merge
- * a task flagged for auto-merge into the default branch through merge_task_pr's own path (mergeAutoMergeTask: the
- * flag and the gate are checked there, so no automation can merge any other PR into the default branch), and open and
+ * a task flagged for auto-merge into its target branch, or the default one, through merge_task_pr's own path
+ * (mergeAutoMergeTask: the flag and the gate are checked there, so no automation can merge any other PR), and open and
  * describe the epic's draft PR (never merge it). Each call goes to the host the PR or repository is on.
  */
 export interface GitHostActions {
@@ -92,12 +92,14 @@ export interface GitHostActions {
   /** Merges the PR, with the method the repository allows (a merge commit if it can), and says which. */
   mergeIntoEpicBranch(link: TaskLink, input: EpicMergeInput): Promise<{ method: MergeMethod }>;
   /**
-   * Merges the one open PR of a task flagged for auto-merge into the default branch, as merge_task_pr does (mergeTaskPr:
-   * it refuses, with the reason, a task that isn't flagged or isn't ready), at `expectedHeadOid`. Moves it to Done.
+   * Merges the one open PR of a task flagged for auto-merge into its target branch, or with none into the default
+   * branch, as merge_task_pr does (mergeTaskPr: it refuses, with the reason, a task that isn't flagged or isn't ready),
+   * at `expectedHeadOid`. `mayMerge` says why Sail may not merge it, given whether the base is the default branch as the
+   * host has it just before the merge. Moves the task to Done.
    */
   mergeAutoMergeTask(
     taskId: string,
-    input: { expectedHeadOid: string; via: string },
+    input: { expectedHeadOid: string; via: string; mayMerge: (toDefault: boolean) => string | null },
     actor: string,
   ): Promise<MergeTaskPrResult>;
   /** Reads a PR link again now and stores it (after a merge moved its base); never throws. */

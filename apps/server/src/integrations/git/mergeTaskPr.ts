@@ -3,6 +3,7 @@ import {
   approvalBlockReason,
   EPIC_BRANCH_PREFIX,
   taskLabel,
+  taskTarget,
   pickMergeMethod,
   type MergeMethod,
   type TaskSummary,
@@ -11,6 +12,7 @@ import { headSeenSince, isPrLink, notMergeable, type PrLink } from "../../sail/m
 import { AppError } from "../../errors.ts";
 import type { Services } from "../../services/types.ts";
 import type { GitHosts } from "./gitHosts.ts";
+import { targetFrom } from "../../services/targets.ts";
 import { AlreadyMergedError, type PrMerges } from "./prMerge.ts";
 
 export interface MergeTaskPrResult {
@@ -31,8 +33,8 @@ const refuse = (task: TaskSummary, why: string) =>
  * - `ready`: its one open PR passes the gate (notMergeable) and nothing else is in the way;
  * - `wait`: something that passes by itself or by an agent's work (a review, checks, a conflict to fix, an approving
  *   review GitHub requires);
- * - `yours`: something only the user can settle (an account that can't merge, two open PRs, a fork, a PR into an epic's
- *   branch on a task that isn't in that epic). `link` is the PR it is about, when there is one.
+ * - `yours`: something only the user can settle (an account that can't merge, two open PRs, a fork, a PR into another
+ *   branch than the task's target). `link` is the PR it is about, when there is one.
  */
 export type AutoMergeVerdict =
   | { kind: "ready"; link: PrLink; headOid: string; base: string }
@@ -61,13 +63,16 @@ export function autoMergeVerdict(
       link: null,
     };
   }
-  if (task.integrationBranch) {
+  const target = taskTarget(task);
+  if (target.source === "epic") {
     return {
       kind: "yours",
-      reason: `its epic delivers through ${task.integrationBranch}, and Sail merges its pull request there`,
+      reason: `its epic delivers through ${target.branch}, and Sail merges its pull request there`,
       link: null,
     };
   }
+  /** Where it goes, by name when somebody named it: only the host knows the default branch's for sure. */
+  const into = target.branch ?? "the default branch";
   // Every PR not yet merged or closed, unpolled ones included, so a second open PR is never left behind.
   const unfinished = task.links.filter(
     (l): l is PrLink => isPrLink(l) && l.snapshot?.state !== "merged" && l.snapshot?.state !== "closed",
@@ -76,7 +81,7 @@ export function autoMergeVerdict(
   if (unfinished.length > 1) {
     return {
       kind: "yours",
-      reason: `it has ${unfinished.length} open pull requests linked; only a lone one is merged into the default branch`,
+      reason: `it has ${unfinished.length} open pull requests linked; only a lone one is merged into ${into}`,
       link: null,
     };
   }
@@ -86,17 +91,24 @@ export function autoMergeVerdict(
   if (snapshot?.isCrossRepository === true) {
     return {
       kind: "yours",
-      reason: `PR #${link.ref.number} comes from a fork; only branches from the repository itself are merged into the default branch`,
+      reason: `PR #${link.ref.number} comes from a fork; only branches from the repository itself are merged into ${into}`,
       link,
     };
   }
-  // The gate's base check is the host's here: mergeIntoDefaultBranch refuses any base but the default branch.
+  if (target.branch && snapshot?.baseRef && snapshot.baseRef !== target.branch) {
+    return {
+      kind: "yours",
+      reason: `PR #${link.ref.number} goes into ${snapshot.baseRef}, but ${targetFrom(target)} is ${target.branch}. Change its base to that`,
+      link,
+    };
+  }
+  // With no target named, the base check is the host's: mergeIntoTarget then refuses any base but the default branch.
   const timing = { now, headSince: headSeenSince(link, services.links.prChanges([link.id]).get(link.id)) };
   const reason = notMergeable(
     services,
     task,
     link,
-    snapshot?.baseRef ?? "",
+    target.branch ?? snapshot?.baseRef ?? "",
     services.sail.runsForTask(task.id, 200),
     timing,
   );
@@ -104,7 +116,7 @@ export function autoMergeVerdict(
   // notMergeable passed, so the snapshot is there with a head and a base.
   const { headOid, baseRef } = snapshot as { headOid: string; baseRef: string };
   // The host would refuse it (it isn't the default branch), as a failed merge that says nothing of the epic.
-  if (baseRef.startsWith(EPIC_BRANCH_PREFIX)) {
+  if (!target.branch && baseRef.startsWith(EPIC_BRANCH_PREFIX)) {
     return {
       kind: "yours",
       reason: `PR #${link.ref.number} goes into ${baseRef}, but the task isn't in an epic that delivers through that branch`,
@@ -125,24 +137,30 @@ export function autoMergeVerdict(
 }
 
 /**
- * merge_task_pr (docs/features/github-prs.md#merge_task_pr), and Merge ready PRs' Into main
- * (sail/automations/mergeEpicPrs.ts): merges a task's one open PR into the default branch, the only way the board
- * merges there without the user clicking. Only for a task the user flagged for auto-merge, and only once
- * autoMergeVerdict says it is ready. The host's fresh read then checks the PR still targets the default branch and
- * still has the head that was checked (`expectedHeadOid` when the caller checked one earlier). The merge moves the
- * task to Done. `via` names the caller in the task's note. A task a machine holds is merged here too, under the same
+ * merge_task_pr (docs/features/github-prs.md#merge_task_pr), and Merge ready PRs outside epics
+ * (sail/automations/mergeIntoMain.ts): merges a task's one open PR into its target branch, or with none into the default
+ * branch, the only way the board merges there without the user clicking. Only for a task the user flagged for
+ * auto-merge, and only once autoMergeVerdict says it is ready. The host's fresh read then checks the PR still goes into
+ * the task's target and still has the head that was checked (`expectedHeadOid` when the caller checked one earlier).
+ * `mayMerge` is Sail's switches: why it may not merge, asked with whether the base is the default branch, as the host
+ * says at that moment. The merge moves the task to Done. `via` names the caller in the task's note. A task a machine holds is merged here too, under the same
  * checks. `busy` (merge_task_pr's, not Sail's, whose own run is what is at work) refuses a task something is at work
  * on (mergeBusy.ts), with what that is.
  */
 export async function mergeTaskPr(
   deps: {
     services: Services;
-    merges: Pick<PrMerges, "mergeIntoDefaultBranch">;
+    merges: Pick<PrMerges, "mergeIntoTarget">;
     hosts: Pick<GitHosts, "resolve" | "forHost">;
     busy?: (taskId: string) => string | null;
   },
   taskId: string,
-  input: { method?: MergeMethod | undefined; expectedHeadOid?: string; via?: string },
+  input: {
+    method?: MergeMethod | undefined;
+    expectedHeadOid?: string;
+    via?: string;
+    mayMerge?: (toDefault: boolean) => string | null;
+  },
   actor: string,
 ): Promise<MergeTaskPrResult> {
   const { services, merges, hosts } = deps;
@@ -191,14 +209,16 @@ export async function mergeTaskPr(
   const via = input.via ?? "merge_task_pr";
   let already = false;
   try {
-    await merges.mergeIntoDefaultBranch(link, {
+    await merges.mergeIntoTarget(link, {
       base: baseRef,
       headOid,
       method,
       // Judged once more after the host's last read, on this PR at this head: auto-merge switched off, or the task
       // gaining another PR or something at work, while the host answered stops the merge.
-      stillAllowed: () => {
+      stillAllowed: (toDefault) => {
         const current = services.tasks.summary(taskId);
+        const off = input.mayMerge?.(toDefault);
+        if (off) throw refuse(current, off);
         const again = autoMergeVerdict(services, current, Date.now(), mayMerge);
         if (again.kind !== "ready") throw refuse(current, again.reason);
         if (again.link.id !== link.id || again.headOid !== headOid || again.base !== baseRef || !samePr(again)) {

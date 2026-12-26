@@ -11,13 +11,16 @@ import {
   type PrRef,
   type TaskLink,
   type TaskSummary,
+  isNamedTarget,
+  taskLabel,
+  taskTarget,
 } from "@repo/contracts";
 import { describeUnresolved } from "../integrations/git/prMerge.ts";
 import type { Services } from "../services/types.ts";
 import { reviewerAtHeadLabel, taskPrReviewsAtHead } from "./prReviewers.ts";
 
-// The gate every board-made merge passes: Sail's into an epic's branch (automations/mergeEpicPrs.ts) and
-// merge_task_pr's into the default branch (mcp/tools/merge.ts).
+// The gate every board-made merge passes: Sail's into an epic's branch (automations/mergeEpicPrs.ts), and a flagged
+// task's into its target branch or the default one (automations/mergeIntoMain.ts, merge_task_pr in mcp/tools/merge.ts).
 
 export type PrLink = Extract<TaskLink, { kind: "pr" }> & { ref: PrRef };
 
@@ -90,7 +93,8 @@ const reviewPrsOn = (services: Services, task: TaskSummary): boolean => {
  *   moment after a push): 10 minutes, or 1 in a repository known to have no CI (`checksWait`), and GitHub says it merges cleanly. With required checks, `checks` is their verdict
  *   alone (an optional check that is still running or failing is in `optionalChecks` and doesn't hold a merge back,
  *   as in GitHub's merge box); with none required, every check counts. GitHub's own `mergeState` backs that up: blocked
- *   (a required check not reported yet, say) holds the merge back unless it is only a required review.
+ *   (a required check not reported yet, say) holds the merge back unless it is only a required review;
+ * - a branch somebody named isn't another open task's own.
  */
 export function notMergeable(
   services: Services,
@@ -105,6 +109,7 @@ export function notMergeable(
   if (task.status !== "review") return "it isn't in Review";
   if (!snapshot || snapshot.state !== "open") return `PR #${link.ref.number} isn't open and ready for review`;
   if (snapshot.baseRef !== branch) return `PR #${link.ref.number} doesn't target ${branch}`;
+  if (snapshot.baseRefGone) return `${branch}, the branch PR #${link.ref.number} goes into, was deleted`;
   if (!snapshot.headOid) return `PR #${link.ref.number} has no head commit yet`;
   if (task.review) {
     if (reviewIsInProgress(task.review, services.reviews.effectiveAutoReview(task.id))) {
@@ -165,6 +170,11 @@ export function notMergeable(
     return snapshot.mergeable === "conflicting"
       ? `PR #${link.ref.number} conflicts with ${branch}`
       : "GitHub hasn't said it merges cleanly yet";
+  }
+  // Checked as the target was set too, but the branch may have become another task's since.
+  if (isNamedTarget(taskTarget(task))) {
+    const other = services.tasks.taskOnBranch(branch, task.projectId);
+    if (other) return `${branch} is the branch ${taskLabel(other)}'s own work is on, and that task is still open`;
   }
   return null;
 }

@@ -99,7 +99,10 @@ export function deliveryHintApplies(
  */
 export const SAIL_MERGE_EPIC_PRS = "merge_epic_prs";
 
-/** The start of the dedupe key of every run recording why a task can't merge into main by itself; it merges nothing. */
+/**
+ * The start of the dedupe key of every run recording why a flagged task can't merge by itself, into the default branch
+ * or its target; it merges nothing.
+ */
 export const MAIN_HOLD_KEY_PREFIX = "main-hold:";
 
 /**

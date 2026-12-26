@@ -1,3 +1,4 @@
+import { asOwner } from "../test/signIn.ts";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
@@ -397,11 +398,27 @@ describe("merge_task_pr", () => {
     expect(merges()).toEqual([]);
   });
 
-  it("never merges into a branch other than the default branch", async () => {
+  it("merges into the task's target branch, and into no other", async () => {
+    const task = await reviewTask({ autoMerge: true, pr: { baseRefName: "release" } });
+    asOwner(() => h.services.tasks.update(task.id, { targetBranch: "develop" }, "user", { byUser: true }));
+    const wrong = await call("merge_task_pr", { task: `#${task.number}` });
+    expect(wrong.isError).toBe(true);
+    expect(wrong.text).toContain("PR #7 goes into release, but its target branch is develop. Change its base to that");
+    expect(merges()).toEqual([]);
+    asOwner(() => h.services.tasks.update(task.id, { targetBranch: "release" }, "user", { byUser: true }));
+    const result = await call("merge_task_pr", { task: `#${task.number}` });
+    expect(result.text).toContain("into release with a squash merge");
+    expect(merges()).toHaveLength(1);
+    expect(h.services.tasks.summary(task.id).status).toBe("done");
+  });
+
+  it("never merges into a branch other than the default branch without a target", async () => {
     const task = await reviewTask({ autoMerge: true, pr: { baseRefName: "release" } });
     const result = await call("merge_task_pr", { task: `#${task.number}` });
     expect(result.isError).toBe(true);
-    expect(result.text).toContain("merge_task_pr only merges into the default branch");
+    expect(result.text).toContain(
+      "The PR targets release, not the default branch (main), and the task has no target branch of its own",
+    );
     expect(merges()).toEqual([]);
   });
 

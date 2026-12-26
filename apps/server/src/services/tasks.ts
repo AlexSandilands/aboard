@@ -508,6 +508,8 @@ export function createTasksService(
       };
     },
 
+    taskOnBranch: (branch, projectId) => taskRef(taskOnBranch(repos, branch, projectId) ?? undefined),
+
     resolveId(ref) {
       const task = lookUp(ref);
       if (!task || task.deletedAt !== null) throw missing(ref);

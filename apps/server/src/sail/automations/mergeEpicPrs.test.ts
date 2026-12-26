@@ -657,32 +657,52 @@ describe("the epic's PR when opening it fails", () => {
 });
 
 describe("the default-branch guard", () => {
-  it("refuses the default branch, a branch that isn't an epic's, and a retargeted PR", () => {
-    const ok = { base: BRANCH, expectedBase: BRANCH, defaultBranch: "main" };
+  const epicTarget = { branch: BRANCH as string | null, source: "epic" as const };
+
+  it("refuses the default branch, a branch that isn't the task's epic's, and a retargeted PR", () => {
+    const ok = { base: BRANCH, expectedBase: BRANCH, defaultBranch: "main", target: epicTarget };
     expect(() => checkSailMergeTarget(ok)).not.toThrow();
     expect(() => checkSailMergeTarget({ ...ok, base: "main" })).toThrow(MergeTargetError);
-    expect(() => checkSailMergeTarget({ base: "main", expectedBase: "main", defaultBranch: "main" })).toThrow(
-      /never merges into the default branch/,
+    expect(() => checkSailMergeTarget({ ...ok, base: "main", expectedBase: "main" })).toThrow(
+      /never merges .* into the default branch/,
     );
+    // The epic's branch became the default one.
+    expect(() => checkSailMergeTarget({ ...ok, defaultBranch: BRANCH })).toThrow(/never merges .* into the default/);
     expect(() => checkSailMergeTarget({ ...ok, base: "release", expectedBase: "release" })).toThrow(
-      /only merges into an epic's integration branch/,
+      /release isn't the branch of the task's epic/,
     );
+    // An epic/ branch is no licence by its name: it has to be this task's epic's.
+    expect(() => checkSailMergeTarget({ ...ok, base: "epic/2-other", expectedBase: "epic/2-other" })).toThrow(
+      /isn't the branch of the task's epic/,
+    );
+    expect(() => checkSailMergeTarget({ ...ok, target: { branch: BRANCH, source: "task" } })).toThrow(MergeTargetError);
     expect(() => checkSailMergeTarget({ ...ok, base: "epic/2-other" })).toThrow(/now merges into/);
+    expect(() => checkSailMergeTarget({ ...ok, baseExists: false })).toThrow(/no longer exists/);
     expect(() => checkSailMergeTarget({ ...ok, defaultBranch: null })).toThrow(/default branch/);
   });
 
-  it("lets merge_task_pr's path into the default branch only, and nowhere else", () => {
-    const main = { base: "main", expectedBase: "main", defaultBranch: "main", into: "default" as const };
+  it("lets a flagged task into its named target, or with none into the default branch, and nowhere else", () => {
+    const into = "target" as const;
+    const none = { branch: null, source: "repository" as const };
+    const main = { base: "main", expectedBase: "main", defaultBranch: "main", target: none, into };
     expect(() => checkSailMergeTarget(main)).not.toThrow();
-    // An epic's branch or any other isn't the default branch, so this path refuses it.
-    expect(() => checkSailMergeTarget({ ...main, base: BRANCH, expectedBase: BRANCH })).toThrow(
-      /only merges into the default branch/,
-    );
-    expect(() => checkSailMergeTarget({ ...main, base: "release", expectedBase: "release" })).toThrow(MergeTargetError);
+    for (const base of [BRANCH, "release"]) {
+      expect(() => checkSailMergeTarget({ ...main, base, expectedBase: base })).toThrow(/not the default branch/);
+    }
     expect(() => checkSailMergeTarget({ ...main, base: "release" })).toThrow(/now merges into release/);
     expect(() => checkSailMergeTarget({ ...main, defaultBranch: null })).toThrow(/default branch/);
     // Without `into`, the default branch stays out of reach.
-    expect(() => checkSailMergeTarget({ ...main, into: undefined })).toThrow(/never merges into the default/);
+    expect(() => checkSailMergeTarget({ ...main, into: undefined })).toThrow(/never merges .* into the default/);
+
+    for (const source of ["task", "project"] as const) {
+      const named = { ...main, base: "release", expectedBase: "release", target: { branch: "release", source } };
+      expect(() => checkSailMergeTarget(named)).not.toThrow();
+      expect(() => checkSailMergeTarget({ ...named, base: "main", expectedBase: "main" })).toThrow(/goes into release/);
+      expect(() => checkSailMergeTarget({ ...named, base: "main" })).toThrow(/now merges into main/);
+      expect(() => checkSailMergeTarget({ ...named, baseExists: false })).toThrow(/no longer exists/);
+      expect(() => checkSailMergeTarget({ ...named, defaultBranch: null })).toThrow(/default branch/);
+    }
+    expect(() => checkSailMergeTarget({ ...main, target: epicTarget })).toThrow(/its epic's branch/);
   });
 
   it("fails the run, flagged, when GitHub's guard refuses", async () => {

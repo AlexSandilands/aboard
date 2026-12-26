@@ -270,7 +270,7 @@ type MergeReadyConfig = z.infer<typeof schema>;
 
 /**
  * Merge ready PRs (docs/guide/sail.md#merge-ready-prs; the key is still merge_epic_prs from when it only merged
- * into epic branches). Two targets:
+ * into epic branches). Three targets:
  * - Into epic branches, always on with it: for each epic delivered through an integration branch, merges a task's PR
  *   into the branch once `notMergeable` finds nothing in the way, with a merge commit if the repository allows one,
  *   else a squash, else a rebase (mergeIntoEpicBranch). Once per PR and head commit. A PR waiting for an approving
@@ -278,14 +278,17 @@ type MergeReadyConfig = z.infer<typeof schema>;
  *   task and notifies. The merge moves the task
  *   to Done, which unblocks what waits on it. It also opens a draft PR from the branch into the default branch once a
  *   task has merged, links it on the epic, and keeps its description listing the tasks. It never merges that PR.
- * - Into main, with `intoMain` on (off by default): tasks the user flagged for auto-merge, through merge_task_pr's own
- *   rules and merge (mergeIntoMain.ts), one PR at a time per repository.
+ * - Into a target branch somebody named for the task or its project (contracts' `taskTarget`), always on with it: tasks
+ *   the user flagged for auto-merge, through merge_task_pr's own rules and merge (mergeIntoMain.ts), one PR at a time per
+ *   repository.
+ * - Into main, with `intoMain` on (off by default): the same for tasks that go into the repository's default branch,
+ *   whether nobody named a branch or somebody named that one.
  */
 export const mergeEpicPrs = defineAutomation({
   key: SAIL_MERGE_EPIC_PRS,
   title: "Merge ready PRs",
   description:
-    "Merges a task's PR once it's reviewed, green and mergeable: into its epic's branch when the epic has one, and into main for tasks you flagged Auto-merge, if you switch that on.",
+    "Merges a task's PR once it's reviewed, green and mergeable: into its epic's branch when the epic has one, and for tasks you flagged Auto-merge, into their target branch, or into main if you switch that on.",
   needsAgent: false,
   needsRepo: true,
   group: "prs",
@@ -297,11 +300,11 @@ export const mergeEpicPrs = defineAutomation({
       kind: "boolean",
       tier: "essential",
       help: "Only tasks flagged Auto-merge. Off by default.",
-      info: "Also merges the PRs of tasks flagged Auto-merge into main once they're ready, one at a time per repository. Off: only epic branches.",
+      info: "Also merges the PRs of tasks flagged Auto-merge into main, the default branch, once they're ready, one at a time per repository. Off: only epic branches, and other target branches somebody set. A task whose target branch is main needs this on too.",
     },
   ],
   defaults: { intoMain: false } satisfies MergeReadyConfig,
-  // Into main is read per task (intoMainOn), so an epic's own setting counts as well as the project's.
+  // Into main is read per task (mergeSwitchOff), so an epic's own setting counts as well as the project's.
   check: ({ services, projects, now }) =>
     projects.flatMap(({ project }): Candidate[] => {
       const tasks = services.tasks.summaries({ projectId: project.id });

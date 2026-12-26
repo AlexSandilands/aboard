@@ -425,18 +425,19 @@ export interface EpicMergeInput {
   headOid: string;
 }
 
-/** merge_task_pr's merge of a task's PR into the default branch, at the commit it checked. */
-export interface DefaultBranchMergeInput {
-  /** The base the board's snapshot shows; it must be the default branch, and still the PR's base on the host. */
+/** The merge of a flagged task's PR into its target branch (contracts' `taskTarget`), at the commit it checked. */
+export interface TargetMergeInput {
+  /** The base the board's snapshot shows; it must be the task's target, and still the PR's base on the host. */
   base: string;
   /** The head commit every condition was checked at; the merge is refused if the PR moved past it. */
   headOid: string;
   method: MergeMethod;
   /**
-   * Run after the host's last read, just before it merges: throws to merge nothing. The task's owner may have switched
-   * auto-merge off while the host answered.
+   * Run after the host's last read, and again just before it merges: throws to merge nothing. The task's owner may have
+   * switched auto-merge off while the host answered. `toDefault`: the base is the repository's default branch, as the
+   * host said a moment ago.
    */
-  stillAllowed?: () => void;
+  stillAllowed?: (toDefault: boolean) => void;
 }
 
 /** The epic's draft PR into the default branch. */
