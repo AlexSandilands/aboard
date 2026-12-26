@@ -101,6 +101,12 @@ commitlint checks every commit in the PR, not only its title.
   ecosystem, with `chore(deps):` and `ci(deps):` titles. `commitlint.config.js` skips Dependabot's commits, whose
   bodies break the footer rules; their PR titles are still linted. It never offers `@types/node` majors: those
   follow the Node version in `engines` and CI, and are bumped by hand along with it.
+- Dependabot's security updates fail with `security_update_not_possible` for a package that only our dependencies
+  depend on (most of what electron-builder brings in). Fix those by hand: `pnpm update -r --depth Infinity --no-save
+  <package>` where the parent's range allows the fixed version, else an override in `pnpm-workspace.yaml` with a comment
+  saying when it can go. That command can leave a package's older majors as they were: move those with an override,
+  install, then remove it and install again, and the lockfile keeps the version. `pnpm audit` says what is left.
+  An override of a packaging tool needs the packages built once on Linux and Windows, which CI doesn't do.
 - The `pacman` and `aur` jobs in `release.yml` run in the `release` environment, which holds the signing secrets
   and only deploys from `main` and `v*` tags. A workflow on a PR branch can't read them.
 
