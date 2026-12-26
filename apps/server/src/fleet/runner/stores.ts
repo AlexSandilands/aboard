@@ -29,7 +29,7 @@ import { ASK_WITHIN_MS, CortexUnreachableError, unavailable, type CortexLink } f
 import { severalBoards } from "./agentBoards.ts";
 import { namedFolder } from "./namedFolder.ts";
 import { createSessionSharingFile } from "./sessionSharing.ts";
-import type { RunnerScope } from "./types.ts";
+import type { InFlight, RunnerScope } from "./types.ts";
 import { matchedStores, routeAmongStores, type RoutedStore, type StoreRoute } from "./route.ts";
 import {
   callNames,
@@ -188,9 +188,18 @@ export function createRunnerStores(deps: RunnerStoresDeps): RunnerStores {
   // In the runner's data dir, which every store's config shares; a board's store has only its own files in its folder.
   const sessionSharing = createSessionSharingFile(config.homeDir, log);
   const workInFlight = () => all().reduce((sum, store) => sum + store.ctx.integrations.runnerHost.workInFlight(), 0);
+  const inFlight = (): InFlight =>
+    all().reduce(
+      (sum, store) => {
+        const { work, agents } = store.ctx.integrations.runnerHost.inFlight();
+        return { work: sum.work + work, agents: sum.agents + agents };
+      },
+      { work: 0, agents: 0 },
+    );
   const scopeOf = (boardId: string | null): RunnerScope => ({
     boardId,
     workInFlight,
+    inFlight,
     machine: boardId === null ? null : { updater: firstStore.ctx.integrations.runnerHost.updater },
     stores: () =>
       all().map((store) => ({

@@ -42,6 +42,7 @@ const machine = (over: Partial<Machine> = {}): Machine => ({
     { name: "gh", state: "ok", detail: null },
   ],
   runsInFlight: 0,
+  agentsAtWork: 0,
   selfUpdate: true,
   t3: { state: "connected", detail: null },
   pushes: null,
@@ -95,11 +96,11 @@ describe("a machine on the map and in the list", () => {
 
   it("says how it is in a word", () => {
     expect(line({})).toBe("ready: Ready");
-    expect(line({ runsInFlight: 1 })).toBe("working: 1 agent running");
-    expect(line({ runsInFlight: 3 })).toBe("working: 3 agents running");
+    expect(line({ agentsAtWork: 1 })).toBe("working: 1 agent running");
+    expect(line({ agentsAtWork: 3 })).toBe("working: 3 agents running");
     expect(line({ takesWork: false })).toBe("resting: No new work");
     // What it has still runs, and shows.
-    expect(line({ takesWork: false, runsInFlight: 2 })).toBe("working: 2 agents running");
+    expect(line({ takesWork: false, agentsAtWork: 2 })).toBe("working: 2 agents running");
     expect(line({ connection: "unreachable" })).toBe("offline: Offline");
     expect(line({ connection: "connecting" })).toBe("connecting: Connecting…");
     expect(line({ connection: "revoked" })).toBe("attention: Access revoked");
@@ -117,7 +118,7 @@ describe("a machine on the map and in the list", () => {
   });
 
   it("counts no agents where it can't know, and takes a server for a machine that doesn't say its kind", () => {
-    expect(machineView(machine({ connection: "unreachable", runsInFlight: 2 }), IN_USE, true).running).toBe(0);
+    expect(machineView(machine({ connection: "unreachable", agentsAtWork: 2 }), IN_USE, true).running).toBe(0);
     expect(machineView(machine({ kind: null, note: null }), IN_USE, true)).toMatchObject({ kind: "server", note: "" });
     expect(machineView(machine({ os: null }), IN_USE, true).os).toBe("Linux");
   });
@@ -141,7 +142,7 @@ describe("what needs fixing", () => {
     });
     expect(problemsOf(windows)).toEqual([]);
     expect(machineView(windows, IN_USE, true)).toMatchObject({ state: "ready", line: "Ready" });
-    expect(machineView({ ...windows, runsInFlight: 2 }, IN_USE, true).state).toBe("working");
+    expect(machineView({ ...windows, agentsAtWork: 2 }, IN_USE, true).state).toBe("working");
     expect(problemsOf(machine({ readiness })).map((p) => p.id)).toEqual(["tmux"]);
   });
 
@@ -180,7 +181,7 @@ describe("the status card's first row", () => {
       line: "Everything it needs is set up.",
       action: "checks",
     });
-    expect(summary(machine({ runsInFlight: 2 })).title).toBe("2 agents running");
+    expect(summary(machine({ agentsAtWork: 2 })).title).toBe("2 agents running");
     expect(summary(machine(codex("missing")))).toMatchObject({
       title: "1 thing to fix",
       line: "Everything else works here.",
@@ -191,7 +192,7 @@ describe("the status card's first row", () => {
 
   it("doesn't call everything set up while its projects' own checks fail", () => {
     expect(summary(machine(), true, true, 1).line).toBe("1 project check fails here: see Projects, below.");
-    expect(summary(machine({ runsInFlight: 1 }), true, true, 2).line).toBe(
+    expect(summary(machine({ agentsAtWork: 1 }), true, true, 2).line).toBe(
       "2 project checks fail here: see Projects, below.",
     );
   });
@@ -236,7 +237,7 @@ describe("the status card's first row", () => {
 
   it("says a machine switched off finishes what it has", () => {
     expect(summary(machine({ takesWork: false }))).toMatchObject({ title: "Not taking new work" });
-    expect(summary(machine({ takesWork: false, runsInFlight: 1 })).line).toBe(
+    expect(summary(machine({ takesWork: false, agentsAtWork: 1 })).line).toBe(
       "1 agent still running. It finishes what it has.",
     );
   });
@@ -343,11 +344,11 @@ describe("what passed, and what is on it", () => {
 
 describe("search and filters", () => {
   const views = [
-    machineView(machine({ id: "a", name: "Studio desktop", runsInFlight: 2 }), IN_USE, true),
+    machineView(machine({ id: "a", name: "Studio desktop", agentsAtWork: 2 }), IN_USE, true),
     machineView(machine({ id: "b", name: "Render box", note: "Big GPU", ...codex("missing") }), IN_USE, true),
     machineView(machine({ id: "c", name: "Old laptop", connection: "unreachable" }), IN_USE, true),
     // At work with something wrong: under both.
-    machineView(machine({ id: "d", name: "Tower", runsInFlight: 1, ...codex("missing") }), IN_USE, true),
+    machineView(machine({ id: "d", name: "Tower", agentsAtWork: 1, ...codex("missing") }), IN_USE, true),
   ];
   const found = (query: string, filter: Parameters<typeof matches>[2] = "all") =>
     views.filter((m) => matches(m, query, filter)).map((m) => m.id);
