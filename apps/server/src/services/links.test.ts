@@ -1,4 +1,12 @@
-import { agentAtWorkOn, SAIL_START_PLANNED, type PrSnapshot, type TaskStatus } from "@repo/contracts";
+import {
+  agentAtWorkOn,
+  checksWait,
+  NO_CHECKS_WAIT_MS,
+  NO_CI_WAIT_MS,
+  SAIL_START_PLANNED,
+  type PrSnapshot,
+  type TaskStatus,
+} from "@repo/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createTestHarness } from "../test/harness.ts";
 import { liveAgent } from "../sail/liveAgent.ts";
@@ -334,6 +342,38 @@ describe("when a PR's head was first seen", () => {
     at("11:10");
     s.links.setSnapshot(id, head("b"));
     expect(seen()).toBe("2026-12-14T11:10:00.000Z");
+  });
+
+  it("is when a slow read of it came back, not when it was asked, so the waits for checks keep their length", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    at("10:00");
+    const { s, links } = setup();
+    const { id } = links[0]!;
+    /** A read asked at `asked` that takes until `back`. */
+    const read = (asked: string, back: string, snapshot: PrSnapshot) => {
+      at(asked);
+      const readAt = s.links.readStamp();
+      at(back);
+      s.links.setSnapshot(id, snapshot, { readAt });
+      const link = s.links.get(id);
+      if (link.kind !== "pr") throw new Error("not a PR");
+      return link;
+    };
+    const none = { checks: "none" } as const;
+    for (const [oid, asked, back] of [
+      ["a", "11:00", "11:01"], // The first read.
+      ["b", "11:20", "11:21"], // A push, which may have come while it was asked.
+    ] as const) {
+      const seen = Date.parse(`2026-12-14T${back}:00.000Z`);
+      const link = read(asked, back, head(oid, none));
+      expect(link.snapshot?.headSeenAt).toBe(new Date(seen).toISOString());
+      // The order of reads still goes by when they were asked.
+      expect(link.syncedAt).toBe(`2026-12-14T${asked}:00.000Z`);
+      expect(checksWait(link, seen)).toBe(seen + NO_CHECKS_WAIT_MS);
+      const noCi = { ...link, snapshot: { ...link.snapshot!, noCi: true as const } };
+      expect(checksWait(noCi, seen)).toBe(seen + NO_CI_WAIT_MS);
+    }
+    expect(s.links.prChanges([id]).get(id)?.newHead).toBe("2026-12-14T11:21:00.000Z");
   });
 
   it("is the head's recorded move, else the link's creation, after a snapshot stored before it was kept", () => {

@@ -118,7 +118,8 @@ query and mapping are `githubSnapshot.ts`):
   into the same base starts this over, so a run of merges costs one set of reads. One already being read when its turn
   comes is read again as that read ends, which may have begun before the merge. Batches and direct reads (**Refresh**, a
   merge's own) can overlap: each is stored as of when it was asked (`links.readStamp`, the link's `syncedAt`), and one
-  asked before the one stored is dropped, however late it comes back. Low on requests, it stops. Sail
+  asked before the one stored is dropped, however late it comes back. When a head or a change was first seen (`headSeenAt`,
+  `PrChanges`) is when its read was stored, so a slow read shortens no wait that runs from it. Low on requests, it stops. Sail
   looks again after each read.
 - **Back-off.** A PR GitHub can't find, or a host that answered with a rate limit or a refused token, is left alone
   for the warm interval (2 minutes) rather than asked again every tick.

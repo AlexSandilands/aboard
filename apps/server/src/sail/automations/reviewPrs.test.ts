@@ -713,6 +713,24 @@ describe("review PRs: waiting for the task's agent", () => {
     expect(requests).toHaveLength(1);
   });
 
+  it("waits the whole two minutes from when a slow read of the new head came back", async () => {
+    vi.useFakeTimers();
+    const { engine, s, task, linkId, setPr, turnOn, requests, setClockOffset } = setup();
+    setClockOffset(0);
+    s.tasks.move(task.id, { status: "review" }, "agent");
+    setPr();
+    await vi.advanceTimersByTimeAsync(PR_SETTLE_MS * 2);
+    const readAt = s.links.readStamp();
+    await vi.advanceTimersByTimeAsync(15_000);
+    s.links.setSnapshot(linkId(), snapshot({ headOid: SHA_B }), { readAt });
+    turnOn();
+    engine.start();
+    await vi.advanceTimersByTimeAsync(PR_SETTLE_MS - 10);
+    expect(requests).toHaveLength(0);
+    await vi.advanceTimersByTimeAsync(20);
+    expect(requests).toHaveLength(1);
+  });
+
   it("reviews beside a busy agent as the 45 minutes end, not at the next tick", async () => {
     vi.useFakeTimers();
     const { engine, s, task, setPr, turnOn, requests, setClockOffset } = setup();
