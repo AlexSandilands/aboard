@@ -35,9 +35,9 @@ function memoryBots(): GithubBotsService {
   return { list: () => [...bots], remember: (login) => void bots.add(normalizeLogin(login)) };
 }
 
-function setup(repositories = ["kay/board"]) {
+function setup(repositories = ["kay/board"], owner: Parameters<typeof createFakeGithubApp>[0] = {}) {
   let now = Date.parse("2026-12-15T10:00:00Z");
-  const github = createFakeGithubApp({ now: () => now });
+  const github = createFakeGithubApp({ now: () => now, ...owner });
   const secrets = memorySecrets();
   const bots = memoryBots();
   const make = (repos: string[]) =>
@@ -264,6 +264,22 @@ describe("the status", () => {
       error: null,
     });
     expect(JSON.stringify(status)).not.toContain("PRIVATE KEY");
+  });
+
+  it("links to the app's own page, under the organization's address when one owns it", async () => {
+    const personal = setup();
+    await personal.connect();
+    expect(await personal.app.status()).toMatchObject({
+      app: { settingsUrl: `https://github.com/settings/apps/${personal.github.app.slug}` },
+    });
+    const acme = setup(["acme/api"], { owner: "acme", ownerType: "Organization" });
+    await acme.connect();
+    expect(await acme.app.status()).toMatchObject({
+      app: {
+        owner: "acme",
+        settingsUrl: `https://github.com/organizations/acme/settings/apps/${acme.github.app.slug}`,
+      },
+    });
   });
 
   it("reads GitHub afresh for the owner back from installing the app or changing its grant", async () => {

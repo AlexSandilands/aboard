@@ -252,7 +252,7 @@ says more about both, and about what the waiting marks mean.
 
 - **In the task's panel**, the chip beside its status picks the machine. The menu sorts the machines under **Ready**
   (the project's folder there is shown), **Needs setting up** and **Can't be reached**. Picking one under Needs setting
-  up opens **Set up** for that machine first ([Projects](#projects)): once the folder is chosen, or the clone finishes,
+  up (it has a **Set up…** button) opens **Set up** for that machine first ([Projects](#projects)): once the folder is chosen, or the clone finishes,
   the task is set to run there. Cancel leaves the choice as it was.
 - **In the hand-off window** (Start in T3 Code, New Claude Code session), the same choice is the first chip in the strip
   under the message box. It saves onto the task.
