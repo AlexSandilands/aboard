@@ -1,6 +1,10 @@
-import { describe, expect, it } from "vitest";
-import type { GitResult } from "../integrations/backup/backup.ts";
-import { createRepoGate, gateFetches } from "./repoGate.ts";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { defaultRunGit, type GitResult } from "../integrations/backup/backup.ts";
+import { createGitFixture, git } from "../test/gitRepo.ts";
+import { PROCESS_TEST_TIMEOUT } from "../test/timeouts.ts";
+import { createRepoGate, gateFetches, retryLockedFetches } from "./repoGate.ts";
 
 /** A promise to settle by hand. */
 function deferred<T = void>() {
@@ -64,6 +68,83 @@ describe("createRepoGate", () => {
     const next = gate.run("/repo", async () => "next");
     await expect(failing).rejects.toThrow("boom");
     expect(await next).toBe("next");
+  });
+});
+
+describe("the gate of a real repository", { timeout: PROCESS_TEST_TIMEOUT }, () => {
+  let repo: ReturnType<typeof createGitFixture>;
+  beforeEach(() => {
+    repo = createGitFixture();
+  }, PROCESS_TEST_TIMEOUT);
+  afterEach(() => repo.cleanup());
+
+  it("is one for a checkout, its folders and its worktrees, which share their refs", async () => {
+    const worktree = join(repo.root, "tree");
+    git(repo.checkout, "worktree", "add", "--quiet", "--detach", worktree);
+    const inside = join(repo.checkout, "packages", "web");
+    mkdirSync(inside, { recursive: true });
+
+    const gate = createRepoGate();
+    const held = deferred();
+    const holder = gate.run(repo.checkout, () => held.promise);
+    const entered: string[] = [];
+    const waiting = [worktree, inside].map((folder) =>
+      gate.run(folder, async () => {
+        entered.push(folder);
+      }),
+    );
+    // Another repository's isn't held.
+    await gate.run(repo.origin, async () => {});
+    await tick();
+    expect(entered).toEqual([]);
+    held.resolve();
+    await Promise.all([holder, ...waiting]);
+    expect(entered).toEqual([worktree, inside]);
+  });
+
+  it("isn't waited for by a user's fetch, which tries again while one of Sail's holds a ref", async () => {
+    const lock = join(repo.checkout, ".git", "refs", "remotes", "origin", "main.lock");
+    git(repo.origin, "update-ref", "refs/heads/main", "refs/heads/feature");
+    writeFileSync(lock, "");
+    const runGit = retryLockedFetches(defaultRunGit, [20, 20]);
+    // Never let go: what it says in the end is git's own refusal.
+    const refused = await runGit(["fetch", "--quiet", "origin"], repo.checkout);
+    expect(refused.code).not.toBe(0);
+    expect(refused.stderr).toContain("cannot lock ref 'refs/remotes/origin/main'");
+
+    let tries = 0;
+    const freed = retryLockedFetches(
+      async (args, cwd, env) => {
+        tries += 1;
+        const result = await defaultRunGit(args, cwd, env);
+        rmSync(lock, { force: true });
+        return result;
+      },
+      [20, 20],
+    );
+    expect((await freed(["fetch", "--quiet", "origin"], repo.checkout)).code).toBe(0);
+    expect(tries).toBe(2);
+    expect(git(repo.checkout, "rev-parse", "origin/main")).toBe(git(repo.origin, "rev-parse", "feature"));
+  });
+});
+
+describe("retryLockedFetches", () => {
+  it("tries again for a locked ref only, and only a fetch", async () => {
+    const calls: string[] = [];
+    const answering = (stderr: string) =>
+      retryLockedFetches(
+        async (args) => {
+          calls.push(args[0]!);
+          return { code: 1, stdout: "", stderr };
+        },
+        [0, 0],
+      );
+    await answering("fatal: could not read from remote repository")(["fetch", "origin"], "/repo");
+    expect(calls).toEqual(["fetch"]);
+    await answering("error: cannot lock ref 'refs/remotes/origin/x': is at a but expected b")(["push"], "/repo");
+    expect(calls).toEqual(["fetch", "push"]);
+    await answering("error: cannot lock ref 'refs/remotes/origin/x': is at a but expected b")(["fetch"], "/repo");
+    expect(calls).toEqual(["fetch", "push", "fetch", "fetch", "fetch"]);
   });
 });
 

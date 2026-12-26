@@ -1321,7 +1321,8 @@ task goes, instead of the user naming one
   sessions whose run ended included (`runnerWorkingAgents`, from its own runs and what it last read of their threads and
   sessions, a reading counting for ten minutes: Cortex asks again on every pass while it holds the task), within its turn of the machine's limit (`freeSlotsOnMachine` in `fleet/runner/share.ts`). Having no tasks, it
   can't tell a Done task's thread that still works from an open one's, so it counts both: that thread still uses the
-  machine. Cortex's own room (`machineWorkingAgents`) frees a Done task's slot, so the two can differ by such threads
+  machine. Which threads' tasks are out for review, whose agents take no slot while they only wait
+  ([Sail](sail.md#task-sessions)), Cortex tells it as it asks about them (`LinkStatusRequest.reviewing`). Cortex's own room (`machineWorkingAgents`) frees a Done task's slot, so the two can differ by such threads
   until they stop. They are keyed by board id, and `FIRST_STORE` for the store at the machine's own address. Each
   board keeps only its own store's (`ownReading`, by `addressOn`); with no store of the board there yet, it has none,
   and Cortex's room decides. Cortex keeps the last reading in memory with when it arrived, by its own clock
@@ -1956,7 +1957,8 @@ below) doesn't end it:
   awaited between that check and the call. What the runner does after that (picking T3 Code or headless, readying
   the worktree, starting the process or thread) is checked by [the start lease](#the-start-lease): a stop once it
   started stops the run that started. It registers a run's preparation with
-  its stopper (`guard`), so a stop or give-up while it fetches the integration branch ends it, and at that last check
+  its stopper (`guard`), so a stop or give-up while it fetches the integration branch, or waits its turn to, ends it and
+  makes no branch, and at that last check
   compares the task's stop count with what it was when the job arrived (a job with a count goes by its count instead).
 - **Only older work.** A stop or give-up at a count ends only what was sent below it, and work with no count (the
   machine's own): a run, command or script sent at that count or later is a newer placement's (the task handed back
@@ -2038,7 +2040,7 @@ earlier.
   doesn't see; the monotonic one never goes back, which the wall clock can. A backward jump refuses, never extends. An
   answer that comes late counts from the ask, so it never stretches the grant. A new connection needs a new grant.
 - **Where it is checked.** Before each step that starts something: before a run readies anything (its integration
-  branch's fetch and push, its skills), before the worktree is made, after it and its fetch, after waiting for T3 Code,
+  branch's fetch and push, each asked for again once its turn in the repository comes, and its skills), before the worktree is made, after it and its fetch, after waiting for T3 Code,
   on every try of a launch until T3 Code has answered with a thread, right before the agent's process is created
   (after its tools, MCP setup and provider discovery: the executor's `beforeStart`, kept by a no-tools run's fallback
   too, and an ACP driver's `beforeSpawn`), right before T3 Code's `launchThread` call, before a nudge goes into a thread
@@ -2413,7 +2415,7 @@ A T3 Code-only automation runs headless on a machine rather than fail, since the
 and the work still gets done. A run that can only be headless (read-only, with tools or structured output) stays
 headless without asking. The thread is linked with `ref.machine` like any the machine starts, and its status read from
 the machine, so Start planned keeps its slot taken while the thread works, Review PRs waits on it
-(`prWaitsForAgent`), and Cortex counts it against the machine's limit (`machineAgentsFull`).
+(`prAgentWait`), and Cortex counts it against the machine's limit (`machineAgentsFull`).
 
 **Nudges.** Fix PRs' nudge and Review PRs' hand-off to the task's thread (`kind: "nudge"`) are runs like any other:
 they go to the machine that holds the task, never to Cortex's own runner, and the job keeps its kind there

@@ -18,6 +18,7 @@ import {
   fleetLinkStatusPath,
   linkMachineOf,
   LINK_STATUS_MAX,
+  outForReview,
   LinkStatusReply,
   type LinkStatusRequest,
   fleetTaskStopPath,
@@ -746,9 +747,14 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
     // Each task's hold as it was asked about: an answer for one taken back or moved meanwhile is late, and brings
     // nothing back (its sessions became unknown as it was released).
     const asked: ReadLinks = new Map();
+    const reviewing = new Set<string>();
     const links = s.holds.forMachine(machineId).flatMap((hold) => {
       try {
-        const found = s.tasks.summary(hold.taskId).links.filter((link) => linkMachineOf(link) === instanceId);
+        const task = s.tasks.summary(hold.taskId);
+        const found = task.links.filter((link) => linkMachineOf(link) === instanceId);
+        if (outForReview(task, s.reviews.effectiveAutoReview(task.id))) {
+          for (const l of found) if (l.kind === "t3_thread") reviewing.add(l.ref.threadId);
+        }
         asked.set(hold.taskId, { generation: s.holds.generation(hold.taskId), links: new Set(found.map((l) => l.id)) });
         return found;
       } catch {
@@ -770,7 +776,12 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
       const threadPages = inPages(threadIds);
       for (let at = 0; at < Math.max(sessionPages.length, threadPages.length); at++) {
         const page = { sessions: sessionPages[at] ?? [], threads: threadPages[at] ?? [] };
-        const body: LinkStatusRequest = { sessions: page.sessions.map((l) => l.ref), threads: page.threads };
+        const waiting = page.threads.filter((id) => reviewing.has(id));
+        const body: LinkStatusRequest = {
+          sessions: page.sessions.map((l) => l.ref),
+          threads: page.threads,
+          ...(waiting.length > 0 ? { reviewing: waiting } : {}),
+        };
         // What it answers is as of this ask, not of when it comes back: a run that ended meanwhile ended after it.
         const read = { readAt: s.links.readStamp(), machineId: instanceId };
         const res = await deps.fleet.request(machineId, fleetLinkStatusPath, json(body));

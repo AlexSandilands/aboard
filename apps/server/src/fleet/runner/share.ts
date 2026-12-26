@@ -1,7 +1,7 @@
 import {
+  agentTakesPlace,
   classifyLink,
   FIRST_STORE,
-  runAgentWorking,
   UNSEEN_MS,
   type LinkStatusReply,
   type MachineLoad,
@@ -61,6 +61,8 @@ export interface StoreAtWork {
 interface Seen<T> {
   snapshot: T;
   at: string;
+  /** Its task is out for review, as Cortex said when it asked (LinkStatusRequest.reviewing). */
+  reviewing: boolean;
 }
 
 /**
@@ -69,7 +71,7 @@ interface Seen<T> {
  * knows that an agent its run started is still at work.
  */
 export interface SeenAgents {
-  record(reply: LinkStatusReply, at: Date): void;
+  record(reply: LinkStatusReply, at: Date, reviewing?: readonly string[]): void;
   thread(threadId: string): Seen<T3ThreadSnapshot> | undefined;
 }
 
@@ -84,9 +86,12 @@ export function createSeenAgents(): SeenAgents {
     if (map.size > SEEN_MAX) map.delete(map.keys().next().value!);
   };
   return {
-    record(reply, at) {
+    record(reply, at, reviewing = []) {
       const iso = at.toISOString();
-      for (const { threadId, snapshot } of reply.threads) put(threads, threadId, { snapshot, at: iso });
+      const out = new Set(reviewing);
+      for (const { threadId, snapshot } of reply.threads) {
+        put(threads, threadId, { snapshot, at: iso, reviewing: out.has(threadId) });
+      }
     },
     thread: (threadId) => threads.get(threadId),
   };
@@ -98,7 +103,7 @@ const RECENT_RUNS = 200;
 /**
  * The agents this runner's Start planned and Task sessions runs started that are still at work: a T3 run ends once its
  * thread is up, so `usage` no longer counts it. Read as Cortex reads a task's run
- * (`runAgentWorking`), from the runner's own runs and what it last read of their threads and sessions (SeenAgents),
+ * (`agentTakesPlace`), from the runner's own runs and what it last read of their threads and sessions (SeenAgents),
  * with no task: a runner has none. So a Done task's thread that still works counts here, though Cortex's
  * `machineWorkingAgents` frees its slot: it still uses the machine until it stops.
  */
@@ -107,8 +112,14 @@ export function runnerWorkingAgents(services: Services, seen: SeenAgents, at: Da
   return [...STARTS_AGENTS]
     .flatMap((automation) => services.sail.history({ automation, limit: RECENT_RUNS }).runs)
     .filter((run) => !run.dryRun && run.status !== "queued" && run.status !== "running")
-    .filter((run) => runAgentWorking({ links: linksOf(run, seen, now) }, run, now)).length;
+    .filter((run) => agentTakesPlace({ links: linksOf(run, seen, now) }, run, now, reviewing(run, seen))).length;
 }
+
+/** Whether the task of the run's thread was out for review when Cortex last asked about it. */
+const reviewing = (run: SailRun, seen: SeenAgents): boolean => {
+  const link = run.threadUrl ? classifyLink(run.threadUrl) : null;
+  return link?.kind === "t3_thread" && link.ref ? (seen.thread(link.ref.threadId)?.reviewing ?? false) : false;
+};
 
 /**
  * The thread a run started, as the link a task would have on Cortex, with what was last read of it. A

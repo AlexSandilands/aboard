@@ -72,7 +72,7 @@ import {
   type PushGuard,
 } from "./pushGuard.ts";
 import { checkRunPushes, pushCheckNote, pushCheckUnknown, startPushCheck, type PushCheckStart } from "./pushCheck.ts";
-import { createRepoGate, gateFetches, type RepoGate } from "./repoGate.ts";
+import { createRepoGate, gateFetches, retryLockedFetches, type RepoGate } from "./repoGate.ts";
 import { effectiveRunner, readRunnerOptions, type RunnerOptions } from "./runnerOptions.ts";
 import {
   MachineWaitError,
@@ -276,10 +276,11 @@ export function createSailRunner(deps: {
   probeHooks?: ProbeHooks;
   log?: Logger;
 }): Runner {
-  // One `git fetch` per repository at a time across T3 launches and headless worktrees. What the user asks for (an epic's
-  // branch, a launch from the dialog) doesn't queue behind them: a hold can last minutes.
+  // One `git fetch` per repository at a time across T3 launches and headless worktrees. What the user asks for (switching
+  // an epic to a branch of its own, a launch from the dialog) doesn't queue behind them: a hold can last minutes. So one
+  // of these may still meet one of those, and tries again.
   const gate = deps.gate ?? createRepoGate();
-  const runGit = gateFetches(deps.runGit ?? defaultRunGit, gate);
+  const runGit = gateFetches(retryLockedFetches(deps.runGit ?? defaultRunGit), gate);
   const newSessionId = deps.newSessionId ?? randomUUID;
   const log = deps.log ?? console;
   const executor =

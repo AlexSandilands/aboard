@@ -32,7 +32,7 @@ import {
   prReviewsAtHead,
   parseTaskPrRunKey,
   reviewHandoffKey,
-  prWaitsForAgent,
+  prAgentWait,
   reviewerLabel,
   configuredReviewers,
   prWaitsForLocalReview,
@@ -77,7 +77,7 @@ import { messageOf } from "../../integrations/util.ts";
 import type { Services } from "../../services/types.ts";
 import { RUN_SERVER_NAME } from "../../mcp/runTokens.ts";
 import { RUNNER_DEFAULTS, RUNNER_OPTION_SHAPE } from "../runnerOptions.ts";
-import { headSeenSince, isPrLink } from "../mergeGate.ts";
+import { checksWaitEnds, headSeenSince, isPrLink } from "../mergeGate.ts";
 import { reviewerAtHeadLabel, taskPrReviewers, taskPrReviewsAtHead } from "../prReviewers.ts";
 import { threadSeen } from "../threads.ts";
 import {
@@ -714,7 +714,7 @@ export const reviewPrs = defineAutomation({
 });
 
 /** Task PRs to review: the first source. */
-function taskPrCandidates({ services, projects, now }: CheckContext<ReviewPrsConfig>): Candidate[] {
+function taskPrCandidates({ services, projects, now, wakeAt }: CheckContext<ReviewPrsConfig>): Candidate[] {
   return projects.flatMap(({ project, config }): Candidate[] =>
     services.tasks.summaries({ projectId: project.id }).flatMap((task): Candidate[] => {
       if (
@@ -745,16 +745,17 @@ function taskPrCandidates({ services, projects, now }: CheckContext<ReviewPrsCon
       const allRuns = services.sail.runsForTask(task.id, 500);
       const changes = services.links.prChanges(reviewable.map((r) => r.link.id));
       const at = now.getTime();
-      const links = reviewable.filter(
-        ({ link }) =>
-          !prWaitsForAgent({
-            task,
-            autoReview,
-            runs: allRuns,
-            headSince: headSeenSince(link, changes.get(link.id)),
-            now: at,
-          }),
-      );
+      const links = reviewable.filter(({ link }) => {
+        const wait = prAgentWait({
+          task,
+          autoReview,
+          runs: allRuns,
+          headSince: headSeenSince(link, changes.get(link.id)),
+          now: at,
+        });
+        if (wait?.until) wakeAt?.(wait.until);
+        return wait === null;
+      });
       if (links.length === 0) return [];
       const runs = allRuns.filter((r) => r.automation === SAIL_REVIEW_PRS && !r.dryRun);
       const slots = taskPrReviewers(services, task);
@@ -774,9 +775,14 @@ function taskPrCandidates({ services, projects, now }: CheckContext<ReviewPrsCon
             const tries = runs.filter((r) => r.dedupeKey === headKey || r.dedupeKey.startsWith(`${headKey}:`));
             // Only a try that was skipped for a failure in passing, or to wait for CI, leaves the head open for another.
             if (tries.some((r) => !(r.status === "skipped" && r.output?.retry === true))) return [];
-            const ci = ciAtHead(link, at, headSeenSince(link, changes.get(link.id)));
+            const headSince = headSeenSince(link, changes.get(link.id));
+            const ci = ciAtHead(link, at, headSince);
             // A base merge whose other gates passed waits for CI to report before the verdict is kept or not.
-            if (tries[0]?.output?.[WAITING_ON_CI] === true && ci === "pending") return [];
+            if (tries[0]?.output?.[WAITING_ON_CI] === true && ci === "pending") {
+              const until = checksWaitEnds(services, link, at, headSince);
+              if (until !== null) wakeAt?.(until);
+              return [];
+            }
             const dedupeKey = tries.length === 0 ? headKey : `${headKey}:${tries.length + 1}`;
             const ofSlot = runs.filter((r) => isReviewBySlot(r.dedupeKey, link.id, slot.id));
             // One review at a time per reviewer: a push meanwhile waits for it, then the latest head is reviewed with it

@@ -244,7 +244,7 @@ export const reviewIsInProgress = (summary: TaskReviewSummary | null, autoReview
 /**
  * Whether a task's PR has to wait for the local loop: with auto-review on, until the task is in Review (the move opens
  * round 1) and the loop has ended. Shared by Review PRs and the `link` note, so they can't drift apart. Review PRs
- * also waits for the task's agent to finish (`prWaitsForAgent` in runThreads.ts, which reads this first).
+ * also waits for the task's agent to finish (`prAgentWait` in runThreads.ts, which reads this first).
  */
 export const prWaitsForLocalReview = (status: string, review: TaskReviewSummary | null, autoReview: boolean): boolean =>
   autoReview && (status !== "review" || reviewIsInProgress(review, autoReview));

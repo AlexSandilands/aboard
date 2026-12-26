@@ -10,7 +10,8 @@ import {
   leftBehind,
   liveAgentLinks,
   implementingThread,
-  prWaitsForAgent,
+  outForReview,
+  prAgentWait,
   type PrAgentWaitInput,
 } from "./runThreads.ts";
 import type { T3ThreadSnapshot, TaskLink } from "../schemas.ts";
@@ -64,6 +65,34 @@ const idOf = (links: TaskLink[]) => {
   const found = implementingThread({ links }, NOW);
   return found?.ref.threadId ?? null;
 };
+
+describe("outForReview", () => {
+  const review = { state: "clean" } as TaskReviewSummary;
+  const task = { status: "review", review } as const;
+
+  it("says a task in Review has its PR open and no local round going", () => {
+    expect(outForReview({ ...task, links: [pr("feat/x")] }, true)).toBe(true);
+    expect(outForReview({ ...task, links: [pr("feat/x")], review: null }, true)).toBe(true);
+    expect(outForReview({ ...task, links: [pr("feat/x")], status: "in_progress" }, true)).toBe(false);
+    for (const links of [[], [pr("feat/x", "draft")], [pr("feat/x", "merged")], [pr("feat/x", "closed")]]) {
+      expect(outForReview({ ...task, links }, true)).toBe(false);
+    }
+    for (const state of ["pending", "running", "stalled"] as const) {
+      expect(outForReview({ ...task, links: [pr("feat/x")], review: { ...review, state } }, true)).toBe(false);
+    }
+  });
+
+  it("waits for no round after a manual one's fixes, with auto-review off", () => {
+    // Its major findings are resolved, with rounds left: only auto-review opens the next one.
+    const fixed = { ...review, state: "fixed", round: 1, maxRounds: 3 } as const;
+    expect(outForReview({ ...task, links: [pr("feat/x")], review: fixed }, true)).toBe(false);
+    expect(outForReview({ ...task, links: [pr("feat/x")], review: fixed }, false)).toBe(true);
+    // One asked for and still going is waited for either way.
+    expect(outForReview({ ...task, links: [pr("feat/x")], review: { ...review, state: "running" } }, false)).toBe(
+      false,
+    );
+  });
+});
 
 describe("liveAgentLinks: a thread's word against the run that handed it work", () => {
   const ended = "2026-11-03T10:00:00.000Z";
@@ -226,7 +255,7 @@ describe("linkedAgents", () => {
   });
 });
 
-describe("prWaitsForAgent", () => {
+describe("prAgentWait", () => {
   const SUBMITTED = "2026-11-03T11:50:00Z";
   const minorsLeft: TaskReviewSummary = {
     state: "clean",
@@ -238,9 +267,10 @@ describe("prWaitsForAgent", () => {
     completedAt: SUBMITTED,
   };
   const HEAD = Date.parse("2026-11-03T11:40:00Z");
-  const wait = (over: Partial<PrAgentWaitInput> & { links?: TaskLink[] } = {}) => {
+  type Over = Partial<PrAgentWaitInput> & { links?: TaskLink[] };
+  const waitOf = (over: Over = {}) => {
     const { links = [], ...rest } = over;
-    return prWaitsForAgent({
+    return prAgentWait({
       task: { links, status: "review", review: minorsLeft },
       autoReview: true,
       runs: [],
@@ -249,6 +279,13 @@ describe("prWaitsForAgent", () => {
       ...rest,
     });
   };
+  const wait = (over: Over = {}) => waitOf(over) !== null;
+
+  it("says when the wait ends by itself, for the ones that do", () => {
+    expect(waitOf({ headSince: NOW - 30_000 })).toEqual({ until: NOW - 30_000 + PR_SETTLE_MS });
+    expect(waitOf({ links: [session("s", "busy")] })).toEqual({ until: Date.parse(SUBMITTED) + AGENT_WAIT_CEILING_MS });
+    expect(waitOf({ task: { links: [], status: "in_progress", review: null } })).toEqual({ until: null });
+  });
 
   it("doesn't wait on an idle task with minors left open", () => {
     expect(wait({ links: [thread("impl", { snapshot: { status: "done" } }), session("s", "idle")] })).toBe(false);

@@ -535,6 +535,11 @@ export const LinkStatusRequest = z.object({
   sessions: z.array(AgentSessionRef).max(LINK_STATUS_MAX),
   /** T3 Code thread ids in the machine's own T3 Code. */
   threads: z.array(z.string().min(1).max(200)).max(LINK_STATUS_MAX),
+  /**
+   * Those of `threads` whose task is out for review (`outForReview`), which the machine can't know, having no tasks: one
+   * that only waits there takes none of its places.
+   */
+  reviewing: z.array(z.string().min(1).max(200)).max(LINK_STATUS_MAX).optional(),
   /** Also say of each session whether the machine has it at all (`found`), which takes a search of its files. */
   find: z.boolean().optional(),
 });

@@ -2,7 +2,13 @@ import { randomUUID } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { DEVICES_PATH, FLEET_CHANGES_PATH, type AddDeviceResult, type Machine } from "@repo/contracts";
+import {
+  DEVICES_PATH,
+  FLEET_CHANGES_PATH,
+  SAIL_START_PLANNED,
+  type AddDeviceResult,
+  type Machine,
+} from "@repo/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AppContext } from "../app.ts";
 import type { Config } from "../config.ts";
@@ -14,6 +20,7 @@ import { LOCAL_SIGN_IN, serverConfig } from "../test/serverConfig.ts";
 import { machineRoom } from "../sail/capacity.ts";
 import { machineAgentsFull } from "../sail/limits.ts";
 import { asOwner } from "../test/signIn.ts";
+import { ownersTask, projectOnMachine } from "../test/tasks.ts";
 import { asRequester } from "../services/requester.ts";
 import { SERVER_DB_FILE } from "./onDisk.ts";
 import type { BoardHost } from "./host.ts";
@@ -825,6 +832,20 @@ describe("a machine of a server with several boards", { timeout: 30_000 }, () =>
     expect(machineRoom(other, machine.id, at)).toBe(1);
     expect(machineRoom(main, machine.id, at)).toBe(1);
     expect(machineAgentsFull(main, machine.id, at)).toBe(false);
+
+    // With no number of its own it takes the default of five. While the side board has a task waiting for it, the main
+    // one stops at its half, rounded up, and leaves the rest.
+    other.sail.setMachineLimits(machine.id, { reset: true });
+    expect(machineRoom(main, machine.id, at)).toBe(2);
+    other.sail.setScope("board", null, SAIL_START_PLANNED, { mode: "on" });
+    const waiting = projectOnMachine(other, machine.id, "Side app", "github.com/acme/side");
+    ownersTask(other, { projectId: waiting.id, title: "Next", plan, sail: true });
+    expect(machineRoom(main, machine.id, at)).toBe(1);
+    expect(machineRoom(other, machine.id, at)).toBe(2);
+    runOn(main, "four");
+    expect(machineRoom(main, machine.id, at)).toBe(0);
+    expect(machineAgentsFull(main, machine.id, at)).toBe(true);
+    expect(machineRoom(other, machine.id, at)).toBe(1);
   });
 });
 

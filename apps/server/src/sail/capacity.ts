@@ -1,8 +1,9 @@
 import {
   SAIL_ACTIVE_STATUSES,
   SAIL_START_PLANNED,
+  agentTakesPlace,
   isUnapproved,
-  runAgentWorking,
+  outForReview,
   type TaskSummary,
 } from "@repo/contracts";
 import { taskRunsOn } from "../services/machines/runOn.ts";
@@ -35,7 +36,7 @@ export function notStartable(task: TaskSummary): string | null {
  * itself. A T3 or terminal run ends once its thread or terminal has started, so this counts the tasks (In Progress, In Review where the agent
  * runs its review loop, or still Planned when the thread hasn't moved them yet) whose latest such run began a
  * T3 thread or terminal session that is still busy: working, waiting on subagents, or waiting on the user, and not
- * settled or archived (`runAgentWorking`). A
+ * settled or archived (`agentTakesPlace`), except one only waiting beside the open PR of a task in Review. A
  * snapshot only counts as evidence when the live poll took it after the run ended: the launch-time poll sees a thread
  * that hasn't run yet ("idle"). Without one, or when the poll stopped refreshing it, the thread counts for ten minutes
  * from the run's end or the snapshot. The slot frees when the thread idles, finishes, fails, settles or is archived, or
@@ -54,7 +55,8 @@ export function workingAgents(services: Services, now: Date): number {
       .runsForTask(task.id, 20)
       .find((r) => STARTS_AGENTS.has(r.automation) && !r.dryRun && r.status !== "queued");
     // A run a machine's Sail made takes that machine's room, not this server's.
-    return run && !run.machine ? runAgentWorking(task, run, at) : false;
+    if (!run || run.machine) return false;
+    return agentTakesPlace(task, run, at, outForReview(task, services.reviews.effectiveAutoReview(task.id)));
   }).length;
 }
 

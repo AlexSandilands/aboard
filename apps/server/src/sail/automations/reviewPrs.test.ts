@@ -2,6 +2,9 @@ import {
   SAIL_FIX_PRS,
   SAIL_REVIEW_PRS,
   BRAND,
+  AGENT_WAIT_CEILING_MS,
+  NO_CHECKS_WAIT_MS,
+  PR_SETTLE_MS,
   currentPrReview,
   isUnapproved,
   isRetried,
@@ -18,7 +21,7 @@ import {
   type VerifyRun,
   verifyFilePath,
 } from "@repo/contracts";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { StaleReviewError, type PostReviewInput, type ReviewThreadDetail } from "../../integrations/git/gitHost.ts";
 import { GithubApiError } from "../../integrations/git/githubApi.ts";
 import { githubAgentHints } from "../../integrations/git/githubHost.ts";
@@ -81,6 +84,7 @@ const issue = (severity: PrReviewIssue["severity"], over: Partial<PrReviewIssue>
 const engines: SailEngine[] = [];
 afterEach(() => {
   for (const engine of engines.splice(0)) engine.stop();
+  vi.useRealTimers();
 });
 
 interface Post {
@@ -695,6 +699,43 @@ describe("review PRs: waiting for the task's agent", () => {
     await pass();
     expect(requests).toHaveLength(1);
     expect(requests[0]!.prompt).toContain(`head commit ${SHA_B}`);
+  });
+
+  it("reviews as the two minutes end, not at the next tick", async () => {
+    vi.useFakeTimers();
+    const { engine, s, task, setPr, turnOn, requests, setClockOffset } = setup();
+    setClockOffset(0);
+    turnOn();
+    s.tasks.move(task.id, { status: "review" }, "agent");
+    setPr({ headOid: SHA_B });
+    engine.start();
+    await vi.advanceTimersByTimeAsync(PR_SETTLE_MS - 10);
+    expect(requests).toHaveLength(0);
+    await vi.advanceTimersByTimeAsync(20);
+    expect(requests).toHaveLength(1);
+  });
+
+  it("reviews beside a busy agent as the 45 minutes end, not at the next tick", async () => {
+    vi.useFakeTimers();
+    const { engine, s, task, setPr, turnOn, requests, setClockOffset } = setup();
+    setClockOffset(0);
+    turnOn();
+    const session = s.links.add(
+      task.id,
+      {
+        agentSession: { harness: "claude-code", sessionId: "33333333-3333-4333-8333-333333333333", cwd: "/work/alpha" },
+      },
+      "agent",
+    );
+    s.links.setSnapshot(session.id, { status: "busy", inApp: false });
+    s.tasks.move(task.id, { status: "review" }, "agent");
+    setPr({ headOid: SHA_B });
+    engine.start();
+    // The engine's own tick, every 16 minutes 40 seconds here, comes at 33:20 and 50:00.
+    await vi.advanceTimersByTimeAsync(AGENT_WAIT_CEILING_MS - 10);
+    expect(requests).toHaveLength(0);
+    await vi.advanceTimersByTimeAsync(20);
+    expect(requests).toHaveLength(1);
   });
 
   it("stops waiting on a busy agent 45 minutes after the head moved", async () => {
@@ -1834,6 +1875,21 @@ describe("review PRs: a base merge", () => {
     kept(b);
     // Each reviewer of the move asks, and Cortex's check shares the machine's one answer (baseMergeChecks.ts).
     expect(b.asked).toHaveLength(2);
+  });
+
+  it("judges a base merge no check reported on as its 10 minutes end, not at the next tick", async () => {
+    vi.useFakeTimers();
+    const b = await merged(
+      { headMove: CLEAN, verifyChanged: false, verifyChangedFile: null, checks: null, verify: verifyRun() },
+      NO_CI,
+    );
+    expect(b.runs()[0]!.summary).toContain("Waiting for CI on PR #7 at b2c3d4e");
+    b.engine.start();
+    // The engine's clock is three minutes ahead of the board's, which saw the head just now.
+    await vi.advanceTimersByTimeAsync(NO_CHECKS_WAIT_MS - 3 * 60_000 - 10);
+    expect(b.runs()).toHaveLength(2);
+    await vi.advanceTimersByTimeAsync(20);
+    kept(b);
   });
 
   it("puts a base merge that isn't kept to the user once every round is used", async () => {

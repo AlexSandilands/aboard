@@ -264,8 +264,11 @@ export function createRunnerWork(deps: {
   home?: () => string;
   /** Links what a run of a carried task started on Cortex too, in case the update that carries it is lost. */
   linker?: CarriedLinker;
-  /** Makes a carried task's epic integration branch on origin when it isn't there yet, before its run starts. */
-  ensureEpicBranch?: (task: TaskSummary) => Promise<void>;
+  /**
+   * Makes a carried task's epic integration branch on origin when it isn't there yet, before its run starts. It may wait
+   * its turn for minutes, past the end of the run: `stillAllowed` throws then, and is asked before each git step.
+   */
+  ensureEpicBranch?: (task: TaskSummary, stillAllowed: () => Promise<void>) => Promise<void>;
   /** Stops a task's work here: a run's job registers what it does before its agent starts, and asks it after. */
   stopper?: Pick<TaskStopper, "guard" | "stops">;
   /**
@@ -415,8 +418,9 @@ export function createRunnerWork(deps: {
   const untilAborted = <T>(work: Promise<T>, signal: AbortSignal): Promise<T> =>
     new Promise<T>((resolve, reject) => {
       const onAbort = () => reject(signal.reason);
-      if (signal.aborted) return onAbort();
-      signal.addEventListener("abort", onAbort, { once: true });
+      if (signal.aborted) onAbort();
+      else signal.addEventListener("abort", onAbort, { once: true });
+      // Also when it was aborted already: the work goes on by itself, and how it ends is nobody's then.
       work.then(resolve, reject).finally(() => signal.removeEventListener("abort", onAbort));
     });
 
@@ -463,19 +467,27 @@ export function createRunnerWork(deps: {
         try {
           // Under its lease before it readies anything: the integration branch's fetch and push, and the skills.
           await lease?.check();
-          const ready = async () => {
-            if (task) await deps.ensureEpicBranch?.(task);
+          const ready = async (stopped?: AbortSignal) => {
+            if (task) {
+              await deps.ensureEpicBranch?.(task, async () => {
+                stoppedSince();
+                await lease?.check();
+                // Ended while it waited: nobody listens to this any more, so it has to end itself.
+                stopped?.throwIfAborted();
+              });
+              stopped?.throwIfAborted();
+            }
             // The skill its automation names, as Cortex says this machine should have it: in place before the agent looks.
             const skills = CarriedSkills.safeParse(sent.carriedSkills);
             if (skills.success) s.skillSync.install(skills.data);
           };
-          // Stoppable while it readies: fetching the task's integration branch can take a while, and takes no signal, so
-          // a stop ends the wait at once and the fetch finishes by itself.
+          // Stoppable while it readies: the task's integration branch waits its turn and is fetched, which takes no signal,
+          // so a stop ends the wait at once. A fetch going on finishes by itself, and nothing after it starts.
           if (task && deps.stopper) {
             await deps.stopper.guard(
               task.id,
               sent.label ?? sent.run.automation,
-              (stopped) => untilAborted(ready(), stopped),
+              (stopped) => untilAborted(ready(stopped), stopped),
               job.fence,
             );
           } else await ready();

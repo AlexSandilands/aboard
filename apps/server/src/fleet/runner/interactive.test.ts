@@ -90,6 +90,31 @@ describe("T3 Code threads of a task a machine holds", () => {
     await expect(board.integrations.messageT3Thread(link, "Carry on")).rejects.toThrow(
       "On engine: T3 Code is not running",
     );
+
+    // Once the task is out for review, the machine hears it, which has no task to tell by.
+    board.services.settings.update({ autoReview: false });
+    board.services.tasks.move(task.id, { status: "review" }, "claude");
+    const pr = board.services.links.add(task.id, { value: "https://github.com/acme/app/pull/7" }, "claude");
+    board.services.links.setSnapshot(pr.id, {
+      state: "open",
+      title: "Ship the thing",
+      checks: "pending",
+      reviewDecision: null,
+      mergeable: "unknown",
+      headRef: "feat/ship",
+      updatedAt: null,
+    });
+    await board.integrations.fleetSync.handBackFinished(machine.id);
+    expect(read).toHaveBeenLastCalledWith({ sessions: [], threads: ["thread-1"], reviewing: ["thread-1"] });
+    // Nor does a review asked for by hand keep it, once fixed: with auto-review off no other round comes.
+    board.services.reviews.openRound(task.id, { trigger: "manual", actor: "user" });
+    board.services.reviews.submit(task.id, { findings: [{ severity: "major", title: "Off by one" }] }, "reviewer");
+    board.services.reviews.resolveFinding(task.id, "R1.1", { status: "fixed" }, "claude");
+    await board.integrations.fleetSync.handBackFinished(machine.id);
+    expect(read).toHaveBeenLastCalledWith({ sessions: [], threads: ["thread-1"], reviewing: ["thread-1"] });
+    board.services.tasks.update(task.id, { autoReview: true }, "user");
+    await board.integrations.fleetSync.handBackFinished(machine.id);
+    expect(read).toHaveBeenLastCalledWith({ sessions: [], threads: ["thread-1"] });
   });
 
   it("linked by an agent on the machine name the machine", async () => {

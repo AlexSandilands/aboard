@@ -41,6 +41,24 @@ export const approvalRefusal = (link: TaskLink) => {
   };
 };
 
+/** How long after a failed try at a merge that may pass the next one waits, whatever wakes a pass meanwhile. */
+export const MERGE_RETRY_MS = 60_000;
+
+/**
+ * When a head may be tried again after its earlier merge runs (`runs`), or null when nothing holds it back. A pass can
+ * come seconds after the last, so without this a failure that takes a moment to pass would use up every try before it
+ * did. A re-check tried nothing, and an approval refusal waits for the PR to change (`awaitsApproval`), so neither waits
+ * here; one with no `updatedAt` to wait on does.
+ */
+export function mergeRetryAt(runs: readonly SailRun[]): number | null {
+  const failed = runs.filter(
+    ({ output }) =>
+      output?.retry === true && output.recheck !== true && (output.approval !== true || output.prUpdatedAt === null),
+  );
+  if (failed.length === 0) return null;
+  return Math.max(...failed.map((r) => Date.parse(r.finishedAt ?? r.updatedAt))) + MERGE_RETRY_MS;
+}
+
 /**
  * Whether the PR waits for an approving review: GitHub says one is required, or it refused a merge at this head for
  * want of one (a run under `key`, `<prefix>:<linkId>:<headOid>`) and the PR hasn't changed on GitHub since.
@@ -67,6 +85,21 @@ export function awaitsApproval(link: PrLink, runs: readonly SailRun[], automatio
  */
 export const headSeenSince = (link: PrLink, changes: PrChanges | undefined): number =>
   Date.parse(link.snapshot?.headSeenAt ?? changes?.newHead ?? link.createdAt);
+
+/**
+ * When the gate stops waiting for checks on a PR none reported on, while that is still to come; null otherwise. For a
+ * check that asks to look again then (CheckContext.wakeAt). In a repository with no CI the PR has to be read again
+ * after it too, and that read asks for the pass (prPoller.ts).
+ */
+export function checksWaitEnds(
+  services: Services,
+  link: PrLink,
+  now: number,
+  headSince = headSeenSince(link, services.links.prChanges([link.id]).get(link.id)),
+): number | null {
+  const until = checksWait(link, now, headSince);
+  return until !== null && until > now ? until : null;
+}
 
 /**
  * Review PRs reviews the task's PR, in Preview too: a merge then waits for its review. In Preview that review
