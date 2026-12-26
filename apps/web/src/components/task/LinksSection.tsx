@@ -43,6 +43,7 @@ import { ClaudeAI } from "~/components/handoff/providerIcons";
 import { T3Icon } from "~/components/sessions/SessionParts";
 import { mergeButtonLabel } from "~/components/merge/merge.logic";
 import { Badge } from "~/components/ui/badge";
+import { Spinner } from "~/components/ui/spinner";
 import { Input } from "~/components/ui/input";
 import {
   Menu,
@@ -316,7 +317,7 @@ function PullRequestRow({
   onRemove: () => void;
 }) {
   const { mutate: refresh, isPending: refreshing } = useRefreshLink();
-  const { mutate: mergePr, isPending: disabling } = useMergePr();
+  const { mutate: mergePr, isPending: disabling } = useMergePr({ doing: "Turning auto-merge off…" });
   const readOnly = useReadOnly();
   const openMergePr = useDialogs((s) => s.openMergePr);
   const snapshot = link.snapshot;
@@ -633,6 +634,7 @@ function AddLinkPopover({
             aria-label="Link"
             size="sm"
             value={value}
+            readOnly={isPending}
             placeholder="Paste a PR, ticket key, T3 thread or URL"
             onChange={(event) => setValue(event.currentTarget.value)}
           />
@@ -645,7 +647,11 @@ function AddLinkPopover({
                   <PreviewIcon className="size-3.5 shrink-0" />
                 )}
                 <span className="min-w-0 truncate text-foreground/80">{preview.label}</span>
-                <span className="ms-auto shrink-0">Enter to add</span>
+                {isPending ? (
+                  <Spinner size="sm" className="ms-auto shrink-0" aria-label="Adding the link" />
+                ) : (
+                  <span className="ms-auto shrink-0">Enter to add</span>
+                )}
               </>
             ) : value.trim() ? (
               <span>{unrecognisedLinkHint(value, t3)}</span>

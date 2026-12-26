@@ -95,7 +95,7 @@ function DeleteTasksDialog({
     setOpenFor(tasks);
     setWithTasks(false);
   }
-  const { mutate: restore } = useRestoreTasks();
+  const { mutate: restore } = useRestoreTasks({ doing: "Restoring…" });
   const { mutateAsync: deleteTasks } = useDeleteTasks({ errorTitle: "Couldn't delete" });
   const text = deleteConfirmText(tasks, retentionDays);
   const label = epicTasksLabel(tasks, epicTasks);

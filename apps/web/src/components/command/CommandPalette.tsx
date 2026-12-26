@@ -316,7 +316,7 @@ function PaletteBody({ intent }: { intent: PaletteIntent }) {
   const [manual, setManual] = useState(false);
 
   const addProject = useAddProject();
-  const newGeneralTask = useNewGeneralTask();
+  const newGeneralTask = useNewGeneralTask({ fromMenu: true });
   const createTask = useCreateTask();
   // A typed path is a folder on one of the board's machines, which lists it: Cortex has no folders of its own.
   const [browseMachine, setBrowseMachine] = useState<string | null>(null);

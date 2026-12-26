@@ -27,10 +27,11 @@ export async function copyResumeCommand(linkId: string, mode: ResumeMode = "resu
 
 /**
  * "Open in terminal" for an agent session: a running session opens the warning dialog instead, and a terminal that
- * won't start leaves a toast with the command to copy.
+ * won't start leaves a toast with the command to copy. `fromMenu` is for a caller with nothing on screen to show
+ * `opening` on.
  */
-export function useSessionActions(taskId: string) {
-  const resume = useResumeSession({ silent: true });
+export function useSessionActions(taskId: string, { fromMenu = false } = {}) {
+  const resume = useResumeSession({ silent: true, ...(fromMenu ? { doing: "Opening the session…" } : {}) });
   const openWarning = useDialogs((s) => s.openSessionWarning);
   const offerToast = useT3OfferToast();
   const { mutate } = resume;
@@ -91,5 +92,7 @@ export function useSessionActions(taskId: string) {
     [mutate, openWarning, offerToast, taskId],
   );
 
-  return { open, pending: resume.isPending };
+  /** What is being opened, until it is known whether it did. */
+  const opening = resume.isPending ? resume.variables.mode : null;
+  return { open, opening };
 }

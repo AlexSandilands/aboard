@@ -5,6 +5,8 @@ import { ChevronRightIcon, EllipsisIcon, PencilIcon, PlusIcon, Trash2Icon } from
 import { useState } from "react";
 
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "~/components/ui/collapsible";
+import { Spinner } from "~/components/ui/spinner";
+import { useAdding } from "./useAdding";
 import { Input } from "~/components/ui/input";
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "~/components/ui/menu";
 import { cn } from "~/lib/utils";
@@ -189,59 +191,79 @@ function AddStepRow({
 }: {
   adding: boolean;
   onAddingChange: (adding: boolean) => void;
-  onAdd: (title: string) => void;
+  onAdd: (title: string) => Promise<unknown>;
 }) {
   const [draft, setDraft] = useState("");
+  const { waiting, add } = useAdding(onAdd);
+  const rows = waiting.map(({ key, title }) => (
+    <div key={key} className="flex min-h-8 items-center gap-1.5 ps-5 pe-1 text-[13px] text-muted-foreground">
+      <span className="flex w-6 shrink-0 justify-center">
+        <Spinner size="sm" aria-label="Adding" />
+      </span>
+      <span className="min-w-0 truncate">{title}</span>
+    </div>
+  ));
   if (!adding) {
     return (
-      <button
-        type="button"
-        onClick={() => onAddingChange(true)}
-        className={cn(
-          "flex h-7 w-full items-center gap-1.5 rounded-lg ps-5 text-left text-xs text-muted-foreground/70 outline-none hover:text-foreground/80 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
-          HOVER_SURFACE,
-        )}
-      >
-        <span className="flex w-6 justify-center">
-          <PlusIcon className="size-3.5" />
-        </span>
-        Add step
-      </button>
+      <>
+        {rows}
+        <button
+          type="button"
+          onClick={() => onAddingChange(true)}
+          className={cn(
+            "flex h-7 w-full items-center gap-1.5 rounded-lg ps-5 text-left text-xs text-muted-foreground/70 outline-none hover:text-foreground/80 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+            HOVER_SURFACE,
+          )}
+        >
+          <span className="flex w-6 justify-center">
+            <PlusIcon className="size-3.5" />
+          </span>
+          Add step
+        </button>
+      </>
     );
   }
   const submit = () => {
     const title = draft.trim();
-    if (title) onAdd(title);
     setDraft("");
+    if (!title) return;
+    add(title).catch(() => {
+      // Refused: what was typed comes back to try again.
+      setDraft((current) => current || title);
+      onAddingChange(true);
+    });
   };
   return (
-    <div className="flex items-center gap-1.5 py-0.5 ps-5 pe-1">
-      <span className="flex w-6 shrink-0 justify-center">
-        <PlusIcon className="size-3.5 text-muted-foreground/70" />
-      </span>
-      <Input
-        autoFocus
-        aria-label="New step title"
-        size="sm"
-        value={draft}
-        placeholder="New step — Enter to add, Esc to finish"
-        onChange={(event) => setDraft(event.currentTarget.value)}
-        onKeyDown={(event) => {
-          if (event.key === "Enter" && !event.nativeEvent.isComposing) {
-            event.preventDefault();
+    <>
+      {rows}
+      <div className="flex items-center gap-1.5 py-0.5 ps-5 pe-1">
+        <span className="flex w-6 shrink-0 justify-center">
+          <PlusIcon className="size-3.5 text-muted-foreground/70" />
+        </span>
+        <Input
+          autoFocus
+          aria-label="New step title"
+          size="sm"
+          value={draft}
+          placeholder="New step — Enter to add, Esc to finish"
+          onChange={(event) => setDraft(event.currentTarget.value)}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" && !event.nativeEvent.isComposing) {
+              event.preventDefault();
+              submit();
+            } else if (event.key === "Escape") {
+              event.preventDefault();
+              event.stopPropagation();
+              setDraft("");
+              onAddingChange(false);
+            }
+          }}
+          onBlur={() => {
             submit();
-          } else if (event.key === "Escape") {
-            event.preventDefault();
-            event.stopPropagation();
-            setDraft("");
             onAddingChange(false);
-          }
-        }}
-        onBlur={() => {
-          submit();
-          onAddingChange(false);
-        }}
-      />
-    </div>
+          }}
+        />
+      </div>
+    </>
   );
 }

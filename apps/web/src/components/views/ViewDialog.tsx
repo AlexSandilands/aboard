@@ -81,7 +81,7 @@ function ViewForm({
       </DialogPanel>
       <DialogFooter>
         <DialogClose render={<Button variant="ghost" type="button" />}>Cancel</DialogClose>
-        <Button type="submit" disabled={actions.pending || !name.trim() || error !== null}>
+        <Button type="submit" busy={actions.pending} disabled={actions.pending || !name.trim() || error !== null}>
           {renaming ? "Rename" : "Save"}
         </Button>
       </DialogFooter>

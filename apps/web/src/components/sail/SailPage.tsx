@@ -354,7 +354,7 @@ function NeedsYou({
                 <Button
                   size="xs"
                   variant="outline"
-                  busy={hint.pending}
+                  busy={hint.applying.has(h.id)}
                   onClick={() => void hint.apply(h, h.automation ? targetFor(h.automation) : undefined)}
                 >
                   {h.action.label}

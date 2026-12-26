@@ -313,7 +313,9 @@ function ChecklistBody({
   startWriting: boolean;
 }) {
   const save = useSaveProjectChecklist(project.id);
-  const adding = save.isPending && addsCheck(save.variables);
+  // Apart from the switches' saves, so that the editor is busy with its own only, and closes when that is done.
+  const saveEdit = useSaveProjectChecklist(project.id);
+  const adding = saveEdit.isPending && addsCheck(saveEdit.variables);
   const propose = useProposeProjectChecklist(project.id);
   const run = useRunProjectChecks(project.id);
   const [editing, setEditing] = useState<string | null>(startWriting ? "new" : null); // a check's id, or "new"
@@ -417,12 +419,12 @@ function ChecklistBody({
                 check={check}
                 view={view}
                 editing={editing === check.id}
-                saving={save.isPending}
+                saving={saveEdit.isPending}
                 held={adding}
                 onEdit={() => setEditing(check.id)}
                 onCancel={() => setEditing(null)}
                 onSave={(fields) =>
-                  save.mutate(
+                  saveEdit.mutate(
                     checklistInput(checklist, (all) => all.map((c) => (c.id === check.id ? { ...c, ...fields } : c))),
                     done,
                   )
@@ -435,10 +437,10 @@ function ChecklistBody({
               <li className="rounded-lg border border-border/60 px-3 py-2.5">
                 <CheckEditor
                   initial={EMPTY_FORM}
-                  pending={save.isPending}
+                  pending={saveEdit.isPending}
                   onCancel={() => setEditing(null)}
                   onSave={(fields) =>
-                    save.mutate(
+                    saveEdit.mutate(
                       checklistInput(checklist, (all) => [...all, { ...fields, accepted: true }]),
                       done,
                     )

@@ -2,7 +2,7 @@
 // projects it paused itself in (docs/features/sail.md#health-and-hints).
 import { type SailAutoPause, type SailHint } from "@repo/contracts";
 import { AlertTriangleIcon, InfoIcon, PauseCircleIcon, XCircleIcon } from "lucide-react";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { EditingControls } from "~/components/layout/OfflineBanner";
 import { DetailSection } from "~/components/settings/agents/SplitCard";
 import { SettingsNote, SettingsRow } from "~/components/settings/shell/settingsLayout";
@@ -119,6 +119,8 @@ export interface HintTarget {
 export function useApplyHint() {
   const updateTask = useUpdateTask();
   const dismiss = useDismissHint();
+  // By id: Needs you has one of these for all its hints.
+  const [applying, setApplying] = useState<ReadonlySet<string>>(new Set());
   /** Applied: the hint has done its job, and comes back only if its situation does. */
   const applied = (hint: SailHint) => {
     if (hint.done) toastManager.add({ type: "success", title: hint.done });
@@ -133,7 +135,14 @@ export function useApplyHint() {
         applied(hint);
         return;
       case "flag_tasks":
-        await Promise.all(action.taskIds.map((id) => updateTask.mutateAsync({ id, sail: true })));
+        setApplying((ids) => new Set(ids).add(hint.id));
+        try {
+          await Promise.all(action.taskIds.map((id) => updateTask.mutateAsync({ id, sail: true })));
+        } catch {
+          return; // the mutation said why
+        } finally {
+          setApplying((ids) => new Set([...ids].filter((id) => id !== hint.id)));
+        }
         if (hint.done) toastManager.add({ type: "success", title: hint.done });
         return;
       case "ask_agent":
@@ -143,7 +152,7 @@ export function useApplyHint() {
         return;
     }
   };
-  return { apply, pending: updateTask.isPending, dismiss };
+  return { apply, applying, dismiss };
 }
 
 export const HINT_ICONS: Record<SailHint["tone"], ReactNode> = {
@@ -154,7 +163,7 @@ export const HINT_ICONS: Record<SailHint["tone"], ReactNode> = {
 
 /** A hint with its one click and Dismiss, on an automation's detail. */
 export function HintNotice({ hint, target }: { hint: SailHint; target?: HintTarget }) {
-  const { apply, pending, dismiss } = useApplyHint();
+  const { apply, applying, dismiss } = useApplyHint();
   return (
     <div
       className={cn(
@@ -170,7 +179,7 @@ export function HintNotice({ hint, target }: { hint: SailHint; target?: HintTarg
       <span className="min-w-0 flex-1 basis-48 text-foreground">{hint.text}</span>
       <span className="flex shrink-0 items-center gap-1">
         <EditingControls needsManage>
-          <Button size="xs" variant="outline" busy={pending} onClick={() => void apply(hint, target)}>
+          <Button size="xs" variant="outline" busy={applying.has(hint.id)} onClick={() => void apply(hint, target)}>
             {hint.action.label}
           </Button>
           <Button size="xs" variant="ghost-muted" onClick={() => dismiss.mutate(hint.id)}>

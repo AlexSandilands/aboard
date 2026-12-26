@@ -3,6 +3,7 @@ import type { TaskResolution, TaskSummary } from "@repo/contracts";
 import { useState } from "react";
 
 import { Button } from "~/components/ui/button";
+import { Spinner } from "~/components/ui/spinner";
 import {
   Dialog,
   DialogClose,
@@ -45,21 +46,23 @@ export function CloseTaskDialog({
     if (resolution) setQuery("");
   }
   const board = useBoard().data;
-  const { mutate: resolveTask, isPending } = useResolveTask();
+  const { mutate: resolveTask, isPending, variables } = useResolveTask();
   const { closeAgainst } = useBulkActions();
   const candidates = closeCandidates(board?.tasks ?? [], tasks, query);
   const [first] = tasks;
-  const [closing, setClosing] = useState(false);
-  const busy = isPending || closing;
+  // The task a bulk close is being made against.
+  const [closing, setClosing] = useState<string | null>(null);
+  const against = isPending ? variables.byTask : closing;
+  const busy = isPending || closing !== null;
 
   const pick = (byTask: string) => {
     if (!shown || !first || busy) return;
     if (tasks.length > 1) {
       // One run only: a second pick or Enter while it is in flight would close the tasks again. The summary toast
       // says what failed, and the dialog closes either way so a retry can't re-close the ones that went through.
-      setClosing(true);
+      setClosing(byTask);
       void closeAgainst(tasks, shown, byTask).finally(() => {
-        setClosing(false);
+        setClosing(null);
         onOpenChange(false);
       });
       return;
@@ -124,6 +127,9 @@ export function CloseTaskDialog({
                     </span>
                     <span className="min-w-0 flex-1 truncate">{candidate.title}</span>
                     {project ? <span className="shrink-0 text-xs text-muted-foreground">{project.title}</span> : null}
+                    {busy && against === candidate.id ? (
+                      <Spinner size="sm" className="shrink-0" aria-label="Closing" />
+                    ) : null}
                   </button>
                 </li>
               );

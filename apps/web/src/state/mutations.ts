@@ -50,6 +50,7 @@ import { type QueryClient, useMutation, useQueryClient } from "@tanstack/react-q
 import { useCallback, useState } from "react";
 import { api, ApiError } from "~/lib/api";
 import { snapshotCardRects } from "~/components/board/cardMotion";
+import { epicOpenTasks } from "~/components/task/resolution.logic";
 import { toastManager } from "~/components/ui/toast";
 import { applyMove, moveWasReverted, rollbackMove } from "./boardReducer";
 import { patchServerCopy, serverCopyOf, showAtOnce, shownIn, changeItem, withValues, type Shown } from "./optimistic";
@@ -81,6 +82,8 @@ export interface MutationOpts {
   silent?: boolean;
   /** The toast's title when it fails, in place of "Something went wrong". */
   errorTitle?: string;
+  /** What a loading toast says while it runs, for one from a menu or a toast: what was pressed has closed. */
+  doing?: string;
 }
 
 function useApiMutation<TVars, TResult>(
@@ -89,7 +92,7 @@ function useApiMutation<TVars, TResult>(
   onSuccess?: (result: TResult) => void,
 ) {
   return useMutation({
-    mutationFn: fn,
+    mutationFn: (vars: TVars) => (opts?.doing ? withLoadingToast(opts.doing, () => fn(vars)) : fn(vars)),
     onSuccess,
     onError: (error) => {
       if (opts?.silent) return;
@@ -212,9 +215,20 @@ export const useRestoreAttention = (opts?: MutationOpts) =>
 /** The edits that move a card or change its size: the board slides the cards from where they are now. */
 const MOVES_CARDS = ["title", "labels", "priority", "projectId", "epicId", "archived"] as const;
 
-const taskEditWrite = (client: QueryClient) => ({
-  save: ({ id, ...input }: UpdateTaskInput & { id: string }) =>
-    api<TaskDetail>(`/api/tasks/${enc(id)}`, { method: "PATCH", body: input }),
+const taskEditWrite = (client: QueryClient, opts?: MutationOpts) => ({
+  save: ({ id, ...input }: UpdateTaskInput & { id: string }) => {
+    const send = () => api<TaskDetail>(`/api/tasks/${enc(id)}`, { method: "PATCH", body: input });
+    // Its tasks can be in the way, so an epic isn't shown as archived or moved before it is (`taskEdit`).
+    const doing = input.projectId
+      ? "Moving the epic…"
+      : input.archived === undefined
+        ? null
+        : input.archived
+          ? "Archiving the epic…"
+          : "Unarchiving the epic…";
+    if (opts?.silent || !doing || taskOnBoard(client)(id)?.kind !== "epic") return send();
+    return withLoadingToast(doing, send);
+  },
   shows: (input: UpdateTaskInput & { id: string }) => {
     const find = taskOnBoard(client);
     if (MOVES_CARDS.some((key) => input[key] !== undefined)) snapshotCardRects();
@@ -223,7 +237,8 @@ const taskEditWrite = (client: QueryClient) => ({
   order: ({ id }: { id: string }) => taskOrder(id),
 });
 
-export const useUpdateTask = (opts?: MutationOpts) => useAtOnce(titleOf(opts, "Couldn't save the task"), taskEditWrite);
+export const useUpdateTask = (opts?: MutationOpts) =>
+  useAtOnce(titleOf(opts, "Couldn't save the task"), (client) => taskEditWrite(client, opts));
 
 /** Sets an epic's delivery; switching to integration makes its branch on origin first, so it can take a moment. */
 export const useSetEpicDelivery = (epicId: string, opts?: MutationOpts) =>
@@ -290,7 +305,7 @@ export const useMarkEpicMerged = (epicId: string, opts?: MutationOpts) =>
 
 /** Replaces a task's labels: each call sends the whole list, so they reach the server in order as every edit does. */
 export function useSetTaskLabels(taskId: string) {
-  const update = useAtOnce("Couldn't update the labels", taskEditWrite);
+  const update = useAtOnce("Couldn't update the labels", (client) => taskEditWrite(client));
   const { mutate: save } = update;
   const mutate = useCallback((labels: string[]) => save({ id: taskId, labels }), [save, taskId]);
   return { ...update, mutate };
@@ -339,14 +354,24 @@ export const usePurgeTasks = (opts?: MutationOpts) =>
 /** Closes a task as done by / duplicate of another task, or won't do. Named apart from the panel's useCloseTask. */
 export const useResolveTask = (opts?: MutationOpts) =>
   useAtOnce<CloseTaskInput & { id: string }, TaskDetail>(titleOf(opts, "Couldn't close the task"), (client) => ({
-    save: ({ id, ...input }) => api(`/api/tasks/${enc(id)}/close`, { body: input }),
+    save: ({ id, ...input }) => {
+      const send = () => api<TaskDetail>(`/api/tasks/${enc(id)}/close`, { body: input });
+      const find = taskOnBoard(client);
+      const tasks = client.getQueryData<BoardSnapshot>(queryKeys.board)?.tasks ?? [];
+      // Only an epic with open tasks has a window that shows it is busy.
+      const fromMenu = input.resolution === "wont_do" && find(id)?.kind === "epic" && !epicOpenTasks(tasks, id).length;
+      return fromMenu && !opts?.silent ? withLoadingToast("Closing the epic…", send) : send();
+    },
     // Won't do is a menu's choice, so it shows at once. One closed by another task waits in its window, and an epic
     // closes its open tasks too.
     shows: ({ id, resolution }) => {
       const find = taskOnBoard(client);
       if (resolution !== "wont_do" || find(id)?.kind === "epic") return [];
       snapshotCardRects();
-      return shownInTasks(new Map([[id, (task) => ({ ...task, status: "done", resolution, resolvedBy: null })]]), find);
+      // The time as well, as `optimisticMove` does: Done is sorted by it.
+      const now = new Date().toISOString();
+      const closed = { status: "done", resolution, resolvedBy: null, statusChangedAt: now, updatedAt: now } as const;
+      return shownInTasks(new Map([[id, (task) => ({ ...task, ...closed })]]), find);
     },
     order: ({ id }) => taskOrder(id),
   }));
