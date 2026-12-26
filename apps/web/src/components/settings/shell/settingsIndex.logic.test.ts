@@ -1,6 +1,7 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { posix } from "node:path";
 import { fileURLToPath } from "node:url";
+import { SAIL_IMPROVE_TITLE } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
 import {
   AUTOMATION_ENTRIES,
@@ -107,7 +108,9 @@ describe("settingsIndex", () => {
     const server = sourceFiles(SERVER_AUTOMATIONS, ".ts")
       .map((file) => readFileSync(file, "utf8"))
       .join("\n");
-    const missing = AUTOMATION_ENTRIES.filter(({ title }) => !server.includes(`title: "${title}"`));
+    // Dream's name is one constant that both sides read.
+    const said = (title: string) => (title === SAIL_IMPROVE_TITLE ? "title: SAIL_IMPROVE_TITLE" : `title: "${title}"`);
+    const missing = AUTOMATION_ENTRIES.filter(({ title }) => !server.includes(said(title)));
     expect(missing.map(({ title }) => title)).toEqual([]);
   });
 });

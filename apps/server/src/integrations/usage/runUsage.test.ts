@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { acpTurnUsage, claudeRunUsage, codexRunUsage } from "./runUsage.ts";
+import { acpTurnUsage, claudeRunUsage, codexRunUsage, usedModel } from "./runUsage.ts";
 import { tokens } from "./usageFiles.ts";
 
 describe("run usage", () => {
@@ -71,5 +71,27 @@ describe("run usage", () => {
     expect(acpTurnUsage({ usage: { cachedWriteTokens: 9 } })).toEqual(tokens({ cacheWrite5m: 9 }));
     expect(acpTurnUsage({ stopReason: "end_turn" })).toBeNull();
     expect(acpTurnUsage(null)).toBeNull();
+  });
+});
+
+describe("the model a run used", () => {
+  const used = (...models: (string | null)[]) => models.map((model) => ({ model }));
+
+  it("is the one that carries the asked name, whatever small model ran beside it", () => {
+    const both = used("claude-haiku-5-5", "claude-opus-5-5");
+    expect(usedModel("opus", both)).toBe("claude-opus-5-5");
+    expect(usedModel("opus[1m]", both)).toBe("claude-opus-5-5");
+    expect(usedModel("claude-opus-5-5", used("claude-opus-5-5-20260901", "claude-haiku-5-5"))).toBe(
+      "claude-opus-5-5-20260901",
+    );
+    expect(usedModel("claude-opus-5", used("claude-opus-5", "claude-opus-5-5"))).toBe("claude-opus-5");
+  });
+
+  it("is unknown when the output names none, another one, or two that fit", () => {
+    expect(usedModel("gpt-5.5", used(null))).toBeNull();
+    expect(usedModel("opus", [])).toBeNull();
+    expect(usedModel("opus", used("claude-haiku-5-5"))).toBeNull();
+    expect(usedModel("opus", used("claude-opus-5-5", "claude-opus-4-8"))).toBeNull();
+    expect(usedModel(null, used("claude-opus-5-5"))).toBeNull();
   });
 });

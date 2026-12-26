@@ -11,7 +11,7 @@ import {
   DialogPopup,
   DialogTitle,
 } from "~/components/ui/dialog";
-import { t3LinkTargets } from "~/lib/t3Links";
+import { linkProps, t3LinkTargets } from "~/lib/t3Links";
 import { useBoard, useSettings } from "~/state/queries";
 import { useDialogs } from "~/state/ui";
 import { sessionTitle, sessionWarning, type SessionLink } from "./sessions.logic";
@@ -56,7 +56,10 @@ function WarningContent({ taskId, link, onDone }: { taskId: string; link: Sessio
       <DialogFooter className="sm:flex-wrap">
         <DialogClose render={<Button variant="ghost" />}>Cancel</DialogClose>
         {threadHref ? (
-          <Button variant="outline" render={<a href={threadHref} aria-label="Open T3 thread" onClick={onDone} />}>
+          <Button
+            variant="outline"
+            render={<a {...linkProps(threadHref)} href={threadHref} aria-label="Open T3 thread" onClick={onDone} />}
+          >
             <T3Icon className="size-4" />
             Open T3 thread
           </Button>
