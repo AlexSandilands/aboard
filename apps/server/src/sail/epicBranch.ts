@@ -18,8 +18,15 @@ const gitError = (what: string, result: { stderr: string; stdout: string }) =>
 /**
  * Makes sure `branch` exists on origin, creating it from origin's default branch and pushing it when it doesn't. Never
  * the default branch itself, and never anything but a new ref: an existing branch is used as it is, not reset.
+ * `stillAllowed` throws when the start it is for may no longer go ahead: asked before the fetch and again before the
+ * push, as either can come long after the caller's own check.
  */
-export async function ensureEpicBranch(runGit: RunGit, repo: string, branch: string): Promise<EpicBranch> {
+export async function ensureEpicBranch(
+  runGit: RunGit,
+  repo: string,
+  branch: string,
+  stillAllowed?: () => Promise<void>,
+): Promise<EpicBranch> {
   if (!existsSync(repo)) throw new Error(`The project folder ${repo} doesn't exist`);
   if (branch.startsWith("-")) throw new Error(`Not a branch name: ${branch}`);
   const top = await runGit(["rev-parse", "--show-toplevel"], repo);
@@ -28,6 +35,7 @@ export async function ensureEpicBranch(runGit: RunGit, repo: string, branch: str
   if ((await runGit(["remote", "get-url", "origin"], checkout)).code !== 0) {
     throw new Error(`${checkout} has no remote named origin to push the epic's branch to`);
   }
+  await stillAllowed?.();
   const fetched = await runGit(["fetch", "--quiet", "origin"], checkout);
   if (fetched.code !== 0) throw gitError("Couldn't fetch origin", fetched);
   const defaultBranch = await defaultBranchOf(runGit, checkout);
@@ -40,6 +48,7 @@ export async function ensureEpicBranch(runGit: RunGit, repo: string, branch: str
   if ((await runGit(["rev-parse", "--verify", "--quiet", `${base}^{commit}`], checkout)).code !== 0) {
     throw new Error(`origin has no ${defaultBranch} to start the epic's branch from`);
   }
+  await stillAllowed?.();
   // A plain push of a new ref: it fails rather than move a branch someone else just made.
   const pushed = await runGit(["push", "origin", `${base}:refs/heads/${branch}`], checkout);
   if (pushed.code !== 0) throw gitError(`Couldn't push ${branch} to origin`, pushed);

@@ -39,6 +39,7 @@ export const reviewJobId = (roundId: string): string => `review-${roundId}`;
 
 export const REVIEW_TASK_OPERATION = defineMachineOperation({
   id: "review.task",
+  agent: true,
   scopes: ["project"],
   args: z.object({
     /** The task, whose links name its sessions and threads on the machine: its worktree is where the newest ran. */

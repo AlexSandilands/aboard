@@ -125,7 +125,7 @@ describe("automationSentence", () => {
 
 describe("the status strip's lines", () => {
   it("sums up the limits", () => {
-    expect(limitsSummary(DEFAULT_SAIL_ENGINE)).toBe("1 at a time");
+    expect(limitsSummary({ ...DEFAULT_SAIL_ENGINE, maxConcurrent: 1 })).toBe("1 at a time");
     expect(limitsSummary({ ...DEFAULT_SAIL_ENGINE, maxConcurrent: 2 })).toBe("2 at a time");
   });
 });

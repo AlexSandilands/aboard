@@ -4,6 +4,7 @@ import {
   GITHUB_APP_PATH,
   type GithubAppOutcome,
   type GithubStatus,
+  escapeHtml,
 } from "@repo/contracts";
 import type { Hono, MiddlewareHandler } from "hono";
 import { z } from "zod";
@@ -14,7 +15,7 @@ import { EXPIRED, GITHUB_APP_WEB } from "../../integrations/git/githubApp.ts";
 import { messageOf } from "../../integrations/util.ts";
 import { deviceOf } from "../caller.ts";
 import { forbidden } from "../guard.ts";
-import { escapeHtml, page } from "../pages.ts";
+import { page } from "../pages.ts";
 import { ownerOnlyTo } from "../publicGuard.ts";
 import { handle, noContent, parseQuery } from "../respond.ts";
 

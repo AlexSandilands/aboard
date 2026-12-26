@@ -44,7 +44,7 @@ import { boardMcpUrl, boardUrlOf, type Config } from "../config.ts";
 import { createAgentModels } from "./agents/agentModels.ts";
 import { createAgentSessionsIntegration, sessionKey } from "./agents/agentSessions.ts";
 import { createBoardAccess } from "./agents/boardAccess.ts";
-import { createRepoGate } from "../sail/repoGate.ts";
+import { createRepoGate, retryLockedFetches } from "../sail/repoGate.ts";
 import { defaultRunGit } from "./backup/backup.ts";
 import { createTaskStopper } from "./agents/stopTask.ts";
 import { createBucketIntegration } from "./bucket/index.ts";
@@ -84,6 +84,7 @@ import { pickFor } from "../fleet/cortex/picking.ts";
 import { canTakeNow, handOverFirst, waitAfterFailure } from "../fleet/cortex/startOn.ts";
 import { namedWorkMachine, sailPlace, sailPlaces, taskWorkMachine, workMachine } from "../fleet/cortex/workWait.ts";
 import { createLaunchHandOver, noLaunchHandOver, type LaunchHandOver } from "../fleet/cortex/launchOn.ts";
+import type { InFlight } from "../fleet/runner/types.ts";
 import { createMachineJobs } from "../fleet/runner/jobs.ts";
 import { createReattacher } from "../fleet/cortex/reattach.ts";
 import { createMachineFixes } from "../fleet/cortex/fixes.ts";
@@ -203,6 +204,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
   const poller = createPrPoller({
     services: deps.services,
     hosts,
+    wakeSail: () => sail.wake(),
     ...(overrides.log ? { log: overrides.log } : {}),
   });
   const merges = createPrMerges({
@@ -481,6 +483,8 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
   };
   // One `git fetch` per repository at a time, across the runner's worktrees and the engine's own reads.
   const repoGate = overrides.repoGate ?? createRepoGate();
+  // For what fetches outside that queue (what the user asks for, which shouldn't wait minutes behind a T3 launch).
+  const fetchingGit = retryLockedFetches(overrides.sailGit ?? defaultRunGit);
   const localRunner =
     overrides.sailRunner ??
     createSailRunner({
@@ -501,15 +505,19 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
    * with this machine's own login when it isn't there yet: the board made it when the epic was set up, but it may
    * since have been deleted, and the board may be off.
    */
-  const ensureEpicBranchHere = async (taskId: string | null): Promise<void> => {
-    if (taskId) await ensureEpicBranchOf(deps.services().tasks.summary(taskId));
+  const ensureEpicBranchHere = async (taskId: string | null, stillAllowed?: () => Promise<void>): Promise<void> => {
+    if (taskId) await ensureEpicBranchOf(deps.services().tasks.summary(taskId), stillAllowed);
   };
   /** The same for a task read from what came with its run: a Cortex's, which this machine keeps no copy of. */
-  const ensureEpicBranchOf = async (task: TaskSummary): Promise<void> => {
+  const ensureEpicBranchOf = async (task: TaskSummary, stillAllowed?: () => Promise<void>): Promise<void> => {
     const s = deps.services();
     const root = s.projects.get(task.projectId).workspaceRoot;
-    if (task.kind === "epic" || !task.integrationBranch || !root) return;
-    await ensureEpicBranch(overrides.sailGit ?? defaultRunGit, root, task.integrationBranch);
+    const branch = task.integrationBranch;
+    if (task.kind === "epic" || !branch || !root) return;
+    // The whole of it in the queue: pushing a new branch moves origin's copy here too, and of two starts that find it
+    // missing the second should find it made. The wait can outlast the start's grant (ADR 0048), or the start itself:
+    // `stillAllowed` is asked once its turn comes.
+    await repoGate.run(root, () => ensureEpicBranch(fetchingGit, root, branch, stillAllowed));
   };
   // Built with the runner host below; only called once a run starts.
   const t3Blocker = createT3Blocker({
@@ -566,7 +574,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
   const runner: Runner = isRunner
     ? {
         async start(request, update) {
-          await ensureEpicBranchHere(request.run.taskId);
+          await ensureEpicBranchHere(request.run.taskId, request.stillAllowed);
           return machineStarts.start(request, update);
         },
       }
@@ -716,6 +724,8 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
           boards: {
             replace: <T>(oldId: string, freshId: string, actor: string, run: () => T): T =>
               shared.replace(deps.server!.boardId, oldId, freshId, actor, run),
+            agents: () => shared.agents(deps.server!.boardId),
+            agentsChanged: (machineIds) => shared.agentsChanged(deps.server!.boardId, machineIds),
           },
         }
       : {}),
@@ -887,8 +897,14 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     ...(overrides.log ? { log: overrides.log } : {}),
   });
   // A run's job is counted once, by its run here (adopted), not again as a job.
-  const workInFlight = () =>
-    deps.services().sail.status().active.length + jobs.inFlight((kind) => kind !== "run" && kind !== "project-run");
+  const inFlight = (): InFlight => {
+    const runs = deps.services().sail.activeCount();
+    return {
+      work: runs + jobs.inFlight((kind) => kind !== "run" && kind !== "project-run"),
+      agents: runs + jobs.agents(),
+    };
+  };
+  const workInFlight = () => inFlight().work;
   const folders: FolderRules = {
     // The user's home as configured (a sandbox's runner has its own), which `~` means in what they type.
     home: overrides.runnerHost?.home?.() ?? deps.config.userHome,
@@ -959,6 +975,8 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     stopper,
     workInFlight,
     machineWorkInFlight,
+    inFlight,
+    machineInFlight: () => deps.runner?.inFlight() ?? inFlight(),
     work: createRunnerWork({
       services: deps.services,
       jobs,
@@ -1061,7 +1079,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
       // As a job's: a session or thread Cortex starts here goes under a grant too (ADR 0048).
       leases: (job) => startLeaseFor(leaseDeps, job),
       t3: ownT3,
-      runGit: overrides.sailGit ?? defaultRunGit,
+      runGit: fetchingGit,
       worktreesDir: deps.config.worktreesDir,
       machine: thisMachine,
       linker: carriedLinker,
@@ -1214,7 +1232,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
         ...(threads ? {} : { threadsUnread: true }),
       };
       // Kept for this runner's own count of its agents at work (fleet/runner/share.ts), which has no links to read.
-      seenAgents.record(reply, new Date());
+      seenAgents.record(reply, new Date(), request.reviewing);
       return reply;
     },
     start() {
@@ -1390,7 +1408,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
         );
       }
       try {
-        await ensureEpicBranch(overrides.sailGit ?? defaultRunGit, project.workspaceRoot, branch);
+        await ensureEpicBranch(fetchingGit, project.workspaceRoot, branch);
       } catch (error) {
         throw new AppError("VALIDATION", `${couldnt}${messageOf(error)}`);
       }

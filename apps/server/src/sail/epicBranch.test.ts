@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { defaultRunGit } from "../integrations/backup/backup.ts";
+import { defaultRunGit, type RunGit } from "../integrations/backup/backup.ts";
 import { createGitFixture, git } from "../test/gitRepo.ts";
 import { ensureEpicBranch } from "./epicBranch.ts";
 import { createWorktree } from "./worktrees.ts";
@@ -22,6 +22,25 @@ describe("an epic's integration branch", { timeout: 30_000 }, () => {
 
     const again = await ensureEpicBranch(defaultRunGit, repo.checkout, "epic/4-checkout");
     expect(again.created).toBe(false);
+  });
+
+  it("asks whether it may go on before the fetch and again before the push, and stops at a no", async () => {
+    const ran: string[] = [];
+    const runGit: RunGit = (args, cwd, env, signal) => {
+      if (args[0] === "fetch" || args[0] === "push") ran.push(args[0]);
+      return defaultRunGit(args, cwd, env, signal);
+    };
+    const upTo = (asks: number) => () => {
+      ran.push("asked");
+      return ran.filter((r) => r === "asked").length > asks ? Promise.reject(new Error("stopped")) : Promise.resolve();
+    };
+    await expect(ensureEpicBranch(runGit, repo.checkout, "epic/4-checkout", upTo(0))).rejects.toThrow("stopped");
+    expect(ran.splice(0)).toEqual(["asked"]);
+    await expect(ensureEpicBranch(runGit, repo.checkout, "epic/4-checkout", upTo(1))).rejects.toThrow("stopped");
+    expect(ran.splice(0)).toEqual(["asked", "fetch", "asked"]);
+    expect(git(repo.origin, "branch", "--list", "epic/*")).toBe("");
+    await ensureEpicBranch(runGit, repo.checkout, "epic/4-checkout", upTo(2));
+    expect(ran).toEqual(["asked", "fetch", "asked", "push"]);
   });
 
   it("refuses the default branch and option-like names", async () => {

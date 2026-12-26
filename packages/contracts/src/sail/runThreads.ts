@@ -1,7 +1,7 @@
 import { SAIL_START_PLANNED, SAIL_TASK_SESSIONS, type SailRun } from "./sail.ts";
 import { customAutomationId } from "./customAutomations.ts";
 import { SAIL_FIX_PRS } from "../reviews/prReview.ts";
-import { prWaitsForLocalReview } from "../reviews/reviews.ts";
+import { prWaitsForLocalReview, reviewIsInProgress } from "../reviews/reviews.ts";
 import type { TaskLink, TaskSummary } from "../schemas.ts";
 
 // What the board can tell about a T3 thread or terminal session a Sail run handed work to. Such a run ends once
@@ -10,6 +10,9 @@ import type { TaskLink, TaskSummary } from "../schemas.ts";
 
 /** T3 thread statuses that mean an agent is at work: `waiting` is idle with subagents or monitors still going. */
 const BUSY_THREAD: ReadonlySet<string> = new Set(["working", "waiting", "input", "approval"]);
+
+/** The ones that keep a finished task's agent counted (`outForReview`): what is left of a `waiting` one watches its PR. */
+const BUSY_OUT_FOR_REVIEW: ReadonlySet<string> = new Set(["working", "input", "approval"]);
 
 /** The one T3 status that means the agent itself is working, rather than waiting on subagents, monitors or the user. */
 const WORKING_THREAD: ReadonlySet<string> = new Set(["working"]);
@@ -60,6 +63,28 @@ const BUSY_SESSION: ReadonlySet<string> = new Set(["busy", "input", "approval", 
 export const runAgentWorking = (task: Pick<TaskSummary, "links">, run: SailRun, at: number, working = false): boolean =>
   t3RunWorking(task, run, at, working ? WORKING_THREAD : BUSY_THREAD);
 
+/**
+ * Whether the task's work is done and waits on others: it is in Review with an open pull request (a draft isn't out
+ * yet), and no local round is going, whose reviewer the agent would be waiting for. `autoReview`: whether auto-review is on
+ * for the task. Off, nobody opens the next round once its findings are fixed, so its agent waits for none.
+ */
+export const outForReview = (task: Pick<TaskSummary, "links" | "status" | "review">, autoReview: boolean): boolean =>
+  task.status === "review" &&
+  !reviewIsInProgress(task.review, autoReview) &&
+  task.links.some((l) => l.kind === "pr" && l.snapshot?.state === "open");
+
+/**
+ * Whether the agent a finished run started takes one of the places for agents (Agents at once): it is still at work on
+ * the task (`t3RunWorking`). Once the task is `reviewing` (`outForReview`), one that is idle beside a monitor or a
+ * subagent only watches its PR, so it takes none; it does again when it goes on working or asks the user something.
+ */
+export const agentTakesPlace = (
+  task: Pick<TaskSummary, "links">,
+  run: SailRun,
+  at: number,
+  reviewing: boolean,
+): boolean => t3RunWorking(task, run, at, reviewing ? BUSY_OUT_FOR_REVIEW : BUSY_THREAD);
+
 /** Session statuses that say its agent is done: anything else (idle, unknown, unreadable) may still be at work. */
 const ENDED_SESSION: ReadonlySet<string> = new Set(["not_running", "finished", "failed"]);
 
@@ -98,7 +123,7 @@ export function liveAgentLinks(task: Pick<TaskSummary, "links">, handoffs: reado
 }
 
 /** How long a just-linked thread counts as busy before the live poll has read its status. */
-const JUST_STARTED_MS = 2 * 60_000;
+export const JUST_STARTED_MS = 2 * 60_000;
 
 /**
  * The T3 thread the board sends a task's messages to (review nudges, Fix PRs, Unstick, message_task_thread): the one
@@ -161,6 +186,84 @@ export const linkedAgents = (task: Pick<TaskSummary, "links">, now = Date.now())
     if (l.snapshot.settled || l.snapshot.archived || !BUSY_THREAD.has(l.snapshot.status)) return false;
     return Boolean(l.ref.machine) || (l.syncedAt !== null && now - Date.parse(l.syncedAt) < UNSEEN_MS);
   });
+
+/** What names the agent of a run that is still going: its headless session, or the thread it is starting. */
+export type RunAgent = Pick<SailRun, "sessionId" | "threadUrl">;
+
+export interface MachineAgents {
+  /** The tasks on the machine, on every board. */
+  tasks: ReadonlyArray<Pick<TaskSummary, "links">>;
+  /** The runs going there that the server knows the agent of. */
+  runs: readonly RunAgent[];
+  /** The headless agents the machine last said it has going, those of `runs` among them. */
+  headless: number;
+  /** The machine's instance id: a link on another one isn't an agent there. */
+  machine: string;
+}
+
+type SessionLink = Extract<TaskLink, { kind: "agent_session" }>;
+
+/** Whether a session may be the agent of a thread: one the board doesn't know the CLI of may be any. */
+const mayBeOf = (session: SessionLink, thread: ThreadLink): boolean =>
+  !thread.snapshot?.harness || thread.snapshot.harness === session.ref.harness;
+
+/**
+ * How many agents are at work on a machine, however they run: its headless runs, and the T3 threads and CLI sessions
+ * linked to its tasks (`linkedAgents`), whoever started them. Each counts once: a run's own session or thread is that
+ * run, and one linked to several tasks is one.
+ *
+ * An agent in T3 Code links its own session beside its thread. The two are paired by task and CLI, a thread with one
+ * session at most, and a pair is one agent. A session in an app that only says it is open (Codex's, for as long as T3
+ * Code has its thread loaded) is no word of its own on work, so it may be paired with a thread that isn't at work too,
+ * and that pair is none. One left without a thread counts.
+ */
+export function countAgents({ tasks, runs, headless, machine }: MachineAgents, now = Date.now()): number {
+  const known = runs.filter((r) => r.sessionId !== null || r.threadUrl !== null);
+  const sessionKey = (id: string) => `session:${id.toLowerCase()}`;
+  const ofRuns = new Set(
+    known.flatMap((r) => [...(r.sessionId ? [sessionKey(r.sessionId)] : []), ...(r.threadUrl ? [r.threadUrl] : [])]),
+  );
+  const threads = new Set<string>();
+  /** Each session, with the threads it may be of: it counts unless it is paired with one. */
+  const sessions = new Map<string, Set<string>>();
+  for (const task of tasks) {
+    const here = task.links.filter((l) => linkMachineOf(l) === machine);
+    const working = linkedAgents({ links: here }, now);
+    const live = working.filter((l): l is ThreadLink => l.kind === "t3_thread");
+    for (const thread of live) threads.add(thread.url);
+    /** The threads whose status is known, at work or not. */
+    const read = here.filter((l): l is ThreadLink => l.kind === "t3_thread" && l.snapshot !== null);
+    for (const link of working) {
+      if (link.kind !== "agent_session") continue;
+      const key = sessionKey(link.ref.sessionId);
+      if (ofRuns.has(key)) continue;
+      const mayBe = sessions.get(key) ?? new Set<string>();
+      sessions.set(key, mayBe);
+      // One just linked hasn't said yet whether it is in an app.
+      if (link.snapshot?.inApp === false) continue;
+      const candidates = link.snapshot?.status === "running" ? [...live, ...read] : live;
+      for (const thread of candidates) if (mayBeOf(link, thread)) mayBe.add(thread.url);
+    }
+  }
+
+  /** The session each thread is paired with. One that could be of several makes way for one that couldn't. */
+  const paired = new Map<string, string>();
+  const pair = (session: string, tried: Set<string>): boolean => {
+    for (const thread of sessions.get(session)!) {
+      if (tried.has(thread)) continue;
+      tried.add(thread);
+      const other = paired.get(thread);
+      if (other === undefined || pair(other, tried)) {
+        paired.set(thread, session);
+        return true;
+      }
+    }
+    return false;
+  };
+  const alone = [...sessions.keys()].filter((session) => !pair(session, new Set())).length;
+  // A run that has just started isn't in what the machine last said yet.
+  return Math.max(headless, known.length) + [...threads].filter((url) => !ofRuns.has(url)).length + alone;
+}
 
 /**
  * The links that say the task's agent is about to change its code: a `busyLinks` entry whose T3 thread is `working`
@@ -245,21 +348,33 @@ export interface PrAgentWaitInput {
 }
 
 /**
- * Whether Review PRs holds off on a task's PR because its head is about to move: the local loop is still going
- * (`prWaitsForLocalReview`), the head moved under two minutes ago, or the task's agent is at work on it (a T3 thread
- * of the task's `working`, an agent session `busy`, or a Start planned, Fix PRs, Task sessions or custom automation
- * run that is queued, running or whose T3 thread is still `working` or terminal session `busy`). A thread waiting on CI or the user doesn't hold
- * it: it may be waiting on this very review. A submitted round with minors left open counts as an ended loop, but the
- * agent is told to fix them, so it is the agent being at work that holds the PR, with auto-review on or off. That stops
- * holding 45 minutes after the later of the round's submission and the head move.
+ * What Review PRs waits for on a task's PR because its head is about to move, or null when it doesn't: the local loop is
+ * still going (`prWaitsForLocalReview`), the head moved under two minutes ago, or the task's agent is at work on it (a
+ * T3 thread of the task's `working`, an agent session `busy`, or a Start planned, Fix PRs, Task sessions or custom
+ * automation run that is queued, running or whose T3 thread is still `working` or terminal session `busy`). A thread
+ * waiting on CI or the user doesn't hold it: it may be waiting on this very review. A submitted round with minors left
+ * open counts as an ended loop, but the agent is told to fix them, so it is the agent being at work that holds the PR,
+ * with auto-review on or off. That stops holding 45 minutes after the later of the round's submission and the head move.
+ *
+ * `until` is when the wait ends by itself at the latest (ms since the epoch), so Sail looks again then rather than at
+ * its next tick; null for the local loop, whose end the board hears of.
  */
-export function prWaitsForAgent({ task, autoReview, runs, headSince, now }: PrAgentWaitInput): boolean {
-  if (prWaitsForLocalReview(task.status, task.review, autoReview)) return true;
-  if (now - headSince < PR_SETTLE_MS) return true;
+export function prAgentWait({
+  task,
+  autoReview,
+  runs,
+  headSince,
+  now,
+}: PrAgentWaitInput): { until: number | null } | null {
+  if (prWaitsForLocalReview(task.status, task.review, autoReview)) return { until: null };
+  if (now - headSince < PR_SETTLE_MS) return { until: headSince + PR_SETTLE_MS };
   const submitted = task.review?.completedAt ? Date.parse(task.review.completedAt) : Number.NEGATIVE_INFINITY;
-  if (now - Math.max(headSince, submitted) >= AGENT_WAIT_CEILING_MS) return false;
-  if (workingLinks(task, now).length > 0) return true;
-  return runs.some(
-    (r) => isAgentRun(r) && (r.status === "queued" || r.status === "running" || runAgentWorking(task, r, now, true)),
-  );
+  const ceiling = Math.max(headSince, submitted) + AGENT_WAIT_CEILING_MS;
+  if (now >= ceiling) return null;
+  const atWork =
+    workingLinks(task, now).length > 0 ||
+    runs.some(
+      (r) => isAgentRun(r) && (r.status === "queued" || r.status === "running" || runAgentWorking(task, r, now, true)),
+    );
+  return atWork ? { until: ceiling } : null;
 }

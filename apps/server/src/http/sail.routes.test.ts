@@ -83,7 +83,7 @@ describe("Sail REST routes", () => {
     expect(overview).toMatchObject({
       paused: false,
       engine: {
-        maxConcurrent: 1,
+        maxConcurrent: 5,
         agentDefaults: { runner: "auto" },
       },
       automations: [

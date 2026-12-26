@@ -51,6 +51,7 @@ const ASK_SETTINGS_TIMEOUT_MS = 90_000;
 /** Cortex's Ask, answered by a machine (`settings.ask`): the machine runs its own headless Ask on the question. */
 export const ASK_SETTINGS_OPERATION = defineMachineOperation({
   id: "settings.ask",
+  agent: true,
   scopes: ["machine"],
   args: AskSettingsInput.omit({ machineId: true }),
   timeoutMs: ASK_SETTINGS_TIMEOUT_MS,

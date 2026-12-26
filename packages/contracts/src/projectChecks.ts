@@ -287,6 +287,7 @@ const PROJECT_CHECKLIST_TIMEOUT_MS = 6 * 60_000;
  */
 export const PROJECT_CHECKLIST_OPERATION = defineMachineOperation({
   id: "project.checklist",
+  agent: true,
   scopes: ["project"],
   args: z.object({
     provider: AgentHarness,

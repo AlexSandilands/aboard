@@ -2,7 +2,14 @@ import { randomUUID } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { DEVICES_PATH, FLEET_CHANGES_PATH, type AddDeviceResult, type Machine } from "@repo/contracts";
+import {
+  DEVICES_PATH,
+  FLEET_CHANGES_PATH,
+  SAIL_REVIEW_PRS,
+  SAIL_START_PLANNED,
+  type AddDeviceResult,
+  type Machine,
+} from "@repo/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AppContext } from "../app.ts";
 import type { Config } from "../config.ts";
@@ -14,6 +21,7 @@ import { LOCAL_SIGN_IN, serverConfig } from "../test/serverConfig.ts";
 import { machineRoom } from "../sail/capacity.ts";
 import { machineAgentsFull } from "../sail/limits.ts";
 import { asOwner } from "../test/signIn.ts";
+import { ownersTask, projectOnMachine } from "../test/tasks.ts";
 import { asRequester } from "../services/requester.ts";
 import { SERVER_DB_FILE } from "./onDisk.ts";
 import type { BoardHost } from "./host.ts";
@@ -203,6 +211,115 @@ describe("a machine of a server with several boards", { timeout: 30_000 }, () =>
     for (const ctx of [main, other]) await ctx.integrations.fleetSync.pump(machine.id);
     await until(() => expect(inbox(main)).toEqual(["Home board's run failed"]));
     await until(() => expect(inbox(other)).toEqual(["Side board's run failed"]));
+  });
+
+  it("has the agents at work for all of them, however they run, told to every board as they start and stop", async () => {
+    const server = await start({});
+    const side = (await server.boards!.create({ name: "Side", color: 3 })).id;
+    const runner = await start({ role: "runner" });
+    createConnectionFile((runner.ctx.config as Config).homeDir).write({
+      url: server.url,
+      token: (await credential(server)).token,
+      board: { instanceId: server.ctx.instanceId, name: "board" },
+    });
+    const boards = [server.ctx, boardCtx(server, side)] as const;
+    const [main, other] = boards;
+    // What the pollers would start, which a test server has none of.
+    for (const ctx of boards) ctx.integrations.fleet.start();
+    for (const ctx of boards) await until(() => expect(machinesOn(ctx)[0]?.agentsAtWork).toBe(0));
+    const machine = machinesOn(main)[0]!;
+    const ref = { id: machine.instanceId, name: machine.name };
+    const held = (ctx: AppContext, title: string) => {
+      const project = ctx.services.projects.create({ title });
+      const task = asOwner(() => ctx.services.tasks.create({ projectId: project.id, title, plan }));
+      ctx.services.holds.place(task.id, machine.id, "user");
+      return task.id;
+    };
+    const mine = held(main, "Mine");
+    const theirs = held(other, "Theirs");
+    const say = (ctx: AppContext, link: { id: string }, status: "working" | "busy" | "idle", inApp = false) =>
+      ctx.services.links.setSnapshot(link.id, status === "working" ? { title: "T", status } : { status, inApp }, {
+        readAt: ctx.services.links.readStamp(),
+      });
+    const counts = () => boards.map((ctx) => machinesOn(ctx)[0]?.agentsAtWork);
+    const heard = boards.map((ctx) => {
+      const events: string[] = [];
+      cleanups.push(ctx.bus.subscribe((event) => events.push(event.type)));
+      return () => events.splice(0).filter((type) => type === "fleet.changed").length;
+    });
+
+    // The user's own thread, with the session its agent linked beside it: one agent, on both boards' maps.
+    const thread = main.services.links.add(
+      mine,
+      { t3Thread: { environmentId: "e", threadId: "t", machine: ref } },
+      "user",
+    );
+    const own = main.services.links.add(
+      mine,
+      { agentSession: { harness: "claude-code", sessionId: randomUUID(), cwd: "/w", machine: ref } },
+      "claude-code",
+    );
+    say(main, thread, "working");
+    say(main, own, "busy", true);
+    expect(counts()).toEqual([1, 1]);
+    for (const told of heard) await until(() => expect(told()).toBeGreaterThan(0));
+
+    const session = other.services.links.add(
+      theirs,
+      { agentSession: { harness: "codex", sessionId: randomUUID(), cwd: "/w", machine: ref } },
+      "user",
+    );
+    say(other, session, "busy");
+    expect(counts()).toEqual([2, 2]);
+    // What its update waits for is still its runs alone.
+    expect(machinesOn(main)[0]?.runsInFlight).toBe(0);
+
+    say(other, session, "idle");
+    expect(counts()).toEqual([1, 1]);
+    main.services.tasks.update(mine, { archived: true }, "user");
+    expect(counts()).toEqual([0, 0]);
+
+    // A headless run no session is known of: only the machine's own word counts it, which each board keeps for itself.
+    // Long before their next checks, both boards have it as it starts and as it ends.
+    const going = vi.spyOn(runner.ctx.integrations.runnerHost.jobs, "agents").mockReturnValue(1);
+    const run = main.services.sail.record({
+      automation: SAIL_REVIEW_PRS,
+      candidate: { dedupeKey: "headless", summary: "review", projectId: main.services.projects.list()[0]!.id },
+      dryRun: false,
+      sentTo: { id: machine.id, name: machine.name },
+    })!;
+    main.services.sail.start(run.id);
+    await until(() => expect(counts()).toEqual([1, 1]));
+    going.mockReturnValue(0);
+    main.services.sail.finish(run.id, { status: "succeeded" });
+    await until(() => expect(counts()).toEqual([0, 0]));
+
+    // An operation's agent, which is no run of any board: the board that sent it tells the others.
+    going.mockReturnValue(1);
+    main.integrations.fleet.agentsChanged([machine.id]);
+    await until(() => expect(counts()).toEqual([1, 1]));
+    going.mockReturnValue(0);
+    other.integrations.fleet.agentsChanged([machine.id]);
+    await until(() => expect(counts()).toEqual([0, 0]));
+
+    // The machine answers from one count of each store's runs, never their list or the settings beside it.
+    await until(() => expect(storeOf(runner, side)).toBeDefined());
+    const stores = [null, side].map((id) => storeOf(runner, id).services.sail);
+    const counted = stores.map((sail) => vi.spyOn(sail, "activeCount"));
+    const read = stores.map((sail) => vi.spyOn(sail, "status"));
+    runner.ctx.integrations.runnerHost.machineInFlight();
+    for (const spy of counted) expect(spy).toHaveBeenCalledTimes(1);
+    await main.integrations.fleet.refresh(machine.id);
+    expect(counted[0]!.mock.calls.length).toBeGreaterThan(1);
+    for (const spy of read) expect(spy).not.toHaveBeenCalled();
+
+    // However many machines there are, the other boards are asked once for all of them.
+    for (const name of ["one", "two", "three"]) {
+      main.services.fleet.add({ instanceId: randomUUID(), name, routes: [{ kind: "socket", deviceId: name }] });
+    }
+    const asked = vi.spyOn(other.integrations.fleet, "agents");
+    expect(machinesOn(main)).toHaveLength(4);
+    expect(asked).toHaveBeenCalledTimes(1);
   });
 
   it("is followed to its new connection by a board that had tried the old one", async () => {
@@ -825,6 +942,20 @@ describe("a machine of a server with several boards", { timeout: 30_000 }, () =>
     expect(machineRoom(other, machine.id, at)).toBe(1);
     expect(machineRoom(main, machine.id, at)).toBe(1);
     expect(machineAgentsFull(main, machine.id, at)).toBe(false);
+
+    // With no number of its own it takes the default of five. While the side board has a task waiting for it, the main
+    // one stops at its half, rounded up, and leaves the rest.
+    other.sail.setMachineLimits(machine.id, { reset: true });
+    expect(machineRoom(main, machine.id, at)).toBe(2);
+    other.sail.setScope("board", null, SAIL_START_PLANNED, { mode: "on" });
+    const waiting = projectOnMachine(other, machine.id, "Side app", "github.com/acme/side");
+    ownersTask(other, { projectId: waiting.id, title: "Next", plan, sail: true });
+    expect(machineRoom(main, machine.id, at)).toBe(1);
+    expect(machineRoom(other, machine.id, at)).toBe(2);
+    runOn(main, "four");
+    expect(machineRoom(main, machine.id, at)).toBe(0);
+    expect(machineAgentsFull(main, machine.id, at)).toBe(true);
+    expect(machineRoom(other, machine.id, at)).toBe(1);
   });
 });
 

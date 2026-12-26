@@ -71,7 +71,7 @@ Sail's [Review PRs](sail.md) waits for the loop (`reviewIsInProgress`), and
 `move_task` to Review with a PR already linked says to finish the loop first and push fixes to that PR. A loop that
 ended with minors open still has the agent fixing them, so Review PRs also waits while the task's agent is at work,
 up to 45 minutes after the round's submission or the last push, and for two minutes after each push
-([Review PRs](sail.md), `prWaitsForAgent`).
+([Review PRs](sail.md), `prAgentWait`).
 
 ### Findings
 

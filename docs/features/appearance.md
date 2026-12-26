@@ -400,6 +400,25 @@ column, fifteen cards spread across the columns beside the same fifteen in backl
 how the board renders when full. `--seed huge` has six projects of a hundred cards each, for the most a transition has
 to capture. Judge performance on that production build: React's development build renders several times slower.
 
+### The Cortex look
+
+The [map](fleet.md#the-cortex-page)'s look, space with faint stars and a black hole, is also on the pages people see
+before they have a board: [the server's own](cortex.md#the-servers-own-pages) and [the desktop app's](desktop.md#the-apps-own-pages).
+Those have no theme, and mostly no script, so they get a still of the same drawing.
+
+- **One drawing.** `drawCore` in `packages/contracts/src/cortexLook/` draws the black hole with a `Pen`: the few canvas
+  calls it needs. On the map that is the canvas's own context. For the still, `drawnAsSvg` hands it a pen that writes
+  SVG instead, so a change to the drawing changes both.
+- **Light and dark in one still.** The drawing differs only in its colours, so `drawnAsSvg` runs it once with each set
+  and gives every shape both, as `light-dark()`. It throws if the shapes don't
+  match, and at a canvas call it can't write, so such a change to the drawing fails the tests.
+- **What a page adds**: `CORTEX_LOOK_CSS` once, `cortexSky()` for the stars behind everything, `cortexAbove()` for the
+  black hole over its card, and `brandLine(BRAND.name)` for the logo and name. The still's glow, `CORTEX_GLOW`, is
+  the default theme's message action colour; a web test compares it with the theme.
+- **Quiet.** The stars are faint, the picture stays behind the card, and both are `aria-hidden`. Nothing on it moves; only the
+  [first run](desktop.md#where-the-server-runs)'s picture does, and not with reduced motion.
+- The web app's main chunk doesn't carry it: it has its own entry, `@repo/contracts/cortex-look`.
+
 ## Decisions
 
 - **Copy T3 Code verbatim.** Same roles, palettes, file format, CSS mapping and formulas, so a theme means the
@@ -409,6 +428,7 @@ to capture. Judge performance on that production build: React's development buil
   would drift; the snapshot is whatever the app last applied, so custom themes work too.
 - **culori for colours**, as T3 Code. #173 checked colours with a regex; saving canonical oklch and deriving
   palettes needs a real parser, and the same one keeps saved values identical to T3 Code's.
+- **A still in SVG on the sign-in pages.** An animated canvas would need a script on pages whose policy allows none.
 - **Open VSX from the browser.** It allows any origin, and the integrity checks don't depend on where the code runs.
 - **A native range input**, as T3 Code uses, rather than Base UI's Slider.
 - **The mode key stays `theme`.** The old toggle's saves keep working; the theme id is a new key.
@@ -456,6 +476,8 @@ to capture. Judge performance on that production build: React's development buil
 | `apps/web/src/components/settings/theme/AppearanceSection.tsx`    | The Appearance settings                                              |
 | `apps/web/src/components/settings/theme/ThemeLibrary.tsx`         | Mode tiles and theme cards                                           |
 | `apps/web/src/components/settings/theme/ThemePreviewCircles.tsx`, `ThemeWireframe.tsx`, `PanelAnimationsPreview.tsx` | T3 Code's previews (the panel one plays the slide's curve) |
+| `packages/contracts/src/cortexLook/`                        | The Cortex look: `drawCore.ts`, `svgPen.ts`, `sky.ts` (stars), `still.ts` (the still and its CSS) |
+| `packages/contracts/src/standalonePage.ts`                  | Colours, logo and name of the pages the web app doesn't draw         |
 | `apps/web/src/components/ui/slider.tsx`                     | The settings slider                                                  |
 | `apps/web/src/index.css`                                    | `html[data-theme-id]` mapping, `--contrast-*`, `.settings-slider`                 |
 | `apps/web/index.html`                                       | The boot script                                                      |
