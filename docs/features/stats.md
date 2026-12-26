@@ -226,7 +226,7 @@ of a task then goes to one phase (`apps/server/src/services/modelComparison.ts`)
    `threadUrl` is the thread, that began no later than the link. Sail links what it starts as it starts it, so a
    run that began after the link only went back to it (Fix PRs messaging the thread the user started from the hand-off
    menu) and the rules below decide. Start planned is **build**; Review PRs and the board's reviewer (`review`) are
-   **review**; Fix PRs is **fixes**; any other run (import, ask, custom automations, Improve) is **other**, which counts
+   **review**; Fix PRs is **fixes**; any other run (import, ask, custom automations, Dream) is **other**, which counts
    toward the total but has no bar of its own. Orchestrate's task sessions carry on the work like a session the user
    started, so they go by the task's status when they began.
 2. **Otherwise by the task's status when it began, and its label.** The status at the link's `created_at` (for an

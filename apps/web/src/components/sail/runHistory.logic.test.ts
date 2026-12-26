@@ -128,7 +128,7 @@ describe("automationChoices", () => {
     const automations = [
       { key: "start_planned", title: "Start planned tasks" },
       { key: "orchestrate", title: "Orchestrate" },
-      { key: "improve_automations", title: "Improve automations" },
+      { key: "improve_automations", title: "Dream" },
     ];
     const parts = [{ key: "task_sessions", title: "Task sessions", description: "", partOf: "orchestrate" }];
     const choices = automationChoices(automations, parts);
@@ -136,7 +136,7 @@ describe("automationChoices", () => {
       { value: "start_planned", label: "Start planned tasks" },
       { value: "orchestrate", label: "Orchestrate" },
       { value: "task_sessions", label: "Orchestrate › Task sessions" },
-      { value: "improve_automations", label: "Improve automations" },
+      { value: "improve_automations", label: "Dream" },
     ]);
     expect(choices.slice(4).every((c) => c.label.endsWith("(retired)"))).toBe(true);
     // A part whose automation isn't listed still has its runs.

@@ -32,7 +32,7 @@ import { toolReply } from "./shared.ts";
 type SentRun = SailRun & { projectId: string; sentTo: NonNullable<SailRun["sentTo"]> };
 
 /**
- * What each automation's runs may call here, as its action gives it to the run. Improve automations' reads of runs
+ * What each automation's runs may call here, as its action gives it to the run. Dream's reads of runs
  * and sessions are limited to those on the machine it was sent to, and its writes go under the run's own actor, which
  * `limitRun` holds to its cap.
  */
