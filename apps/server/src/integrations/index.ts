@@ -47,7 +47,7 @@ import { boardMcpUrl, boardUrlOf, type Config } from "../config.ts";
 import { createAgentModels } from "./agents/agentModels.ts";
 import { createAgentSessionsIntegration, sessionKey } from "./agents/agentSessions.ts";
 import { createBoardAccess } from "./agents/boardAccess.ts";
-import { createRepoGate } from "../sail/repoGate.ts";
+import { createRepoGate, retryLockedFetches } from "../sail/repoGate.ts";
 import { defaultRunGit } from "./backup/backup.ts";
 import { createTaskStopper } from "./agents/stopTask.ts";
 import { createBucketIntegration } from "./bucket/index.ts";
@@ -207,6 +207,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
   const poller = createPrPoller({
     services: deps.services,
     hosts,
+    wakeSail: () => sail.wake(),
     ...(overrides.log ? { log: overrides.log } : {}),
   });
   const merges = createPrMerges({
@@ -485,6 +486,8 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
   };
   // One `git fetch` per repository at a time, across the runner's worktrees and the engine's own reads.
   const repoGate = overrides.repoGate ?? createRepoGate();
+  // For what fetches outside that queue (what the user asks for, which shouldn't wait minutes behind a T3 launch).
+  const fetchingGit = retryLockedFetches(overrides.sailGit ?? defaultRunGit);
   const localRunner =
     overrides.sailRunner ??
     createSailRunner({
@@ -506,16 +509,19 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
    * other: with `starts` (the work starts from it), one that is gone refuses the start, as a worktree would come from
    * this clone's old copy of it, or from the wrong branch.
    */
-  const readyTarget = async (task: TaskSummary, starts: boolean): Promise<void> => {
+  const readyTarget = async (task: TaskSummary, starts: boolean, stillAllowed?: () => Promise<void>): Promise<void> => {
     const root = deps.services().projects.get(task.projectId).workspaceRoot;
-    const target = taskTarget(task);
-    if (!target.branch || !root) return;
-    const git = overrides.sailGit ?? defaultRunGit;
-    if (target.boardMade) await ensureEpicBranch(git, root, target.branch);
-    else if (starts && (await goneFromOrigin(git, root, target.branch))) {
+    const { branch, boardMade, ...target } = taskTarget(task);
+    if (!branch || !root) return;
+    if (boardMade) {
+      // The whole of it in the queue: pushing a new branch moves origin's copy here too, and of two starts that find it
+      // missing the second should find it made. The wait can outlast the start's grant (ADR 0048), or the start itself:
+      // `stillAllowed` is asked once its turn comes.
+      await repoGate.run(root, () => ensureEpicBranch(fetchingGit, root, branch, stillAllowed));
+    } else if (starts && (await goneFromOrigin(fetchingGit, root, branch))) {
       throw new AppError(
         "CONFLICT",
-        `${taskLabel(task)} can't start: ${target.branch}, ${targetFrom(target)}, isn't on origin any more. ` +
+        `${taskLabel(task)} can't start: ${branch}, ${targetFrom({ ...target, branch, boardMade })}, isn't on origin any more. ` +
           "Push it again, or choose another target branch",
       );
     }
@@ -576,7 +582,10 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     ? {
         async start(request, update) {
           const { taskId } = request.run;
-          if (taskId) await readyTarget(deps.services().tasks.summary(taskId), Boolean(request.workspace?.prBase));
+          if (taskId) {
+            const task = deps.services().tasks.summary(taskId);
+            await readyTarget(task, Boolean(request.workspace?.prBase), request.stillAllowed);
+          }
           return machineStarts.start(request, update);
         },
       }
@@ -1081,7 +1090,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
       // As a job's: a session or thread Cortex starts here goes under a grant too (ADR 0048).
       leases: (job) => startLeaseFor(leaseDeps, job),
       t3: ownT3,
-      runGit: overrides.sailGit ?? defaultRunGit,
+      runGit: fetchingGit,
       worktreesDir: deps.config.worktreesDir,
       machine: thisMachine,
       readyTarget,
@@ -1274,7 +1283,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
         ...(threads ? {} : { threadsUnread: true }),
       };
       // Kept for this runner's own count of its agents at work (fleet/runner/share.ts), which has no links to read.
-      seenAgents.record(reply, new Date());
+      seenAgents.record(reply, new Date(), request.reviewing);
       return reply;
     },
     start() {
@@ -1549,7 +1558,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
       }
       let made: EpicBranch;
       try {
-        made = await ensureEpicBranch(overrides.sailGit ?? defaultRunGit, project.workspaceRoot, branch);
+        made = await ensureEpicBranch(fetchingGit, project.workspaceRoot, branch);
       } catch (error) {
         throw new AppError("VALIDATION", `${couldnt}${messageOf(error)}`);
       }

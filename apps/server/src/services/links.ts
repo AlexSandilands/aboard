@@ -579,11 +579,15 @@ export function createLinksService(
         // A read asked before the one stored already is older news, however late it came back.
         if (opts.readAt && row.synced_at && Date.parse(opts.readAt) < Date.parse(row.synced_at)) return;
         if (opts.machineId && linkMachineOf(toLink(row)) !== opts.machineId) return;
-        const at = opts.readAt ?? core.stamp();
+        // What a PR's read found counts as seen now, not as it was asked: the waits after a push run from it (the settle
+        // before a review, `checksWait`), and would lose the time the read took. `readAt` only orders the reads.
+        const seenAt = core.stamp();
         const stored =
-          row.kind === "pr" && snapshot ? withTookWork(row, withHeadSeenAt(row, snapshot as PrSnapshot, at)) : snapshot;
+          row.kind === "pr" && snapshot
+            ? withTookWork(row, withHeadSeenAt(row, snapshot as PrSnapshot, seenAt))
+            : snapshot;
         const json = stored ? JSON.stringify(stored) : null;
-        repos.links.setSnapshot(linkId, json, at);
+        repos.links.setSnapshot(linkId, json, opts.readAt ?? seenAt);
         // One cleared before its title was ever kept (stored by a version that didn't) leaves it behind.
         const title = keptThreadTitle(row, snapshot ?? parseJson<LinkSnapshot>(row.snapshot_json));
         if (title) {
@@ -598,7 +602,7 @@ export function createLinksService(
             parseJson<PrSnapshot>(row.snapshot_json),
             snapshot as PrSnapshot | null,
             before,
-            at,
+            seenAt,
           );
           if (JSON.stringify(after) !== JSON.stringify(before)) repos.links.setPrChanges(linkId, after);
         }

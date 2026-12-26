@@ -163,7 +163,7 @@ export function createRunnerInteractive(deps: {
    */
   linker?: CarriedLinker;
   /** As runnerWork's: a task's target branch is there to start from, or the start is refused with why. */
-  readyTarget?: (task: TaskSummary, starts: boolean) => Promise<void>;
+  readyTarget?: (task: TaskSummary, starts: boolean, stillAllowed?: () => Promise<void>) => Promise<void>;
   /** This runner's own MCP endpoint, given to a CLI it starts. */
   mcpUrl?: () => string;
   /** The token that endpoint asks for, when the runner's server has one. */

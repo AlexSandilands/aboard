@@ -24,8 +24,10 @@ import type { Services } from "../../services/types.ts";
 import {
   approvalRefusal,
   awaitsApproval,
+  checksWaitEnds,
   headSeenSince,
   isPrLink,
+  mergeRetryAt,
   NEEDS_APPROVAL,
   notMergeable,
   type PrLink,
@@ -62,6 +64,8 @@ export function mergeRuns(runs: readonly SailRun[], linkId: string, headOid: str
     count: ofHead.filter((r) => r.output?.recheck !== true).length,
     // Running, merged, flagged or refused: nothing more to try at this head.
     settled: ofHead.some((r) => !(r.status === "skipped" && r.output?.retry === true)),
+    /** No sooner than this is it tried again, as the last try failed for a reason that may pass; null: at once. */
+    retryAt: mergeRetryAt(ofHead),
   };
 }
 
@@ -315,10 +319,10 @@ export const mergeEpicPrs = defineAutomation({
   ],
   defaults: { intoMain: false } satisfies MergeReadyConfig,
   // Into main is read per task (mergeSwitchOff), so an epic's own setting counts as well as the project's.
-  check: ({ services, projects, now }) =>
+  check: ({ services, projects, now, wakeAt }) =>
     projects.flatMap(({ project }): Candidate[] => {
       const tasks = services.tasks.summaries({ projectId: project.id });
-      return [...mainCandidates(services, tasks, now), ...intoEpicBranches(services, tasks, now)];
+      return [...mainCandidates(services, tasks, now, wakeAt), ...intoEpicBranches(services, tasks, now, wakeAt)];
     }),
   act: async (candidate, { services, gitHosts, actor }): Promise<ActionResult> => {
     const data = candidate.data as MergeData | EpicPrData | MainMergeData | MainHoldData;
@@ -333,7 +337,12 @@ export const mergeEpicPrs = defineAutomation({
  * tasks whose epic is only a reference to the board's, which no list has: it merges them, and the epic's PR stays with
  * the board, which has all of the epic's tasks.
  */
-function intoEpicBranches(services: Services, tasks: readonly TaskSummary[], now: Date): Candidate[] {
+function intoEpicBranches(
+  services: Services,
+  tasks: readonly TaskSummary[],
+  now: Date,
+  wakeAt?: (at: number) => void,
+): Candidate[] {
   const listed = tasks.filter((t) => t.kind === "epic");
   const listedIds = new Set(listed.map((e) => e.id));
   const elsewhere = new Set(
@@ -351,10 +360,18 @@ function intoEpicBranches(services: Services, tasks: readonly TaskSummary[], now
       // A task with a target branch of its own goes there instead, by its own switch (mergeIntoMain.ts).
       (taskTarget(task).source === "epic" ? prsInto(task, branch) : []).flatMap((link): Candidate[] => {
         const timing = { now: now.getTime(), headSince: headSeenSince(link, changes.get(link.id)) };
-        if (notMergeable(services, task, link, branch, runsOf(task.id), timing) !== null) return [];
+        if (notMergeable(services, task, link, branch, runsOf(task.id), timing) !== null) {
+          const until = checksWaitEnds(services, link, timing.now, timing.headSince);
+          if (until !== null) wakeAt?.(until);
+          return [];
+        }
         const earlier = mergeRuns(runsOf(task.id), link.id, link.snapshot!.headOid!);
         if (awaitsApproval(link, runsOf(task.id), SAIL_MERGE_EPIC_PRS, earlier.key)) return [];
         if (earlier.settled || earlier.count >= MERGE_ATTEMPTS) return [];
+        if (earlier.retryAt !== null && earlier.retryAt > timing.now) {
+          wakeAt?.(earlier.retryAt);
+          return [];
+        }
         const data: MergeData = {
           kind: "merge",
           linkId: link.id,
@@ -488,7 +505,7 @@ async function actEpic(
           ? "it still needs an approving review"
           : fresh && notMergeable(services, after, fresh, data.branch, services.sail.runsForTask(task.id, 200), timing);
       if (wait) return { status: "skipped", summary: `Didn't merge PR #${data.number}: ${wait}`, output: RECHECK };
-      // A race (another PR just merged into the branch, a push) or a network error may pass: try again next pass.
+      // A race (another PR just merged into the branch, a push) or a network error may pass: try again in a minute (`mergeRetryAt`).
       const passing =
         (error instanceof AppError && error.code === "CONFLICT") ||
         MERGE_RACE.test(message) ||
