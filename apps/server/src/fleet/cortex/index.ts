@@ -92,8 +92,8 @@ export interface FleetDeps {
     replace<T>(oldId: string, freshId: string, actor: string, run: () => T): T;
     /** What each of the other boards has on each machine, by its id. Reads the list of boards: ask once for them all. */
     agents(): Array<ReadonlyMap<string, BoardAgents>>;
-    /** This board's agents on a machine changed: the others show them too. `runsOn`: where a run started or ended. */
-    agentsChanged(runsOn: readonly string[]): void;
+    /** This board's agents on a machine changed: the others show them too. `headlessOn`: where a headless one did. */
+    agentsChanged(headlessOn: readonly string[]): void;
   };
   /**
    * A machine's credential was revoked here (removed, joined again, replaced): what its trust approved is withdrawn on
@@ -182,6 +182,11 @@ export interface FleetIntegration {
   clonesProjects(id: string): boolean;
   /** Reads the machine's status again now, so what it reports follows a change just made there. Never throws. */
   refresh(id: string): Promise<void>;
+  /**
+   * Agents started or ended: the server's other boards show it too, and every board asks the machines in `headlessOn`
+   * for their status now, where a headless one did.
+   */
+  agentsChanged(headlessOn: readonly string[]): void;
   /**
    * Whether the machine's link is still making its first try of its routes (a board just booted, a machine just
    * added), so a request fails only because the board hasn't got that far yet. False once every route has been tried,
@@ -305,17 +310,21 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
     bus: deps.bus,
     changed(machines) {
       changed();
-      const runsOn = machines.flatMap(({ id, runs }) => (runs ? [id] : []));
-      deps.boards?.agentsChanged(runsOn);
-      // How many runs it has is its own word, read every half minute: asked now that one started or ended.
-      for (const id of runsOn) {
-        void live
-          .get(id)
-          ?.link.check()
-          .catch(() => {});
-      }
+      agentsChanged(machines.flatMap(({ id, runs }) => (runs ? [id] : [])));
     },
   });
+  // How many headless agents a machine has is its own word, read every half minute, and each board keeps its own copy:
+  // every board asks now that one started or ended.
+  const refresh = async (id: string): Promise<void> => {
+    await live
+      .get(id)
+      ?.link.check()
+      .catch(() => {});
+  };
+  function agentsChanged(headlessOn: readonly string[]): void {
+    deps.boards?.agentsChanged(headlessOn);
+    for (const id of headlessOn) void refresh(id);
+  }
   /** What every board has at work, read once for however many machines are shown. */
   type AllAgents = ReadonlyArray<ReadonlyMap<string, BoardAgents>>;
   const allAgents = (): AllAgents => [boardAgents.all(), ...(deps.boards?.agents() ?? [])];
@@ -1009,12 +1018,8 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
 
     clonesProjects: (id) => clonesProjects(live.get(id)),
 
-    async refresh(id) {
-      await live
-        .get(id)
-        ?.link.check()
-        .catch(() => {});
-    },
+    refresh,
+    agentsChanged,
 
     request,
 

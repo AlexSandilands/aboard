@@ -208,11 +208,12 @@ export function registerFleetApiRoutes(
         logins.loginsWithin(STATUS_LOGINS_WAIT_MS),
         readiness.within(STATUS_LOGINS_WAIT_MS),
       ]);
+      const { work, agents } = integrations.runnerHost.machineInFlight();
       return c.json({
         version: BRAND.version,
         platform: serverPlatformOf(process.platform, process.arch) ?? `${process.platform}-${process.arch}`,
-        runsInFlight: integrations.runnerHost.machineWorkInFlight(),
-        agentsInFlight: integrations.runnerHost.machineAgentsInFlight(),
+        runsInFlight: work,
+        agentsInFlight: agents,
         logins: found,
         update: updater.state(),
         selfUpdate: updater.available(),

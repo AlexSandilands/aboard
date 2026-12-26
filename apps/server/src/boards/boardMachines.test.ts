@@ -286,6 +286,25 @@ describe("a machine of a server with several boards", { timeout: 30_000 }, () =>
     main.services.sail.finish(run.id, { status: "succeeded" });
     await until(() => expect(counts()).toEqual([0, 0]));
 
+    // An operation's agent, which is no run of any board: the board that sent it tells the others.
+    going.mockReturnValue(1);
+    main.integrations.fleet.agentsChanged([machine.id]);
+    await until(() => expect(counts()).toEqual([1, 1]));
+    going.mockReturnValue(0);
+    other.integrations.fleet.agentsChanged([machine.id]);
+    await until(() => expect(counts()).toEqual([0, 0]));
+
+    // The machine answers from one count of each store's runs, never their list or the settings beside it.
+    await until(() => expect(storeOf(runner, side)).toBeDefined());
+    const stores = [null, side].map((id) => storeOf(runner, id).services.sail);
+    const counted = stores.map((sail) => vi.spyOn(sail, "activeCount"));
+    const read = stores.map((sail) => vi.spyOn(sail, "status"));
+    runner.ctx.integrations.runnerHost.machineInFlight();
+    for (const spy of counted) expect(spy).toHaveBeenCalledTimes(1);
+    await main.integrations.fleet.refresh(machine.id);
+    expect(counted[0]!.mock.calls.length).toBeGreaterThan(1);
+    for (const spy of read) expect(spy).not.toHaveBeenCalled();
+
     // However many machines there are, the other boards are asked once for all of them.
     for (const name of ["one", "two", "three"]) {
       main.services.fleet.add({ instanceId: randomUUID(), name, routes: [{ kind: "socket", deviceId: name }] });

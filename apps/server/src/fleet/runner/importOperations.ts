@@ -71,7 +71,6 @@ export function importOperations(deps: ImportOperationDeps): MachineOperation[] 
 
   const ticket = defineOperation({
     spec: IMPORT_TICKET_OPERATION,
-    agent: true,
     async run({ args, signal }): Promise<MachineImport> {
       const { provider, system } = args;
       const cli = deps.cliFor(provider);
@@ -114,7 +113,6 @@ export function importOperations(deps: ImportOperationDeps): MachineOperation[] 
 
   const summarise = defineOperation({
     spec: IMPORT_SUMMARISE_OPERATION,
-    agent: true,
     async run({ args, signal }): Promise<MachineImport> {
       const { output, usage, costUsd } = await runImportAgent(
         { agent: deps.agent, cliFor: deps.cliFor },

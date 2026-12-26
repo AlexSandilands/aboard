@@ -189,8 +189,8 @@ const mayBeOf = (session: SessionLink, thread: ThreadLink): boolean =>
  *
  * An agent in T3 Code links its own session beside its thread. The two are paired by task and CLI, a thread with one
  * session at most, and a pair is one agent. A session in an app that only says it is open (Codex's, for as long as T3
- * Code has its thread loaded) is no word of its own on work: where the task has a thread it may be of, the thread's
- * status decides.
+ * Code has its thread loaded) is no word of its own on work, so it may be paired with a thread that isn't at work too,
+ * and that pair is none. One left without a thread counts.
  */
 export function countAgents({ tasks, runs, headless, machine }: MachineAgents, now = Date.now()): number {
   const known = runs.filter((r) => r.sessionId !== null || r.threadUrl !== null);
@@ -199,10 +199,8 @@ export function countAgents({ tasks, runs, headless, machine }: MachineAgents, n
     known.flatMap((r) => [...(r.sessionId ? [sessionKey(r.sessionId)] : []), ...(r.threadUrl ? [r.threadUrl] : [])]),
   );
   const threads = new Set<string>();
-  /** Each session that counts unless a thread is its agent, with the threads at work it may be of. */
+  /** Each session, with the threads it may be of: it counts unless it is paired with one. */
   const sessions = new Map<string, Set<string>>();
-  /** Those only open, which a thread on one of their tasks speaks for. */
-  const spokenFor = new Set<string>();
   for (const task of tasks) {
     const here = task.links.filter((l) => linkMachineOf(l) === machine);
     const working = linkedAgents({ links: here }, now);
@@ -218,11 +216,10 @@ export function countAgents({ tasks, runs, headless, machine }: MachineAgents, n
       sessions.set(key, mayBe);
       // One just linked hasn't said yet whether it is in an app.
       if (link.snapshot?.inApp === false) continue;
-      for (const thread of live) if (mayBeOf(link, thread)) mayBe.add(thread.url);
-      if (link.snapshot?.status === "running" && read.some((t) => mayBeOf(link, t))) spokenFor.add(key);
+      const candidates = link.snapshot?.status === "running" ? [...live, ...read] : live;
+      for (const thread of candidates) if (mayBeOf(link, thread)) mayBe.add(thread.url);
     }
   }
-  for (const key of spokenFor) sessions.delete(key);
 
   /** The session each thread is paired with. One that could be of several makes way for one that couldn't. */
   const paired = new Map<string, string>();

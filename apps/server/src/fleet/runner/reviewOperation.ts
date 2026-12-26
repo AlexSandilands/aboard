@@ -28,7 +28,6 @@ export function reviewTaskOperation(deps: {
 }): MachineOperation<typeof REVIEW_TASK_OPERATION.args> {
   return defineOperation({
     spec: REVIEW_TASK_OPERATION,
-    agent: true,
     async run({ args, signal, stillAllowed }): Promise<HeadlessReview> {
       const { task } = args.carried;
       const thread = implementingThread(task);

@@ -401,19 +401,20 @@ it redraws nothing.
 however they run and whoever started them:
 
 - its headless agents, as it reports them (`agentsInFlight`): its runs, and the operations that run an agent (`agent` in
-  `MachineOperation`: a review, a ticket import, a checklist's draft). A clone, a check, a command or a script is none. A
+  `MachineOperationSpec`: a review, a ticket import, a checklist's draft, a fix with agent). A clone, a check, a command or a script is none. A
   runner from before `agentsInFlight` is taken at its `runsInFlight`;
 - the T3 Code threads and terminal sessions linked to the tasks it holds, on any provider (`linkedAgents`).
 
 Each agent counts once. A run's own session or thread is that run. A session inside T3 Code is paired with a thread at work
 on the same task and of the same CLI (the thread snapshot's `harness`, from T3's provider instance; one not known may be
 any), one session to a thread. A session that only says it is open, as Codex's does, counts until it is closed in a
-terminal; inside T3 Code, which keeps it open long after the conversation is over, the task's thread of that CLI decides.
+terminal. T3 Code keeps it open long after the conversation is over, so there it may be paired with a thread that isn't at
+work too, and that pair is no agent; one left without a thread counts.
 
 `runsInFlight` is what an [update](#updates) waits for, and no count of agents: it has every job, and a T3 Code run ends
 once its thread has started. Each board keeps its part between reads (`fleet/cortex/agentsAtWork.ts`), reads it again
-after a task or a run changed, and publishes `fleet.changed` on every board only when an agent there did. When a run starts or
-ends, every board also asks the machine for its status at once, as each keeps its own copy of it. A list of the machines
+after a task or a run changed, and publishes `fleet.changed` on every board only when an agent there did. When a run, or an
+operation that runs an agent, starts or ends, every board also asks the machine for its status at once, as each keeps its own copy of it. A list of the machines
 takes the boards' parts once, however many machines there are.
 
 **The map** (`CortexMap.tsx`) has Cortex in the middle, saying where it runs: on this computer, on another one, or in the

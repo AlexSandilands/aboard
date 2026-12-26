@@ -72,7 +72,7 @@ export interface SharedMachines {
    * The agents of `boardId` on a machine changed: the other boards' pages read the machines again. `runsOn` are the
    * machines a run of it started or ended on, which every board asks for their status, as each keeps its own.
    */
-  agentsChanged(boardId: string, runsOn: readonly string[]): void;
+  agentsChanged(boardId: string, headlessOn: readonly string[]): void;
   /** Whether the list is the machines' place yet. Before, a board keeps its own. */
   ready(): boolean;
   /** Takes new work, for every board (ADR 0038). */
@@ -354,11 +354,11 @@ export function createSharedMachines(deps: SharedMachinesDeps): SharedMachines {
         .running()
         .filter((b) => b.id !== boardId)
         .map((b) => b.ctx.integrations.fleet.agents()),
-    agentsChanged(boardId, runsOn) {
+    agentsChanged(boardId, headlessOn) {
       for (const b of deps.running()) {
         if (b.id === boardId) continue;
         b.ctx.bus.publish({ type: "fleet.changed" });
-        for (const id of runsOn) void b.ctx.integrations.fleet.refresh(id);
+        for (const id of headlessOn) void b.ctx.integrations.fleet.refresh(id);
       }
     },
     addressOn: (instanceId, board) => {

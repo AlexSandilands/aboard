@@ -32,6 +32,15 @@ const HANG = defineMachineOperation({
   args: z.object({ pidFile: z.string() }),
   timeoutMs: 60_000,
 });
+/** An agent that goes on until its test ends it (`endAgent`). */
+const AGENT = defineMachineOperation({
+  id: "test.agent",
+  agent: true,
+  scopes: ["machine"],
+  args: z.object({}),
+  timeoutMs: 30_000,
+});
+let endAgent: (failure?: Error) => void = () => {};
 /** Refused as it would start its program, as a task's start lease refuses (ADR 0048). */
 const REFUSED = defineMachineOperation({
   id: "test.refused",
@@ -53,6 +62,11 @@ const OPERATIONS: MachineOperation[] = [
       ]);
       return { cwd, ...got };
     },
+  }),
+  defineOperation({
+    spec: AGENT,
+    run: () =>
+      new Promise((resolve, reject) => (endAgent = (failure) => (failure ? reject(failure) : resolve({ ok: true })))),
   }),
   defineOperation({ spec: WHERE, run: ({ cwd }) => Promise.resolve({ cwd }) }),
   defineOperation({
@@ -231,6 +245,25 @@ describe("a job on a machine without a task", () => {
     for (const end of ends) end();
     await vi.waitFor(() => expect(jobs.inFlight()).toBe(0));
     expect(await shown()).toEqual({ runs: 0, agents: 0 });
+  });
+
+  it("shows an operation's agent as it starts and as it ends, long before the next check", async () => {
+    const { board, machine, work } = await setup();
+    const { fleet } = board.integrations;
+    await fleet.check(machine.id);
+    const agents = () => fleet.list().machines[0]?.agentsAtWork;
+    expect(agents()).toBe(0);
+    for (const failure of [undefined, new Error("no")]) {
+      const done = work.taskless(machine.id, { scope: "machine" }, AGENT, {}).catch((e: Error) => e.message);
+      await vi.waitFor(() => expect(agents()).toBe(1));
+      endAgent(failure);
+      expect(await done).toEqual(failure ? "no" : { ok: true });
+      await vi.waitFor(() => expect(agents()).toBe(0));
+    }
+    // One that runs no agent asks nothing.
+    const checked = vi.spyOn(fleet, "agentsChanged");
+    await work.taskless(machine.id, { scope: "machine" }, ECHO, { text: "hi" });
+    expect(checked).not.toHaveBeenCalled();
   });
 
   it("refuses an operation the machine's version doesn't know, and arguments the operation can't take", async () => {

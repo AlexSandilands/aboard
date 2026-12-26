@@ -211,6 +211,8 @@ export interface RecordRunInput {
 export interface SailService {
   overview(): SailOverview;
   status(): SailStatus;
+  /** How many runs `status` has as active, without reading them or any setting: a machine is asked every half minute. */
+  activeCount(): number;
   automations(): readonly Automation[];
   engine(): SailEngineSettings;
   /** Whether this server can run an agent at all: not in the cloud. */
@@ -1272,6 +1274,7 @@ export function createSailService(
       };
     },
     status: () => loadSailStatus(repos),
+    activeCount: () => repos.sailRuns.countWithStatus(SAIL_ACTIVE_STATUSES),
     automations: () => deps.automations(),
     engine: () => loadSailEngine(repos),
 

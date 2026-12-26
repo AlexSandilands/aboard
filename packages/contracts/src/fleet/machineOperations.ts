@@ -68,6 +68,11 @@ export interface MachineOperationSpec<Args extends z.ZodType = z.ZodType> {
    * started afresh. For work the board sends under a fixed id, whose finished outcome may be stale by the next send.
    */
   joinsRunningOnly?: boolean;
+  /**
+   * It runs an agent: the machine counts one more at work while it goes, and the board asks the machine again as it
+   * starts and as it ends.
+   */
+  agent?: true;
 }
 
 export const defineMachineOperation = <Args extends z.ZodType>(

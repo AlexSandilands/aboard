@@ -574,6 +574,13 @@ export function createSailRunsRepo(sql: Sql) {
         )
         .map(toRun);
     },
+    /** How many there are, without reading them. */
+    countWithStatus(statuses: readonly SailRunStatus[]): number {
+      return sql.all<{ n: number }>(
+        "SELECT count(*) AS n FROM sail_runs WHERE status IN (SELECT value FROM json_each(?))",
+        jsonList(statuses),
+      )[0]!.n;
+    },
     /** Finished headless runs that made a worktree, oldest first: what worktree cleanup looks at. */
     finishedWithWorktree(): SailRun[] {
       return sql

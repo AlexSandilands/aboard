@@ -298,6 +298,24 @@ describe("countAgents", () => {
     expect(count([[t3("t", "idle", { harness: "claude-code" }), open]])).toBe(1);
   });
 
+  it("lets a thread speak for one open session only, on whichever of its tasks", () => {
+    const codex = (id: string) => cli(id, { harness: "codex", status: "running", inApp: true });
+    const working = t3("t", "working", { harness: "codex" });
+    const idle = t3("t", "idle", { harness: "codex" });
+    expect(count([[working, codex("a"), codex("b")]])).toBe(2);
+    expect(count([[idle, codex("a"), codex("b")]])).toBe(1);
+    expect(count([[working, t3("u", "idle", { harness: "codex" }), codex("a"), codex("b")]])).toBe(1);
+    expect(
+      count([
+        [idle, codex("a")],
+        [idle, codex("b")],
+      ]),
+    ).toBe(1);
+    // The one at work needs the thread that is; the open one can have either.
+    const busy = cli("busy", { harness: "codex", inApp: true });
+    expect(count([[working, t3("u", "idle", { harness: "codex" }), codex("a"), busy]])).toBe(1);
+  });
+
   it("never takes one CLI's session for the agent of another's thread", () => {
     const claude = t3("t", "working", { harness: "claude-code" });
     expect(count([[claude, cli("a", { harness: "codex", status: "running", inApp: true })]])).toBe(2);

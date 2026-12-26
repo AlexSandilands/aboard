@@ -372,7 +372,7 @@ export function createRunnerWork(deps: {
     return deps.jobs.start(job, logged(`operation ${spec.id} (job ${request.id})`, handler), {
       timeoutMs,
       cancellable: true,
-      agent: operation.agent ?? false,
+      agent: spec.agent ?? false,
     });
   };
 

@@ -7,14 +7,20 @@ import type { StoreAtWork } from "./share.ts";
 // for each. A store needs none of it to do its board's work; what is the machine's, or counted across the boards, goes
 // through `RunnerScope`, which a board and a test of one store have none of.
 
+/** What is going on: all the work an update waits for, and the agents among it (its runs, and operations that run one). */
+export interface InFlight {
+  work: number;
+  agents: number;
+}
+
 /** One store's view of the runner it is in. */
 export interface RunnerScope {
   /** The server's id for the board this store is for; null for the first store, the board the runner knows the server by. */
   boardId: string | null;
   /** Work going on in every store: an update or a restart of the runner waits for all of it. */
   workInFlight(): number;
-  /** Those of it that are an agent. */
-  agentsInFlight(): number;
+  /** The same, with how many of it are an agent. */
+  inFlight(): InFlight;
   /** What the first store does for the whole machine; null in the first store itself. */
   machine: { updater: SelfUpdater } | null;
   /** Every store that is open, this one too, for what is counted across them. */
