@@ -12,6 +12,7 @@ import {
   shownProjectEdit,
   shownScopeEdits,
   taskEdit,
+  withAllRead,
   withRead,
 } from "./shownChanges.logic";
 
@@ -273,4 +274,31 @@ it("counts only what was unread as read", () => {
     unread: 0,
   });
   expect(withRead(read, new Set(["1"]), NOW)).toBe(read);
+});
+
+it("reads the whole inbox, with more in it than the list holds, and leaves what comes after", () => {
+  const item = (id: string, createdAt: string, readAt: string | null = null) => ({ id, createdAt, readAt });
+  const inbox = (unread: number, ...items: ReturnType<typeof item>[]) =>
+    ({ items, unread }) as unknown as Parameters<typeof withAllRead>[0];
+  const atClick = inbox(140, item("2", "2026-12-27T11:00:00.000Z"), item("1", "2026-12-27T10:00:00.000Z"));
+  const read = withAllRead(atClick, atClick, NOW);
+  expect(read.unread).toBe(0);
+  expect(read.items.every((n) => n.readAt === NOW)).toBe(true);
+  expect(withAllRead(read, atClick, NOW)).toEqual(read);
+  // One that arrives while it is saved counts, and one from further down that shows now doesn't.
+  const later = inbox(
+    141,
+    item("3", "2026-12-27T11:30:00.000Z"),
+    ...atClick.items,
+    item("0", "2026-12-27T09:00:00.000Z"),
+  );
+  expect(withAllRead(later, atClick, NOW)).toEqual({
+    items: [
+      item("3", "2026-12-27T11:30:00.000Z"),
+      item("2", "2026-12-27T11:00:00.000Z", NOW),
+      item("1", "2026-12-27T10:00:00.000Z", NOW),
+      item("0", "2026-12-27T09:00:00.000Z", NOW),
+    ],
+    unread: 1,
+  });
 });

@@ -198,7 +198,7 @@ function PlanPhases({ task, actions }: { task: TaskDetail; actions: PlanActions 
           );
         })}
         <EditingControls>
-          <AddPhaseRow onAdd={(title) => actions.addPhase(title)} />
+          <AddPhaseRow taskId={task.id} onAdd={(title) => actions.addPhase(title)} />
         </EditingControls>
       </div>
       {/* Portaled so the scroll area's fade mask doesn't clip the dragged row. */}
@@ -210,10 +210,10 @@ function PlanPhases({ task, actions }: { task: TaskDetail; actions: PlanActions 
   );
 }
 
-function AddPhaseRow({ onAdd }: { onAdd: (title: string) => Promise<unknown> }) {
+function AddPhaseRow({ taskId, onAdd }: { taskId: string; onAdd: (title: string) => Promise<unknown> }) {
   const [adding, setAdding] = useState(false);
   const [draft, setDraft] = useState("");
-  const added = useAdding(onAdd);
+  const added = useAdding(`phases:${taskId}`, onAdd);
   const rows = (
     <AddingRows
       adding={added}

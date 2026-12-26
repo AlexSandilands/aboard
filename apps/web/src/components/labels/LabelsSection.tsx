@@ -9,7 +9,7 @@ import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
 import { Popover, PopoverPopup, PopoverTrigger } from "~/components/ui/popover";
 import { cn } from "~/lib/utils";
-import { useSetLabelColor, useSetTaskLabels } from "~/state/mutations";
+import { useEditLabels, useSetLabelColor } from "~/state/mutations";
 import { useBoard } from "~/state/queries";
 import { LabelChip, useLabelColors } from "./LabelChip";
 import { HueSwatches } from "./HueSwatches";
@@ -20,7 +20,7 @@ const HUE_GRADIENT = `linear-gradient(to right, ${Array.from({ length: 13 }, (_,
 
 /** The task's labels: add from those in use or create one, remove, and pick each label's colour. */
 export function LabelsSection({ task }: { task: TaskDetail }) {
-  const { mutate: save } = useSetTaskLabels(task.id);
+  const { mutate: edit } = useEditLabels();
   const colors = useLabelColors();
   const labels = task.labels;
 
@@ -34,13 +34,13 @@ export function LabelsSection({ task }: { task: TaskDetail }) {
               label={label}
               colors={colors}
               size="default"
-              onRemove={() => save(labels.filter((l) => l !== label))}
+              onRemove={() => edit({ id: task.id, remove: label })}
             >
               <ColorPopover label={label} colors={colors} />
             </LabelChip>
           ))}
           {labels.length < LABELS_PER_TASK_MAX ? (
-            <AddLabelPopover current={labels} onAdd={(label) => save([...labels, label])} />
+            <AddLabelPopover current={labels} onAdd={(label) => edit({ id: task.id, add: label })} />
           ) : null}
         </div>
       </EditingControls>

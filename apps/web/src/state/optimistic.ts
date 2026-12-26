@@ -53,7 +53,7 @@ interface Write {
 
 interface Copy {
   query: Query;
-  /** What the server last said, with what it has saved since. */
+  /** What the server last said, with what it has saved since; undefined while its first answer is still to come. */
   server: unknown;
   /** What the cache shows: `server` with the writes on top. */
   shown: unknown;
@@ -96,7 +96,12 @@ class Overlay {
   /** The server has it: it is part of the server's copy from now on. */
   saved(write: Write): void {
     this.writes.delete(write);
+    for (const query of this.queriesOf(write)) {
+      // Its first answer is on its way, and may be from before this.
+      if (query.state.data === undefined && query.state.fetchStatus !== "idle") this.copyOf(query).settling.push(write);
+    }
     for (const copy of this.copiesOf(write)) {
+      if (copy.server === undefined) continue;
       const server = changeIn(write, copy.query, copy.server);
       const agreed = server === copy.server;
       copy.server = server;
@@ -146,7 +151,8 @@ class Overlay {
   patchServer(queryKey: QueryKey, change: (data: unknown) => unknown): boolean {
     const query = this.client.getQueryCache().find({ queryKey, exact: true });
     const copy = query && this.copies.get(query.queryHash);
-    if (!copy) return false;
+    // Before its first answer there is nothing to change yet.
+    if (!copy || copy.server === undefined) return false;
     copy.server = change(copy.server);
     this.answered(copy);
     this.show(copy, Date.now());
@@ -199,8 +205,9 @@ class Overlay {
 
   private show(copy: Copy, updatedAt = copy.query.state.dataUpdatedAt): void {
     const { query } = copy;
+    if (copy.server === undefined) return;
     const { isInvalidated } = query.state;
-    const next = [...this.writes].reduce((data, write) => changeIn(write, query, data), copy.server);
+    const next = [...this.writes].reduce<unknown>((data, write) => changeIn(write, query, data), copy.server);
     copy.shown = query.state.data;
     if (next === query.state.data) return;
     this.showing = true;
@@ -303,13 +310,6 @@ export function atOnceOptions<Vars, Result>(
       failed(error, vars);
     },
   };
-}
-
-/** Shows a change that another mutation saves in its own way. Call one of the two once it is over. */
-export function showAtOnce(client: QueryClient, shows: Shown[]): { saved: () => void; failed: () => void } {
-  const overlay = overlayOf(client);
-  const write = overlay.begin(shows);
-  return { saved: () => overlay.saved(write), failed: () => overlay.failed(write) };
 }
 
 /**

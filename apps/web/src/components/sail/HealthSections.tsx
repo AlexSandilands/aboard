@@ -15,7 +15,7 @@ import { cn } from "~/lib/utils";
 import { useAutomationWeek, useDismissHint, useResumeAutoPause } from "~/state/sailRunHistory";
 import { useUpdateTask } from "~/state/mutations";
 import { copyFixPrompt } from "./askAgent";
-import type { ConfigUpdate } from "./AutomationRows";
+import type { AutomationItem } from "./AutomationRows";
 import { formatCost, runStatusLabel, runStatusVariant, withConfigValue } from "./sail.logic";
 import { dayLabel, spendText, weekBars } from "./health.logic";
 import { RunHistoryLink } from "./RunHistoryLink";
@@ -111,9 +111,7 @@ function Kpi({ value, label, tone }: { value: string; label: string; tone?: "dan
 }
 
 /** What a hint's board-config action needs: how to save the automation's board config. */
-export interface HintTarget {
-  onConfig: ConfigUpdate;
-}
+export type HintTarget = Pick<AutomationItem, "saveConfig">;
 
 /** Carries out a hint's one click. */
 export function useApplyHint() {
@@ -121,29 +119,31 @@ export function useApplyHint() {
   const dismiss = useDismissHint();
   // By id: Needs you has one of these for all its hints.
   const [applying, setApplying] = useState<ReadonlySet<string>>(new Set());
-  /** Applied: the hint has done its job, and comes back only if its situation does. */
-  const applied = (hint: SailHint) => {
+  /** Whether it was saved, with the hint's button busy until then. When it wasn't, the mutation says why. */
+  const saved = async (hint: SailHint, save: () => Promise<unknown>): Promise<boolean> => {
+    setApplying((ids) => new Set(ids).add(hint.id));
+    try {
+      await save();
+    } catch {
+      return false;
+    } finally {
+      setApplying((ids) => new Set([...ids].filter((id) => id !== hint.id)));
+    }
     if (hint.done) toastManager.add({ type: "success", title: hint.done });
-    dismiss.mutate(hint.id);
+    return true;
   };
   const apply = async (hint: SailHint, target: HintTarget | undefined) => {
     const { action } = hint;
     switch (action.kind) {
-      case "board_config":
+      case "board_config": {
         if (!target) return;
-        target.onConfig((current) => withConfigValue(current, action.key, action.value));
-        applied(hint);
+        const save = () => target.saveConfig((current) => withConfigValue(current, action.key, action.value));
+        // Applied: the hint has done its job, and comes back only if its situation does.
+        if (await saved(hint, save)) dismiss.mutate(hint.id);
         return;
+      }
       case "flag_tasks":
-        setApplying((ids) => new Set(ids).add(hint.id));
-        try {
-          await Promise.all(action.taskIds.map((id) => updateTask.mutateAsync({ id, sail: true })));
-        } catch {
-          return; // the mutation said why
-        } finally {
-          setApplying((ids) => new Set([...ids].filter((id) => id !== hint.id)));
-        }
-        if (hint.done) toastManager.add({ type: "success", title: hint.done });
+        await saved(hint, () => Promise.all(action.taskIds.map((id) => updateTask.mutateAsync({ id, sail: true }))));
         return;
       case "ask_agent":
         await copyFixPrompt(action.prompt, hint.done);

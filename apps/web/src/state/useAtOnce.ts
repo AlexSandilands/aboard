@@ -8,10 +8,11 @@ const reasonOf = (error: unknown) => (error instanceof Error ? error.message : S
 /**
  * A mutation that shows its change at once and goes back if it fails, saying `title` and why
  * (docs/features/live-sync.md#showing-a-change-at-once). For a switch, a choice or a number; what starts, sends or
- * deletes something, or is often refused, shows that it is busy instead. `title` null leaves the message to the caller.
+ * deletes something, or is often refused, shows that it is busy instead. `title` null leaves the message to the caller;
+ * as a function it can do so for some errors.
  */
 export function useAtOnce<Vars, Result>(
-  title: string | null,
+  title: string | null | ((error: Error) => string | null),
   write: (client: QueryClient) => Omit<AtOnce<Vars, Result>, "failed">,
 ) {
   const client = useQueryClient();
@@ -19,7 +20,8 @@ export function useAtOnce<Vars, Result>(
     atOnceOptions<Vars, Result>(client, {
       ...write(client),
       failed: (error) => {
-        if (title !== null) toastManager.add({ type: "error", title, description: reasonOf(error) });
+        const said = typeof title === "function" ? title(error) : title;
+        if (said !== null) toastManager.add({ type: "error", title: said, description: reasonOf(error) });
       },
     }),
   );

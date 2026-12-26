@@ -5,6 +5,7 @@ import {
   isBlocked,
   overrideValue,
   type BoardSnapshot,
+  type MoveTaskInput,
   type NotificationList,
   type Project,
   type SailConfig,
@@ -19,6 +20,7 @@ import {
   type UpdateTaskInput,
   type WhereTarget,
 } from "@repo/contracts";
+import { applyMove } from "./boardReducer";
 import { changeItem, shownIn, withValues, type Shown } from "./optimistic";
 import { queryKeys } from "./queryKeys";
 
@@ -90,7 +92,7 @@ export function taskEdit(
     const manual = input.manual ?? task.manual;
     const next = withValues<TaskSummary>(task, {
       title: input.title,
-      labels: input.labels && [...input.labels].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)),
+      labels: input.labels && [...input.labels].sort(byName),
       autoReview: input.autoReview,
       reviewModel: input.reviewModel === undefined ? undefined : overrideValue(input.reviewModel),
       prReviewers: input.prReviewers,
@@ -331,6 +333,46 @@ export function shownScopeEdits(
   return shows;
 }
 
+const byName = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+
+/** A label to put on a task, or to take off. */
+export type LabelEdit = { add: string } | { remove: string };
+
+/** The labels after an edit, sorted as the server keeps them. */
+export const withLabel = (labels: readonly string[], edit: LabelEdit): string[] =>
+  "remove" in edit
+    ? labels.filter((label) => label !== edit.remove)
+    : labels.includes(edit.add)
+      ? [...labels]
+      : [...labels, edit.add].sort(byName);
+
+/** What a move sets on its task. */
+export type Placement = Partial<
+  Pick<TaskSummary, "status" | "position" | "updatedAt" | "statusChangedAt" | "resolution" | "resolvedBy">
+>;
+
+export const placementIn = ({
+  status,
+  position,
+  updatedAt,
+  statusChangedAt,
+  resolution,
+  resolvedBy,
+}: TaskSummary): Placement => ({ status, position, updatedAt, statusChangedAt, resolution, resolvedBy });
+
+/** Where a move will put a task, which may be an archived one, next to the cards the board shows now. */
+export function movePlacement(
+  board: BoardSnapshot | undefined,
+  task: TaskSummary | undefined,
+  move: MoveTaskInput & { id: string },
+  now: string,
+): Placement {
+  if (!board || !task) return move.status ? { status: move.status } : {};
+  const others = board.tasks.filter(({ id }) => id !== task.id);
+  const moved = applyMove({ ...board, tasks: [...others, task] }, move, now).tasks.at(-1)!;
+  return placementIn(moved);
+}
+
 /** The inbox with these read, those that aren't yet. */
 export function withRead(list: NotificationList, ids: ReadonlySet<string>, readAt: string): NotificationList {
   const read = list.items.filter((n) => n.readAt === null && ids.has(n.id));
@@ -339,4 +381,17 @@ export function withRead(list: NotificationList, ids: ReadonlySet<string>, readA
     items: list.items.map((n) => (read.includes(n) ? { ...n, readAt } : n)),
     unread: Math.max(0, list.unread - read.length),
   };
+}
+
+/**
+ * The inbox with all of it read that was there at the click. It holds the newest only and `unread` counts the rest too,
+ * so what is unread afterwards is what came since: newer than anything it showed.
+ */
+export function withAllRead(list: NotificationList, atClick: NotificationList, readAt: string): NotificationList {
+  const before = new Set(atClick.items.map((n) => n.id));
+  const newest = atClick.items[0]?.createdAt ?? "";
+  const items = list.items.map((n) =>
+    n.readAt === null && (before.has(n.id) || n.createdAt < newest) ? { ...n, readAt } : n,
+  );
+  return { items, unread: items.filter((n) => n.readAt === null).length };
 }

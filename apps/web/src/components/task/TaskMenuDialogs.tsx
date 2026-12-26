@@ -96,7 +96,7 @@ function DeleteTasksDialog({
     setWithTasks(false);
   }
   const { mutate: restore } = useRestoreTasks({ doing: "Restoring…" });
-  const { mutateAsync: deleteTasks } = useDeleteTasks({ errorTitle: "Couldn't delete" });
+  const { mutateAsync: deleteTasks, isPending: isDeleting } = useDeleteTasks({ errorTitle: "Couldn't delete" });
   const text = deleteConfirmText(tasks, retentionDays);
   const label = epicTasksLabel(tasks, epicTasks);
 
@@ -131,7 +131,7 @@ function DeleteTasksDialog({
       {label ? (
         <label className="flex items-center justify-between gap-3 text-sm">
           {label}
-          <Switch checked={withTasks} onCheckedChange={setWithTasks} />
+          <Switch checked={withTasks} disabled={isDeleting} onCheckedChange={setWithTasks} />
         </label>
       ) : null}
     </ConfirmDialog>

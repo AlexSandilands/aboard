@@ -178,18 +178,23 @@ export function removePhase(detail: TaskDetail, phaseId: string): TaskDetail {
   );
 }
 
-/** Rebuilds each phase's steps from `order`, moving steps between phases as needed. */
-export function applyStepOrder(detail: TaskDetail, order: StepOrder): TaskDetail {
-  const steps = new Map(detail.phases.flatMap((p) => p.steps).map((s) => [s.id, s]));
+/**
+ * Puts one step where it was dropped, among the steps there are now: some can have been added since. Finds its place as
+ * the server does (positionAmong): before `beforeId`, else after `afterId`, else at the end.
+ */
+export function placeStep(detail: TaskDetail, stepId: string, to: StepPlacement): TaskDetail {
+  const step = detail.phases.flatMap((p) => p.steps).find((s) => s.id === stepId);
+  if (!step || !detail.phases.some((p) => p.id === to.phaseId)) return detail;
   return withPhases(
     detail,
-    detail.phases.map((phase) => ({
-      ...phase,
-      steps: (order[phase.id] ?? [])
-        .map((id) => steps.get(id))
-        .filter((s): s is PlanStep => s !== undefined)
-        .map((s) => (s.phaseId === phase.id ? s : { ...s, phaseId: phase.id })),
-    })),
+    detail.phases.map((phase) => {
+      const steps = phase.steps.filter((s) => s.id !== stepId);
+      if (phase.id !== to.phaseId) return steps.length === phase.steps.length ? phase : { ...phase, steps };
+      const before = steps.findIndex((s) => s.id === to.beforeId);
+      const after = steps.findIndex((s) => s.id === to.afterId);
+      steps.splice(before >= 0 ? before : after >= 0 ? after + 1 : steps.length, 0, { ...step, phaseId: phase.id });
+      return { ...phase, steps };
+    }),
   );
 }
 

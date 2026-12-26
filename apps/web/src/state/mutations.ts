@@ -19,7 +19,6 @@ import type {
   EpicDelivery,
   LinkInput,
   MergePrInput,
-  MoveTaskInput,
   InboxNotification,
   NotificationList,
   PlanInput,
@@ -47,13 +46,12 @@ import type {
   ProviderSetting,
 } from "@repo/contracts";
 import { type QueryClient, useMutation, useQueryClient } from "@tanstack/react-query";
-import { useCallback, useState } from "react";
+import { useCallback } from "react";
 import { api, ApiError } from "~/lib/api";
 import { snapshotCardRects } from "~/components/board/cardMotion";
 import { epicOpenTasks } from "~/components/task/resolution.logic";
 import { toastManager } from "~/components/ui/toast";
-import { applyMove, moveWasReverted, rollbackMove } from "./boardReducer";
-import { patchServerCopy, serverCopyOf, showAtOnce, shownIn, changeItem, withValues, type Shown } from "./optimistic";
+import { serverCopyOf, shownIn, changeItem, withValues, type Shown } from "./optimistic";
 import { queryKeys } from "./queries";
 import {
   dismissedFlags,
@@ -64,10 +62,12 @@ import {
   shownInTasks,
   shownProjectEdit,
   taskEdit,
+  withAllRead,
   withRead,
 } from "./shownChanges.logic";
 import { useAtOnce } from "./useAtOnce";
 import { settingsWriteOptions } from "./settingsWrites";
+import { knownTask, labelEditWrite, moveTaskWrite, taskOrder } from "./taskWrites";
 
 /*
  * Mutation hooks. The server pushes every change back over /events, so those that start, send or delete something don't
@@ -114,19 +114,6 @@ export async function withLoadingToast<T>(title: string, run: () => Promise<T>):
     toastManager.close(toast);
   }
 }
-
-/** Finds a task the page has read: on the board, among the archived ones or open in its panel. */
-const knownTask = (client: QueryClient) => {
-  const tasks = client.getQueryData<BoardSnapshot>(queryKeys.board)?.tasks ?? [];
-  const archived = client.getQueryData<TaskSummary[]>(queryKeys.archivedTasks) ?? [];
-  return (id: string): TaskSummary | undefined => {
-    const byId = (task: TaskSummary) => task.id === id;
-    return tasks.find(byId) ?? archived.find(byId) ?? client.getQueryData<TaskDetail>(queryKeys.task(id));
-  };
-};
-
-/** Changes to one task reach the server in the order they were made. */
-const taskOrder = (id: string) => `task:${id}`;
 
 const titleOf = (opts: MutationOpts | undefined, title: string) => (opts?.silent ? null : (opts?.errorTitle ?? title));
 
@@ -307,13 +294,9 @@ export const useMarkEpicMerged = (epicId: string, opts?: MutationOpts) =>
   useApiMutation(() => api<TaskSummary>(`/api/tasks/${enc(epicId)}/move`, { body: { status: "done" } }), opts);
 // ── Labels ───────────────────────────────────────────────────────────────
 
-/** Replaces a task's labels: each call sends the whole list, so they reach the server in order as every edit does. */
-export function useSetTaskLabels(taskId: string) {
-  const update = useAtOnce("Couldn't update the labels", (client) => taskEditWrite(client));
-  const { mutate: save } = update;
-  const mutate = useCallback((labels: string[]) => save({ id: taskId, labels }), [save, taskId]);
-  return { ...update, mutate };
-}
+/** Adds a label to a task or takes one off. */
+export const useEditLabels = (opts?: MutationOpts) =>
+  useAtOnce(titleOf(opts, "Couldn't update the labels"), (client) => labelEditWrite(client));
 
 /** Sets a label's colour override, or clears it with `hue: null`. */
 export const useSetLabelColor = (opts?: MutationOpts) =>
@@ -399,91 +382,17 @@ export const useAddNote = (opts?: MutationOpts) =>
     opts,
   );
 
-type MoveVars = MoveTaskInput & { id: string };
-
 /**
- * Moves a task (status and/or order). `mutate` and `mutateAsync` write the optimistic move
- * synchronously, so a dropped card renders in its new slot in the same commit that ends the drag and
- * the drop animation lands there. A failed move slides the card back. PLAN_REQUIRED errors are NOT
- * toasted here: check `isPlanRequired(error)` in onError and offer to write a plan. `silent` skips the error toast
- * for a caller that reports failures itself (the card menu's bulk move).
+ * Moves a task (status and/or order). The move shows inside `mutate`, so a dropped card renders in its new slot in the
+ * same commit that ends the drag and the drop animation lands there. A failed move slides the card back. PLAN_REQUIRED
+ * errors are NOT toasted here: check `isPlanRequired(error)` on the promise and offer to write a plan. `silent` skips the
+ * error toast for a caller that reports failures itself (the card menu's bulk move).
  */
-export function useMoveTask(opts?: MutationOpts) {
-  const queryClient = useQueryClient();
-  // Each move's task before and after the optimistic write, keyed by the variables object.
-  const [moves] = useState(
-    () => new WeakMap<MoveVars, { original: TaskSummary; moved: TaskSummary; detail: ReturnType<typeof showAtOnce> }>(),
+export const useMoveTask = (opts?: MutationOpts) =>
+  useAtOnce(
+    (error) => (isPlanRequired(error) ? null : titleOf(opts, "Couldn't move task")),
+    (client) => moveTaskWrite(client),
   );
-  const mutation = useMutation({
-    mutationFn: ({ id, ...input }: MoveVars) => api<TaskSummary>(`/api/tasks/${enc(id)}/move`, { body: input }),
-    onMutate: async (vars) => {
-      await queryClient.cancelQueries({ queryKey: queryKeys.board });
-      // Cancelling a board fetch restores the cache from before the fetch, and a fetch that
-      // landed meanwhile has the old position too: write the move again if it was undone.
-      const move = moves.get(vars);
-      const board = queryClient.getQueryData<BoardSnapshot>(queryKeys.board);
-      if (board && move && moveWasReverted(board, move.original))
-        patchServerCopy<BoardSnapshot>(queryClient, queryKeys.board, (current) => applyMove(current, vars));
-    },
-    onSuccess: (_task, vars) => moves.get(vars)?.detail.saved(),
-    onError: (error, vars) => {
-      const move = moves.get(vars);
-      if (move) {
-        move.detail.failed();
-        snapshotCardRects(move.original.id);
-        patchServerCopy<BoardSnapshot>(queryClient, queryKeys.board, (board) =>
-          rollbackMove(board, move.original, move.moved),
-        );
-      }
-      if (!isPlanRequired(error) && !opts?.silent) {
-        toastManager.add({
-          type: "error",
-          title: "Couldn't move task",
-          description: error instanceof Error ? error.message : String(error),
-        });
-      }
-    },
-  });
-  const writeOptimistic = useCallback(
-    (vars: MoveVars) => {
-      const board = queryClient.getQueryData<BoardSnapshot>(queryKeys.board);
-      const original = board?.tasks.find((t) => t.id === vars.id);
-      if (!board || !original) return;
-      const now = new Date().toISOString();
-      const moved = applyMove(board, vars, now).tasks.find((t) => t.id === vars.id);
-      snapshotCardRects();
-      if (moved) {
-        // An open task's panel reads its status from the detail.
-        const { status, resolution, resolvedBy } = moved;
-        const inDetail = shownIn<TaskDetail>(queryKeys.task(vars.id), (d) => ({
-          ...d,
-          status,
-          resolution,
-          resolvedBy,
-        }));
-        moves.set(vars, { original, moved, detail: showAtOnce(queryClient, [inDetail]) });
-      }
-      patchServerCopy<BoardSnapshot>(queryClient, queryKeys.board, (current) => applyMove(current, vars, now));
-    },
-    [queryClient, moves],
-  );
-  const { mutate: baseMutate, mutateAsync: baseMutateAsync } = mutation;
-  const mutate = useCallback<typeof baseMutate>(
-    (vars, options) => {
-      writeOptimistic(vars);
-      baseMutate(vars, options);
-    },
-    [writeOptimistic, baseMutate],
-  );
-  const mutateAsync = useCallback<typeof baseMutateAsync>(
-    (vars, options) => {
-      writeOptimistic(vars);
-      return baseMutateAsync(vars, options);
-    },
-    [writeOptimistic, baseMutateAsync],
-  );
-  return { ...mutation, mutate, mutateAsync };
-}
 
 export function isPlanRequired(error: unknown): boolean {
   return error instanceof ApiError && error.code === "PLAN_REQUIRED";
@@ -908,9 +817,15 @@ export const useMarkTaskNotificationsRead = () =>
     order: (taskId) => `notifications:${taskId}`,
   }));
 
+/** Marks the whole inbox read, which can hold more than the list here does. */
 export const useMarkAllNotificationsRead = () =>
   useAtOnce<void, NotificationList>("Couldn't mark them read", (client) => ({
     save: () => api("/api/notifications/read-all", { method: "POST" }),
-    shows: () => shownRead(client, () => true),
+    shows: () => {
+      const atClick = client.getQueryData<NotificationList>(queryKeys.notifications);
+      if (!atClick) return [];
+      const readAt = new Date().toISOString();
+      return [shownIn<NotificationList>(queryKeys.notifications, (list) => withAllRead(list, atClick, readAt))];
+    },
     order: () => "notifications",
   }));

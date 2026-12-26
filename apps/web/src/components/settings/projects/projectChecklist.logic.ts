@@ -89,14 +89,19 @@ export function expectWords(expect: CheckExpect): string {
   return parts.join(" and ");
 }
 
-/** A change to the list before it is saved: drop, add or edit checks. */
-export type CheckChange = (checks: ProjectCheck[]) => Array<ProjectCheckFields & { id?: string; accepted: boolean }>;
+/** An edit to the checklist as it is when it is saved, which can be later than when it was made. */
+export interface ChecklistEdit {
+  /** Drops, adds or edits checks. */
+  checks?: (checks: ProjectCheck[]) => Array<ProjectCheckFields & { id?: string; accepted: boolean }>;
+  enabled?: boolean;
+  /** `checks` adds one. */
+  adds?: boolean;
+}
 
-/** The whole list as the save route takes it, after `change` (which may drop, add or edit checks). */
+/** The whole list as the save route takes it, after an edit. */
 export function checklistInput(
   checklist: ProjectChecklist | null,
-  change: CheckChange = (c) => c,
-  enabled = checklist?.enabled ?? true,
+  { checks: change = (c) => c, enabled = checklist?.enabled ?? true }: ChecklistEdit,
 ): SetProjectChecklistInput {
   return {
     enabled,

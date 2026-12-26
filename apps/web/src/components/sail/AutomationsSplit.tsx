@@ -476,7 +476,7 @@ function AutomationDetail({
   rejected: number;
   onBack: () => void;
 }) {
-  const { automation, entry, reach, custom, previewRuns, onConfig } = item;
+  const { automation, entry, reach, custom, previewRuns, onConfig, saveConfig } = item;
   const board = useBoardMode(item);
   const clock = useBoardClock();
   const cantManage = useCantManage();
@@ -588,7 +588,7 @@ function AutomationDetail({
       {hints.length > 0 ? (
         <div className="space-y-2 px-3 sm:px-4">
           {hints.map((hint) => (
-            <HintNotice key={hint.id} hint={hint} target={{ onConfig }} />
+            <HintNotice key={hint.id} hint={hint} target={{ saveConfig }} />
           ))}
         </div>
       ) : null}

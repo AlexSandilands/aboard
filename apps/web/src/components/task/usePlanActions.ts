@@ -5,15 +5,7 @@ import { useMemo } from "react";
 import { api } from "~/lib/api";
 import { useAddPhase, useAddSteps, useTaskPartEdit } from "~/state/mutations";
 import { queryKeys } from "~/state/queryKeys";
-import {
-  applyStepOrder,
-  patchPhase,
-  patchStep,
-  placementOf,
-  removePhase,
-  removeStep,
-  type StepOrder,
-} from "./plan.logic";
+import { patchPhase, patchStep, placementOf, placeStep, removePhase, removeStep, type StepOrder } from "./plan.logic";
 
 const stepPath = (id: string) => `/api/steps/${encodeURIComponent(id)}`;
 const phasePath = (id: string) => `/api/phases/${encodeURIComponent(id)}`;
@@ -57,7 +49,7 @@ export function usePlanActions(taskId: string) {
         if (!placement) return;
         edit({
           send: () => api(`${stepPath(stepId)}/move`, { body: placement }),
-          show: (d) => applyStepOrder(d, order),
+          show: (d) => placeStep(d, stepId, placement),
         });
       },
       async addStep(phaseId: string, title: string) {

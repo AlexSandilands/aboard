@@ -6,7 +6,6 @@ import {
   changeItem,
   patchServerCopy,
   serverCopyOf,
-  showAtOnce,
   shownIn,
   withValues,
 } from "./optimistic";
@@ -212,6 +211,49 @@ it("shows in a query that is read for the first time while it is saved", async (
   stop();
 });
 
+it("isn't undone by a first read that lands after it was saved", async () => {
+  // A task's panel opened from its card, whose menu then changed it: the panel has no data yet.
+  const first = ["task"];
+  const answers: ReturnType<typeof deferred<Machine[]>>[] = [];
+  const observer = new QueryObserver(client, {
+    queryKey: first,
+    queryFn: () => {
+      const answer = deferred<Machine[]>();
+      answers.push(answer);
+      return answer.promise;
+    },
+  });
+  const stop = observer.subscribe(() => {});
+  const inBoth: AtOnce<Change, void> = {
+    ...options,
+    shows: (vars) => [...options.shows(vars), ...options.shows(vars).map((s) => ({ ...s, queryKey: first }))],
+  };
+  const make = (vars: Change) =>
+    void new MutationObserver(client, atOnceOptions(client, inBoth)).mutate(vars).catch(() => {});
+  const inFirst = () => client.getQueryData<Machine[]>(first)?.[0];
+  make({ id: "a", work: true });
+  make({ id: "b", work: true });
+  make({ id: "a", note: "mine" });
+  await settle();
+  sent[0]!.answer.resolve();
+  await settle();
+  expect(inFirst()).toBeUndefined();
+  // News of it before there is anything to put it in.
+  patchServerCopy<Machine[]>(client, first, (list) => [...list, machine("c")]);
+  sent[1]!.answer.reject(new Error("no"));
+  await settle();
+  answers[0]!.resolve([machine("a"), machine("b")]);
+  await settle();
+  // The saved one is kept, the one on its way is on top, and the refused one isn't in it.
+  expect(client.getQueryData(first)).toEqual([machine("a", { work: true, note: "mine" }), machine("b")]);
+  expect(answers).toHaveLength(2);
+  answers[1]!.resolve([machine("a", { work: true }), machine("b")]);
+  sent[2]!.answer.resolve();
+  await settle();
+  expect(inFirst()).toEqual(machine("a", { work: true, note: "mine" }));
+  stop();
+});
+
 it("puts an event's news under the change, so that going back keeps it", async () => {
   change({ id: "a", work: true });
   await settle();
@@ -261,14 +303,4 @@ it("has what the earlier change did in the server's copy when the next one is se
   await settle();
   // Neither its own change nor one that was refused.
   expect(sees).toEqual([machine("a"), machine("a", { work: true }), machine("a", { work: true })]);
-});
-
-it("shows a change something else saves until that says how it went", () => {
-  const on = [shownIn<Machine[]>(KEY, (list) => changeItem(list, "a", (m) => ({ ...m, work: true })))];
-  const refused = showAtOnce(client, on);
-  expect(shown()?.work).toBe(true);
-  refused.failed();
-  expect(shown()?.work).toBe(false);
-  showAtOnce(client, on).saved();
-  expect(shown()?.work).toBe(true);
 });

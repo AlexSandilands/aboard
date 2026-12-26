@@ -164,6 +164,7 @@ export function PlanPhaseGroup({
         </SortableContext>
         <EditingControls>
           <AddStepRow
+            phaseId={phase.id}
             adding={addingStep}
             onAddingChange={setAddingStep}
             onAdd={(title) => actions.addStep(phase.id, title)}
@@ -185,16 +186,18 @@ export function PlanPhaseGroup({
 
 /** Ghost "+ Add step" row; Enter adds and keeps the input focused for the next one. */
 function AddStepRow({
+  phaseId,
   adding,
   onAddingChange,
   onAdd,
 }: {
+  phaseId: string;
   adding: boolean;
   onAddingChange: (adding: boolean) => void;
   onAdd: (title: string) => Promise<unknown>;
 }) {
   const [draft, setDraft] = useState("");
-  const added = useAdding(onAdd);
+  const added = useAdding(`steps:${phaseId}`, onAdd);
   const rows = (
     <AddingRows
       adding={added}

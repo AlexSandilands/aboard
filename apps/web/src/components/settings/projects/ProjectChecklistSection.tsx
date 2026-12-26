@@ -19,7 +19,6 @@ import { Switch } from "~/components/ui/switch";
 import { formatRelativeTimeLabel } from "~/lib/timestampFormat";
 import { cn } from "~/lib/utils";
 import {
-  addsCheck,
   useProjectChecklist,
   useProposeProjectChecklist,
   useRunProjectChecks,
@@ -27,7 +26,6 @@ import {
 } from "~/state/fleet";
 import {
   EMPTY_FORM,
-  checklistInput,
   expectWords,
   formOf,
   machineStates,
@@ -35,8 +33,8 @@ import {
   readForm,
   verifyStepView,
   lastVerifyView,
-  type CheckChange,
   type CheckForm,
+  type ChecklistEdit,
   type VerifyRunView,
   type VerifyStepView,
 } from "./projectChecklist.logic";
@@ -126,7 +124,6 @@ function CheckItem({
   view,
   editing,
   saving,
-  held,
   onEdit,
   onCancel,
   onSave,
@@ -137,8 +134,6 @@ function CheckItem({
   view: ProjectChecklistView;
   editing: boolean;
   saving: boolean;
-  /** A check is being added: the list can't be changed until the server has it. */
-  held: boolean;
   onEdit: () => void;
   onCancel: () => void;
   onSave: (fields: ProjectCheckFields) => void;
@@ -186,14 +181,14 @@ function CheckItem({
                 })
               : null}
             {draft ? (
-              <Button size="xs" disabled={held} onClick={onAccept}>
+              <Button size="xs" onClick={onAccept}>
                 Accept
               </Button>
             ) : null}
             <Button size="xs" variant="ghost" onClick={onEdit}>
               Edit
             </Button>
-            <Button size="xs" variant="ghost" disabled={held} onClick={onRemove}>
+            <Button size="xs" variant="ghost" onClick={onRemove}>
               {draft ? "Discard" : "Remove"}
             </Button>
           </div>
@@ -305,18 +300,19 @@ function VerifyStepNote({ verify, lastRun }: { verify: VerifyStepView | null; la
 function ChecklistBody({
   project,
   view,
+  propose,
   startWriting,
 }: {
   project: Project;
   view: ProjectChecklistView;
+  /** The section's own, as the first proposal is asked for before this shows. */
+  propose: ReturnType<typeof useProposeProjectChecklist>;
   /** Opens with an empty check to fill in. */
   startWriting: boolean;
 }) {
   const save = useSaveProjectChecklist(project.id);
   // Apart from the switches' saves, so that the editor is busy with its own only, and closes when that is done.
   const saveEdit = useSaveProjectChecklist(project.id);
-  const adding = saveEdit.isPending && addsCheck(saveEdit.variables);
-  const propose = useProposeProjectChecklist(project.id);
   const run = useRunProjectChecks(project.id);
   const [editing, setEditing] = useState<string | null>(startWriting ? "new" : null); // a check's id, or "new"
   const checklist = view.checklist;
@@ -327,7 +323,7 @@ function ChecklistBody({
   const verify = verifyStepView(checklist);
   const lastRun = lastVerifyView(checklist, formatRelativeTimeLabel);
   const listed = listedChecklist(checklist);
-  const change = (fn: CheckChange) => save.mutate(checklistInput(checklist, fn));
+  const change = (fn: ChecklistEdit["checks"]) => save.mutate({ checks: fn });
   const done = { onSuccess: () => setEditing(null) };
   const checksRan = lastRunLine(view);
   return (
@@ -358,15 +354,20 @@ function ChecklistBody({
         }
         control={
           <>
-            <Button size="sm" variant="outline" disabled={generating} onClick={() => propose.mutate(undefined)}>
+            <Button
+              size="sm"
+              variant="outline"
+              busy={propose.isPending}
+              disabled={generating}
+              onClick={() => propose.mutate(undefined)}
+            >
               {listed ? "Propose again" : "Propose checks"}
             </Button>
             {listed ? (
               <Switch
                 aria-label="Run the checks"
                 checked={listed.enabled}
-                disabled={adding}
-                onCheckedChange={(enabled) => save.mutate(checklistInput(checklist, undefined, enabled))}
+                onCheckedChange={(enabled) => save.mutate({ enabled })}
               />
             ) : null}
           </>
@@ -378,7 +379,13 @@ function ChecklistBody({
               <span className="font-medium">The checklist may be out of date.</span> The project's lockfiles, version
               files or CI workflows on a machine changed since it was proposed.
             </span>
-            <Button size="xs" variant="outline" disabled={generating} onClick={() => propose.mutate(undefined)}>
+            <Button
+              size="xs"
+              variant="outline"
+              busy={propose.isPending}
+              disabled={generating}
+              onClick={() => propose.mutate(undefined)}
+            >
               Propose again
             </Button>
           </div>
@@ -420,12 +427,11 @@ function ChecklistBody({
                 view={view}
                 editing={editing === check.id}
                 saving={saveEdit.isPending}
-                held={adding}
                 onEdit={() => setEditing(check.id)}
                 onCancel={() => setEditing(null)}
                 onSave={(fields) =>
                   saveEdit.mutate(
-                    checklistInput(checklist, (all) => all.map((c) => (c.id === check.id ? { ...c, ...fields } : c))),
+                    { checks: (all) => all.map((c) => (c.id === check.id ? { ...c, ...fields } : c)) },
                     done,
                   )
                 }
@@ -440,10 +446,7 @@ function ChecklistBody({
                   pending={saveEdit.isPending}
                   onCancel={() => setEditing(null)}
                   onSave={(fields) =>
-                    saveEdit.mutate(
-                      checklistInput(checklist, (all) => [...all, { ...fields, accepted: true }]),
-                      done,
-                    )
+                    saveEdit.mutate({ adds: true, checks: (all) => [...all, { ...fields, accepted: true }] }, done)
                   }
                 />
               </li>
@@ -493,7 +496,7 @@ export function ProjectChecklistSection({ project }: { project: Project }) {
             }
           />
         ) : (
-          <ChecklistBody project={project} view={view} startWriting={writing} />
+          <ChecklistBody project={project} view={view} propose={propose} startWriting={writing} />
         )}
       </DetailSection>
     </SettingsSubsection>

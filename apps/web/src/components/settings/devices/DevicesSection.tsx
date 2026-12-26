@@ -15,6 +15,7 @@ import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import { MenuCheckboxItem, MenuItem, MenuSeparator } from "~/components/ui/menu";
 import { useNow } from "~/hooks/useNow";
+import { signedOut } from "~/hooks/useSigningOut";
 import { useDevices, useRenameDevice, useRevokeDevice, useSetCanManage, useSignOutOthers } from "~/state/devices";
 import { useSessionInfo } from "~/state/queries";
 import { ListRow, ListRows, ListTile } from "../shell/listRows";
@@ -109,7 +110,11 @@ function DeviceRow({ device, current, now, windows, othersManage }: { device: Li
           <MenuItem
             variant="destructive"
             onClick={() =>
-              windows.ask(question, () => (here ? signOut.current?.requestSubmit() : revoke.mutateAsync(device.id)))
+              windows.ask(question, () => {
+                if (!here) return revoke.mutateAsync(device.id);
+                signOut.current?.requestSubmit();
+                return signedOut();
+              })
             }
           >
             {question.confirm}…

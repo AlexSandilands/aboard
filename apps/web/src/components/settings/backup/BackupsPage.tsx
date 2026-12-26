@@ -40,7 +40,7 @@ export function BackupsPage() {
   return (
     <>
       <Status backups={backups.data} onOpen={setOpen} />
-      <WhereItGoes backups={backups.data} problem={disconnect.error?.message ?? null} onOpen={setOpen} />
+      <WhereItGoes backups={backups.data} onOpen={setOpen} />
       <RestoreAndDownload connected={repository !== null} onRestore={() => setOpen("restore")} />
       {open === "connect" || (open === "replace" && repository) ? (
         <ConnectBackupDialog
@@ -128,16 +128,7 @@ function Status({ backups, onOpen }: { backups: Backups; onOpen: (what: Open) =>
   );
 }
 
-function WhereItGoes({
-  backups: { bucket, repository },
-  problem,
-  onOpen,
-}: {
-  backups: Backups;
-  /** Why disconnecting failed. */
-  problem: string | null;
-  onOpen: (what: Open) => void;
-}) {
+function WhereItGoes({ backups: { bucket, repository }, onOpen }: { backups: Backups; onOpen: (what: Open) => void }) {
   // On the owner's computer nothing sets a bucket, so it isn't named as something missing.
   const hosted = (useSessionInfo().data?.signIn ?? "local") !== "local";
   const bucketError = bucket && bucketProblem(bucket);
@@ -184,19 +175,10 @@ function WhereItGoes({
                 </a>
               }
               note={
-                isOpen || problem ? (
-                  <div className="mt-2 flex flex-col gap-2">
-                    {isOpen ? (
-                      <Alert variant="warning">
-                        <AlertDescription>{PUBLIC_REPOSITORY}</AlertDescription>
-                      </Alert>
-                    ) : null}
-                    {problem ? (
-                      <Alert variant="error">
-                        <AlertDescription className="break-words">{problem}</AlertDescription>
-                      </Alert>
-                    ) : null}
-                  </div>
+                isOpen ? (
+                  <Alert variant="warning" className="mt-2">
+                    <AlertDescription>{PUBLIC_REPOSITORY}</AlertDescription>
+                  </Alert>
                 ) : null
               }
               menu={

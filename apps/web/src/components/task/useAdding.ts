@@ -1,39 +1,18 @@
-import { useRef, useState } from "react";
+import { type AddedRow, addRow, removeAdded, retryAdded, useAddingStore } from "./adding.logic";
 
-interface AddedRow {
-  key: number;
-  title: string;
-  refused: boolean;
-}
+const NONE: readonly AddedRow[] = [];
 
 /**
  * New rows on their way to the server, to show where they will go until the real ones are in. They go one after another,
  * so that they end up in the order they were typed. A refused one stays, to try again or to remove: what was typed isn't
- * lost, and the field isn't opened again under someone who has moved on.
+ * lost, and the field isn't opened again under someone who has moved on. `list` names the list they go in, whose rows
+ * are still there after it was folded away.
  */
-export function useAdding(save: (title: string) => Promise<unknown>) {
-  const [rows, setRows] = useState<readonly AddedRow[]>([]);
-  const last = useRef<Promise<unknown>>(Promise.resolve());
-  const keys = useRef(0);
-  const remove = (key: number) => setRows((all) => all.filter((row) => row.key !== key));
-  const mark = (key: number, refused: boolean) =>
-    setRows((all) => all.map((row) => (row.key === key ? { ...row, refused } : row)));
-  const send = ({ key, title }: AddedRow) => {
-    last.current = last.current
-      .then(() => save(title))
-      .then(
-        () => remove(key),
-        () => mark(key, true),
-      );
+export function useAdding(list: string, save: (title: string) => Promise<unknown>) {
+  return {
+    rows: useAddingStore((s) => s.rows[list] ?? NONE),
+    add: (title: string) => addRow(list, title, save),
+    retry: (row: AddedRow) => retryAdded(list, row, save),
+    remove: (key: number) => removeAdded(list, key),
   };
-  const add = (title: string) => {
-    const row = { key: ++keys.current, title, refused: false };
-    setRows((all) => [...all, row]);
-    send(row);
-  };
-  const retry = (row: AddedRow) => {
-    mark(row.key, false);
-    send(row);
-  };
-  return { rows, add, retry, remove };
 }

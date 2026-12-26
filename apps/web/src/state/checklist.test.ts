@@ -1,0 +1,65 @@
+import type { ProjectChecklist, ProjectChecklistView } from "@repo/contracts";
+import { MutationObserver, QueryClient } from "@tanstack/react-query";
+import { expect, it, vi } from "vitest";
+import type { ChecklistEdit } from "~/components/settings/projects/projectChecklist.logic";
+import { checklistWrite, projectChecklistKey } from "./fleet";
+import { atOnceOptions } from "./optimistic";
+
+const api = vi.hoisted(() => vi.fn<(path: string, options: { body: unknown }) => Promise<unknown>>());
+vi.mock("~/lib/api", async (original) => ({ ...(await original<object>()), api }));
+
+const settle = async () => {
+  for (let i = 0; i < 20; i++) await Promise.resolve();
+};
+const check = (id: string, accepted: boolean) => ({
+  id,
+  label: id,
+  program: id,
+  args: [],
+  expect: { exitCode: 0, minVersion: null, stdoutMatches: null },
+  fix: null,
+  accepted,
+});
+const view = (enabled: boolean, ...checks: ReturnType<typeof check>[]) =>
+  ({ checklist: { enabled, checks } as unknown as ProjectChecklist }) as ProjectChecklistView;
+
+it("builds each save from what the server has, so a refused edit isn't in the next one", async () => {
+  const sent: { body: unknown; answer: (view: ProjectChecklistView) => void; refuse: () => void }[] = [];
+  api.mockImplementation(
+    (_path, { body }) =>
+      new Promise((answer, reject) => {
+        sent.push({ body, answer, refuse: () => reject(new Error("no")) });
+      }),
+  );
+  const client = new QueryClient();
+  const key = projectChecklistKey("p");
+  client.setQueryData(key, view(true, check("node", false), check("pnpm", false)));
+  const shown = () => {
+    const list = client.getQueryData<ProjectChecklistView>(key)!.checklist!;
+    return [list.enabled, ...list.checks.map((c) => `${c.id}${c.accepted ? " accepted" : ""}`)];
+  };
+  const options = atOnceOptions(client, { ...checklistWrite(client, "p"), failed: () => {} });
+  const edit = (vars: ChecklistEdit) => void new MutationObserver(client, options).mutate(vars).catch(() => {});
+
+  edit({ checks: (all) => all.map((c) => (c.id === "node" ? { ...c, accepted: true } : c)) });
+  edit({ adds: true, checks: (all) => [...all, { ...check("git", true), id: "" }] });
+  edit({ checks: (all) => all.filter((c) => c.id !== "pnpm") });
+  edit({ enabled: false });
+  expect(shown()).toEqual([false, "node accepted"]);
+  await settle();
+  sent[0]!.refuse();
+  await settle();
+  expect(shown()).toEqual([false, "node"]);
+  const { id: _id, ...git } = check("git", true);
+  expect(sent[1]!.body).toEqual({ enabled: true, checks: [check("node", false), check("pnpm", false), git] });
+  sent[1]!.answer(view(true, check("node", false), check("pnpm", false), check("git", true)));
+  await settle();
+  // The new check, with the id it was given, is in the edits that were made before it was saved.
+  expect(sent[2]!.body).toEqual({ enabled: true, checks: [check("node", false), check("git", true)] });
+  sent[2]!.answer(view(true, check("node", false), check("git", true)));
+  await settle();
+  expect(sent[3]!.body).toEqual({ enabled: false, checks: [check("node", false), check("git", true)] });
+  sent[3]!.answer(view(false, check("node", false), check("git", true)));
+  await settle();
+  expect(shown()).toEqual([false, "node", "git accepted"]);
+});

@@ -684,29 +684,37 @@ function BoardContent({ board, projectFilter }: { board: BoardSnapshot; projectF
       setPlacement(landing === null ? after : { ...after, index: landing });
       setSettlingFrom(board);
     }
-    moveTask.mutate(
-      { id: task.id, ...moveUpdate(found, result.status), beforeId: result.beforeId, afterId: result.afterId },
-      {
-        onSuccess: () => {
-          if (result.clearPriority) clearPriority();
-        },
-        onError: (error) => {
-          if (!isPlanRequired(error)) return;
-          const toastId = toastManager.add({
-            type: "warning",
-            title: "Plan required",
-            description: `Tasks need a plan before they can move to ${STATUS_LABEL[result.status]}.`,
-            actionProps: {
-              children: "Write plan",
-              onClick: () => {
-                toastManager.close(toastId);
-                openPlanEditor(task.id);
-              },
-            },
-          });
+    const move = {
+      id: task.id,
+      ...moveUpdate(found, result.status),
+      beforeId: result.beforeId,
+      afterId: result.afterId,
+    };
+    // On the promise: `mutate`'s own callbacks only run for the last card dropped.
+    void (async () => {
+      try {
+        await moveTask.mutateAsync(move);
+      } catch (error) {
+        if (isPlanRequired(error)) offerPlan(task.id, result.status);
+        return;
+      }
+      if (result.clearPriority) clearPriority();
+    })();
+  };
+
+  const offerPlan = (taskId: string, status: TaskStatus) => {
+    const toastId = toastManager.add({
+      type: "warning",
+      title: "Plan required",
+      description: `Tasks need a plan before they can move to ${STATUS_LABEL[status]}.`,
+      actionProps: {
+        children: "Write plan",
+        onClick: () => {
+          toastManager.close(toastId);
+          openPlanEditor(taskId);
         },
       },
-    );
+    });
   };
 
   const rowOf = (taskId: string) => rows.get(taskId);

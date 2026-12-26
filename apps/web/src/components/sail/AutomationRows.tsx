@@ -39,6 +39,8 @@ export interface AutomationItem {
   entry: SailScopeEntry;
   onMode: (mode: SailScopeEntry["mode"]) => void;
   onConfig: ConfigUpdate;
+  /** The same for what says it is done, or keeps itself on screen when it isn't: resolves once it is saved. */
+  saveConfig: (...args: Parameters<ConfigUpdate>) => Promise<unknown>;
 }
 
 /**
@@ -62,6 +64,7 @@ export function useBoardAutomations() {
     entry: entryFor(scope.data, automation),
     onMode: (mode) => set.mutate({ automation: automation.key, mode }),
     onConfig: (config) => set.mutate({ automation: automation.key, config }),
+    saveConfig: (config) => set.mutateAsync({ automation: automation.key, config }),
   }));
   return { message: null, items, rejected };
 }

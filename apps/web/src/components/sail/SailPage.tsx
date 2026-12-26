@@ -90,7 +90,7 @@ export function SailAutomations() {
             onSelect={(key) => selectAutomation(key)}
             targetFor={(key) => {
               const item = listed.find((i) => i.automation.key === key);
-              return item ? { onConfig: item.onConfig } : undefined;
+              return item ? { saveConfig: item.saveConfig } : undefined;
             }}
           />
           <section className="space-y-2.5">

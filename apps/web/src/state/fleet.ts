@@ -23,7 +23,6 @@ import {
   type ProjectChecklistView,
   type ReplaceMachineInput,
   type SetMachineTrustInput,
-  type SetProjectChecklistInput,
   type UpdateMachineInput,
   userMcpServers,
 } from "@repo/contracts";
@@ -43,9 +42,10 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { useEffect } from "react";
+import { checklistInput, type ChecklistEdit } from "~/components/settings/projects/projectChecklist.logic";
 import { toastManager } from "~/components/ui/toast";
 import { api } from "~/lib/api";
-import { changeItem, patchServerCopy, shownIn, withValues } from "./optimistic";
+import { type AtOnce, changeItem, patchServerCopy, serverCopyOf, shownIn, withValues } from "./optimistic";
 import { queryKeys, useSettingsSelect } from "./queries";
 import { useAtOnce } from "./useAtOnce";
 
@@ -374,26 +374,39 @@ function useChecklistMutation<Input>(
   });
 }
 
-/** Whether a save adds a check: the server gives it its id, so it shows once that is known. */
-export const addsCheck = (input: SetProjectChecklistInput): boolean => input.checks.some((check) => !check.id);
-
-/** Saves the whole list, so nothing else may be changed while a check is being added (`addsCheck`): it isn't in it. */
+/** Saves an edit to the checklist. */
 export const useSaveProjectChecklist = (projectId: string) =>
-  useAtOnce<SetProjectChecklistInput, ProjectChecklistView>("Couldn't save the checklist", (client) => ({
-    save: (input) => api(`/api/projects/${enc(projectId)}/checklist`, { method: "PUT", body: input }),
-    shows: (input) =>
-      addsCheck(input)
-        ? []
-        : [
-            shownIn<ProjectChecklistView>(projectChecklistKey(projectId), (view) => ({
-              ...view,
-              // Every check has its id, so none is made up here.
-              checklist: editChecklist(view.checklist, input, () => ""),
-            })),
-          ],
-    order: () => `checklist:${projectId}`,
-    saved: (view) => patchServerCopy(client, projectChecklistKey(projectId), () => view),
-  }));
+  useAtOnce("Couldn't save the checklist", (client) => checklistWrite(client, projectId));
+
+/**
+ * The server takes the whole list, so it is built from what it has when the edit is sent: one made while an earlier one
+ * was still being saved has that in it, and nothing of one that was refused.
+ */
+export const checklistWrite = (
+  client: QueryClient,
+  projectId: string,
+): Omit<AtOnce<ChecklistEdit, ProjectChecklistView>, "failed"> => ({
+  save: (edit) => {
+    const saved = serverCopyOf<ProjectChecklistView>(client, projectChecklistKey(projectId));
+    return api(`/api/projects/${enc(projectId)}/checklist`, {
+      method: "PUT",
+      body: checklistInput(saved?.checklist ?? null, edit),
+    });
+  },
+  shows: (edit) =>
+    // The server gives a new check its id, so it shows once that is known.
+    edit.adds
+      ? []
+      : [
+          shownIn<ProjectChecklistView>(projectChecklistKey(projectId), (view) => ({
+            ...view,
+            // Every check has its id, so none is made up here.
+            checklist: editChecklist(view.checklist, checklistInput(view.checklist, edit), () => ""),
+          })),
+        ],
+  order: () => `checklist:${projectId}`,
+  saved: (view) => patchServerCopy(client, projectChecklistKey(projectId), () => view),
+});
 
 export function useProposeProjectChecklist(projectId: string) {
   return useChecklistMutation(
