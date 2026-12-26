@@ -185,7 +185,7 @@ export function createLinksService(
     const text =
       `PR #${pr!.ref.number} merged into ${pr!.snapshot?.baseRef}, not into ${branch}, the task's target branch, so the ` +
       `task stays in Review. Move it to Done if that is where its work belongs, or open a pull request into ${branch}.`;
-    if (repos.logbook.lastNotes([taskId])[0]?.payload.text === text) return;
+    if (repos.logbook.ofTypes([taskId], ["note"]).some((note) => note.payload.text === text)) return;
     deps.tasks.addNote(taskId, text, GITHUB_ACTOR);
   };
 

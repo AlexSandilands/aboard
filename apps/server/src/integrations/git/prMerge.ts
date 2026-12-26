@@ -223,10 +223,11 @@ export function createPrMerges(deps: {
       if (target.headOid !== input.headOid) {
         throw new AppError("CONFLICT", `The PR moved on to ${target.headOid.slice(0, 7)} since it was checked`);
       }
-      // An admin's account may merge past branch rules (a required approval, an out-of-date branch); outside an epic's
-      // branch the board only merges what the host would let anyone merge.
+      // An admin's account may merge past branch rules (a required approval, an out-of-date branch); except into a branch
+      // the board made for an epic, it only merges what the host would let anyone merge.
       const state = target.mergeState ?? "unknown";
-      if (input.into === "target" && !IMMEDIATELY_MERGEABLE.has(state)) {
+      const { boardMade } = taskTarget(deps.tasks().summary(link.taskId));
+      if (!boardMade && !IMMEDIATELY_MERGEABLE.has(state)) {
         const unresolved = pr.snapshot?.unresolvedThreads ?? 0;
         const shown = state.toUpperCase();
         throw new AppError(

@@ -123,10 +123,11 @@ describe("moving Review tasks to Done when their PR merges", () => {
           payload: { text: expect.stringMatching(/PR #1 merged into release\/4, not into develop/) },
         },
       ]);
+      s.tasks.addNote(task.id, "Handover", "agent");
       s.tasks.move(task.id, { status: "in_progress" }, "agent");
       s.tasks.move(task.id, { status: "review" }, "agent");
       expect(status()).toBe("review");
-      expect(notes()).toHaveLength(1);
+      expect(notes().filter((n) => n.actor === GITHUB_ACTOR)).toHaveLength(1);
     });
 
     it("is finished by the one of its PRs that went into its target", () => {

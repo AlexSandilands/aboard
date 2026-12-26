@@ -252,7 +252,11 @@ the epic's branch.
   branch as it stood, so the epic waits for a merge again once its tasks finish. A merge seen through the epic's PR stays on record (that PR did merge); Merge ready PRs doesn't open another PR once the epic's has merged, so that new work is delivered by hand. Unlinking the merged PR (or reopening a task) pulls a Done epic back to Review or the
   task's column, and a later merge or finish brings it back.
 - **Going back** to main, or on to another branch, is refused once one of its tasks has started (`startedEpicTasks`: In Progress, Review, or
-  Done without being closed), since their branches and PRs already target the epic's branch.
+  Done without being closed), since their branches and PRs already target the epic's branch. An agent is also refused
+  when work on a task ever began, one moved back to Planned included, both for leaving an epic branch and for taking up an existing one
+  ([Changing it](github-prs.md#target-branches)).
+- **A fork's pull request is never the epic's.** Its branch may have the same name (`develop`, say), so the board skips a
+  cross-repository pull request when it looks for the epic's own, and when it reads whether the branch was merged.
 - **Starting tasks.** Start planned passes the branch as `workspace.prBase`; `taskHandoffPrompt` adds
   `targetBranchLine` to work and subagent prompts, and the orchestrating prompt says how the epic is
   delivered; `start_task_thread` defaults `baseRef` to the branch with `startFromOrigin`; the launch dialog opens

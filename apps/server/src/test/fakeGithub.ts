@@ -227,7 +227,8 @@ export function createFakeGithub(opts: { hosts?: string[] } = {}) {
         .filter(([key, pr]) => key.startsWith(`${owner}/${name}#`) && pr.headRefName === head && pr.state === "OPEN")
         .map(([key, pr]) => {
           const number = Number(key.slice(key.indexOf("#") + 1));
-          return { number, url: `https://github.com/${owner}/${name}/pull/${number}`, baseRefName: pr.baseRefName };
+          const url = `https://github.com/${owner}/${name}/pull/${number}`;
+          return { number, url, baseRefName: pr.baseRefName, isCrossRepository: pr.isCrossRepository ?? false };
         });
       return {
         data: {

@@ -6,6 +6,7 @@ import { openBoards } from "../../boards/host.ts";
 import { createFakeGithub, fakePr } from "../../test/fakeGithub.ts";
 import { createFakeGithubApp } from "../../test/fakeGithubApp.ts";
 import { createTestHarness, withoutProcesses } from "../../test/harness.ts";
+import { ownersTask } from "../../test/tasks.ts";
 import { LOCAL_SIGN_IN, OWN_COMPUTER, serverConfig, TEST_SIGN_IN } from "../../test/serverConfig.ts";
 import type { FetchFn } from "../t3/t3.ts";
 import { GhError, type RunGh } from "./gh.ts";
@@ -47,8 +48,8 @@ function setup(config: Harness = OWN_COMPUTER, opts: { runGh?: RunGh; rest?: Fet
     integrations: { runGh, githubFetch, log: { warn() {}, info() {} } },
   });
   const project = h.services.projects.create({ title: "Board", repository: "github.com/kay/board" });
-  const task = h.services.tasks.create({ title: "Task", projectId: project.id });
-  h.services.plans.setPlan(task.id, { phases: [{ title: "Do", steps: [{ title: "It", status: "done" }] }] }, "test");
+  const plan = { phases: [{ title: "Do", steps: [{ title: "It", status: "done" as const }] }] };
+  const task = ownersTask(h.services, { title: "Task", projectId: project.id, plan });
   const link = h.services.links.add(task.id, { value: PR_URL }, "test");
   const app = h.integrations.githubApp!;
   const connect = async () => {

@@ -1811,6 +1811,7 @@ describe("Sail runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
       expect(launches[0]).toMatchObject({ baseRef: "feature", startFromOrigin: true });
       expect(launches[0]).not.toHaveProperty("maxRuntimeMode");
       expect(launches[0]!.prompt).toContain("git push origin HEAD:feature");
+      expect(launches[0]!.prompt).toContain("never push to `main` and never");
       await expect(
         setup({ t3: T3_UP }).start({ options: { runner: "t3" }, workspace: { branch: "main" } }),
       ).rejects.toThrow("default branch");
@@ -1838,6 +1839,15 @@ describe("Sail runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
       await start({ options: { runner: "t3" }, workspace: { prBase: "main" } });
       expect(launches[1]).toMatchObject({ baseRef: "main", startFromOrigin: true });
       expect(launches[1]!.prompt).toContain("never push to `main` and never merge");
+    });
+
+    it("tells a run on a pull request's own branch to keep off the branch it goes into", async () => {
+      const { h, task, launches, start } = setup({ t3: T3_UP });
+      h.services.tasks.update(task.id, { targetBranch: "develop" }, "user");
+      await start({ options: { runner: "t3" }, workspace: { branch: "feature" } });
+      expect(launches[0]).toMatchObject({ baseRef: "feature" });
+      expect(launches[0]!.prompt).toContain("never push to `main` or `develop`");
+      expect(launches[0]!.prompt).not.toContain("gh pr create");
     });
 
     it("starts T3 from origin's copy of every base for a run on a machine (fromOrigin)", async () => {

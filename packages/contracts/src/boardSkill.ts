@@ -175,7 +175,7 @@ number from before the move is answered with where the task is now and its uuid.
 
    And it can be allowed **auto-merge** (\`autoMerge: "on"\` on \`create_task\` / \`add_to_backlog\` / \`update_task\`;
    \`"off"\` or \`"default"\` takes it back): then \`merge_task_pr(task)\` may merge its one open PR into its target
-   branch. Set it only when the user says so. The board refuses the merge, with the reason, until the task is in
+   branch. Set it only when the user says so. The board refuses the merge, with the reason, until the user has approved the task, it is in
    Review, its local review and Sail's reviews (every reviewer's) are finished and clean, nobody requested changes, its checks pass
    and it merges cleanly, and while another agent, a Sail run or a hand-over to a machine is still at work on the task
    (it names which).

@@ -16,6 +16,7 @@ import {
   applyTaskOperationModels,
   resolutionNeedsTask,
   startedEpicTasks,
+  taskTarget,
   type PlanInput,
   type NotMerging,
   type TaskDetail,
@@ -37,7 +38,7 @@ import { AppError, deletedError, notFound, planRequired } from "../errors.ts";
 import { pointerOf } from "../projectMoves/pointers.ts";
 import { positionAmong, type Core, type Effects } from "./core.ts";
 import { withSuggestedModel, type PlansModule } from "./plans.ts";
-import { assembleSummaries, taskRef, type AssembledTask } from "./summaries.ts";
+import { assembleSummaries, integrationBranchOf, taskRef, type AssembledTask } from "./summaries.ts";
 import { approveEpicMachine, type ApprovalsService } from "./approvals.ts";
 import { actsAsOwner, isOwner } from "./requester.ts";
 import type { AttachmentsService } from "./attachments.ts";
@@ -405,9 +406,47 @@ export function createTasksService(
     return a === b || (one !== null && one === other);
   };
 
-  /** Whether work on the task may have begun, on a machine that hasn't said so yet too. */
+  /**
+   * Whether work on the task may ever have begun, on a machine that hasn't said so yet too. Not only its status now:
+   * an agent can move a task back to Planned, and that doesn't undo the work.
+   */
   const isStarted = (task: TaskRecord): boolean =>
-    task.kind !== "epic" && (!notStartedYet(task.status) || repos.holds.get(task.id) !== null);
+    task.kind !== "epic" &&
+    (!notStartedYet(task.status) ||
+      repos.holds.get(task.id) !== null ||
+      repos.logbook
+        .ofTypes([task.id], ["status_changed"])
+        .some((e) => e.payload.to === "in_progress" || e.payload.to === "review"));
+
+  /** Where the task's work goes as `task` has it. A manual one counts as any other, as an agent can switch that. */
+  const targetOf = (task: TaskRecord) =>
+    taskTarget({
+      ...integrationBranchOf(task, task.parentId ? (repos.tasks.get(task.parentId) ?? undefined) : undefined),
+      targetBranch: task.targetBranch,
+      projectTargetBranch: repos.projects.get(task.projectId)?.targetBranch ?? null,
+    });
+
+  /**
+   * Refuses an agent's change of where a started task goes, however it comes about (its own target, its epic or its
+   * project). Into a branch the board makes for an epic is allowed: the user merges that one themself. Another
+   * repository's branches aren't the same ones, so a move there is judged by the task's own target alone.
+   */
+  const assertMayRetarget = (current: TaskRecord, next: TaskRecord): void => {
+    const [from, to] = [targetOf(current), targetOf(next)];
+    const throughNamed = [from, to].some((target) => target.source === "epic" && !target.boardMade);
+    if (current.targetBranch === next.targetBranch) {
+      if (from.branch === to.branch && (from.source === "epic") === (to.source === "epic")) return;
+      if (to.boardMade && !throughNamed) return;
+      if (!throughNamed && !sameRepository(current.projectId, next.projectId)) return;
+    }
+    if (!isStarted(current)) return;
+    const epic = to.source === "epic" ? next.parentId : from.source === "epic" ? current.parentId : null;
+    const named = epic ? record(epic) : null;
+    throw afterStart(
+      current,
+      named ? `epic ${taskLabel(named)} is delivered through ${named.integrationBranch}` : undefined,
+    );
+  };
 
   const afterStart = (task: TaskRecord, why?: string): AppError =>
     new AppError(
@@ -839,15 +878,9 @@ export function createTasksService(
           const from = current.parentId ? record(current.parentId) : null;
           const to = parentId ? record(parentId) : null;
           logEpicChange(next, from, to, actor, fx);
-          // Sail merges into an epic's branch without being asked task by task, so a started task isn't put on one the
-          // board didn't make, or taken off it, by an agent.
-          const onNamed = [from, to].find((e) => e?.delivery === "integration" && e.integrationBranchAdopted);
-          if (onNamed && !next.targetBranch && isStarted(current) && !opts.byUser) {
-            throw afterStart(current, `epic ${taskLabel(onNamed)} is delivered through ${onNamed.integrationBranch}`);
-          }
         }
+        if (current.kind !== "epic" && !opts.byUser) assertMayRetarget(current, next);
         if (next.targetBranch !== current.targetBranch) {
-          if (isStarted(current) && !opts.byUser) throw afterStart(current);
           fx.log(id, actor, "target_changed", { from: current.targetBranch, to: next.targetBranch });
         }
         if (input.archived !== undefined && input.archived !== (current.archivedAt !== null)) {
@@ -872,15 +905,16 @@ export function createTasksService(
         // An epic takes its children along, since they must share its project.
         if (movedProject && current.kind === "epic") {
           for (const child of repos.tasks.childrenOf([id])) {
-            repos.tasks.update({
+            const moved = {
               ...child,
               projectId: next.projectId,
               position: endOfLane({ ...child, projectId: next.projectId }),
               ...(sameRepository(current.projectId, next.projectId) ? {} : { targetBranch: null }),
               updatedAt: now,
-            });
-            if (child.targetBranch && !sameRepository(current.projectId, next.projectId)) {
-              if (isStarted(child) && !opts.byUser) throw afterStart(child);
+            };
+            if (!opts.byUser) assertMayRetarget(child, moved);
+            repos.tasks.update(moved);
+            if (child.targetBranch && !moved.targetBranch) {
               fx.log(child.id, actor, "target_changed", { from: child.targetBranch, to: null });
             }
             fx.log(child.id, actor, "moved_project", {
@@ -1011,6 +1045,11 @@ export function createTasksService(
         const children = assembleSummaries(repos, repos.tasks.childrenOf([id])).values();
         const started = startedEpicTasks([...children].map((c) => c.summary));
         const startedLabels = started.map((c) => taskLabel(c)).join(", ");
+        // Work that began on the epic's branch, or would end on one that isn't the board's: an agent moving its tasks back
+        // to Planned first makes no difference.
+        const begun = repos.tasks
+          .childrenOf([id])
+          .filter((c) => c.archivedAt === null && (c.status !== "done" || c.resolution === null) && isStarted(c));
         if (current.delivery === "integration" && nextBranch !== current.integrationBranch && started.length > 0) {
           const where = delivery === "main" ? "go back to pull requests to main" : `move to ${nextBranch}`;
           throw new AppError(
@@ -1020,15 +1059,15 @@ export function createTasksService(
               "integration branch.",
           );
         }
+        if (!opts.byUser && begun.length > 0 && (adopted || current.delivery === "integration")) {
+          throw new AppError(
+            "VALIDATION",
+            `${begun.map((c) => taskLabel(c)).join(", ")} already started, so only the user can deliver epic ` +
+              `${taskLabel(current)} through ${nextBranch ?? "pull requests to main"}, on the board`,
+          );
+        }
         if (adopted) {
           assertTargetName(nextBranch);
-          if (started.length > 0 && !opts.byUser) {
-            throw new AppError(
-              "VALIDATION",
-              `${startedLabels} already started, so only the user can deliver epic ${taskLabel(current)} through ` +
-                `${nextBranch}, on the board`,
-            );
-          }
           const task = taskOnBranch(repos, nextBranch, current.projectId);
           if (task) {
             throw new AppError(

@@ -204,8 +204,8 @@ The menu searches your branches on GitHub, so the board has to be [signed in the
 branch has to exist: the board never makes one for a task. It refuses the branch another open task is working on; let
 the task [wait for that one](#blocking) instead.
 
-- **Agents** can set a task's target while planning, and you approve it with the plan. They can't change it once the task
-  has started, and never set a project's.
+- **Agents** can set a task's target while planning, and you approve it with the plan. They can't change it once work on
+  the task has begun, also after it went back to Planned, and never set a project's.
 - **Changing it later** doesn't move a pull request that is open already. The panel says which branch it goes into, and Sail
   doesn't merge it until you change its base on GitHub.
 - **Done** means merged into the target. The card then shows **on `develop`**, say, until that branch is merged into the default

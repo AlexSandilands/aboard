@@ -1407,11 +1407,12 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
       // The latest switch wins: one made while a branch was still being made isn't undone when that ends.
       const asked = (deliverySwitches.get(epicId) ?? 0) + 1;
       deliverySwitches.set(epicId, asked);
+      const byUser = opts.byUser === true;
       const integrate = (branch: string, adopted = false) =>
         deliverySwitches.get(epicId) === asked
-          ? s.tasks.setDelivery(epicId, "integration", branch, actor, { adopted, byUser: opts.byUser === true })
+          ? s.tasks.setDelivery(epicId, "integration", branch, actor, { adopted, byUser })
           : s.tasks.detail(epicId);
-      if (delivery === "main") return s.tasks.setDelivery(epicId, "main", null, actor);
+      if (delivery === "main") return s.tasks.setDelivery(epicId, "main", null, actor, { byUser });
       // Already on it: nothing to make. A branch kept from an earlier switch is used again.
       const has = epic.delivery === "integration" ? epic.integrationBranch : null;
       if (has && (opts.branch === undefined || opts.branch === has)) return s.tasks.detail(epicId);

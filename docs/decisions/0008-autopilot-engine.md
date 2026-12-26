@@ -71,15 +71,17 @@ scheduled agent run, or rules inside the server that start an agent only when an
   | Its own target or its project's, not the default branch | Merge ready PRs is on and the task is flagged for auto-merge | the task is flagged |
   | The repository's default branch, by name, by its project or because nothing is set | the same, and **Into main** is on | the task is flagged |
 
-  Every one passes the gate above first. The board still merges only into a branch it was told of, never into whatever a
+  Every one passes the gate above first, and needs the task approved as it stands: an agent that changes the target
+  takes the approval back, and nothing merges until the owner gives it again. An epic's branch the board didn't make also keeps
+  its own branch rules: Sail doesn't use an administrator's bypass there. The board still merges only into a branch it was told of, never into whatever a
   pull request happens to target: one opened against the wrong branch would go in unattended, and a stacked one into
   another task's branch. So a target that is another open task's own branch is refused, and just before each merge
   `checkSailMergeTarget` compares the pull request's base, as the host has it then, with the task's target as the board
   has it then. The default branch's name is read in that same call, so naming `main` as a target, or renaming the
   default branch, doesn't get round Into main. When the board can't tell (no default branch, a base that is gone), it
   doesn't merge and says why. An `epic/` name no longer opens the gate by itself: the base has to be this task's epic's
-  branch. Agents may set a task's target while planning, which needs the owner's approval again, and never once it has
-  started; only the owner sets a project's. The points above that say "the default branch" of `merge_task_pr` and
+  branch. Agents may set a task's target while planning, which needs the owner's approval again, and never once work on it has
+  begun; only the owner sets a project's. The points above that say "the default branch" of `merge_task_pr` and
   `into: "default"` are now the task's target and `into: "target"`, and `mergeIntoDefaultBranch` is `mergeIntoTarget`.
 - **Retrying a run is not a limit.** (#138.) `retry_autopilot_run` (and the panel's Retry) hands a failed or
   skipped run back to the engine by retiring its dedupe key. The engine still decides, under the switches, pause and

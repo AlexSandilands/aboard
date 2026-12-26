@@ -596,6 +596,10 @@ describe("epicBranchMerge", () => {
     const open = epicBranchMerge(epic, [pr("draft", branch, 4)]);
     expect(open).toEqual({ merged: false, by: null, pr: { host: "github.com", repo: "o/r", number: 4 } });
     expect(epicBranchMerge(epic, [pr("merged", branch, 4)])).toEqual({ merged: true, by: "pr", pr: open!.pr });
+    // A fork's branch of the same name isn't the epic's.
+    const fork = pr("merged", branch, 5) as Extract<TaskLink, { kind: "pr" }>;
+    fork.snapshot!.isCrossRepository = true;
+    expect(epicBranchMerge(epic, [fork])).toEqual({ merged: false, by: null, pr: null });
   });
 
   it("waits for the open PR of a branch that existed already, whatever merged from it before", () => {

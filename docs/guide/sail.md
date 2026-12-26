@@ -391,7 +391,8 @@ a notification; nothing retries. Move the task out of Planned and back in to try
 flagged the task **merge it**, into its [target branch](using-the-board.md#target-branch), or into main with **Into main** on. It needs no agent, so it costs nothing.
 Ready means all of these hold:
 
-- the task is in Review;
+- you have approved the task: a change an agent made to its target or plan since waits for you again;
+- it is in Review;
 - its local review has finished with no blocking or major finding open, and Review PRs (when it's on) found nothing at
   or above the fix threshold at the current commit;
 - no reviewer asked for changes;

@@ -89,7 +89,7 @@ export function taskRef(task: TaskRecord | undefined): TaskRef | null {
 }
 
 /** An integration epic's branch and whose it is, for the epic itself and for its tasks; no branch otherwise. */
-function integrationBranchOf(
+export function integrationBranchOf(
   record: TaskRecord,
   parent: TaskRecord | undefined,
 ): Pick<TaskSummary, "integrationBranch" | "integrationBranchAdopted"> {

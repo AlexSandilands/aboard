@@ -806,6 +806,21 @@ describe("github merge into an epic's branch", () => {
     }
   });
 
+  it("keeps to the rules of a branch it didn't make, which an admin's account could merge past", async () => {
+    for (const mergeStateStatus of ["BEHIND", "BLOCKED"]) {
+      const theirs = setup([link()], { target: { integrationBranch: "develop", integrationBranchAdopted: true } });
+      theirs.gh.prs.set("o/r#7", fakePr({ baseRefName: "develop", mergeStateStatus }));
+      await expect(theirs.github.mergeIntoEpicBranch(link(), { base: "develop", headOid: "head-1" })).rejects.toThrow(
+        `can't be merged yet (${mergeStateStatus})`,
+      );
+      expect(theirs.gh.mutations).toEqual([]);
+      const own = setup([link()], { target: INTO_EPIC });
+      own.gh.prs.set("o/r#7", fakePr({ baseRefName: "epic/3-checkout", mergeStateStatus }));
+      await own.github.mergeIntoEpicBranch(link(), { base: "epic/3-checkout", headOid: "head-1" });
+      expect(own.gh.mutations).toHaveLength(1);
+    }
+  });
+
   it("refuses a PR retargeted elsewhere, or moved past the checked head", async () => {
     const { gh, github } = setup([link()], { target: INTO_EPIC });
     gh.prs.set("o/r#7", fakePr({ baseRefName: "epic/4-other" }));
@@ -1003,6 +1018,16 @@ describe("the epic's pull request", () => {
     ]);
     expect(await github.ensureEpicPr(input)).toMatchObject({ number: 101, created: false });
     expect(gh.mutations).toHaveLength(1);
+  });
+
+  it("doesn't take a fork's pull request from a branch of the same name for the repository's own", async () => {
+    const gh = createFakeGithub();
+    const host = createGithubHost({ runGh: gh.runGh, fetch: gh.fetch });
+    gh.prs.set("o/r#1", fakePr({ headRefName: "develop", isCrossRepository: true }));
+    const at = { host: "github.com", repo: "o/r" };
+    expect(await host.openPrFrom(at, "develop")).toBeNull();
+    expect(await host.ensurePr({ ...input, head: "develop" })).toMatchObject({ number: 101, created: true });
+    expect(await host.openPrFrom(at, "develop")).toMatchObject({ number: 101 });
   });
 
   it("opens a pull request like the old one from the branch that goes on, once, and leaves the old one", async () => {

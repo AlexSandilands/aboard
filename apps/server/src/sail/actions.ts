@@ -187,6 +187,16 @@ const SAFETY = (defaultBranch: string | null, prBase?: string | null) =>
   `${prBase && prBase !== defaultBranch ? ` or \`${prBase}\`` : ""} and never merge a pull request; ` +
   "fix conflicts with a merge, not a rebase.";
 
+/**
+ * The branch a run may not push to besides the default one: what its pull request goes into, or for a run on a pull
+ * request's own branch, where that task's work goes.
+ */
+const baseToGuard = (workspace: RunnerRequest["workspace"], task: TaskSummary): string | null => {
+  if (!workspace?.branch) return workspace?.prBase ?? null;
+  const { branch } = taskTarget(task);
+  return branch === workspace.branch ? null : branch;
+};
+
 /** Where the agent's pull request goes when a branch was named for it: the task's target (`taskTarget`), or its epic's. */
 const prBaseNote = (prBase: string | null | undefined, source: TargetSource) =>
   prBase && source !== "epic"
@@ -201,6 +211,7 @@ export function headlessWorkspaceNote(
   readOnly: boolean,
   prBase?: string | null,
   source: TargetSource = "epic",
+  guarded: string | null | undefined = prBase,
 ): string {
   // The board links this session itself, under the run's name (an agent linking it again would rename it).
   const where = `You are running unattended as ${BRAND.name} Sail, in a git worktree made for this run (${worktree.path}) on branch \`${worktree.branch}\`. Sail tracks this session on the task itself, so don't link it yourself.`;
@@ -213,7 +224,7 @@ export function headlessWorkspaceNote(
     worktree.pushTo === worktree.branch
       ? `Commit there and push with \`git push -u origin ${worktree.branch}\`.`
       : `Commit there and push to the pull request's branch with \`git push origin HEAD:${worktree.pushTo}\`.`;
-  return `${where} ${push}${prBaseNote(prBase, source)} ${SAFETY(worktree.defaultBranch, prBase)}`;
+  return `${where} ${push}${prBaseNote(prBase, source)} ${SAFETY(worktree.defaultBranch, guarded)}`;
 }
 
 /**
@@ -231,13 +242,14 @@ export function t3WorkspaceNote(
   defaultBranch: string | null,
   prBase?: string | null,
   source: TargetSource = "epic",
+  guarded: string | null | undefined = prBase,
 ): string {
   const push = branch
     ? `Your worktree starts from the pull request's branch \`${branch}\`; push your commits to it with \`git push origin HEAD:${branch}\`. `
     : prBase
       ? `Your worktree starts from \`${prBase}\`.${prBaseNote(prBase, source)} `
       : "";
-  return `You were started by ${BRAND.name} Sail. ${push}${SAFETY(defaultBranch, prBase)}`;
+  return `You were started by ${BRAND.name} Sail. ${push}${SAFETY(defaultBranch, guarded)}`;
 }
 
 export function createSailRunner(deps: {
@@ -571,7 +583,7 @@ export function createSailRunner(deps: {
     const model = t3Model(request, task, options, choice && "t3" in choice ? choice.t3 : null);
     if (model.before) update({ detail: model.before });
     const launchInput = (): TaskThreadInput => ({
-      prompt: `${request.prompt}\n\n${t3WorkspaceNote(branch, defaultBranch, prBase, taskTarget(task).source)}`,
+      prompt: `${request.prompt}\n\n${t3WorkspaceNote(branch, defaultBranch, prBase, taskTarget(task).source, baseToGuard(request.workspace, task))}`,
       commandId: runCommandId(request.run.id),
       ...(request.label ? { title: sailSessionName(request.label, task) } : {}),
       work: true,
@@ -941,7 +953,7 @@ export function createSailRunner(deps: {
       taskNumber: taskNumberValue(task),
       runId: request.run.id,
       baseRef: request.workspace?.prBase || request.workspace?.baseRef,
-      prBase: request.workspace?.prBase,
+      prBase: baseToGuard(request.workspace, task),
       baseFromOrigin: Boolean(request.workspace?.prBase) || Boolean(request.workspace?.fromOrigin),
       branch: request.workspace?.branch,
       // A reviewer can't push, so it may read the default branch too.
@@ -971,7 +983,7 @@ export function createSailRunner(deps: {
       update,
       {
         cwd: worktree.path,
-        prompt: `${request.prompt}\n\n${headlessWorkspaceNote(worktree, readOnly, request.workspace?.branch ? null : request.workspace?.prBase, taskTarget(task).source)}`,
+        prompt: `${request.prompt}\n\n${headlessWorkspaceNote(worktree, readOnly, request.workspace?.branch ? null : request.workspace?.prBase, taskTarget(task).source, baseToGuard(request.workspace, task))}`,
         defaultBranch: worktree.defaultBranch,
         pushGuard: worktree.pushGuard,
         pushTo: worktree.pushTo,

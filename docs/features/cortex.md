@@ -911,7 +911,9 @@ The launch dialog keeps the text's half from when it opened and takes the machin
 `NEEDS_APPROVAL` (HTTP 409), except to hand an approved, unfinished task to the machine it is set to run on: a thread's first
 message is written by whoever starts it, so only the owner starts one. Sail asks `isUnapproved(task)` first and leaves
 the task alone, with no failed run: Start planned, task sessions, Review PRs, Fix PRs, the board's reviewer, and a custom
-automation that runs an agent on the task, whose event waits for the approval.
+automation that runs an agent on the task, whose event waits for the approval. So does every merge the board makes without the
+user's click, Sail's and `merge_task_pr` ([Sail's gate](sail.md)): an agent's change to an approved task could otherwise pick the
+branch it merges into.
 
 `isUnapproved` and the service don't look at the status, since anyone can finish a task or mark it manual. `gate.needed`
 does: it is what the board and agents are shown, and a finished, archived or manual task asks for nothing. An epic has no

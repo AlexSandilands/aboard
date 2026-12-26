@@ -193,7 +193,7 @@ const EPIC_PR_QUERY = `query EpicPullRequest($owner: String!, $name: String!, $h
   repository(owner: $owner, name: $name) {
     id
     defaultBranchRef { name }
-    pullRequests(headRefName: $head, states: [OPEN], first: 10) { nodes { number url baseRefName } }
+    pullRequests(headRefName: $head, states: [OPEN], first: 20) { nodes { number url baseRefName isCrossRepository } }
   }
 }`;
 const EpicPrData = z.object({
@@ -201,10 +201,22 @@ const EpicPrData = z.object({
     id: z.string(),
     defaultBranchRef: z.object({ name: z.string() }).nullish(),
     pullRequests: z.object({
-      nodes: z.array(z.object({ number: z.number(), url: z.string(), baseRefName: z.string() }).nullable()),
+      nodes: z.array(
+        z
+          .object({
+            number: z.number(),
+            url: z.string(),
+            baseRefName: z.string(),
+            isCrossRepository: z.boolean().nullish(),
+          })
+          .nullable(),
+      ),
     }),
   }),
 });
+/** The open PR of the repository's own branch into `base`: a fork's branch can have the same name. */
+const ownPrInto = (repository: z.infer<typeof EpicPrData>["repository"], base: string | undefined) =>
+  repository.pullRequests.nodes.find((pr) => pr && !pr.isCrossRepository && pr.baseRefName === base) ?? null;
 const BRANCH_MERGES_QUERY = `query BranchMerges($owner: String!, $name: String!, $head: String!) {
   repository(owner: $owner, name: $name) {
     defaultBranchRef { name }
@@ -832,8 +844,7 @@ export function createGithubHost(
       return asAppError(async () => {
         const parsed = EpicPrData.safeParse(await api.graphql(at, EPIC_PR_QUERY, { owner, name, head: branch }));
         if (!parsed.success) throw new Error("GitHub returned an unexpected repository shape");
-        const { defaultBranchRef, pullRequests } = parsed.data.repository;
-        const open = pullRequests.nodes.find((pr) => pr && pr.baseRefName === defaultBranchRef?.name);
+        const open = ownPrInto(parsed.data.repository, parsed.data.repository.defaultBranchRef?.name);
         return open ? { number: open.number, url: open.url } : null;
       });
     },
@@ -857,7 +868,7 @@ export function createGithubHost(
         const base = repository.defaultBranchRef?.name;
         if (!base) throw new Error("Can't tell the repository's default branch");
         if (base === input.head) throw new Error(`The epic's branch can't be the default branch (${base})`);
-        const open = repository.pullRequests.nodes.find((pr) => pr?.baseRefName === base);
+        const open = ownPrInto(repository, base);
         if (open) return { number: open.number, url: open.url, created: false };
         const created = CreatedPr.safeParse(
           await api.graphql(input, CREATE_PR_MUTATION, {
@@ -883,7 +894,7 @@ export function createGithubHost(
         const parsed = EpicPrData.safeParse(await api.graphql(ref, EPIC_PR_QUERY, { owner, name, head }));
         if (!parsed.success) throw new Error("GitHub returned an unexpected repository shape");
         const { repository } = parsed.data;
-        const open = repository.pullRequests.nodes.find((pr) => pr?.baseRefName === old.baseRef);
+        const open = ownPrInto(repository, old.baseRef);
         if (open) return { number: open.number, url: open.url, created: false };
         const carriesOn = `Carries on from #${old.number}, whose branch \`${old.headRef}\` is left as it is.`;
         const created = CreatedPr.safeParse(

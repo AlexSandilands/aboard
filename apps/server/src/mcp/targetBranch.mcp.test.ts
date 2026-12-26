@@ -169,6 +169,54 @@ describe("target branches", () => {
     expect(target("#1").branch).toBe("release/4");
   });
 
+  it("stay the user's to change after an agent moves the started task back to Planned", async () => {
+    await call("create_task", { title: "A", repository, markdown, targetBranch: "develop" });
+    await call("create_task", { title: "B", repository, markdown });
+    await call("create_epic", { title: "E", repository, tasks: ["#2"], delivery: "integration" });
+    for (const ref of ["#1", "#2"]) {
+      h.services.tasks.move(task(ref).id, { status: "in_progress" }, "agent");
+      await call("move_task", { task: ref, status: "planned" });
+    }
+    expect(await refused("update_task", { task: "#1", targetBranch: "release/4" })).toMatch(/only the user/);
+    const develop = { task: "#3", delivery: "integration", deliveryBranch: "develop" };
+    expect(await refused("update_task", develop)).toMatch(/#2 already started, so only the user/);
+    expect(await refused("update_task", { task: "#3", delivery: "main" })).toMatch(/#2 already started/);
+    expect(target("#1").branch).toBe("develop");
+    expect(target("#2").branch).toBe("epic/3-e");
+    const id = task("#1").id;
+    expect((await byUser("PATCH", `/api/tasks/${id}`, { targetBranch: "release/4" })).status).toBe(200);
+  });
+
+  it("can't be changed for a started task by moving it between epics and projects either", async () => {
+    await call("create_task", { title: "A", repository, markdown });
+    await call("create_epic", { title: "E", repository, tasks: ["#1"], delivery: "integration" });
+    await byUser("PATCH", `/api/projects/${projectId()}`, { targetBranch: "develop" });
+    h.services.tasks.move(task("#1").id, { status: "in_progress" }, "agent");
+    expect(await refused("update_task", { task: "#1", epic: null })).toMatch(
+      /only the user can change the branch it goes into, on the board \(epic #2 is delivered through epic\/2-e\)/,
+    );
+    expect(target("#1").branch).toBe("epic/2-e");
+    // Onto a branch the board makes is fine: the user merges that one themself.
+    await call("create_task", { title: "B", repository, markdown });
+    h.services.tasks.move(task("#3").id, { status: "in_progress" }, "agent");
+    expect(target("#3").branch).toBe("develop");
+    await call("update_task", { task: "#3", epic: "#2" });
+    expect(target("#3").branch).toBe("epic/2-e");
+    expect((await byUser("PATCH", `/api/tasks/${task("#1").id}`, { epicId: null })).status).toBe(200);
+    expect(target("#1").branch).toBe("develop");
+  });
+
+  it("keep the approval when the user picks the epic's branch themself", async () => {
+    await call("create_task", { title: "A", repository, markdown });
+    await call("create_epic", { title: "E", repository, tasks: ["#1"] });
+    const id = task("#1").id;
+    asOwner(() => h.services.approvals.approve(id, task("#1").gate!.version!));
+    const set = { delivery: "integration", branch: "develop" };
+    expect((await byUser("PUT", `/api/tasks/${task("#2").id}/delivery`, set)).status).toBe(200);
+    expect(target("#1").branch).toBe("develop");
+    expect(task("#1").gate).toMatchObject({ needed: false, version: null });
+  });
+
   it("lets an epic use a branch that exists, for its tasks, without making or taking the default branch", async () => {
     await call("add_to_backlog", { title: "A", repository });
     await call("create_epic", {

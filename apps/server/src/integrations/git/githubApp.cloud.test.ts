@@ -4,6 +4,7 @@ import { createFakeGithub, fakePr } from "../../test/fakeGithub.ts";
 import { createFakeGithubApp } from "../../test/fakeGithubApp.ts";
 import { createTestHarness } from "../../test/harness.ts";
 import { signInBrowser } from "../../test/signIn.ts";
+import { ownersTask } from "../../test/tasks.ts";
 import { createGitHosts, gitHostIssues } from "./gitHosts.ts";
 import { createGithubApp, githubAppLogin } from "./githubApp.ts";
 import { createGithubHost } from "./githubHost.ts";
@@ -32,7 +33,8 @@ function cloud(
   const github = createFakeGithubApp({ owner: "Kay", api });
   const h = createTestHarness({ role: "cortex", integrations: { githubFetch: github.fetch } });
   const project = h.services.projects.create({ title: "Board", repository: "github.com/kay/board" });
-  const task = h.services.tasks.create({ title: "Task", projectId: project.id });
+  const plan = { phases: [{ title: "Do", steps: [{ title: "It", status: "done" as const }] }] };
+  const task = ownersTask(h.services, { title: "Task", projectId: project.id, plan });
   const connect = async () => {
     const app = h.integrations.githubApp!;
     const start = app.start("http://127.0.0.1:4317");
@@ -99,7 +101,6 @@ describe("a cloud server's poll", () => {
     gh.prs.set("kay/board#7", fakePr());
     await connect();
     github.install({ id: 1, account: "kay", repositories: ["board"] });
-    h.services.plans.setPlan(task.id, { phases: [{ title: "Do", steps: [{ title: "It", status: "done" }] }] }, "test");
     const added = link();
     await h.integrations.refreshLink(added.id);
     h.services.tasks.move(task.id, { status: "review" }, "test");
@@ -116,7 +117,6 @@ describe("a cloud server's poll", () => {
     gh.prs.set("kay/board#7", fakePr());
     await connect();
     github.install({ id: 1, account: "kay", repositories: ["board"] });
-    h.services.plans.setPlan(task.id, { phases: [{ title: "Do", steps: [{ title: "It", status: "done" }] }] }, "test");
     const added = link();
     await h.integrations.refreshLink(added.id);
     h.services.tasks.move(task.id, { status: "review" }, "test");
@@ -140,11 +140,6 @@ describe("a cloud server's poll", () => {
       c.gh.prs.set("kay/board#7", fakePr());
       await c.connect();
       c.github.install({ id: 1, account: "kay", repositories: ["board"], ...(permissions ? { permissions } : {}) });
-      c.h.services.plans.setPlan(
-        c.task.id,
-        { phases: [{ title: "Do", steps: [{ title: "It", status: "done" }] }] },
-        "test",
-      );
       const added = c.link();
       await c.h.integrations.refreshLink(added.id);
       c.h.services.tasks.update(c.task.id, { autoMerge: true, autoReview: false }, "user");
@@ -176,11 +171,6 @@ describe("a cloud server's poll", () => {
     c.gh.prs.set("kay/board#7", fakePr());
     await c.connect();
     c.github.install({ id: 1, account: "kay", repositories: ["board"] });
-    c.h.services.plans.setPlan(
-      c.task.id,
-      { phases: [{ title: "Do", steps: [{ title: "It", status: "done" }] }] },
-      "test",
-    );
     const added = c.link();
     await c.h.integrations.refreshLink(added.id);
     c.h.services.tasks.update(c.task.id, { autoMerge: true, autoReview: false }, "user");
@@ -199,11 +189,6 @@ describe("a cloud server's poll", () => {
     c.gh.prs.set("kay/board#7", fakePr());
     await c.connect();
     c.github.install({ id: 1, account: "kay", repositories: ["board"] });
-    c.h.services.plans.setPlan(
-      c.task.id,
-      { phases: [{ title: "Do", steps: [{ title: "It", status: "done" }] }] },
-      "test",
-    );
     const added = c.link();
     await c.h.integrations.refreshLink(added.id);
     c.h.services.tasks.update(c.task.id, { autoMerge: true, autoReview: false }, "user");
@@ -220,11 +205,6 @@ describe("a cloud server's poll", () => {
     c.gh.prs.set("kay/board#8", fakePr({ number: 8, headRefOid: "f".repeat(40) }));
     await c.connect();
     c.github.install({ id: 1, account: "kay", repositories: ["board"] });
-    c.h.services.plans.setPlan(
-      c.task.id,
-      { phases: [{ title: "Do", steps: [{ title: "It", status: "done" }] }] },
-      "test",
-    );
     const added = c.link();
     await c.h.integrations.refreshLink(added.id);
     c.h.services.tasks.update(c.task.id, { autoMerge: true, autoReview: false }, "user");
@@ -245,11 +225,6 @@ describe("a cloud server's poll", () => {
     c.gh.prs.set("kay/board#7", fakePr());
     await c.connect();
     c.github.install({ id: 1, account: "kay", repositories: ["board"] });
-    c.h.services.plans.setPlan(
-      c.task.id,
-      { phases: [{ title: "Do", steps: [{ title: "It", status: "done" }] }] },
-      "test",
-    );
     const added = c.link();
     await c.h.integrations.refreshLink(added.id);
     c.h.services.tasks.update(c.task.id, { autoMerge: true, autoReview: false }, "user");

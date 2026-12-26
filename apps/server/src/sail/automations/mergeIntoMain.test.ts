@@ -109,7 +109,7 @@ function setup() {
       links: [{ value: `https://github.com/acme/app/pull/${n}` }],
     });
     s.tasks.update(task.id, { autoReview: false, autoMerge: over.autoMerge ?? true }, "user");
-    if (over.targetBranch) s.tasks.update(task.id, { targetBranch: over.targetBranch }, "user");
+    if (over.targetBranch) asOwner(() => s.tasks.update(task.id, { targetBranch: over.targetBranch! }, "user"));
     s.tasks.move(task.id, { status: "review" }, "agent");
     return task;
   };

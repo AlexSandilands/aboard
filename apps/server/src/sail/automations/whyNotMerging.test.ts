@@ -49,7 +49,7 @@ function setup(opts: { epic?: boolean; target?: string; pr?: Partial<PrSnapshot>
     links: [{ value: "https://github.com/acme/app/pull/7" }],
   });
   s.tasks.update(task.id, { autoReview: false, autoMerge: true }, "user");
-  if (opts.target) s.tasks.update(task.id, { targetBranch: opts.target }, "user");
+  if (opts.target) asOwner(() => s.tasks.update(task.id, { targetBranch: opts.target! }, "user"));
   s.tasks.move(task.id, { status: "review" }, "agent");
   const link = () => s.tasks.summary(task.id).links.find((l) => l.kind === "pr")!.id;
   const setPr = (over: Partial<PrSnapshot> = {}) =>

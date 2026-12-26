@@ -1305,8 +1305,8 @@ of the task's own or its project's, always on with it, for tasks flagged for aut
   `autoMerge` on that don't go into an epic's branch. One that goes into the default branch (`goesIntoDefault`: nothing is
   set, or the branch named is the default one, or the board hasn't read the default branch's name) needs `intoMain` on too, asked by
   `mergeSwitchOff`, again in the action and once more with the default branch GitHub names just before the merge
-  (`mayMerge`), so naming `main` as a target doesn't get round it (`intoMainOn`: the automation resolved at the task's epic, then project, then board, so an epic's own
-  setting counts; checked again in the action). Each goes through
+  (`mayMerge`), so naming `main` as a target doesn't get round it. It resolves the automation at the task's epic, then project, then board, so an epic's own
+  setting counts. Each goes through
   `autoMergeVerdict` (`integrations/git/mergeTaskPr.ts`), the rules `merge_task_pr` refuses by: the task's one unfinished
   PR (unpolled ones count), not from a fork, passing `notMergeable` against its own base, an account that can merge,
   no required approval still missing, and a base that is the task's target. `ready` makes a merge candidate `main:<linkId>:<headOid>` (retries
@@ -1346,8 +1346,8 @@ of the task's own or its project's, always on with it, for tasks flagged for aut
 
 - **Into epic branches: merging.** The epics are the listed ones and those a listed task is in. An
   archived epic is skipped. A task's PR is merged into its epic's branch when `notMergeable` (`sail/mergeGate.ts`, shared
-  with [`merge_task_pr`](github-prs.md#merge_task_pr)) finds nothing in the way: the task
-  is in Review; the PR is open (not a draft), from origin, with the epic's branch as its base (`PrSnapshot.baseRef`,
+  with [`merge_task_pr`](github-prs.md#merge_task_pr)) finds nothing in the way: the user has approved the
+  task (`isUnapproved`, as an agent may have changed its target or its plan since); it is in Review; the PR is open (not a draft), from origin, with the epic's branch as its base (`PrSnapshot.baseRef`,
   `baseRefName` in the poll) and a head commit; the local review isn't going (`reviewIsInProgress`) and left no
   blocking or major finding open; no Review PRs or Fix PRs run of the task is queued or running; when Review PRs is
   on for the task, every reviewer it expects at the current head (`prReviewsAtHead`, [several
@@ -1370,7 +1370,9 @@ of the task's own or its project's, always on with it, for tasks flagged for aut
   The dedupe key is `merge:<linkId>:<headOid>`. The action re-checks all
   of it, then calls `ctx.gitHosts.mergeIntoEpicBranch` (`integrations/git/prMerge.ts`): a fresh read (the host's `mergeTarget`) of the PR and the repository's default
   branch, `checkSailMergeTarget` (refuses the default branch, a base that isn't the branch of the task's epic at that moment, and a PR
-  retargeted since the check, with `MergeTargetError`), and `mergePullRequest` at `expectedHeadOid`. A squash
+  retargeted since the check, with `MergeTargetError`), and `mergePullRequest` at `expectedHeadOid`. Into a branch the board
+  didn't make, GitHub must also call the PR mergeable without an administrator's bypass (`IMMEDIATELY_MERGEABLE`), as for
+  the default branch: one that is behind or blocked there fails with the reason on the task. A squash
   sends the board's own commit message (title, subjects, trailers once at the end;
   [the squash commit message](github-prs.md#the-squash-commit-message)), since the epic's branch lands on `main` by
   rebase with its commits' messages as they are; a merge commit or a rebase keeps GitHub's. The method comes from the repository's `mergeCommitAllowed`,

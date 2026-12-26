@@ -120,7 +120,10 @@ export function epicBranchMerge(
 ): IntegrationMerge | null {
   if (epic.kind !== "epic" || epic.delivery !== "integration" || !epic.integrationBranch) return null;
   const branch = epic.integrationBranch;
-  const prs = links.flatMap((l) => (l.kind === "pr" && l.ref && l.snapshot?.headRef === branch ? [l] : []));
+  // A fork's branch can have the same name, and isn't the epic's.
+  const prs = links.flatMap((l) =>
+    l.kind === "pr" && l.ref && l.snapshot?.headRef === branch && !l.snapshot.isCrossRepository ? [l] : [],
+  );
   // A branch that existed already may have merged before the epic used it, and go on: its open pull request is what the
   // epic's work goes in by.
   const open = prs.find((l) => l.snapshot?.state === "open" || l.snapshot?.state === "draft");

@@ -65,7 +65,7 @@ export function mergeRuns(runs: readonly SailRun[], linkId: string, headOid: str
 }
 
 /** Merge failures that pass on their own besides GitHub's and the network's: a race with another merge or a push. */
-const MERGE_RACE = /base branch was modified|head branch was modified/i;
+const MERGE_RACE = /base branch was modified|head branch was modified|try again in a minute/i;
 
 interface EpicPrData {
   kind: "open_pr" | "update_pr";
@@ -245,7 +245,7 @@ const hashOf = (text: string) => createHash("sha1").update(text).digest("hex").s
  * one still open when there are several, as a branch the epic didn't make may have merged before.
  */
 const epicPrLink = (epic: TaskSummary, branch: string): PrLink | "unpolled" | null => {
-  const prs = epic.links.filter(isPrLink);
+  const prs = epic.links.filter((l): l is PrLink => isPrLink(l) && !l.snapshot?.isCrossRepository);
   const from = prs.filter((l) => l.snapshot?.headRef === branch);
   const own = from.find((l) => l.snapshot?.state === "open" || l.snapshot?.state === "draft") ?? from[0];
   if (own) return own;

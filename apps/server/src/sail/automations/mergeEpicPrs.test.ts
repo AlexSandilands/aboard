@@ -510,7 +510,7 @@ describe("merge into epic branch", () => {
 
   it("merges into a branch the epic didn't make, and leaves the words of a pull request it didn't open alone", async () => {
     const { s, epic, setPr, toReview, pass, turnOn, merges, opened, bodies } = setup();
-    s.tasks.setDelivery(epic.id, "integration", "develop", "user", { adopted: true, byUser: true });
+    asOwner(() => s.tasks.setDelivery(epic.id, "integration", "develop", "user", { adopted: true, byUser: true }));
     s.links.add(epic.id, { value: "https://github.com/acme/app/pull/90" }, "user");
     const own = s.tasks.summary(epic.id).links[0]!;
     s.links.setSnapshot(own.id, snapshot({ headRef: "develop", baseRef: "main" }));
@@ -526,7 +526,7 @@ describe("merge into epic branch", () => {
 
   it("keeps the description of the pull request it opened itself from such a branch", async () => {
     const { s, epic, task, setPr, toReview, pass, turnOn, opened, bodies } = setup();
-    s.tasks.setDelivery(epic.id, "integration", "develop", "user", { adopted: true, byUser: true });
+    asOwner(() => s.tasks.setDelivery(epic.id, "integration", "develop", "user", { adopted: true, byUser: true }));
     turnOn();
     toReview();
     setPr({ baseRef: "develop" });
@@ -540,6 +540,36 @@ describe("merge into epic branch", () => {
     ownersTask(s, { projectId: task.projectId, title: "Next", epicId: epic.id });
     await pass();
     expect(bodies).toHaveLength(1);
+  });
+
+  it("merges nothing the user hasn't approved, as when an agent put the epic on a branch that existed", async () => {
+    const { s, epic, task, setPr, toReview, pass, turnOn, merges } = setup();
+    s.tasks.setDelivery(epic.id, "integration", "develop", "agent", { adopted: true });
+    expect(s.tasks.summary(task.id).gate).toMatchObject({ approval: null, needed: true });
+    turnOn();
+    toReview();
+    setPr({ baseRef: "develop" });
+    await pass();
+    expect(merges).toEqual([]);
+    asOwner(() => s.approvals.approve(task.id, s.tasks.summary(task.id).gate!.version!));
+    await pass();
+    expect(merges.map((m) => m.input)).toEqual([{ base: "develop", headOid: SHA_A }]);
+  });
+
+  it("opens the epic's own pull request beside a fork's from a branch of the same name", async () => {
+    const { s, epic, setPr, toReview, pass, turnOn, opened } = setup();
+    asOwner(() => s.tasks.setDelivery(epic.id, "integration", "develop", "user", { adopted: true, byUser: true }));
+    s.links.add(epic.id, { value: "https://github.com/acme/app/pull/90" }, "user");
+    const fork = s.tasks.summary(epic.id).links[0]!;
+    const theirs = { headRef: "develop", baseRef: "main", isCrossRepository: true };
+    s.links.setSnapshot(fork.id, snapshot({ ...theirs, state: "merged" }));
+    turnOn();
+    toReview();
+    setPr({ baseRef: "develop", state: "merged" });
+    await pass();
+    expect(opened.map((o) => o.head)).toEqual(["develop"]);
+    // Theirs merging says nothing of the epic's work.
+    expect(s.tasks.summary(epic.id).status).toBe("review");
   });
 
   it("leaves a task with a target branch of its own to its own switch", async () => {
