@@ -74,6 +74,24 @@ describe("why merge it isn't merging", () => {
     expect(why()).toBeUndefined();
   });
 
+  it("says a pull request is another repository's, of an epic's task with no flag too", () => {
+    const { s, task, project, why } = setup({ epic: true });
+    s.tasks.update(task.id, { autoMerge: null }, "user");
+    expect(why()).toBeUndefined();
+    // The repository was renamed on GitHub, or the project given another address.
+    s.projects.update(project.id, { repository: "github.com/acme/store" });
+    expect(why()?.reason).toBe(
+      "PR #7 is in github.com/acme/app, but the task's project is github.com/acme/store. Move the task to the project of " +
+        "the PR's repository, or, if it is the same one renamed, change the project's address in Settings",
+    );
+    expect(renderTaskDetail(s.tasks.detail(task.id), s.projects.get(project.id))).toContain(
+      "Not merging yet: PR #7 is in github.com/acme/app",
+    );
+    // Outside an epic's branch nothing merges without the flag, so there is nothing to say.
+    asOwner(() => s.tasks.update(task.id, { targetBranch: "develop" }, "user", { byUser: true }));
+    expect(why()).toBeUndefined();
+  });
+
   it("names the switch that stops it", () => {
     const { s, merging, why } = setup();
     merging("on", false);

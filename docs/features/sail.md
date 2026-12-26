@@ -1337,7 +1337,7 @@ of the task's own or its project's, always on with it, for tasks flagged for aut
   checks only act on: null, or a reason, the switch behind it, and `orElse` when only
   the user merging by hand would do as it stands (the web says so; `get_task` tells the agent to leave that to the user). It is `TaskDetail.notMerging`, worked out with the
   detail, and shown under the **merge it** chip and by `get_task`. Only for a task with `autoMerge` on and an open or
-  draft PR. In order: what no switch would help with (`yours`, the PR's base being gone or another than the task's target included), then
+  draft PR, and, as those merge with no flag, for one in Review that goes into its epic's branch and whose PRs are all another repository's (`inOtherRepository`). In order: what no switch would help with (`yours`, the PR's base being gone or another than the task's target included), then
   the switches (Sail paused, the automation off, paused by itself, Into main off for a task that goes into the default branch, Preview;
   the reason says when it is the project's or the epic's own setting, which wins over the one for all projects), then `wait`'s reason, then what earlier tries at this head left (an approval GitHub asked for, an API rate limit Sail waits out by itself, a merge that failed). For a task whose epic
   delivers through a branch it goes by that route: a PR into the branch, the same switches but Into main, then
@@ -1349,7 +1349,7 @@ of the task's own or its project's, always on with it, for tasks flagged for aut
   with [`merge_task_pr`](github-prs.md#merge_task_pr)) finds nothing in the way: the user has approved the
   task (`isUnapproved`: an agent may have chosen the branch, or taken a Trusted machine's task to Review without the owner's go); the PR is
   of the project's own repository (`inOtherRepository`: a task moved to another project keeps its PR, and that project's target and
-  switches say nothing of it); the task is in Review; the PR is open (not a draft), from origin, with the epic's branch as its base (`PrSnapshot.baseRef`,
+  switches say nothing of it, nor do those of a project with no repository, such as General. After a repository is renamed on GitHub, nothing merges until the project's address in Settings is changed); the task is in Review; the PR is open (not a draft), from origin, with the epic's branch as its base (`PrSnapshot.baseRef`,
   `baseRefName` in the poll) and a head commit; the local review isn't going (`reviewIsInProgress`) and left no
   blocking or major finding open; no Review PRs or Fix PRs run of the task is queued or running; when Review PRs is
   on for the task, every reviewer it expects at the current head (`prReviewsAtHead`, [several

@@ -92,6 +92,35 @@ describe("merge_task_pr", () => {
     h.db.close();
   });
 
+  it("merges nothing for a task in a project with no repository, whichever way its PR got there", async () => {
+    const s = h.services;
+    const refusal = "PR #7 is in github.com/o/r, but the task's project, General, has no repository";
+    // Moved there before its PR was linked, when nothing tells the move takes it out of its repository's rules.
+    const task = await reviewTask({ autoMerge: true });
+    const general = s.projects.general();
+    s.links.remove(linkOf(task.id).id, "agent");
+    asOwner(() => s.tasks.update(task.id, { projectId: general.id }, "user", { byUser: true }));
+    s.links.add(task.id, { value: PR_URL }, "agent");
+    await refresh(task.id);
+    const moved = await call("merge_task_pr", { task: task.id });
+    expect(moved.isError).toBe(true);
+    expect(moved.text).toContain(refusal);
+    // Made there.
+    s.links.remove(linkOf(task.id).id, "agent");
+    const made = ownersTask(s, {
+      projectId: general.id,
+      title: "Another thing",
+      plan: { phases: [{ title: "Do", steps: [{ title: "It", status: "done" }] }] },
+      links: [{ value: PR_URL }],
+      autoMerge: true,
+    });
+    s.tasks.update(made.id, { autoReview: false }, "user");
+    s.tasks.move(made.id, { status: "review" }, "agent");
+    await refresh(made.id);
+    expect((await call("merge_task_pr", { task: made.id })).text).toContain(refusal);
+    expect(merges()).toEqual([]);
+  });
+
   it("merges a reviewed, green PR into the default branch when auto-merge is on, and the task goes Done", async () => {
     const task = await reviewTask({ autoMerge: true });
     const result = await call("merge_task_pr", { task: `#${task.number}` });

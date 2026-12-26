@@ -14,7 +14,7 @@ export const registerMergeTools: ToolRegistrar = (server, { services, ctx, actor
       description:
         "Merge the one open pull request linked to a task into the task's target branch (get_task's Target line, else the " +
         "repository's default branch), then move the task to Done. Only for a task the user flagged for auto-merge (update_task autoMerge: on, set only once the user has " +
-        "said so). The board refuses, with the reason, unless the user has approved the task, it is in Review and its PR is open, goes into " +
+        "said so). The board refuses, with the reason, unless the user has approved the task, it is in Review and its PR is open, in the project's own repository, goes into " +
         "that branch, has no local review still going or blocking/major findings open, no Sail review or fix " +
         "running and none of Sail's review points left to fix, no changes requested, checks passing, and merges " +
         "cleanly. With no checks reported, that counts as passing 10 minutes after the push, or about 1 minute in a " +

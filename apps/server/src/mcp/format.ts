@@ -1116,8 +1116,9 @@ export function renderTaskDetail(
     lines.push(
       `Auto-merge: ${task.autoMerge ? "on (merge_task_pr, or Sail's Merge ready PRs, may merge its PR into its target branch; into the default branch Sail does so only with Into main on)" : "off"}`,
     );
-    if (task.notMerging) lines.push(notMergingLine(task.notMerging, taskTarget(task).source === "epic"));
   }
+  // An epic's task may have one with no flag: it merges into the epic's branch without.
+  if (task.notMerging) lines.push(notMergingLine(task.notMerging, taskTarget(task).source === "epic"));
   if (task.priority) lines.push("Priority: yes (shown in the priority lane)");
   if (task.manual) {
     lines.push("Manual task: yes (a to-do for a person; agents and Sail leave it alone, so don't work on it)");

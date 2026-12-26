@@ -393,7 +393,8 @@ Ready means all of these hold:
 
 - you have approved the task. An agent's change to it before work begins, its target branch included, waits for you again;
   after that an agent can still adjust the plan, but not the target;
-- its pull request is in the project's own repository;
+- its pull request is in the project's own repository, so nothing merges for a task in a project without one, such as
+  General. If you rename the repository on GitHub, change the project's address in Settings too;
 - it is in Review;
 - its local review has finished with no blocking or major finding open, and Review PRs (when it's on) found nothing at
   or above the fix threshold at the current commit;

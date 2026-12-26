@@ -88,11 +88,17 @@ const reviewPrsOn = (services: Services, task: TaskSummary): boolean => {
 /**
  * Why a PR of another repository than its task's project isn't merged: the project says which branch the task goes into
  * and whether Into main is on, and it says so of its own repository only. A task moved to another project keeps its PR.
+ * A project with no repository, as General is, says nothing of any: the settings it goes by are the whole board's, which
+ * the PR's own project may have switched off. Nor does the remote its folder on a machine has gained count before the
+ * project is keyed by it: any agent there can add one, and the address may be another project's.
  */
 export function inOtherRepository(services: Services, task: TaskSummary, link: PrLink): string | null {
-  const { repository } = services.projects.get(task.projectId);
-  if (!repository || isOfRepository(link.ref, repository)) return null;
-  return `PR #${link.ref.number} is in ${link.ref.host}/${link.ref.repo}, but the task's project is ${repository}`;
+  const { title, repository } = services.projects.get(task.projectId);
+  if (repository && isOfRepository(link.ref, repository)) return null;
+  const where = `PR #${link.ref.number} is in ${link.ref.host}/${link.ref.repo}`;
+  return repository
+    ? `${where}, but the task's project is ${repository}. Move the task to the project of the PR's repository, or, if it is the same one renamed, change the project's address in Settings`
+    : `${where}, but the task's project, ${title}, has no repository. Move the task to the project of the PR's repository`;
 }
 
 /**

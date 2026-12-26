@@ -11,7 +11,7 @@ import {
 } from "@repo/contracts";
 import { autoMergeVerdict } from "../../integrations/git/mergeTaskPr.ts";
 import type { Services } from "../../services/types.ts";
-import { awaitsApproval, headSeenSince, isPrLink, notMergeable, type PrLink } from "../mergeGate.ts";
+import { awaitsApproval, headSeenSince, inOtherRepository, isPrLink, notMergeable, type PrLink } from "../mergeGate.ts";
 import { mergeRuns, prsInto } from "./mergeEpicPrs.ts";
 import { mainRuns } from "./mergeIntoMain.ts";
 
@@ -150,14 +150,20 @@ function baseDeleted(task: TaskSummary): NotMerging | null {
 
 /**
  * Why Merge ready PRs isn't merging a task the user flagged for auto-merge, or null when there is nothing to say: the
- * task isn't flagged, is done, has no pull request to merge, or is about to merge.
+ * task isn't flagged, is done, has no pull request to merge, or is about to merge. Into an epic's branch a task merges
+ * with no flag, so one whose pull request never will as it stands, being another repository's, says that too.
  */
 export function whyNotMerging(services: Services, task: TaskSummary, now: number): NotMerging | null {
-  if (task.kind === "epic" || task.autoMerge !== true || task.archivedAt !== null) return null;
+  if (task.kind === "epic" || task.archivedAt !== null) return null;
   const target = taskTarget(task);
   const open = task.links.filter(
     (l): l is PrLink => isPrLink(l) && (l.snapshot?.state === "open" || l.snapshot?.state === "draft"),
   );
+  if (task.autoMerge !== true) {
+    if (target.source !== "epic" || task.status !== "review") return null;
+    const elsewhere = open.map((link) => inOtherRepository(services, task, link));
+    return elsewhere.includes(null) || !elsewhere[0] ? null : because(elsewhere[0]);
+  }
   if (open.length === 0) return task.status === "done" ? null : baseDeleted(task);
   return target.source === "epic" && target.branch
     ? intoEpicBranch(services, task, target.branch, open, now)

@@ -74,7 +74,8 @@ scheduled agent run, or rules inside the server that start an agent only when an
   Every one passes the gate above first, and needs the owner's approval of the task: an agent that changes the target
   before work begins takes the approval back, and nothing merges until the owner gives it again. (What an agent writes in the
   plan after that takes nothing back.) The pull request must be of the project's own repository, whose target and switches
-  these are, so a task moved to another project doesn't take its pull request under that one's rules. An epic's branch the board didn't make also keeps
+  these are, so a task moved to another project doesn't take its pull request under that one's rules, and a
+  task in a project with no repository, such as General, merges nothing. An epic's branch the board didn't make also keeps
   its own branch rules: Sail doesn't use an administrator's bypass there. The board still merges only into a branch it was told of, never into whatever a
   pull request happens to target: one opened against the wrong branch would go in unattended, and a stacked one into
   another task's branch. So a target that is another open task's own branch is refused, and just before each merge

@@ -406,6 +406,11 @@ describe("Merge ready PRs: Into main", () => {
     const elsewhere = s.projects.create({ title: "Other", repository: "github.com/acme/other" });
     s.sail.setScope("project", elsewhere.id, SAIL_MERGE_EPIC_PRS, { mode: "on", config: { intoMain: true } });
     asOwner(() => s.tasks.update(moved.id, { projectId: elsewhere.id }, "user", { byUser: true }));
+    // General names no repository, so it goes by the board's Into main, which this one's project may have off.
+    const toGeneral = flaggedTask(9);
+    setPr(toGeneral.id);
+    s.sail.setScope("board", null, SAIL_MERGE_EPIC_PRS, { mode: "on", config: { intoMain: true } });
+    asOwner(() => s.tasks.update(toGeneral.id, { projectId: s.projects.general().id }, "user", { byUser: true }));
     turnOn();
     await pass();
     await pass();
@@ -415,6 +420,7 @@ describe("Merge ready PRs: Into main", () => {
       [fork.id, "comes from a fork"],
       [twoPrs.id, "it has 2 open pull requests linked"],
       [moved.id, "is in github.com/acme/app, but the task's project is github.com/acme/other"],
+      [toGeneral.id, "is in github.com/acme/app, but the task's project, General, has no repository"],
     ];
     for (const [id, reason] of reasons) {
       expect(runs(id)).toEqual([
