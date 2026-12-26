@@ -17,7 +17,7 @@ afterEach(async () => {
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
 });
 
-/** A checkout whose epic branch moved on origin, where a fetch holds that branch's ref lock for a second. */
+/** A checkout whose epic branch moved on origin, where the first fetch holds that branch's ref lock for a second. */
 function movedEpic() {
   const repo = createGitFixture();
   cleanups.push(() => repo.cleanup());
@@ -26,9 +26,10 @@ function movedEpic() {
   // Moved in the origin itself, so the checkout doesn't know yet.
   git(repo.origin, "update-ref", `refs/heads/${EPIC_BRANCH}`, "refs/heads/feature");
   // Git's window between locking the ref and letting go is a few milliseconds; held open, the race always happens.
+  const once = join(repo.root, "held").replaceAll("\\", "/");
   writeFileSync(
     join(repo.checkout, ".git", "hooks", "reference-transaction"),
-    `#!/bin/sh\n[ "$1" = prepared ] && grep -q "refs/remotes/origin/${EPIC_BRANCH}" && sleep 1\nexit 0\n`,
+    `#!/bin/sh\n[ "$1" = prepared ] && grep -q "refs/remotes/origin/${EPIC_BRANCH}" && mkdir "${once}" 2>/dev/null && sleep 1\nexit 0\n`,
     { mode: 0o755 },
   );
   return repo;
