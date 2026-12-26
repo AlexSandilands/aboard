@@ -2,7 +2,6 @@ import {
   INHERIT,
   parseModelChoice,
   ReviewSkillRef,
-  type SailConfig,
   type SailAutomation,
   type SailField,
   type SailScopeEntry,
@@ -24,21 +23,24 @@ import {
   UnitInput,
 } from "~/components/settings/shell/settingsLayout";
 import { useSetSailScope } from "~/state/mutations";
+import type { ScopeConfigEdit } from "~/state/shownChanges.logic";
 import { useSailOverview, useSailScope, useSettings, useSkills } from "~/state/queries";
 import { toastManager } from "~/components/ui/toast";
 import { entryFor, fieldText, isClockTime, parseNumberField, stepNumberField, withConfigValue } from "./sail.logic";
 import { fieldValueText } from "./automationList.logic";
+import { changedReviewers, type ReviewersChange } from "./reviewers.logic";
 import { ReviewersField } from "./ReviewersField";
 import { TimeInput } from "./TimeInput";
 
 /** Sets or clears one key of a scope's config, built from the latest saved config (see useSetSailScope). */
-export type ConfigUpdate = (update: (current: SailConfig) => SailConfig) => void;
+export type ConfigUpdate = (update: ScopeConfigEdit) => void;
 
 export interface AutomationItem {
   automation: SailAutomation;
   entry: SailScopeEntry;
-  onMode: (mode: SailScopeEntry["mode"]) => void;
   onConfig: ConfigUpdate;
+  /** The same for what says it is done, or keeps itself on screen when it isn't: resolves once it is saved. */
+  saveConfig: (...args: Parameters<ConfigUpdate>) => Promise<unknown>;
 }
 
 /**
@@ -60,10 +62,10 @@ export function useBoardAutomations() {
   const items = automations.map((automation): AutomationItem => ({
     automation,
     entry: entryFor(scope.data, automation),
-    onMode: (mode) => set.mutate({ automation: automation.key, mode }),
     onConfig: (config) => set.mutate({ automation: automation.key, config }),
+    saveConfig: (config) => set.mutateAsync({ automation: automation.key, config }),
   }));
-  return { message: null, items, pending: set.isPending, rejected };
+  return { message: null, items, rejected };
 }
 
 /**
@@ -122,6 +124,12 @@ export function AutomationField({
     onConfig((current) => withConfigValue(current, field.key, kept));
     return true;
   };
+  // One change to the reviewers, made to the list as it is when it is saved.
+  const changeReviewer = (reviewers: Extract<SailField, { kind: "reviewers" }>, change: ReviewersChange) =>
+    onConfig((current, above) => {
+      const next = changedReviewers({ ...above, ...current }, reviewers, change);
+      return withConfigValue(current, field.key, isDefault(next) ? undefined : next);
+    });
   // Fields drawn in this one's row (`inRowOf`): their controls sit before its own, and its reset resets them too.
   const companions = automation.fields.filter((f) => f.inRowOf === field.key);
   // A paired field set back to the automation's default counts as unchanged, as the row's own does.
@@ -143,7 +151,7 @@ export function AutomationField({
         field={field}
         value={value}
         config={{ ...automation.defaults, ...entry.effectiveConfig }}
-        onSave={save}
+        onChange={(change) => changeReviewer(field, change)}
       />
     ) : (
       <FieldControl

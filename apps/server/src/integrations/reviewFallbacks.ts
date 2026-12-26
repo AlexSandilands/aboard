@@ -23,6 +23,7 @@ import { messageOf } from "./util.ts";
 import { headlessPrompt, type HeadlessJob, type HeadlessReview } from "./agents/headlessReview.ts";
 import type { T3Integration, ThreadLink } from "./t3/t3.ts";
 import type { Logger } from "./util.ts";
+import { track } from "./loopMonitor.ts";
 
 /** How long a nudged thread (or a round the user opened and a thread then took) gets before the next fallback. */
 export const REVIEW_GRACE_MS = 10 * 60_000;
@@ -378,7 +379,7 @@ ${leftOutLine(sent.leftOut)}`
           from: ["running"],
         });
       }
-      timer ??= setInterval(() => void tick(), REVIEW_WATCHDOG_INTERVAL_MS);
+      timer ??= setInterval(() => void track("review watchdog", tick), REVIEW_WATCHDOG_INTERVAL_MS);
     },
     stop() {
       if (timer) clearInterval(timer);

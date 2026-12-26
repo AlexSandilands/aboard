@@ -179,21 +179,17 @@ function useBoardMode(item: ListedAutomation): {
   switchOff: () => void;
   dialog: React.ReactNode;
 } {
-  const { input, apply } = useWhere(item.automation);
+  const { input, change } = useWhere(item.automation);
   const [asking, setAsking] = useState(false);
   const own = input ? whereOwnOn(input) : null;
   const ownOn = own ? own.projects.length + own.epics.length : 0;
-  const set = (mode: SailMode) => {
-    if ((mode === "on" || mode === "preview") && input && boardState(input.board) === "off") {
-      const writes = whereEverywhere(input, mode);
-      if (writes.length > 0) apply.mutate(writes);
-    } else item.onMode(boardModeToSave(mode));
-  };
-  const offEverywhere = () => {
-    if (!input) return;
-    const writes = whereOffEverywhere(input);
-    if (writes.length > 0) apply.mutate(writes);
-  };
+  const set = (mode: SailMode) =>
+    change((now) =>
+      (mode === "on" || mode === "preview") && boardState(now.board) === "off"
+        ? whereEverywhere(now, mode)
+        : [{ target: { kind: "board" }, mode: boardModeToSave(mode) }],
+    );
+  const offEverywhere = () => change(whereOffEverywhere);
   const boardOn = input ? boardState(input.board) !== "off" : false;
   return {
     // Turning on from off needs the project and epic rows to drop, so it waits for them rather than saving only the board.
@@ -299,15 +295,7 @@ export const hasCheckScript = (custom: CustomAutomation | null): boolean =>
   custom?.action.kind === "agent" && custom.action.check !== null;
 
 /** The list and the picked automation's detail. The automation in `?automation=` is picked; with none, the first. */
-export function AutomationsSplit({
-  items,
-  pending,
-  rejected,
-}: {
-  items: ListedAutomation[];
-  pending: boolean;
-  rejected: number;
-}) {
+export function AutomationsSplit({ items, rejected }: { items: ListedAutomation[]; rejected: number }) {
   const navigate = useNavigate();
   const requested = useSearch({ strict: false, select: (search) => search.automation });
   const [adding, setAdding] = useState(false);
@@ -342,7 +330,6 @@ export function AutomationsSplit({
                       key={item.automation.key}
                       item={item}
                       paused={pausedText(pausesFor(autoPaused, item.automation.key))}
-                      pending={pending}
                       selected={item.automation.key === selectedKey}
                       onSelect={() => select(item.automation.key)}
                     />
@@ -372,7 +359,6 @@ export function AutomationsSplit({
           <AutomationDetail
             key={selected.automation.key}
             item={selected}
-            pending={pending}
             rejected={rejected}
             onBack={() => select(undefined)}
           />
@@ -392,14 +378,12 @@ const switchTone = (mode: SailMode) =>
 function ListRow({
   item,
   paused,
-  pending,
   selected,
   onSelect,
 }: {
   item: ListedAutomation;
   /** "Paused in storefront" when it paused itself somewhere after failing. */
   paused: string | null;
-  pending: boolean;
   selected: boolean;
   onSelect: () => void;
 }) {
@@ -441,7 +425,7 @@ function ListRow({
                 mixed={state === "mixed"}
                 className={switchTone(entry.mode)}
                 // Either way it waits for the scopes: switching on drops Only in…'s rows, switching off asks about them.
-                disabled={pending || !board.ready || (!on && state !== "mixed" && Boolean(automation.blocked))}
+                disabled={!board.ready || (!on && state !== "mixed" && Boolean(automation.blocked))}
                 title={!on && state !== "mixed" && automation.blocked ? automation.blocked : undefined}
                 // Straight to On, never through Preview. A mixed switch is on somewhere, so a click switches it off.
                 onCheckedChange={(next) => (next && state !== "mixed" ? board.set("on") : board.switchOff())}
@@ -481,16 +465,14 @@ function Subline({ line }: { line: RowSubline }) {
  */
 function AutomationDetail({
   item,
-  pending,
   rejected,
   onBack,
 }: {
   item: ListedAutomation;
-  pending: boolean;
   rejected: number;
   onBack: () => void;
 }) {
-  const { automation, entry, reach, custom, previewRuns, onConfig } = item;
+  const { automation, entry, reach, custom, previewRuns, onConfig, saveConfig } = item;
   const board = useBoardMode(item);
   const clock = useBoardClock();
   const cantManage = useCantManage();
@@ -577,7 +559,7 @@ function AutomationDetail({
                   checked={on}
                   mixed={mixed}
                   className={cn("ms-2", switchTone(entry.mode))}
-                  disabled={pending || !board.ready || (!on && !mixed && Boolean(automation.blocked))}
+                  disabled={!board.ready || (!on && !mixed && Boolean(automation.blocked))}
                   // A mixed automation runs somewhere, so this switches it off, as its list switch does.
                   onCheckedChange={(next) => (next && !mixed ? board.set("on") : board.switchOff())}
                 />
@@ -602,7 +584,7 @@ function AutomationDetail({
       {hints.length > 0 ? (
         <div className="space-y-2 px-3 sm:px-4">
           {hints.map((hint) => (
-            <HintNotice key={hint.id} hint={hint} target={{ onConfig }} />
+            <HintNotice key={hint.id} hint={hint} target={{ saveConfig }} />
           ))}
         </div>
       ) : null}
@@ -610,7 +592,7 @@ function AutomationDetail({
         <PreviewNotice
           count={previewRuns}
           automation={automation.key}
-          disabled={pending || Boolean(automation.blocked)}
+          disabled={Boolean(automation.blocked)}
           onTurnOn={() => board.set("on")}
         />
       ) : null}
@@ -639,7 +621,7 @@ function AutomationDetail({
                     <button
                       type="button"
                       className="cursor-pointer text-foreground underline underline-offset-2 hover:text-primary disabled:cursor-not-allowed disabled:opacity-64"
-                      disabled={pending || !board.ready || readOnly}
+                      disabled={!board.ready || readOnly}
                       onClick={board.offEverywhere}
                     >
                       {reach.elsewhere.length > 0 ? "Turn off on this board" : "Turn off everywhere"}
@@ -664,7 +646,7 @@ function AutomationDetail({
                   label={`${automation.title} in all projects`}
                   modes={ON_MODES}
                   value={boardSwitchValue(entry.mode)}
-                  disabled={pending || (!on && !board.ready)}
+                  disabled={!on && !board.ready}
                   blocked={automation.blocked}
                   onChange={board.set}
                 />
@@ -779,7 +761,6 @@ function ImproveSection({ automation, improve }: { automation: SailAutomation; i
           <Switch
             aria-label={`Let machines suggest improvements to ${automation.title}`}
             checked={improve}
-            disabled={setImprove.isPending}
             onCheckedChange={(checked) => setImprove.mutate({ automation: automation.key, improve: checked })}
           />
         }
@@ -1040,7 +1021,7 @@ function CustomActions({ custom }: { custom: CustomAutomation }) {
         title={`Delete ${custom.name}?`}
         description="Its switches go with it. Its past runs stay in the history."
         confirmLabel="Delete"
-        onConfirm={() => remove.mutate(custom.id)}
+        onConfirm={() => remove.mutateAsync(custom.id)}
       />
     </>
   );
@@ -1094,7 +1075,6 @@ function OwnSettingsRow({
             size="xs"
             variant="outline"
             aria-label={`Clear ${automation.title}'s own settings for ${project.title}`}
-            disabled={reset.isPending}
             onClick={() => reset.mutate({ automation: automation.key, config: () => ({}) })}
           >
             Clear own settings

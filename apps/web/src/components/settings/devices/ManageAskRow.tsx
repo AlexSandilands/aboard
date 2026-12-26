@@ -17,7 +17,9 @@ export function ManageAskRow({
   className?: string;
 }) {
   const answer = useAnswerAsk();
-  const busy = useOffline() || answer.isPending;
+  const offline = useOffline();
+  const answering = answer.isPending ? answer.variables.allow : null;
+  const held = offline || answering !== null;
   return (
     <div
       role="group"
@@ -35,10 +37,16 @@ export function ManageAskRow({
         </p>
       </div>
       <div className="ms-auto flex items-center gap-2">
-        <Button size="sm" variant="ghost" disabled={busy} onClick={() => answer.mutate({ ask, allow: false })}>
+        <Button
+          size="sm"
+          variant="ghost"
+          busy={answering === false}
+          disabled={held}
+          onClick={() => answer.mutate({ ask, allow: false })}
+        >
           Not now
         </Button>
-        <Button size="sm" disabled={busy} onClick={() => answer.mutate({ ask, allow: true })}>
+        <Button size="sm" busy={answering === true} disabled={held} onClick={() => answer.mutate({ ask, allow: true })}>
           Allow
         </Button>
       </div>

@@ -1,4 +1,12 @@
-import { DEFAULT_REVIEWER_SLOT, INHERIT, parseModelChoice, PrReviewerSlot, type ModelChoice } from "@repo/contracts";
+import {
+  DEFAULT_REVIEWER_SLOT,
+  INHERIT,
+  parseModelChoice,
+  PrReviewerSlot,
+  type ModelChoice,
+  type SailConfig,
+  type SailField,
+} from "@repo/contracts";
 
 /**
  * The reviewers Review PRs' Reviewers table shows, in order. An empty or unset list is the one reviewer the automation
@@ -28,7 +36,7 @@ export function newReviewerId(rows: readonly PrReviewerSlot[], random: () => num
 }
 
 export type ReviewersChange =
-  | { kind: "add"; model: ModelChoice; id?: string }
+  | { kind: "add"; model: ModelChoice; id: string }
   | { kind: "remove"; id: string }
   | { kind: "move"; id: string; overId: string }
   | { kind: "model"; id: string; model: ModelChoice }
@@ -43,7 +51,7 @@ export function changeReviewers(
   switch (change.kind) {
     case "add":
       if (rows.length >= max) return [...rows];
-      return [...rows, { id: change.id ?? newReviewerId(rows), model: change.model, rounds: null }];
+      return [...rows, { id: change.id, model: change.model, rounds: null }];
     case "remove":
       return rows.length <= 1 ? [...rows] : rows.filter((r) => r.id !== change.id);
     case "move": {
@@ -61,6 +69,13 @@ export function changeReviewers(
       return rows.map((r) => (r.id === change.id ? { ...r, rounds: change.rounds } : r));
   }
 }
+
+/** The list after one change to it in the config that applies: a list that isn't set starts as the one it runs. */
+export const changedReviewers = (
+  config: SailConfig,
+  field: Pick<Extract<SailField, { kind: "reviewers" }>, "key" | "modelKey" | "max">,
+  change: ReviewersChange,
+): PrReviewerSlot[] => changeReviewers(reviewerRows(config[field.key], config[field.modelKey]), change, field.max);
 
 /** How many reviewers review every task PR: Reviewers per PR, capped at the list. */
 export function reviewersPerPr(count: unknown, rows: number): number {

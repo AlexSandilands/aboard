@@ -195,7 +195,7 @@ export function AutomationRequestReview({
         {asked ? (
           <Button
             variant="outline"
-            disabled={dismiss.isPending}
+            busy={dismiss.isPending}
             onClick={() =>
               dismiss.mutate(custom.id, {
                 onSuccess: () => {
@@ -217,7 +217,8 @@ export function AutomationRequestReview({
           </Button>
         )}
         <Button
-          disabled={request.refusal !== null || (newCode && !read) || approve.isPending}
+          busy={approve.isPending}
+          disabled={request.refusal !== null || (newCode && !read)}
           onClick={() =>
             approve.mutate(
               { id: custom.id, version: request.version },

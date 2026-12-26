@@ -6,6 +6,7 @@ import { createBucketStore } from "../integrations/bucket/s3.ts";
 import { logInfo, messageOf, type Logger } from "../integrations/util.ts";
 import { scrub } from "../logging.ts";
 import { SERVER_DB_FILE } from "./onDisk.ts";
+import { track } from "../integrations/loopMonitor.ts";
 
 // What of a cloud server's bucket belongs to no board that is there (docs/features/cortex.md#several-boards): whether
 // Litestream's copy of the list of boards is up to date, and the copies of deleted boards, which go when they can't be
@@ -91,7 +92,9 @@ export function createBucketCopies(deps: {
         inFlight = null;
       }));
   const run = () =>
-    void pass().catch((error: unknown) => log.warn(scrub(`[boards] the bucket's copies: ${messageOf(error)}`)));
+    void track("the bucket's list of boards", pass).catch((error: unknown) =>
+      log.warn(scrub(`[boards] the bucket's copies: ${messageOf(error)}`)),
+    );
 
   return {
     problem: () => problem,

@@ -150,8 +150,7 @@ function TakeBackConfirm({
         <Button variant="ghost" size="xs" onClick={onCancel}>
           Cancel
         </Button>
-        <Button variant="destructive" size="xs" disabled={pullBack.isPending} onClick={() => pullBack.mutate(true)}>
-          {pullBack.isPending ? <Spinner size="xs" /> : null}
+        <Button variant="destructive" size="xs" busy={pullBack.isPending} onClick={() => pullBack.mutate(true)}>
           Take back
         </Button>
       </div>

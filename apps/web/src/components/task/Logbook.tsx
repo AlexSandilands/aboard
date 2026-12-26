@@ -21,6 +21,7 @@ import { useMemo, useState, type ReactNode } from "react";
 import { Markdown } from "~/components/markdown/Markdown";
 import { usePanelTaskLinks } from "./PanelTaskLinks";
 import { Input } from "~/components/ui/input";
+import { Spinner } from "~/components/ui/spinner";
 import { formatElapsedDurationLabel } from "~/lib/timestampFormat";
 import { useAddNote } from "~/state/mutations";
 import { describeEvent, type LogbookIcon } from "./logbook.logic";
@@ -116,20 +117,25 @@ function AddNoteInput({
 }) {
   const { mutate: addNote, isPending } = useAddNote();
   return (
-    <Input
-      aria-label="Add a handover note"
-      size="sm"
-      value={draft}
-      disabled={isPending}
-      placeholder="Add a handover note… (Enter to post)"
-      onChange={(event) => setDraft(event.currentTarget.value)}
-      onKeyDown={(event) => {
-        if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
-        event.preventDefault();
-        const text = draft.trim();
-        if (!text) return;
-        addNote({ taskId, text }, { onSuccess: () => setDraft("") });
-      }}
-    />
+    <div className="relative">
+      <Input
+        aria-label="Add a handover note"
+        size="sm"
+        value={draft}
+        disabled={isPending}
+        placeholder="Add a handover note… (Enter to post)"
+        onChange={(event) => setDraft(event.currentTarget.value)}
+        onKeyDown={(event) => {
+          if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
+          event.preventDefault();
+          const text = draft.trim();
+          if (!text) return;
+          addNote({ taskId, text }, { onSuccess: () => setDraft("") });
+        }}
+      />
+      {isPending ? (
+        <Spinner size="sm" tone="muted" className="absolute inset-y-0 end-2.5 my-auto" aria-label="Posting the note" />
+      ) : null}
+    </div>
   );
 }

@@ -33,6 +33,7 @@ import {
   MenuSubTrigger,
   MenuTrigger,
 } from "~/components/ui/menu";
+import { Spinner } from "~/components/ui/spinner";
 import { linkProps, openHref, t3LinkTargets } from "~/lib/t3Links";
 import { formatRelativeTimeLabel } from "~/lib/timestampFormat";
 import { cn } from "~/lib/utils";
@@ -155,7 +156,7 @@ function T3ThreadRow({
   onRemove: () => void;
   onRemoveSession: (linkId: string) => void;
 }) {
-  const { open } = useSessionActions(taskId);
+  const { open } = useSessionActions(taskId, { fromMenu: true });
   const targets = t3LinkTargets(link.ref, t3, settings);
   const snapshot = link.snapshot;
   const status = snapshot ? threadStatusPresentation(snapshot.status) : null;
@@ -305,7 +306,7 @@ function SessionRow({
   movedFrom: string | null;
   onRemove: () => void;
 }) {
-  const { open, pending } = useSessionActions(taskId);
+  const { open, opening } = useSessionActions(taskId);
   const status = sessionStatusPresentation(link.snapshot);
   const harness = AGENT_HARNESSES[link.ref.harness].label;
   const name = sessionName(link);
@@ -320,10 +321,15 @@ function SessionRow({
         title={
           movedFrom ? movedFrom : link.ref.machine ? cloudOpenTitle(link.ref.machine.name) : `${CLOUD_RESUME_HINT}.`
         }
-        disabled={pending || !available || readOnly}
+        disabled={opening !== null || !available || readOnly}
+        aria-busy={opening !== null}
         onClick={() => open(link)}
       >
-        <HarnessIcon harness={link.ref.harness} className="size-4" />
+        {opening ? (
+          <Spinner size="sm" aria-label="Opening" />
+        ) : (
+          <HarnessIcon harness={link.ref.harness} className="size-4" />
+        )}
         {/* Where it runs and its status go on a second line when the name would be cut short beside them. */}
         <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2.5 gap-y-2">
           <PanelLabel className="flex-auto">{name ?? `${harness} session`}</PanelLabel>

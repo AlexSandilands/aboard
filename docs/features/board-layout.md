@@ -247,9 +247,9 @@ card with no previous place fades in. It is a board-level FLIP:
 - Right before a cache write that can move cards, `snapshotCardRects()` records the rects of the rendered
   `[data-task-card]` elements, relative to the board's scroll box. The writes that do: `task.*` and `project.*` events
   in `useBoardEvents` (only a task whose status, place, project, epic, priority, title or labels changed, see
-  `eventMovesCards`) and the optimistic write in `useMoveTask`. Other direct writes (clearing the priority lane,
-  collapsing or reordering lanes, a refetch) don't, and their cards jump. Writes in one burst share the first snapshot,
-  which expires after 300 ms if no commit used it.
+  `eventMovesCards`) and the writes that show a move or an edit at once (`moveTaskWrite`, `taskEditWrite`). Other direct
+  writes (collapsing or reordering lanes, a refetch) don't, and their cards jump. Writes in one burst share the first
+  snapshot, which expires after 300 ms if no commit used it.
 - `useBoardFlip(board)` in `BoardContent` runs in the commit that renders the new board, diffs the rects
   (`planCardMotion` in `cardMotion.logic.ts`, tested) and animates transform (or opacity, for a fade-in) with
   `element.animate`. A card with no new rect (collapsed column, filtered out), or off screen before and after, is

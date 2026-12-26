@@ -99,35 +99,84 @@ otherwise hold one back and send it later, over what others changed meanwhile.
 
 ### Mutations
 
-The hooks in `state/mutations.ts` don't write their results into the cache: the server's event brings
-the change. Errors become toasts, unless the caller handles them. Two exceptions write the response: settings
-writes (below), and `useSetLabelColor` replaces the board's `labelColors`.
+A mutation doesn't write its result into the cache: the server's event brings the change. Errors become toasts, unless
+the caller handles them. What the control shows until then depends on what it does:
 
-Edits the user should see at once are applied to the cache before the request:
+| Kind of control                                                        | Until the server answers                                                     | Made with                                    |
+| ---------------------------------------------------------------------- | ---------------------------------------------------------------------------- | -------------------------------------------- |
+| A switch, a choice in a menu, a number, a name, a dismissal            | Shows its new value at once and isn't greyed out. If it is refused it goes back, with a toast | `useAtOnce`, or the settings' own writes     |
+| Something that starts, sends, merges, deletes, joins or can be refused | Shows that it is busy at once, and the result only when it is known           | `useApiMutation` and `busy` on its `Button`  |
 
-- **Moving a card:** `useMoveTask` applies the move (`optimisticMove`) so a drag never snaps back while
-  the request is in flight. On failure it rolls back only if the card is still where the optimistic move
-  put it (`rollbackMove`), so a newer event isn't undone.
-- **Lanes:** collapsing and reordering projects patch the board (`Board.tsx`, `ProjectsSection.tsx`).
-- **Task detail:** step and phase edits (`usePlanActions.ts`) and removing a link (`LinksSection.tsx`)
-  patch the open task's detail.
-- **Label colours:** `useSetLabelColor` patches `labelColors` before the request and refetches the board
-  on error.
-- **Settings:** every settings write (`useUpdateSettings`, and `useUpdateProviders`, saved views and keybindings
-  on top of it; `settingsWriteOptions` in `state/settingsWrites.ts`) patches the settings query in `onMutate`
-  with `applySettingsPatch`, which mirrors the server's merges (`operationModels` with null removing one,
-  `handoffMenus`, `modelTiers`, `notifications`). The writes share one mutation `scope`, so they reach the server
-  in order, and anything that puts a server copy in the cache (a write's reply, a refetch, `providers.changed`, `time_zone.changed`)
-  goes through `withPendingSettingsWrites`, which re-applies the writes still in flight, so an earlier reply
-  can't flash a later edit back. A failed write refetches the settings, which drops it and keeps the rest, and
-  shows a toast.
+Something started from a menu, a toast or the palette has no button left to be busy on: pass `doing` to its hook, and a
+loading toast says it. A new row in a list (a plan step, a phase) shows as waiting where it will go, and stays there with
+Try again and Remove if it is refused (`useAdding`; the rows live outside the list, so folding it loses none). With several buttons on one mutation, only the pressed one is busy; the others are disabled.
+What says that something is done (a success toast, a hint that goes away) waits until it is, also when the control itself
+moved at once. A form that is answered with another page (Sign out) is busy until that page is there (`stillHere`).
 
-Apart from the card move, label colours and settings, these are patched by the caller and refetch the query
-on error. Follow the same pattern for new edits that must feel instant.
+Never show as done what isn't. A security choice (what a machine may do, who can manage Cortex) may move at once, since
+it goes back with a message when it is refused. A picked machine does so only while that just sets the machine: a pick
+that hands a started task over is busy instead.
 
-Label edits send the whole list, so `useSetTaskLabels` puts every call for a task in one mutation
-`scope`: they reach the server in order, and an earlier list can't overwrite a later one. The Labels
-section shows the intended list while edits are in flight.
+### Showing a change at once
+
+`state/optimistic.ts` keeps what the server last said of a query (its copy) apart from the changes still being saved,
+and the cache always holds one with the other on top. A hook says what it saves and where the change shows:
+
+```ts
+export const useRename = () =>
+  useAtOnce<{ id: string; name: string }, void>("Couldn't rename it", () => ({
+    save: ({ id, name }) => api(`/api/things/${id}`, { method: "PATCH", body: { name } }),
+    shows: ({ id, name }) => [shownIn<Thing[]>(queryKeys.things, (list) => changeItem(list, id, (t) => ({ ...t, name })))],
+    order: ({ id }) => id,
+  }));
+```
+
+- **Two quick clicks end where the second one put it.** Changes with the same `order` reach the server one after
+  another. Changes to something else don't wait.
+- **An older answer can't take a change back.** The change is applied again to every answer that arrives while it is
+  saved, and to a read that began before it was saved, a query's first one too. So `change` sets a value: it never
+  toggles or counts.
+- **A refused change takes back only itself**, to what the server says now rather than what was shown at the click. The
+  query is then read again, as the answer may have been lost rather than the change.
+- **Say everywhere it shows.** A task is in the board and in its own detail (`taskEdit`, `shownInTasks`), and a Sail
+  switch in every scope below that follows it (`shownScopeEdits`). `shownChanges.logic.ts` has these, tested. What the
+  server works out from a change (an epic's column, a new flag) comes with its answer.
+- **News from the server goes under the changes.** Anything that patches one of these queries uses `patchServerCopy`
+  rather than `setQueryData`.
+- **A save that sends a whole list takes the edit, not the list.** It applies the edit to `serverCopyOf` as it is sent
+  (`labelEditWrite`, `prReviewersEditWrite`, `checklistWrite`, and `scopeWrite` and `whereWrite` for an automation's
+  config, the reviewers and People in it) and shows only that edit. A list built at the click would have the edits before
+  it in it, so one that was refused would be saved with the next.
+  - A copy that may be old, or isn't loaded, is read first: an archived task's list and panel are only kept current while
+    they are open.
+  - An edit that can't be made twice (take the second reviewer off, move a row) shows as what it was sent as from then on.
+    A task's reviewers have no ids of their own, so its rows are given some while edits are being saved
+    (`prReviewerRows`): the same model can be there twice, and a refused change can make two alike.
+- **A change that depends on the data is worked out as it is sent** (`dependsOnData`). A row's switch in Where it runs
+  can write a mode, other settings or nothing, given the board's switch and the row's others, so what is queued is what
+  the user asked for (`WhereEdit`), not the writes it came to at the click. `shows` is asked again for every queued
+  change of the same order as each is sent. Its `read` gives the data with only the changes before it, so a refused one
+  is in none of them.
+- **A change that takes several requests commits each one** as it is answered (`savedPart`). A later one can be refused,
+  and the next change in the queue starts from what the earlier ones saved: every query they are in, not only the one
+  they answered with.
+- **Don't put the answer of an action in one of these queries** when it can be older than a change saved meanwhile (Run
+  now and Propose on a checklist): invalidate the query and stay busy until it is read.
+- **Moving a card is one of these** (`moveTaskWrite`). It shows inside `mutate`, so a dropped card renders in its new slot
+  in the commit that ends the drag. Its place is worked out from the cards shown (`movePlacement`), and is the server's
+  own once that answers.
+
+Settings have a way of their own: every settings write (`useUpdateSettings`, and `useUpdateProviders`, saved views and keybindings
+on top of it; `settingsWriteOptions` in `state/settingsWrites.ts`) patches the settings query in `onMutate`
+with `applySettingsPatch`, which mirrors the server's merges (`operationModels` with null removing one,
+`handoffMenus`, `modelTiers`, `notifications`). The writes share one mutation `scope`, so they reach the server
+in order, and anything that puts a server copy in the cache (a write's reply, a refetch, `providers.changed`, `time_zone.changed`)
+goes through `withPendingSettingsWrites`, which re-applies the writes still in flight, so an earlier reply
+can't flash a later edit back. A failed write refetches the settings, which drops it and keeps the rest, and
+shows a toast.
+
+To try a control, add a delay to every request (in the browser's network panel, or `page.route` in Playwright) and click
+it: nothing may wait for the delay without saying so.
 
 ### UI state
 
@@ -154,8 +203,11 @@ filters live in the URL (`?labels=`, `?project=`). See [board-layout.md](board-l
 | `apps/web/src/state/queries.ts`          | Queries and `useBoardEvents`                                    |
 | `apps/web/src/state/connection.logic.ts`, `connection.ts` | The connection's phases (tested), `useReadOnly`, `useOffline`   |
 | `apps/web/src/components/layout/OfflineBanner.tsx` | The banner and `EditingControls`                      |
-| `apps/web/src/state/boardReducer.ts`     | `applyBoardEvent`, optimistic moves and rollback (tested)       |
-| `apps/web/src/state/mutations.ts`        | Mutations, `useMoveTask`, `useSetLabelColor`                    |
+| `apps/web/src/state/boardReducer.ts`     | `applyBoardEvent`, where a moved card lands (tested)             |
+| `apps/web/src/state/mutations.ts`        | Mutations                                                       |
+| `apps/web/src/state/taskWrites.ts`       | Moving a task and editing its labels (tested)                   |
+| `apps/web/src/state/optimistic.ts`, `useAtOnce.ts` | Showing a change before the server has it (tested)    |
+| `apps/web/src/state/shownChanges.logic.ts` | What a change to a task, a project or a Sail switch shows (tested) |
 | `apps/web/src/state/settingsWrites.ts`   | Optimistic, ordered settings writes (tested)                    |
 | `apps/web/src/state/ui.ts`               | zustand UI stores                                               |
 | `apps/web/src/lib/api.ts`                | `api()` fetch wrapper, token capture, `eventsUrl()`             |

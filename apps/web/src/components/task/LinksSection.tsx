@@ -11,7 +11,6 @@ import {
   type TicketSystem,
 } from "@repo/contracts";
 import { linkProps } from "~/lib/t3Links";
-import { useQueryClient } from "@tanstack/react-query";
 import {
   CircleCheckIcon,
   CircleDashedIcon,
@@ -44,6 +43,7 @@ import { ClaudeAI } from "~/components/handoff/providerIcons";
 import { T3Icon } from "~/components/sessions/SessionParts";
 import { mergeButtonLabel } from "~/components/merge/merge.logic";
 import { Badge } from "~/components/ui/badge";
+import { Spinner } from "~/components/ui/spinner";
 import { Input } from "~/components/ui/input";
 import {
   Menu,
@@ -58,9 +58,10 @@ import {
 import { Popover, PopoverPopup, PopoverTrigger } from "~/components/ui/popover";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { useChecksWait } from "~/hooks/useChecksWait";
+import { api } from "~/lib/api";
 import { cn } from "~/lib/utils";
-import { useAddLink, useMergePr, useRefreshLink, useRemoveLink } from "~/state/mutations";
-import { queryKeys, useBoard, useSettings } from "~/state/queries";
+import { useAddLink, useMergePr, useRefreshLink, useTaskPartEdit } from "~/state/mutations";
+import { useBoard, useSettings } from "~/state/queries";
 import { useDialogs } from "~/state/ui";
 import { copyToClipboard } from "./InlineInput";
 import {
@@ -115,16 +116,14 @@ export function UrlIcon({ url, className }: { url: string; className?: string })
   return isClaudeArtifactUrl(url) ? <ClaudeAI className={className} /> : <GlobeIcon className={className} />;
 }
 
-/** Removes a link from the cached task right away, refetching if the server refuses. */
+/** Removes a link from the task, which shows at once. */
 export function useRemoveTaskLink(taskId: string) {
-  const queryClient = useQueryClient();
-  const { mutate: removeLink } = useRemoveLink();
-  return (linkId: string) => {
-    queryClient.setQueryData<TaskDetail>(queryKeys.task(taskId), (detail) =>
-      detail ? { ...detail, links: detail.links.filter((l) => l.id !== linkId) } : detail,
-    );
-    removeLink(linkId, { onError: () => void queryClient.invalidateQueries({ queryKey: queryKeys.task(taskId) }) });
-  };
+  const { mutate: edit } = useTaskPartEdit(taskId);
+  return (linkId: string) =>
+    edit({
+      send: () => api(`/api/links/${encodeURIComponent(linkId)}`, { method: "DELETE" }),
+      show: (detail) => ({ ...detail, links: detail.links.filter((l) => l.id !== linkId) }),
+    });
 }
 
 /** PRs, issues, tickets and URLs. The task's threads and agent sessions are in the Sessions section. */
@@ -318,7 +317,7 @@ function PullRequestRow({
   onRemove: () => void;
 }) {
   const { mutate: refresh, isPending: refreshing } = useRefreshLink();
-  const { mutate: mergePr, isPending: disabling } = useMergePr();
+  const { mutate: mergePr, isPending: disabling } = useMergePr({ doing: "Turning auto-merge off…" });
   const readOnly = useReadOnly();
   const openMergePr = useDialogs((s) => s.openMergePr);
   const snapshot = link.snapshot;
@@ -635,6 +634,7 @@ function AddLinkPopover({
             aria-label="Link"
             size="sm"
             value={value}
+            readOnly={isPending}
             placeholder="Paste a PR, ticket key, T3 thread or URL"
             onChange={(event) => setValue(event.currentTarget.value)}
           />
@@ -647,7 +647,11 @@ function AddLinkPopover({
                   <PreviewIcon className="size-3.5 shrink-0" />
                 )}
                 <span className="min-w-0 truncate text-foreground/80">{preview.label}</span>
-                <span className="ms-auto shrink-0">Enter to add</span>
+                {isPending ? (
+                  <Spinner size="sm" className="ms-auto shrink-0" aria-label="Adding the link" />
+                ) : (
+                  <span className="ms-auto shrink-0">Enter to add</span>
+                )}
               </>
             ) : value.trim() ? (
               <span>{unrecognisedLinkHint(value, t3)}</span>

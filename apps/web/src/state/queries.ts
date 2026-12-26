@@ -67,12 +67,10 @@ import {
 import { isOffline, useConnection } from "./connection";
 import { type ManageState, OFFLINE_GRACE_MS, SILENCE_MS, manageState, reconnectDelay } from "./connection.logic";
 import { withPendingSettingsWrites } from "./settingsWrites";
+import { patchServerCopy } from "./optimistic";
 import { queryKeys, type SailRunsScope } from "./queryKeys";
 
 export { queryKeys };
-
-/** Marks a Where it runs save in flight, so the event stream doesn't refetch the switches between its writes. */
-export const WHERE_MUTATION_KEY = ["sailWhere"] as const;
 
 export type { SailRunsScope };
 
@@ -734,9 +732,7 @@ export function useBoardEvents() {
       const event = JSON.parse(message.data as string) as BoardEvent;
       const current = queryClient.getQueryData<BoardSnapshot>(queryKeys.board);
       if (current && eventMovesCards(current, event)) snapshotCardRects();
-      queryClient.setQueryData<BoardSnapshot>(queryKeys.board, (board) =>
-        board ? applyBoardEvent(board, event) : board,
-      );
+      patchServerCopy<BoardSnapshot>(queryClient, queryKeys.board, (board) => applyBoardEvent(board, event));
       boardReads.heard(event);
       if (event.type === "devices.changed") deviceReads.missed();
       for (const queryKey of EVENT_REFETCHES[event.type] ?? []) void queryClient.invalidateQueries({ queryKey });
@@ -746,15 +742,10 @@ export function useBoardEvents() {
       }
       // Reset rather than invalidate: a failed refetch keeps stale data, and an open panel should show not found.
       if (event.type === "task.deleted") void queryClient.resetQueries({ queryKey: queryKeys.task(event.taskId) });
-      // Each write of a Where it runs edit publishes sail.changed; refetching the scopes between them would show the
-      // edit half done, and its config writes merge into the cached scope. The edit refetches them once every write is in.
-      if (event.type === "sail.changed" && queryClient.isMutating({ mutationKey: WHERE_MUTATION_KEY }) === 0) {
-        void queryClient.invalidateQueries({ queryKey: queryKeys.sailScopeAll });
-      }
       if (event.type === "notification.created") {
         if (queryClient.getQueryData(queryKeys.notifications)) {
-          queryClient.setQueryData<NotificationList>(queryKeys.notifications, (list) =>
-            list ? withCreated(list, event.notification, event.unread) : list,
+          patchServerCopy<NotificationList>(queryClient, queryKeys.notifications, (list) =>
+            withCreated(list, event.notification, event.unread),
           );
         } else {
           void queryClient.invalidateQueries({ queryKey: queryKeys.notifications });

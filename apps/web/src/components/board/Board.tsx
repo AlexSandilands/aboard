@@ -743,19 +743,8 @@ function BoardContent({ board, projectFilter }: { board: BoardSnapshot; projectF
     if (result.kind === "invalid") return;
     if (result.kind === "noop" && !result.clearPriority) return;
     // A card dropped on its own project leaves the priority lane. With a move, that waits until the move has landed,
-    // so a refused move (a plan is required, say) leaves the card in the lane. The card is patched at once, as a move
-    // is, so it doesn't wait for the server's event; a refetch undoes it if the update fails.
-    const clearPriority = () => {
-      queryClient.setQueryData<BoardSnapshot>(queryKeys.board, (current) =>
-        current
-          ? { ...current, tasks: current.tasks.map((t) => (t.id === task.id ? { ...t, priority: false } : t)) }
-          : current,
-      );
-      updateTask.mutate(
-        { id: task.id, priority: false },
-        { onError: () => void queryClient.invalidateQueries({ queryKey: queryKeys.board }) },
-      );
-    };
+    // so a refused move (a plan is required, say) leaves the card in the lane.
+    const clearPriority = () => updateTask.mutate({ id: task.id, priority: false });
     if (result.kind === "noop") {
       clearPriority();
       return;
@@ -802,29 +791,37 @@ function BoardContent({ board, projectFilter }: { board: BoardSnapshot; projectF
       setPlacement(landing === null ? after : { ...after, index: landing });
       setSettlingFrom(board);
     }
-    moveTask.mutate(
-      { id: task.id, ...moveUpdate(found, result.status), beforeId: result.beforeId, afterId: result.afterId },
-      {
-        onSuccess: () => {
-          if (result.clearPriority) clearPriority();
-        },
-        onError: (error) => {
-          if (!isPlanRequired(error)) return;
-          const toastId = toastManager.add({
-            type: "warning",
-            title: "Plan required",
-            description: `Tasks need a plan before they can move to ${STATUS_LABEL[result.status]}.`,
-            actionProps: {
-              children: "Write plan",
-              onClick: () => {
-                toastManager.close(toastId);
-                openPlanEditor(task.id);
-              },
-            },
-          });
+    const move = {
+      id: task.id,
+      ...moveUpdate(found, result.status),
+      beforeId: result.beforeId,
+      afterId: result.afterId,
+    };
+    // On the promise: `mutate`'s own callbacks only run for the last card dropped.
+    void (async () => {
+      try {
+        await moveTask.mutateAsync(move);
+      } catch (error) {
+        if (isPlanRequired(error)) offerPlan(task.id, result.status);
+        return;
+      }
+      if (result.clearPriority) clearPriority();
+    })();
+  };
+
+  const offerPlan = (taskId: string, status: TaskStatus) => {
+    const toastId = toastManager.add({
+      type: "warning",
+      title: "Plan required",
+      description: `Tasks need a plan before they can move to ${STATUS_LABEL[status]}.`,
+      actionProps: {
+        children: "Write plan",
+        onClick: () => {
+          toastManager.close(toastId);
+          openPlanEditor(taskId);
         },
       },
-    );
+    });
   };
 
   const rowOf = (taskId: string) => rows.get(taskId);
@@ -844,17 +841,12 @@ function BoardContent({ board, projectFilter }: { board: BoardSnapshot; projectF
   const handleToggleCollapsed = useCallback(
     (project: Project) => {
       const collapsed = !project.collapsed;
-      // Optimistic: the server's project.upserted event confirms it.
+      if (!isReadOnly()) return updateProject.mutate({ id: project.id, collapsed });
+      // While offline the lane still opens and closes here; reconnecting brings back the server's.
       queryClient.setQueryData<BoardSnapshot>(queryKeys.board, (current) =>
         current
           ? { ...current, projects: current.projects.map((p) => (p.id === project.id ? { ...p, collapsed } : p)) }
           : current,
-      );
-      // While offline the lane still opens and closes here; reconnecting brings back the server's.
-      if (isReadOnly()) return;
-      updateProject.mutate(
-        { id: project.id, collapsed },
-        { onError: () => void queryClient.invalidateQueries({ queryKey: queryKeys.board }) },
       );
     },
     [queryClient, updateProject],
