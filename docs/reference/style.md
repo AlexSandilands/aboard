@@ -109,6 +109,10 @@ Rules carried over (from `C:\Code\t3code\docs\internals\web-ui.md` + AGENTS.md "
 | Appearance settings (theme cards, sliders, fonts) | `W/components/settings/ThemeSettings.tsx`, `ThemePreviewCircles.tsx`, `ThemeWireframe.tsx`, `SettingsPanels.tsx` ~1066–1432 |
 | Sidebar night-sky art | `W/components/SidebarStageBackdrop.tsx` |
 
+Not from T3 Code: the black hole and stars of the Cortex map. A page the web app doesn't draw (sign-in, the desktop app's
+own) uses them through `@repo/contracts/cortex-look`, with the logo and name from `brandLine`, never a drawing or a colour of its own
+([the Cortex look](../features/appearance.md#the-cortex-look)).
+
 ## 5. Key class strings (quick copy)
 
 - Settings row: title, one short `description` line, optional `info` (`InfoHover`: `InfoIcon` in a hover popover beside the title, for detail that would crowd the row) and `status` (`StatusLine`: badge + detail on one compact line under the description). The page column is `max-w-4xl`.

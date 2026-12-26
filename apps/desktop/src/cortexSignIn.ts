@@ -6,7 +6,11 @@ import {
   AppSignInSession,
   type AppSignInExchange,
   type AppSignInRequest,
+  brandLine,
+  escapeHtml,
+  STANDALONE_PAGE_TOKENS_CSS,
 } from "@repo/contracts";
+import { CORTEX_LOOK_CSS, cortexAbove, cortexSky } from "@repo/contracts/cortex-look";
 import type { ServerFetch } from "./boardServers.ts";
 
 // Signing the app in to Cortex through the browser (ADR 0036, docs/features/desktop.md#signing-in-to-cortex). The app
@@ -51,19 +55,22 @@ const same = (a: string, b: string): boolean => {
   return x.length === y.length && timingSafeEqual(x, y);
 };
 
-const escapeHtml = (text: string) => text.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
-
 /** What the browser shows once it has brought the answer back: the app does the rest. */
-function answerPage(response: ServerResponse, status: number, title: string, text: string): void {
+function answerPage(response: ServerResponse, appName: string, status: number, title: string, text: string): void {
   response.writeHead(status, {
     "content-type": "text/html; charset=utf-8",
     "cache-control": "no-store",
+    connection: "close",
     "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'",
   });
-  response.end(`<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${escapeHtml(title)}</title>
-<style>:root{color-scheme:light dark}body{margin:0;min-height:100vh;display:grid;place-items:center;font:15px/1.5 system-ui,sans-serif}
-main{width:min(24rem,calc(100vw - 2rem))}h1{font-size:1.15rem;margin:0 0 .5rem}p{margin:0;opacity:.75}</style></head>
-<body><main><h1>${escapeHtml(title)}</h1><p>${escapeHtml(text)}</p></main></body></html>`);
+  response.end(`<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1"><title>${escapeHtml(title)}</title>
+<style>${STANDALONE_PAGE_TOKENS_CSS}
+${CORTEX_LOOK_CSS}
+body{margin:0;min-height:100vh;display:grid;place-items:center;font:15px/1.5 system-ui,sans-serif;color:var(--text)}
+main{box-sizing:border-box;width:min(24rem,calc(100vw - 2rem));margin-block:1.5rem;padding:1.75rem;border-radius:.75rem;background:var(--surface);border:1px solid var(--border)}
+h1{font-size:1.15rem;margin:0 0 .5rem}p{margin:0;color:var(--text-muted)}</style></head>
+<body>${cortexSky()}<main>${cortexAbove()}${brandLine(appName)}<h1>${escapeHtml(title)}</h1><p>${escapeHtml(text)}</p></main></body></html>`);
 }
 
 /** Starts signing in: listens, then opens the browser at Cortex's question. Throws when it can't listen. */
@@ -78,13 +85,19 @@ export async function signInThroughBrowser(deps: SignInDeps): Promise<BrowserSig
   let trading = false;
 
   const server = createServer((request, response) => void answer(request, response));
-  const finish = (outcome: SignInOutcome) => {
+  /** `last` is the browser's answer, when there is one: it gets there whole before its connection is closed. */
+  const finish = (outcome: SignInOutcome, last?: ServerResponse) => {
     if (settled) return;
     settled = true;
     clearTimeout(timer);
-    server.close();
-    // A browser keeps the connection open; it has had its answer.
-    server.closeAllConnections();
+    const close = () => {
+      server.close();
+      // A browser keeps its connections open.
+      server.closeAllConnections();
+    };
+    // Closing the server also cuts an answer that is still on its way.
+    if (last && !last.destroyed) last.once("close", close);
+    else close();
     settle(outcome);
   };
 
@@ -97,8 +110,14 @@ export async function signInThroughBrowser(deps: SignInDeps): Promise<BrowserSig
       return;
     }
     if (url.searchParams.get("error") === "cancelled") {
-      answerPage(response, 200, "Sign-in cancelled", `${deps.appName} isn't signed in. You can close this tab.`);
-      finish({ status: "cancelled" });
+      answerPage(
+        response,
+        deps.appName,
+        200,
+        "Sign-in cancelled",
+        `${deps.appName} isn't signed in. You can close this tab.`,
+      );
+      finish({ status: "cancelled" }, response);
       return;
     }
     const code = url.searchParams.get("code");
@@ -109,6 +128,7 @@ export async function signInThroughBrowser(deps: SignInDeps): Promise<BrowserSig
     if (trading) {
       answerPage(
         response,
+        deps.appName,
         409,
         "Signing in already",
         `${deps.appName} is signing in from another tab. You can close this one.`,
@@ -120,14 +140,15 @@ export async function signInThroughBrowser(deps: SignInDeps): Promise<BrowserSig
     if (outcome.status === "signed-in") {
       answerPage(
         response,
+        deps.appName,
         200,
         "Signed in",
         `Go back to ${deps.appName}: it opens the board by itself. You can close this tab.`,
       );
     } else {
-      answerPage(response, 502, "Couldn't sign in", `${deps.appName} says why. You can close this tab.`);
+      answerPage(response, deps.appName, 502, "Couldn't sign in", `${deps.appName} says why. You can close this tab.`);
     }
-    finish(outcome);
+    finish(outcome, response);
   }
 
   async function exchange(code: string): Promise<SignInOutcome> {

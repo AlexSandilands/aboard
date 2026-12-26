@@ -1,8 +1,11 @@
 // What Cortex itself looks like: a living network, drawn with the map's own canvas right over the lines, and livelier the
-// more agents are working.
+// more agents are working. The web app draws it on a canvas; the pages without the web app take a still of it
+// (still.ts).
+import { noise } from "./sky.ts";
+
 /** On the map, with its disc of light, or as the small icon beside its name. */
 export type Core = "map" | "small";
-type Rgb = readonly [number, number, number];
+export type Rgb = readonly [number, number, number];
 interface Look {
   x: number;
   y: number;
@@ -22,31 +25,40 @@ const mix = (a: Rgb, b: Rgb, share: number): Rgb => [
   a[2] + (b[2] - a[2]) * share,
 ];
 const ink = (c: Rgb, alpha = 1) => `rgba(${Math.round(c[0])},${Math.round(c[1])},${Math.round(c[2])},${alpha})`;
-const noise = (i: number, salt: number) => {
-  const v = Math.sin(i * 12.9898 + salt * 78.233) * 43758.5453;
-  return v - Math.floor(v);
-};
-let probe: CanvasRenderingContext2D | null = null;
-/** A CSS colour as numbers, so it can be mixed and faded. */
-export function rgbOf(css: string): Rgb {
-  probe ??= Object.assign(document.createElement("canvas"), { width: 1, height: 1 }).getContext("2d", {
-    willReadFrequently: true,
-  })!;
-  probe.clearRect(0, 0, 1, 1);
-  probe.fillStyle = css;
-  probe.fillRect(0, 0, 1, 1);
-  const [r, g, b] = probe.getImageData(0, 0, 1, 1).data;
-  return [r!, g!, b!];
+
+/** What the drawing uses of a canvas's 2D context, so that it can be drawn as SVG too (svgPen.ts). */
+export interface Pen {
+  /** A colour, or a gradient this pen made. */
+  fillStyle: unknown;
+  strokeStyle: unknown;
+  lineWidth: number;
+  globalAlpha: number;
+  save(): void;
+  restore(): void;
+  translate(x: number, y: number): void;
+  rotate(angle: number): void;
+  scale(x: number, y: number): void;
+  setLineDash(segments: number[]): void;
+  beginPath(): void;
+  moveTo(x: number, y: number): void;
+  lineTo(x: number, y: number): void;
+  rect(x: number, y: number, w: number, h: number): void;
+  arc(x: number, y: number, r: number, from: number, to: number, back?: boolean): void;
+  ellipse(x: number, y: number, rx: number, ry: number, turn: 0, from: number, to: number): void;
+  clip(): void;
+  fill(): void;
+  stroke(): void;
+  createRadialGradient(
+    x0: number,
+    y0: number,
+    r0: number,
+    x1: number,
+    y1: number,
+    r1: number,
+  ): { addColorStop(at: number, colour: string): void };
 }
 
-function disc(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  r: number,
-  stops: ReadonlyArray<[number, string]>,
-  from = 0,
-) {
+function disc(ctx: Pen, x: number, y: number, r: number, stops: ReadonlyArray<[number, string]>, from = 0) {
   const g = ctx.createRadialGradient(x, y, from, x, y, r);
   for (const [at, colour] of stops) g.addColorStop(at, colour);
   ctx.fillStyle = g;
@@ -72,7 +84,7 @@ const LINKS = CELLS.flatMap((p, i) =>
 );
 
 /** Half of the two thin orbits around the ball, each with a light going round. */
-function orbits(ctx: CanvasRenderingContext2D, { x, y, r, t, glow, dark }: Look, front: boolean) {
+function orbits(ctx: Pen, { x, y, r, t, glow, dark }: Look, front: boolean) {
   for (const [far, flat, lean, speed, start] of [
     [1.62, 0.3, -0.42, 0.55, 0],
     [1.4, 0.26, 0.5, -0.7, 2],
@@ -100,7 +112,7 @@ function orbits(ctx: CanvasRenderingContext2D, { x, y, r, t, glow, dark }: Look,
 }
 
 /** A glass ball with a network turning inside it. Sparks run along its links. */
-function small(ctx: CanvasRenderingContext2D, look: Look) {
+function small(ctx: Pen, look: Look) {
   const { x, y, r, glow, dark } = look;
   disc(ctx, x, y, r * 1.75, [
     [0, ink(glow, 0.5)],
@@ -132,7 +144,7 @@ function small(ctx: CanvasRenderingContext2D, look: Look) {
 }
 
 /** Cells and the links between them, turning, with sparks along the links. */
-function network(ctx: CanvasRenderingContext2D, { x, y, r, t, glow, busy }: Look) {
+function network(ctx: Pen, { x, y, r, t, glow, busy }: Look) {
   const turn = t * 0.16;
   const tilt = 0.42;
   const at = CELLS.map((p) => {
@@ -203,13 +215,7 @@ const GRAINS = Array.from({ length: 380 }, (_, i) => ({
 }));
 
 /** Half of a tilted disc of light going round: faster further in, and brighter on the side coming at you. */
-function swirl(
-  ctx: CanvasRenderingContext2D,
-  { x, y, r, t, glow, busy }: Look,
-  dim: number,
-  front: boolean,
-  strength: number,
-) {
+function swirl(ctx: Pen, { x, y, r, t, glow, busy }: Look, dim: number, front: boolean, strength: number) {
   // Low enough to pass under the icon in the middle.
   const flat = 0.32;
   ctx.save();
@@ -248,7 +254,7 @@ function swirl(
   ctx.restore();
 }
 
-function rim(ctx: CanvasRenderingContext2D, { x, y, r, glow }: Look, at: number) {
+function rim(ctx: Pen, { x, y, r, glow }: Look, at: number) {
   ctx.strokeStyle = ink(mix(glow, WHITE, 0.88), 0.95);
   ctx.lineWidth = Math.max(0.8, r / 30);
   ctx.beginPath();
@@ -257,7 +263,7 @@ function rim(ctx: CanvasRenderingContext2D, { x, y, r, glow }: Look, at: number)
 }
 
 /** The network's ball with a black hole's dark heart, bright edge and disc of light. */
-function map(ctx: CanvasRenderingContext2D, look: Look) {
+function map(ctx: Pen, look: Look) {
   const { x, y, r, glow, dark } = look;
   const ball = r * 0.92;
   disc(ctx, x, y, r * 2.4, [
@@ -285,7 +291,7 @@ function map(ctx: CanvasRenderingContext2D, look: Look) {
 }
 
 const LOOKS = { map, small };
-export function drawCore(ctx: CanvasRenderingContext2D, core: Core, look: Look) {
+export function drawCore(ctx: Pen, core: Core, look: Look) {
   ctx.save();
   ctx.globalAlpha = 1;
   ctx.setLineDash([]);

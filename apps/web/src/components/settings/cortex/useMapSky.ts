@@ -1,14 +1,11 @@
 // What the map is drawn on and with: space behind it, the lines, the light on them, and the dust around Cortex. One
 // canvas, no library. Only the light on the lines and Cortex's dust move, and a few stars twinkle.
+import { drawCore, noise, STARS } from "@repo/contracts/cortex-look";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { drawCore, rgbOf } from "./drawCore";
 import { isWorking, type MachineView } from "./machines.logic";
 import { boxed, type Camera, clearStretches, curveTo, type MapLayout, type Stretch } from "./mapLayout.logic";
+import { rgbOf } from "./rgbOf";
 
-const noise = (i: number, salt: number) => {
-  const v = Math.sin(i * 12.9898 + salt * 78.233) * 43758.5453;
-  return v - Math.floor(v);
-};
 const DUST = Array.from({ length: 34 }, (_, i) => ({
   far: 0.62 + noise(i, 1) * 0.95,
   start: noise(i, 2) * Math.PI * 2,
@@ -18,21 +15,6 @@ const DUST = Array.from({ length: 34 }, (_, i) => ({
   size: 0.6 + noise(i, 7) * 1.1,
   blink: noise(i, 8) * 6,
 }));
-/** Three depths of stars. A third of them gather in a band across the sky. */
-const STARS = Array.from({ length: 340 }, (_, i) => {
-  const band = i % 3 === 0;
-  const x = noise(i, 11);
-  const spread = (noise(i, 12) + noise(i, 13) + noise(i, 14)) / 3 - 0.5;
-  return {
-    x,
-    y: band ? 0.78 - x * 0.56 + spread * 0.42 : noise(i, 15),
-    depth: i % 11 === 0 ? 0.5 : i % 4 === 0 ? 0.3 : 0.14,
-    size: i % 23 === 0 ? 1.25 : i % 5 === 0 ? 0.85 : 0.55,
-    light: (band ? 0.2 : 0.16) + noise(i, 16) * 0.42,
-    blink: i % 9 === 0 ? 0.3 + noise(i, 17) * 0.6 : 0,
-    tint: i % 6 === 0,
-  };
-});
 const wrap = (v: number, size: number) => ((v % size) + size) % size;
 
 interface Scene {

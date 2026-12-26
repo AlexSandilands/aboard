@@ -1,10 +1,11 @@
 // What Cortex and a machine look like, on the map, in the list and above their settings.
 import type { MachineKind } from "@repo/contracts";
+import { drawCore } from "@repo/contracts/cortex-look";
 import { CloudIcon, LaptopIcon, MonitorIcon, ServerIcon } from "lucide-react";
 import { useEffect, useRef } from "react";
 import { cn } from "~/lib/utils";
-import { drawCore, rgbOf } from "./drawCore";
 import type { CortexHome, MachineState } from "./machines.logic";
+import { rgbOf } from "./rgbOf";
 
 const HOMES = { laptop: LaptopIcon, server: ServerIcon, cloud: CloudIcon };
 const KINDS = { desktop: MonitorIcon, laptop: LaptopIcon, server: ServerIcon };

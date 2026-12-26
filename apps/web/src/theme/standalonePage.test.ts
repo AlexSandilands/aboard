@@ -1,6 +1,13 @@
 import { STANDALONE_PAGE_COLORS } from "@repo/contracts";
+import { CORTEX_GLOW } from "@repo/contracts/cortex-look";
 import { describe, expect, it } from "vitest";
-import { parseThemeRgbColor, themeContrastRatio, THEME_BLACK_FOREGROUND } from "./color";
+import {
+  parseThemeColor,
+  parseThemeRgbColor,
+  themeContrastRatio,
+  themeOklchToRgb,
+  THEME_BLACK_FOREGROUND,
+} from "./color";
 import defaultThemePaint from "./defaultThemePaint.json";
 
 // U13: the sign-in and first-run pages drew in colours of their own. They take the default theme's.
@@ -25,6 +32,15 @@ describe("the standalone pages' colours", () => {
         parseThemeRgbColor(foreground!, THEME_BLACK_FOREGROUND),
       );
       expect(ratio).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  // `--glow` in index.css: the accent (`--primary`, the message action), never darker than a light can be.
+  it("draw Cortex in the light the map has", () => {
+    for (const scheme of ["light", "dark"] as const) {
+      const { L, C, h } = parseThemeColor(defaultThemePaint[scheme].vars["--app-theme-message-action"])!.color;
+      const { r, g, b } = themeOklchToRgb({ L: Math.max(L, 0.6), C: C * 1.2, h });
+      expect([scheme, ...CORTEX_GLOW[scheme]]).toEqual([scheme, r, g, b]);
     }
   });
 });

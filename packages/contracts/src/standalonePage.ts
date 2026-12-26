@@ -22,3 +22,16 @@ export const STANDALONE_PAGE_COLORS = {
 export const STANDALONE_PAGE_TOKENS_CSS = `:root{color-scheme:light dark;${Object.entries(STANDALONE_PAGE_COLORS)
   .map(([name, [light, dark]]) => `--${name}:light-dark(${light},${dark})`)
   .join(";")}}`;
+
+export const escapeHtml = (text: string): string => text.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
+
+/**
+ * The app's mark: the web favicon (`apps/web/public/favicons/a-card.svg`, which the desktop build also rasterises for the
+ * window and tray), inline as these pages may load nothing. A test keeps it the same as the file.
+ */
+export const LOGO_SVG =
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="7" fill="#16161b"/><path d="M8.5 25.5L16 6.5L23.5 25.5" fill="none" stroke="#a5b4fc" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/><rect x="10" y="16.5" width="12" height="4.6" rx="1.6" fill="#6366f1"/></svg>';
+
+/** The mark and the product's name, at the top of a page's card. */
+export const brandLine = (name: string): string =>
+  `<div class="brand"><span aria-hidden="true">${LOGO_SVG}</span><span>${escapeHtml(name)}</span></div>`;
