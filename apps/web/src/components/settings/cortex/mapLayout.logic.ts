@@ -92,7 +92,8 @@ export function cameraFor(camera: Camera, was: Drawn | null, is: Drawn, { min, m
 
 /**
  * The camera once the settings cover more or less of the room (`covered`, before and now). Opening them moves nothing;
- * closing them gives all of the map its room back, if that is what was seen. Never further out than it goes now.
+ * closing them gives all of the map its room back, if that is what was seen (`atHome`), or was until a machine moved out
+ * from under them. Never further out than it goes now.
  */
 export function cameraBeside(
   camera: Camera,

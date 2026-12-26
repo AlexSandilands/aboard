@@ -104,7 +104,7 @@ export function CortexMap({
   const lit = useMemo(() => machines.map((m) => cards || matches(m, query, filter)), [machines, cards, query, filter]);
   const [hover, setHover] = useState<string | null>(null);
   const stage = useRef<HTMLDivElement>(null);
-  const { camRef, movedRef, view, zoom, flyTo, reset, limits, settle } = useMapCamera(
+  const { camRef, movedRef, view, zoom, flyTo, clear, reset, limits, settle } = useMapCamera(
     stage,
     layout,
     frame,
@@ -170,7 +170,7 @@ export function CortexMap({
     const spot = spotOf(selected);
     const { k, x } = camRef.current;
     const half = cards ? (layout.cell / 2) * k : view.level === "boxes" ? BOX.width / 2 : 20;
-    if (spot && covered > 0 && spot.x * k + x + half > frame.width - covered) flyTo(spot, k);
+    if (spot && covered > 0 && spot.x * k + x + half > frame.width - covered) clear(spot);
   });
   useEffect(() => follow(), [flyingTo, selected, covered]);
 

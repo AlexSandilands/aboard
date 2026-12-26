@@ -46,6 +46,8 @@ export function useMapCamera(
   const camRef = useRef<Camera>({ k: 1, x: 0, y: 0 });
   /** Whether that is all of it. */
   const homeRef = useRef(true);
+  /** Whether it was when the settings opened, and the user hasn't moved it since: the map may have, out from under them. */
+  const asideRef = useRef(false);
   const movedRef = useRef<() => void>(() => {});
   const flight = useRef(0);
   /** Where the wheel is taking the zoom. */
@@ -116,6 +118,7 @@ export function useMapCamera(
   const fly = useCallback(
     (to: Camera) => {
       aim.current = null;
+      asideRef.current = false;
       cancelAnimationFrame(flight.current);
       if (calm()) return apply(to);
       const from = { ...camRef.current };
@@ -146,6 +149,15 @@ export function useMapCamera(
       fly({ k, x: x - spot.x * k, y: y - spot.y * k });
     },
     [fly, home, middle],
+  );
+  /** Moves a machine out from under the settings, until they close. */
+  const clear = useCallback(
+    (spot: Spot) => {
+      const all = homeRef.current || asideRef.current;
+      flyTo(spot, camRef.current.k);
+      asideRef.current = all;
+    },
+    [flyTo],
   );
 
   const zoom = useCallback(
@@ -185,7 +197,15 @@ export function useMapCamera(
   useLayoutEffect(() => {
     const was = coveredRef.current;
     coveredRef.current = covered;
-    apply(cameraBeside(camRef.current, homeRef.current, { was, is: covered }, home(), limits().min));
+    const all = homeRef.current || asideRef.current;
+    const next = cameraBeside(camRef.current, all, { was, is: covered }, home(), limits().min);
+    if (next !== camRef.current) {
+      cancelAnimationFrame(flight.current);
+      aim.current = null;
+    }
+    // Set before the camera is placed: beside the settings, "all of it" is somewhere else.
+    asideRef.current = all && covered > was;
+    apply(next);
   }, [covered, apply, home, limits]);
 
   useEffect(() => {
@@ -212,6 +232,7 @@ export function useMapCamera(
       if (fingers.size === 2) {
         from = null;
         dragged = true;
+        asideRef.current = false;
         pinch = { ...span(), cam: camRef.current };
         return;
       }
@@ -234,6 +255,7 @@ export function useMapCamera(
       if (!dragged && Math.hypot(dx, dy) < 5) return;
       if (!dragged) {
         dragged = true;
+        asideRef.current = false;
         el.setPointerCapture(e.pointerId);
         el.dataset.dragging = "";
       }
@@ -285,6 +307,7 @@ export function useMapCamera(
         Math.max(min, (aim.current?.k ?? camRef.current.k) * Math.exp(-Math.max(-120, Math.min(120, by)) * speed)),
       );
       cancelAnimationFrame(flight.current);
+      asideRef.current = false;
       aim.current = { k, p: at(e), ms: aim.current?.ms ?? performance.now() - 16 };
       flight.current = requestAnimationFrame(glide);
     };
@@ -313,5 +336,6 @@ export function useMapCamera(
     };
   }, [apply, limits, stageRef, zoom]);
 
-  return { camRef, movedRef, view, zoom, flyTo, reset: useCallback(() => fly(home()), [fly, home]), limits, settle };
+  const reset = useCallback(() => fly(home()), [fly, home]);
+  return { camRef, movedRef, view, zoom, flyTo, clear, reset, limits, settle };
 }

@@ -468,7 +468,8 @@ full screen, so it is the same in the desktop app and on a phone.
   in the window. The picked machine, search, filter, zoom and place come along both ways: the layout is seen through
   a view the size of what holds it, and a zoom is relative to all of it fitting there (`homeFor`, `cameraFor`).
 - **Picking** a machine or Cortex opens its settings in a panel over the map, and a machine that would be under the panel is moved
-  clear of it. Below 720 px the panel covers the map (`settingsCoverAll`).
+  clear of it. Closing the panel shows all of the map again if it did before, unless the user moved it since
+  (`cameraBeside`). Below 720 px the panel covers the map (`settingsCoverAll`).
 - **Escape** takes one layer a press (`nextLargeMap` in `largeMap.logic.ts`): the panel, then the large map, and only then
   Settings. In the search it clears that first.
 - **Focus** stays inside, and goes back to the button that opened it.
