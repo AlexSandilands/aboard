@@ -75,6 +75,10 @@ describe("target branches", () => {
     expect((await byUser("PATCH", `/api/projects/${projectId()}`, { targetBranch: "develop" })).status).toBe(200);
     expect(target("#1")).toMatchObject({ branch: "release/4", source: "task" });
     expect(target("#2")).toMatchObject({ branch: "develop", source: "project" });
+    expect(await call("get_task", { task: "#1" })).toContain(
+      "Target: release/4 (set on this task). Start from origin/release/4 and open your pull request against it",
+    );
+    expect(await call("get_task", { task: "#2" })).toContain("Target: develop (this project's default). Start from");
     await call("update_task", { task: "#1", targetBranch: null });
     expect(target("#1")).toMatchObject({ branch: "develop", source: "project" });
   });

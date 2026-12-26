@@ -49,6 +49,7 @@ import {
   type TaskLink,
   type TaskRelation,
   type TaskStatus,
+  type TargetFields,
   type TaskSummary,
   ticketHref,
   ticketLabel,
@@ -888,18 +889,34 @@ export function renderEpicChildren(
   return lines.join("\n");
 }
 
+/** What named a target branch that isn't an epic's. */
+const TARGET_FROM = { task: "set on this task", project: "this project's default" } as const;
+
 /**
- * Where an integration epic's work goes: for the epic its branch, for its tasks the branch they start from and open
- * their pull requests against. Null for everything delivered to main.
+ * Where work goes that a branch was named for: for an integration epic its branch, for a task the branch it starts from
+ * and opens its pull request against, which its epic, its project or the task itself names (`taskTarget`). Null for
+ * everything that goes into the default branch because nobody said otherwise.
  */
 export function deliveryLine(
   task: Pick<TaskSummary, "kind" | "delivery" | "integrationBranch"> &
-    Partial<Pick<TaskSummary, "integrationMerge" | "rollup" | "resolution">>,
+    Partial<Pick<TaskSummary, "integrationMerge" | "rollup" | "resolution" | "status">> &
+    TargetFields,
 ): string | null {
-  if (!task.integrationBranch) return null;
   if (task.kind !== "epic") {
-    return `Delivery: start from ${task.integrationBranch} and open your pull request against it, not the default branch`;
+    const { branch, source } = taskTarget(task);
+    if (!branch || source === "repository") return null;
+    const done = task.status === "done";
+    if (source === "epic") {
+      return done
+        ? `Delivery: was through ${branch}, the epic's integration branch; this task is Done`
+        : `Delivery: start from ${branch} and open your pull request against it, not the default branch`;
+    }
+    const from = `Target: ${branch} (${TARGET_FROM[source]})`;
+    return done
+      ? `${from}; this task is Done`
+      : `${from}. Start from origin/${branch} and open your pull request against it (gh pr create --base ${branch})`;
   }
+  if (!task.integrationBranch) return null;
   const line = `Delivery: integration branch ${task.integrationBranch} (Sail merges its tasks' pull requests into it; the user merges it into the default branch)`;
   const state = mergeStateText(task);
   return state ? `${line}. ${state}` : line;
@@ -1052,9 +1069,7 @@ export function renderTaskDetail(
     ? taskTarget(task).source === "epic"
       ? `Delivery: merged into ${opts.codeBranch}, the epic's integration branch; not on the default branch yet (it gets there when the epic merges)`
       : `Delivery: merged into ${opts.codeBranch}, its target branch; the board hasn't seen that branch merge into the default branch since`
-    : !epic && task.status === "done" && task.integrationBranch
-      ? `Delivery: was through ${task.integrationBranch}, the epic's integration branch; this task is Done`
-      : deliveryLine(task);
+    : deliveryLine(task);
   if (delivery) lines.push(delivery);
   const working = epic || task.status === "done" ? null : workingBranchLine(task);
   if (working) lines.push(`Branch: ${working}`);
@@ -1098,9 +1113,9 @@ export function renderTaskDetail(
   }
   if (task.autoMerge !== null) {
     lines.push(
-      `Auto-merge: ${task.autoMerge ? "on (merge_task_pr, or Sail's Merge ready PRs with Into main on, may merge its PR)" : "off"}`,
+      `Auto-merge: ${task.autoMerge ? "on (merge_task_pr, or Sail's Merge ready PRs, may merge its PR into its target branch; into the default branch Sail does so only with Into main on)" : "off"}`,
     );
-    if (task.notMerging) lines.push(notMergingLine(task.notMerging, task.integrationBranch !== null));
+    if (task.notMerging) lines.push(notMergingLine(task.notMerging, taskTarget(task).source === "epic"));
   }
   if (task.priority) lines.push("Priority: yes (shown in the priority lane)");
   if (task.manual) {
