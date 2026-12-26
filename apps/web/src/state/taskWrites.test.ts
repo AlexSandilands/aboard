@@ -1,11 +1,10 @@
 import type { BoardEvent, BoardSnapshot, TaskDetail, TaskStatus, TaskSummary } from "@repo/contracts";
 import { MutationObserver, QueryClient } from "@tanstack/react-query";
 import { beforeEach, expect, it, vi } from "vitest";
-import { changePrReviewerModels, pickedAt } from "~/components/task/prReviewers.logic";
 import { applyBoardEvent } from "./boardReducer";
 import { type AtOnce, atOnceOptions, patchServerCopy } from "./optimistic";
 import { queryKeys } from "./queryKeys";
-import { labelEditWrite, moveTaskWrite, prReviewersEditWrite, type PrReviewersEdit } from "./taskWrites";
+import { labelEditWrite, moveTaskWrite, prReviewersEditWrite } from "./taskWrites";
 
 const api = vi.hoisted(() => vi.fn<(path: string, options?: { body: unknown }) => Promise<unknown>>());
 vi.mock("~/lib/api", async (original) => ({ ...(await original<object>()), api }));
@@ -182,12 +181,8 @@ it("doesn't save a refused reviewer with the next change to them, nor takes two 
   const reviewers = () => (onBoard("a")!.prReviewers as { models: unknown[] }).models;
   heard({ type: "task.upserted", task: task("a", { prReviewers: { models: [opus!, sol!, sol!] } }) });
   const edit = make(prReviewersEditWrite(client));
-  const change =
-    (...[what]: [Parameters<typeof changePrReviewerModels>[1]]): PrReviewersEdit =>
-    (current) =>
-      changePrReviewerModels(current, what);
-  edit({ id: "a", edit: change({ kind: "add", model: luna! }) });
-  edit({ id: "a", edit: change({ kind: "remove", picked: pickedAt([opus!, sol!, sol!, luna!], 1) }) });
+  edit({ id: "a", change: { kind: "add", model: luna! } });
+  edit({ id: "a", change: { kind: "remove", index: 1 } });
   expect(reviewers()).toEqual([opus, sol, luna]);
   await settle();
   sent[0]!.refuse();
@@ -200,4 +195,27 @@ it("doesn't save a refused reviewer with the next change to them, nor takes two 
   sent[1]!.answer(saved);
   await settle();
   expect(reviewers()).toEqual([opus, sol]);
+});
+
+it.each([
+  ["taken off", { kind: "remove", index: 0 }, ["sol"], ["sol"]],
+  ["changed again", { kind: "set", index: 0, model: "inherit" }, ["inherit", "sol"], ["inherit", "sol"]],
+] as const)("changes the reviewer it was made to after a refused model made two alike: %s", async (...row) => {
+  const [, second, shownThen, saved] = row;
+  const named = (model: string) => (model === "inherit" ? model : { provider: "codex" as const, model });
+  const value = (names: readonly string[]) => ({ models: names.map(named) });
+  heard({ type: "task.upserted", task: task("a", { prReviewers: value(["opus", "sol"]) }) });
+  const edit = make(prReviewersEditWrite(client));
+  edit({ id: "a", change: { kind: "set", index: 0, model: named("sol") } });
+  edit({ id: "a", change: second });
+  edit({ id: "a", change: { kind: "add", model: named("luna") } });
+  expect(onBoard("a")!.prReviewers).toEqual(value([...shownThen, "luna"]));
+  await settle();
+  sent[0]!.refuse();
+  await settle();
+  expect(sent[1]!.body).toEqual({ prReviewers: value(saved) });
+  expect(onBoard("a")!.prReviewers).toEqual(value([...saved, "luna"]));
+  sent[1]!.answer(null);
+  await settle();
+  expect(sent[2]!.body).toEqual({ prReviewers: value([...saved, "luna"]) });
 });

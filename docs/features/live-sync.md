@@ -150,7 +150,13 @@ export const useRename = () =>
   - A copy that may be old, or isn't loaded, is read first: an archived task's list and panel are only kept current while
     they are open.
   - An edit that can't be made twice (take the second reviewer off, move a row) shows as what it was sent as from then on.
-  - What an edit needs from elsewhere (the board's people, for a project's list) it is given as it is sent, too.
+    A task's reviewers have no ids of their own, so its rows are given some while edits are being saved
+    (`prReviewerRows`): the same model can be there twice, and a refused change can make two alike.
+- **A change that depends on the data is worked out as it is sent** (`dependsOnData`). A row's switch in Where it runs
+  can write a mode, other settings or nothing, given the board's switch and the row's others, so what is queued is what
+  the user asked for (`WhereEdit`), not the writes it came to at the click. `shows` is asked again for every queued
+  change of the same order as each is sent. Its `read` gives the data with only the changes before it, so a refused one
+  is in none of them.
 - **Don't put the answer of an action in one of these queries** when it can be older than a change saved meanwhile (Run
   now and Propose on a checklist): invalidate the query and stay busy until it is read.
 - **Moving a card is one of these** (`moveTaskWrite`). It shows inside `mutate`, so a dropped card renders in its new slot

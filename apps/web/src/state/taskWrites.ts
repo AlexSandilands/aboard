@@ -1,6 +1,14 @@
 import type { BoardSnapshot, MoveTaskInput, TaskDetail, TaskPrReviewers, TaskSummary } from "@repo/contracts";
 import type { QueryClient } from "@tanstack/react-query";
 import { snapshotCardRects } from "~/components/board/cardMotion";
+import {
+  editPrReviewers,
+  type PrReviewerRows,
+  type PrReviewersChange,
+  type PrReviewersEdit,
+  prReviewerRows,
+  prReviewersEdit,
+} from "~/components/task/prReviewers.logic";
 import { api } from "~/lib/api";
 import { type AtOnce, serverCopyOf } from "./optimistic";
 import { queryKeys } from "./queryKeys";
@@ -92,34 +100,61 @@ export function labelEditWrite(client: QueryClient): Write<LabelEdit & { id: str
   };
 }
 
-/** A change to a task's own reviewers, or to what it follows (null, Review PRs' own). */
-export type PrReviewersEdit = (current: TaskPrReviewers | null) => TaskPrReviewers | null;
-type PrReviewersVars = { id: string; edit: PrReviewersEdit };
+type PrReviewersVars = { id: string; change: PrReviewersChange };
 
-/** What each edit was sent as: from then on that is the change, as making the edit twice could remove two reviewers. */
-const sentReviewers = new WeakMap<PrReviewersVars, TaskPrReviewers | null>();
+/** The changes to one task's reviewers that are being saved, made one after another to the rows the server has. */
+interface ReviewerLine {
+  rows: PrReviewerRows;
+  edits: { vars: PrReviewersVars; edit: PrReviewersEdit; sent?: PrReviewerRows }[];
+}
+const reviewerLines = new WeakMap<QueryClient, Map<string, ReviewerLine>>();
 
 /** Changes a task's PR reviewers. The server takes the whole value, so the edit is made to what it has when it is sent. */
 export function prReviewersEditWrite(client: QueryClient): Write<PrReviewersVars, TaskDetail> {
+  const lines = reviewerLines.get(client) ?? new Map<string, ReviewerLine>();
+  reviewerLines.set(client, lines);
+  /** The rows with the edits before `vars` made, or all of them. */
+  const rowsBefore = ({ rows, edits }: ReviewerLine, vars?: PrReviewersVars) => {
+    const at = edits.findIndex((e) => e.vars === vars);
+    return (at < 0 ? edits : edits.slice(0, at)).reduce((now, { edit }) => editPrReviewers(now, edit), rows);
+  };
   return {
     save: async (vars) => {
-      const prReviewers = vars.edit((await savedTask(client, vars.id)).prReviewers ?? null);
-      sentReviewers.set(vars, prReviewers);
-      return api(taskPath(vars.id), { method: "PATCH", body: { prReviewers } });
+      const line = lines.get(vars.id)!;
+      const own = line.edits.find((e) => e.vars === vars)!;
+      try {
+        // The edits before it are saved or gone by now.
+        const rows = prReviewerRows((await savedTask(client, vars.id)).prReviewers ?? null, line.rows);
+        // From here on this is the change: making it again to an answer that has it could take two reviewers off.
+        own.sent = editPrReviewers(rows, own.edit);
+        const task = await api<TaskDetail>(taskPath(vars.id), {
+          method: "PATCH",
+          body: { prReviewers: own.sent.value },
+        });
+        line.rows = own.sent;
+        return task;
+      } finally {
+        line.edits = line.edits.filter((e) => e !== own);
+        if (line.edits.length === 0) lines.delete(vars.id);
+      }
     },
-    shows: (vars) =>
-      shownInTasks(
-        new Map([
-          [
-            vars.id,
-            (task) => {
-              const sent = sentReviewers.get(vars);
-              return { ...task, prReviewers: sent === undefined ? vars.edit(task.prReviewers ?? null) : sent };
-            },
-          ],
-        ]),
+    shows: (vars) => {
+      const shown = client.getQueryData<TaskDetail>(queryKeys.task(vars.id)) ?? knownTask(client)(vars.id);
+      const value = shown?.prReviewers ?? null;
+      const line = lines.get(vars.id) ?? { rows: prReviewerRows(value), edits: [] };
+      lines.set(vars.id, line);
+      const own: ReviewerLine["edits"][number] = {
+        vars,
+        edit: prReviewersEdit(vars.change, prReviewerRows(value, rowsBefore(line))),
+      };
+      line.edits.push(own);
+      const change = (current: TaskPrReviewers | null) =>
+        (own.sent ?? editPrReviewers(prReviewerRows(current, rowsBefore(line, vars)), own.edit)).value;
+      return shownInTasks(
+        new Map([[vars.id, (task) => ({ ...task, prReviewers: change(task.prReviewers ?? null) })]]),
         knownTask(client),
-      ),
+      );
+    },
     order: ({ id }) => taskOrder(id),
   };
 }

@@ -34,47 +34,74 @@ export function stepPrReviewersCount(count: number, delta: number, listed: numbe
   return { count: Math.max(1, Math.min(count + delta, Math.max(1, Math.min(listed, MAX_PR_REVIEWERS)))) };
 }
 
+/** A change to how a task picks its reviewers. An index is in the list as it shows at the click. */
+export type PrReviewersChange =
+  | { kind: "value"; value: TaskPrReviewers | null }
+  | { kind: "add"; model: ModelChoice }
+  | { kind: "set"; index: number; model: ModelChoice }
+  | { kind: "remove"; index: number };
+
 /**
- * A model in the list as it was shown: which of the equal ones it is, and its place. The list a change is saved to can
- * differ from the one it was made in, when a change before it was refused.
+ * The task's value, with an id for each model it lists. The server keeps none, and the same model can be there twice,
+ * so while changes are being saved these are what tells which reviewer each one was made to.
  */
-export interface PickedModel {
-  model: ModelChoice;
-  nth: number;
-  index: number;
-  of: number;
+export interface PrReviewerRows {
+  value: TaskPrReviewers | null;
+  ids: readonly string[];
 }
 
-const same = (a: ModelChoice, b: ModelChoice) => JSON.stringify(a) === JSON.stringify(b);
+/** A change to the rows it was made to, so that it can be made again without another one before it. */
+export type PrReviewersEdit =
+  | { kind: "value"; rows: PrReviewerRows }
+  | { kind: "add"; id: string; model: ModelChoice }
+  | { kind: "set"; id: string; model: ModelChoice }
+  | { kind: "remove"; id: string };
 
-export const pickedAt = (models: readonly ModelChoice[], index: number): PickedModel => ({
-  model: models[index]!,
-  nth: models.slice(0, index).filter((m) => same(m, models[index]!)).length,
-  index,
-  of: models.length,
-});
+let made = 0;
+const newId = () => `row${made++}`;
 
-/** Where it is in the list now, -1 when it isn't. */
-function placeOf({ model, nth, index, of }: PickedModel, models: readonly ModelChoice[]): number {
-  const at = models.flatMap((m, i) => (same(m, model) ? [i] : []))[nth];
-  // Its model was to be another one, which was refused: it is still the one in that place.
-  return at ?? (models.length === of ? index : -1);
+const modelsIn = (value: TaskPrReviewers | null): readonly ModelChoice[] =>
+  value && "models" in value ? value.models : [];
+const same = (a: ModelChoice | undefined, b: ModelChoice) => JSON.stringify(a) === JSON.stringify(b);
+
+/** `value` with the ids its models have in `known`; one that isn't there (somebody else added it) gets its own. */
+export function prReviewerRows(value: TaskPrReviewers | null, known?: PrReviewerRows): PrReviewerRows {
+  const before = known ? modelsIn(known.value).map((model, i) => ({ model, id: known.ids[i]! })) : [];
+  const models = modelsIn(value);
+  // Those still in their place first, so that the one of two equal models that stayed keeps its id.
+  const ids = models.map((model, i) => (same(before[i]?.model, model) ? before[i]!.id : null));
+  return {
+    value,
+    ids: models.map((model, i) => {
+      const id = ids[i] ?? before.find((row) => !ids.includes(row.id) && same(row.model, model))?.id ?? newId();
+      ids[i] = id;
+      return id;
+    }),
+  };
 }
 
-/** The value after setting, adding or removing one of its models. It keeps at least one, and one without any stays. */
-export function changePrReviewerModels(
-  current: TaskPrReviewers | null,
-  change:
-    | { kind: "set"; picked: PickedModel; model: ModelChoice }
-    | { kind: "add"; model: ModelChoice }
-    | { kind: "remove"; picked: PickedModel },
-): TaskPrReviewers | null {
-  if (!current || !("models" in current)) return current;
-  const { models } = current;
-  if (change.kind === "add") return { models: [...models, change.model].slice(0, MAX_PR_REVIEWERS) };
-  const at = placeOf(change.picked, models);
-  if (change.kind === "set") return { models: models.map((m, i) => (i === at ? change.model : m)) };
-  return { models: models.length <= 1 ? models : models.filter((_, i) => i !== at) };
+/** What a change is to the rows shown. */
+export function prReviewersEdit(change: PrReviewersChange, { ids }: PrReviewerRows): PrReviewersEdit {
+  if (change.kind === "value") return { kind: "value", rows: prReviewerRows(change.value) };
+  if (change.kind === "add") return { ...change, id: newId() };
+  const id = ids[change.index] ?? "";
+  return change.kind === "set" ? { kind: "set", id, model: change.model } : { kind: "remove", id };
+}
+
+/** The rows after an edit: it keeps at least one model, and changes nothing where its row isn't. */
+export function editPrReviewers(rows: PrReviewerRows, edit: PrReviewersEdit): PrReviewerRows {
+  if (edit.kind === "value") return edit.rows;
+  const { value, ids } = rows;
+  if (!value || !("models" in value)) return rows;
+  const { models } = value;
+  if (edit.kind === "add") {
+    if (models.length >= MAX_PR_REVIEWERS) return rows;
+    return { value: { models: [...models, edit.model] }, ids: [...ids, edit.id] };
+  }
+  const at = ids.indexOf(edit.id);
+  if (edit.kind === "set") return { value: { models: models.map((m, i) => (i === at ? edit.model : m)) }, ids };
+  if (at < 0 || models.length <= 1) return rows;
+  return { value: { models: models.filter((_, i) => i !== at) }, ids: ids.filter((_, i) => i !== at) };
 }
 
 /** The trigger's text: "Follow Review PRs · 2", "3 of Review PRs' 3", "2 picked". */

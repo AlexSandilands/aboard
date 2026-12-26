@@ -1,9 +1,20 @@
-import type { SailConfig, SailScopeEntry } from "@repo/contracts";
+import { type SailConfig, type SailMode, type SailModeRow, type SailScopeEntry, whereInput } from "@repo/contracts";
 import { MutationObserver, QueryClient } from "@tanstack/react-query";
 import { beforeEach, expect, it, vi } from "vitest";
-import { type PeopleEdit, peopleBoardWrite, peopleRowWrite } from "~/components/sail/reviewPrs.logic";
+import {
+  boardSourceOn,
+  type PeopleEdit,
+  peopleBoardWrite,
+  peopleRowWrite,
+  reviewPrsScopes,
+  type ReviewPrsScopes,
+  type ReviewPrsWrite,
+  sourceHeaderWrites,
+  sourceOn,
+  sourceRowWrites,
+} from "~/components/sail/reviewPrs.logic";
 import { changedReviewers, type ReviewersChange } from "~/components/sail/reviewers.logic";
-import { type AtOnce, atOnceOptions } from "./optimistic";
+import { type AtOnce, atOnceOptions, type ReadBefore } from "./optimistic";
 import { queryKeys } from "./queryKeys";
 import { scopeWrite, whereWrite } from "./scopeWrites";
 
@@ -13,6 +24,7 @@ vi.mock("~/lib/api", async (original) => ({ ...(await original<object>()), api }
 /** What was sent, each to be answered by the test. */
 let sent: {
   path: string;
+  mode: unknown;
   config: unknown;
   answer: (config: SailConfig, ...others: SailScopeEntry[]) => void;
   refuse: () => void;
@@ -38,9 +50,10 @@ beforeEach(() => {
   api.mockImplementation(
     (path, options) =>
       new Promise((answer, reject) => {
-        const { config } = (options?.body ?? {}) as { config?: unknown };
+        const { mode, config } = (options?.body ?? {}) as { mode?: unknown; config?: unknown };
         sent.push({
           path,
+          mode,
           config,
           answer: (saved, ...others) => answer([...entries(saved), ...others]),
           refuse: () => reject(new Error("no")),
@@ -53,7 +66,7 @@ beforeEach(() => {
 it("doesn't save a refused person with the next one, on the board's list", async () => {
   client.setQueryData(queryKeys.sailScope(null), entries({ days: 1, otherAuthors: "alice" }));
   const edit = make(whereWrite(client, "x"));
-  const people = (change: PeopleEdit) => edit([peopleBoardWrite(change)]);
+  const people = (change: PeopleEdit) => edit(() => [peopleBoardWrite(change)]);
   people({ add: ["refused"] });
   people({ add: ["bob"] });
   people({ remove: "alice" });
@@ -72,10 +85,10 @@ it("starts a project's list from the people the board really has", async () => {
   client.setQueryData(queryKeys.sailScope(null), entries({ otherAuthors: "alice" }));
   client.setQueryData(queryKeys.sailScope("p"), entries({}, { otherAuthors: "alice" }));
   const edit = make(whereWrite(client, "x"));
-  edit([peopleBoardWrite({ add: ["bob"] })]);
+  edit(() => [peopleBoardWrite({ add: ["bob"] })]);
   // The same as the board's while that one shows, so this would follow it.
-  edit([peopleRowWrite("p", { add: ["bob"] })]);
-  edit([peopleRowWrite("p", { remove: "alice" })]);
+  edit(() => [peopleRowWrite("p", { add: ["bob"] })]);
+  edit(() => [peopleRowWrite("p", { remove: "alice" })]);
   expect(shown("p").otherAuthors).toBe("bob");
   await settle();
   sent[0]!.refuse();
@@ -116,7 +129,7 @@ it("doesn't save a refused reviewer with the next change to them", async () => {
 it("takes only its own automation's entry from the answer", async () => {
   const [x] = entries({ days: 1 });
   client.setQueryData(queryKeys.sailScope(null), [x, { ...x, automation: "y", config: { newer: true } }]);
-  make(whereWrite(client, "x"))([{ target: { kind: "board" }, config: { days: 2 } }]);
+  make(whereWrite(client, "x"))(() => [{ target: { kind: "board" }, config: { days: 2 } }]);
   await settle();
   sent[0]!.answer({ days: 2 }, { ...x, automation: "y", config: {} } as SailScopeEntry);
   await settle();
@@ -125,7 +138,7 @@ it("takes only its own automation's entry from the answer", async () => {
 });
 
 it("reads a scope that isn't loaded before it replaces its config", async () => {
-  make(whereWrite(client, "x"))([{ target: { kind: "project", id: "p" }, config: { days: 2 } }]);
+  make(whereWrite(client, "x"))(() => [{ target: { kind: "project", id: "p" }, config: { days: 2 } }]);
   await settle();
   expect(sent.map((s) => s.path)).toEqual(["/api/sail/projects/p"]);
   sent[0]!.answer({ budget: 5 });
@@ -137,15 +150,80 @@ it("keeps what an edit of several scopes saved before one was refused", async ()
   client.setQueryData(queryKeys.sailScope(null), entries({}));
   client.setQueryData(queryKeys.sailScope("p"), entries({}));
   const edit = make(whereWrite(client, "x"));
-  edit([
+  edit(() => [
     { target: { kind: "board" }, config: { days: 2 } },
     { target: { kind: "project", id: "p" }, config: { days: 3 } },
   ]);
-  edit([{ target: { kind: "board" }, config: { budget: 5 } }]);
+  edit(() => [{ target: { kind: "board" }, config: { budget: 5 } }]);
   await settle();
   sent[0]!.answer({ days: 2 });
   await settle();
   sent[1]!.refuse();
   await settle();
   expect(sent[2]!.config).toEqual({ days: 2, budget: 5 });
+});
+
+/** The switches and settings of Review PRs, with an edit made to them as the page does. */
+const reviewPrs = (board: SailConfig, project: SailConfig, modes: Partial<Record<"board" | "p", SailMode>>) => {
+  client.setQueryData(queryKeys.sailScope(null), entries(board));
+  client.setQueryData(queryKeys.sailScope("p"), entries(project, board));
+  const row = (id: "board" | "p") => ({
+    automation: "x",
+    scopeKind: id === "board" ? "board" : "project",
+    scopeId: id === "board" ? null : id,
+    mode: modes[id] ?? "inherit",
+  });
+  client.setQueryData(queryKeys.sailModes, [row("board"), row("p")]);
+  const save = make(whereWrite(client, "x"));
+  const at = (read: ReadBefore) =>
+    reviewPrsScopes(
+      { key: "x", defaults: {} },
+      whereInput(read<SailModeRow[]>(queryKeys.sailModes)!, "x", [{ id: "p", title: "P" }], []),
+      (id) => read<SailScopeEntry[]>(queryKeys.sailScope(id)),
+    )!;
+  return {
+    edit: (change: (now: ReviewPrsScopes) => ReviewPrsWrite[]) => save((read) => change(at(read))),
+    now: () => at((key) => client.getQueryData(key)),
+  };
+};
+
+it("switches a source for every project without one that was refused", async () => {
+  const { edit, now } = reviewPrs({}, {}, { board: "on" });
+  edit((at) => sourceHeaderWrites(at, "otherPrs", true));
+  edit((at) => sourceHeaderWrites(at, "ownPrs", false));
+  expect([boardSourceOn(now(), "ownPrs"), boardSourceOn(now(), "otherPrs")]).toEqual([false, true]);
+  await settle();
+  expect(sent[0]!.config).toEqual({ otherPrs: true });
+  sent[0]!.refuse();
+  await settle();
+  // Nothing is left on, so the board goes off.
+  expect([boardSourceOn(now(), "ownPrs"), boardSourceOn(now(), "otherPrs")]).toEqual([false, false]);
+  expect(sent[1]).toMatchObject({ mode: "inherit", config: {} });
+});
+
+it("switches a source in one project without the other that was refused there, and shows the next on top", async () => {
+  const { edit, now } = reviewPrs({}, {}, { board: "on" });
+  edit((at) => sourceRowWrites(at, "p", "otherPrs", true));
+  edit((at) => sourceRowWrites(at, "p", "ownPrs", false));
+  edit((at) => sourceRowWrites(at, "p", "otherPrs", true));
+  await settle();
+  sent[0]!.refuse();
+  await settle();
+  expect(sent[1]).toMatchObject({ path: "/api/sail/projects/p/x", mode: "off", config: {} });
+  expect([sourceOn(now(), "p", "ownPrs"), sourceOn(now(), "p", "otherPrs")]).toEqual([false, true]);
+  sent[1]!.answer({});
+  await settle();
+  expect(sent[2]).toMatchObject({ mode: "inherit", config: { ownPrs: false, otherPrs: true } });
+});
+
+it("measures a project's switch against the board as it is, not as a refused change had it", async () => {
+  const { edit, now } = reviewPrs({}, {}, {});
+  edit((at) => sourceHeaderWrites(at, "ownPrs", true));
+  // Under a board that is on this project would only have to follow it.
+  edit((at) => sourceRowWrites(at, "p", "ownPrs", true));
+  await settle();
+  sent[0]!.refuse();
+  await settle();
+  expect(sent[1]).toMatchObject({ path: "/api/sail/projects/p/x", mode: "on" });
+  expect([boardSourceOn(now(), "ownPrs"), sourceOn(now(), "p", "ownPrs")]).toEqual([false, true]);
 });

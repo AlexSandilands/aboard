@@ -8,7 +8,7 @@ import type {
 } from "@repo/contracts";
 import type { QueryClient, QueryKey } from "@tanstack/react-query";
 import { api } from "~/lib/api";
-import { type AtOnce, patchServerCopy, serverCopyOf, type Shown } from "./optimistic";
+import { type AtOnce, patchServerCopy, type ReadBefore, serverCopyOf, type Shown } from "./optimistic";
 import { queryKeys } from "./queryKeys";
 import { type ScopeConfigEdit, type ScopeEdit, scopeKeyOf, shownScopeEdits } from "./shownChanges.logic";
 
@@ -80,7 +80,7 @@ async function putScope(
 }
 
 /** Shows changes to an automation's scopes in every scope that is loaded (see `shownScopeEdits`). */
-function shownScopes(client: QueryClient, automation: string, edits: readonly KeyedEdit[]): Shown[] {
+function shownScopes(client: QueryClient, read: ReadBefore, automation: string, edits: readonly KeyedEdit[]): Shown[] {
   const loaded = client
     .getQueryCache()
     .findAll({ queryKey: queryKeys.sailScopeAll })
@@ -96,7 +96,7 @@ function shownScopes(client: QueryClient, automation: string, edits: readonly Ke
       config: config && ((current, above) => sentConfigs.get(edit) ?? config(current, above)),
     })),
     loaded,
-    (target) => client.getQueryData<SailScopeEntry[]>(scopeKeyOf(target)),
+    (target) => read<SailScopeEntry[]>(scopeKeyOf(target)),
     defaultsOf(client, automation),
   );
 }
@@ -115,7 +115,9 @@ export function scopeWrite(client: QueryClient, target: WhereTarget): Write<Scop
   const keyed = (vars: ScopeVars): KeyedEdit => ({ edit: vars, target, mode: vars.mode, config: vars.config });
   return {
     save: (vars) => putScope(client, vars.automation, keyed(vars)),
-    shows: (vars) => shownScopes(client, vars.automation, [keyed(vars)]),
+    shows: (vars, read) => shownScopes(client, read, vars.automation, [keyed(vars)]),
+    // What the scopes below follow, and what is above it.
+    dependsOnData: true,
     order: ({ automation }) => scopeOrder(automation),
     saved: () => readScopes(client),
   };
@@ -142,8 +144,17 @@ const patched =
       ),
     );
 
+/**
+ * What a switch of Where it runs comes to, given the switches and settings as they are: one row's switch can depend on
+ * the board's and on its own others. Worked out at the click it would have changes in it that are refused later.
+ */
+export type WhereEdit = (read: ReadBefore) => readonly WhereScopeWrite[];
+
+/** The writes each edit came to when it was last asked, which is as it is sent. */
+const writesOf = new WeakMap<WhereEdit, readonly WhereScopeWrite[]>();
+
 /** Saves an edit of an automation at several scopes, one PUT each, in order. */
-export function whereWrite(client: QueryClient, automation: string): Write<ReadonlyArray<WhereScopeWrite>, void> {
+export function whereWrite(client: QueryClient, automation: string): Write<WhereEdit, void> {
   const keyed = (write: WhereScopeWrite): KeyedEdit => ({
     edit: write,
     target: write.target,
@@ -151,10 +162,15 @@ export function whereWrite(client: QueryClient, automation: string): Write<Reado
     config: write.config && patched(write.config),
   });
   return {
-    save: async (writes) => {
-      for (const write of writes) await putScope(client, automation, keyed(write));
+    save: async (edit) => {
+      for (const write of writesOf.get(edit) ?? []) await putScope(client, automation, keyed(write));
     },
-    shows: (writes) => shownScopes(client, automation, writes.map(keyed)),
+    shows: (edit, read) => {
+      const writes = edit(read);
+      writesOf.set(edit, writes);
+      return shownScopes(client, read, automation, writes.map(keyed));
+    },
+    dependsOnData: true,
     order: () => scopeOrder(automation),
     saved: () => readScopes(client),
   };

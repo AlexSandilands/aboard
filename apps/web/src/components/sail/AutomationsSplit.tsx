@@ -179,21 +179,17 @@ function useBoardMode(item: ListedAutomation): {
   switchOff: () => void;
   dialog: React.ReactNode;
 } {
-  const { input, apply } = useWhere(item.automation);
+  const { input, change } = useWhere(item.automation);
   const [asking, setAsking] = useState(false);
   const own = input ? whereOwnOn(input) : null;
   const ownOn = own ? own.projects.length + own.epics.length : 0;
-  const set = (mode: SailMode) => {
-    if ((mode === "on" || mode === "preview") && input && boardState(input.board) === "off") {
-      const writes = whereEverywhere(input, mode);
-      if (writes.length > 0) apply.mutate(writes);
-    } else item.onMode(boardModeToSave(mode));
-  };
-  const offEverywhere = () => {
-    if (!input) return;
-    const writes = whereOffEverywhere(input);
-    if (writes.length > 0) apply.mutate(writes);
-  };
+  const set = (mode: SailMode) =>
+    change((now) =>
+      (mode === "on" || mode === "preview") && boardState(now.board) === "off"
+        ? whereEverywhere(now, mode)
+        : [{ target: { kind: "board" }, mode: boardModeToSave(mode) }],
+    );
+  const offEverywhere = () => change(whereOffEverywhere);
   const boardOn = input ? boardState(input.board) !== "off" : false;
   return {
     // Turning on from off needs the project and epic rows to drop, so it waits for them rather than saving only the board.

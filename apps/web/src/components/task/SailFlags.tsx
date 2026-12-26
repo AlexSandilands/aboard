@@ -88,7 +88,7 @@ export function SailFlags({ task }: { task: TaskDetail }) {
         label="PR reviewers"
         hint="How many independent reviewers Review PRs runs on this task's pull request, or which models"
       >
-        <PrReviewersControl task={task} onChange={(edit) => editReviewers({ id: task.id, edit })} />
+        <PrReviewersControl task={task} onChange={(picked) => editReviewers({ id: task.id, change: picked })} />
       </Row>
       {OPERATION_ROWS.map(({ op, label, hint }) => (
         <Row key={op} label={label} hint={hint}>

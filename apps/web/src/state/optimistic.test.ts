@@ -226,7 +226,10 @@ it("isn't undone by a first read that lands after it was saved", async () => {
   const stop = observer.subscribe(() => {});
   const inBoth: AtOnce<Change, void> = {
     ...options,
-    shows: (vars) => [...options.shows(vars), ...options.shows(vars).map((s) => ({ ...s, queryKey: first }))],
+    shows: (vars, read) => [
+      ...options.shows(vars, read),
+      ...options.shows(vars, read).map((s) => ({ ...s, queryKey: first })),
+    ],
   };
   const make = (vars: Change) =>
     void new MutationObserver(client, atOnceOptions(client, inBoth)).mutate(vars).catch(() => {});
@@ -275,7 +278,7 @@ it("leaves a list that was marked to be read again marked", async () => {
   await client.invalidateQueries({ queryKey: idle });
   const both: AtOnce<Change, void> = {
     ...options,
-    shows: (vars) => options.shows(vars).map((s) => ({ ...s, queryKey: idle })),
+    shows: (vars, read) => options.shows(vars, read).map((s) => ({ ...s, queryKey: idle })),
   };
   void new MutationObserver(client, atOnceOptions(client, both)).mutate({ id: "a", work: true }).catch(() => {});
   expect(client.getQueryData<Machine[]>(idle)?.[0]?.work).toBe(true);
@@ -303,4 +306,37 @@ it("has what the earlier change did in the server's copy when the next one is se
   await settle();
   // Neither its own change nor one that was refused.
   expect(sees).toEqual([machine("a"), machine("a", { work: true }), machine("a", { work: true })]);
+});
+
+it("works a change that depends on the data out again as it is sent, without one that was refused", async () => {
+  const notes: string[] = [];
+  // Sets the note to what it was with a letter more.
+  const longer: AtOnce<{ letter: string }, void> = {
+    save: ({ letter }) => options.save({ id: "a", note: notes.find((n) => n.endsWith(letter))! }),
+    shows: ({ letter }, read) => {
+      const note = read<Machine[]>(KEY)!.find((m) => m.id === "a")!.note + letter;
+      notes.unshift(note);
+      return options.shows({ id: "a", note }, read);
+    },
+    dependsOnData: true,
+    order: () => "a",
+    failed,
+  };
+  const add = (letter: string) =>
+    void new MutationObserver(client, atOnceOptions(client, longer)).mutate({ letter }).catch(() => {});
+  add("x");
+  add("y");
+  add("z");
+  expect(shown()?.note).toBe("xyz");
+  await settle();
+  sent[0]!.answer.reject(new Error("no"));
+  await settle();
+  expect(shown()?.note).toBe("yz");
+  expect(sent[1]!.vars.note).toBe("y");
+  sent[1]!.answer.resolve();
+  await settle();
+  expect(sent[2]!.vars.note).toBe("yz");
+  sent[2]!.answer.resolve();
+  await settle();
+  expect(shown()?.note).toBe("yz");
 });

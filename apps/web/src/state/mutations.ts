@@ -579,8 +579,8 @@ export function useSetSailScope(projectId: string | null, onRejected?: () => voi
 }
 
 /**
- * Saves the scope writes an edit in the Where it runs widget came to (see `sailWhere.ts` in contracts), one PUT
- * each, in order. A scope's mode and config go in one PUT, and config keys merge over the scope's latest saved config
+ * Saves the scope writes an edit in the Where it runs widget comes to (see `sailWhere.ts` in contracts), one PUT
+ * each, in order. They are worked out as it is sent, from what the server has. A scope's mode and config go in one PUT, and config keys merge over the scope's latest saved config
  * (the server replaces it whole), as `useSetSailScope` does. If one is refused the ones before it stay: what the server
  * kept is read again.
  */

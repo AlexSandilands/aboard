@@ -9,6 +9,7 @@ import {
   type ModelChoice,
   type OperationSettings,
   type TaskDetail,
+  type TaskPrReviewers,
 } from "@repo/contracts";
 import { CheckIcon, ChevronDownIcon, MinusIcon, PlusIcon, XIcon } from "lucide-react";
 import { entryFor } from "~/components/sail/sail.logic";
@@ -20,15 +21,13 @@ import { Button } from "~/components/ui/button";
 import { Popover, PopoverPopup, PopoverTrigger } from "~/components/ui/popover";
 import { cn } from "~/lib/utils";
 import { useSailEpicScope, useSailOverview, useSailScope, useOperationSettings } from "~/state/queries";
-import type { PrReviewersEdit } from "~/state/taskWrites";
 import {
-  changePrReviewerModels,
   offersCount,
-  pickedAt,
   prReviewersLabel,
   prReviewersMode,
   stepPrReviewersCount,
   switchPrReviewersMode,
+  type PrReviewersChange,
   type PrReviewersMode,
 } from "./prReviewers.logic";
 
@@ -53,7 +52,7 @@ export function PrReviewersControl({
   onChange,
 }: {
   task: TaskDetail;
-  onChange: (edit: PrReviewersEdit) => void;
+  onChange: (change: PrReviewersChange) => void;
 }) {
   const settings = useOperationSettings("prReview");
   const automation = useSailOverview().data?.automations.find((a) => a.key === SAIL_REVIEW_PRS);
@@ -70,9 +69,7 @@ export function PrReviewersControl({
   const running = resolvePrReviewers(task, config);
   const value = task.prReviewers ?? null;
   const mode = prReviewersMode(value);
-  const set = (next: TaskDetail["prReviewers"]) => onChange(() => next ?? null);
-  const changeModels = (change: Parameters<typeof changePrReviewerModels>[1]) =>
-    onChange((current) => changePrReviewerModels(current, change));
+  const set = (next: TaskPrReviewers | null) => onChange({ kind: "value", value: next });
   const on = running.map((r) => reviewerOn(r.model, settings));
   const modes: Array<{ value: PrReviewersMode; label: string; detail: string }> = [
     {
@@ -194,16 +191,14 @@ export function PrReviewersControl({
                     variant="row"
                     leading={<span className="w-2.5 text-2xs text-muted-foreground tabular-nums">{index + 1}</span>}
                     className="flex-1"
-                    onChange={(next) =>
-                      changeModels({ kind: "set", picked: pickedAt(value.models, index), model: next ?? INHERIT })
-                    }
+                    onChange={(next) => onChange({ kind: "set", index, model: next ?? INHERIT })}
                   />
                   {value.models.length > 1 ? (
                     <Button
                       size="icon-micro"
                       variant="ghost"
                       aria-label={`Remove PR reviewer ${index + 1}`}
-                      onClick={() => changeModels({ kind: "remove", picked: pickedAt(value.models, index) })}
+                      onClick={() => onChange({ kind: "remove", index })}
                     >
                       <XIcon />
                     </Button>
@@ -214,7 +209,7 @@ export function PrReviewersControl({
                 <button
                   type="button"
                   className={cn(MENU_ROW, "text-muted-foreground hover:text-foreground")}
-                  onClick={() => changeModels({ kind: "add", model: INHERIT })}
+                  onClick={() => onChange({ kind: "add", model: INHERIT })}
                 >
                   <PlusIcon aria-hidden className="size-3.5" />
                   Add reviewer

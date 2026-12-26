@@ -35,6 +35,7 @@ import {
 } from "~/components/settings/agents/machineProviders.logic";
 import {
   keepPreviousData,
+  type MutationOptions,
   type QueryClient,
   useMutation,
   useQueries,
@@ -361,18 +362,19 @@ export function useProjectChecklist(projectId: string) {
 }
 
 /**
- * Starts something the checklist shows. The route answers with the whole view, which can be older than an edit saved
- * meanwhile, so it is read again instead; the button is busy until then.
+ * Starts something the checklist shows: proposing checks, or running them. The route answers with the whole view, which
+ * can be older than an edit saved meanwhile, so it is read again instead; the button is busy until then.
  */
-function useChecklistMutation(projectId: string, action: "generate" | "run", failure: string) {
-  const client = useQueryClient();
-  return useMutation({
-    mutationFn: () =>
-      api<ProjectChecklistView>(`/api/projects/${enc(projectId)}/checklist/${action}`, { method: "POST" }),
-    onSuccess: () => readChecklist(client, projectId),
-    onError: failed(failure),
-  });
-}
+export const checklistActionOptions = (
+  client: QueryClient,
+  projectId: string,
+  action: "generate" | "run",
+): MutationOptions<ProjectChecklistView> => ({
+  mutationFn: () =>
+    api<ProjectChecklistView>(`/api/projects/${enc(projectId)}/checklist/${action}`, { method: "POST" }),
+  onSuccess: () => readChecklist(client, projectId),
+  onError: failed(action === "run" ? "Couldn't run the checks" : "Couldn't propose checks"),
+});
 
 /** Reads the checklist again, giving up a read that began before this. */
 const readChecklist = (client: QueryClient, projectId: string) =>
@@ -420,10 +422,10 @@ export const checklistWrite = (
 });
 
 export const useProposeProjectChecklist = (projectId: string) =>
-  useChecklistMutation(projectId, "generate", "Couldn't propose checks");
+  useMutation(checklistActionOptions(useQueryClient(), projectId, "generate"));
 
 export const useRunProjectChecks = (projectId: string) =>
-  useChecklistMutation(projectId, "run", "Couldn't run the checks");
+  useMutation(checklistActionOptions(useQueryClient(), projectId, "run"));
 
 // --- Each machine's agent CLIs, their models and plan limits (docs/features/plan-limits.md) ---
 

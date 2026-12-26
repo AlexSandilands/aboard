@@ -45,8 +45,14 @@ export function withValues<T extends object>(item: T, patch: { [K in keyof T]?: 
 export const changeItem = <T extends { id: string }>(items: T[], id: string, change: (item: T) => T): T[] =>
   items.map((item) => (item.id === id ? change(item) : item));
 
+/** Reads a query as it was before a change: what the server last said, with only the changes made earlier. */
+// oxlint-disable-next-line typescript/no-unnecessary-type-parameters -- names what the key holds, as getQueryData does
+export type ReadBefore = <T>(queryKey: QueryKey) => T | undefined;
+
 interface Write {
   shows: Shown[];
+  /** Works `shows` out again, for one that depends on the changes before it. */
+  ask: ((read: ReadBefore) => Shown[]) | null;
   /** The queries that got data from the server while this was being saved, by hash. */
   answered: Set<string>;
 }
@@ -74,8 +80,8 @@ const changeIn = (write: Write, query: Query, data: unknown): unknown =>
 class Overlay {
   private readonly writes = new Set<Write>();
   private readonly copies = new Map<string, Copy>();
-  /** For each `order`: when its last request is over, and what says so of each one, oldest first. */
-  private readonly lines = new Map<string, { over: Promise<void> | null; ends: (() => void)[] }>();
+  /** For each `order`: when its last request is over, what says so of each one, and the writes, oldest first. */
+  private readonly lines = new Map<string, { over: Promise<void> | null; ends: (() => void)[]; writes: Write[] }>();
   /** The cache changes because of us, which isn't news from the server. */
   private showing = false;
 
@@ -84,9 +90,10 @@ class Overlay {
   }
 
   /** Shows a write in every query it is about, before it is sent. */
-  begin(shows: Shown[]): Write {
-    const write: Write = { shows, answered: new Set() };
+  begin(order: string, ask: (read: ReadBefore) => Shown[], again: boolean): Write {
+    const write: Write = { shows: ask(this.before(null)), ask: again ? ask : null, answered: new Set() };
     this.writes.add(write);
+    this.lineOf(order).writes.push(write);
     for (const query of this.queriesOf(write)) {
       if (query.state.data !== undefined) this.show(this.copyOf(query));
     }
@@ -127,18 +134,65 @@ class Overlay {
 
   /** Sends one request at a time for each `order`, the first at once. The next waits for `next`. */
   inOrder<T>(order: string, send: () => Promise<T>): Promise<T> {
-    const line = this.lines.get(order) ?? { over: null, ends: [] };
+    const line = this.lineOf(order);
     const before = line.over;
     line.over = new Promise((resolve) => line.ends.push(resolve));
-    this.lines.set(order, line);
-    return before ? before.then(send) : send();
+    const sendNow = () => {
+      this.askAgain(line.writes);
+      return send();
+    };
+    return before ? before.then(sendNow) : sendNow();
+  }
+
+  /**
+   * Has the writes of one order say again where they show, none of them being sent yet: one before them may have been
+   * refused, or the data changed by somebody else. The first of them now reads only what the server has.
+   */
+  private askAgain(writes: readonly Write[]): void {
+    const changed = new Set<Query>();
+    for (const write of writes) {
+      if (!write.ask) continue;
+      const before = this.queriesOf(write);
+      write.shows = write.ask(this.before(write));
+      for (const query of [...before, ...this.queriesOf(write)]) changed.add(query);
+    }
+    for (const query of changed) {
+      if (query.state.data === undefined) continue;
+      const copy = this.copyOf(query);
+      this.show(copy);
+      this.tidy(copy);
+    }
+  }
+
+  /** Reads queries with the writes made before this one in them, or all of them for one still to begin. */
+  private before(write: Write | null): ReadBefore {
+    const writes = [...this.writes];
+    const earlier = write ? writes.slice(0, writes.indexOf(write)) : writes;
+    // oxlint-disable-next-line typescript/no-unnecessary-type-parameters -- as ReadBefore has it
+    return <T>(queryKey: QueryKey) => {
+      const query = this.client.getQueryCache().find({ queryKey, exact: true });
+      const server = this.serverCopy(queryKey);
+      if (!query || server === undefined) return undefined;
+      return earlier.reduce<unknown>((data, other) => changeIn(other, query, data), server) as T;
+    };
+  }
+
+  private lineOf(order: string) {
+    let line = this.lines.get(order);
+    if (!line) {
+      line = { over: null, ends: [], writes: [] };
+      this.lines.set(order, line);
+    }
+    return line;
   }
 
   /** The oldest request of this order is over, and the server's copy says how it went. */
   next(order: string): void {
     const line = this.lines.get(order);
-    line?.ends.shift()?.();
-    if (line?.ends.length === 0) this.lines.delete(order);
+    if (!line) return;
+    line.writes.shift();
+    line.ends.shift()?.();
+    if (line.writes.length === 0) this.lines.delete(order);
   }
 
   /** What the server last said of a query, without what is still being saved. */
@@ -275,8 +329,13 @@ function overlayOf(client: QueryClient): Overlay {
 /** How one kind of change is saved, and what it shows until the server has it. */
 export interface AtOnce<Vars, Result> {
   save: (vars: Vars) => Promise<Result>;
-  /** Where the change shows, asked for at the click. */
-  shows: (vars: Vars) => Shown[];
+  /** Where the change shows, asked for at the click. `read` gives the data it is made to. */
+  shows: (vars: Vars, read: ReadBefore) => Shown[];
+  /**
+   * What the change is depends on the data, so `shows` is asked again as it is sent, and whenever one before it in the
+   * same order has been: by then `read` has only what the server has, and `save` sends what came of that.
+   */
+  dependsOnData?: boolean;
   /** Changes with the same order reach the server one after another, as they were made: name what they change. */
   order: (vars: Vars) => string;
   /** The server has it. Its events refetch what is shown, so this is for what no event covers. */
@@ -288,13 +347,13 @@ export interface AtOnce<Vars, Result> {
 /** The mutation for a switch, a choice or a number: it shows its new value inside `mutate`, and goes back if it fails. */
 export function atOnceOptions<Vars, Result>(
   client: QueryClient,
-  { save, shows, order, saved, failed }: AtOnce<Vars, Result>,
+  { save, shows, dependsOnData = false, order, saved, failed }: AtOnce<Vars, Result>,
 ): MutationOptions<Result, Error, Vars, Write> {
   const overlay = overlayOf(client);
   return {
     mutationFn: (vars) => overlay.inOrder(order(vars), () => save(vars)),
     // Not async: the cache has to change inside mutate(), or the control moves back for a moment.
-    onMutate: (vars) => overlay.begin(shows(vars)),
+    onMutate: (vars) => overlay.begin(order(vars), (read) => shows(vars, read), dependsOnData),
     // Here rather than in mutate()'s options: those only run for the latest call.
     onSuccess: (result, vars, write) => {
       overlay.saved(write);

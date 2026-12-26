@@ -4,8 +4,10 @@ import {
   projectState,
   stateOf,
   modeToBe,
+  type SailAutomation,
   type SailConfig,
   type SailMode,
+  type SailScopeEntry,
   type WhereInput,
   type WhereProject,
   type WhereState,
@@ -26,6 +28,26 @@ export interface ReviewPrsScopes {
   input: WhereInput;
   board: SailConfig;
   projects: Readonly<Record<string, SailConfig>>;
+}
+
+/** The same from the scopes' entries, `null` being the board's; null while one isn't loaded. */
+export function reviewPrsScopes(
+  automation: Pick<SailAutomation, "key" | "defaults">,
+  input: WhereInput,
+  entriesAt: (projectId: string | null) => readonly SailScopeEntry[] | undefined,
+): ReviewPrsScopes | null {
+  const configAt = (id: string | null) => {
+    const entries = entriesAt(id);
+    return entries && (entries.find((e) => e.automation === automation.key)?.config ?? {});
+  };
+  const board = configAt(null);
+  const projects: Record<string, SailConfig> = {};
+  for (const { id } of input.projects) {
+    const config = configAt(id);
+    if (!config) return null;
+    projects[id] = config;
+  }
+  return board ? { input, board: { ...automation.defaults, ...board }, projects } : null;
 }
 
 /** What one edit does at one scope. A config key set to undefined is removed, so the scope follows the board again. */
