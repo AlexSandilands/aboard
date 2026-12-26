@@ -5,7 +5,7 @@ Board task: #177.
 Agents run with prompts and skills the user chose: the review and planning skills in Settings, the skills chosen in
 built-in automations' settings, custom automations' prompts and the skills those name. An agent that sees one of them
 mislead agents or waste their time can suggest a rewrite, with its reasons and evidence. The user sees a diff in Settings and accepts or rejects it. Nothing is
-written without the user. It is built for the [Improve automations](#the-improve-automation) built-in, but any agent can use it.
+written without the user. It is built for the [Dream](#dream) built-in, but any agent can use it.
 
 User-facing: [guide/settings.md](../guide/settings.md#suggested-changes).
 
@@ -91,15 +91,18 @@ Suggestions are backed up (`suggestions.json`), so a restore keeps the ones the 
 this version can't read (an old board's suggestion to a built-in skill by its retired `builtin:` key) is left out of
 every read: nothing could apply it.
 
-### The Improve automation
+### Dream
 
 `improve_automations` (`apps/server/src/sail/automations/improveAutomations.ts`, #133) is the built-in agent
-that writes suggestions on a schedule. User-facing: [guide/sail.md](../guide/sail.md#improve-automations);
+that writes suggestions on a schedule. It was called Improve automations until #524. People read the new name
+(`SAIL_IMPROVE_TITLE`, `contracts/improveSkill.ts`), also in place of its runs' actor (`actorTitle`); the key, the
+`improve` operation, `sailImprove`, the dedupe keys, the actor and the settings row ids kept the old one, as saved
+boards have them. User-facing: [guide/sail.md](../guide/sail.md#dream);
 how it runs as an automation: [sail.md](sail.md#automations).
 
 - **Opt-in, per automation.** It reviews only the automations the user switched **Let machines suggest
   improvements** on for, on each one's page (Settings › Automations). The switch is off by default and is there for every
-  automation that starts an agent, built-in or custom (`improvable` in `services/sail.ts`; not Improve itself). The
+  automation that starts an agent, built-in or custom (`improvable` in `services/sail.ts`; not Dream itself). The
   keys are one board setting, `sailImprove` (`SAIL_IMPROVE_KEY`, backed up with the other exported settings), read
   through `SailService.improveOptIns`; a deleted custom automation drops out. `PUT /api/sail/improve/:automation`
   sets it, and `SailAutomation.improve` says it (null for one it can't learn from).
@@ -108,7 +111,7 @@ how it runs as an automation: [sail.md](sail.md#automations).
   count, so switching it on never backfills. Then it makes one candidate for each machine whose real runs of an
   opted-in automation in the project worked on it within `lookBackDays` (`SailService.machinesThatRan`: a run sent
   there, replayed from there, or gone there with its task), keyed `improve:<projectId>:<machineId>:<slot stamp>`,
-  with that machine in its data. A machine that ran none costs nothing, and one Improve run at a time goes to each.
+  with that machine in its data. A machine that ran none costs nothing, and one Dream run at a time goes to each.
 - **On that machine, and no other.** Cortex sends each run to its candidate's machine (`cloudPlacement`, via
   `improveMachineOf` and `namedWorkMachine`), where it waits, unrecorded, while that machine can't take it; it never
   goes to another. Its prompt names the machine and the opted-in automations it ran there, and its handover is that
@@ -130,6 +133,13 @@ how it runs as an automation: [sail.md](sail.md#automations).
   skill, and which otherwise proposed nothing without saying so. A skill chosen in the `skill` field is read from the
   board's skills (`improveSkillText`) and sent instead; when the board holds none of that name, the run fails
   (`status: failed`) with an error naming the skill rather than running without rules.
+- **It compares the texts.** Besides what went wrong in the runs, the skill has it look for passages that repeat,
+  contradict or are out of date. For that the prompt carries the current text of every target the run may change
+  (`improveTexts`, the same rule as `improveTargetAllowed`), quoted as data. Whole texts only, `IMPROVE_TEXTS_MAX`
+  characters in all; one that doesn't fit is named, for the agent to read with `get_editable_prompt`. A removal is a
+  change like any other, shown as a diff.
+- **No evidence, no suggestion.** `suggest` refuses a Dream run's suggestion with empty `evidence` (VALIDATION), so it
+  replaces nothing, notifies nobody and the agent can put it right. Other agents may leave it out.
 - **Tools.** Task-less, headless, read-only and `untrustedInput`, like Orchestrate, served only the board tools in
   `IMPROVE_BOARD_TOOLS` as its [run tools](sail.md#run-tools)' board slice: reads, `get_session_transcript`, the
   three suggestion tools and `request_attention`. No other tool is served, so a tool the board adds is out until it is
@@ -180,7 +190,7 @@ how it runs as an automation: [sail.md](sail.md#automations).
 | Let agents edit skill files directly                | Changes nobody reviewed, to text that steers every later agent                                 |
 | An MCP tool to accept                               | Deciding is the user's; an agent accepting its own suggestion defeats the point                |
 | Edit the built-in skills in place (a stored override) | The built-ins ship with the board and change with it; a separate skill of the user's is theirs, and every machine gets it |
-| One Improve run per project over every machine's runs | Each machine's owner shares its own sessions (Share session history); a run per machine reads only what that machine did |
+| One Dream run per project over every machine's runs | Each machine's owner shares its own sessions (Share session history); a run per machine reads only what that machine did |
 | Review every automation's runs                       | Each review costs the user a decision; they choose which automations are worth it            |
 
 ## Code map

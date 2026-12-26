@@ -1000,8 +1000,8 @@ The server starts no agent and runs no command itself. `sail/placement.ts` sorts
 - Merge ready PRs merges here, through the [app](#merging-on-the-server), a task that runs on a machine too. A task taken
   back by force from a machine that was away doesn't wait for that machine to let go: it holds no copy, and only a new Any
   machine pick keeps off it until it answers ([Fleet](fleet.md#taking-a-task-back)).
-- Improve automations sends a run to each machine that ran an automation the user opted in, which reads only that
-  machine's runs and sessions ([Suggestions](suggestions.md#the-improve-automation)).
+- Dream sends a run to each machine that ran an automation the user opted in, which reads only that
+  machine's runs and sessions ([Suggestions](suggestions.md#dream)).
 
 ### Work without a task
 

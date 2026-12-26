@@ -40,7 +40,7 @@ export const SAIL_TASK_SESSIONS = "task_sessions";
 /** The automation that archives tasks and epics that have been Done a while. */
 export const SAIL_AUTO_ARCHIVE = "auto_archive";
 
-/** The weekly agent that audits how agents did and suggests rewrites of the prompts and skills they run with. */
+/** The weekly agent that audits how agents did and suggests rewrites of the prompts and skills they run with, shown as Dream (`SAIL_IMPROVE_TITLE`). */
 export const SAIL_IMPROVE = "improve_automations";
 
 /** How an Unstick note and run summary open for a task gone quiet; board_logbook tells the two kinds apart by it. */
@@ -326,8 +326,8 @@ export const SailAutomation = z.object({
   /** Every field's value when no scope sets it. */
   defaults: SailConfig,
   /**
-   * Whether the user let Improve automations review its runs on each machine and suggest changes to its prompt and
-   * skills (off until switched on); null for one it can't learn from: it starts no agent, or it is Improve itself.
+   * Whether the user let Dream review its runs on each machine and suggest changes to its prompt and
+   * skills (off until switched on); null for one it can't learn from: it starts no agent, or it is Dream itself.
    */
   improve: z.boolean().nullable().default(null),
 });

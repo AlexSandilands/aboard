@@ -1,4 +1,4 @@
-import type { SuggestionStatus, SuggestionView } from "@repo/contracts";
+import { actorTitle, type SuggestionStatus, type SuggestionView } from "@repo/contracts";
 import { useMemo, useState } from "react";
 import { Markdown } from "~/components/markdown/Markdown";
 import { useTaskLinks } from "~/components/markdown/useTaskLinks";
@@ -64,7 +64,6 @@ function OpenSuggestion({ suggestion: s, taskLinks }: { suggestion: SuggestionVi
   const accept = useAcceptSuggestion();
   const reject = useRejectSuggestion();
   const [full, setFull] = useState(false);
-  const needsComputer = s.target.kind === "skill";
   // It changes one of Sail's automations, which takes a device that can manage Cortex.
   const manages = useManageState();
   const refused = manages !== "yes" && s.target.kind === "automation";
@@ -81,13 +80,13 @@ function OpenSuggestion({ suggestion: s, taskLinks }: { suggestion: SuggestionVi
   return (
     <SettingsRow
       title={s.title}
-      description={`Suggested by ${s.actor} ${formatRelativeTimeLabel(s.createdAt)}`}
+      description={`Suggested by ${actorTitle(s.actor)} ${formatRelativeTimeLabel(s.createdAt)}`}
       control={
         <div className="flex items-center gap-1.5">
           <Button size="xs" variant="outline" disabled={busy} onClick={() => reject.mutate(s.id)}>
             Reject
           </Button>
-          <Button size="xs" disabled={busy || s.current !== "same" || needsComputer} onClick={onAccept}>
+          <Button size="xs" disabled={busy || s.current !== "same"} onClick={onAccept}>
             {s.builtin ? "Save as my own skill" : "Accept"}
           </Button>
         </div>
@@ -248,7 +247,7 @@ function DecidedSuggestion({ suggestion: s }: { suggestion: SuggestionView }) {
         </span>
       }
       description={[
-        `Suggested by ${s.actor}`,
+        `Suggested by ${actorTitle(s.actor)}`,
         s.resolvedBy ? `${status.label.toLowerCase()} by ${s.resolvedBy} ${formatRelativeTimeLabel(when)}` : null,
       ]
         .filter(Boolean)

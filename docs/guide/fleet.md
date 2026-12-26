@@ -296,7 +296,7 @@ its panel says where it is: **On devbox**.
   owns the machine can also keep them there whatever the board says: `aboard-server share-sessions off` on the machine
   (`on` shares them again, and with no argument it says how both switches are). Nothing on the board can turn that
   one back on, and its settings then say it is off on the machine. Either switch stops its transcripts being read from
-  elsewhere, Improve runs included; the board still gets each session's status, title and token counts.
+  elsewhere, Dream runs included; the board still gets each session's status, title and token counts.
 - **New Claude Code, Codex or Antigravity sessions** from the hand-off menu start on the machine, in `tmux`, so they
   keep going with no terminal open; attach to them on the machine. They need `tmux` and the CLI installed there. The
   hand-off menu shows a session that can't open there greyed, with what's missing and a link to the machine's settings.
