@@ -470,11 +470,12 @@ export interface CreateTaskOptions {
   number?: { prefix: string; number: number };
 }
 
-/** When a snapshot was read, for one that came back later than it was asked for (a machine's answer, T3's poll). */
+/** When a snapshot was read, for one that came back later than it was asked for (a machine's answer, T3's poll, a PR's read). */
 export interface SnapshotRead {
   /**
    * When the read was asked for: stored as the link's `syncedAt`, so a word asked before a run ended counts as before it
-   * however late it is stored (liveAgentLinks). A read asked before the one stored already is dropped.
+   * however late it is stored (liveAgentLinks). A read asked before the one stored already is dropped. A PR's head and
+   * changes (`headSeenAt`, `PrChanges`) are stamped as the read is stored all the same.
    */
   readAt?: string;
   /** The machine it was read on, by its instance id: dropped when the session or thread is linked on another since. */

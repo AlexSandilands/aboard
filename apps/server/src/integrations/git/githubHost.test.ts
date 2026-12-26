@@ -99,6 +99,7 @@ function fakeServices(links: TaskLink[], settings: Partial<AppSettings> = {}, ta
         if (!link) throw new AppError("NOT_FOUND", id);
         return link;
       },
+      readStamp: () => new Date().toISOString(),
       setSnapshot: (id, snapshot) => void snapshots.set(id, snapshot),
     },
     tasks: { summary: () => ({ status: taskStatus }) as ReturnType<GithubServices["tasks"]["summary"]> },

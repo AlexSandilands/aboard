@@ -69,6 +69,8 @@ function setup(
   const behaviour: Behaviour = opts.behaviour ?? {};
   const h = createTestHarness({ integrations: { automations: [startPlanned, ...(opts.alsoBuiltIn ?? [])] } });
   const s = h.services;
+  // One at a time, so what holds the next start back shows with two tasks.
+  s.sail.updateEngine({ maxConcurrent: 1 });
   const runner: Runner = {
     start: (request, update = () => {}) => {
       requests.push(request);
@@ -494,6 +496,25 @@ describe("start planned tasks: limits", () => {
     }
   });
 
+  it("starts as many as the machine's own limit allows, under or over the one for every machine", async () => {
+    const { machineCap, machine, s, task, pass, requests, turnOn, thread } = setup();
+    s.sail.updateEngine({ maxConcurrent: 5 });
+    const tasks = Array.from({ length: 8 }, (_, n) => task(`Task ${n}`));
+    turnOn();
+    machineCap(2);
+    await pass();
+    await pass();
+    expect(requests).toHaveLength(2);
+    // Without its own number it goes by the one for every machine.
+    s.sail.setMachineLimits(machine.id, { reset: true });
+    await pass();
+    await pass();
+    expect(requests).toHaveLength(5);
+    thread(tasks[0]!.id, "idle");
+    await pass();
+    expect(requests).toHaveLength(6);
+  });
+
   it("keeps counting a working thread whose task was turned manual", async () => {
     const { s, task, pass, requests, turnOn, thread } = setup();
     const a = task("A");
@@ -530,6 +551,83 @@ describe("start planned tasks: limits", () => {
     s.tasks.move(c, { status: "review" }, "agent");
     await pass();
     expect(requests).toHaveLength(3);
+  });
+
+  it("frees the slot of an agent that only waits on its open PR, though its thread still watches it", async () => {
+    const { machine, machineCap, s, task, pass, requests, turnOn, thread } = setup();
+    const a = task("A");
+    const b = task("B");
+    turnOn();
+    machineCap(1);
+    await pass();
+    expect(requests.map((r) => r.run.taskId)).toEqual([a.id]);
+    const taken = () => machineWorkingAgents(s, machine.id, new Date());
+    const pr = s.links.add(a.id, { value: "https://github.com/acme/app/pull/7" }, "agent");
+    const prIs = (state: "open" | "draft") =>
+      s.links.setSnapshot(pr.id, {
+        state,
+        title: "A",
+        checks: "pending",
+        reviewDecision: null,
+        mergeable: "unknown",
+        headRef: "feat/a",
+        updatedAt: null,
+      });
+    // At work on subagents with its PR open early: the task isn't in Review.
+    prIs("open");
+    thread(a.id, "waiting");
+    expect(taken()).toBe(1);
+    // In Review, but the PR isn't out for review yet, or a local round is still going.
+    s.tasks.move(a.id, { status: "review" }, "agent");
+    prIs("draft");
+    expect(taken()).toBe(1);
+    prIs("open");
+    s.reviews.openRound(a.id, { trigger: "manual", actor: "agent" });
+    expect(taken()).toBe(1);
+    await pass();
+    expect(requests).toHaveLength(1);
+    s.reviews.submit(a.id, { findings: [] }, "reviewer");
+    // Working again, or asking the user something, takes it back.
+    for (const status of ["working", "input", "approval"] as const) {
+      thread(a.id, status);
+      expect(taken()).toBe(1);
+    }
+    thread(a.id, "waiting");
+    expect(taken()).toBe(0);
+    await pass();
+    expect(requests.map((r) => r.run.taskId)).toEqual([a.id, b.id]);
+  });
+
+  it("goes by the task's auto-review for whether a waiting agent has another local round to come", async () => {
+    const { machine, machineCap, s, task, pass, turnOn, thread } = setup();
+    const a = task("A");
+    turnOn();
+    machineCap(1);
+    await pass();
+    const taken = () => machineWorkingAgents(s, machine.id, new Date());
+    s.tasks.update(a.id, { autoReview: false }, "user");
+    s.tasks.move(a.id, { status: "review" }, "agent");
+    const pr = s.links.add(a.id, { value: "https://github.com/acme/app/pull/7" }, "agent");
+    s.links.setSnapshot(pr.id, {
+      state: "open",
+      title: "A",
+      checks: "pending",
+      reviewDecision: null,
+      mergeable: "unknown",
+      headRef: "feat/a",
+      updatedAt: null,
+    });
+    thread(a.id, "waiting");
+    // A review asked for by hand, its finding fixed and rounds left: nobody opens the next one.
+    s.reviews.openRound(a.id, { trigger: "manual", actor: "user" });
+    expect(taken()).toBe(1);
+    s.reviews.submit(a.id, { findings: [{ severity: "major", title: "Off by one" }] }, "reviewer");
+    s.reviews.resolveFinding(a.id, "R1.1", { status: "fixed" }, "agent");
+    expect(s.tasks.summary(a.id).review).toMatchObject({ state: "fixed", round: 1 });
+    expect(taken()).toBe(0);
+    // With auto-review on, the next round is the board's to open, and the agent waits for it.
+    s.tasks.update(a.id, { autoReview: true }, "user");
+    expect(taken()).toBe(1);
   });
 
   it("doesn't let a failed task at the top of Planned use up the room of the tasks below it", async () => {

@@ -8,7 +8,9 @@ import {
 } from "@repo/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
+import { createRepos } from "../db/repos/index.ts";
 import { AppError } from "../errors.ts";
+import { SAIL_ENGINE_KEY } from "../services/sailKeys.ts";
 import { createTestHarness } from "../test/harness.ts";
 import { createSailEngine, RATE_LIMIT_FALLBACK_MS, type SailEngine } from "./engine.ts";
 import {
@@ -469,8 +471,27 @@ describe("preview", () => {
 });
 
 describe("limits", () => {
-  it("runs one agent at a time by default and picks the next up once it finishes", async () => {
+  it("runs five agents at once until the user chooses another number", async () => {
+    const { s, engine, task, runs } = setup();
+    for (let n = 2; n <= 6; n++) s.tasks.create({ projectId: task.projectId, title: `Task ${n}`, plan });
+    s.sail.setScope("board", null, AGENT, { mode: "on" });
+    await engine.pass();
+    expect(runs(AGENT)).toHaveLength(5);
+  });
+
+  it("keeps a stored number, one stored along with another setting too", () => {
+    const { s, db } = setup();
+    expect(s.sail.engine().maxConcurrent).toBe(5);
+    // As a server from before five stored them all when its user changed only the time limit.
+    createRepos(db).settings.set(SAIL_ENGINE_KEY, { maxConcurrent: 1, agentDefaults: { timeoutMinutes: 30 } });
+    expect(s.sail.engine().maxConcurrent).toBe(1);
+    s.sail.updateEngine({ agentDefaults: { timeoutMinutes: 45 } });
+    expect(s.sail.engine().maxConcurrent).toBe(1);
+  });
+
+  it("holds the next agent at the limit and picks it up once one finishes", async () => {
     const { s, engine, task, runs, started } = setup();
+    s.sail.updateEngine({ maxConcurrent: 1 });
     s.tasks.create({ projectId: task.projectId, title: "Two", plan });
     s.sail.setScope("board", null, AGENT, { mode: "on" });
     await engine.pass();
@@ -1015,6 +1036,100 @@ describe("events", () => {
 });
 
 describe("waking", () => {
+  /** A check that holds each of `waits` back until its time, asking for a pass then; `passes` are when it ran. */
+  function setupWaits(slowCheckMs = 0) {
+    vi.useFakeTimers({ now: Date.UTC(2026, 0, 5, 10) });
+    const start = Date.now();
+    const waits = new Set<number>();
+    const passes: number[] = [];
+    const waiting = defineAutomation({
+      key: "waiting",
+      title: "Waiting",
+      description: "Waits.",
+      needsAgent: false,
+      schema: z.object({}),
+      fields: [],
+      defaults: {},
+      check: ({ now, wakeAt }) => {
+        passes.push(now.getTime() - start);
+        for (const at of waits) wakeAt?.(start + at);
+        return [];
+      },
+      act: () => ({}),
+    });
+    const slow = defineAutomation({
+      key: "slow",
+      title: "Slow",
+      description: "Takes its time to check.",
+      needsAgent: false,
+      schema: z.object({}),
+      fields: [],
+      defaults: {},
+      check: async () => {
+        await new Promise((resolve) => setTimeout(resolve, slowCheckMs));
+        return [];
+      },
+      act: () => ({}),
+    });
+    const automations = slowCheckMs > 0 ? [slow, waiting] : [waiting];
+    const h = createTestHarness({ integrations: { automations } });
+    const engine = createSailEngine({
+      services: () => h.services,
+      bus: h.bus,
+      debounceMs: 5,
+      tickMs: 60_000,
+      log: { warn: () => {} },
+    });
+    engines.push(engine);
+    h.services.projects.create({ title: "Alpha", repository: "github.com/acme/alpha" });
+    for (const { key } of automations) h.services.sail.setScope("board", null, key, { mode: "on" });
+    return { engine, waits, passes };
+  }
+  afterEach(() => void vi.useRealTimers());
+
+  it("passes when each wait a check knows the end of is over, the earliest first, and still every minute", async () => {
+    const { engine, waits, passes } = setupWaits();
+    waits.add(42_000).add(10_000).add(75_000);
+    engine.start();
+    await vi.advanceTimersByTimeAsync(130_000);
+    // The start's own pass, each wait's end, and the ticks.
+    expect(passes).toEqual([expect.any(Number), 10_000, 42_000, 60_000, 75_000, 120_000]);
+    expect(passes[0]).toBeLessThanOrEqual(5);
+  });
+
+  it("passes again soon for a wait that ended while the pass judging it still ran", async () => {
+    const { engine, waits, passes } = setupWaits(300);
+    waits.add(150);
+    engine.start();
+    await vi.advanceTimersByTimeAsync(10_000);
+    // The first started before the wait's end, so it held it back; the second is the last.
+    expect(passes).toHaveLength(2);
+    expect(passes[0]).toBeLessThan(150);
+    expect(passes[1]).toBeGreaterThanOrEqual(300);
+  });
+
+  it("asks for nothing at a time that has passed, or once the engine stopped", async () => {
+    const { engine, waits, passes } = setupWaits();
+    waits.add(-1_000).add(20_000);
+    engine.start();
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(passes).toHaveLength(1);
+    engine.stop();
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(passes).toHaveLength(1);
+  });
+
+  it("passes soon when woken, once for a run of wakes", async () => {
+    const { engine, passes } = setupWaits();
+    engine.start();
+    await vi.advanceTimersByTimeAsync(10_000);
+    engine.wake();
+    engine.wake();
+    await vi.advanceTimersByTimeAsync(10);
+    expect(passes).toHaveLength(2);
+    expect(passes[1]).toBe(10_005);
+  });
+
   it("tells the held tasks' freshness the board woke when its passes stop for longer than two ticks", async () => {
     let at = Date.UTC(2026, 0, 5, 10);
     const woke: Date[] = [];
