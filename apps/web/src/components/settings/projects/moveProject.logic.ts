@@ -7,6 +7,7 @@ import type {
   ProjectMoveResult,
   ProjectMoveTo,
 } from "@repo/contracts";
+import { rowOf, type FoldedRow } from "../shell/foldedList.logic";
 
 /*
  * Moving a project to another board of the server (docs/features/project-moves.md): which boards it can go to, what the
@@ -85,10 +86,11 @@ export const requiredInto = (preview: ProjectMovePreview | undefined): string | 
 
 export interface PreviewNote {
   title: string;
-  items: string[];
+  /** What it is about, behind the title; none where that says it all. */
+  rows: FoldedRow[];
 }
 
-/** What else the move does, each with what it is about; empty parts are left out. */
+/** What else the move does, each with how many and what it is about; empty parts are left out. */
 export function previewNotes(preview: ProjectMovePreview): PreviewNote[] {
   const board = preview.to ? `“${preview.to.name}”` : "the new board";
   const Board = preview.to ? board : "The new board";
@@ -98,40 +100,43 @@ export function previewNotes(preview: ProjectMovePreview): PreviewNote[] {
         preview.renumbered.length === 1
           ? `1 of them gets a new number: ${board} has used its number already.`
           : `${preview.renumbered.length} of them get new numbers: ${board} has used theirs already.`,
-      items: preview.renumbered.map((task) => `${task.from} ${task.title} → ${task.to}`),
+      rows: preview.renumbered.map((task) => ({ number: `${task.from} → ${task.to}`, title: task.title })),
     },
     {
       title: `${count(preview.lostLinks.length, "link")} to tasks of other projects ${preview.lostLinks.length === 1 ? "is" : "are"} dropped.`,
-      items: preview.lostLinks.map(
-        (link) => `${link.task} ${linkVerb[link.kind]} ${link.other} (${link.otherProject})`,
-      ),
+      rows: preview.lostLinks.map((link) => ({
+        ...rowOf(`${link.task} ${linkVerb[link.kind]} ${link.other}`),
+        detail: link.otherProject,
+      })),
     },
     {
       title: `${count(preview.sailFlagsOff.length, "task")} ${preview.sailFlagsOff.length === 1 ? "loses its" : "lose their"} Sail flag, with a blocker that isn't done.`,
-      items: preview.sailFlagsOff,
+      rows: preview.sailFlagsOff.map(rowOf),
     },
     {
       title: `${count(preview.takenBack.length, "task")} that machines hold ${preview.takenBack.length === 1 ? "is" : "are"} taken back first.`,
-      items: preview.takenBack,
+      rows: preview.takenBack.map(rowOf),
     },
     {
-      title: `${Board} is given what it doesn't have.`,
-      items: preview.copied.labels.length ? [`Label colours: ${preview.copied.labels.join(", ")}`] : [],
-    },
-    {
-      title: `Switched off there until you turn ${preview.switchedOff.recurring + preview.switchedOff.switches === 1 ? "it" : "them"} on.`,
-      items: [
-        ...(preview.switchedOff.recurring ? [count(preview.switchedOff.recurring, "recurring task")] : []),
-        ...(preview.switchedOff.switches ? [count(preview.switchedOff.switches, "Sail switch", "Sail switches")] : []),
-      ],
+      title: `${Board} is given ${count(preview.copied.labels.length, "label colour")} it doesn't have.`,
+      rows: preview.copied.labels.map((title) => ({ title })),
     },
   ];
-  const shown = notes.filter((note) => note.items.length > 0);
+  const shown = notes.filter((note) => note.rows.length > 0);
+  const { recurring, switches } = preview.switchedOff;
+  if (recurring + switches > 0) {
+    const off = listed([
+      recurring ? count(recurring, "recurring task") : null,
+      switches ? count(switches, "Sail switch", "Sail switches") : null,
+    ]);
+    const one = recurring + switches === 1;
+    shown.push({ title: `${off} ${one ? "is" : "are"} off there until you turn ${one ? "it" : "them"} on.`, rows: [] });
+  }
   if (preview.missingImages > 0) {
     const one = preview.missingImages === 1;
     shown.push({
       title: `${count(preview.missingImages, "image")} ${one ? "has" : "have"} no file here, and ${one ? "moves" : "move"} without one.`,
-      items: [],
+      rows: [],
     });
   }
   return shown;
@@ -153,10 +158,20 @@ export function resultLine(result: ProjectMoveResult): string {
   return `Moved ${count(result.tasks, "task")} to “${result.board.name}”${renumbered}.${missing}`;
 }
 
-/** Each machine's folder for the project: chosen again on the other board, or why not. */
-export const folderLines = (result: ProjectMoveResult): string[] =>
-  result.folders.map(({ machine, done, note }) =>
-    done
-      ? `${machine}: the folder is chosen there too.${note ? ` ${note}` : ""}`
-      : `${machine}: ${note ?? "choose its folder again there."}`,
-  );
+/** Each machine's folder for the project: chosen again on the other board, or why not. Null when none had one. */
+export function foldersLeft({ folders }: Pick<ProjectMoveResult, "folders">): PreviewNote | null {
+  if (folders.length === 0) return null;
+  const left = folders.filter(({ done }) => !done).length;
+  return {
+    title:
+      left === 0
+        ? `Its folder is chosen there too, on ${count(folders.length, "machine")}.`
+        : `Its folder has to be chosen again on ${left === folders.length ? count(left, "machine") : `${left} of ${folders.length} machines`}.`,
+    // Those left to do first.
+    rows: folders
+      .toSorted((a, b) => Number(a.done) - Number(b.done))
+      .map(({ machine, done, note }) => ({
+        title: `${machine}: ${done ? `the folder is chosen there too.${note ? ` ${note}` : ""}` : (note ?? "choose its folder again there.")}`,
+      })),
+  };
+}

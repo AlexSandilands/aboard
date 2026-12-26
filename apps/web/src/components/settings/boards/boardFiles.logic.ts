@@ -10,8 +10,11 @@ import {
   type BoardFileBoard,
   type BoardFileHeader,
   type BringingSail,
+  type HeldNote,
+  type HeldTask,
   type OldBoardsView,
 } from "@repo/contracts";
+import { rowOf, type FoldedGroup } from "../shell/foldedList.logic";
 
 // Bringing boards into Cortex from the old board server's folder or a board file
 // (docs/features/board-moves.md#migrating-into-cortex): the pure parts of Settings › Boards.
@@ -118,6 +121,53 @@ export async function readBoardFileHeader(file: Blob): Promise<BoardFileHeader> 
 /** What a board that comes holds: `184 tasks in 5 projects`. */
 export const holdsLine = ({ tasks, projects }: { tasks: number; projects: number }): string =>
   `${tasks === 0 ? "No tasks" : plural(tasks, "task")} in ${plural(projects, "project")}`;
+
+/** "since 25 Dec", from a day as the server writes it, with the year when it isn't this one. */
+function sinceLine(day: string, now: Date, locale?: string): string {
+  const date = new Date(`${day}T00:00:00Z`);
+  if (Number.isNaN(date.getTime())) return `since ${day}`;
+  return `since ${date.toLocaleDateString(locale, { day: "numeric", month: "short", ...(date.getUTCFullYear() === now.getFullYear() ? {} : { year: "numeric" }), timeZone: "UTC" })}`;
+}
+
+export interface HeldList {
+  label: string;
+  explanation?: string;
+  groups: FoldedGroup[];
+}
+
+/**
+ * The tasks machines held, by machine, then what is said of them in sentences: what the owner asked of one meanwhile,
+ * and everything of a result from before the tasks came as data. Nothing where there is none.
+ */
+export function heldLists(held: readonly HeldNote[], now = new Date(), locale?: string): HeldList[] {
+  const tasks = held.filter((note): note is HeldTask => typeof note !== "string");
+  const lines = held.filter((note) => typeof note === "string");
+  const machines = new Map<string, HeldTask[]>();
+  for (const task of tasks) {
+    const machine = task.machine ?? "a machine that was removed";
+    machines.set(machine, [...(machines.get(machine) ?? []), task]);
+  }
+  const lists: HeldList[] = [];
+  if (tasks.length > 0) {
+    const [only] = machines.size === 1 ? machines.keys() : [];
+    const one = tasks.length === 1;
+    lists.push({
+      label: `${plural(tasks.length, "task")} ${one ? "was" : "were"} held by ${only ?? `${machines.size} machines`}`,
+      explanation: `${one ? "It comes" : "They come"} as the board last knew ${one ? "it" : "them"}: changes made on ${only ?? "their machine"} after that aren't brought.`,
+      groups: [...machines].map(([machine, theirs]) => ({
+        ...(only === undefined ? { heading: `${plural(theirs.length, "task")} on ${machine}` } : {}),
+        rows: theirs.map(({ task, title, since }) => ({ number: task, title, detail: sinceLine(since, now, locale) })),
+      })),
+    });
+  }
+  if (lines.length > 0) {
+    lists.push({
+      label: `${plural(lines.length, "note")} to read on tasks a machine held`,
+      groups: [{ rows: lines.map(rowOf) }],
+    });
+  }
+  return lists;
+}
 
 /** The same of a board in a file, by its size where the file is from before it said how many. */
 export const fileBoardLine = (board: Pick<BoardFileBoard, "counts" | "dump" | "images">): string =>

@@ -1,12 +1,24 @@
-import { migrationProjectLine, oldWorktreeWork, type BroughtBoards, type MigrationProject } from "@repo/contracts";
+import {
+  migrationProjectLine,
+  oldWorktreeWork,
+  type BroughtBoards,
+  type HeldNote,
+  type MigrationProject,
+} from "@repo/contracts";
 import type { ReactNode } from "react";
 import { BoardDot } from "~/components/boards/BoardDot";
 import { useSailStatus } from "~/state/queries";
 import { Callout } from "../fleet/parts";
 import { CommandSnippet, SettingsLink } from "../shell/settingsLayout";
-import { holdsLine } from "./boardFiles.logic";
+import { FoldedList } from "../shell/FoldedList";
+import { rowOf } from "../shell/foldedList.logic";
+import { heldLists, holdsLine } from "./boardFiles.logic";
 
 // What the windows that bring boards in have in common: the old folder's and a board file's.
+
+/** More notes than this on a board fold away behind their count. */
+const NOTES_SHOWN = 3;
+const NONE: readonly never[] = [];
 
 /** A board that comes, or came, with what to know of it. */
 export function ComingBoard({
@@ -14,7 +26,8 @@ export function ComingBoard({
   color,
   archived,
   line,
-  notes,
+  notes = NONE,
+  held = NONE,
   action,
 }: {
   name: string;
@@ -22,26 +35,38 @@ export function ComingBoard({
   archived: boolean;
   line: string;
   notes?: readonly string[];
+  /** Tasks machines held. */
+  held?: readonly HeldNote[];
   action?: ReactNode;
 }) {
+  const folds = notes.length > NOTES_SHOWN;
   return (
-    <li className="flex items-start gap-3 px-3 py-2.5">
-      {color === undefined ? null : <BoardDot color={color} className="mt-1 size-3" />}
-      <div className="min-w-0 flex-1">
-        <p className="text-sm font-medium break-words">{name}</p>
-        <p className="text-xs text-muted-foreground tabular-nums">{archived ? `${line} · Archived` : line}</p>
-        {notes && notes.length > 0 ? (
-          <ul className="mt-1 flex flex-col gap-1 text-xs text-foreground/80">
-            {notes.map((note, i) => (
-              // oxlint-disable-next-line react/no-array-index-key -- two projects can have the same line
-              <li key={i} className="wrap-anywhere">
-                {note}
-              </li>
-            ))}
-          </ul>
-        ) : null}
+    <li className="flex flex-col gap-1.5 px-3 py-2.5">
+      <div className="flex items-start gap-3">
+        {color === undefined ? null : <BoardDot color={color} className="mt-1 size-3" />}
+        <div className="min-w-0 flex-1">
+          <p className="text-sm font-medium break-words">{name}</p>
+          <p className="text-xs text-muted-foreground tabular-nums">{archived ? `${line} · Archived` : line}</p>
+          {notes.length > 0 && !folds ? (
+            <ul className="mt-1 flex flex-col gap-1 text-xs text-foreground/80">
+              {notes.map((note, i) => (
+                // oxlint-disable-next-line react/no-array-index-key -- two projects can have the same line
+                <li key={i} className="wrap-anywhere">
+                  {note}
+                </li>
+              ))}
+            </ul>
+          ) : null}
+        </div>
+        {action}
       </div>
-      {action}
+      {/* The window's whole width: beside the dot and the link, a row has no room for its title. */}
+      {folds ? (
+        <FoldedList label={`${notes.length} notes on its projects and tasks`} groups={[{ rows: notes.map(rowOf) }]} />
+      ) : null}
+      {heldLists(held).map((list) => (
+        <FoldedList key={list.label} {...list} />
+      ))}
     </li>
   );
 }
@@ -85,7 +110,8 @@ export function BroughtList({
             color={colors.get(board.id)}
             archived={board.archived}
             line={holdsLine(board.counts)}
-            notes={[...combinedLines(board.projects), ...board.held, ...board.folders]}
+            notes={[...combinedLines(board.projects), ...board.folders]}
+            held={board.held}
             action={
               // Deleted here since, it has no page to open.
               opens && colors.has(board.id) ? (
@@ -138,13 +164,10 @@ export function BroughtList({
             {worktrees.length === 1 ? "A worktree has" : `${worktrees.length} worktrees have`} work nobody committed or
             pushed. Commit and push it, or copy it, before the old folder is removed.
           </p>
-          <ul className="flex flex-col gap-1 text-xs">
-            {worktrees.map((tree) => (
-              <li key={tree.path} className="break-all">
-                {tree.path}: {oldWorktreeWork(tree)}
-              </li>
-            ))}
-          </ul>
+          <FoldedList
+            label={worktrees.length === 1 ? "1 worktree" : `${worktrees.length} worktrees`}
+            groups={[{ rows: worktrees.map((tree) => ({ title: tree.path, detail: oldWorktreeWork(tree) })) }]}
+          />
         </Callout>
       ) : null}
     </>
