@@ -74,7 +74,9 @@ export function useMapSky(
     const host = stageRef.current!;
     const canvas = host.querySelector("canvas")!;
     const ctx = canvas.getContext("2d")!;
-    const calm = matchMedia("(prefers-reduced-motion: reduce)");
+    const motion = matchMedia("(prefers-reduced-motion: reduce)");
+    // Kept, as a list read on every frame never says it changed: in Chromium the read takes the change in first.
+    let calm = motion.matches;
     let seen = true;
     let frame = 0;
     let colours = { glow: "", line: "", card: "", rgb: [0, 0, 0] as readonly [number, number, number], dark: true };
@@ -178,7 +180,7 @@ export function useMapSky(
       const many = all.length;
       const near = few ? k : Math.min(2, Math.sqrt(k));
       const clear = few || !boxed(l, k) ? null : clearAt(l, k);
-      const come = calm.matches ? 1 : Math.min(1, Math.max(0, (ms - laid.current.at) / 420));
+      const come = calm ? 1 : Math.min(1, Math.max(0, (ms - laid.current.at) / 420));
       all.forEach((m, i) => {
         if (!l.spots[i]) return;
         const curve = curveTo(l, i, few);
@@ -291,7 +293,7 @@ export function useMapSky(
       draw(ms);
       frame = requestAnimationFrame(loop);
     };
-    const resting = () => calm.matches || !seen || document.hidden;
+    const resting = () => calm || !seen || document.hidden;
     const settle = () => {
       cancelAnimationFrame(frame);
       setStill(resting());
@@ -306,14 +308,18 @@ export function useMapSky(
       settle();
     });
     sight.observe(host);
-    calm.addEventListener("change", settle);
+    const motionChanged = () => {
+      calm = motion.matches;
+      settle();
+    };
+    motion.addEventListener("change", motionChanged);
     document.addEventListener("visibilitychange", settle);
     settle();
     return () => {
       cancelAnimationFrame(frame);
       movedRef.current = () => {};
       sight.disconnect();
-      calm.removeEventListener("change", settle);
+      motion.removeEventListener("change", motionChanged);
       document.removeEventListener("visibilitychange", settle);
     };
   }, [camRef, movedRef, stageRef]);
