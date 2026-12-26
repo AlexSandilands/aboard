@@ -8,6 +8,7 @@ import {
   columnsMinWidth,
   columnTemplate,
   rowShift,
+  scrolledAway,
   STRIPS_MIN_BOARD_WIDTH,
   stripAttention,
   stripColumns,
@@ -231,4 +232,15 @@ it("names a strip by its column, count and whether something in it needs the use
   expect(stripAttention([task("a", [warning]), task("b", [error])])).toBe("error");
   expect(stripLabel("Done", 66, null)).toBe("Done, 66 tasks");
   expect(stripLabel("Planned", 1, "error")).toBe("Planned, 1 task, needs attention");
+});
+
+describe("scrolledAway", () => {
+  it("is a scroll by something else, not the browser's rounding or a shorter box", () => {
+    expect(scrolledAway(200, 200, 900)).toBe(false);
+    expect(scrolledAway(199.5, 200, 900)).toBe(false);
+    expect(scrolledAway(150, 200, 150)).toBe(false);
+    expect(scrolledAway(150, 200, 900)).toBe(true);
+    // Scrolled on to the end by hand.
+    expect(scrolledAway(900, 200, 900)).toBe(true);
+  });
 });

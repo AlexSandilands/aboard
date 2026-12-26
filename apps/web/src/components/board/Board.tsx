@@ -77,6 +77,7 @@ import {
   PRIORITY_ROW_ID,
   reuseUnchangedLanes,
   rowIndex,
+  cellIndex,
   STATUS_ORDER,
   visibleCellTasks,
   type Lane,
@@ -278,7 +279,9 @@ export function Board() {
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       <BoardHeader scopedProjects={scopedProjects} />
-      {boardQuery.data ? (
+      {boardQuery.data?.projects.length === 0 ? (
+        <NoProjects />
+      ) : boardQuery.data ? (
         <BoardContent board={boardQuery.data} projectFilter={scopedIds} />
       ) : boardQuery.isError ? (
         <Empty>
@@ -362,8 +365,10 @@ function describeOver(
     return `Over ${STATUS_LABEL[target.status]} in its own project; dropping it there ends its priority.`;
   const column = STATUS_LABEL[target.status];
   const strip = strips.includes(target.status);
-  // In a sorted column a card goes where the sort puts it, which a strip doesn't show.
-  if (strip && isSortedColumn(sorts, target.status)) return `Over ${column}.`;
+  // In a sorted column a card goes where the sort puts it, which a strip doesn't show; in its own it stays.
+  if (strip && (isSortedColumn(sorts, target.status) || target.status === task.status)) return `Over ${column}.`;
+  if (strip && row === PRIORITY_ROW_ID && target.status !== "done")
+    return `Over ${column}; it goes on top of its project's cards.`;
   if (strip || target.status === "done") return `Over ${column}; it goes on top.`;
   const sortable = data?.sortable;
   return sortable ? `Over ${column}, position ${sortable.index + 1} of ${sortable.items.length}.` : `Over ${column}.`;
@@ -496,6 +501,7 @@ function BoardContent({ board, projectFilter }: { board: BoardSnapshot; projectF
   // Every row's cells can be collapsed on their own: a lane's loose cells and each epic band.
   const rowIds = useMemo(() => lanes.flatMap((lane) => laneRows(lane).map((row) => row.id)), [lanes]);
   const rows = useMemo(() => rowIndex(lanes), [lanes]);
+  const cells = useMemo(() => cellIndex(lanes), [lanes]);
   const tasksById = useMemo(() => new Map(board.tasks.map((task) => [task.id, task])), [board.tasks]);
   // Archived cards shown by Show archived take part in the dependency lines too.
   const lineTasks = useMemo(
@@ -637,8 +643,8 @@ function BoardContent({ board, projectFilter }: { board: BoardSnapshot; projectF
     const target = readDragData(over.data.current);
     if (!target) return;
     setOverCell((current) => {
-      // The card's own cell needs no highlight.
-      if (target.rowId === task.rowId && target.status === task.status) return null;
+      // The card's own cell needs no highlight, unless it is a strip now: held over, it opens again.
+      if (target.rowId === task.rowId && target.status === task.status && !strips.includes(target.status)) return null;
       const invalid = !canDropIn(task, target.rowId);
       if (current && current.rowId === target.rowId && current.status === target.status && current.invalid === invalid)
         return current;
@@ -684,6 +690,12 @@ function BoardContent({ board, projectFilter }: { board: BoardSnapshot; projectF
       pointerY: pointerYRef.current ?? undefined,
     });
     if (heldStrip.rowId !== activeRowId) return;
+    // Its own column again: the card is back in its place, as before it was carried off.
+    if (heldStrip.status === activeTask.status) {
+      setOverCell(null);
+      setPlacement(null);
+      return;
+    }
     const cards = renderedCell(lanes, heldStrip, activeTask.id).visible;
     const index = sortedIndex(heldStrip, cards, activeTask) ?? 0;
     setPlacement({ taskId: activeTask.id, rowId: heldStrip.rowId, status: heldStrip.status, index });
@@ -729,13 +741,15 @@ function BoardContent({ board, projectFilter }: { board: BoardSnapshot; projectF
       computeDrop({
         task,
         target,
+        // A strip hides the whole cell, the cards past a collapsed one's preview too.
         cellTaskIds: ontoStrip
           ? onTop(
-              task.id,
-              cellTasks.map((t) => t.id),
+              task,
+              shown.cell.filter((t) => !t.archivedAt),
             )
           : cellTasks.map((t) => t.id),
         overTaskId,
+        ontoStrip,
       }),
       isSortedColumn(columnSorts, target.status),
       sameCell,
@@ -910,8 +924,6 @@ function BoardContent({ board, projectFilter }: { board: BoardSnapshot; projectF
     }
   }, [reveal, lanes, collapsedEpics, strips, openColumn, letGoOfRow, selectedTaskId, handleToggleCollapsed, tasksById]);
 
-  if (board.projects.length === 0) return <NoProjects />;
-
   return (
     <BoardContext value={context}>
       <ColumnStripsContext value={columnStrips}>
@@ -1077,7 +1089,7 @@ function BoardContent({ board, projectFilter }: { board: BoardSnapshot; projectF
               container={content}
               tasks={lineTasks}
               projects={board.projects}
-              rows={rows}
+              cells={cells}
               strips={strips}
               priorityLane={lanes.some((lane) => lane.priority)}
               pinnedLane={pinPriorityLane && lanes.some((lane) => lane.priority)}

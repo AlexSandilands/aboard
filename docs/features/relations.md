@@ -83,7 +83,7 @@ Starting blocked tasks automatically is the sail's job and reads `blocked`; noth
   further out is a little darker (`edgeColor`). Lines to a Done blocker are dashed and faint. A related card that
   isn't shown (in a collapsed column or lane, or filtered out) gets a short stub toward its column or lane with
   its number. One in a column shrunk to a [strip](board-layout.md#narrow-strips) gets a line to its row's piece of the
-  strip, shared by all the related cards in there (`shownEnd`). Selecting a card softens its lines. The overlay takes no pointer events and scrolls with the board.
+  strip, shared by all the related cards in there (`shownEnd`), the tasks inside a finished epic's card too. Selecting a card softens its lines. The overlay takes no pointer events and scrolls with the board.
   It measures the cards when the focus or the tasks change, again on resize (in the same frame, so the lines keep
   up as the board reflows), when cards are added or removed, once 350 ms later as cards settle, at the end of a
   board transition, and, with the priority lane pinned, as the board scrolls. While the focus card itself isn't on

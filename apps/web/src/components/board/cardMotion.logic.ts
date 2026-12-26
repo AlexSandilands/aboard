@@ -72,6 +72,18 @@ export function canReuseSnapshot<T extends Pick<CardSnapshot, "at">>(pending: T 
 }
 
 /**
+ * The snapshot after the board itself scrolled by `by` to keep something in place. Unlike a scroll of the user's, that
+ * leaves the cards where they were on screen, so they slide from there.
+ */
+export function withBoardScroll<T extends Pick<CardSnapshot, "view">>(
+  snapshot: T,
+  by: { left: number; top: number },
+): T {
+  const { view } = snapshot;
+  return { ...snapshot, view: { ...view, scrollLeft: view.scrollLeft + by.left, scrollTop: view.scrollTop + by.top } };
+}
+
+/**
  * The snapshot's rects, moved to where they sit under the board's scroll position now, or null when
  * there is nothing to animate from: it is stale, empty (no board was showing), or the scroll box
  * itself resized (the task panel or sidebar sliding), which moves every card without moving any.

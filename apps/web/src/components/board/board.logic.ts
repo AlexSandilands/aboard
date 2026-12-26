@@ -96,6 +96,19 @@ export function rowIndex(lanes: ReadonlyArray<Lane>): Map<string, string> {
   return index;
 }
 
+/** The cell each card is in, by task id. The tasks inside a finished epic's card count as in that card's cell. */
+export function cellIndex(lanes: ReadonlyArray<Lane>): Map<string, { rowId: string; status: TaskStatus }> {
+  const index = new Map<string, { rowId: string; status: TaskStatus }>();
+  for (const lane of lanes) {
+    for (const row of laneRows(lane))
+      for (const status of STATUS_ORDER)
+        for (const task of row.cells[status]) index.set(task.id, { rowId: row.id, status });
+    for (const children of Object.values(lane.epicChildren))
+      for (const task of children) index.set(task.id, { rowId: lane.project.id, status: "done" });
+  }
+  return index;
+}
+
 export function findRow(lanes: ReadonlyArray<Lane>, rowId: string): Row | null {
   for (const lane of lanes) for (const row of laneRows(lane)) if (row.id === rowId) return row;
   return null;

@@ -131,6 +131,15 @@ export function rowShift(
   return now.top - Math.max(was.top, lowest);
 }
 
+/**
+ * Whether something else has scrolled a box that was left at `at`. One that has less to scroll now is moved back to its
+ * new `end` by the browser, which doesn't count.
+ */
+export function scrolledAway(now: number, at: number, end: number): boolean {
+  const clamped = now < at && now >= end - 1;
+  return Math.abs(now - at) > 1 && !clamped;
+}
+
 /** The column a task's card is in, or null for an epic with a band (its header spans columns) or a card not shown. */
 export function columnOf(lanes: ReadonlyArray<Lane>, taskId: string): TaskStatus | null {
   for (const lane of lanes) {

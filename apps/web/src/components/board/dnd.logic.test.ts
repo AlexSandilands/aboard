@@ -436,10 +436,41 @@ describe("strips", () => {
   it("drops a card on top of the strip's column", () => {
     const task = { id: "t", rowId: "p", status: "planned", projectId: "p", epicId: null } as const;
     const drop = (status: TaskStatus, ids: string[]) =>
-      computeDrop({ task, target: { rowId: "p", status }, cellTaskIds: onTop("t", ids), overTaskId: null });
+      computeDrop({
+        task,
+        target: { rowId: "p", status },
+        cellTaskIds: onTop(
+          task,
+          ids.map((id) => ({ id, projectId: "p" })),
+        ),
+        overTaskId: null,
+        ontoStrip: true,
+      });
     expect(drop("backlog", ["a", "b"])).toEqual({ kind: "move", status: "backlog", beforeId: "a" });
     expect(drop("backlog", [])).toEqual({ kind: "move", status: "backlog" });
     expect(drop("done", ["a"])).toEqual({ kind: "move", status: "done" });
     expect(drop("planned", ["t", "b"])).toEqual({ kind: "noop" });
+  });
+
+  it("drops a priority card on top of its own project's cards in the lane, never next to another project's", () => {
+    const task = { id: "t", rowId: "priority", status: "in_progress", projectId: "p", epicId: null } as const;
+    const drop = (status: TaskStatus, cell: { id: string; projectId: string }[]) =>
+      computeDrop({
+        task,
+        target: { rowId: "priority", status },
+        cellTaskIds: onTop(task, cell),
+        overTaskId: null,
+        ontoStrip: true,
+      });
+    const [a, b, other] = [
+      { id: "a", projectId: "p" },
+      { id: "b", projectId: "p" },
+      { id: "x", projectId: "q" },
+    ];
+    expect(drop("backlog", [a, b])).toEqual({ kind: "move", status: "backlog", beforeId: "a" });
+    expect(drop("backlog", [other, a, b])).toEqual({ kind: "move", status: "backlog", beforeId: "a" });
+    expect(drop("backlog", [other])).toEqual({ kind: "move", status: "backlog" });
+    expect(drop("done", [a])).toEqual({ kind: "move", status: "done" });
+    expect(drop("in_progress", [{ id: "t", projectId: "p" }, a])).toEqual({ kind: "noop" });
   });
 });

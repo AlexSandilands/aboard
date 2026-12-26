@@ -27,6 +27,8 @@ const SELECTED_OPACITY = 0.55;
 /** Cards slide into place for a moment after the board changes; measure again once they have. */
 const SETTLE_MS = 350;
 
+type CellPlace = { rowId: string; status: TaskStatus };
+
 interface Layout {
   boxes: ReadonlyMap<string, Box>;
 }
@@ -46,7 +48,7 @@ export function DependencyLines({
   container,
   tasks,
   projects,
-  rows,
+  cells,
   strips,
   priorityLane,
   pinnedLane,
@@ -57,8 +59,8 @@ export function DependencyLines({
   container: HTMLElement | null;
   tasks: ReadonlyArray<TaskSummary>;
   projects: ReadonlyArray<Project>;
-  /** The row each shown card is in, by task id. */
-  rows: ReadonlyMap<string, string>;
+  /** The cell each card is in, by task id (`cellIndex`). */
+  cells: ReadonlyMap<string, CellPlace>;
   /** The columns shrunk to strips. */
   strips: ReadonlyArray<TaskStatus>;
   /** The priority lane is shown, above every project: its cards sit before the first lane. */
@@ -126,7 +128,7 @@ export function DependencyLines({
       const origin = root.getBoundingClientRect();
       const boxes = new Map<string, Box>();
       for (const id of wanted) {
-        const el = shownEnd(root, id, strips, rows.get(id), byId.get(id)?.status);
+        const el = shownEnd(root, id, strips, cells.get(id));
         if (!el) continue;
         const r = el.getBoundingClientRect();
         boxes.set(id, { left: r.left - origin.left, top: r.top - origin.top, width: r.width, height: r.height });
@@ -188,7 +190,7 @@ export function DependencyLines({
       measureRef.current = null;
     };
     // Opening a strip shows and hides cards without adding or removing them, so it measures again by itself.
-  }, [container, wanted, pinnedLane, strips, rows, byId]);
+  }, [container, wanted, pinnedLane, strips, cells]);
 
   // Drawn where the cards now are before the first frame shows them, then faded in.
   useEffect(
@@ -275,20 +277,19 @@ export function DependencyLines({
 
 /**
  * What a line to a task ends on: its card, or the face of the strip its card is in. That card is mounted and not drawn,
- * or isn't there at all when its cell is collapsed to its first few. Null when the board shows neither.
+ * or isn't there at all when its cell is collapsed to its first few or it is in a finished epic's folded card. Null when the board shows neither.
  */
 function shownEnd(
   root: HTMLElement,
   taskId: string,
   strips: ReadonlyArray<TaskStatus>,
-  rowId: string | undefined,
-  status: TaskStatus | undefined,
+  cell: CellPlace | undefined,
 ): Element | null {
   const card = root.querySelector(`[data-task-card="${CSS.escape(taskId)}"]`);
   if (card && card.getClientRects().length > 0) return card;
   if (card) return card.closest("[data-board-cell]")?.querySelector("[data-strip-face]") ?? null;
-  if (!rowId || !status || !strips.includes(status)) return null;
-  return root.querySelector(`[data-strip-face="${CSS.escape(cellKey(rowId, status))}"]`);
+  if (!cell || !strips.includes(cell.status)) return null;
+  return root.querySelector(`[data-strip-face="${CSS.escape(cellKey(cell.rowId, cell.status))}"]`);
 }
 
 /** A short line out of a card, ending in a dot and the number of the card it leads to. */

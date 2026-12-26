@@ -160,6 +160,8 @@ export interface DropInput {
   cellTaskIds: ReadonlyArray<string>;
   /** The card under the pointer, or null when dropped on the cell itself. */
   overTaskId: string | null;
+  /** Dropped on a column shrunk to a strip, with `cellTaskIds` from `onTop`. */
+  ontoStrip?: boolean;
 }
 
 /**
@@ -169,14 +171,17 @@ export interface DropInput {
  * no neighbours and reordering inside Done does nothing.
  *
  * The priority lane mixes projects, and positions only mean something inside one, so a card there changes column
- * without a place in it. Dropped on its own project it is placed there like any card, and stops being priority.
+ * without a place in it, except on a strip: on top there means before its own project's cards. Dropped on its own
+ * project it is placed there like any card, and stops being priority.
  */
 export function computeDrop(input: DropInput): DropResult {
-  const { task, target, cellTaskIds, overTaskId } = input;
+  const { task, target, cellTaskIds, overTaskId, ontoStrip } = input;
   if (!canDropIn(task, target.rowId)) return { kind: "invalid" };
   if (task.rowId === PRIORITY_ROW_ID) {
     if (target.rowId === PRIORITY_ROW_ID) {
-      return target.status === task.status ? { kind: "noop" } : { kind: "move", status: target.status };
+      if (target.status === task.status) return { kind: "noop" };
+      const onTop = ontoStrip && target.status !== "done" ? neighbours(target.status, cellTaskIds, 0) : null;
+      return onTop ?? { kind: "move", status: target.status };
     }
     const placed = computeDrop({ task: { ...task, rowId: target.rowId }, target, cellTaskIds, overTaskId });
     return placed.kind === "invalid" ? placed : { ...placed, clearPriority: true };
@@ -347,8 +352,11 @@ export function stripUnderCard<T extends { id: UniqueIdentifier }>(
   return containers.find(near) ?? null;
 }
 
-/** A cell's cards with the dropped one first: a drop on a strip shows no slots to choose from, so it goes on top. */
-export const onTop = (taskId: string, cellTaskIds: ReadonlyArray<string>) => [
-  taskId,
-  ...cellTaskIds.filter((id) => id !== taskId),
-];
+/**
+ * A cell's cards with the dropped one first: a drop on a strip shows no slots to choose from, so it goes on top. In the
+ * priority lane that is on top of its own project's cards, the only ones it has an order with.
+ */
+export const onTop = (
+  task: Pick<DropTask, "id" | "projectId">,
+  cell: ReadonlyArray<{ id: string; projectId: string }>,
+): string[] => [task.id, ...cell.filter((t) => t.id !== task.id && t.projectId === task.projectId).map((t) => t.id)];

@@ -55,7 +55,8 @@ stand-in `PRIORITY_PROJECT` and whose row id is `PRIORITY_ROW_ID`, "priority"). 
   the Priority switch in the panel's Details section, and `priority` on `create_task`, `add_to_backlog` and `update_task` (and REST). Agents set it only when asked.
 - **Dragging** (`computeDrop`, `canDropIn` in `dnd.logic.ts`). A card in the lane moves between its columns, which
   changes its status. It takes no place in the column: positions only mean something inside one project's lane, and
-  the server refuses a neighbour from another project. Dropped on its own project's lane (or its epic's band) it is
+  the server refuses a neighbour from another project. Only on a [strip](#narrow-strips) does it get one, before the
+  first card of its own project (`onTop`). Dropped on its own project's lane (or its epic's band) it is
   placed there like any card and **stops being priority** (`PATCH priority: false`, sent once the move has landed so a
   refused move leaves the card in the lane, and applied to the cache at once). While the card is dragged its project's
   row, or its epic's band when the lane has one (`homeRowId`), is drawn in full so there is a place to drop it, unless its lane is collapsed, filtered out or not the scoped project, when
@@ -145,14 +146,16 @@ from collapsing, which shows fewer cards and is saved; strips aren't saved.
   been on screen, so a column that was a strip until now changes the rows' height once more as it is drawn.
 - **Focus.** When a focused card's column shrinks, or a card is dropped on a strip by keyboard, the focus goes to that
   strip's button in the header.
-- **The open task's column opens too**, so clicking a Done card doesn't put that card away.
+- **The open task's column opens too**, so clicking a Done card doesn't put that card away. Where the open columns still
+  don't fit, the board scrolls sideways just far enough to show it (`keepInView`), and follows the panel as it slides or
+  is resized, until something else scrolls the board sideways.
 - **A mark.** A strip shows the most severe attention icon of its tasks, in the header and in each row.
 - **Buttons.** The header's strip is the tab stop, named like "Done, 66 tasks". The piece in each row opens the column
   too but is out of the tab order, since a board has many rows.
 - **Dragging.** Dropping on a strip puts the card on top of that column, in its own row; in a sorted column it
-  goes where the sort puts it. Holding it there for 600 ms
-  opens the column (`STRIP_HOLD_MS`); only for a pointer, as arrow keys step through the strips. The row stays under
-  the pointer: when there isn't enough to scroll, space is added at the board's ends until the drag is over.
+  goes where the sort puts it, and in the priority lane on top of its own project's cards. Holding it there for 600 ms
+  opens the column (`STRIP_HOLD_MS`), the card's own too when it shrank meanwhile; only for a pointer, as arrow keys
+  step through the strips. The row stays under the pointer: when there isn't enough to scroll, space is added at the board's ends until the drag is over.
 
 **One width for the board.** `useColumnStrips` works out the strips once, and `Board` sets the grid's columns as
 `--board-columns` on the content; the header, every lane, the priority lane and the bands' subgrid all read it. It uses
@@ -261,7 +264,8 @@ card with no previous place fades in. It is a board-level FLIP:
   already put the neighbours in their final places. It is also off in a hidden tab and when `data-panel-animations`
   isn't `true` (Panel animations at 0, or `prefers-reduced-motion`). Otherwise the duration is the Panel animations
   setting times 1.75 (150 ms gives 263 ms) with the same ease-out as the drop.
-- Opening or shrinking a [strip](#narrow-strips) by hand slides the cards the same way. A card dropped on one shrinks
+- Opening or shrinking a [strip](#narrow-strips) by hand slides the cards the same way. The board's own scroll to keep a
+  row in place isn't compensated (`discountBoardScroll`): the row didn't move on screen, so it doesn't slide. A card dropped on one shrinks
   into it (`stripDropAnimation`).
 - A rejected move calls `snapshotCardRects(taskId)`: that card's rect is the drop overlay's (it may still be
   landing), and the overlay hides so the card isn't shown twice.

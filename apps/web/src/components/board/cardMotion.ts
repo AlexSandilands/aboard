@@ -5,6 +5,7 @@ import {
   flipDurationMs,
   planCardMotion,
   settleSnapshot,
+  withBoardScroll,
   type BoardView,
   type CardRect,
   type CardSnapshot,
@@ -139,6 +140,14 @@ export function snapshotCardRects(rolledBackId?: string) {
     )?.getBoundingClientRect();
     if (from) snapshot.rects.set(rolledBackId, relativeRect(from, scroller));
   }
+}
+
+/**
+ * Tells the slide about to start that the board scrolled by itself since the snapshot, to keep something in place.
+ * Call it before `useBoardFlip` runs.
+ */
+export function discountBoardScroll(by: { left?: number; top?: number }) {
+  if (pending) pending = withBoardScroll(pending, { left: by.left ?? 0, top: by.top ?? 0 });
 }
 
 /**

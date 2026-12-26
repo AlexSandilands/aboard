@@ -14,9 +14,10 @@ import {
 import { flushSync } from "react-dom";
 import { createStore, useStore, type StoreApi } from "zustand";
 import { onRoomChange, pendingRoom } from "~/lib/slide";
-import { snapshotCardRects, useBoardFlip } from "./cardMotion";
+import { discountBoardScroll, snapshotCardRects, useBoardFlip } from "./cardMotion";
 import {
   canFold,
+  COLUMN_MIN_WIDTH,
   columnTemplate,
   rowShift,
   stripColumns,
@@ -25,6 +26,7 @@ import {
   withColumnOpened,
   withOpenTask,
   withStripCount,
+  scrolledAway,
   type StripState,
 } from "./columnStrips.logic";
 
@@ -43,6 +45,8 @@ interface Anchor {
   top: number;
   height: number;
   pointerY?: number;
+  /** Where the board was scrolled to. */
+  scrollTop: number;
   at: number;
 }
 
@@ -112,20 +116,30 @@ export function useColumnStrips(input: {
   );
 
   const anchor = useRef<Anchor | null>(null);
-  const setAnchor = useCallback((element: Element | null | undefined, pointerY?: number) => {
-    // The cell, which stays: a card is hidden when its column shrinks, and a strip's button goes when it opens.
-    const cell = element?.closest<HTMLElement>("[data-board-cell]");
-    // The stuck priority lane stays put anyway, and what is under it wouldn't.
-    if (!cell || cell.closest("[data-stuck]")) return;
-    const { top, height } = cell.getBoundingClientRect();
-    anchor.current = { element: cell, top, height, pointerY, at: performance.now() };
-  }, []);
+  const setAnchor = useCallback(
+    (element: Element | null | undefined, pointerY?: number) => {
+      // The cell, which stays: a card is hidden when its column shrinks, and a strip's button goes when it opens.
+      const cell = element?.closest<HTMLElement>("[data-board-cell]");
+      // The stuck priority lane stays put anyway, and what is under it wouldn't.
+      if (!cell || !scrollRef.current || cell.closest("[data-stuck]")) return;
+      const { top, height } = cell.getBoundingClientRect();
+      const { scrollTop } = scrollRef.current;
+      anchor.current = { element: cell, top, height, pointerY, scrollTop, at: performance.now() };
+    },
+    [scrollRef],
+  );
   const hold = useRef<(() => void) | null>(null);
-  /** Ends the hold on the anchor's row, for something else that scrolls the board. */
-  const letGo = useCallback(() => {
+  const endHold = useCallback(() => {
     hold.current?.();
     hold.current = null;
   }, []);
+  /** The open task's column is kept in view sideways: `from` is where the board was then, `at` where this put it. */
+  const inView = useRef<{ from: number; at: number } | null>(null);
+  /** Stops keeping things in place, for something else that scrolls the board. */
+  const letGo = useCallback(() => {
+    endHold();
+    inView.current = null;
+  }, [endHold]);
   useLayoutEffect(() => letGo, [letGo]);
 
   // Runs with every render of the board, since what an anchor waits for may turn out to change nothing. Before the
@@ -134,8 +148,9 @@ export function useColumnStrips(input: {
     const held = anchor.current;
     anchor.current = null;
     if (!held || !scrollRef.current || !headerRef.current || performance.now() - held.at > ANCHOR_MS) return;
-    letGo();
+    endHold();
     hold.current = holdInPlace(scrollRef.current, headerRef.current, held);
+    discountBoardScroll({ top: scrollRef.current.scrollTop - held.scrollTop });
   });
 
   // Where the board is held while its columns change: at the open task's row (or the one's just closed), or else at the
@@ -154,6 +169,8 @@ export function useColumnStrips(input: {
   const openTaskChanged = useEffectEvent(() => {
     if (taskId !== null) lastTaskId.current = taskId;
     anchorView();
+    const left = scrollRef.current?.scrollLeft ?? 0;
+    inView.current = taskId === null ? null : { from: left, at: left };
     update((current) => withOpenTask(current, taskId, taskId === null ? null : columnOf(taskId)));
   });
   // In the commit that opens the panel, as `measure` is: the column opens and the others shrink together.
@@ -162,6 +179,27 @@ export function useColumnStrips(input: {
     openTaskChanged();
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- the open task changing is the trigger
   }, [taskId]);
+
+  /**
+   * Keeps the open task's column in view: a click on a card opens a panel that may leave it past the board's edge. Until
+   * something else scrolls the board sideways, so it follows a panel that slides in or is made wider.
+   */
+  const keepInView = useEffectEvent(() => {
+    const scroller = scrollRef.current;
+    const kept = inView.current;
+    const status = taskId && columnOf(taskId);
+    const column = status && headerRef.current?.querySelector<HTMLElement>(`[data-column="${status}"]`);
+    if (!scroller || !kept || !column) return;
+    if (scrolledAway(scroller.scrollLeft, kept.at, scroller.scrollWidth - scroller.clientWidth)) {
+      inView.current = null;
+      return;
+    }
+    // From where it was each time: a step of the way there, with other widths, must not leave it scrolled further.
+    scroller.scrollLeft = kept.from;
+    // Beside a panel on a phone not even one column fits.
+    if (scroller.clientWidth + pendingRoom() >= COLUMN_MIN_WIDTH) scrollIntoRow(scroller, column);
+    kept.at = scroller.scrollLeft;
+  });
 
   const scrollbar = useRef(0);
   const measure = useEffectEvent(() => {
@@ -184,7 +222,10 @@ export function useColumnStrips(input: {
     if (!scroller) return;
     measure();
     // Drawn in the frame that resized: deferred to the next, the board would show one frame too wide for its box.
-    const observer = new ResizeObserver(() => flushSync(() => measure()));
+    const observer = new ResizeObserver(() => {
+      flushSync(() => measure());
+      keepInView();
+    });
     observer.observe(scroller);
     const stop = onRoomChange(() => measure());
     return () => {
@@ -193,43 +234,53 @@ export function useColumnStrips(input: {
     };
   }, [scrollRef]);
 
-  // Opening or folding a column slides the cards to their new places, as sorting one does.
-  useBoardFlip(strips);
-
   /** The column a press just opened or folded, brought into view once it has been drawn. */
-  const changed = useRef<{ status: TaskStatus; focus: boolean } | null>(null);
+  const changed = useRef<{ status: TaskStatus; focus: boolean; scrollLeft: number } | null>(null);
+  const setChanged = useCallback(
+    (status: TaskStatus, focus = false) => {
+      changed.current = { status, focus, scrollLeft: scrollRef.current?.scrollLeft ?? 0 };
+      inView.current = null;
+    },
+    [scrollRef],
+  );
   const openColumn = useCallback(
     (status: TaskStatus, options?: OpenOptions) => {
       snapshotCardRects();
       setAnchor(options?.at, options?.pointerY);
       anchorView();
-      changed.current = { status, focus: options?.focus ?? false };
+      setChanged(status, options?.focus);
       update((current) => withColumnOpened(current, status));
     },
-    [setAnchor, anchorView, update],
+    [setAnchor, anchorView, setChanged, update],
   );
   const foldColumn = useCallback(
     (status: TaskStatus, options?: { focus?: boolean }) => {
       snapshotCardRects();
       anchorView();
-      changed.current = { status, focus: options?.focus ?? false };
+      setChanged(status, options?.focus);
       update((current) => withColumnFolded(current, status));
     },
-    [anchorView, update],
+    [anchorView, setChanged, update],
   );
   useLayoutEffect(() => {
     const target = changed.current;
     changed.current = null;
     const scroller = scrollRef.current;
     const header = target && headerRef.current?.querySelector<HTMLElement>(`[data-column="${target.status}"]`);
+    if (!target) keepInView();
     if (!scroller || !target || !header) return;
     scrollIntoRow(scroller, header);
+    discountBoardScroll({ left: scroller.scrollLeft - target.scrollLeft });
     // The button that was pressed is gone: its place is taken by the one that takes it back, or the column's first.
     if (target.focus)
       (header.querySelector<HTMLElement>("[data-strip-toggle]") ?? header.querySelector("button"))?.focus({
         preventScroll: true,
       });
-  }, [strips, scrollRef, headerRef]);
+  }, [strips, taskId, scrollRef, headerRef]);
+
+  // Opening or folding a column slides the cards to their new places, as sorting one does. After the effects above,
+  // which scroll the board to where it stays.
+  useBoardFlip(strips);
 
   const release = useCallback(() => {
     letGo();
@@ -311,10 +362,7 @@ function holdInPlace(scroller: HTMLElement, header: HTMLElement, held: Anchor): 
   scroller.style.overflowAnchor = "none";
   // Called after layout and before paint, so the board is never seen with the row out of place.
   const observer = new ResizeObserver(() => {
-    const now = scroller.scrollTop;
-    // A board that got shorter is moved back to its new end, which isn't a scroll.
-    const clamped = now < at && now >= scroller.scrollHeight - scroller.clientHeight - 1;
-    if (Math.abs(now - at) > 1 && !clamped) return stop();
+    if (scrolledAway(scroller.scrollTop, at, scroller.scrollHeight - scroller.clientHeight)) return stop();
     keepInPlace(scroller, header, held);
     at = scroller.scrollTop;
   });
