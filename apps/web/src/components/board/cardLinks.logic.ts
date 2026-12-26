@@ -1,4 +1,4 @@
-import { isWaitingSession, type TaskLink } from "@repo/contracts";
+import { isRunningSession, isWaitingSession, type TaskLink } from "@repo/contracts";
 import { groupLinks, isActiveThread } from "~/components/task/links.logic";
 import { isSettledSession } from "~/components/sessions/sessions.logic";
 
@@ -20,26 +20,32 @@ function activityMs(link: ActivityLink): number {
 /**
  * Waiting for the user, then live, then sessions that have stopped (still worth a click: they can be resumed). A session's
  * snapshot has no time of its last activity, so one at work comes before an idle or unknown one that was linked later.
+ * "running" counts as at work: it is all Codex and Copilot say while they are open.
  */
 function rank(link: ActivityLink): number {
   if (isWaiting(link)) return 0;
-  if (link.kind === "t3_thread" || link.snapshot?.status === "busy") return 1;
+  const status = link.snapshot?.status;
+  if (link.kind === "t3_thread" || status === "busy" || status === "running") return 1;
   return isSettledSession(link.snapshot) ? 3 : 2;
 }
 
 /**
  * A task's threads and sessions worth jumping to, the first being the one to show when there is room for one: those
- * waiting for the user, then the most recently active. Settled and archived threads stay in the panel only, and so do:
+ * waiting for the user, then the most recently active. Settled and archived threads stay in the panel only. On a task
+ * with a thread, so does every session not known to be open outside T3 Code:
  *
- * - The Claude sessions the panel folds into a thread: the thread runs them underneath, so they would show twice.
- * - Sessions that have stopped, on a task with a thread: the thread is the way back in, and Sail's finished runs would
- *   otherwise stay on every card.
+ * - The Claude sessions the panel folds into a thread, and a Codex one T3 Code holds (`inApp`): the thread runs them
+ *   underneath, so they would show twice.
+ * - Unknown ones: Codex in T3 Code links its own session too, and off Linux nothing tells whose it is.
+ * - Stopped ones: the thread is the way back in, and Sail's finished runs would otherwise stay on every card.
  */
 export function activityLinks(links: ReadonlyArray<TaskLink>): ActivityLink[] {
   const hasThread = links.some((link) => link.kind === "t3_thread");
   return groupLinks(links)
     .sessionRows.filter((link) =>
-      link.kind === "t3_thread" ? isActiveThread(link.snapshot) : !hasThread || !isSettledSession(link.snapshot),
+      link.kind === "t3_thread"
+        ? isActiveThread(link.snapshot)
+        : !hasThread || (isRunningSession(link.snapshot?.status) && !link.snapshot?.inApp),
     )
     .toSorted((a, b) => rank(a) - rank(b) || activityMs(b) - activityMs(a));
 }

@@ -142,6 +142,41 @@ describe("cardLinks with agent sessions", () => {
     expect(ids(cardLinks([thread("settled", { settled: true }), independent("ended", "finished")]))).toEqual([]);
   });
 
+  const codex = (id: string, snapshot: AgentSessionSnapshot | null, createdAt = ""): TaskLink => ({
+    ...base,
+    id,
+    kind: "agent_session",
+    url: `agent-session://codex/${id}`,
+    ref: { harness: "codex", sessionId: id, cwd: "/code" },
+    snapshot,
+    createdAt,
+  });
+
+  it("leaves out a Codex session that T3 Code runs, or may run, beside an active or a settled thread", () => {
+    const active = thread("active", { status: "done", lastActivityAt: "2026-01-01T00:00:00Z" });
+    const settled = thread("settled", { settled: true });
+    const snapshots: (AgentSessionSnapshot | null)[] = [
+      { status: "running", inApp: true },
+      { status: "unknown", inApp: false },
+      null,
+    ];
+    for (const snapshot of snapshots) {
+      const own = codex("own", snapshot, "2026-01-02T00:00:00Z");
+      expect(ids(cardLinks([active, own]))).toEqual(["active"]);
+      expect(ids(activityLinks([active, own]))).toEqual(["active"]);
+      expect(ids(cardLinks([settled, own]))).toEqual([]);
+      expect(ids(activityLinks([settled, own]))).toEqual([]);
+      expect(ids(cardLinks([own]))).toEqual(["own"]);
+    }
+  });
+
+  it("prefers a newer Codex session running in a terminal to an older thread that failed, and not the reverse", () => {
+    const running = codex("running", { status: "running", inApp: false }, "2026-01-02T00:00:00Z");
+    const failed = (day: number) => thread("failed", { status: "failed", lastActivityAt: `2026-01-0${day}T00:00:00Z` });
+    expect(ids(activityLinks([failed(1), running]))).toEqual(["running", "failed"]);
+    expect(ids(activityLinks([failed(3), running]))).toEqual(["failed", "running"]);
+  });
+
   it("shows one session: waiting, else the newest live one, else the newest that stopped", () => {
     const stopped = session("stopped", { status: "not_running", inApp: false }, "2026-01-03T00:00:00Z");
     const older = session("older", { status: "not_running", inApp: false }, "2026-01-01T00:00:00Z");

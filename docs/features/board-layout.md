@@ -582,11 +582,14 @@ doesn't fill its card. The one shown is the first of `activityLinks`:
 1. One waiting for the user (input or approval), even when another was active since: it is what needs a click.
 2. Else the most recently active, whatever machine it runs on. A failed thread isn't "waiting", so the thread that
    replaced it shows. Until its activity is known, a link goes by when it was made.
-3. A CLI session's last activity isn't known, so one at work comes before an idle or unknown one. One that has stopped comes after any live one, and shows when there is no other, since it can be resumed.
+3. A CLI session's last activity isn't known, so one at work (`busy`, or the `running` that is all
+   Codex and Copilot say) goes by when it was linked, and comes before an idle or unknown one. One that has stopped comes after any live one, and shows when there is no other, since it can be resumed.
 
 A thread with no snapshot yet counts as active, since it may be. On a task
-with a T3 thread, the Claude sessions [folded into it](#the-sessions-section) are left off, since the thread runs them
-underneath, and so are sessions that have stopped. Another CLI's live session is ranked with the threads. The row wraps when several PRs need
+with a T3 thread, a CLI session shows only when it is known to be open outside T3 Code, and is then ranked with the
+threads. Left off are the Claude sessions [folded into a thread](#the-sessions-section) and a Codex one T3 Code holds
+(`inApp`), which the thread runs underneath; one whose status is unknown, which may be the same (a Codex session off
+Linux always is); and those that have stopped. The row wraps when several PRs need
 it, each PR staying beside its button. An epic's header shows more of them ([epics](epics.md#on-the-board)). The first ticket key shows as a badge in the card's
 top row. The other sessions, settled and archived threads, other ticket keys and plain URLs appear in the panel only, where
 inactive threads are dimmed.

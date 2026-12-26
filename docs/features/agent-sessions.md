@@ -627,8 +627,8 @@ A card shows one thread or session, the one waiting for the user or else the mos
 ([how it is picked](board-layout.md#links-on-cards)). A session is a chip with the harness's mark and a status dot; its menu (`SessionMenuItems`) has
 **Open on <machine>** for a session on a machine, and **Copy resume command**, or **Copy attach command** for one in
 tmux, for every session. Fork is offered only from the running-session warning, where Cortex refuses it
-([Opening a session](#opening-a-session)). A Claude session that a T3 thread runs underneath is left off,
-since it would show twice. The task panel lists every session by name, with its folder (secondary) and status, in the panel's
+([Opening a session](#opening-a-session)). On a task with a T3 thread, a Claude or Codex session that the
+thread runs underneath is left off, since it would show twice, and so is one whose status is unknown or stopped. The task panel lists every session by name, with its folder (secondary) and status, in the panel's
 Sessions section ([board-layout](board-layout.md#the-sessions-section)); a chip's tooltip shows the name.
 
 An agy session waiting for input or approval flags its card and is listed under Needs attention, like a T3 thread
