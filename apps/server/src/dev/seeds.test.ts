@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { BRAND, prMergeAction } from "@repo/contracts";
+import { BRAND, codeBranch, prMergeAction, taskTarget } from "@repo/contracts";
 import { afterEach, describe, expect, it } from "vitest";
 import { createContext } from "../context.ts";
 import { readInstanceId } from "../instance.ts";
@@ -141,12 +141,27 @@ describe("seed scenarios", () => {
       "Round totals to the cent": "its checks are pending",
       "Refund part of an order": expect.stringContaining("goes into release/2027-payments-provider-migration"),
       "Export invoices as PDF": expect.stringContaining("it still needs an approving review, and"),
+      "Drop the old price endpoint": expect.stringContaining("goes into main"),
+      "Backport the rounding fix": undefined,
+      "Sign outgoing webhooks": expect.stringContaining("release/3.9"),
+      "Name the build in the footer": expect.stringContaining("Into main is off"),
     });
+    const target = (title: string) => {
+      const { branch, source } = taskTarget(details.find((t) => t.title === title)!);
+      return [branch, source];
+    };
+    expect(target("Rate-limit the public API")).toEqual(["develop", "project"]);
+    expect(target("Backport the rounding fix")).toEqual(["release/4.2", "task"]);
+    expect(target("Log requests at the gateway")).toEqual(["feature/gateway", "epic"]);
+    const done = details.find((t) => t.title === "Compress API responses")!;
+    expect([done.status, codeBranch(done, null)]).toEqual(["done", "develop"]);
   });
 
   it("merging has a ready PR, a busy one and a stuck one", () => {
     const { tasks } = seeded("merging");
-    const byTitle = new Map(tasks.filter((t) => t.autoMerge !== true).map((t) => [t.title, t]));
+    const byTitle = new Map(
+      tasks.filter((t) => t.status === "review" && t.autoMerge !== true).map((t) => [t.title, t]),
+    );
     expect([...byTitle.keys()].toSorted()).toEqual([
       "Add a size guide to product pages",
       "Cache the product images",
