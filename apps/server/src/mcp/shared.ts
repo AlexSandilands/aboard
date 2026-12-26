@@ -31,7 +31,7 @@ import {
   type TaskDetail,
   type LogbookEntry,
   type TaskSummary,
-  unmergedEpicBranch,
+  codeBranch,
 } from "@repo/contracts";
 import { currentRequester } from "../services/requester.ts";
 import { machineLine } from "./machineNames.ts";
@@ -846,14 +846,15 @@ export const planInputFields = {
   suggestedModel: suggestedModelField.optional(),
 };
 
-/** The epic's integration branch while a Done task's code is only there (see unmergedEpicBranch), for a follow-up. */
-export function epicBranchOf(services: Services, task: TaskSummary): string | null {
-  if (!task.parent || !task.integrationBranch) return null;
+/** The branch a Done task's code is on while it isn't on the default one (contracts' `codeBranch`), for a follow-up. */
+export function codeBranchOf(services: Services, task: TaskSummary): string | null {
+  let epic: TaskSummary | null = null;
   try {
-    return unmergedEpicBranch(task, services.tasks.summary(task.parent.id));
+    if (task.parent) epic = services.tasks.summary(task.parent.id);
   } catch {
-    return null;
+    // An epic gone meanwhile has no branch to tell of.
   }
+  return codeBranch(task, epic);
 }
 
 /** What a tool called through one of this server's MCP endpoints answered, as a machine is sent it. */

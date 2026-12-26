@@ -271,15 +271,27 @@ describe("follow-up prompt", () => {
 
   it("points at the epic's branch while the code is only there", () => {
     const prompt = taskHandoffPrompt({
-      task: { ...done, parent: { id: "e", number: 3, title: "Epic" } },
+      task: { ...done, parent: { id: "e", number: 3, title: "Epic" }, integrationBranch: "epic/3-epic" },
       boardUrl: "http://x",
       mode: "followup",
-      epicBranch: "epic/3-epic",
+      codeBranch: "epic/3-epic",
     });
     expect(prompt).toContain("integration branch `epic/3-epic` of epic #3");
     expect(prompt).toContain("`origin/epic/3-epic`");
     expect(prompt).toContain("open a pull request against `epic/3-epic` (`gh pr create --base epic/3-epic`)");
     expect(prompt).not.toContain("on the default branch,");
+  });
+
+  it("points at the target branch while the code is only there", () => {
+    const prompt = taskHandoffPrompt({
+      task: { ...done, targetBranch: "develop" },
+      boardUrl: "http://x",
+      mode: "followup",
+      codeBranch: "develop",
+    });
+    expect(prompt).toContain("It merged into `develop`, its target branch");
+    expect(prompt).toContain("(`gh pr create --base develop`)");
+    expect(prompt).not.toContain("epic");
   });
 
   it("says when the board linked the session or thread", () => {

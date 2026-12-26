@@ -368,6 +368,15 @@ export const PrSnapshot = z.object({
   baseRef: z.string().nullable().optional(),
   /** The repository's default branch. Optional, as `baseRef`. */
   defaultBranch: z.string().optional(),
+  /** The base branch is no longer there: GitHub closes the PR as it is deleted. Only ever true or absent. */
+  baseRefGone: z.literal(true).optional(),
+  /** When it merged, by the host. Optional, as `baseRef`. */
+  mergedAt: IsoDate.optional(),
+  /**
+   * For a PR merged into another branch than the default one: when that branch itself first merged into the default
+   * branch after it, as far as pull requests show it. The poller's (prPoller.ts), not a field of the PR.
+   */
+  reachedDefaultAt: IsoDate.optional(),
   updatedAt: IsoDate.nullable(),
   // Optional so snapshots stored by the gh poller, before merging existed, still parse.
   /** The method auto-merge is set to merge with, or null when auto-merge is off. */

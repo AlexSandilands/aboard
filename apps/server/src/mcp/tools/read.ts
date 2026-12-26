@@ -35,7 +35,7 @@ import {
   boardUrl,
   boardWhere,
   childLogbook,
-  epicBranchOf,
+  codeBranchOf,
   findProject,
   isConnector,
   machineScoped,
@@ -391,7 +391,7 @@ export const registerReadTools: ToolRegistrar = (server, tc) => {
           ticketSystems: services.settings.get().ticketSystems,
           trustedBots: fixPrsTrustedBots(services, task),
           modelSettings: services.settings.get(),
-          epicBranch: epicBranchOf(services, task),
+          codeBranch: codeBranchOf(services, task),
           canApprove: isConnector(),
           boardLine: boardWhere(tc),
           machineLine: machineLine(ctx, task),
@@ -511,7 +511,7 @@ ${withBoardNote(prompt, ctx.server?.ref() ?? null)}
           subagent,
           modelTiers,
           modelProfiles,
-          epicBranch: mode === "followup" ? epicBranchOf(services, task) : null,
+          codeBranch: mode === "followup" ? codeBranchOf(services, task) : null,
         });
         const name = mode === "followup" ? "Follow-up" : `${mode[0]!.toUpperCase()}${mode.slice(1)}`;
         const head = `${name} prompt for ${taskLabel(task)}${subagent ? ", for a subagent" : ""}. Pass it on as it is:`;

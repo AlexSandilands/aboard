@@ -205,6 +205,26 @@ const EpicPrData = z.object({
     }),
   }),
 });
+const BRANCH_MERGES_QUERY = `query BranchMerges($owner: String!, $name: String!, $head: String!) {
+  repository(owner: $owner, name: $name) {
+    defaultBranchRef { name }
+    pullRequests(headRefName: $head, states: [MERGED], first: 20, orderBy: { field: CREATED_AT, direction: DESC }) {
+      nodes { baseRefName isCrossRepository mergedAt }
+    }
+  }
+}`;
+const BranchMerges = z.object({
+  repository: z.object({
+    defaultBranchRef: z.object({ name: z.string() }).nullish(),
+    pullRequests: z.object({
+      nodes: z.array(
+        z
+          .object({ baseRefName: z.string(), isCrossRepository: z.boolean().nullish(), mergedAt: z.string().nullish() })
+          .nullable(),
+      ),
+    }),
+  }),
+});
 const CREATE_PR_MUTATION = `mutation CreatePullRequest($input: CreatePullRequestInput!) {
   createPullRequest(input: $input) { pullRequest { number url } }
 }`;
@@ -816,6 +836,16 @@ export function createGithubHost(
         const open = pullRequests.nodes.find((pr) => pr && pr.baseRefName === defaultBranchRef?.name);
         return open ? { number: open.number, url: open.url } : null;
       });
+    },
+    async mergesOf(at, branch) {
+      const [owner, name] = splitRepo(at.repo);
+      const parsed = BranchMerges.safeParse(await api.graphql(at, BRANCH_MERGES_QUERY, { owner, name, head: branch }));
+      if (!parsed.success) throw new Error("GitHub returned an unexpected repository shape");
+      const { defaultBranchRef, pullRequests } = parsed.data.repository;
+      return pullRequests.nodes.flatMap((pr) =>
+        // A fork's branch of the same name isn't this repository's.
+        pr?.mergedAt && !pr.isCrossRepository && pr.baseRefName === defaultBranchRef?.name ? [pr.mergedAt] : [],
+      );
     },
     async ensurePr(input) {
       await requireSignedIn(input.host);

@@ -658,6 +658,8 @@ export interface GitHost extends GitHostReads, GitHostCi {
   ensurePr(input: EpicPrInput): Promise<{ number: number; url: string; created: boolean }>;
   /** The open PR from `branch` into the repository's default branch, read now; null when there is none. */
   openPrFrom(at: RepoAt, branch: string): Promise<{ number: number; url: string } | null>;
+  /** When PRs from `branch` merged into the repository's default branch, the newest ones, in any order. */
+  mergesOf(at: RepoAt, branch: string): Promise<string[]>;
   /**
    * A PR from `head` in the place of `ref`: the same title, description, base and draft state, saying which one it
    * carries on from. The open one from `head` into that base when there is one. `ref` itself is left as it is.

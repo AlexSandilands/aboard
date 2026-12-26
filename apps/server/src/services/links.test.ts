@@ -1,3 +1,4 @@
+import { asOwner } from "../test/signIn.ts";
 import { agentAtWorkOn, SAIL_START_PLANNED, type PrSnapshot, type TaskStatus } from "@repo/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createTestHarness } from "../test/harness.ts";
@@ -91,6 +92,57 @@ describe("moving Review tasks to Done when their PR merges", () => {
     // The last one finishing finishes the task.
     s.links.setSnapshot(links[2]!.id, pr("merged"));
     expect(status()).toBe("done");
+  });
+
+  describe("with a target branch", () => {
+    const into = (baseRef: string | undefined): PrSnapshot => ({ ...pr("merged"), baseRef, defaultBranch: "main" });
+    const targeted = (prNumbers = [1]) => {
+      const t = setup("planned", prNumbers);
+      t.s.tasks.update(t.task.id, { targetBranch: "develop" }, "user");
+      t.s.tasks.move(t.task.id, { status: "review" }, "agent");
+      const notes = () => t.s.tasks.detail(t.task.id).events.filter((e) => e.type === "note");
+      return { ...t, notes };
+    };
+
+    it("finishes once merged into its target, or straight into the default branch", () => {
+      for (const base of ["develop", "main", undefined]) {
+        const { s, links, status, notes } = targeted();
+        s.links.setSnapshot(links[0]!.id, into(base));
+        expect(status()).toBe("done");
+        expect(notes()).toEqual([]);
+      }
+    });
+
+    it("stays in Review when it merged into another branch, and says so once", () => {
+      const { s, task, links, status, notes } = targeted();
+      s.links.setSnapshot(links[0]!.id, into("release/4"));
+      expect(status()).toBe("review");
+      expect(notes()).toMatchObject([
+        {
+          actor: GITHUB_ACTOR,
+          payload: { text: expect.stringMatching(/PR #1 merged into release\/4, not into develop/) },
+        },
+      ]);
+      s.tasks.move(task.id, { status: "in_progress" }, "agent");
+      s.tasks.move(task.id, { status: "review" }, "agent");
+      expect(status()).toBe("review");
+      expect(notes()).toHaveLength(1);
+    });
+
+    it("is finished by the one of its PRs that went into its target", () => {
+      const { s, links, status } = targeted([1, 2]);
+      s.links.setSnapshot(links[0]!.id, into("release/4"));
+      expect(status()).toBe("review");
+      s.links.setSnapshot(links[1]!.id, into("develop"));
+      expect(status()).toBe("done");
+    });
+
+    it("follows the project's default target the same way", () => {
+      const { s, task, links, status } = setup();
+      asOwner(() => s.projects.update(task.projectId, { targetBranch: "develop" }));
+      s.links.setSnapshot(links[0]!.id, into("release/4"));
+      expect(status()).toBe("review");
+    });
   });
 
   it("does not move a task whose PRs were all closed without merging", () => {

@@ -31,7 +31,7 @@ const options: SessionLaunchOptions = {
 const input = (patch: Partial<TaskLaunchInput>): TaskLaunchInput => ({
   via: "t3",
   mode: "work",
-  epicBranch: null,
+  codeBranch: null,
   ...patch,
 });
 
@@ -64,7 +64,7 @@ describe("t3LaunchInput", () => {
       work: false,
       followUp: true,
     });
-    expect(t3LaunchInput(task, input({ mode: "followup", epicBranch: "epic/1-x" }), "go", "id")).toMatchObject({
+    expect(t3LaunchInput(task, input({ mode: "followup", codeBranch: "epic/1-x" }), "go", "id")).toMatchObject({
       baseRef: "epic/1-x",
       followUp: true,
     });
@@ -99,7 +99,7 @@ describe("sessionLaunchInput", () => {
     const onEpic = sessionLaunchInput(
       task,
       options,
-      input({ via: "session", mode: "followup", epicBranch: "epic/1-x" }),
+      input({ via: "session", mode: "followup", codeBranch: "epic/1-x" }),
       "claude-code",
       "go",
     );

@@ -114,6 +114,9 @@ export const GraphqlPr = z.object({
   mergeStateStatus: z.string().nullish(),
   headRefName: z.string().nullish(),
   baseRefName: z.string().nullish(),
+  /** Null once the base branch is deleted, whose name stays in `baseRefName`. */
+  baseRef: z.object({ id: z.string() }).nullish(),
+  mergedAt: z.string().nullish(),
   headRefOid: z.string().nullish(),
   isCrossRepository: z.boolean().nullish(),
   updatedAt: z.string().nullish(),
@@ -447,6 +450,8 @@ export function mapPrSnapshot(input: GraphqlPr, repoInput: GraphqlRepo, own: Own
     headRef: pr.headRefName || null,
     baseRef: pr.baseRefName || null,
     ...(repo.defaultBranchRef ? { defaultBranch: repo.defaultBranchRef.name } : {}),
+    ...(pr.baseRef === null && state !== "merged" ? { baseRefGone: true as const } : {}),
+    ...(pr.mergedAt ? { mergedAt: pr.mergedAt } : {}),
     updatedAt: pr.updatedAt || null,
     autoMerge: pr.autoMergeRequest ? (asMergeMethod(pr.autoMergeRequest.mergeMethod) ?? "merge") : null,
     mergeMethods,
@@ -488,7 +493,7 @@ const THREAD_DETAIL_FIELDS = `reviewThreads(last: 100) { nodes { id isResolved v
       } }`;
 const prFields = (
   numberVar: string,
-) => `number title state isDraft reviewDecision mergeable mergeStateStatus headRefName baseRefName headRefOid isCrossRepository updatedAt
+) => `number title state isDraft reviewDecision mergeable mergeStateStatus headRefName baseRefName baseRef { id } headRefOid isCrossRepository updatedAt mergedAt
       autoMergeRequest { mergeMethod }
       reviews(last: 20) { nodes { databaseId state submittedAt authorAssociation viewerDidAuthor author { __typename login } body commit { oid } } }
       comments(last: 10) { nodes { databaseId createdAt authorAssociation viewerDidAuthor author { __typename login } body } }

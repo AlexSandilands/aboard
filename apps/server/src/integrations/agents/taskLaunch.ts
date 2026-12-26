@@ -36,7 +36,7 @@ export interface TaskLaunchInput {
   baseRef?: string | undefined;
   startFromOrigin?: boolean | undefined;
   /** For a follow-up on a Done task: the branch its code is on while it isn't on the default one (codeBranchOf). */
-  epicBranch: string | null;
+  codeBranch: string | null;
 }
 
 export type TaskLaunched =
@@ -70,7 +70,7 @@ export function launchCommandId(taskId: string, threadsLinked: number): string {
  * branch once it got there (a task in Review is still on its way into its target).
  */
 const baseOf = (task: TaskSummary, input: TaskLaunchInput): string | null =>
-  input.mode === "followup" && task.status === "done" ? input.epicBranch : taskTarget(task).branch;
+  input.mode === "followup" && task.status === "done" ? input.codeBranch : taskTarget(task).branch;
 
 /** The T3 launch the card's dialog would send, left to autoLaunchSettings to fill in from the machine's options. */
 export function t3LaunchInput(
@@ -118,7 +118,7 @@ export function sessionLaunchInput(
     workspace = { mode: "new_worktree", baseRef: fromOrigin ? origin : input.baseRef };
   } else {
     // A follow-up starts where the code is: the branch it merged into while it's only there, as the dialog does.
-    const base = input.mode === "followup" ? input.epicBranch : baseOf(task, input);
+    const base = input.mode === "followup" ? input.codeBranch : baseOf(task, input);
     workspace = toSessionWorkspace(initialWhere(options, base));
   }
   if (!workspace) throw new AppError("VALIDATION", "The project has no branch to start a worktree from; pass baseRef");
@@ -151,7 +151,7 @@ export function createTaskLauncher(deps: {
           boardUrl: deps.boardUrl(),
           mode: input.mode,
           linkedThread: true,
-          epicBranch: input.epicBranch,
+          codeBranch: input.codeBranch,
           // A thread runs in the machine's T3 Code, on its user's own setup, as a custom hand-off's thread does.
           mcpName: CLOUD_MCP_NAME,
         });
@@ -178,7 +178,7 @@ export function createTaskLauncher(deps: {
         linkedSession: true,
         // Codex picks its own session id, so its prompt asks it to link itself.
         sessionHarness: harness,
-        epicBranch: input.epicBranch,
+        codeBranch: input.codeBranch,
         mcpName: RUN_MCP_NAME,
       });
       const start = sessionLaunchInput(task, options, input, harness, prompt);

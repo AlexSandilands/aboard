@@ -61,6 +61,7 @@ import {
   needsApproval,
   notStartedYet,
   originText,
+  taskTarget,
 } from "@repo/contracts";
 
 /** A model choice as an agent writes it back: a tier, a custom model's id, or provider:model. */
@@ -1027,8 +1028,8 @@ export function renderTaskDetail(
     trustedBots?: readonly string[];
     /** The tier and custom model settings, to say when a label picks the task's model ("Runs on"). */
     modelSettings?: ModelSettings;
-    /** For a Done task: its epic's branch while its code is only there (epicBranchOf), so it isn't read as on main. */
-    epicBranch?: string | null;
+    /** For a Done task: the branch its code is on while it isn't on the default one (codeBranchOf). */
+    codeBranch?: string | null;
     /** The line that says where the task runs, when no machine holds it (mcp/machineNames.ts). */
     machineLine?: string | null;
     /** Which board the task is on (boardWhere), under its project. */
@@ -1047,8 +1048,10 @@ export function renderTaskDetail(
   if (task.parent) lines.push(`Epic: ${taskLabel(task.parent)} ${task.parent.title}`);
   // A Done task's work is finished, so the "start from / open your PR against" advice no longer applies: while the
   // epic's branch is unmerged its code is only there, and after that it is on the default branch with the epic.
-  const delivery = opts.epicBranch
-    ? `Delivery: merged into ${opts.epicBranch}, the epic's integration branch; not on the default branch yet (it gets there when the epic merges)`
+  const delivery = opts.codeBranch
+    ? taskTarget(task).source === "epic"
+      ? `Delivery: merged into ${opts.codeBranch}, the epic's integration branch; not on the default branch yet (it gets there when the epic merges)`
+      : `Delivery: merged into ${opts.codeBranch}, its target branch; the board hasn't seen that branch merge into the default branch since`
     : !epic && task.status === "done" && task.integrationBranch
       ? `Delivery: was through ${task.integrationBranch}, the epic's integration branch; this task is Done`
       : deliveryLine(task);

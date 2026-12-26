@@ -19,7 +19,7 @@ import {
   type T3RuntimeMode,
   type TaskBranchSource,
   type TaskSummary,
-  unmergedEpicBranch,
+  codeBranch,
 } from "@repo/contracts";
 
 /**
@@ -35,19 +35,15 @@ export function showHandoffActions(
 }
 
 /**
- * The epic's integration branch while a Done task's code is only there (see unmergedEpicBranch), looked up among the
- * board's tasks: a follow-up's prompt points at it and its launch starts a worktree from it.
+ * The branch a Done task's code is on while it isn't on the default one (contracts' `codeBranch`), its epic looked up
+ * among the board's tasks: a follow-up's prompt points at it and its launch starts a worktree from it.
  */
-export function followupEpicBranch(
-  task: Pick<TaskSummary, "kind" | "status" | "resolution" | "integrationBranch" | "parent">,
+export function followupCodeBranch(
+  task: Parameters<typeof codeBranch>[0] & Pick<TaskSummary, "parent">,
   tasks: readonly Pick<TaskSummary, "id" | "integrationMerge">[] | undefined,
 ): string | null {
-  if (!task.parent) return null;
-  const parentId = task.parent.id;
-  return unmergedEpicBranch(
-    task,
-    tasks?.find((t) => t.id === parentId),
-  );
+  const parentId = task.parent?.id;
+  return codeBranch(task, parentId ? tasks?.find((t) => t.id === parentId) : null);
 }
 
 /**

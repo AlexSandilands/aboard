@@ -91,10 +91,10 @@ export interface HandoffPromptInput {
    */
   subagent?: boolean;
   /**
-   * For a follow-up: the epic's integration branch while the task's code is only there (see unmergedEpicBranch), so
+   * For a follow-up: the branch the task's code is on while it isn't on the default one (contracts' `codeBranch`), so
    * the prompt says where to find it. Null or absent means it is on the default branch.
    */
-  epicBranch?: string | null;
+  codeBranch?: string | null;
   /**
    * What the agent reading the prompt calls the board's MCP server: RUN_MCP_NAME, the default, in what the board
    * starts with its own server; the user's own name for it in a prompt they copy or a thread on their own setup
@@ -273,7 +273,7 @@ export function taskHandoffPrompt({
   modelTiers,
   modelProfiles,
   subagent = false,
-  epicBranch = null,
+  codeBranch = null,
   mcpName = RUN_MCP_NAME,
 }: HandoffPromptInput): string {
   const ref = `${taskLabel(task)} "${task.title}"`;
@@ -292,7 +292,7 @@ export function taskHandoffPrompt({
     return followupPrompt(task, boardUrl, on, {
       linkedThread,
       started: started(`Follow-up on ${taskLabel(task)}`),
-      epicBranch,
+      codeBranch,
     });
   }
   if (subagent) return subagentPrompt(task, boardUrl, on);
@@ -352,15 +352,21 @@ export function taskHandoffPrompt({
   return lines.join("\n");
 }
 
-/** Where a finished task's code is: the epic's branch while only there, its open PR, else the default branch. */
-function followupCodeLine(task: HandoffPromptInput["task"], epicBranch: string | null): string {
+/** Where a finished task's code is: its epic's or its target branch while only there, its open PR, else the default branch. */
+function followupCodeLine(task: HandoffPromptInput["task"], codeBranch: string | null): string {
   const prs = (task.links ?? []).filter((l) => l.kind === "pr").map((l) => l.url);
   const prText = prs.length === 0 ? "" : `Its pull request${prs.length === 1 ? "" : "s"}: ${prs.join(", ")}. `;
-  if (epicBranch) {
+  if (codeBranch && taskTarget(task).source !== "epic") {
+    return (
+      `${prText}It merged into \`${codeBranch}\`, its target branch, and the board hasn't seen that branch merge into the ` +
+      `default branch since: the code is on \`origin/${codeBranch}\`.`
+    );
+  }
+  if (codeBranch) {
     const epic = task.parent ? `epic ${taskLabel(task.parent)}` : "its epic";
     return (
-      `${prText}It merged into the integration branch \`${epicBranch}\` of ${epic}, which hasn't merged into the ` +
-      `default branch yet: the code is on \`origin/${epicBranch}\`, not on the default branch.`
+      `${prText}It merged into the integration branch \`${codeBranch}\` of ${epic}, which hasn't merged into the ` +
+      `default branch yet: the code is on \`origin/${codeBranch}\`, not on the default branch.`
     );
   }
   if (task.status === "review") {
@@ -379,7 +385,7 @@ function followupPrompt(
   task: HandoffPromptInput["task"],
   boardUrl: string,
   on: string,
-  linked: { linkedThread: boolean; started: string | null; epicBranch: string | null },
+  linked: { linkedThread: boolean; started: string | null; codeBranch: string | null },
 ): string {
   const where = task.status === "review" ? "in Review" : "finished";
   return [
@@ -387,11 +393,11 @@ function followupPrompt(
     `Board: ${taskBoardUrl(boardUrl, task.id)}`,
     "",
     `1. Call get_task("${task.id}") ${on} to see what was done: the plan, its step notes and the handover notes.`,
-    `2. ${followupCodeLine(task, linked.epicBranch)}`,
+    `2. ${followupCodeLine(task, linked.codeBranch)}`,
     "3. Ask me what I want to do: test it, investigate something about it, or fix a problem I found. Don't change anything before I've said.",
     "Don't move the task, change its plan or steps, or reopen it: its work is done. If we find something new to do, suggest a backlog task for it with add_to_backlog and add it once I agree. " +
-      (linked.epicBranch
-        ? `If I ask you to fix something here, work on a new branch from \`origin/${linked.epicBranch}\`, open a pull request against \`${linked.epicBranch}\` (\`gh pr create --base ${linked.epicBranch}\`), not the default branch, which would take the whole unmerged epic with it, and link it to the task`
+      (linked.codeBranch
+        ? `If I ask you to fix something here, work on a new branch from \`origin/${linked.codeBranch}\`, open a pull request against \`${linked.codeBranch}\` (\`gh pr create --base ${linked.codeBranch}\`), not the default branch, which would take ${taskTarget(task).source === "epic" ? "the whole unmerged epic" : "everything else on that branch"} with it, and link it to the task`
         : "If I ask you to fix something here, work on a new branch from where the code is, open a pull request and link it to the task") +
       "; still leave the task's status and plan alone.",
     "",

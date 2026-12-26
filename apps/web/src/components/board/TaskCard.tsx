@@ -15,7 +15,7 @@ import { useBoardPick } from "~/state/ui";
 import { importPendingLabel } from "~/components/task/import.logic";
 import { dueDateLabel, dueStateClassName, dueStateOf, dueStateText } from "~/components/task/dueDate.logic";
 import { resolutionLabel } from "~/components/task/resolution.logic";
-import { OnEpicBranchChip } from "~/components/task/EpicDelivery";
+import { OnBranchChip } from "~/components/task/EpicDelivery";
 import { MachineNeedLine, MachineNumber, MovingLine } from "~/components/task/RunOn";
 import { placementOf, type Placement } from "~/components/task/runOn.logic";
 import { useFleet } from "~/state/fleet";
@@ -120,7 +120,7 @@ export const TaskCardContent = memo(function TaskCardContent({
           </Badge>
         ) : null}
         <ResolutionChip task={task} />
-        <OnEpicBranchChip task={task} />
+        <OnBranchChip task={task} />
         {task.review && !task.resolution ? <ReviewBadge summary={task.review} /> : null}
         <SailBadge task={task} />
         {task.movedFrom ? (

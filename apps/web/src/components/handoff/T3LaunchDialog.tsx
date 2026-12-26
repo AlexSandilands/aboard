@@ -37,7 +37,7 @@ import { cn } from "~/lib/utils";
 import { useStartT3Thread } from "~/state/mutations";
 import {
   useBoard,
-  useFollowupEpicBranch,
+  useFollowupCodeBranch,
   usePrFix,
   useSettings,
   useT3LaunchOptions,
@@ -215,7 +215,7 @@ function TaskLaunchContent({
   const options = useT3LaunchOptions(task.id, preset?.id, move.moveTo);
   const modelSettings = useSettings().data;
   const mutation = useStartT3Thread({ silent: true });
-  const epicBranch = useFollowupEpicBranch(task);
+  const codeBranch = useFollowupCodeBranch(task);
   const { placement } = useRunOn(task);
   // The start approves the task as it was when the dialog opened (cortex.md#approval): one an agent changed meanwhile is
   // refused.
@@ -262,7 +262,7 @@ function TaskLaunchContent({
               boardUrl: boardUrl(),
               mode: epic ? "orchestrate" : followup ? "followup" : plan ? "plan" : "work",
               linkedThread: true,
-              epicBranch,
+              codeBranch,
               // The machine that starts the thread puts in the name its agent has the board under (withBoardServerName).
               mcpName: CLOUD_MCP_NAME,
             }),
@@ -270,9 +270,9 @@ function TaskLaunchContent({
           // An epic has no suggested model, so it starts on T3's default model, which is also what planning uses.
           initialPlan: defaultHandoffMode(task) === "plan",
           successDescription: `${taskLabel(task)} is linked to the new thread.`,
-          copyPrompt: () => copyHandoffPrompt(task, defaultHandoffMode(task), modelSettings, epicBranch),
+          copyPrompt: () => copyHandoffPrompt(task, defaultHandoffMode(task), modelSettings, codeBranch),
           // A follow-up starts where the code is: the branch it merged into while it's only there, else the default branch.
-          baseBranch: followup ? epicBranch : taskTarget(task).branch,
+          baseBranch: followup ? codeBranch : taskTarget(task).branch,
         };
   const subject: LaunchSubject = { ...base, ...where };
   const starter: Starter = {

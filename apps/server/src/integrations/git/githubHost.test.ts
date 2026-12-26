@@ -167,6 +167,46 @@ describe("github poller", () => {
     });
   });
 
+  it("reads when the branch a PR merged into has merged into the default branch since", async () => {
+    const links = [1, 2, 3, 4, 5].map((n) => ghLink(`l${n}`, n));
+    const { gh, github, snapshots } = setup(links);
+    const merged = (baseRefName: string, mergedAt: string, over = {}) =>
+      fakePr({ state: "MERGED", baseRefName, mergedAt, ...over });
+    gh.prs.set("o/r#1", merged("develop", "2026-10-02T10:00:00Z"));
+    gh.prs.set("o/r#2", merged("develop", "2026-10-06T10:00:00Z"));
+    gh.prs.set("o/r#3", merged("main", "2026-10-02T10:00:00Z"));
+    gh.prs.set("o/r#4", merged("epic/3-x", "2026-10-02T10:00:00Z"));
+    gh.prs.set("o/r#5", merged("release", "2026-10-02T10:00:00Z"));
+    // develop went into main between the two; release only into develop, and a fork's branch of that name into main.
+    gh.prs.set("o/r#90", merged("main", "2026-10-01T10:00:00Z", { headRefName: "develop" }));
+    gh.prs.set("o/r#91", merged("main", "2026-10-04T10:00:00Z", { headRefName: "develop" }));
+    gh.prs.set("o/r#92", merged("main", "2026-10-05T10:00:00Z", { headRefName: "develop" }));
+    gh.prs.set("o/r#93", merged("develop", "2026-10-05T10:00:00Z", { headRefName: "release" }));
+    gh.prs.set("o/r#94", merged("main", "2026-10-05T10:00:00Z", { headRefName: "release", isCrossRepository: true }));
+    await github.pollAll();
+    const reached = (id: string) => (snapshots.get(id) as PrSnapshot).reachedDefaultAt;
+    expect(links.map((l) => reached(l.id))).toEqual([
+      "2026-10-04T10:00:00Z",
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+    ]);
+    // One question a branch, none for the default branch or an epic's.
+    const asked = gh.requests.filter((r) => r.operation === "BranchMerges").map((r) => r.variables.head);
+    expect(asked).toHaveLength(2);
+    expect(new Set(asked)).toEqual(new Set(["develop", "release"]));
+  });
+
+  it("says when a closed PR's base branch is gone", async () => {
+    const { gh, github, snapshots } = setup([ghLink("l1", 1), ghLink("l2", 2)]);
+    gh.prs.set("o/r#1", fakePr({ state: "CLOSED", baseRefName: "develop", baseDeleted: true }));
+    gh.prs.set("o/r#2", fakePr({ state: "CLOSED", baseRefName: "develop" }));
+    await github.pollAll();
+    expect(snapshots.get("l1")).toMatchObject({ baseRef: "develop", baseRefGone: true });
+    expect(snapshots.get("l2")).not.toHaveProperty("baseRefGone");
+  });
+
   it("skips GitHub hosts gh isn't signed in to", async () => {
     const { gh, github, snapshots } = setup([ghLink("l1", 1), ghLink("ghe", 3, "ghe.example.com", "team/svc")]);
     gh.prs.set("o/r#1", fakePr());

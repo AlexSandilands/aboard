@@ -17,7 +17,7 @@ import {
   NOT_LET,
   actorField,
   agentsMayStart,
-  epicBranchOf,
+  codeBranchOf,
   run,
   startRefusal,
   taskField,
@@ -161,7 +161,7 @@ export const registerThreadTools: ToolRegistrar = (server, tc) => {
               harness: args.harness,
               baseRef: args.baseRef,
               startFromOrigin: args.startFromOrigin,
-              epicBranch: mode === "followup" ? epicBranchOf(services, task) : null,
+              codeBranch: mode === "followup" ? codeBranchOf(services, task) : null,
             },
             actor(args.actor),
           );
