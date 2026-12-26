@@ -62,7 +62,7 @@ picks another. With no machine that can answer, the row says so.
 **Projects** lists your projects, with the archived ones below. Pick one to change it; from nine projects the list has a
 filter. A project's gear, or right-clicking it in the sidebar, opens it here.
 
-- **Project**: its name, icon and repository, and its folder on your machine. For an icon of your own, choose
+- **Project**: its name, icon and repository, the [target branch](using-the-board.md#target-branch) its tasks go into, and its folder on your machine. For an icon of your own, choose
   **Image** and upload one.
 - **Where it runs**, once you have a second machine: the machine its tasks run on, and its folder on each.
 - **Planning and review**: its own planning skill, review skill and reviewer model. **Default** follows what **Tasks** says.

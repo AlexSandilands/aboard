@@ -115,15 +115,15 @@ picks instead.
 A task in Done still has a hand-off menu, to start a session that tests, investigates or fixes something about the
 finished work. Its prompt is mode `followup` (the default, and the only prompt, for a Done task; never for a
 subagent or an epic; also allowed on a task in Review): read the task with `get_task`, where the code is (its PRs;
-the epic's integration branch while the task's code is only there, see
+the epic's integration branch, or the task's [target branch](github-prs.md#target-branches), while the task's code is only there, see
 [epics.md](epics.md#delivery); else the default branch), then ask the user what they want. It must not move the
 task, change its plan or reopen it; new work becomes a backlog task once the user agrees, and a fix the user asks
-for goes on a new branch and PR linked to the task (against the epic's branch while the code is only there, so the
-PR doesn't carry the unmerged epic to the default branch).
+for goes on a new branch and PR linked to the task (against that branch while the code is only there, so the
+PR doesn't carry the rest of it to the default branch).
 
 - The menu offers **New T3 Code thread…**, **New … session…** and **Copy follow-up prompt**; the dialogs have no
-  Plan with me, and start their worktree from `origin/<epic branch>` while the code is only there
-  (`useFollowupEpicBranch`, `unmergedEpicBranch`).
+  Plan with me, and start their worktree from `origin/<that branch>` while the code is only there
+  (`useFollowupCodeBranch`, `codeBranch`).
 - A thread started this way is linked with `role: "followup"`, like any thread opened from the card on finished work,
   so board messages keep going to the thread that did the work. The prompt asks the agent not to link a T3 thread
   itself, since an agent-made link has no role. A CLI session is labelled "Follow-up on #N".
@@ -402,7 +402,7 @@ too, and each branch also stays in its usual place in the full list.
 - **After a reassign** the branch the new machine forked leads the group ("Forked from …"), and the branches it replaces
   aren't offered: they are a record only their own machine writes to ([Fleet](fleet.md#handover-branches)). The work
   prompt says the same in words (`workingBranchLine`).
-- **Left out.** The default branch and the epic's integration branch: they are bases, not the task's work. A task with
+- **Left out.** The default branch, the epic's integration branch and the task's target branch: they are bases, not the task's work. A task with
   no known branch has no group, and the picker looks as before. So does a PR's **Fix in →**.
 - **Picking one with its own worktree runs the session there**, whatever workspace was chosen: in T3 the dialog switches
   to Current checkout on that branch ("Task worktree"), which T3 runs as `existing_worktree`; the board adds the
@@ -484,7 +484,7 @@ cloud server checks for a machine to start the thread or session on instead of t
   keep a worktree each. Like the card's own dialog, a thread started on a task in Review or Done is a follow-up.
 - **A CLI** goes through the session launch (`sessionLaunch.start`) with the model and effort the hand-off's choice
   gives that CLI (`customHandoffModel`).
-- A new worktree for an integration epic's task starts from the epic's branch.
+- A new worktree starts from the task's [target branch](github-prs.md#target-branches) when it has one.
 - The task's worktree **falls back to a new worktree** when the task has none, and the result says so (`fellBack`).
 - The toast (`runCustomHandoff`, `customHandoffs.logic.ts`) says what started, on which model and where, with **Open
   thread**; a fallback and a model that wasn't used are said in it. A failure's toast has the reason and **Open

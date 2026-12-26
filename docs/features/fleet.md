@@ -331,7 +331,9 @@ project as the machine finds its folder), since the machine keeps no copy
 when `machineProtocolCompatible` says so, whatever their app versions. Raise it when a change would make an older peer
 misread a newer one: 3 came with runners that run no Sail engine, whose `MachineSailConfig` a runner of 2 refuses, so
 such a runner is told to update instead of syncing nothing; 5 came with limits that are only how many agents run at
-once, whose settings a runner of 4 refuses. `capabilities` lists what the runner can do (`CAPABILITIES` in `http/routes/fleetApi.ts`); Cortex
+once, whose settings a runner of 4 refuses. `targetBranch` among the capabilities says that a runner starts and reviews work
+from a task's named [target branch](github-prs.md#target-branches): one without it would take the default branch, so it is sent
+none of that work and the board says it needs an update (`machineWait`). `capabilities` lists what the runner can do (`CAPABILITIES` in `http/routes/fleetApi.ts`); Cortex
 drops the ones it doesn't know, and checks one before a call a runner from before it would refuse. `paired` says the
 runner works for a board now. `updatesWithApp` is true for the runner inside a Cortex
 ([Cortex](cortex.md#this-computers-runner)), which nobody else updates; a runner from before it leaves it out, which

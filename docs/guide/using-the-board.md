@@ -186,6 +186,35 @@ It is only a date, with no time, reminders or notifications. A card shows it onl
 the day and red once it has passed, using your computer's date. Done cards hide it. Epics don't have one. Agents can set
 it with `update_task`, but only when you give them a date.
 
+## Target branch
+
+A task's work normally starts from your repository's default branch and its pull request goes back there. If your team
+merges into `develop`, a release branch or another shared branch, name it, and the board uses it everywhere: the
+worktree starts from it, the prompt tells the agent to open its pull request against it, reviewers compare with it, and
+Sail merges there.
+
+The first of these that is set counts:
+
+1. the task's own: **Target branch** in the task panel's Details section;
+2. its epic's branch, for an epic [delivered through one](sail.md#integration-branches);
+3. its project's: **Settings → Projects → Target branch**;
+4. the repository's default branch.
+
+The menu searches your branches on GitHub, so the board has to be [signed in there](hosting.md#github), and the
+branch has to exist: the board never makes one for a task. It refuses the branch another open task is working on; let
+the task [wait for that one](#blocking) instead.
+
+- **Agents** can set a task's target while planning, and you approve it with the plan. They can't change it once the task
+  has started, and never set a project's.
+- **Changing it later** doesn't move a pull request that is open already. The panel says which branch it goes into, and Sail
+  doesn't merge it until you change its base on GitHub.
+- **Done** means merged into the target. The card then shows **on `develop`**, say, until that branch is merged into the default
+  one by a pull request.
+- **Sail merges into a target branch** only the tasks you allowed under **merge it**, and into the default branch only with
+  **Into main** on as well, even if you pick that branch by name ([Merge ready PRs](sail.md#merge-ready-prs)).
+- **If the branch is deleted** before the task starts, the task doesn't start and says why.
+- A machine that runs an older version of the board gets no task with a target until you update it.
+
 ## Finding a task on the board
 
 Open a task from search, the Needs attention list, a notification, a relation, an epic's tasks or a `#42` in a task's
@@ -227,8 +256,8 @@ machine, **New T3 Code thread…** starts a thread for the task there directly.
 
 For a prompt you send often, save it as a [custom hand-off](#custom-hand-offs): it then sits in the same menu.
 
-A task of an epic delivered through an integration branch (the branch button in the epic's panel; see
-[Merge ready PRs](sail.md#merge-ready-prs)) is handed off to start from that branch: the prompt
+A task with a [target branch](#target-branch), or in an epic delivered through an integration branch (the branch button in the epic's panel; see
+[Merge ready PRs](sail.md#merge-ready-prs)), is handed off to start from that branch: the prompt
 says to open its pull request against it, and the T3 dialog opens on a new worktree from it.
 
 When Claude Code, Codex or Antigravity is switched on in **Settings → Providers** and installed on the task's

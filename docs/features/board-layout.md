@@ -312,8 +312,8 @@ names appear to their left.
 The Sail section (`SailSection`) is where a task's Sail settings and runs are. Its first part is
 `SailFlags`, the task's automation settings (the old Automation section, #168, merged in by #125): **Sail
 may** with two chips, **start it** (`sail`: whether Start planned tasks may start it) and **merge it**
-(`autoMerge`: whether its PR may merge into the default branch without the user: by `merge_task_pr`, or by
-Sail's Merge ready PRs with Into main on), and under them why its open PR isn't merging, with a link to the setting
+(`autoMerge`: whether its PR may merge into its target branch without the user: by `merge_task_pr`, or by
+Sail's Merge ready PRs, which needs Into main on too for the default branch), and under them why its open PR isn't merging, with a link to the setting
 when a switch is off ([why](sail.md#why-merge-it-isnt-merging)); **PR reviewers** (`PrReviewersControl`, [several
 reviewers](sail.md#several-reviewers)); **Start task**, **Fix PR** and **Automations**, the task's own model and
 place for each run Sail starts on it (`TaskOperationPicker`, [per-task models](sail.md#per-task-models)).
