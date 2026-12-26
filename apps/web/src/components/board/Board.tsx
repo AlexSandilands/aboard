@@ -345,6 +345,7 @@ function describeOver(
   tasksById: ReadonlyMap<string, TaskSummary>,
   rowOf: (taskId: string) => string | undefined,
   strips: ReadonlyArray<TaskStatus>,
+  sorts: ColumnSorts,
 ): string | undefined {
   const task = tasksById.get(String(activeId));
   const data = over?.data.current as
@@ -360,7 +361,10 @@ function describeOver(
   if (target.rowId !== row)
     return `Over ${STATUS_LABEL[target.status]} in its own project; dropping it there ends its priority.`;
   const column = STATUS_LABEL[target.status];
-  if (target.status === "done" || strips.includes(target.status)) return `Over ${column}; it goes on top.`;
+  const strip = strips.includes(target.status);
+  // In a sorted column a card goes where the sort puts it, which a strip doesn't show.
+  if (strip && isSortedColumn(sorts, target.status)) return `Over ${column}.`;
+  if (strip || target.status === "done") return `Over ${column}; it goes on top.`;
   const sortable = data?.sortable;
   return sortable ? `Over ${column}, position ${sortable.index + 1} of ${sortable.items.length}.` : `Over ${column}.`;
 }
@@ -479,6 +483,7 @@ function BoardContent({ board, projectFilter }: { board: BoardSnapshot; projectF
     strips,
     openColumn,
     foldColumn,
+    focusStrip,
     foldable,
     release: releaseHeldRow,
   } = useColumnStrips({
@@ -755,6 +760,7 @@ function BoardContent({ board, projectFilter }: { board: BoardSnapshot; projectF
       return;
     }
     if (result.kind !== "move") return;
+    if (ontoStrip && !byPointer) focusStrip(target.status);
     if (resetToManual) {
       // The column shows positions again, the dropped card among them where it was let go.
       useBoardView.getState().setColumnSort(target.status, "manual");
@@ -779,7 +785,8 @@ function BoardContent({ board, projectFilter }: { board: BoardSnapshot; projectF
             before.map((t) => t.id),
             COLUMN_PREVIEW_COUNT,
           );
-    if (shown.collapsed && pastPreview) {
+    // In a strip the whole cell is out of sight, and how it is collapsed is the user's own choice.
+    if (shown.collapsed && pastPreview && !ontoStrip) {
       useBoardView.getState().toggleCellCollapsed(target.rowId, target.status);
     }
     // Leaving the priority lane, the card shows where it lands once the cache has it, which isn't this row.
@@ -825,9 +832,9 @@ function BoardContent({ board, projectFilter }: { board: BoardSnapshot; projectF
       const task = tasksById.get(String(active.id));
       return task ? `Picked up ${taskLabel(task)} in ${STATUS_LABEL[task.status]}.` : undefined;
     },
-    onDragOver: ({ active, over }) => describeOver(active.id, over, tasksById, rowOf, strips),
+    onDragOver: ({ active, over }) => describeOver(active.id, over, tasksById, rowOf, strips, columnSorts),
     onDragEnd: ({ active, over }) => {
-      const where = describeOver(active.id, over, tasksById, rowOf, strips);
+      const where = describeOver(active.id, over, tasksById, rowOf, strips, columnSorts);
       return where ? `Dropped. ${where}` : "Dropped.";
     },
     onDragCancel: () => "Cancelled. The card is back where it was.",

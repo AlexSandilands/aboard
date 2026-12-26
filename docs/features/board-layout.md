@@ -138,15 +138,18 @@ from collapsing, which shows fewer cards and is saved; strips aren't saved.
   last one opened never shrinks; when only opened columns are left to shrink, the oldest goes first. An opened column's
   header has **Shrink … to a strip**, which puts it back. Closing the panel, or room for every column, forgets what was
   opened (`withOpenTask`, `withStripCount`).
-- **The open task's column opens too**, so clicking a Done card doesn't put that card away. Its card stays at the same
-  height on screen as the columns change.
+- **Nothing jumps.** Every change of columns changes the height of the rows, so the board scrolls to keep one where it
+  was (`keepInPlace`): the row of the strip that was pressed, the open task's, or else the first on screen.
+- **Focus.** When a focused card's column shrinks, or a card is dropped on a strip by keyboard, the focus goes to that
+  strip's button in the header.
+- **The open task's column opens too**, so clicking a Done card doesn't put that card away.
 - **A mark.** A strip shows the most severe attention icon of its tasks, in the header and in each row.
 - **Buttons.** The header's strip is the tab stop, named like "Done, 66 tasks". The piece in each row opens the column
   too but is out of the tab order, since a board has many rows.
-- **Dragging.** Dropping on a strip puts the card on top of that column, in its own row. Holding it there for 600 ms
-  opens the column (`STRIP_HOLD_MS`); only for a pointer, as arrow keys step through the strips. Shrinking another column
-  changes the height of the rows above, so the board scrolls to keep the row under the pointer, adding space at its
-  ends until the drag is over when there isn't enough to scroll (`keepInPlace`).
+- **Dragging.** Dropping on a strip puts the card on top of that column, in its own row; in a sorted column it
+  goes where the sort puts it. Holding it there for 600 ms
+  opens the column (`STRIP_HOLD_MS`); only for a pointer, as arrow keys step through the strips. The row stays under
+  the pointer: when there isn't enough to scroll, space is added at the board's ends until the drag is over.
 
 **One width for the board.** `useColumnStrips` works out the strips once, and `Board` sets the grid's columns as
 `--board-columns` on the content; the header, every lane, the priority lane and the bands' subgrid all read it. It uses
@@ -217,8 +220,8 @@ silent. The action is `jump` in `PINNABLE_ACTIONS`: first in the More menu and p
 archived tasks too: with Show archived on their card is on the board, and the reveal decides.
 
 `BoardContent` acts on the request as the board changes, one step at a time (`revealStep` in `reveal.logic.ts`):
-expand the project lane or folded epic band hiding the card (each once per request), wait for the task to be the open
-one (which keeps its card in a collapsed column), open its column if it is a [strip](#narrow-strips), then `revealCard` scrolls the board's scroll box to it. A card in no
+expand the project lane or folded epic band hiding the card (each once per request), open its column
+if it is a [strip](#narrow-strips), wait for the task to be the open one (which keeps its card in a collapsed column), then `revealCard` scrolls the board's scroll box to it. A card in no
 lane (filtered out, archived) ends the request (`drop` with reason `hidden`): the panel opens, nothing scrolls, the
 filters stay. A request nobody fulfils expires after `REVEAL_EXPIRY_MS` (`drop` with reason `expired`, always
 silent). The decisions are `advanceReveal` (pure, tested). A request that ends is

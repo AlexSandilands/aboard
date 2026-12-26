@@ -109,9 +109,11 @@ export function useColumnStrips(input: {
   );
 
   const anchor = useRef<Anchor | null>(null);
-  const setAnchor = useCallback((element: HTMLElement | null | undefined, pointerY?: number) => {
-    if (!element || element.getClientRects().length === 0) return;
-    anchor.current = { element, top: element.getBoundingClientRect().top, pointerY, at: performance.now() };
+  const setAnchor = useCallback((element: Element | null | undefined, pointerY?: number) => {
+    // The cell, which stays: a card is hidden when its column shrinks, and a strip's button goes when it opens.
+    const cell = element?.closest<HTMLElement>("[data-board-cell]");
+    if (!cell) return;
+    anchor.current = { element: cell, top: cell.getBoundingClientRect().top, pointerY, at: performance.now() };
   }, []);
 
   // Runs with every render of the board, since what an anchor waits for may turn out to change nothing. Before the
@@ -123,20 +125,22 @@ export function useColumnStrips(input: {
     keepInPlace(scrollRef.current, headerRef.current, held);
   });
 
-  // The open task, or the one just closed, keeps its card where it is while the panel comes or goes.
+  // Where the board is held while its columns change: at the open task's row (or the one's just closed), or else at the
+  // first row on screen.
   const lastTaskId = useRef<string | null>(null);
-  const anchorTask = () => {
-    const id = taskId ?? lastTaskId.current;
+  const anchorView = useCallback(() => {
     const scroller = scrollRef.current;
-    if (!id || !scroller || (anchor.current && performance.now() - anchor.current.at < ANCHOR_MS)) return;
-    const card = scroller.querySelector<HTMLElement>(`[data-task-card="${CSS.escape(id)}"]`);
-    const box = scroller.getBoundingClientRect();
-    const rect = card?.getBoundingClientRect();
-    if (rect && rect.bottom > box.top && rect.top < box.bottom) setAnchor(card);
-  };
+    const header = headerRef.current;
+    if (!scroller || !header || (anchor.current && performance.now() - anchor.current.at < ANCHOR_MS)) return;
+    const id = lastTaskId.current;
+    const card = id && scroller.querySelector<HTMLElement>(`[data-task-card="${CSS.escape(id)}"]`);
+    // The stuck priority lane stays put anyway, and what is under it wouldn't.
+    const held = card && !card.closest("[data-stuck]") && onScreen(card, scroller);
+    setAnchor(held ? card : firstRow(scroller, header));
+  }, [scrollRef, headerRef, setAnchor]);
   const openTaskChanged = useEffectEvent(() => {
-    anchorTask();
-    lastTaskId.current = taskId;
+    if (taskId !== null) lastTaskId.current = taskId;
+    anchorView();
     update((current) => withOpenTask(current, taskId, taskId === null ? null : columnOf(taskId)));
   });
   // In the commit that opens the panel, as `measure` is: the column opens and the others shrink together.
@@ -159,7 +163,7 @@ export function useColumnStrips(input: {
       gap: Number.parseFloat(style.columnGap),
     });
     if (count === store.getState().layout.count) return;
-    anchorTask();
+    anchorView();
     update((current) => withStripCount(current, count));
   });
   useLayoutEffect(() => {
@@ -185,18 +189,20 @@ export function useColumnStrips(input: {
     (status: TaskStatus, options?: OpenOptions) => {
       snapshotCardRects();
       setAnchor(options?.at, options?.pointerY);
+      anchorView();
       changed.current = { status, focus: options?.focus ?? false };
       update((current) => withColumnOpened(current, status));
     },
-    [setAnchor, update],
+    [setAnchor, anchorView, update],
   );
   const foldColumn = useCallback(
     (status: TaskStatus, options?: { focus?: boolean }) => {
       snapshotCardRects();
+      anchorView();
       changed.current = { status, focus: options?.focus ?? false };
       update((current) => withColumnFolded(current, status));
     },
-    [update],
+    [anchorView, update],
   );
   useLayoutEffect(() => {
     const target = changed.current;
@@ -217,15 +223,52 @@ export function useColumnStrips(input: {
     headerRef.current?.parentElement?.style.removeProperty("padding-bottom");
   }, [headerRef]);
 
+  // A card in a strip is hidden, so it can't keep the keyboard's place: its column's button takes it.
+  const focusStrip = useCallback(
+    (status: TaskStatus) =>
+      headerRef.current
+        ?.querySelector<HTMLElement>(`[data-column="${status}"] [data-strip-toggle]`)
+        ?.focus({ preventScroll: true }),
+    [headerRef],
+  );
+  useLayoutEffect(() => {
+    const cell = document.activeElement?.closest<HTMLElement>("[data-board-cell]");
+    const status = strips.find((strip) => strip === cell?.dataset.status);
+    if (status) focusStrip(status);
+  }, [strips, focusStrip]);
+
   const value = useMemo<ColumnStrips>(() => ({ store, openColumn }), [store, openColumn]);
   return {
     value,
     strips,
     openColumn,
     foldColumn,
+    focusStrip,
     foldable: (status: TaskStatus) => canFold(layout, status),
     release,
   };
+}
+
+/** Whether any of a card is between the board's edges. */
+function onScreen(card: HTMLElement, scroller: HTMLElement): boolean {
+  const rect = card.getBoundingClientRect();
+  const box = scroller.getBoundingClientRect();
+  return rect.height > 0 && rect.bottom > box.top && rect.top < box.bottom;
+}
+
+/** A cell of the first row to start below the sticky headers, or else of the row that fills the screen. */
+function firstRow(scroller: HTMLElement, header: HTMLElement): HTMLElement | null {
+  const stuck = scroller.querySelector("[data-stuck]");
+  const edge = (stuck ?? header).getBoundingClientRect().bottom;
+  const end = scroller.getBoundingClientRect().bottom;
+  let filling: HTMLElement | null = null;
+  for (const cell of scroller.querySelectorAll<HTMLElement>("[data-board-cell]")) {
+    if (stuck?.contains(cell)) continue;
+    const { top, bottom } = cell.getBoundingClientRect();
+    if (top >= edge) return top < end ? cell : filling;
+    if (bottom > edge) filling = cell;
+  }
+  return filling;
 }
 
 /** Scrolls the board sideways, just as far as it takes to show the whole of `column`. */

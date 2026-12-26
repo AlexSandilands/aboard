@@ -111,6 +111,7 @@ export const BoardCell = memo(function BoardCell({
       ref={setNodeRef}
       data-vt-move
       data-board-cell
+      data-status={status}
       style={gridRow ? { gridRow } : undefined}
       data-drop-state={dropState ?? undefined}
       className={cn(
