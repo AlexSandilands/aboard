@@ -641,6 +641,12 @@ The app is the server's own ([ADR 0034](../decisions/0034-cortex-reaches-github-
   `?github=installed`; a failure lands there with `expired` or `failed`, which Settings shows once. A forged, reused or
   late state is refused. The manifest names no webhook: GitHub refuses one whose address it can't reach, such as this
   computer's, even with webhooks off.
+- **Its logo** is added by hand: the manifest has no field for one, and GitHub's API can't set it, so without it the app's
+  comments show a blank picture. Once an app is connected, **Add the logo** in Settings downloads `logo.png`
+  (`apps/web/public/`, made with `rsvg-convert -w 200 -h 200 favicons/a-card.svg -o logo.png`) and links to the app's page
+  on GitHub. That address differs for an app an organization owns, so its owner is read from GitHub's `/app` each time
+  (`ownerNow` in `githubApp.ts`); when that can't be read, it is the personal one. GitHub doesn't say whether an app has a
+  logo, so the row stays.
 - **What it may do**: read and write pull requests, contents, actions and issues, and read checks and commit statuses.
   No webhooks: the board polls.
 - **One app for the server.** It is sealed in `server.sqlite`'s `secrets` as [secrets](#secrets) are, so every board has
@@ -1011,8 +1017,8 @@ The server starts no agent and runs no command itself. `sail/placement.ts` sorts
 - Merge ready PRs merges here, through the [app](#merging-on-the-server), a task that runs on a machine too. A task taken
   back by force from a machine that was away doesn't wait for that machine to let go: it holds no copy, and only a new Any
   machine pick keeps off it until it answers ([Fleet](fleet.md#taking-a-task-back)).
-- Improve automations sends a run to each machine that ran an automation the user opted in, which reads only that
-  machine's runs and sessions ([Suggestions](suggestions.md#the-improve-automation)).
+- Dream sends a run to each machine that ran an automation the user opted in, which reads only that
+  machine's runs and sessions ([Suggestions](suggestions.md#dream)).
 
 ### Work without a task
 

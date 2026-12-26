@@ -49,6 +49,19 @@ export const confirmsTrust = (from: CallerTrust, to: MachineTrust): boolean => t
 /** `text` as a sentence to carry on from: one full stop at its end, whether or not it came with one. */
 export const asSentence = (text: string): string => `${text.trim().replace(/[.!?]+$/, "")}.`;
 
+/**
+ * Why the Set up form can't be used now though the project is in the machine's list: that list is kept while the machine
+ * is away (the board's map) and when reading it again fails. Null while it can be.
+ */
+export function setUpBlocked(
+  read: { data?: { blocked: string | null } | undefined; error: Error | null },
+  machine: Pick<Machine, "name" | "connection" | "error">,
+): string | null {
+  if (machine.connection !== "connected") return asSentence(machine.error ?? `${machine.name} isn't connected`);
+  if (read.error) return `Couldn't read ${machine.name}'s projects. ${asSentence(read.error.message)}`;
+  return read.data?.blocked ? asSentence(read.data.blocked) : null;
+}
+
 /** How the machine's own T3 Code reads in its badge. */
 export const T3_BADGES: Record<MachineT3State, { tone: BadgeTone; label: string }> = {
   connected: { tone: "success", label: "Connected" },
