@@ -2,18 +2,31 @@ import { monitorEventLoopDelay, performance } from "node:perf_hooks";
 
 // Event-loop stall monitor (docs/architecture.md#event-loop-stalls). Anything that keeps the main thread busy delays
 // every request, so a 12 ms task fetch can take a second. A drift timer notices each stall and logs it, at most one
-// line a minute, with the labels of the jobs (`track`) that were running when it began, so the line names its cause.
+// line a minute, with the labels of the jobs (`track`) that ran during it, the longest first with how long it had, so
+// the line names its cause.
 
 /** A stall at least this long is logged. */
 export const STALL_MS = 200;
 /** At most one stall line this often; stalls in between are counted into the next line. */
 export const STALL_LOG_EVERY_MS = 60_000;
 const TICK_MS = 100;
+/** The log says how long a job kept the thread from this on. */
+const NAMED_MS = 10;
 
 /** Jobs running now, by label, with how many of each (two overlapping polls of one kind count twice). */
 const active = new Map<string, number>();
 /** Labels seen since the last tick, finished or not: a synchronous job that stalled the loop is over by the tick. */
 const seen = new Set<string>();
+/**
+ * How long each label took since the last tick: a pass goes through many jobs in one stall, and only this tells which.
+ * Of an async job that goes on past the tick it is the part before its first wait, so one that shows no time may still
+ * be the cause.
+ */
+const took = new Map<string, number>();
+/** Counts the ticks, so that a job knows whether it began since the last one. */
+let ticks = 0;
+/** The clock of the monitor that runs, so that a test's own is used throughout. */
+let clock = (): number => performance.now();
 
 const begin = (label: string) => {
   active.set(label, (active.get(label) ?? 0) + 1);
@@ -31,15 +44,31 @@ const end = (label: string) => {
  */
 export function track<T>(label: string, fn: () => T): T {
   begin(label);
+  const from = clock();
+  const began = ticks;
+  let counted = 0;
+  const count = () => {
+    const ms = clock() - from;
+    took.set(label, (took.get(label) ?? 0) + ms - counted);
+    counted = ms;
+  };
   let result: T;
   try {
     result = fn();
   } catch (error) {
     end(label);
     throw error;
+  } finally {
+    count();
   }
   if (result instanceof Promise) {
-    return result.finally(() => end(label)) as T;
+    const settled = () => {
+      if (ticks === began) count();
+      end(label);
+    };
+    // Beside the job's own promise, which the caller gets: naming a job must not change when its caller goes on.
+    void result.then(settled, settled);
+    return result;
   }
   end(label);
   return result;
@@ -84,15 +113,20 @@ export function createLoopMonitor(options: LoopMonitorOptions): LoopMonitor {
     const at = now();
     const stall = at - last - TICK_MS;
     last = at;
-    const labels = [...new Set([...seen, ...active.keys()])];
+    const labels = [...new Set([...seen, ...active.keys()])]
+      .map((label) => ({ label, ms: Math.round(took.get(label) ?? 0) }))
+      .sort((a, b) => b.ms - a.ms || a.label.localeCompare(b.label))
+      .map(({ label, ms }) => (ms >= NAMED_MS ? `${label} (${ms} ms)` : label));
     seen.clear();
+    took.clear();
+    ticks += 1;
     if (stall < stallMs) return;
     if (at - loggedAt < logEveryMs) {
       quiet += 1;
       return;
     }
     loggedAt = at;
-    const jobs = labels.length > 0 ? `while running: ${labels.sort().join(", ")}` : "with no tracked job running";
+    const jobs = labels.length > 0 ? `while running: ${labels.join(", ")}` : "with no tracked job running";
     // The histogram covers every delay since the last line, this one and those too soon to log included.
     const longest = histogram ? `, the longest ${Math.round(histogram.max / 1e6)} ms` : "";
     const before = quiet > 0 ? `; ${quiet} more stall${quiet === 1 ? "" : "s"} since the last line${longest}` : "";
@@ -109,6 +143,7 @@ export function createLoopMonitor(options: LoopMonitorOptions): LoopMonitor {
         return;
       }
       running = monitor;
+      clock = now;
       last = now();
       histogram = monitorEventLoopDelay({ resolution: 20 });
       histogram.enable();

@@ -57,6 +57,7 @@ import type { HeldFreshness } from "./freshness.ts";
 import type { FleetIntegration } from "./index.ts";
 import type { RemoteWork } from "./remoteWork.ts";
 import type { AskedOver } from "./connections.ts";
+import { track } from "../../integrations/loopMonitor.ts";
 
 // A board's side of tasks on its machines, live (docs/features/fleet.md#held-tasks): handing a task to a machine and
 // taking it back, reading the machine's change log and applying it, and answering what the machine asks. A machine keeps
@@ -412,8 +413,10 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
 
   async function round(machineId: string, opts: { wait?: number }): Promise<ApplyResult> {
     // Sent when they changed since the last round: rules run on the machine by them (whether a move opens a review).
-    await deps.work?.syncSettings(machineId).catch(() => {});
-    await deps.sail?.sync(machineId).catch(() => {});
+    await track("settings to a machine", async () => {
+      await deps.work?.syncSettings(machineId).catch(() => {});
+      await deps.sail?.sync(machineId).catch(() => {});
+    });
     const position = services().holds.position(machineId);
     const { instanceId } = services().fleet.get(machineId);
     const wait = opts.wait ?? 0;
@@ -434,7 +437,8 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
     if (services().fleet.get(machineId).instanceId !== instanceId) {
       throw new AppError("CONFLICT", "The machine was replaced while its log was read");
     }
-    const result = services().holds.apply(machineId, changes);
+    // Only the work on the answer: the wait for it is most of each round, and would be "running" in every stall.
+    const result = track("a machine's log", () => services().holds.apply(machineId, changes));
     // Said once per entry: the loop comes back to it until the board can read it.
     if (result.error && unreadable.get(machineId) !== result.appliedLogId) {
       unreadable.set(machineId, result.appliedLogId);
@@ -484,7 +488,7 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
           }
           // After the read, not inside it. Not awaited, so the loop goes on reading while it does; a pass already going
           // for the machine makes this one do nothing.
-          if (!result.more) void handBackFinished(machineId);
+          if (!result.more) void track("hand back finished tasks", () => handBackFinished(machineId));
         } catch (error) {
           // Its board stopped while the round was open, by being archived say: nothing failed, and nothing retries.
           if (!running()) return;

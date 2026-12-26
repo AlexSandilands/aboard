@@ -81,6 +81,8 @@ runner, on a made-up machine "Workstation" that never connects.
   Pair it with `--prod`.
 - `huge`: six projects of a hundred cards each across every column, each with an epic: the most a snapshot
   transition has to capture, for checking that opening the panel stays smooth and flash-free. Pair it with `--prod`.
+- `large`: the size of a board in use for months (420 tasks, 27,000 Logbook entries, 4,100 Sail runs, Sail on),
+  for measuring what the server does by itself
 - `branches`: a task whose work is on several branches, for the hand-off dialogs' pinned "This task" group: a small
   git repository in the data dir with two task worktrees, which the project has on this computer's runner, and links
   that name branches.

@@ -22,6 +22,7 @@ import { instanceIdOf } from "../instance.ts";
 import { childEnvironment } from "../integrations/childEnv.ts";
 import { CART_DRAWER_DESIGN, EDGE_CACHE_CONTEXT, INVOICE_PDFS_SPEC, REFUNDS_RATE_LIMIT } from "./longDescriptions.ts";
 import { ageLinks, seedModelPrices, seedUsage } from "./usageSeed.ts";
+import { seedLarge, type LargeSeedOptions } from "./largeSeed.ts";
 import { transaction, type Db } from "../db/database.ts";
 import type { Services } from "../services/types.ts";
 import { LOCAL_OWNER } from "../http/caller.ts";
@@ -50,6 +51,8 @@ export interface SeedOptions {
   dataDir?: string;
   /** The data dir of the sandbox's runner (`--runner`), for a scenario that prepares something there. */
   runnerDataDir?: string;
+  /** The machines of the `large` board, for one that is to connect with real runners. */
+  largeMachines?: LargeSeedOptions["machines"];
 }
 
 type Scenario = (s: Services, opts: SeedOptions) => void;
@@ -2112,6 +2115,9 @@ const personal: Scenario = (s) => {
   addTask(s, site.id, { title: "Import recipes from a photo", status: "backlog" });
 };
 
+/** The size of a board in use for months, seeded with its database (`seedLarge`), for measuring the server. */
+const large: Scenario = () => {};
+
 export const SCENARIOS = {
   personal,
   handback,
@@ -2127,6 +2133,7 @@ export const SCENARIOS = {
   stats,
   dense,
   huge,
+  large,
   sail,
   crowded,
 } satisfies Record<string, Scenario>;
@@ -2188,7 +2195,9 @@ export function seedDatabase(dbPath: string, scenario: ScenarioName, opts: SeedO
       // Every scenario's tasks link tickets, which need a system to belong to.
       ctx.services.settings.update({ ticketSystems: [SEED_TICKET_SYSTEM] });
       asRequester(requesterOf(LOCAL_OWNER), () =>
-        SCENARIOS[scenario](ctx.services, { dataDir: dirname(dbPath), ...opts }),
+        scenario === "large"
+          ? seedLarge(ctx.services, ctx.db, opts.largeMachines ? { machines: opts.largeMachines } : {})
+          : SCENARIOS[scenario](ctx.services, { dataDir: dirname(dbPath), ...opts }),
       );
       if (scenario === "stats") {
         seedUsage(ctx.services, ctx.db, { cwd: opts.thisComputer?.folder });

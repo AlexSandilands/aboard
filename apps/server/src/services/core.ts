@@ -426,6 +426,7 @@ export function createCore(deps: {
     repos,
     server: server ?? {
       db,
+      changes: repos.changes,
       sailSettings: repos.sailSettings,
       sailCustom: repos.sailCustom,
       skills: repos.skills,

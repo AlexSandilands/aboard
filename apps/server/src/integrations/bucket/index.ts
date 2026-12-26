@@ -7,6 +7,7 @@ import type { Services } from "../../services/types.ts";
 import { logInfo, type Logger } from "../util.ts";
 import { offerToLitestream, readDatabaseCopy, type DatabaseCopy } from "./databaseCopy.ts";
 import type { BucketStore } from "./s3.ts";
+import { track } from "../loopMonitor.ts";
 
 /** How often the board is checked for images to copy. A check that finds none asks the bucket nothing. */
 const LOOK_EVERY_MS = 5_000;
@@ -203,7 +204,7 @@ export function createBucketIntegration(deps: {
       inFlight = null;
     }
   };
-  const pass = () => (inFlight ??= round());
+  const pass = () => (inFlight ??= track("copies to the bucket", round));
 
   return {
     status() {
