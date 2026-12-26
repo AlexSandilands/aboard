@@ -108,8 +108,8 @@ the caller handles them. What the control shows until then depends on what it do
 | Something that starts, sends, merges, deletes, joins or can be refused | Shows that it is busy at once, and the result only when it is known           | `useApiMutation` and `busy` on its `Button`  |
 
 Something started from a menu, a toast or the palette has no button left to be busy on: pass `doing` to its hook, and a
-loading toast says it. A new row in a list (a plan step, a phase) shows as waiting where it will go, and its text comes back to the field if it
-is refused (`useAdding`). With several buttons on one mutation, only the pressed one is busy; the others are disabled.
+loading toast says it. A new row in a list (a plan step, a phase) shows as waiting where it will go, and stays there with
+Try again and Remove if it is refused (`useAdding`). With several buttons on one mutation, only the pressed one is busy; the others are disabled.
 
 Never show as done what isn't. A security choice (what a machine may do, who can manage Cortex) may move at once, since
 it goes back with a message when it is refused. A picked machine does so only while that just sets the machine: a pick

@@ -3,7 +3,7 @@ import { useCallback } from "react";
 import { copyToClipboard } from "~/components/task/InlineInput";
 import { toastManager } from "~/components/ui/toast";
 import { api, ApiError } from "~/lib/api";
-import { useResumeSession } from "~/state/mutations";
+import { useResumeSession, withLoadingToast } from "~/state/mutations";
 import { useDialogs } from "~/state/ui";
 import { detachedLine } from "~/components/handoff/sessionLaunch.logic";
 import type { SessionLink } from "./sessions.logic";
@@ -12,8 +12,8 @@ import { useT3OfferToast } from "./useT3OfferToast";
 /** Copies the command that resumes a session by hand, as the server builds it for this machine's shell. */
 export async function copyResumeCommand(linkId: string, mode: ResumeMode = "resume"): Promise<void> {
   try {
-    const { command } = await api<ResumeCommand>(
-      `/api/links/${encodeURIComponent(linkId)}/resume-command?mode=${mode}`,
+    const { command } = await withLoadingToast("Building the resume command…", () =>
+      api<ResumeCommand>(`/api/links/${encodeURIComponent(linkId)}/resume-command?mode=${mode}`),
     );
     copyToClipboard(command, "resume command");
   } catch (error) {

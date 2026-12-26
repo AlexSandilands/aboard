@@ -18,7 +18,7 @@ import { useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 
 import { Button } from "~/components/ui/button";
-import { Spinner } from "~/components/ui/spinner";
+import { AddingRows } from "./AddingRows";
 import { useAdding } from "./useAdding";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "~/components/ui/empty";
 import { Input } from "~/components/ui/input";
@@ -213,24 +213,19 @@ function PlanPhases({ task, actions }: { task: TaskDetail; actions: PlanActions 
 function AddPhaseRow({ onAdd }: { onAdd: (title: string) => Promise<unknown> }) {
   const [adding, setAdding] = useState(false);
   const [draft, setDraft] = useState("");
-  const { waiting, add } = useAdding(onAdd);
-  const rows = waiting.map(({ key, title }) => (
-    <div key={key} className="mt-1 flex h-8 items-center gap-1.5 ps-1 text-[13px] font-medium text-muted-foreground">
-      <Spinner size="sm" aria-label="Adding" />
-      <span className="min-w-0 truncate">{title}</span>
-    </div>
-  ));
+  const added = useAdding(onAdd);
+  const rows = (
+    <AddingRows
+      adding={added}
+      className="mt-1 flex min-h-8 items-center gap-1.5 pe-1 text-[13px] font-medium text-muted-foreground"
+    />
+  );
   if (adding) {
     const submit = () => {
       const title = draft.trim();
       setDraft("");
       setAdding(false);
-      if (!title) return;
-      add(title).catch(() => {
-        // Refused: what was typed comes back to try again.
-        setDraft((current) => current || title);
-        setAdding(true);
-      });
+      if (title) added.add(title);
     };
     return (
       <>

@@ -19,7 +19,13 @@ import { Spinner } from "~/components/ui/spinner";
 import { Switch } from "~/components/ui/switch";
 import { toastManager } from "~/components/ui/toast";
 import { cn } from "~/lib/utils";
-import { fetchReviewPrompt, useResolveFinding, useStartReview, useUpdateTask } from "~/state/mutations";
+import {
+  fetchReviewPrompt,
+  useResolveFinding,
+  useStartReview,
+  useUpdateTask,
+  withLoadingToast,
+} from "~/state/mutations";
 import { useSettingsSelect } from "~/state/queries";
 import {
   findingLocation,
@@ -41,7 +47,7 @@ const STATUS_LABEL: Record<ReviewFinding["status"], string> = {
 const autoReviewOf = (settings: AppSettings) => settings.autoReview;
 
 const copyReviewPrompt = (taskId: string) =>
-  void fetchReviewPrompt(taskId).then(
+  void withLoadingToast("Loading the review prompt…", () => fetchReviewPrompt(taskId)).then(
     (prompt) => copyPrompt(prompt, "review prompt"),
     (error: unknown) =>
       toastManager.add({

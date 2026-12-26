@@ -106,7 +106,7 @@ function useApiMutation<TVars, TResult>(
 }
 
 /** Says that something is being done, for what no control on screen can show. */
-async function withLoadingToast<T>(title: string, run: () => Promise<T>): Promise<T> {
+export async function withLoadingToast<T>(title: string, run: () => Promise<T>): Promise<T> {
   const toast = toastManager.add({ type: "loading", title, timeout: 0 });
   try {
     return await run();
@@ -115,10 +115,14 @@ async function withLoadingToast<T>(title: string, run: () => Promise<T>): Promis
   }
 }
 
-/** Finds a task on the cached board. */
-const taskOnBoard = (client: QueryClient) => {
+/** Finds a task the page has read: on the board, among the archived ones or open in its panel. */
+const knownTask = (client: QueryClient) => {
   const tasks = client.getQueryData<BoardSnapshot>(queryKeys.board)?.tasks ?? [];
-  return (id: string) => tasks.find((task) => task.id === id);
+  const archived = client.getQueryData<TaskSummary[]>(queryKeys.archivedTasks) ?? [];
+  return (id: string): TaskSummary | undefined => {
+    const byId = (task: TaskSummary) => task.id === id;
+    return tasks.find(byId) ?? archived.find(byId) ?? client.getQueryData<TaskDetail>(queryKeys.task(id));
+  };
 };
 
 /** Changes to one task reach the server in the order they were made. */
@@ -187,7 +191,7 @@ export const useDismissAttentionRequest = (opts?: MutationOpts) =>
             }),
           ],
         ]),
-        taskOnBoard(client),
+        knownTask(client),
       ),
     order: taskOrder,
   }));
@@ -200,7 +204,7 @@ export const useDismissAttention = (opts?: MutationOpts) =>
     save: ({ taskId, key }) =>
       api(`/api/tasks/${enc(taskId)}/attention/dismissals`, { body: key === undefined ? {} : { key } }),
     shows: ({ taskId, key }) =>
-      shownInTasks(new Map([[taskId, dismissedFlags(key, THE_USER, new Date().toISOString())]]), taskOnBoard(client)),
+      shownInTasks(new Map([[taskId, dismissedFlags(key, THE_USER, new Date().toISOString())]]), knownTask(client)),
     order: ({ taskId }) => taskOrder(taskId),
   }));
 /** Shows a dismissed flag again, or with no key every dismissed flag of the task. */
@@ -208,7 +212,7 @@ export const useRestoreAttention = (opts?: MutationOpts) =>
   useAtOnce<{ taskId: string; key?: string }, TaskSummary>(titleOf(opts, "Couldn't restore it"), (client) => ({
     save: ({ taskId, key }) =>
       api(`/api/tasks/${enc(taskId)}/attention/dismissals${key ? `?key=${enc(key)}` : ""}`, { method: "DELETE" }),
-    shows: ({ taskId, key }) => shownInTasks(new Map([[taskId, restoredFlags(key)]]), taskOnBoard(client)),
+    shows: ({ taskId, key }) => shownInTasks(new Map([[taskId, restoredFlags(key)]]), knownTask(client)),
     order: ({ taskId }) => taskOrder(taskId),
   }));
 
@@ -226,11 +230,11 @@ const taskEditWrite = (client: QueryClient, opts?: MutationOpts) => ({
         : input.archived
           ? "Archiving the epic…"
           : "Unarchiving the epic…";
-    if (opts?.silent || !doing || taskOnBoard(client)(id)?.kind !== "epic") return send();
+    if (opts?.silent || !doing || knownTask(client)(id)?.kind !== "epic") return send();
     return withLoadingToast(doing, send);
   },
   shows: (input: UpdateTaskInput & { id: string }) => {
-    const find = taskOnBoard(client);
+    const find = knownTask(client);
     if (MOVES_CARDS.some((key) => input[key] !== undefined)) snapshotCardRects();
     return shownInTasks(taskEdit(input, find, new Date().toISOString()), find);
   },
@@ -257,7 +261,7 @@ export const useSetRunOn = (taskId: string, opts?: MutationOpts) =>
     save: (body) => api(`/api/tasks/${enc(taskId)}/run-on`, { method: "PUT", body }),
     // A hand-over starts the task there, which shows once it has.
     shows: ({ runOn, handOver }) =>
-      handOver ? [] : shownInTasks(new Map([[taskId, (task) => ({ ...task, runOn })]]), taskOnBoard(client)),
+      handOver ? [] : shownInTasks(new Map([[taskId, (task) => ({ ...task, runOn })]]), knownTask(client)),
     order: () => taskOrder(taskId),
     // A Backlog task's launch options are its machine's (ADR 0020): an open hand-off window loads them again.
     saved: () => {
@@ -356,7 +360,7 @@ export const useResolveTask = (opts?: MutationOpts) =>
   useAtOnce<CloseTaskInput & { id: string }, TaskDetail>(titleOf(opts, "Couldn't close the task"), (client) => ({
     save: ({ id, ...input }) => {
       const send = () => api<TaskDetail>(`/api/tasks/${enc(id)}/close`, { body: input });
-      const find = taskOnBoard(client);
+      const find = knownTask(client);
       const tasks = client.getQueryData<BoardSnapshot>(queryKeys.board)?.tasks ?? [];
       // Only an epic with open tasks has a window that shows it is busy.
       const fromMenu = input.resolution === "wont_do" && find(id)?.kind === "epic" && !epicOpenTasks(tasks, id).length;
@@ -365,7 +369,7 @@ export const useResolveTask = (opts?: MutationOpts) =>
     // Won't do is a menu's choice, so it shows at once. One closed by another task waits in its window, and an epic
     // closes its open tasks too.
     shows: ({ id, resolution }) => {
-      const find = taskOnBoard(client);
+      const find = knownTask(client);
       if (resolution !== "wont_do" || find(id)?.kind === "epic") return [];
       snapshotCardRects();
       // The time as well, as `optimisticMove` does: Done is sorted by it.
@@ -855,7 +859,7 @@ export const useDismissSailRun = (taskId?: string) =>
             new Map([
               [taskId, (task) => ({ ...task, attention: task.attention.filter((f) => f.key !== ATTENTION_SAIL_KEY) })],
             ]),
-            taskOnBoard(client),
+            knownTask(client),
           )),
     ],
     order: (id) => `sail-run:${id}`,

@@ -80,7 +80,7 @@ export function ProjectSettingsPage() {
   const boards = useBoards().data;
   const updateProject = useUpdateProject();
   const deleteProject = useDeleteProject();
-  const unarchive = useUnarchiveProject();
+  const unarchive = useUnarchiveProject("Restoring the project…");
   // Held here, not in the project's detail: once it has moved the project is gone from this board, and the dialog
   // still says how the move went. Archive and delete are here for the same reason, for their toasts.
   const [moving, setMoving] = useState<{ project: Project; board?: string } | null>(null);
