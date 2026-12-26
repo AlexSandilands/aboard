@@ -14,11 +14,13 @@ import {
 import { flushSync } from "react-dom";
 import { createStore, useStore, type StoreApi } from "zustand";
 import { onRoomChange, pendingRoom } from "~/lib/slide";
+import { useAppearance } from "~/state/ui";
 import { discountBoardScroll, snapshotCardRects, useBoardFlip } from "./cardMotion";
 import {
   canFold,
   COLUMN_MIN_WIDTH,
   columnTemplate,
+  keepsColumnInView,
   rowShift,
   stripColumns,
   stripCount,
@@ -99,8 +101,10 @@ export function useColumnStrips(input: {
   /** The open task, not deferred: the panel and its column open in one commit. */
   taskId: string | null;
   columnOf: (taskId: string) => TaskStatus | null;
+  /** The task whose card was last clicked, until the open task changes. */
+  clickedRef: RefObject<string | null>;
 }) {
-  const { scrollRef, headerRef, taskId, columnOf } = input;
+  const { scrollRef, headerRef, taskId, columnOf, clickedRef } = input;
   const [store] = useState(createStripsStore);
   const { layout, strips } = useStore(store);
   const update = useCallback(
@@ -135,7 +139,6 @@ export function useColumnStrips(input: {
   }, []);
   /** The open task's column is kept in view sideways: `from` is where the board was then, `at` where this put it. */
   const inView = useRef<{ from: number; at: number } | null>(null);
-  /** Stops keeping things in place, for something else that scrolls the board. */
   const letGo = useCallback(() => {
     endHold();
     inView.current = null;
@@ -170,7 +173,10 @@ export function useColumnStrips(input: {
     if (taskId !== null) lastTaskId.current = taskId;
     anchorView();
     const left = scrollRef.current?.scrollLeft ?? 0;
-    inView.current = taskId === null ? null : { from: left, at: left };
+    const { scrollToTask } = useAppearance.getState();
+    const keeps = keepsColumnInView(taskId, { clicked: clickedRef.current, scrollToTask });
+    clickedRef.current = null;
+    inView.current = keeps ? { from: left, at: left } : null;
     update((current) => withOpenTask(current, taskId, taskId === null ? null : columnOf(taskId)));
   });
   // In the commit that opens the panel, as `measure` is: the column opens and the others shrink together.
@@ -227,7 +233,12 @@ export function useColumnStrips(input: {
       keepInView();
     });
     observer.observe(scroller);
-    const stop = onRoomChange(() => measure());
+    const stop = onRoomChange(() => {
+      measure();
+      // A slide has just put the board back to its old width, where it may have nothing to scroll: noted now, as a
+      // frame dropped at the start would make that look like somebody's scroll.
+      keepInView();
+    });
     return () => {
       observer.disconnect();
       stop();
@@ -310,7 +321,7 @@ export function useColumnStrips(input: {
     foldColumn,
     focusStrip,
     foldable: (status: TaskStatus) => canFold(layout, status),
-    letGo,
+    letGoOfRow: endHold,
     release,
   };
 }

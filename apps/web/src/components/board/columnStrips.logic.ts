@@ -140,6 +140,18 @@ export function scrolledAway(now: number, at: number, end: number): boolean {
   return Math.abs(now - at) > 1 && !clamped;
 }
 
+/**
+ * Whether the board scrolls sideways to keep the column of the task that just opened in view. For a card clicked on the
+ * board always, since it was in view until its panel opened; opened from anywhere else, only when the user lets that
+ * scroll the board. `clicked` is the task last clicked.
+ */
+export function keepsColumnInView(
+  taskId: string | null,
+  { clicked, scrollToTask }: { clicked: string | null; scrollToTask: boolean },
+): boolean {
+  return taskId !== null && (clicked === taskId || scrollToTask);
+}
+
 /** The column a task's card is in, or null for an epic with a band (its header spans columns) or a card not shown. */
 export function columnOf(lanes: ReadonlyArray<Lane>, taskId: string): TaskStatus | null {
   for (const lane of lanes) {

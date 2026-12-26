@@ -95,6 +95,28 @@ export function finishSlides() {
   for (const animation of document.getAnimations()) if (animation.id === SLIDE_ID) animation.finish();
 }
 
+/**
+ * Calls `done` once no slide is running and the frame it ended in has been laid out: at once when there is none.
+ * Returns what calls it off.
+ */
+export function afterSlides(done: () => void): () => void {
+  let stopped = false;
+  const check = () => {
+    if (stopped) return;
+    // A closing panel's slide stays on it, finished, until the panel is removed.
+    const slides = document.getAnimations().filter(({ id, playState }) => id === SLIDE_ID && playState !== "finished");
+    if (slides.length === 0) return done();
+    // One that is turned around is cancelled for the slide back, so look again.
+    void Promise.allSettled(slides.map((slide) => slide.finished)).then(() =>
+      requestAnimationFrame(() => requestAnimationFrame(check)),
+    );
+  };
+  check();
+  return () => {
+    stopped = true;
+  };
+}
+
 const roomListeners = new Set<() => void>();
 
 /**

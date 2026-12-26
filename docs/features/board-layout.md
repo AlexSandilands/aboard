@@ -148,7 +148,8 @@ from collapsing, which shows fewer cards and is saved; strips aren't saved.
   strip's button in the header.
 - **The open task's column opens too**, so clicking a Done card doesn't put that card away. Where the open columns still
   don't fit, the board scrolls sideways just far enough to show it (`keepInView`), and follows the panel as it slides or
-  is resized, until something else scrolls the board sideways.
+  is resized, until something else scrolls the board sideways. A task opened from anywhere but its card does this only
+  while `scrollToTask` is on (`keepsColumnInView`).
 - **A mark.** A strip shows the most severe attention icon of its tasks, in the header and in each row.
 - **Buttons.** The header's strip is the tab stop, named like "Done, 66 tasks". The piece in each row opens the column
   too but is out of the tab order, since a board has many rows.
@@ -227,7 +228,8 @@ archived tasks too: with Show archived on their card is on the board, and the re
 
 `BoardContent` acts on the request as the board changes, one step at a time (`revealStep` in `reveal.logic.ts`):
 expand the project lane or folded epic band hiding the card (each once per request), open its column
-if it is a [strip](#narrow-strips), wait for the task to be the open one (which keeps its card in a collapsed column), then `revealCard` scrolls the board's scroll box to it. A card in no
+if it is a [strip](#narrow-strips), wait for the task to be the open one (which keeps its card in a collapsed column), then, once the panel has slid in (`afterSlides`; a narrower
+board may push out a card that was in view), `revealCard` scrolls the board's scroll box to it. A card in no
 lane (filtered out, archived) ends the request (`drop` with reason `hidden`): the panel opens, nothing scrolls, the
 filters stay. A request nobody fulfils expires after `REVEAL_EXPIRY_MS` (`drop` with reason `expired`, always
 silent). The decisions are `advanceReveal` (pure, tested). A request that ends is

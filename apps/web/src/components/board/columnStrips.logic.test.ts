@@ -7,6 +7,7 @@ import {
   columnOf,
   columnsMinWidth,
   columnTemplate,
+  keepsColumnInView,
   rowShift,
   scrolledAway,
   STRIPS_MIN_BOARD_WIDTH,
@@ -232,6 +233,23 @@ it("names a strip by its column, count and whether something in it needs the use
   expect(stripAttention([task("a", [warning]), task("b", [error])])).toBe("error");
   expect(stripLabel("Done", 66, null)).toBe("Done, 66 tasks");
   expect(stripLabel("Planned", 1, "error")).toBe("Planned, 1 task, needs attention");
+});
+
+describe("keepsColumnInView", () => {
+  it("always keeps a clicked card's column in view", () => {
+    expect(keepsColumnInView("a", { clicked: "a", scrollToTask: true })).toBe(true);
+    expect(keepsColumnInView("a", { clicked: "a", scrollToTask: false })).toBe(true);
+  });
+
+  it("leaves the board alone for a task opened elsewhere when opening one may not scroll it", () => {
+    expect(keepsColumnInView("a", { clicked: null, scrollToTask: true })).toBe(true);
+    expect(keepsColumnInView("a", { clicked: null, scrollToTask: false })).toBe(false);
+    expect(keepsColumnInView("a", { clicked: "b", scrollToTask: false })).toBe(false);
+  });
+
+  it("has nothing to keep once the task is closed", () => {
+    expect(keepsColumnInView(null, { clicked: null, scrollToTask: true })).toBe(false);
+  });
 });
 
 describe("scrolledAway", () => {

@@ -61,7 +61,7 @@ import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTi
 import { Skeleton } from "~/components/ui/skeleton";
 import { toastManager } from "~/components/ui/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
-import { finishSlides } from "~/lib/slide";
+import { afterSlides, finishSlides } from "~/lib/slide";
 import { cn } from "~/lib/utils";
 import { taskPanelOpen } from "~/lib/windowZoom";
 import { isReadOnly, useReadOnly } from "~/state/connection";
@@ -443,6 +443,15 @@ function BoardContent({ board, projectFilter }: { board: BoardSnapshot; projectF
   const openTaskId = useSelectedTaskId();
   const selectedTaskId = useDeferredValue(openTaskId);
   const openTask = useOpenTask();
+  const clickedRef = useRef<string | null>(null);
+  /** Opens a task from its own card, which is on screen already. */
+  const openFromCard = useCallback(
+    (taskId: string, options?: { expanded?: boolean; from?: "card" }) => {
+      clickedRef.current = taskId;
+      return openTask(taskId, { ...options, reveal: false });
+    },
+    [openTask],
+  );
   // The task the last plain click opened, which the second click of a double-click expands.
   const lastClickedRef = useRef<LastClicked | null>(null);
   useDoubleClickOutsideCards(
@@ -490,13 +499,14 @@ function BoardContent({ board, projectFilter }: { board: BoardSnapshot; projectF
     foldColumn,
     focusStrip,
     foldable,
-    letGo: letGoOfRow,
+    letGoOfRow,
     release: releaseHeldRow,
   } = useColumnStrips({
     scrollRef,
     headerRef: columnHeaderRef,
     taskId: openTaskId,
     columnOf: (taskId) => columnOf(lanes, taskId),
+    clickedRef,
   });
   // Every row's cells can be collapsed on their own: a lane's loose cells and each epic band.
   const rowIds = useMemo(() => lanes.flatMap((lane) => laneRows(lane).map((row) => row.id)), [lanes]);
@@ -522,14 +532,13 @@ function BoardContent({ board, projectFilter }: { board: BoardSnapshot; projectF
         switch (cardClickOpens(click)) {
           case "open":
             lastClickedRef.current = { id, at: performance.now(), panelWasOpen: taskPanelOpen() };
-            return void openTask(id, { reveal: false, expanded: false });
+            return void openFromCard(id, { expanded: false });
           case "window":
-            return void openTask(id, { reveal: false, expanded: true });
+            return void openFromCard(id, { expanded: true });
           case "expand":
             // The task the first click opened, by id: its navigation may not have landed yet, and the card under
             // this click may be another one, moved there as the board narrowed.
-            return void openTask(lastClickedRef.current?.id ?? id, {
-              reveal: false,
+            return void openFromCard(lastClickedRef.current?.id ?? id, {
               expanded: true,
               from: doubleClickSource(lastClickedRef.current),
             });
@@ -538,14 +547,14 @@ function BoardContent({ board, projectFilter }: { board: BoardSnapshot; projectF
         }
       },
       revealTask: (id) => void openTask(id),
-      openPlanEditor: (id) => void openTask(id, { reveal: false }).then(() => usePanel.getState().requestPlanEditor()),
+      openPlanEditor: (id) => void openFromCard(id).then(() => usePanel.getState().requestPlanEditor()),
       suppressClickRef,
       t3: board.integrations.t3,
       settings,
       projects: board.projects,
       labelColors: board.labelColors,
     }),
-    [openTask, board.integrations.t3, settings, board.projects, board.labelColors],
+    [openTask, openFromCard, board.integrations.t3, settings, board.projects, board.labelColors],
   );
 
   const sensors = useSensors(useSensor(PointerSensor, POINTER_OPTIONS), useSensor(KeyboardSensor, KEYBOARD_OPTIONS));
@@ -717,7 +726,7 @@ function BoardContent({ board, projectFilter }: { board: BoardSnapshot; projectF
   }, [heldKey]);
 
   const openPlanEditor = (taskId: string) => {
-    void openTask(taskId, { reveal: false }).then(() => usePanel.getState().requestPlanEditor());
+    void openFromCard(taskId).then(() => usePanel.getState().requestPlanEditor());
   };
 
   const handleDragEnd = (event: DragEndEvent) => {
@@ -913,14 +922,17 @@ function BoardContent({ board, projectFilter }: { board: BoardSnapshot; projectF
         ids.add(action.status);
         openColumn(action.status);
         return;
-      case "scroll": {
-        // Consumed first, so a board that remounts within the window doesn't scroll again.
-        useReveal.getState().consumeReveal(reveal.nonce);
-        const card = scrollRef.current?.querySelector(cardSelector);
-        if (!card) return;
-        letGoOfRow();
-        revealCard(scrollRef.current!, columnHeaderRef.current, card);
-      }
+      case "scroll":
+        // Once the panel is in place: until then the board gets narrower, and may push a card that is in view out of
+        // it. The board follows the card's column meanwhile (useColumnStrips), which a scroll of ours would end.
+        return afterSlides(() => {
+          // Consumed first, so a board that remounts within the window doesn't scroll again.
+          useReveal.getState().consumeReveal(reveal.nonce);
+          const card = scrollRef.current?.querySelector(cardSelector);
+          if (!card) return;
+          letGoOfRow();
+          revealCard(scrollRef.current!, columnHeaderRef.current, card);
+        });
     }
   }, [reveal, lanes, collapsedEpics, strips, openColumn, letGoOfRow, selectedTaskId, handleToggleCollapsed, tasksById]);
 
