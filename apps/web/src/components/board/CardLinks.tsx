@@ -30,7 +30,7 @@ import { prReviewLine } from "~/components/task/links.logic";
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "~/components/ui/menu";
 import { Spinner } from "~/components/ui/spinner";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
-import { t3LinkTargets } from "~/lib/t3Links";
+import { linkProps, t3LinkTargets } from "~/lib/t3Links";
 import { cn } from "~/lib/utils";
 import { useChecksWait } from "~/hooks/useChecksWait";
 import { useDialogs } from "~/state/ui";
@@ -277,7 +277,7 @@ export function ThreadButton({
   const title = link.snapshot?.title ?? link.label ?? "T3 Code thread";
   if (row) {
     return (
-      <a href={target.href} title={target.label} className={cn(rowClassName, className)}>
+      <a {...linkProps(target.href)} title={target.label} className={cn(rowClassName, className)}>
         <T3Icon />
         <RowText title={title} status={status?.label ?? null} dotClass={status?.dot ?? null} />
       </a>
@@ -287,7 +287,12 @@ export function ThreadButton({
     <Tooltip>
       <TooltipTrigger
         render={
-          <a href={target.href} aria-label={target.label} className={cn(chipClassName, className)} {...linkHandlers} />
+          <a
+            {...linkProps(target.href)}
+            aria-label={target.label}
+            className={cn(chipClassName, className)}
+            {...linkHandlers}
+          />
         }
       >
         <T3Icon />

@@ -42,7 +42,7 @@ export const REQUEST_SHAPES = {
   },
   improve: {
     operation: "improve",
-    where: "Improve automations (sail/automations/improveAutomations.ts)",
+    where: "Dream (sail/automations/improveAutomations.ts)",
     shape: { access: "read-only", untrusted: true, runTools: true, outputSchema: true },
   },
   customTask: {

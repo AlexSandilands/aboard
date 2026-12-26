@@ -50,7 +50,10 @@ export function onCounts(items: readonly Item[]): { on: number; preview: number 
 
 const DETAILS = new Map<string, string>([
   ...AUTOMATION_SET_IDS.flatMap((id) => AUTOMATION_SETS[id].items.map((i) => [i.automation, i.detail] as const)),
-  [SAIL_IMPROVE, "Each week, suggests better prompts for the automations you asked it to improve."],
+  [
+    SAIL_IMPROVE,
+    "Each week, looks back over the automations you asked it to improve and suggests better, tidier prompts.",
+  ],
 ]);
 
 /** One line on what it does: a set's own words, or the first sentence of its description. */

@@ -273,7 +273,7 @@ it" switch, on Review & try, before it saves.
 - An automation name you already use gets a number: `Triage (2)`.
 - A file made by a newer version of the app is refused, saying so.
 - The "Improve prompts and skills" example that older versions shipped is now the built-in
-  [Improve automations](sail.md#improve-automations). One you imported earlier keeps working as it is.
+  [Dream](sail.md#dream). One you imported earlier keeps working as it is.
 
 ### Reviewing pull requests
 

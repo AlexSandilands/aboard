@@ -552,6 +552,7 @@ the tooltips and screen-reader labels of the pill, the epic button and the card 
 | Orchestrate                       | Looking over tasks                 |                       |
 | A PR only looked at               | Checking #341's PR                 | Checking 2 PRs        |
 | Auto-archive Done                 | Archiving #300                     | Archiving 4 tasks     |
+| Dream                             | Dreaming                           |                       |
 | Any other                         | Running and the automation's title |                       |
 
 - The order is fixed and puts short work first, so a headless run that lasts hours doesn't hide a merge and the text
