@@ -206,14 +206,14 @@ export const autoMergeField = z
 
 export const targetBranchField = TargetBranchName.describe(
   "The branch the task starts from and its pull request goes into, when that isn't where its epic or its project already " +
-    "sends it (get_task's Target line says where that is). It must exist on the git host: the board makes none for a task. Set it when " +
+    "sends it (get_task's Delivery or Target line says where that is; without one it is the repository's default branch). It must exist on the git host: the board makes none for a task. Set it when " +
     "the user names one, or while planning when the work belongs on a branch that already exists; it isn't for the task's own new " +
     "branch, nor for another open task's (use blockedBy). Once the task has started only the user can change it, on the board.",
 );
 
 export const deliveryBranchField = TargetBranchName.describe(
   "With delivery integration: a branch that already exists to deliver the epic through, instead of one the board " +
-    "makes. The board uses it as it is and never deletes it. Not the default branch. Set it only when the user has named it.",
+    "makes. The tasks start from it and go into it. The board uses it as it is and never deletes it. Not the default branch. Set it only when the user has named it.",
 );
 
 export const dueDateField = DueDate.describe(
@@ -240,7 +240,7 @@ export const deliveryField = z
   .enum(["main", "integration"])
   .describe(
     "How the epic's tasks are delivered. main: each task opens a pull request to the default branch and the user " +
-      "merges it. integration: the board makes the branch epic/<number>-<slug> on origin; the tasks start from it " +
+      "merges it. integration: the board makes the branch epic/<number>-<slug> on origin, or uses the one deliveryBranch names; the tasks start from it " +
       "and open their pull requests against it, Sail merges each one there once it is reviewed and green, and " +
       "the user merges the epic's own pull request into the default branch; the epic stays in Review after its " +
       "tasks are done until that branch has merged. Set it only after the user has chosen; " +

@@ -26,7 +26,7 @@ export const CORTEX_INSTRUCTIONS =
   "starts it, which only they can do; on Can start by themselves they are " +
   "approved and land where they would. Never turn Sail on for a task unless the user told you to. Creating a " +
   'task needs no approval; pass cameFrom: "email" for one made from an email. Until an approved task starts, a change to its ' +
-  "title, description, plan, project or machine by anyone but the user (or the machine whose trust approved it) " +
+  "title, description, plan, project, target branch or machine by anyone but the user (or the machine whose trust approved it) " +
   "cancels the approval, so don't make one they haven't asked for. What answers NEEDS_APPROVAL waits for the user: tell them, and don't start the work another way.\n" +
   "- This server reaches GitHub with one login, shown in Settings under GitHub: a GitHub App of its own, or, on the " +
   "user's own computer while no app is connected, the gh signed in there. Pull requests show what it reads, " +

@@ -1271,7 +1271,7 @@ export function approvalLine(task: TaskSummary, canApprove: boolean): string | n
   const trust = gate.approval.how === "trusted" ? gate.approval.trust : null;
   const machine = gate.approval.by?.name ?? "its machine";
   const cancels = notStartedYet(task.status)
-    ? ` Until it starts, a change to its title, description, plan, project or machine by anyone but the user${trust ? ` or ${machine}` : ""} cancels that`
+    ? ` Until it starts, a change to its title, description, plan, project, target branch or machine by anyone but the user${trust ? ` or ${machine}` : ""} cancels that`
     : "";
   // What the level leaves to the user (ADR 0046): a Trusted machine's task waits in Backlog for them.
   const next =

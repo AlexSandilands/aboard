@@ -21,7 +21,9 @@ describe("automationSentence", () => {
     expect(say("orchestrate", { everyMinutes: 15 })).toContain("lists what's ready to merge");
     expect(say("orchestrate", { everyMinutes: 15 })).not.toContain("merges");
     expect(say("merge_epic_prs", { intoMain: false })).toContain("nothing merges into main");
-    expect(say("merge_epic_prs", { intoMain: true })).toContain("or into main if you flagged the task Auto-merge");
+    expect(say("merge_epic_prs", { intoMain: true })).toContain(
+      "into its target branch or main if you flagged the task",
+    );
     expect(say("review_prs", { skill: { source: "global", name: "security-review" } })).toContain(
       "with the security-review skill",
     );

@@ -88,13 +88,13 @@ export const registerThreadTools: ToolRegistrar = (server, tc) => {
         "one holding it, else the one set on it, its epic or its project, or the board's pick for Any machine. Use " +
         "it when epic_overview (for an epic's tasks) says it can start. It starts on the model the task's settings " +
         "pick for work (the tool's default model for planning) and T3's default access, in a new git worktree " +
-        "branched from baseRef (default: the epic's integration branch when it has one, else the default branch), so " +
+        "branched from baseRef (default: the task's target branch, which may be its epic's or its project's, else the default branch), so " +
         "tasks can run side by side. Calling it again after a failure returns the same T3 thread rather than " +
         "starting a second. Refused when the user hasn't let agents start threads, the task isn't approved, already " +
         "has an agent at work on it (use message_task_thread; a thread the user opened to ask about finished work " +
         "doesn't count), is blocked by unfinished tasks, or no machine can take it now; and to an app whose credential was added " +
         "by hand, an agent of a machine the user hasn't trusted, or of another machine than the one it starts on. Mode followup (a task in " +
-        "Review or Done) starts an agent to ask about finished work, from the epic's branch while the code is only " +
+        "Review or Done) starts an agent to ask about finished work, from the branch it merged into while the code is only " +
         "there; the board never messages it.",
       inputSchema: {
         task: taskField,
@@ -125,7 +125,7 @@ export const registerThreadTools: ToolRegistrar = (server, tc) => {
           .optional()
           .describe(
             "Branch from origin's copy of baseRef instead of the local branch. Defaults to false with a baseRef, " +
-              "else to T3's setting (true for an epic's branch).",
+              "else to T3's setting (true for a target branch).",
           ),
         actor: actorField,
       },

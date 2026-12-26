@@ -487,7 +487,7 @@ you [trust the machine](#trusting-a-machine).
 - Sail turned on by an agent approves nothing, and neither does a move an agent made.
 - Only you start a thread on a task. An agent with a credential can't, even on a task you approved.
 - Only you change the board's settings, Sail, the machines and a project's settings. An agent can read them.
-- If an agent changes the title, description, plan, project or machine before the task starts, it needs your approval again.
+- If an agent changes the title, description, plan, project, target branch or machine before the task starts, it needs your approval again.
   Your own changes keep it, and once work has started nothing takes it back.
 
 Tasks that were on the server before it had approvals count as approved.
