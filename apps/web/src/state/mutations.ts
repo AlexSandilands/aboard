@@ -738,7 +738,7 @@ export function useUpdateSailEngine() {
 }
 
 /**
- * Lets machines suggest improvements to an automation (Improve automations' opt-in), or stops them. Written into the
+ * Lets machines suggest improvements to an automation (Dream's opt-in), or stops them. Written into the
  * overview at once; the sail.changed it publishes refetches it.
  */
 export function useSetImprove() {

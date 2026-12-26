@@ -439,7 +439,7 @@ export function renderReview(
     round: number;
     maxRounds: number;
     headOid: string;
-    /** Who wrote it ("Claude Code · opus"), named in the header and on each inline comment; null names nobody. */
+    /** Who wrote it ("Claude Code · claude-opus-5-5"), named in the header and on each inline comment; null names nobody. */
     reviewer?: string | null;
   },
 ): { body: string; comments: ReviewComment[] } {
@@ -1469,7 +1469,8 @@ async function postReview(
       throw new Error(`The reviewer's answer wasn't a review: ${parsed.error.issues[0]?.message ?? "invalid"}`);
     }
     verdict = parsed.data;
-    reviewer = { slotId: data.slot.id, ...ranOn(services, task.id, run.id) };
+    const ran = ranOn(services, task.id, run.id);
+    reviewer = { slotId: data.slot.id, provider: ran.provider, model: result.usedModel ?? ran.model };
     const rendered = renderReview(verdict, {
       round,
       maxRounds,

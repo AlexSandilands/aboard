@@ -365,7 +365,8 @@ bug, a prompt that keeps sending agents the wrong way), suggest a change instead
 2. \`get_editable_prompt(target)\` returns the current text and its \`hash\`.
 3. \`suggest_change(target, baseHash, proposed, rationale, evidence)\`: \`proposed\` is the whole new text. Change
    only what your evidence supports and prefer removing or tightening text to adding it; \`rationale\` says what
-   goes wrong and how the change fixes it; \`evidence\` lists task refs (\`"#42"\`) and URLs.
+   goes wrong and how the change fixes it; \`evidence\` lists task refs (\`"#42"\`), URLs and quoted
+   lines of the text.
 
 The user reads the diff in Settings and accepts or rejects it; nothing changes until then. A \`CONFLICT\` means the
 text changed since you read it: read it again and rework your change. A newer suggestion for the same target

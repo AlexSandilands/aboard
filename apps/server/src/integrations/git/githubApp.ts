@@ -96,6 +96,9 @@ const Conversion = z
   })
   .loose();
 
+/** What `/app` says of who owns the app now: one made for a person can be handed to an organization later. */
+const AppOwner = z.object({ owner: z.object({ login: z.string(), type: z.string().nullish() }).loose() }).loose();
+
 const Installation = z
   .object({
     id: z.number().int(),
@@ -418,6 +421,24 @@ export function createGithubApp(deps: GithubAppDeps): GithubApp {
     settingsUrl: `${GITHUB_APP_WEB}/settings/apps/${a.slug}`,
   });
 
+  /** The app's owner and its settings page, which an organization has under its own address; {} when GitHub can't say. */
+  const ownerNow = async (a: StoredApp): Promise<{ owner?: string; settingsUrl?: string }> => {
+    try {
+      const answer = await call("/app", { auth: signIn(a) });
+      const { owner } = AppOwner.parse(
+        classifyRestResponse(GITHUB_APP_HOST, answer.status, answer.headers, answer.text),
+      );
+      if (owner.type !== "Organization") return { owner: owner.login };
+      return {
+        owner: owner.login,
+        settingsUrl: `${GITHUB_APP_WEB}/organizations/${owner.login}/settings/apps/${a.slug}`,
+      };
+    } catch {
+      // The installations are read beside this and say what is wrong.
+      return {};
+    }
+  };
+
   return {
     connected: () => stored().state,
 
@@ -425,6 +446,7 @@ export function createGithubApp(deps: GithubAppDeps): GithubApp {
       const s = stored();
       if (s.state !== "ok") return { state: s.state };
       const a = s.app;
+      const owned = ownerNow(a);
       const base = {
         state: "connected" as const,
         app: { slug: a.slug, name: a.name, owner: a.owner, htmlUrl: a.htmlUrl, ...urls(a) },
@@ -432,6 +454,7 @@ export function createGithubApp(deps: GithubAppDeps): GithubApp {
       let listed: z.infer<typeof Installation>[];
       try {
         const answer = await call("/app/installations?per_page=100", { auth: signIn(a) });
+        Object.assign(base.app, await owned);
         if (answer.status === 401) {
           return {
             ...base,

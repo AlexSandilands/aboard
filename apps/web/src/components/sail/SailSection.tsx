@@ -224,7 +224,7 @@ function RunRow({ run, title, retryable }: { run: SailRun; title: string; retrya
       <div className="flex min-w-0 flex-wrap items-center gap-x-2 text-2xs text-muted-foreground">
         {run.runner ? <span>{run.runner}</span> : null}
         {run.threadUrl && isOpenable(run.threadUrl) ? (
-          <DetailLink href={run.threadUrl} external={isWebUrl(run.threadUrl)} label={threadLinkLabel(run.threadUrl)} />
+          <DetailLink href={run.threadUrl} label={threadLinkLabel(run.threadUrl)} />
         ) : null}
         {run.sessionId ? <SessionValue sessionId={run.sessionId} /> : null}
         {cost ? <span className="tabular-nums">{cost}</span> : null}

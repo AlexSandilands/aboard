@@ -5,6 +5,7 @@ import {
   SAIL_FIX_PRS,
   SAIL_MERGE_EPIC_PRS,
   SAIL_IMPROVE,
+  SAIL_IMPROVE_TITLE,
   SAIL_ORCHESTRATE,
   SAIL_RECURRING,
   SAIL_REVIEW_PRS,
@@ -763,7 +764,7 @@ function AutomationDetail({
 }
 
 /**
- * Improve automations' opt-in (docs/features/suggestions.md#the-improve-automation): each machine that ran this
+ * Dream's opt-in (docs/features/suggestions.md#dream): each machine that ran this
  * automation reviews its own runs of it and suggests changes, which wait for the user in Settings › Skills.
  */
 function ImproveSection({ automation, improve }: { automation: SailAutomation; improve: boolean }) {
@@ -773,7 +774,7 @@ function ImproveSection({ automation, improve }: { automation: SailAutomation; i
       <SettingsRow
         id={`sail.automations.${automation.key}.improve`}
         title="Let machines suggest improvements"
-        description="Each week Improve automations, where it is on, has every machine that ran this automation review its own runs of it and suggest changes to its prompt and skills. Nothing changes until you accept one in Settings › Skills."
+        description={`Each week ${SAIL_IMPROVE_TITLE}, where it is on, has every machine that ran this automation review its own runs of it and suggest changes to its prompt and skills. Nothing changes until you accept one in Settings › Skills.`}
         control={
           <Switch
             aria-label={`Let machines suggest improvements to ${automation.title}`}

@@ -230,7 +230,7 @@ export const PrReviewer = z.object({
 });
 export type PrReviewer = z.infer<typeof PrReviewer>;
 
-/** "Claude Code · opus", "Codex", or null when the run didn't record its provider. */
+/** "Claude Code · claude-opus-5-5" ("· opus" when the run didn't say which one that was), "Codex", or null when the run didn't record its provider. */
 export function reviewerLabel(reviewer: Pick<PrReviewer, "provider" | "model"> | null | undefined): string | null {
   if (!reviewer?.provider) return null;
   const provider = reviewer.provider as ProviderId;

@@ -439,9 +439,12 @@ export function runOnOptions(
 
 const noteOf = (machine: MachineLike): { note?: string } => (machine.note ? { note: machine.note } : {});
 
+/** What is said beside a Set up… button: why the project isn't set up there, or null when there is nothing to add. */
+export const setUpReason = (detail: string): string | null =>
+  detail === "Set up…" ? null : detail.replace(/ · Set up…$/, "");
+
 /** A machine's detail without its Set up… prompt, for where it can't be set up from: why it isn't ready. */
-const withoutSetUp = (detail: string): string =>
-  detail === "Set up…" ? WAIT_DETAIL["not-set-up"] : detail.replace(/ · Set up…$/, "");
+const withoutSetUp = (detail: string): string => setUpReason(detail) ?? WAIT_DETAIL["not-set-up"];
 
 const WAIT_DETAIL: Record<MachineWait["reason"], string> = {
   "not-taking-work": "Takes no new work",
@@ -748,6 +751,41 @@ export function pendingCloneOutcome(
   if (view.state === "ready" && !view.clone) return "save";
   if (!fresh) return "wait";
   return "drop";
+}
+
+/**
+ * Why Set up, opened from a Run on menu, can't show the project's folder on the machine yet: the machine's projects
+ * couldn't be read (`error`), or were read without this one (`missing`). Both null while it is still being asked.
+ */
+export function setUpProblem(
+  read: { data?: { blocked: string | null } | undefined; error: Error | null },
+  machine: string,
+  project: string,
+): { error: string | null; missing: string | null } {
+  // A failed Try again keeps the data from before it, so the error comes first.
+  if (read.error) return { error: read.error.message, missing: null };
+  if (read.data) {
+    return {
+      error: null,
+      missing: read.data.blocked ?? `${machine} has nothing to set up for ${project}. It may have only just been added`,
+    };
+  }
+  return { error: null, missing: null };
+}
+
+/**
+ * What picking a machine in a Run on menu does. `forget`: drops a choice still waiting for a clone here. `next`: opens
+ * Set up (the choice is saved once the folder is set), saves the choice, or finds it is the current one already.
+ * The current machine picked again always drops the waiting choice, and opens Set up when it needs it; another machine
+ * that needs it leaves the waiting choice until its own is made, as Cancel keeps things as they were.
+ */
+export function pickOutcome(
+  option: Pick<RunOnOption, "value" | "needsSetUp">,
+  current: string | null,
+): { forget: boolean; next: "set-up" | "save" | "current" } {
+  const again = option.value === current;
+  if (option.needsSetUp) return { forget: again, next: "set-up" };
+  return { forget: true, next: again ? "current" : "save" };
 }
 
 /** Where a Run on choice is saved: one task's Run on, or its project's Runs on. */
