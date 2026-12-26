@@ -15,7 +15,7 @@ import { AppError } from "../../errors.ts";
 import { createFakeGithub, createGithubStack, fakePr, type FakePr } from "../../test/fakeGithub.ts";
 import { defaultSettings } from "../../test/fixtures.ts";
 import { GhError, type RunGh } from "./gh.ts";
-import { isTransientHostError, rateLimitOf, StaleBaseError, StaleReviewError } from "./gitHost.ts";
+import { isTransientHostError, rateLimitOf, StaleBaseError, StaleReviewError, type PrBase } from "./gitHost.ts";
 import { GithubApiError } from "./githubApi.ts";
 import { mapPrSnapshot } from "./githubSnapshot.ts";
 import { MergeTargetError } from "./prMerge.ts";
@@ -210,6 +210,16 @@ describe("github poller", () => {
     const asked = gh.requests.filter((r) => r.operation === "BranchMerges").map((r) => r.variables.head);
     expect(asked).toHaveLength(3);
     expect(new Set(asked)).toEqual(new Set(["develop", "release", "epic/9-other"]));
+  });
+
+  it("asks it too of a branch that existed before the task's epic took it, which is released more than once", async () => {
+    const target = { integrationBranch: "develop", integrationBranchAdopted: true };
+    const { gh, github, snapshots } = setup([ghLink("l1", 1)], { target });
+    gh.prs.set("o/r#1", fakePr({ state: "MERGED", baseRefName: "develop", mergedAt: "2026-10-02T10:00:00Z" }));
+    const release = { state: "MERGED" as const, baseRefName: "main", headRefName: "develop" };
+    gh.prs.set("o/r#90", fakePr({ ...release, mergedAt: "2026-10-04T10:00:00Z" }));
+    await github.pollAll();
+    expect(snapshots.get("l1")).toMatchObject({ reachedDefaultAt: "2026-10-04T10:00:00Z" });
   });
 
   it("says when a closed PR's base branch is gone", async () => {
@@ -1352,19 +1362,23 @@ describe("github postReview", () => {
 
   it("refuses when the PR's base isn't the one the reviewer read against, also when it was changed and changed back", async () => {
     const { gh, github } = setup([ghLink("l1", 7)]);
-    const since = new Date("2026-10-01T10:00:00Z");
-    const post = (over: Partial<FakePr>) => {
-      gh.prs.set("o/r#7", fakePr({ headRefOid: "abcdef1234567890", ...over }));
-      const input = { reviewedSha: "abcdef1", base: { ref: "develop", since }, body: "x", comments: [] };
-      return github.postReview(ref, input).catch((error: unknown) => error);
-    };
-    expect(await post({ baseRefName: "main" })).toBeInstanceOf(StaleBaseError);
-    expect(await post({ baseRefName: "develop", baseChangedAt: "2026-10-01T10:05:00Z" })).toBeInstanceOf(
-      StaleBaseError,
-    );
+    const retargeted = "2026-10-01T10:00:00Z";
+    const pr = (over: Partial<FakePr>) => gh.prs.set("o/r#7", fakePr({ headRefOid: "abcdef1234567890", ...over }));
+    const post = (base: PrBase) =>
+      github
+        .postReview(ref, { reviewedSha: "abcdef1", base, body: "x", comments: [] })
+        .catch((error: unknown) => error);
+    pr({ baseRefName: "develop", baseChangedAt: retargeted });
+    const base = await github.prBase(ref);
+    expect(base).toEqual({ ref: "develop", changedAt: retargeted });
+    pr({ baseRefName: "main", baseChangedAt: "2026-10-01T10:00:05Z" });
+    expect(await post(base)).toBeInstanceOf(StaleBaseError);
+    pr({ baseRefName: "develop", baseChangedAt: "2026-10-01T10:00:09Z" });
+    expect(await post(base)).toBeInstanceOf(StaleBaseError);
     expect(gh.mutations).toEqual([]);
-    // Changed before the reviewer started: the diff it read is the one the PR has.
-    expect(await post({ baseRefName: "develop", baseChangedAt: "2026-10-01T09:00:00Z" })).toMatchObject({ id: 901 });
+    // Retargeted seconds before the reviewer began: the diff it read is the one the PR has.
+    pr({ baseRefName: "develop", baseChangedAt: retargeted });
+    expect(await post(base)).toMatchObject({ id: 901 });
   });
 
   it("puts the inline comments in the body when GitHub refuses them", async () => {

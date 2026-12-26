@@ -64,8 +64,11 @@ scheduled agent run, or rules inside the server that start an agent only when an
   have a target branch of its own, an epic can deliver through a branch that existed before it, and a project can have a
   default target (`taskTarget`: the first of the task's, its epic's, its project's and the repository's default branch
   that is set). "Reviewed" is what the gate above has always meant: every review that is switched on for the task has finished
-  clean, so a task with none switched on merges on its checks alone, here as into the default branch. What may be merged
-  where, without the user's click:
+  clean, so a task with none switched on merges on its checks alone, here as into the default branch. Into a branch somebody
+  named, a local review counts for what it read: it comes before the pull request, so with Review PRs off nobody else
+  reads a later push, and the pull request merges only at the commit the last round reviewed, compared with that branch.
+  The default branch without a target, and the epic branches the board makes, keep the rule they had. What may be
+  merged where, without the user's click:
 
   | The task goes into | Sail merges when | `merge_task_pr` merges when |
   | --- | --- | --- |
@@ -79,7 +82,9 @@ scheduled agent run, or rules inside the server that start an agent only when an
   these are, so a task moved to another project doesn't take its pull request under that one's rules, and a
   task in a project with no repository, such as General, merges nothing. An epic's branch the board didn't make also keeps
   its own branch rules: Sail doesn't use an administrator's bypass there, and Fix PRs never pushes to it. A branch that
-  already has the name of an epic's own counts as one the board didn't make, and is only used when chosen as such. The board still merges only into a branch it was told of, never into whatever a
+  already has the name of an epic's own counts as one the board didn't make, and is only used when chosen as such. The board's
+  ownership holds in the repository it made the branch in: when the project gets another address, its epics' branches count as
+  ones the board didn't make. The board still merges only into a branch it was told of, never into whatever a
   pull request happens to target: one opened against the wrong branch would go in unattended, and a stacked one into
   another task's branch. So a target that is another open task's own branch is refused, and just before each merge
   `checkSailMergeTarget` compares the pull request's base, as the host has it then, with the task's target as the board

@@ -390,6 +390,28 @@ export function createProjectsService(
     );
   };
 
+  /**
+   * The project has another repository, or the same one under a new name, which the board can't tell apart: the epic
+   * branches it made were made in the old one, and one of that name in the new may be somebody else's. So they count as
+   * branches that existed already, with none of what the board does to its own. A finished epic stays Done: its pull
+   * request is of the old address.
+   */
+  const disownEpicBranches = (projectId: string, fx: Effects): void => {
+    for (const epic of repos.tasks.list({ projectId, includeArchived: true })) {
+      if (epic.kind !== "epic" || epic.delivery !== "integration" || !epic.integrationBranch) continue;
+      const finished = epic.status === "done" && epic.resolution === null;
+      const next = {
+        ...epic,
+        integrationBranchAdopted: true,
+        integrationMergedAt: epic.integrationMergedAt ?? (finished ? nowIso() : null),
+      };
+      if (epic.integrationBranchAdopted && next.integrationMergedAt === epic.integrationMergedAt) continue;
+      repos.tasks.update(next);
+      fx.task(epic.id);
+      for (const child of repos.tasks.childrenOf([epic.id])) fx.task(child.id);
+    }
+  };
+
   const assertRepositoryFree = (address: string | null, selfId?: string) => {
     if (!address || !hooks.byRepository) return;
     const existing = repos.projects.byRepository(address).find((p) => p.id !== selfId);
@@ -870,8 +892,6 @@ export function createProjectsService(
           assertRepositoryFree(next.repository, id);
           // Keyed by its repository from now on: the folder that was its key on a machine goes.
           if (next.repository) next.onMachine = null;
-          // A branch of a repository it no longer has.
-          else if (input.targetBranch === undefined) next.targetBranch = null;
         }
         if (input.onMachine !== undefined) {
           if (!hooks.byRepository) {
@@ -912,6 +932,16 @@ export function createProjectsService(
         }
         next.runOn = runOnOf(next);
         if (input.targetBranch !== undefined) next.targetBranch = input.targetBranch;
+        if (!next.repository && next.targetBranch) {
+          if (input.targetBranch) {
+            throw new AppError(
+              "VALIDATION",
+              `${next.title} would have no repository, so ${input.targetBranch} can't be its target branch`,
+            );
+          }
+          // A branch of a repository it no longer has, however it lost it.
+          next.targetBranch = null;
+        }
         if (input.collapsed !== undefined) next.collapsed = input.collapsed;
         if (input.archived !== undefined)
           next.archivedAt = input.archived ? (current.archivedAt ?? next.updatedAt) : null;
@@ -922,6 +952,7 @@ export function createProjectsService(
           // Its tasks' summaries say where their work goes.
           for (const task of repos.tasks.list({ projectId: id })) fx.task(task.id);
         }
+        if (current.repository && next.repository !== current.repository) disownEpicBranches(id, fx);
         keepKeyFolder(current, next);
         fx.project(id);
         // Where its work without a task runs follows its folder's machine or its repository (workPlaces.placeOf): the

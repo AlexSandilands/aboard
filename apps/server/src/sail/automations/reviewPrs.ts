@@ -1429,10 +1429,17 @@ async function postReview(
   let verdict: PrReviewVerdict;
   let posted: PostedReview;
   let reviewer: PrReviewer = { slotId: data.slot.id, provider: null, model: null };
-  let posting = false;
+  // While GitHub is asked, whose failures in passing are tried again.
+  let posting = data.baseRef !== null && data.baseRef !== undefined;
+  const pr = { host: data.host, repo: data.repo, number: data.number };
   // With several reviewers, the session's name says which one this is.
   const which = data.reviewers > 1 ? ` · reviewer ${data.slot.id}` : "";
   try {
+    // The verdict counts for a merge into this branch only (reviewHoldsFor), so the reviewer has to read the change
+    // against it, start to finish.
+    const base = data.baseRef ? await gitHosts.prBase(pr) : null;
+    if (base && base.ref !== data.baseRef) throw new StaleBaseError(base.ref ?? "another branch", data.baseRef!);
+    posting = false;
     const result = await runner.start({
       run,
       label: `Review PRs · PR #${data.number} round ${round}${which}`,
@@ -1485,18 +1492,14 @@ async function postReview(
       reviewer: reviewerLabel(reviewer),
     });
     posting = true;
-    posted = await gitHosts.postReview(
-      { host: data.host, repo: data.repo, number: data.number },
-      {
-        reviewedSha: data.headOid,
-        // The verdict counts for a merge into this branch only (reviewHoldsFor), so that is what must have been read.
-        ...(data.baseRef ? { base: { ref: data.baseRef, since: new Date(run.startedAt ?? run.createdAt) } } : {}),
-        body: rendered.body,
-        comments: rendered.comments,
-        // A post GitHub answered with an error is looked for by this reviewer's own header, never another's.
-        header: rendered.body.split("\n", 1)[0]!,
-      },
-    );
+    posted = await gitHosts.postReview(pr, {
+      reviewedSha: data.headOid,
+      ...(base ? { base } : {}),
+      body: rendered.body,
+      comments: rendered.comments,
+      // A post GitHub answered with an error is looked for by this reviewer's own header, never another's.
+      header: rendered.body.split("\n", 1)[0]!,
+    });
   } catch (error) {
     // The branch moved on before or while the agent read it: nothing was posted, and the new head is reviewed next.
     // That isn't a failure, nor a round used. A worktree at some other commit is one: it never matched.

@@ -715,6 +715,63 @@ describe("merge into epic branch", () => {
       await pass();
       expect(opened.map((o) => o.head)).toEqual(["develop"]);
     });
+
+    it("opens the next one after somebody's was closed without merging", async () => {
+      const { opened, epicPr, mergeInto, pass } = develop();
+      mergeInto(1);
+      epicPr(80, { state: "open" });
+      await pass();
+      expect(opened).toEqual([]);
+      epicPr(80, { state: "closed" });
+      await pass();
+      expect(opened.map((o) => o.head)).toEqual(["develop"]);
+    });
+
+    it("opens none again after its own was closed, until more of the epic's work goes in", async () => {
+      const { opened, epicPr, mergeInto, setPr, pass } = develop();
+      mergeInto(1);
+      await pass();
+      expect(opened).toHaveLength(1);
+      epicPr(90, { state: "closed" });
+      await pass();
+      await pass();
+      expect(opened).toHaveLength(1);
+      setPr({ baseRef: "develop", state: "merged", mergedAt: new Date(Date.now() + 60_000).toISOString() });
+      await pass();
+      expect(opened).toHaveLength(2);
+    });
+
+    it("reads no pull request of another repository with a branch of that name", async () => {
+      const { s, task, epic, opened, mergeInto, pass, status } = develop();
+      const other = "https://github.com/acme/other/pull";
+      const add = (taskId: string, n: number, over: Partial<PrSnapshot>) => {
+        s.links.add(taskId, { value: `${other}/${n}` }, "user");
+        const link = s.tasks.summary(taskId).links.find((l) => l.url === `${other}/${n}`)!;
+        s.links.setSnapshot(link.id, snapshot({ state: "merged", ...over }));
+      };
+      add(task.id, 3, { baseRef: "develop", mergedAt: at(1) });
+      await pass();
+      expect(opened).toEqual([]);
+      mergeInto(2);
+      add(epic.id, 4, { headRef: "develop", baseRef: "main", mergedAt: at(5) });
+      expect(status()).toBe("review");
+      await pass();
+      expect(opened).toMatchObject([{ repo: "acme/app", head: "develop" }]);
+    });
+
+    it("follows its tasks' pull requests as they are read, linked and removed after the tasks are done", () => {
+      const { s, task, epicPr, mergeInto, status } = develop();
+      mergeInto(1);
+      epicPr(90, { state: "merged", mergedAt: at(5) });
+      expect(status()).toBe("done");
+      const value = "https://github.com/acme/app/pull/8";
+      s.links.add(task.id, { value }, "user");
+      const late = s.tasks.summary(task.id).links.find((l) => l.url === value)!;
+      s.links.setSnapshot(late.id, snapshot({ baseRef: "develop", state: "merged", mergedAt: at(9) }));
+      expect(status()).toBe("review");
+      s.links.remove(late.id, "user");
+      expect(status()).toBe("done");
+    });
   });
 
   it("leaves a task with a target branch of its own to its own switch", async () => {

@@ -546,6 +546,63 @@ describe("target branches", () => {
       await patch({ repository: null });
       expect(project()).toMatchObject({ repository: null, targetBranch: null });
     });
+
+    it("refuses a target set in the change that takes the repository away", async () => {
+      await call("add_to_backlog", { title: "A", repository });
+      const both = { repository: null, targetBranch: "develop" };
+      const answer = await byUser("PATCH", `/api/projects/${projectId()}`, both);
+      expect(answer.status).toBe(400);
+      expect(await answer.text()).toContain("would have no repository, so develop can't be its target branch");
+      expect(project()).toMatchObject({ repository, targetBranch: null });
+      await patch({ repository: null });
+      expect((await byUser("PATCH", `/api/projects/${projectId()}`, { targetBranch: "develop" })).status).toBe(400);
+      expect(project().targetBranch).toBeNull();
+    });
+
+    it("treats the epic branches the board made as ones that existed already, and says so", async () => {
+      await call("create_task", { title: "A", repository, markdown });
+      await call("create_epic", { title: "Open", repository, tasks: ["#1"], delivery: "integration" });
+      await call("create_task", { title: "B", repository, markdown });
+      await call("create_epic", { title: "Shipped", repository, tasks: ["#3"], delivery: "integration" });
+      h.services.tasks.move(task("#3").id, { status: "done" }, "user");
+      h.services.tasks.move(task("#4").id, { status: "done" }, "user");
+      installOn(["renamed"]);
+      gh.branches.set("acme/renamed", new Map(gh.branches.get("acme/app")));
+      const { note } = await patch({ repository: renamed });
+      expect(note).toContain("epic/2-open (epic #2's)");
+      expect(note).not.toContain("epic/4-shipped");
+      expect(target("#1")).toEqual({ branch: "epic/2-open", source: "epic", boardMade: false });
+      expect(task("#4")).toMatchObject({ status: "done", integrationBranchAdopted: true });
+    });
+
+    it("doesn't take a branch it made in the old repository for its own in the new one", async () => {
+      await call("create_epic", { title: "E", repository, delivery: "integration" });
+      const id = task("#1").id;
+      const put = (json: unknown) => byUser("PUT", `/api/tasks/${id}/delivery`, json);
+      expect((await put({ delivery: "main" })).status).toBe(200);
+      installOn(["renamed"]);
+      gh.branches.set(
+        "acme/renamed",
+        new Map([
+          ["main", "m"],
+          ["epic/1-e", "theirs"],
+        ]),
+      );
+      await patch({ repository: renamed });
+      const answer = await put({ delivery: "integration" });
+      expect(answer.status).toBe(400);
+      expect(await answer.text()).toContain("epic/1-e");
+      expect(task("#1").integrationBranch).toBeNull();
+    });
+
+    it("keeps an epic delivered through a branch out of another repository's project", async () => {
+      await call("create_epic", { title: "E", repository, delivery: "integration" });
+      h.services.projects.create({ title: "Other", repository: "github.com/acme/other" });
+      const move = { task: "#1", moveToRepository: "github.com/acme/other" };
+      expect(await refused("update_task", move)).toMatch(/delivered through epic\/1-e, a branch of its project's/);
+      await call("update_task", { task: "#1", delivery: "main" });
+      await call("update_task", move);
+    });
   });
 
   it("refuses one on an epic, and on a manual task", async () => {

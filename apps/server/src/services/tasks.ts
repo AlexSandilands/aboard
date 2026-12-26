@@ -869,11 +869,12 @@ export function createTasksService(
           if (!sameRepository(current.projectId, project.id)) {
             // A branch of the old repository, which the new one may have too by chance, as something else.
             next.targetBranch = null;
-            if (current.kind === "epic" && current.integrationBranchAdopted) {
+            // One the board made too: over there a branch of that name would be somebody else's.
+            if (current.kind === "epic" && current.delivery === "integration") {
               throw new AppError(
                 "VALIDATION",
                 `Epic ${taskLabel(current)} is delivered through ${current.integrationBranch}, a branch of its project's ` +
-                  "repository. Change its delivery first.",
+                  "repository. Change its delivery to pull requests to main first, or move its tasks without it.",
               );
             }
           }
@@ -1082,10 +1083,15 @@ export function createTasksService(
               `${taskLabel(current)} through ${nextBranch ?? "pull requests to main"}, on the board`,
           );
         }
+        // In this repository: the epic, or its project's address, may have been another's then.
+        const repository = repos.projects.get(current.projectId)?.repository ?? null;
         const made = () =>
           repos.logbook
             .ofTypes([id], ["delivery_changed"])
-            .some((e) => e.payload.branch === nextBranch && e.payload.adopted !== true);
+            .some(
+              (e) =>
+                e.payload.branch === nextBranch && e.payload.adopted !== true && e.payload.repository === repository,
+            );
         if (nextBranch !== null && !adopted && opts.found && !made()) {
           throw new AppError(
             "VALIDATION",
@@ -1123,7 +1129,12 @@ export function createTasksService(
           integrationMergedAt: null,
           updatedAt: nowIso(),
         });
-        fx.log(id, actor, "delivery_changed", { delivery, branch: nextBranch, ...(adopted ? { adopted } : {}) });
+        fx.log(id, actor, "delivery_changed", {
+          delivery,
+          branch: nextBranch,
+          ...(nextBranch === null ? {} : { repository }),
+          ...(adopted ? { adopted } : {}),
+        });
         // Integration holds a finished epic in Review until its branch merges; main lets it finish on its tasks.
         syncEpic(id, actor, fx);
         // Its tasks' summaries carry the branch they start from.

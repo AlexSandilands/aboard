@@ -349,10 +349,10 @@ export interface PostReviewInput {
   /** The commit the reviewer read (a prefix will do). The review is refused when the PR's head is another. */
   reviewedSha: string;
   /**
-   * The branch the reviewer read the change against, and when it began: the review is refused (StaleBaseError) when the
-   * PR goes into another now, or its base was changed at all since, as part of what was read may be of another diff.
+   * The PR's base as `prBase` had it when the reviewer began: the review is refused (StaleBaseError) when the PR goes
+   * into another now, or its base was changed at all since, as part of what was read may be of another diff.
    */
-  base?: { ref: string; since: Date };
+  base?: PrBase;
   body: string;
   comments: readonly ReviewComment[];
   /**
@@ -370,6 +370,12 @@ export interface PostReviewInput {
    * the body): throws to post nothing. The owner may have changed their mind while the host answered.
    */
   beforePost?: () => void;
+}
+
+/** The branch a PR goes into, and when that was last changed, by the host's own clock; null when it never was. */
+export interface PrBase {
+  ref: string | null;
+  changedAt: string | null;
 }
 
 export interface PostedReview {
@@ -645,6 +651,8 @@ export interface GitHost extends GitHostReads, GitHostCi {
   ): Promise<MergeMethod>;
   /** The PR's head commit now, in full. Throws AppError. */
   prHead(ref: PrRef): Promise<string>;
+  /** The PR's base now, for `postReview` to compare with what it is by then. Throws AppError. */
+  prBase(ref: PrRef): Promise<PrBase>;
   /**
    * Posts one review as the signed-in account: a comment unless `input.event` says otherwise (only Review PRs' other
    * people's PRs, after the board's approval gate passed, approve or request changes).

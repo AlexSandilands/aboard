@@ -158,6 +158,8 @@ export interface HeadlessReview {
   costUsd: number | null;
   /** Tokens by model, as the reviewer's output reports them; absent from fakes. */
   usage?: RunModelUsage[];
+  /** The commit reviewed, as the machine that ran it could tell (fleet/runner/reviewOperation.ts). */
+  headSha?: string | null;
 }
 
 export interface HeadlessJob {

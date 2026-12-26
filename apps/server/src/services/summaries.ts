@@ -10,6 +10,7 @@ import {
   deriveEpicRollup,
   deriveProgress,
   epicBranchMerge,
+  isOfRepository,
   lastMergeInto,
   START_GRANT_MS,
   START_GRANT_SLACK_MS,
@@ -98,14 +99,25 @@ export function taskRef(task: TaskRecord | undefined): TaskRef | null {
  * ones included: a merge before that took only some of it.
  */
 export function epicMergeOf(repos: Repos, epic: TaskRecord, links: readonly TaskLink[]): IntegrationMerge | null {
-  return epicBranchMerge(epic, links, lastWorkIn(repos, epic));
+  if (epic.kind !== "epic" || !epic.integrationBranchAdopted) return epicBranchMerge(epic, links);
+  const ofProject = ofProjectsRepository(repos, epic.projectId);
+  return epicBranchMerge(epic, links.filter(ofProject), lastWorkIn(repos, epic, ofProject));
 }
 
-/** When the last of an epic's work merged into its branch, one that existed already; null for any other. */
-function lastWorkIn(repos: Repos, epic: TaskRecord): string | null {
-  if (epic.kind !== "epic" || !epic.integrationBranchAdopted || !epic.integrationBranch) return null;
+/**
+ * Whether a link is of the project's own repository, for a branch with an ordinary name (`develop`), which any other
+ * repository may have too. A branch the board made has the epic's number in its name.
+ */
+function ofProjectsRepository(repos: Repos, projectId: string): (link: TaskLink) => boolean {
+  const repository = repos.projects.get(projectId)?.repository;
+  return (link) => !repository || (link.kind === "pr" && link.ref !== null && isOfRepository(link.ref, repository));
+}
+
+/** When the last of an epic's work merged into its branch; null for none. */
+function lastWorkIn(repos: Repos, epic: TaskRecord, ofProject: (link: TaskLink) => boolean): string | null {
+  if (!epic.integrationBranch) return null;
   const children = repos.tasks.childrenOf([epic.id]).map((c) => c.id);
-  return lastMergeInto(epic.integrationBranch, repos.links.forTasks(children).map(toLink));
+  return lastMergeInto(epic.integrationBranch, repos.links.forTasks(children).map(toLink).filter(ofProject));
 }
 
 /**

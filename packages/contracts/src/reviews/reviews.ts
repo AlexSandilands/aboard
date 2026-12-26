@@ -96,6 +96,11 @@ export const TaskReview = z.object({
   /** Name of the skill the reviewer was asked to follow. */
   skill: z.string().nullable(),
   headSha: z.string().nullable(),
+  /**
+   * The branch the change was to be compared with, as the round was handed out: the task's target then, null for the
+   * repository's default branch. Unset for a round from before the board noted it.
+   */
+  targetBranch: z.string().nullable().optional(),
   summary: z.string().nullable(),
   /** Why the round failed or stalled. */
   error: z.string().nullable(),

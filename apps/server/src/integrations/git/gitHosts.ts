@@ -25,6 +25,7 @@ import {
   type PrThreadState,
   type RepoAt,
   type RepoPr,
+  type PrBase,
 } from "./gitHost.ts";
 import type { MergeTaskPrResult } from "./mergeTaskPr.ts";
 import type { PrMerges } from "./prMerge.ts";
@@ -89,6 +90,8 @@ export interface GitHostActions {
   postReview(ref: PrRef, input: PostReviewInput): Promise<PostedReview>;
   /** The PR's head commit now, in full. */
   prHead(ref: PrRef): Promise<string>;
+  /** The PR's base now and when it was last changed. */
+  prBase(ref: PrRef): Promise<PrBase>;
   /** Merges the PR, with the method the repository allows (a merge commit if it can), and says which. */
   mergeIntoEpicBranch(link: TaskLink, input: EpicMergeInput): Promise<{ method: MergeMethod }>;
   /**
@@ -145,6 +148,7 @@ export function gitHostActions(
   return {
     postReview: async (ref, input) => (await on(ref.host)).postReview(ref, input),
     prHead: async (ref) => (await on(ref.host)).prHead(ref),
+    prBase: async (ref) => (await on(ref.host)).prBase(ref),
     mergeIntoEpicBranch: (link, input) => merges.mergeIntoEpicBranch(link, input),
     mergeAutoMergeTask: extra.mergeAutoMergeTask ?? unavailable,
     rereadPr: extra.rereadPr ?? (() => Promise.resolve()),
@@ -229,6 +233,7 @@ const unavailable = () => Promise.reject(new Error("No git host is available"));
 export const NO_GIT_HOSTS: GitHostActions = {
   postReview: unavailable,
   prHead: unavailable,
+  prBase: unavailable,
   mergeIntoEpicBranch: unavailable,
   mergeAutoMergeTask: unavailable,
   rereadPr: () => Promise.resolve(),

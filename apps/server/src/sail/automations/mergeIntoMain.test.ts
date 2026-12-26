@@ -644,4 +644,71 @@ describe("Merge ready PRs: into a target branch", () => {
     expect(runs(task.id)[0]).toMatchObject({ status: "skipped" });
     expect(s.tasks.summary(task.id).status).toBe("review");
   });
+
+  describe("with local review on and Review PRs off", () => {
+    /** A flagged task whose local review of `headSha` came back clean, its PR at SHA_A. */
+    const locallyReviewed = (headSha: string | undefined, targetBranch: string | null = "develop") => {
+      const t = setup();
+      const task = t.flaggedTask(4, targetBranch ? { targetBranch } : {});
+      const machine = t.s.fleet.add({
+        instanceId: "engine-1",
+        name: "engine",
+        routes: [{ kind: "socket", deviceId: "d-1" }],
+      });
+      createRepos(t.db).holds.insert({ taskId: task.id, machineId: machine.id, heldAt: new Date().toISOString() });
+      t.s.tasks.update(task.id, { autoReview: true }, "user");
+      const review = (sha: string | undefined) => {
+        t.s.reviews.openRound(task.id, { trigger: "manual", actor: "agent" });
+        t.s.reviews.submit(task.id, { ...(sha ? { headSha: sha } : {}), findings: [] }, "reviewer");
+      };
+      review(headSha);
+      t.setPr(task.id, { baseRef: targetBranch ?? "main" });
+      t.turnOn(true);
+      return { ...t, task, review };
+    };
+
+    it("merges the commit the local review read", async () => {
+      const { pass, merged } = locallyReviewed(SHA_A.slice(0, 10));
+      await pass();
+      expect(merged.map((m) => m.input)).toMatchObject([{ base: "develop", headOid: SHA_A }]);
+    });
+
+    it("waits after a push, until the new commit is reviewed", async () => {
+      const { task, setPr, pass, merged, review } = locallyReviewed(SHA_A);
+      setPr(task.id, { baseRef: "develop", headOid: SHA_B });
+      await pass();
+      await pass();
+      expect(merged).toEqual([]);
+      review(SHA_B);
+      tick();
+      setPr(task.id, { baseRef: "develop", headOid: SHA_B, title: "read again" });
+      await pass();
+      expect(merged.map((m) => m.input.headOid)).toEqual([SHA_B]);
+    });
+
+    it("waits when the review was of the change against another branch", async () => {
+      const { s, task, setPr, pass, merged, review } = locallyReviewed(SHA_A);
+      asOwner(() => s.tasks.update(task.id, { targetBranch: "release/4" }, "user", { byUser: true }));
+      setPr(task.id, { baseRef: "release/4" });
+      await pass();
+      expect(merged).toEqual([]);
+      review(SHA_A);
+      tick();
+      setPr(task.id, { baseRef: "release/4", title: "read again" });
+      await pass();
+      expect(merged.map((m) => m.input.base)).toEqual(["release/4"]);
+    });
+
+    it("waits when the review didn't say what it read", async () => {
+      const { pass, merged } = locallyReviewed(undefined);
+      await pass();
+      expect(merged).toEqual([]);
+    });
+
+    it("asks nothing new of a task with no target", async () => {
+      const { pass, merged } = locallyReviewed(undefined, null);
+      await pass();
+      expect(merged.map((m) => m.input.base)).toEqual(["main"]);
+    });
+  });
 });

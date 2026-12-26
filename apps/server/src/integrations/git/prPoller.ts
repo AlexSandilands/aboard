@@ -98,8 +98,8 @@ export function createPrPoller(deps: {
   /**
    * The snapshots with when the branch each PR merged into has itself merged into the default branch, which ends its
    * task's "on <branch>" mark (contracts' `codeBranch`). Asked once per branch, and not again for a PR it is known of.
-   * The branch of the task's own epic is left out: the epic's pull request says when that merged. A failed read is the
-   * next one's.
+   * A branch the board made for the task's own epic is left out: the epic's pull request says when that merged. A failed
+   * read is the next one's.
    */
   const withReachedDefault = async (
     host: GitHost,
@@ -108,7 +108,8 @@ export function createPrPoller(deps: {
   ): Promise<{ link: RefPrLink; snapshot: PrSnapshot }[]> => {
     const epicBranchOf = (taskId: string): string | null => {
       try {
-        return deps.services().tasks.summary(taskId).integrationBranch;
+        const { integrationBranch, integrationBranchAdopted } = deps.services().tasks.summary(taskId);
+        return integrationBranchAdopted ? null : integrationBranch;
       } catch {
         // Deleted while its pull request was read: there is no mark to end.
         return null;

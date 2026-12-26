@@ -12,6 +12,7 @@ import {
   TASK_STATUSES,
   type SailRun,
   type TaskSummary,
+  isOfRepository,
   lastMergeInto,
 } from "@repo/contracts";
 import { z } from "zod";
@@ -246,16 +247,18 @@ export function epicPrTitle(epic: Pick<TaskSummary, "number" | "title">, childPr
 const hashOf = (text: string) => createHash("sha1").update(text).digest("hex").slice(0, 12);
 
 /**
- * The epic's own PR from its branch: one whose head is the branch, or (before its first poll) any PR linked on it. The
- * one still open when there are several. A branch that existed already merges more than once: only its PRs into the
- * default branch are the epic's, and one that merged before the last of the epic's work went in needs a next one, so
- * it counts as none.
+ * The epic's own PR from its branch among `links`, its PRs of its project's repository: one whose head is the branch, or
+ * (before its first poll) any PR linked on it. The one still open when there are several. A branch that existed already
+ * merges more than once: only its PRs into the default branch are the epic's, and one that was closed, or merged before
+ * the last of the epic's work went in, needs a next one, so it counts as none.
  */
-const epicPrLink = (epic: TaskSummary, branch: string): PrLink | "unpolled" | null => {
+const epicPrLink = (epic: TaskSummary, branch: string, links: readonly PrLink[]): PrLink | "unpolled" | null => {
   const adopted = epic.integrationBranchAdopted === true;
-  const prs = epic.links.filter((l): l is PrLink => isPrLink(l) && !l.snapshot?.isCrossRepository);
+  const prs = links.filter((l) => !l.snapshot?.isCrossRepository);
   const from = prs.filter(
-    ({ snapshot }) => snapshot?.headRef === branch && (!adopted || snapshot.baseRef === snapshot.defaultBranch),
+    ({ snapshot }) =>
+      snapshot?.headRef === branch &&
+      (!adopted || (snapshot.baseRef === snapshot.defaultBranch && snapshot.state !== "closed")),
   );
   const own =
     from.find((l) => l.snapshot?.state === "open" || l.snapshot?.state === "draft") ?? from.at(adopted ? -1 : 0);
@@ -394,14 +397,27 @@ function intoEpicBranches(
 
     if (!listedIds.has(epic.id)) return merges;
 
+    // The project's repository alone: a branch of another one may have the same name.
+    const { repository } = services.projects.get(epic.projectId);
+    const ofProject = (l: PrLink) => repository != null && isOfRepository(l.ref, repository);
+    const epicPrs = epic.links.filter((l): l is PrLink => isPrLink(l) && ofProject(l));
     // The epic's PR waits for something to collect: the first task merged into the branch.
-    const merged = children.flatMap((c) => prsInto(c, branch).filter((l) => l.snapshot?.state === "merged"));
+    const merged = children.flatMap((c) =>
+      prsInto(c, branch).filter((l) => l.snapshot?.state === "merged" && ofProject(l)),
+    );
     const first = merged[0];
     if (!first) return merges;
-    const own = epicPrLink(epic, branch);
+    const own = epicPrLink(epic, branch, epicPrs);
     if (own === "unpolled") return merges;
     if (own && own.snapshot?.state !== "open" && own.snapshot?.state !== "draft") return merges;
     if (own && !describesPr(services, epic, own.url)) return merges;
+    const lastIn = epic.integrationBranchAdopted ? lastMergeInto(branch, merged) : null;
+    const closed = epicPrs.filter((l) => l.snapshot?.state === "closed" && l.snapshot.headRef === branch);
+    // One Sail opened and somebody closed was closed on purpose: no other before there is more work to take along.
+    const refused = closed.some(
+      (l) => describesPr(services, epic, l.url) && lastIn !== null && Date.parse(l.createdAt) >= Date.parse(lastIn),
+    );
+    if (!own && epic.integrationBranchAdopted && refused) return merges;
     const body = epicPrBody(epic, children, runsOf);
     const data: EpicPrData = {
       kind: own ? "update_pr" : "open_pr",
@@ -428,8 +444,9 @@ function intoEpicBranches(
         }
       : {
           // With the merged count, or the last merge into a branch that existed already, whose PRs come one after
-          // another: so a failed attempt is tried again after the next merge.
-          dedupeKey: `epic-pr:${epic.id}:${branch}:${epic.integrationBranchAdopted ? lastMergeInto(branch, merged) : merged.length}`,
+          // another, and how many of those were closed: so a failed attempt is tried again after the next merge, and a
+          // PR somebody closed is followed by the one open instead of it, or a new one.
+          dedupeKey: `epic-pr:${epic.id}:${branch}:${epic.integrationBranchAdopted ? `${lastIn}${closed.length > 0 ? `:${closed.length}` : ""}` : merged.length}`,
           summary: `open a draft PR from ${branch} for epic ${taskLabel(epic)}`,
           taskId: epic.id,
           data,

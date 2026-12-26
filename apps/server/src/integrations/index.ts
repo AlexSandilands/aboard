@@ -1025,6 +1025,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
         reviewTaskOperation({
           instanceId: deps.config.instanceId,
           runHeadless: overrides.runHeadless ?? createHeadlessReviewer(headless),
+          runGit: overrides.sailGit ?? defaultRunGit,
           cliFor: (provider) => harnessCliSetting(deps.services().settings.get(), provider),
           threadWorkspace: (link) => ownT3.threadWorkspace(link),
         }),
@@ -1423,10 +1424,16 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
       // An address that is none is refused as the change is made (services/projects.ts).
       const next = input.repository ? repositoryAddressOf(input.repository) : null;
       if (!next || next === before) {
-        if (input.targetBranch) await integrations.checkTargetBranch(projectId, input.targetBranch);
+        // Without a repository there is none to ask, and the change is refused (services/projects.ts).
+        if (input.targetBranch && input.repository !== null) {
+          await integrations.checkTargetBranch(projectId, input.targetBranch);
+        }
         return folderProjects.update(projectId, input);
       }
       if (input.targetBranch) assertTargetName(input.targetBranch);
+      const boardMade = s.tasks
+        .summaries({ projectId })
+        .filter((t) => t.kind === "epic" && t.status !== "done" && t.integrationBranch && !t.integrationBranchAdopted);
       const updated = await folderProjects.update(
         projectId,
         input.targetBranch ? { ...input, targetBranch: null } : input,
@@ -1443,7 +1450,14 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
         if (task.kind !== "epic") want(task.targetBranch, `${taskLabel(task)}'s target branch`);
         else if (task.integrationBranchAdopted) want(task.integrationBranch, `epic ${taskLabel(task)}'s branch`);
       }
-      if (wanted.size === 0) return updated;
+      // Whether that is the same repository renamed can't be told, so the board's own branches there may be others'.
+      const disowned =
+        before !== null && boardMade.length > 0
+          ? `The board can't tell whether ${boardMade.map((t) => `${t.integrationBranch} (epic ${taskLabel(t)}'s)`).join(", ")} in ` +
+            `${next} ${boardMade.length === 1 ? "is the branch" : "are the branches"} it made, so it treats ` +
+            `${boardMade.length === 1 ? "it as one" : "them as ones"} that existed already: Fix PRs doesn't push there, and it isn't made again when it is gone. Link the pull requests of its tasks again by their new address, or the epic doesn't see them merge.`
+          : null;
+      if (wanted.size === 0) return { ...updated, note: [updated.note, disowned].filter(Boolean).join("\n") || null };
       const missing: string[] = [];
       let unread: string | null = null;
       try {
@@ -1459,6 +1473,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
       }
       const notes = [
         updated.note,
+        disowned,
         missing.length > 0
           ? `${next} has no branch ${missing.join(", nor ")}. Push it there, or choose another: no work starts from it, or merges into it, until then.`
           : null,
@@ -1489,7 +1504,8 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
           : s.tasks.detail(epicId);
       /** The board's own branch, now that it is there: `created` false when it was before this. */
       const integrateOwn = (branch: string, created: boolean) => {
-        const key = `${epicId}\n${branch}`;
+        // By its repository too, which the epic or its project may have changed since.
+        const key = `${epicId}\n${branch}\n${s.projects.get(s.tasks.summary(epicId).projectId).repository ?? ""}`;
         if (created) madeBranches.add(key);
         return integrate(branch, { found: !madeBranches.has(key) });
       };

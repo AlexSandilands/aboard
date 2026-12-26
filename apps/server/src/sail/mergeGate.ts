@@ -138,6 +138,31 @@ export function inOtherRepository(services: Services, task: TaskSummary, link: P
   return `${where}, but the task's project, ${title}, has no repository. ${move}${orAddress}`;
 }
 
+const sameCommit = (a: string, b: string): boolean => {
+  const [one, other] = [a.toLowerCase(), b.toLowerCase()];
+  return Math.min(one.length, other.length) >= 7 && (one.startsWith(other) || other.startsWith(one));
+};
+
+/**
+ * Why the task's local review doesn't cover what would be merged into a branch somebody named, or null. Only the commit
+ * that was reviewed goes there, compared with that branch: a local review comes before the pull request, and with Review
+ * PRs off nobody reads what is pushed after it. Nothing is asked where local review is off for the task, nor of the
+ * board's own epic branches and tasks with no target, which merge as they did before targets.
+ */
+function localReviewElsewhere(services: Services, task: TaskSummary, branch: string, head: string): string | null {
+  if (!isNamedTarget(taskTarget(task)) || !(task.autoReview ?? services.settings.get().autoReview)) return null;
+  const last = services.reviews.list(task.id).findLast((round) => round.status === "submitted");
+  if (!last) return services.reviews.effectiveAutoReview(task.id) ? "it has had no local review yet" : null;
+  const again = "it needs another local review round (start_review), or your own merge";
+  if (!last.headSha) return `its local review didn't say which commit it read: ${again}`;
+  if (!sameCommit(last.headSha, head)) {
+    return `its local review read ${last.headSha.slice(0, 7)}, and the PR is at ${head.slice(0, 7)} now: ${again}`;
+  }
+  if (last.targetBranch === branch) return null;
+  const compared = last.targetBranch ?? "the default branch";
+  return `its local review compared it with ${compared}, not ${branch}: ${again}`;
+}
+
 /**
  * Why a task's PR can't be merged into `branch` yet, or null when it can. The same rules decide the candidates and
  * re-check them before the merge:
@@ -146,7 +171,8 @@ export function inOtherRepository(services: Services, task: TaskSummary, link: P
  * - the PR is of the project's own repository, whose branch and switches these are;
  * - the task is In Review and its PR is open (not a draft), into the branch, at a known head;
  * - its local review loop is over: no round pending, running or stalled, no blocking or major finding open;
- * - Review PRs, when it is on for the task, reviewed this head and found nothing at or above the fix threshold;
+ * - Review PRs, when it is on for the task, reviewed this head and found nothing at or above the fix threshold; when it
+ *   is off, the local review read this head, for a branch somebody named (`localReviewElsewhere`);
  * - no review or fix of the task's PRs is running, and no reviewer requested changes on GitHub;
  * - its checks pass, or none has reported for long enough since the head was first seen (GitHub reports none for a
  *   moment after a push): 10 minutes, or 1 in a repository known to have no CI (`checksWait`), and GitHub says it merges cleanly. With required checks, `checks` is their verdict
@@ -212,6 +238,9 @@ export function notMergeable(
       const threshold = open[0]!.threshold;
       return `Review PRs found ${at.combined.actionable} point(s) at or above ${threshold}`;
     }
+  } else {
+    const uncovered = localReviewElsewhere(services, task, branch, snapshot.headOid);
+    if (uncovered) return uncovered;
   }
   if (snapshot.reviewDecision === "changes_requested") return `a reviewer requested changes on PR #${link.ref.number}`;
   if (snapshot.checks !== "passing" && snapshot.checks !== "none") return `its checks are ${snapshot.checks}`;

@@ -26,6 +26,7 @@ import {
   StaleBaseError,
   StaleReviewError,
   type PostReviewInput,
+  type PrBase,
   type ReviewThreadDetail,
 } from "../../integrations/git/gitHost.ts";
 import { GithubApiError } from "../../integrations/git/githubApi.ts";
@@ -113,6 +114,9 @@ function setup(opts: { baseMergeCheck?: BaseMergeCheck } = {}) {
   /** The PR's head on GitHub right now: what the snapshot says, as in the real integration. */
   let live: () => string = () => SHA_A;
   let liveOverride: string | null = null;
+  /** The PR's base on GitHub right now; what the snapshot says unless a test sets it. */
+  let base: PrBase | null = null;
+  let snapshotNow: () => PrSnapshot | null = () => null;
   // The engine's clock runs ahead of the board's, past the settle window after a head move, unless a test sets it.
   let clockOffset = 3 * 60_000;
   /** The task's T3 thread, once a test links one; a nudge reaches it, as the real runner's does. */
@@ -162,6 +166,7 @@ function setup(opts: { baseMergeCheck?: BaseMergeCheck } = {}) {
       return { id, url: `https://github.com/acme/app/pull/7#pullrequestreview-${id}`, headOid, folded: 0 };
     },
     prHead: async () => live(),
+    prBase: async () => base ?? { ref: snapshotNow()?.baseRef ?? null, changedAt: null },
     rereadPr: async (link) => {
       reread.push(link.id);
     },
@@ -200,11 +205,11 @@ function setup(opts: { baseMergeCheck?: BaseMergeCheck } = {}) {
   };
   const linkId = () => s.tasks.summary(task.id).links.find((l) => l.kind === "pr")!.id;
   const setPr = (over: Partial<PrSnapshot> = {}) => s.links.setSnapshot(linkId(), snapshot(over));
-  live = () => {
-    if (liveOverride) return liveOverride;
+  snapshotNow = () => {
     const link = s.tasks.summary(task.id).links.find((l) => l.kind === "pr");
-    return (link?.kind === "pr" && link.snapshot?.headOid) || SHA_A;
+    return link?.kind === "pr" ? link.snapshot : null;
   };
+  live = () => liveOverride ?? snapshotNow()?.headOid ?? SHA_A;
   const pass = async () => {
     await engine.pass();
     await engine.idle();
@@ -251,6 +256,7 @@ function setup(opts: { baseMergeCheck?: BaseMergeCheck } = {}) {
     setLive: (sha: string | null) => {
       liveOverride = sha;
     },
+    setBase: (next: PrBase | null) => (base = next),
     setPr,
     pass,
     turnOn,
@@ -555,7 +561,7 @@ describe("review PRs: triggers", () => {
     setPr({ baseRef: "main" });
     failPost(new StaleBaseError("develop", "main"));
     await pass();
-    expect(posts[0]!.input.base).toEqual({ ref: "main", since: expect.any(Date) });
+    expect(posts[0]!.input.base).toEqual({ ref: "main", changedAt: null });
     // Released: no round used, nothing failed, and the PR is read again before the next pass.
     expect(runs()[0]).toMatchObject({
       status: "skipped",
@@ -570,6 +576,23 @@ describe("review PRs: triggers", () => {
     expect(requests).toHaveLength(2);
     expect(requests[1]!.prompt).toContain("review round 1 of 3");
     expect(prReviewOutput(runs()[0]!)).toMatchObject({ headOid: SHA_A, baseRef: "develop" });
+  });
+
+  it("compares with the base as it was when the reviewer began, however shortly before that it was changed", async () => {
+    const { requests, posts, setPr, setBase, pass, turnOn, runs } = setup();
+    turnOn();
+    const changedAt = new Date().toISOString();
+    setPr({ baseRef: "develop" });
+    // GitHub already has another base than the board read: nobody reads the wrong diff.
+    setBase({ ref: "main", changedAt });
+    await pass();
+    expect(requests).toHaveLength(0);
+    expect(runs()[0]).toMatchObject({ status: "skipped", needsAttention: false });
+    setBase({ ref: "develop", changedAt });
+    await pass();
+    expect(requests).toHaveLength(1);
+    expect(posts.map((p) => p.input.base)).toEqual([{ ref: "develop", changedAt }]);
+    expect(prReviewOutput(runs()[0]!)).toMatchObject({ baseRef: "develop", round: 1 });
   });
 
   it("waits for a review that is still running, and skips it (no failure, no round) if the head moved meanwhile", async () => {

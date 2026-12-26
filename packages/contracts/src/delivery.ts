@@ -192,6 +192,10 @@ export function awaitingBranchMerge(task: Pick<TaskSummary, "integrationMerge" |
   );
 }
 
+type MergedPr = Extract<TaskLink, { kind: "pr" }> & { snapshot: PrSnapshot };
+const mergedPrs = (links: readonly TaskLink[]): MergedPr[] =>
+  links.filter((l): l is MergedPr => l.kind === "pr" && l.snapshot?.state === "merged");
+
 const newestMerge = (merged: readonly PrSnapshot[]): PrSnapshot | null => {
   const timeOf = (pr: PrSnapshot) => (pr.mergedAt ? Date.parse(pr.mergedAt) : 0);
   return merged.reduce<PrSnapshot | null>((a, b) => (a && timeOf(a) > timeOf(b) ? a : b), null);
@@ -204,27 +208,48 @@ const newestMerge = (merged: readonly PrSnapshot[]): PrSnapshot | null => {
  *
  * Told from the merge that took the work where it went at the time (`tookWork`), so that a target changed or cleared
  * since moves no mark; for one from before the board noted that, from the newest merge into where the task goes now.
+ *
+ * An epic's branch that existed already is released more than once, so there each task's own merge counts: what an
+ * earlier release took to the default branch stays there when more of the epic's work goes in after it.
  */
 export function codeBranch(
   task: Pick<TaskSummary, "kind" | "status" | "resolution" | "integrationBranch"> &
     Partial<Pick<TaskSummary, "links">> &
     TargetFields,
-  epic: Pick<TaskSummary, "integrationMerge"> | null | undefined,
+  epic: (Pick<TaskSummary, "integrationMerge"> & Partial<Pick<TaskSummary, "links">>) | null | undefined,
 ): string | null {
   if (task.kind === "epic" || task.status !== "done" || task.resolution !== null) return null;
   const target = taskTarget(task);
-  const merged = (task.links ?? []).flatMap((l) =>
-    l.kind === "pr" && l.snapshot?.state === "merged" ? [l.snapshot] : [],
-  );
+  const merged = mergedPrs(task.links ?? []).map((l) => l.snapshot);
   const took = newestMerge(merged.filter((pr) => pr.tookWork));
-  const inEpicBranch = (): string | null => (epic?.integrationMerge?.merged === false ? task.integrationBranch : null);
-  if (!took && target.source === "epic") return inEpicBranch();
+  const released = (pr: PrSnapshot | null): boolean => {
+    if (!task.integrationBranchAdopted || !pr?.mergedAt) return false;
+    const own = mergedPrs(task.links ?? []).find((l) => l.snapshot === pr);
+    return (
+      pr.reachedDefaultAt !== undefined ||
+      mergedPrs(epic?.links ?? []).some(
+        ({ ref, snapshot }) =>
+          ref?.host === own?.ref?.host &&
+          ref?.repo.toLowerCase() === own?.ref?.repo.toLowerCase() &&
+          !snapshot.isCrossRepository &&
+          snapshot.headRef === task.integrationBranch &&
+          snapshot.baseRef === snapshot.defaultBranch &&
+          snapshot.mergedAt !== undefined &&
+          Date.parse(snapshot.mergedAt) >= Date.parse(pr.mergedAt!),
+      )
+    );
+  };
+  const inEpicBranch = (pr: PrSnapshot | null): string | null =>
+    epic?.integrationMerge?.merged === false && !released(pr) ? task.integrationBranch : null;
+  if (!took && target.source === "epic") {
+    return inEpicBranch(newestMerge(merged.filter((pr) => pr.baseRef === target.branch)));
+  }
   if (!took && target.source === "repository") return null;
   const arrived = merged.filter((pr) => pr.baseRef === target.branch || pr.baseRef === pr.defaultBranch);
   const last = took ?? newestMerge(arrived) ?? newestMerge(merged);
   // Without the default branch's name (a snapshot from before it was read) there is nothing to compare with.
   if (!last?.baseRef || !last.defaultBranch || last.baseRef === last.defaultBranch) return null;
   // The epic's own pull request says when its branch merged.
-  if (last.baseRef === task.integrationBranch) return inEpicBranch();
+  if (last.baseRef === task.integrationBranch) return inEpicBranch(last);
   return last.reachedDefaultAt ? null : last.baseRef;
 }

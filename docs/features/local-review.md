@@ -89,7 +89,10 @@ for documents keep their severity.
 Round 1 is the only full review: the skill asks for everything at once, with every place a problem occurs in one finding.
 A later round checks the fixes and judges what changed since. `get_task` names the commit
 the last submitted round reviewed and when (`reviewLines` in `mcp/format.ts`), so its reviewer can diff from there; the
-board's own reviewer records no commit, so after one of its rounds only the time is given. A new problem in code an earlier round covered is minor
+board's own reviewer's commit is read by the machine it runs on, which gives none when the worktree held anything
+uncommitted or moved on while it was read; then only the time is given. A round also notes the branch it was handed out to be compared with (`targetBranch`). A
+merge into a [named target branch](github-prs.md#target-branches) goes by both when Review PRs is off: after a push or a new target, the
+task needs another round. A new problem in code an earlier round covered is minor
 there, unless it is serious and could happen in normal use. When fixes to the same code keep bringing rare cases, the
 reviewer suggests a simpler approach or raises a "Needs a person" finding. Sail's PR review uses the same skill, with FYI
 in place of minor ([Sail](sail.md)).

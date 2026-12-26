@@ -1,5 +1,6 @@
 import {
   taskLabel,
+  taskTarget,
   BOARD_ACTOR,
   deriveReviewSummary,
   requestNeeds,
@@ -23,6 +24,7 @@ import type { NotificationsService } from "./notifications.ts";
 import type { SkillsService } from "./skills.ts";
 import { loadSettings } from "./settings.ts";
 import { toTaskReviews } from "./summaries.ts";
+import { targetFieldsOf } from "./targets.ts";
 import type { OpenRoundOptions, ReviewsService } from "./types.ts";
 
 /** Statuses a reviewer can still submit to. */
@@ -139,6 +141,9 @@ export function createReviewsService(
     return found;
   };
 
+  /** What the round's reviewer is told to compare with, noted as it is handed out: the merge gate asks (mergeGate.ts). */
+  const targetNow = (taskId: string): string | null => taskTarget(targetFieldsOf(repos, deps.task(taskId))).branch;
+
   const openRoundIn = (taskId: string, opts: OpenRoundOptions, fx: Effects): ReviewRecord => {
     const task = deps.task(taskId);
     if (task.kind === "epic") {
@@ -169,7 +174,12 @@ export function createReviewsService(
     // still starts a new cycle on it, which resets the round limit.
     if (latest && latest.status !== "submitted") {
       // Already waiting for a reviewer. Only a move onto a manually opened round starts a new cycle.
-      if (latest.status === "pending" && (opts.trigger !== "move" || latest.trigger === "move")) return latest;
+      if (latest.status === "pending" && (opts.trigger !== "move" || latest.trigger === "move")) {
+        // The brief is given anew, against where the task goes now.
+        const waiting = { ...latest, targetBranch: targetNow(taskId) };
+        if (waiting.targetBranch !== latest.targetBranch) repos.reviews.update(waiting);
+        return waiting;
+      }
       const reopened: ReviewRecord = {
         ...latest,
         status: "pending",
@@ -177,6 +187,7 @@ export function createReviewsService(
         cycle: opts.trigger === "move" ? latest.cycle + 1 : latest.cycle,
         openedBy: opts.actor,
         skill: reviewSkillName(skillFor(taskId)),
+        targetBranch: targetNow(taskId),
         error: null,
         nudgedAt: null,
         updatedAt: now,
@@ -209,6 +220,7 @@ export function createReviewsService(
       reviewer: null,
       skill: reviewSkillName(skillFor(taskId)),
       headSha: null,
+      targetBranch: targetNow(taskId),
       summary: null,
       error: null,
       nudgedAt: null,
@@ -383,6 +395,8 @@ export function createReviewsService(
         repos.reviews.update({
           ...round,
           status,
+          // The board's own reviewer starts, and reads the brief as it is now.
+          ...(status === "running" ? { targetBranch: targetNow(round.taskId) } : {}),
           error: opts.error ?? null,
           updatedAt: now,
           completedAt: status === "failed" ? now : round.completedAt,

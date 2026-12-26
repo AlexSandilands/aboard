@@ -265,7 +265,12 @@ ${leftOutLine(sent.leftOut)}`
       try {
         s.reviews.submit(
           task.id,
-          { round: round.round, summary: `${result.summary}${cost}`, findings: result.findings },
+          {
+            round: round.round,
+            summary: `${result.summary}${cost}`,
+            findings: result.findings,
+            ...(result.headSha ? { headSha: result.headSha } : {}),
+          },
           BOARD_REVIEWER,
         );
       } catch (error) {

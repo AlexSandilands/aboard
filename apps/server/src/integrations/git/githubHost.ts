@@ -9,6 +9,7 @@ import {
   StaleReviewError,
   toAppError,
   type GitHost,
+  type PrBase,
   type HostBranch,
   type MergeTarget,
   type PostedReview,
@@ -68,8 +69,11 @@ const ActionState = z.object({
   }),
 });
 
-/** How far this computer's clock may run ahead of GitHub's when a time of the one is compared with the other's. */
-const CLOCK_SLACK_MS = 60_000;
+/** Compared by the change's own time, never with this computer's clock: a review often starts seconds after a change. */
+const baseOf = (pr: z.infer<typeof ActionState>["repository"]["pullRequest"]): PrBase => ({
+  ref: pr.baseRefName ?? null,
+  changedAt: pr.timelineItems?.nodes?.at(-1)?.createdAt ?? null,
+});
 
 const RESOLVE_THREAD_MUTATION = `mutation ResolveReviewThread($threadId: ID!) {
   resolveReviewThread(input: { threadId: $threadId }) { thread { id isResolved } }
@@ -714,19 +718,24 @@ export function createGithubHost(
       await requireSignedIn(ref.host);
       return asAppError(async () => (await actionState(ref)).headRefOid);
     },
+    async prBase(ref) {
+      await requireSignedIn(ref.host);
+      return asAppError(async () => baseOf(await actionState(ref)));
+    },
     async postReview(ref, input) {
       await requireSignedIn(ref.host);
       try {
-        const { id, headRefOid: head, baseRefName, timelineItems } = await actionState(ref);
+        const state = await actionState(ref);
+        const { id, headRefOid: head } = state;
         const sha = input.reviewedSha.toLowerCase();
         if (sha.length < 7 || !(head.toLowerCase().startsWith(sha) || sha.startsWith(head.toLowerCase()))) {
           throw new StaleReviewError(head, input.reviewedSha);
         }
         if (input.base) {
-          const changed = timelineItems?.nodes?.at(-1)?.createdAt;
-          const since = input.base.since.getTime() - CLOCK_SLACK_MS;
-          if (!baseRefName || baseRefName !== input.base.ref || (changed && Date.parse(changed) >= since)) {
-            throw new StaleBaseError(baseRefName ?? "a branch GitHub doesn't name", input.base.ref);
+          const unnamed = "a branch GitHub doesn't name";
+          const now = baseOf(state);
+          if (!now.ref || now.ref !== input.base.ref || now.changedAt !== input.base.changedAt) {
+            throw new StaleBaseError(now.ref ?? unnamed, input.base.ref ?? unnamed);
           }
         }
         // After the last read, immediately before each send (a resend with a fresh token too): the caller's last word

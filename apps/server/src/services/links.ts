@@ -213,6 +213,16 @@ export function createLinksService(
   };
 
   /**
+   * After a change to a task's PRs: the epic it is, or the one it is in when that delivers through a branch that existed
+   * already, whose merge counts only from when the last of its tasks' PRs went in (summaries.ts epicMergeOf).
+   */
+  const syncEpicsOf = (taskId: string, actor: string, fx: Effects): void => {
+    deps.syncEpic(taskId, actor, fx);
+    const { parentId } = deps.task(taskId);
+    if (parentId && deps.task(parentId).integrationBranchAdopted) deps.syncEpic(parentId, actor, fx);
+  };
+
+  /**
    * Moves a Review task to Done once its PRs are finished. Only runs when this PR has just become merged or
    * closed, so re-polling a merged PR never pulls back a task the user moved out of Done.
    */
@@ -499,7 +509,7 @@ export function createLinksService(
         const row = rowOrThrow(linkId);
         repos.links.delete(linkId);
         fx.log(row.task_id, actor, "link_removed", { kind: row.kind, url: row.url });
-        if (row.kind === "pr") deps.syncEpic(row.task_id, actor, fx);
+        if (row.kind === "pr") syncEpicsOf(row.task_id, actor, fx);
       });
     },
 
@@ -516,7 +526,7 @@ export function createLinksService(
         repos.links.delete(row.id);
         fx.log(task.id, actor, "link_removed", { kind: row.kind, url: row.url });
         fx.task(task.id);
-        if (row.kind === "pr") deps.syncEpic(task.id, actor, fx);
+        if (row.kind === "pr") syncEpicsOf(task.id, actor, fx);
         return link;
       });
     },
@@ -611,8 +621,9 @@ export function createLinksService(
         if (row.kind === "pr") {
           // An epic's status follows its tasks and, for an integration epic, whether its PR from the branch merged.
           // Derived from the links as they are, so unlike a task it needs no "just became merged" guard.
-          if (deps.task(row.task_id).kind === "epic") deps.syncEpic(row.task_id, GITHUB_ACTOR, fx);
-          else completeOnMerge({ ...row, snapshot_json: json }, row.snapshot_json);
+          if (deps.task(row.task_id).kind !== "epic")
+            completeOnMerge({ ...row, snapshot_json: json }, row.snapshot_json);
+          syncEpicsOf(row.task_id, GITHUB_ACTOR, fx);
         }
       });
     },

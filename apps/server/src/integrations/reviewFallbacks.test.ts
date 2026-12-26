@@ -135,7 +135,12 @@ describe("review fallbacks", () => {
       headless: true,
       thread: "done",
       review: () =>
-        Promise.resolve({ summary: "One bug", findings: [{ severity: "blocking", title: "Crash" }], costUsd: 0.25 }),
+        Promise.resolve({
+          summary: "One bug",
+          findings: [{ severity: "blocking", title: "Crash" }],
+          costUsd: 0.25,
+          headSha: "a1b2c3d4e5f6",
+        }),
     });
     s.tasks.move(task.id, { status: "review" }, "user");
     await fallbacks.tick();
@@ -158,6 +163,7 @@ describe("review fallbacks", () => {
       status: "submitted",
       reviewer: BOARD_REVIEWER,
       summary: "One bug (board review, $0.25)",
+      headSha: "a1b2c3d4e5f6",
     });
     // Findings nobody is looping on go to the thread's agent.
     expect(sent.at(-1)?.text).toContain("found blocking or major issues");

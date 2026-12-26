@@ -795,7 +795,7 @@ head>`, ignoring case): when the file differs, or the PR touches a file it names
   with the `gh` token as a GraphQL `addPullRequestReview` with `event: COMMENT`: it can never approve or request
   changes, and it comes from the user's own `gh` login. It first reads the PR's live head and refuses with
   `StaleReviewError` when that isn't the commit that was reviewed (a push while the agent worked): nothing is posted,
-  the run is skipped, and the new head is reviewed next as the same round. A base branch changed since the run started refuses it the same way
+  the run is skipped, and the new head is reviewed next as the same round. A base branch changed since the reviewer started refuses it the same way
   (`StaleBaseError`, [Reviewing](github-prs.md#target-branches)). GitHub refuses a whole review over one
   comment on a line outside the diff, so it then posts again with the inline comments in the body; a body is cut to
   what GitHub takes. GitHub can also create the review and answer with an error ("An internal error occurred, please
@@ -1364,7 +1364,8 @@ of the task's own or its project's, always on with it, for tasks flagged for aut
   of the project's own repository (`inOtherRepository`: a task moved to another project keeps its PR, and that project's target and
   switches say nothing of it, nor do those of a project with no repository, such as General. After a repository is renamed on GitHub, nothing merges until the project's address in Settings is changed, and a PR linked before by its old address is linked again); the task is in Review; the PR is open (not a draft), from origin, with the epic's branch as its base (`PrSnapshot.baseRef`,
   `baseRefName` in the poll) and a head commit; the local review isn't going (`reviewIsInProgress`) and left no
-  blocking or major finding open; no Review PRs or Fix PRs run of the task is queued or running; when Review PRs is
+  blocking or major finding open; into a branch somebody named, with local review on and Review PRs off, its last round read the
+  pull request's head compared with that branch (`localReviewElsewhere`; a push or a new target waits for another round); no Review PRs or Fix PRs run of the task is queued or running; when Review PRs is
   on for the task, every reviewer it expects at the current head (`prReviewsAtHead`, [several
   reviewers](#several-reviewers)) has reviewed it and found nothing actionable: one still pending or stopped there
   keeps the gate shut, and the reason names the reviewers it waits on (a verdict Review PRs
@@ -1415,7 +1416,8 @@ of the task's own or its project's, always on with it, for tasks flagged for aut
 - **The epic's PR.** Once a task PR has merged into the branch and the epic has no PR from it, it opens a draft PR
   from the branch into the default branch (`ensureEpicPr`: an open one already there is used instead) and links it
   on the epic (`epic-pr:<epicId>:<branch>:<task PRs merged>`, so a failed attempt is tried again after the next
-  merge). Its title is set only then, so a rename by hand sticks, and it follows `epicPrTitle`: when any merged task PR
+  merge; for a branch that existed already, the last merge into it and how many of its PRs were closed, as those come
+  [one after another](epics.md#delivery-existing-branch)). Its title is set only then, so a rename by hand sticks, and it follows `epicPrTitle`: when any merged task PR
   (the title on its link's snapshot) is a Conventional Commits header, so is the epic's, because the repo's
   commitlint would otherwise fail `Epic #N: …`. The type is `feat` if any is a `feat`, else `fix` if any is a `fix`,
   else the most common (ties go to the first of the epic's tasks); a scope only when every conventional one shares it; `!` if any

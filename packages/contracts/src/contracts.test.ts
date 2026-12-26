@@ -781,6 +781,36 @@ describe("epic delivery helpers", () => {
     // Out of the epic since, its branch is a branch like any other.
     expect(codeBranch({ ...intoEpic, integrationBranch: null }, null)).toBe("epic/3-x");
   });
+
+  it("keeps a released task off its epic's branch when more goes in after, on a branch that existed already", () => {
+    const pr = (repo: string, over: Partial<PrSnapshot>) =>
+      ({
+        kind: "pr",
+        ref: { host: "github.com", repo, number: 1 },
+        snapshot: { state: "merged", baseRef: "develop", defaultBranch: "main", ...over },
+      }) as TaskLink;
+    const at = (day: number) => `2026-10-0${day}T10:00:00Z`;
+    const taskIn = (day: number, over: Partial<PrSnapshot> = {}) => ({
+      kind: "task" as const,
+      status: "done" as const,
+      resolution: null,
+      integrationBranch: "develop",
+      integrationBranchAdopted: true,
+      links: [pr("o/r", { mergedAt: at(day), tookWork: true, ...over })],
+    });
+    const release = (repo: string, over: Partial<PrSnapshot> = {}) =>
+      pr(repo, { headRef: "develop", baseRef: "main", mergedAt: at(3), ...over });
+    const waiting = (...links: TaskLink[]) => ({ integrationMerge: { merged: false, by: null, pr: null }, links });
+    expect(codeBranch(taskIn(1), waiting(release("O/R")))).toBeNull();
+    expect(codeBranch(taskIn(5), waiting(release("o/r")))).toBe("develop");
+    expect(codeBranch(taskIn(1), waiting(release("o/other"), release("o/r", { isCrossRepository: true })))).toBe(
+      "develop",
+    );
+    // The release was never linked on the epic: the poller found it.
+    expect(codeBranch(taskIn(1, { reachedDefaultAt: at(3) }), waiting())).toBeNull();
+    // The board's own branch merges once, for all of it.
+    expect(codeBranch({ ...taskIn(1), integrationBranchAdopted: false }, waiting(release("o/r")))).toBe("develop");
+  });
 });
 
 describe("project scope", () => {

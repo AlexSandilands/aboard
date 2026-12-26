@@ -213,7 +213,7 @@ describe("moving a project to another board", () => {
       const A = ctxOf(s, main);
       const { project, epic, task, other } = seed(A);
       const image = addImage(s, main, task.id);
-      A.services.projects.update(project.id, { targetBranch: "develop" });
+      A.services.projects.update(project.id, { repository: "github.com/acme/app", targetBranch: "develop" });
       A.services.tasks.update(other.id, { targetBranch: "release/2.1" }, "user");
       A.services.tasks.setDelivery(epic.id, "integration", "checkout-v2", "user", { adopted: true, byUser: true });
       const stays = A.services.tasks.create({

@@ -400,6 +400,9 @@ Ready means all of these hold:
 - it is in Review;
 - its local review has finished with no blocking or major finding open, and Review PRs (when it's on) found nothing at
   or above the fix threshold at the current commit;
+- into a [target branch](using-the-board.md#target-branch) you picked, or an existing branch you gave the epic, with local review on and Review PRs off: the
+  local review read the pull request's current commit, compared with that branch. After a later push, start another
+  round with **Run review**, or merge it yourself;
 - no reviewer asked for changes (with every review switched off, nothing waits for one);
 - its checks pass (when none have reported, it waits ten minutes after each push in case they just haven't started, or about one minute
   in a GitHub repository that has no CI; the pull request's row on the task says when the wait ends);

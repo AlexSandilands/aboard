@@ -315,7 +315,9 @@ task's own. A move to a project of another repository drops it, unless the move 
 repository address, `Integrations.updateProject` saves it and then asks the new repository for the branches the project's open
 work goes into (its own target, its tasks' and its epics' existing branches), and says in `note` which are missing or couldn't be
 checked; they stay set, as a renamed repository still has them, and nothing starts from or merges into a missing one. A
-target sent in the same change is set only when it is there. Removing the address removes the project's target. The web's picker searches
+target sent in the same change is set only when it is there. The epic branches the board made count as existing ones from
+then on ([Another repository](epics.md#another-repository)). A project without a repository has no target: losing the address, also
+by getting a folder on a machine, removes it, and setting one in that change is refused. The web's picker searches
 `GET /api/projects/:id/branches?query=` (`GitHost.listBranches`), since a repository may have more branches than one answer holds.
 
 **Changing it.** Before the task starts anyone may. The branch is part of what the owner approved, so an agent's change
@@ -334,9 +336,12 @@ before target branches is sent no task with a named one (capability `targetBranc
 
 **Reviewing.** The local reviewer's brief and the board's own reviewer compare with `origin/<target>`. Review PRs records
 the base each review was read against: a pull request moved to another base is reviewed again at the same head, whole,
-and the older verdict doesn't let it merge. The base is read again as the review is posted: one that was changed since the run
-started, even if it was changed back, refuses it (`StaleBaseError`), as the diff may have been another; nothing is posted, no round is used,
-and the next pass reviews against the base it has now.
+and the older verdict doesn't let it merge. The base, and when GitHub last changed it, are read before the reviewer starts
+(`GitHost.prBase`) and again as the review is posted: one that isn't the base the review was queued for, or was changed in between, even
+if it was changed back, refuses it (`StaleBaseError`), as the diff may have been another; nothing is posted, no round is used,
+and the next pass reviews against the base it has now. Only GitHub's own times are compared, so a review that starts seconds after
+a change of base counts. A local round notes the branch it was compared with (`TaskReview.targetBranch`) and the commit
+(`headSha`); with Review PRs off, a merge into a named branch needs both to match ([Local review](local-review.md)).
 
 **Finishing.** See [Finishing on merge](#finishing-on-merge). **Merging:** who may merge where is
 in [ADR 0008](../decisions/0008-autopilot-engine.md), and how in [`merge_task_pr`](#merge_task_pr) and

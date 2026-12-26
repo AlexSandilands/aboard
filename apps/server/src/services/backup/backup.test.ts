@@ -524,6 +524,10 @@ describe("restore", { timeout: DISK_TEST_TIMEOUT }, () => {
     }
   });
 
+  /** A task's local review rounds as they were before the branch each was compared with was noted. */
+  const roundsBeforeTargets = (bundle: BoardDump["tasks"][number]) =>
+    bundle.task_reviews.map(({ target_branch: _tb, ...round }) => round);
+
   it("restores a dump from when the board kept where each automation was last on, without that", () => {
     const { s } = seed();
     const dump = s.backup.dump();
@@ -537,7 +541,7 @@ describe("restore", { timeout: DISK_TEST_TIMEOUT }, () => {
       projects: dump.projects.map(({ target_branch: _tb, ...project }) => project),
       tasks: dump.tasks.map((bundle) => {
         const { target_branch: _tb, integration_branch_adopted: _ia, ...task } = bundle.task;
-        return { ...bundle, task };
+        return { ...bundle, task, task_reviews: roundsBeforeTargets(bundle) };
       }),
       settings,
       sail_settings,
@@ -665,6 +669,7 @@ describe("restore", { timeout: DISK_TEST_TIMEOUT }, () => {
         } = bundle.task;
         return {
           ...bundle,
+          task_reviews: roundsBeforeTargets(bundle),
           attention_dismissals: [],
           task: { ...task, status: task.status === "backlog" ? "idea" : (task.status ?? null) },
         };

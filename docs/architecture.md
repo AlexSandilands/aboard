@@ -264,7 +264,7 @@ There are two kinds of database: each board's `data.sqlite`, below, and the serv
 | `secrets` | Cortex only: credentials one board holds, encrypted with a key from the cookie secret ([Cortex](features/cortex.md#secrets)). Not part of a backup |
 | `image_copies` | Cortex only: which pasted images are in the bucket, and when one was deleted ([Pasted images](features/attachments.md#in-a-cloud-servers-bucket)). Not part of a backup |
 | `label_colors`    | Label colour overrides (a hue); labels without a row take a hue hashed from their name                                        |
-| `task_reviews`    | Local review rounds: round, cycle, status, reviewer, summary                                                                  |
+| `task_reviews`    | Local review rounds: round, cycle, status, reviewer, commit and target branch reviewed, summary                                                              |
 | `review_findings` | A round's findings: severity, location, status, resolution note                                                               |
 | `project_moves`, `moved_tasks` | This board's side of each project that moved to or from another board of the server (`in` or `out`), and a pointer for each task that moved away: where it went and its number there ([project moves](features/project-moves.md)). A renumbered task keeps its old number in `tasks.moved_from_json`. In a backup |
 | `counters`        | `task_number`, the high-water mark for task numbers, and `machine_task_number:<prefix>`, the same for each connected machine's prefixed numbers |
