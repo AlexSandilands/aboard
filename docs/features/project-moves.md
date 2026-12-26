@@ -26,12 +26,15 @@ settings index.
    - links to tasks of other projects that are dropped, and the Sail flags that go off with them;
    - tasks machines hold, which are taken back first;
    - what the other board is given (label colours) and what is switched off there.
+
+   Each list is a line with its count, folded, and opens into a box that scrolls by itself (`FoldedList`), as do the tasks or
+   machines of a refusal, so the buttons stay in view.
 3. **A project there that may be this one** (the same id or the same repository) is asked as a switch:
    **Put its tasks into "…"**. When the tasks can only go into it (the same id, or the same repository on
    Cortex, where a folder project's [noticed remote](cortex.md#projects-by-machine-and-folder) counts as its
    repository), the switch is on and can't be turned off, and the preview is asked again with it.
 4. **Move project** runs `POST /api/project-moves`. The dialog then says how many tasks moved and how many were
-   renumbered, and how each machine's folder for the project went, with **Open <board>** and **Stay here**.
+   renumbered, and on how many machines the project's folder has to be chosen again or needs a look (each machine's line behind it), with **Open <board>** and **Stay here**.
 
 The dialog is held by the settings page, not by the project's section, so it still shows the result once the project
 has left the board.

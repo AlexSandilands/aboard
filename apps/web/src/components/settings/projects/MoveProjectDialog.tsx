@@ -32,11 +32,12 @@ import { Switch } from "~/components/ui/switch";
 import { api } from "~/lib/api";
 import { clearSettledError, currentAnswer } from "~/lib/request.logic";
 import { goToBoard } from "~/state/boards";
-import { Hint } from "../fleet/parts";
+import { FoldedList } from "../shell/FoldedList";
+import { itemsLabel, rowOf } from "../shell/foldedList.logic";
 import {
   existingWhy,
   firstTarget,
-  folderLines,
+  foldersLeft,
   moveTargets,
   moveTo,
   movesLine,
@@ -316,7 +317,11 @@ function PreviewBody({
           <AlertTitle>{refusal.message}</AlertTitle>
           {refusal.items.length > 0 ? (
             <AlertDescription>
-              <Itemized items={refusal.items} />
+              <FoldedList
+                label={itemsLabel(refusal.items.length)}
+                about={refusal.message}
+                groups={[{ rows: refusal.items.map(rowOf) }]}
+              />
             </AlertDescription>
           ) : null}
         </Alert>
@@ -324,9 +329,13 @@ function PreviewBody({
       {notes.length > 0 ? (
         <ul className="flex flex-col gap-2 text-xs">
           {notes.map((note) => (
-            <li key={note.title} className="flex flex-col gap-0.5">
-              <span className="text-foreground/90">{note.title}</span>
-              {note.items.length > 0 ? <Itemized items={note.items} /> : null}
+            <li key={note.title}>
+              {note.rows.length > 0 ? (
+                <FoldedList label={note.title} groups={[{ rows: note.rows }]} />
+              ) : (
+                // In line with the ones that open.
+                <span className="block ps-4.5">{note.title}</span>
+              )}
             </li>
           ))}
         </ul>
@@ -335,35 +344,12 @@ function PreviewBody({
   );
 }
 
-/** A preview's list, behind its count: the counts come first, the names one click deeper. */
-function Itemized({ items }: { items: ReadonlyArray<string> }) {
-  return (
-    <details className="text-xs text-muted-foreground">
-      <summary className="cursor-pointer">{items.length === 1 ? "1 item" : `${items.length} items`}</summary>
-      <ul className="list-disc pl-4">
-        {items.map((item) => (
-          <li key={item}>{item}</li>
-        ))}
-      </ul>
-    </details>
-  );
-}
-
 function MoveDone({ result }: { result: ProjectMoveResult }) {
-  const folders = folderLines(result);
+  const folders = foldersLeft(result);
   return (
     <div className="flex flex-col gap-2">
       <p>{resultLine(result)}</p>
-      {folders.length > 0 ? (
-        <>
-          <Hint>Each machine&apos;s folder for it:</Hint>
-          <ul className="list-disc pl-4 text-xs text-muted-foreground">
-            {folders.map((line) => (
-              <li key={line}>{line}</li>
-            ))}
-          </ul>
-        </>
-      ) : null}
+      {folders ? <FoldedList label={folders.title} groups={[{ rows: folders.rows }]} /> : null}
     </div>
   );
 }
