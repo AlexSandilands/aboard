@@ -55,11 +55,16 @@ function setup() {
   let openError: Error | null = null;
   const h = createTestHarness({ integrations: { automations: [reviewPrs, mergeEpicPrs] } });
   const s = h.services;
+  /** Runs on a failed merge before it throws, as the real one's refresh of the link does. */
+  let onFail: (() => void) | null = null;
   const gitHosts: GitHostActions = {
     ...NO_GIT_HOSTS,
     mergeIntoEpicBranch: async (link, input) => {
       merges.push({ linkId: link.id, input });
-      if (mergeError) throw mergeError;
+      if (mergeError) {
+        onFail?.();
+        throw mergeError;
+      }
       // As the real one: the refreshed snapshot says merged, which moves the task to Done.
       s.links.setSnapshot(
         link.id,
@@ -167,7 +172,10 @@ function setup() {
     merges,
     opened,
     bodies,
-    failMerge: (e: Error | null) => (mergeError = e),
+    failMerge: (e: Error | null, refreshed: (() => void) | null = null) => {
+      mergeError = e;
+      onFail = refreshed;
+    },
     failOpen: (e: Error | null) => (openError = e),
   };
 }
@@ -554,6 +562,39 @@ describe("merge into epic branch", () => {
     asOwner(() => s.approvals.approve(task.id, s.tasks.summary(task.id).gate!.version!));
     await pass();
     expect(merges.map((m) => m.input)).toEqual([{ base: "develop", headOid: SHA_A }]);
+  });
+
+  it("waits for a review the refused merge found missing on such a branch, and merges at the same commit once it is there", async () => {
+    const { s, epic, task, setPr, toReview, pass, turnOn, merges, runs, failMerge } = setup();
+    asOwner(() => s.tasks.setDelivery(epic.id, "integration", "develop", "user", { adopted: true, byUser: true }));
+    turnOn();
+    toReview();
+    setPr({ baseRef: "develop" });
+    failMerge(new AppError("VALIDATION", "a branch rule such as a required approval isn't met"), () =>
+      setPr({ baseRef: "develop", reviewDecision: "review_required", mergeState: "blocked" }),
+    );
+    await pass();
+    await pass();
+    expect(merges).toHaveLength(1);
+    expect(runs()[0]).toMatchObject({ status: "skipped", needsAttention: false });
+    expect(runs()[0]!.summary).toContain("still needs an approving review");
+    expect(s.tasks.summary(task.id).attention).toEqual([]);
+    failMerge(null);
+    setPr({ baseRef: "develop", reviewDecision: "approved" });
+    await pass();
+    expect(merges).toHaveLength(2);
+    expect(s.tasks.summary(task.id).status).toBe("done");
+  });
+
+  it("merges no pull request of another repository than the project's", async () => {
+    const { s, task, setPr, toReview, pass, turnOn, merges, linkId } = setup();
+    s.links.remove(linkId(), "user");
+    s.links.add(task.id, { value: "https://github.com/acme/other/pull/7" }, "user");
+    turnOn();
+    toReview();
+    setPr();
+    await pass();
+    expect(merges).toEqual([]);
   });
 
   it("opens the epic's own pull request beside a fork's from a branch of the same name", async () => {

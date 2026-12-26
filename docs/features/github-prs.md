@@ -307,7 +307,8 @@ takes the approval back ([Cortex](cortex.md#approval)). Once it has started only
 task has started once work on it ever began (`isStarted` reads its logbook), so moving it back to Planned doesn't hand the choice back to
 agents. The same goes for everything else that would change where a started task goes (`assertMayRetarget`): another epic, another
 project, or the epic's own delivery. One move stays open to agents: onto a branch the board makes for an epic, whose pull
-request into the default branch the user merges. The board never changes a pull request's
+request into the default branch the user merges. A started task with an unfinished pull request can't be moved by an agent to a
+project of another repository at all, as its pull request would stay behind. The board never changes a pull request's
 base: until that is done on GitHub the panel says which branch the pull request goes into, and nothing merges it.
 
 **Starting.** Every start takes the target: Start planned (`workspace.prBase`), T3 threads, CLI sessions, custom hand-offs and
@@ -379,7 +380,7 @@ below are `autoMergeVerdict`, which both share.
 - **Refused** (a `VALIDATION` error with the reason, `autoMergeVerdict` and `mergeTaskPr` in `integrations/git/mergeTaskPr.ts`) for an epic, a
   task without the flag On, a task in an epic delivered through an integration branch (Sail merges those), a
   task with no PR, or more than one, not merged or closed, a PR from a fork, a PR into another branch than the task's target, a PR whose base is gone or is another open task's own branch, and whenever `notMergeable`
-  ([Sail's gate](../guide/sail.md#merge-ready-prs)) gives a reason: a task the user hasn't approved ([Cortex](cortex.md#approval)), not in Review, PR not open or a draft,
+  ([Sail's gate](../guide/sail.md#merge-ready-prs)) gives a reason: a task the user hasn't approved ([Cortex](cortex.md#approval)), a PR of another repository than the project's, not in Review, PR not open or a draft,
   local review going or blocking/major findings open, a Review PRs or Fix PRs run going, Review PRs (when on) not
   clean at the head (every reviewer it expects there, named when one is pending or stopped; [several reviewers](sail.md#several-reviewers)), changes requested, checks not passing (or none reported yet: the reason says when that counts as passing, 10 minutes after the head was first seen, or 1 in [a repository with no CI](#a-repository-with-no-ci)), not cleanly mergeable, GitHub saying it is blocked (a required check not reported yet) unless only a review is missing. Also when
   an approving review is still required (with the unresolved threads that may be why, `approvalBlockReason`), the account can't merge, or the repo doesn't allow the method asked for.

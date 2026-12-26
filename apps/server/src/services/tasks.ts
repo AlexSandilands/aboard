@@ -418,6 +418,12 @@ export function createTasksService(
         .ofTypes([task.id], ["status_changed"])
         .some((e) => e.payload.to === "in_progress" || e.payload.to === "review"));
 
+  const hasUnfinishedPr = (id: string): boolean =>
+    repos.links
+      .forTasks([id])
+      .map(toLink)
+      .some((l) => l.kind === "pr" && l.snapshot?.state !== "merged" && l.snapshot?.state !== "closed");
+
   /** Where the task's work goes as `task` has it. A manual one counts as any other, as an agent can switch that. */
   const targetOf = (task: TaskRecord) =>
     taskTarget({
@@ -429,9 +435,17 @@ export function createTasksService(
   /**
    * Refuses an agent's change of where a started task goes, however it comes about (its own target, its epic or its
    * project). Into a branch the board makes for an epic is allowed: the user merges that one themself. Another
-   * repository's branches aren't the same ones, so a move there is judged by the task's own target alone.
+   * repository's branches aren't the same ones, so a move there is judged by the task's own target alone, and refused once
+   * there is a pull request, which stays where it is.
    */
   const assertMayRetarget = (current: TaskRecord, next: TaskRecord): void => {
+    if (!sameRepository(current.projectId, next.projectId) && isStarted(current) && hasUnfinishedPr(current.id)) {
+      throw new AppError(
+        "VALIDATION",
+        `${taskLabel(current)} has started and has a pull request, so only the user can move it to a project of ` +
+          "another repository, on the board",
+      );
+    }
     const [from, to] = [targetOf(current), targetOf(next)];
     const throughNamed = [from, to].some((target) => target.source === "epic" && !target.boardMade);
     if (current.targetBranch === next.targetBranch) {

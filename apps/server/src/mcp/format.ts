@@ -58,6 +58,7 @@ import {
   approvalBlock,
   ApprovalHow,
   approvalText,
+  awaitsGo,
   isGated,
   needsApproval,
   notStartedYet,
@@ -1260,7 +1261,7 @@ export function approvalLine(task: TaskSummary, canApprove: boolean): string | n
       ? `It was approved ${approvalText(gate.approval, "the user")}, and rewritten since. `
       : "";
     return (
-      `Approval: needed. ${from ? `${from}. ` : ""}${before}Nothing starts on it until the user approves it. ` +
+      `Approval: needed. ${from ? `${from}. ` : ""}${before}Nothing starts on it, and nothing merges its pull request, until the user approves it. ` +
       (canApprove
         ? `Tell them what it is and where it came from, and record their yes with approve_task(version: "${gate.version}"), which approves it as it is here`
         : "They do that on the board, by turning Sail on for it, moving it to Planned or starting it, or by telling their connector; there is no tool for you to do it, so don't start it another way")
@@ -1277,9 +1278,11 @@ export function approvalLine(task: TaskSummary, canApprove: boolean): string | n
   const next =
     trust?.level === "trusted" && task.status === "backlog"
       ? ` Tasks from ${machine} go to Backlog, and the user moves one to Planned when they want it done; leave it there.`
-      : trust
-        ? " Sail starts it only once it is flagged: turn Sail on only when the user told you to."
-        : "";
+      : awaitsGo(gate.approval)
+        ? " Its pull request isn't merged until the user gives their go, on the board: by turning Sail on for it or starting it."
+        : trust
+          ? " Sail starts it only once it is flagged: turn Sail on only when the user told you to."
+          : "";
   return `Approval: approved ${approvalText(gate.approval, "the user")} (${at}).${from ? ` ${from}.` : ""}${next}${cancels}`;
 }
 

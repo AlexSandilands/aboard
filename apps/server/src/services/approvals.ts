@@ -487,8 +487,9 @@ export function createApprovalsService(
     ownerFlagged(taskId, how, seen) {
       if (!inCloud || !on() || !isOwner() || seen === undefined) return false;
       const task = taskOf(taskId);
-      // A Trusted machine's task gets its go from the move into Planned, or Sail turned on once it is there.
-      const go = awaitsGo(task.approval) && (how === "planned" || task.status === "planned");
+      // A Trusted machine's task gets its go from the move into Planned, or Sail turned on once it is there or past it:
+      // an agent may have taken it on to Review itself, where Sail merges nothing without the go.
+      const go = awaitsGo(task.approval) && (how === "planned" || task.status !== "backlog");
       if (!isGated(task) || !(isUncovered(task) || go)) return false;
       if (seen !== deps.detail(task.id).gate?.version) return false;
       record(task, how);

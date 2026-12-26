@@ -8,7 +8,7 @@ import {
   type MergeMethod,
   type TaskSummary,
 } from "@repo/contracts";
-import { headSeenSince, isPrLink, notMergeable, type PrLink } from "../../sail/mergeGate.ts";
+import { headSeenSince, inOtherRepository, isPrLink, notMergeable, type PrLink } from "../../sail/mergeGate.ts";
 import { AppError } from "../../errors.ts";
 import type { Services } from "../../services/types.ts";
 import type { GitHosts } from "./gitHosts.ts";
@@ -95,6 +95,8 @@ export function autoMergeVerdict(
       link,
     };
   }
+  const elsewhere = inOtherRepository(services, task, link);
+  if (elsewhere) return { kind: "yours", reason: elsewhere, link };
   if (target.branch && snapshot?.baseRef && snapshot.baseRef !== target.branch) {
     return {
       kind: "yours",

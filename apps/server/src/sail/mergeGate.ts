@@ -4,6 +4,8 @@ import {
   SAIL_REVIEW_PRS,
   checksWait,
   clockTime,
+  awaitsGo,
+  isOfRepository,
   isUnapproved,
   reviewsTaskPrs,
   reviewIsInProgress,
@@ -84,9 +86,21 @@ const reviewPrsOn = (services: Services, task: TaskSummary): boolean => {
 };
 
 /**
+ * Why a PR of another repository than its task's project isn't merged: the project says which branch the task goes into
+ * and whether Into main is on, and it says so of its own repository only. A task moved to another project keeps its PR.
+ */
+export function inOtherRepository(services: Services, task: TaskSummary, link: PrLink): string | null {
+  const { repository } = services.projects.get(task.projectId);
+  if (!repository || isOfRepository(link.ref, repository)) return null;
+  return `PR #${link.ref.number} is in ${link.ref.host}/${link.ref.repo}, but the task's project is ${repository}`;
+}
+
+/**
  * Why a task's PR can't be merged into `branch` yet, or null when it can. The same rules decide the candidates and
  * re-check them before the merge:
- * - the owner approved the task as it is now: an agent may have set the branch it goes into, or moved it here itself;
+ * - the owner approved the task: an agent may have chosen the branch it goes into, or moved it here itself. What an agent
+ *   writes in the plan once work has begun takes no approval back, but it can't change the branch any more;
+ * - the PR is of the project's own repository, whose branch and switches these are;
  * - the task is In Review and its PR is open (not a draft), into the branch, at a known head;
  * - its local review loop is over: no round pending, running or stalled, no blocking or major finding open;
  * - Review PRs, when it is on for the task, reviewed this head and found nothing at or above the fix threshold;
@@ -108,7 +122,13 @@ export function notMergeable(
 ): string | null {
   const snapshot = link.snapshot;
   if (task.kind === "epic" || task.archivedAt !== null) return "it isn't an open task";
-  if (isUnapproved(task)) return "the task waits for the user's approval";
+  if (isUnapproved(task)) {
+    return awaitsGo(task.gate?.approval)
+      ? "the task waits for the user's go, which turning Sail on for it gives"
+      : "the task waits for the user's approval";
+  }
+  const elsewhere = inOtherRepository(services, task, link);
+  if (elsewhere) return elsewhere;
   if (task.status !== "review") return "it isn't in Review";
   if (!snapshot || snapshot.state !== "open") return `PR #${link.ref.number} isn't open and ready for review`;
   if (snapshot.baseRef !== branch) return `PR #${link.ref.number} doesn't target ${branch}`;

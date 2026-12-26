@@ -400,6 +400,12 @@ describe("Merge ready PRs: Into main", () => {
     const twoPrs = flaggedTask(6);
     s.links.add(twoPrs.id, { value: "https://github.com/acme/app/pull/66" }, "agent");
     for (const link of s.tasks.summary(twoPrs.id).links) s.links.setSnapshot(link.id, snapshot());
+    // Of a repository whose branches and Into main switch this project says nothing about.
+    const moved = flaggedTask(8);
+    setPr(moved.id);
+    const elsewhere = s.projects.create({ title: "Other", repository: "github.com/acme/other" });
+    s.sail.setScope("project", elsewhere.id, SAIL_MERGE_EPIC_PRS, { mode: "on", config: { intoMain: true } });
+    asOwner(() => s.tasks.update(moved.id, { projectId: elsewhere.id }, "user", { byUser: true }));
     turnOn();
     await pass();
     await pass();
@@ -408,6 +414,7 @@ describe("Merge ready PRs: Into main", () => {
       [cantMerge.id, "the signed-in account can't merge it"],
       [fork.id, "comes from a fork"],
       [twoPrs.id, "it has 2 open pull requests linked"],
+      [moved.id, "is in github.com/acme/app, but the task's project is github.com/acme/other"],
     ];
     for (const [id, reason] of reasons) {
       expect(runs(id)).toEqual([

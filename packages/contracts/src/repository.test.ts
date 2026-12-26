@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  isOfRepository,
   mayBeHostAlias,
   originAddressOf,
   remoteRepo,
@@ -141,5 +142,19 @@ describe("mayBeHostAlias", () => {
     "https://git.xn--p1ai/team/app",
   ])("takes the host of %s as it is", (origin) => {
     expect(mayBeHostAlias(repositoryAddressOf(origin)!)).toBe(false);
+  });
+});
+
+describe("isOfRepository", () => {
+  const ref = { host: "github.com", repo: "Acme/App" };
+  it.each([
+    ["github.com/acme/app", true],
+    ["github.com/acme/other", false],
+    ["git.example.com/acme/app", false],
+    // Cloned by a name in ~/.ssh/config: the owner and name are all there is to go by.
+    ["github.com-work/acme/app", true],
+    ["github-work/acme/other", false],
+  ])("tells whether a pull request is of %s", (address, same) => {
+    expect(isOfRepository(ref, address)).toBe(same);
   });
 });

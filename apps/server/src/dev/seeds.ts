@@ -2050,7 +2050,8 @@ const merging: Scenario = (s) => {
       title,
       status: "review",
       labels: ["web"],
-      links: [`https://${acme("shop")}/pull/${prNumber}`, ...extra],
+      // Of the project's own repository, as nothing else is merged; one with a folder of its own has none to name.
+      links: [`https://${s.projects.get(projectId).repository ?? acme("shop")}/pull/${prNumber}`, ...extra],
     });
     const pr = s.tasks.detail(id).links.find((l) => l.kind === "pr")!;
     s.links.setSnapshot(pr.id, {

@@ -206,6 +206,28 @@ describe("target branches", () => {
     expect(target("#1").branch).toBe("develop");
   });
 
+  it("can't be changed for a started task by moving it to another project", async () => {
+    await call("create_task", { title: "A", repository, markdown });
+    const own = projectId();
+    await byUser("PATCH", `/api/projects/${own}`, { targetBranch: "develop" });
+    const general = h.services.projects.general().id;
+    const other = h.services.projects.create({ title: "Other", repository: "github.com/acme/other" }).id;
+    const move = { task: "#1", moveToProjectId: other };
+    h.services.tasks.move(task("#1").id, { status: "in_progress" }, "agent");
+    // With nothing to merge yet it is only filed under the wrong project.
+    await call("update_task", move);
+    await call("update_task", { ...move, moveToProjectId: own });
+    await call("link", { task: "#1", value: "https://github.com/acme/app/pull/7" });
+    const only = /only the user can move it to a project of another repository, on the board/;
+    expect(await refused("update_task", move)).toMatch(only);
+    expect(await refused("update_task", { ...move, moveToProjectId: general })).toMatch(only);
+    // An epic takes its tasks along.
+    await call("create_epic", { title: "E", repository, tasks: ["#1"] });
+    expect(await refused("update_task", { ...move, task: "#2" })).toMatch(only);
+    expect(task("#1").projectId).toBe(own);
+    expect((await byUser("PATCH", `/api/tasks/${task("#1").id}`, { projectId: other })).status).toBe(200);
+  });
+
   it("keep the approval when the user picks the epic's branch themself", async () => {
     await call("create_task", { title: "A", repository, markdown });
     await call("create_epic", { title: "E", repository, tasks: ["#1"] });

@@ -468,6 +468,15 @@ async function actEpic(
       }
       // The host's API limit ran out: the engine defers the run to the reset, using up no try.
       if (rateLimitOf(error)) throw error;
+      // The merge refreshed the link before it failed. When the task now has a reason to wait (a required approval, say,
+      // which the board's own refusal on a branch it didn't make doesn't name), that is a re-check, not the user's.
+      const after = services.tasks.summary(task.id);
+      const fresh = after.links.find((l): l is PrLink => l.id === link.id && isPrLink(l));
+      const wait =
+        fresh?.snapshot?.reviewDecision === "review_required"
+          ? "it still needs an approving review"
+          : fresh && notMergeable(services, after, fresh, data.branch, services.sail.runsForTask(task.id, 200), timing);
+      if (wait) return { status: "skipped", summary: `Didn't merge PR #${data.number}: ${wait}`, output: RECHECK };
       // A race (another PR just merged into the branch, a push) or a network error may pass: try again next pass.
       const passing =
         (error instanceof AppError && error.code === "CONFLICT") ||

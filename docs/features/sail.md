@@ -1347,7 +1347,9 @@ of the task's own or its project's, always on with it, for tasks flagged for aut
 - **Into epic branches: merging.** The epics are the listed ones and those a listed task is in. An
   archived epic is skipped. A task's PR is merged into its epic's branch when `notMergeable` (`sail/mergeGate.ts`, shared
   with [`merge_task_pr`](github-prs.md#merge_task_pr)) finds nothing in the way: the user has approved the
-  task (`isUnapproved`, as an agent may have changed its target or its plan since); it is in Review; the PR is open (not a draft), from origin, with the epic's branch as its base (`PrSnapshot.baseRef`,
+  task (`isUnapproved`: an agent may have chosen the branch, or taken a Trusted machine's task to Review without the owner's go); the PR is
+  of the project's own repository (`inOtherRepository`: a task moved to another project keeps its PR, and that project's target and
+  switches say nothing of it); the task is in Review; the PR is open (not a draft), from origin, with the epic's branch as its base (`PrSnapshot.baseRef`,
   `baseRefName` in the poll) and a head commit; the local review isn't going (`reviewIsInProgress`) and left no
   blocking or major finding open; no Review PRs or Fix PRs run of the task is queued or running; when Review PRs is
   on for the task, every reviewer it expects at the current head (`prReviewsAtHead`, [several

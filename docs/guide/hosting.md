@@ -501,7 +501,8 @@ Each machine in **Settings → Cortex** has a setting for the **Tasks its agents
 - **Wait for me**, the default: they wait for your approval, as above.
 - **Go to Backlog**: they are approved, but land in **Backlog**. Nothing starts until you move one to **Planned** and it is
   flagged for Sail, or start it yourself; no agent can move it there, the machine's own or another's, and nothing starts
-  on it before then even if an agent moves it on to In progress or Review.
+  on it before then even if an agent moves it on to In progress or Review. Its pull request isn't merged by the board either:
+  turn on **start it** for the task to allow that.
 - **Can start by themselves**: they are approved and land where they would. Sail starts one once it is flagged, which an agent does only
   when you told it to. You are asked before you give a machine this.
 
