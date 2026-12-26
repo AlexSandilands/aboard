@@ -642,6 +642,11 @@ describe("Set up from the menu", () => {
       error: "Timed out",
       missing: null,
     });
+    // A failed Try again keeps the data from before it.
+    expect(setUpProblem({ data: { blocked: null }, error: new Error("Timed out") }, "engine", "Shop")).toEqual({
+      error: "Timed out",
+      missing: null,
+    });
     const blocked = { data: { blocked: "Update it first" }, error: null };
     expect(setUpProblem(blocked, "engine", "Shop").missing).toBe("Update it first");
     expect(setUpProblem({ data: { blocked: null }, error: null }, "engine", "Shop").missing).toContain("Shop");

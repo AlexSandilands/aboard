@@ -757,13 +757,15 @@ export function setUpProblem(
   machine: string,
   project: string,
 ): { error: string | null; missing: string | null } {
+  // A failed Try again keeps the data from before it, so the error comes first.
+  if (read.error) return { error: read.error.message, missing: null };
   if (read.data) {
     return {
       error: null,
       missing: read.data.blocked ?? `${machine} has nothing to set up for ${project}. It may have only just been added`,
     };
   }
-  return { error: read.error?.message ?? null, missing: null };
+  return { error: null, missing: null };
 }
 
 /** Where a Run on choice is saved: one task's Run on, or its project's Runs on. */

@@ -200,8 +200,14 @@ export function RunOnItems({
                   {option.note ? <span className="text-xs text-foreground/75">{option.note}</span> : null}
                 </span>
                 {option.needsSetUp ? (
-                  // Looks like the button it acts as; the whole row is what is clicked, so it isn't one itself.
-                  <span className={buttonVariants({ variant: "warning-outline", size: "micro", className: "ms-auto" })}>
+                  // Looks like the button it acts as; the whole row is what is clicked, so it takes no taps itself.
+                  <span
+                    className={buttonVariants({
+                      variant: "warning-outline",
+                      size: "micro",
+                      className: "pointer-events-none ms-auto",
+                    })}
+                  >
                     Set up…
                   </span>
                 ) : null}
@@ -372,6 +378,8 @@ function useTaskRunOnMenu(
     apply: (machineId) => setRunOn.mutate({ runOn: machineId }),
   });
   const onPick = (option: RunOnOption) => {
+    // Picked again, the current machine cancels a choice waiting for a clone here, even when it needs setting up itself.
+    if (option.value === value) setUp.chose();
     if (setUp.pick(option)) return;
     setUp.chose();
     setRunOn.mutate(runOnPick(opened, option.value, task.gate?.version));
