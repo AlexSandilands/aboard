@@ -29,10 +29,12 @@ import {
   MOVE_MAX_DUMP_BYTES,
   MigrationExtras,
   boardFileBodyBytes,
+  heldNoteLine,
   parseBoardFileHeader,
   type BoardDump,
   type BoardFileBoard,
   type BoardFileSource,
+  type HeldNote,
   type MoveImage,
   type OldMachine,
   type OldWorktree,
@@ -64,7 +66,7 @@ export type FileBoard = {
   /** Where its images are read from. */
   attachmentsDir: string;
   folders: ReadonlyArray<{ projectId: string; folder: string }>;
-  held: readonly string[];
+  held: readonly HeldNote[];
 } & (FileBoardContent | { load: () => FileBoardContent });
 
 export interface FileMeta {
@@ -81,18 +83,29 @@ export interface FileMeta {
 const LIST_MAX = 1000;
 const HELD_LINE_MAX = 500;
 
+const cut = (text: string, max: number) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
+
 /**
- * The lines on what the owner must do again, as many as the header takes: a cut one says it was cut, and past the
- * limit the last line says how many more there were, so none is lost without a word.
+ * The notes on held tasks, as many as the header takes, as sentences and as data: a cut one says it was cut, and past
+ * the limit the last says how many more there were, so none is lost without a word.
  */
-function heldLines(lines: readonly string[]): string[] {
-  const cut = (line: string) => (line.length > HELD_LINE_MAX ? `${line.slice(0, HELD_LINE_MAX - 1)}…` : line);
-  if (lines.length <= LIST_MAX) return lines.map(cut);
-  const more = lines.length - (LIST_MAX - 1);
-  return [
-    ...lines.slice(0, LIST_MAX - 1).map(cut),
-    `And ${more} more like these, which the file has no room for: read them on the old board before it is deleted.`,
-  ];
+function heldInFile(all: readonly HeldNote[]): Required<Pick<BoardFileBoard, "held" | "heldNotes">> {
+  const more = all.length - (LIST_MAX - 1);
+  const notes: readonly HeldNote[] =
+    all.length <= LIST_MAX
+      ? all
+      : [
+          ...all.slice(0, LIST_MAX - 1),
+          `${more} more notes on held tasks, which the file has no room for: read them on the old board before it is deleted.`,
+        ];
+  return {
+    held: notes.map((note) => cut(heldNoteLine(note), HELD_LINE_MAX)),
+    heldNotes: notes.map((note) =>
+      typeof note === "string"
+        ? cut(note, HELD_LINE_MAX)
+        : { ...note, title: cut(note.title, HELD_LINE_MAX), machine: note.machine && cut(note.machine, 200) },
+    ),
+  };
 }
 const ID_LETTERS = "abcdefghijklmnopqrstuvwxyz0123456789";
 const newId = (): string => Array.from({ length: 16 }, () => ID_LETTERS[randomInt(ID_LETTERS.length)]).join("");
@@ -166,7 +179,7 @@ function prepared(
       dump: { bytes: dumps[i]!.bytes, sha256: dumps[i]!.sha256 },
       images: [...images[i]!],
       folders: [...b.folders],
-      held: heldLines(b.held),
+      ...heldInFile(b.held),
     })),
   };
   // Whatever else its import would refuse, named rather than found as "damaged" after the upload.

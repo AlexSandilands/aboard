@@ -8,6 +8,7 @@ import {
   boardFileName,
   brandEnv,
   broughtBoardLine,
+  heldNoteLine,
   migrationProjectLine,
   oldFolderSummary,
   oldWorktreeWork,
@@ -39,7 +40,7 @@ export function reportLines(report: OldFolderReport): string[] {
   for (const board of report.boards) {
     lines.push("", `  ${broughtBoardLine(board)}`);
     for (const project of board.projects) lines.push(`    ${migrationProjectLine(project)}`);
-    for (const held of board.held) lines.push(`    ${held}`);
+    for (const note of board.held) lines.push(`    ${heldNoteLine(note)}`);
     if (board.missingImages > 0) lines.push(`    ${board.missingImages} image(s) have no file and can't come`);
   }
   if (report.movedAlready.length > 0) lines.push("", `On a Cortex already: ${report.movedAlready.join(", ")}`);
