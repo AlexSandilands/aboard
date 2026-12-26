@@ -131,7 +131,7 @@ Each lane stacks its epic bands above the loose cards, oldest epic first (`build
   on its right. One or two columns wide, the count drops "done" and the badge is compact (**awaiting merge**, the full sentence in its tooltip).
 - When the header is short of room, the threads and sessions give way: those that don't fit go behind a **+N** that lists
   them with their titles and statuses, in the order of [a card's links](board-layout.md#links-on-cards), so one waiting
-  for the user is the last to be hidden. The row measures itself (`EpicLinks`, `fittingChips`) and always keeps room for the +N. The
+  for the user is the last to be hidden, and the +N then has a warning dot. The row measures itself (`EpicLinks`, `fittingChips`) and always keeps room for the +N. The
   title keeps a least width and ends in "…", and the number and `done/total` are never cut or covered.
 - Drag and drop is per **row**: a project's loose cards, or one band (`Row` in `board.logic.ts`; the drag
   data carries `rowId`). Cards change status by dragging within their band, but not across a band's edge;

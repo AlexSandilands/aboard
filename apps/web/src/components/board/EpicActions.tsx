@@ -6,7 +6,14 @@ import { EditingControls } from "~/components/layout/OfflineBanner";
 import { Popover, PopoverPopup, PopoverTrigger } from "~/components/ui/popover";
 import { cn } from "~/lib/utils";
 import { useBoardContext } from "./BoardContext";
-import { activityLinks, chipsWidthRem, EPIC_CHIP_GAP_REM, EPIC_CHIP_REM, fittingChips } from "./cardLinks.logic";
+import {
+  activityLinks,
+  chipsWidthRem,
+  EPIC_CHIP_GAP_REM,
+  EPIC_CHIP_REM,
+  fittingChips,
+  isWaiting,
+} from "./cardLinks.logic";
 import { chipClassName, SessionChip, ThreadButton } from "./CardLinks";
 
 /**
@@ -62,6 +69,7 @@ function EpicLinks({ epic }: { epic: TaskSummary }) {
 
   const fitting = fittingChips(total, widthRem);
   const hidden = links.slice(fitting);
+  const hiddenWaiting = hidden.some(isWaiting);
   const chipStyle = "w-full justify-center";
   return (
     <div
@@ -87,11 +95,12 @@ function EpicLinks({ epic }: { epic: TaskSummary }) {
       {hidden.length ? (
         <Popover>
           <PopoverTrigger
-            aria-label={`${hidden.length} ${fitting ? "more " : ""}${hidden.length === 1 ? "session" : "sessions"}`}
+            aria-label={`${hidden.length} ${fitting ? "more " : ""}${hidden.length === 1 ? "session" : "sessions"}${hiddenWaiting ? ", waiting for you" : ""}`}
             className={cn(chipClassName, "cursor-pointer justify-center tabular-nums data-popup-open:bg-accent")}
             style={{ width: `${EPIC_CHIP_REM}rem` }}
           >
             +{hidden.length}
+            {hiddenWaiting ? <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-warning" /> : null}
           </PopoverTrigger>
           <PopoverPopup align="end" width="md" padding="none">
             <ul className="flex flex-col p-1">

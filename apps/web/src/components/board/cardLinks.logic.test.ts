@@ -122,6 +122,9 @@ describe("cardLinks with agent sessions", () => {
     expect(ids(cardLinks([older, stopped, busy, waiting]))).toEqual(["waiting"]);
     expect(ids(cardLinks([older, stopped, busy]))).toEqual(["busy"]);
     expect(ids(cardLinks([older, stopped]))).toEqual(["stopped"]);
+    const idle = session("idle", { status: "idle", inApp: false }, "2026-01-04T00:00:00Z");
+    const unknown = session("unknown", null, "2026-01-05T00:00:00Z");
+    expect(ids(activityLinks([stopped, idle, unknown, busy]))).toEqual(["busy", "unknown", "idle", "stopped"]);
     expect(ids(activityLinks([older, stopped, busy, waiting]))).toEqual(["waiting", "busy", "stopped", "older"]);
   });
 });

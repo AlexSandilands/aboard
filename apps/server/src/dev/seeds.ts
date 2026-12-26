@@ -2179,7 +2179,7 @@ const epics: Scenario = (s) => {
         addTask(s, project.id, { title: `Part ${i}, ${status.replace("_", " ")}`, status, epicId: created.id });
       }
     }
-    addThreads(created.id, links);
+    addThreads(created.id, links, title.startsWith("One column"));
     if (delivery === "merged") {
       addPr(created.id, 100 + created.number, { state: "merged", headRef: epicBranchName(created) });
     }

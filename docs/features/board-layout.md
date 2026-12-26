@@ -582,7 +582,7 @@ doesn't fill its card. The one shown is the first of `activityLinks`:
 1. One waiting for the user (input or approval), even when another was active since: it is what needs a click.
 2. Else the most recently active, whatever machine it runs on. A failed thread isn't "waiting", so the thread that
    replaced it shows. Until its activity is known, a link goes by when it was made.
-3. A CLI session that has stopped comes after any live one, and shows when there is no other, since it can be resumed.
+3. A CLI session's last activity isn't known, so one at work comes before an idle or unknown one. One that has stopped comes after any live one, and shows when there is no other, since it can be resumed.
 
 A thread with no snapshot yet counts as active, since it may be. CLI sessions are left off a task with a T3 thread, which
 runs one underneath. The row wraps when several PRs and their buttons need

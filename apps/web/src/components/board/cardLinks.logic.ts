@@ -5,7 +5,7 @@ import { isSettledSession } from "~/components/sessions/sessions.logic";
 type ActivityLink = Extract<TaskLink, { kind: "t3_thread" | "agent_session" }>;
 
 /** Asking the user something. A failed thread isn't: once the task was restarted, the new thread is the one to open. */
-const isWaiting = (link: ActivityLink): boolean =>
+export const isWaiting = (link: ActivityLink): boolean =>
   link.kind === "t3_thread"
     ? link.snapshot?.status === "input" || link.snapshot?.status === "approval"
     : isWaitingSession(link.snapshot?.status);
@@ -17,10 +17,14 @@ function activityMs(link: ActivityLink): number {
   return Number.isFinite(ms) ? ms : 0;
 }
 
-/** Waiting for the user, then live, then sessions that have stopped (still worth a click: they can be resumed). */
+/**
+ * Waiting for the user, then live, then sessions that have stopped (still worth a click: they can be resumed). A session's
+ * snapshot has no time of its last activity, so one at work comes before an idle or unknown one that was linked later.
+ */
 function rank(link: ActivityLink): number {
   if (isWaiting(link)) return 0;
-  return link.kind === "agent_session" && isSettledSession(link.snapshot) ? 2 : 1;
+  if (link.kind === "t3_thread" || link.snapshot?.status === "busy") return 1;
+  return isSettledSession(link.snapshot) ? 3 : 2;
 }
 
 /**
