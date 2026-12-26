@@ -33,6 +33,34 @@ export const BOARD_FILE_LEFT_OUT_HEADER = "x-boards-left-out";
 
 // --- The old data folder ---
 
+/** A task a machine held: it comes as the board last knew it, and what the machine changed since stays there. */
+export const HeldTask = z.object({
+  /** Its number there, `#12`. */
+  task: z.string(),
+  title: z.string(),
+  /** Null: one that was removed. */
+  machine: z.string().nullable(),
+  /** The prefix of the tasks that machine numbers (the `E` of `#E7`), which tells it from another of its name. */
+  prefix: z.string().nullable(),
+  /** The day the board last heard of it, `2026-12-25`. */
+  since: z.string(),
+});
+export type HeldTask = z.infer<typeof HeldTask>;
+
+/**
+ * What to know of a task a machine held: the task, or a sentence. A sentence is what the owner asked of one meanwhile,
+ * and every note of a result or file from before the tasks were sent as data.
+ */
+export const HeldNote = z.union([HeldTask, z.string()]);
+export type HeldNote = z.infer<typeof HeldNote>;
+
+/** A note as a sentence of its own, for a terminal and for a version that reads only sentences. */
+export function heldNoteLine(note: HeldNote): string {
+  if (typeof note === "string") return note;
+  const machine = note.machine ?? "a machine that was removed";
+  return `${note.task} ${note.title}: held by ${machine}. It comes as the board last knew it: changes made on ${machine} since ${note.since} aren't brought.`;
+}
+
 /** One board of the old folder, as it would come into Cortex. */
 export const OldBoard = z.object({
   /** Its id there, which Cortex doesn't keep. */
@@ -53,11 +81,8 @@ export const OldBoard = z.object({
   /** Images it has a row for but no file: they can't come. */
   missingImages: z.number().int(),
   projects: z.array(MigrationProject),
-  /**
-   * Tasks a machine held: each comes as the board last knew it, and what the machine changed since stays there, in a
-   * sentence each.
-   */
-  held: z.array(z.string()),
+  /** Tasks a machine held, and what the owner asked of them meanwhile. */
+  held: z.array(HeldNote),
   /** Sail is on for it there, so bringing it in pauses Sail here. */
   sail: z.boolean(),
 });
@@ -119,7 +144,7 @@ export const BroughtBoard = z.object({
   archived: z.boolean(),
   counts: OldBoard.shape.counts,
   projects: z.array(MigrationProject),
-  held: z.array(z.string()),
+  held: z.array(HeldNote),
   /**
    * Folders not set on this computer's runner, each in a sentence: one that waits for it, gone from here once it is set,
    * or one it refused, with why, to choose in Projects.
@@ -258,6 +283,22 @@ export const BoardFileBoard = z.object({
   folders: z.array(z.object({ projectId: z.string().min(1).max(100), folder: z.string().min(1).max(1024) })).max(1000),
   /** Tasks a machine held, in a sentence each, as the reader said them. */
   held: z.array(z.string().max(500)).max(1000),
+  /** The same notes, with each task as data. `held` stays for the versions that read only it, and files of theirs have no other. */
+  heldNotes: z
+    .array(
+      z.union([
+        HeldTask.extend({
+          task: z.string().max(50),
+          title: z.string().max(500),
+          machine: z.string().max(200).nullable(),
+          prefix: z.string().max(50).nullable(),
+          since: z.string().max(40),
+        }),
+        z.string().max(500),
+      ]),
+    )
+    .max(1000)
+    .optional(),
 });
 export type BoardFileBoard = z.infer<typeof BoardFileBoard>;
 

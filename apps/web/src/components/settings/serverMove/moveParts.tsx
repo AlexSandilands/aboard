@@ -1,6 +1,8 @@
 import type { BoardMoveRefusal } from "@repo/contracts";
 import { toastManager } from "~/components/ui/toast";
 import { Callout } from "../fleet/parts";
+import { FoldedList } from "../shell/FoldedList";
+import { itemsLabel, rowOf } from "../shell/foldedList.logic";
 
 // What the window that starts a move and the one that follows it share.
 
@@ -17,18 +19,11 @@ export const Refusals = ({ refusals }: { refusals: BoardMoveRefusal[] }) =>
     <Callout key={refusal.kind} tone="error">
       <p className="font-medium">{refusal.message}</p>
       {refusal.items.length > 0 ? (
-        <details className="text-xs">
-          <summary className="cursor-pointer">
-            {refusal.items.length === 1 ? "1 item" : `${refusal.items.length} items`}
-          </summary>
-          <ul className="list-disc ps-5">
-            {refusal.items.map((item) => (
-              <li key={item} className="break-words">
-                {item}
-              </li>
-            ))}
-          </ul>
-        </details>
+        <FoldedList
+          label={itemsLabel(refusal.items.length)}
+          about={refusal.message}
+          groups={[{ rows: refusal.items.map(rowOf) }]}
+        />
       ) : null}
     </Callout>
   ));

@@ -160,7 +160,7 @@ export function OldBoards() {
 }
 
 /** What to know of a board before it comes. */
-function notesOf({ projects, counts: { machineNumbered }, held, missingImages }: OldBoard): string[] {
+function notesOf({ projects, counts: { machineNumbered }, missingImages }: OldBoard): string[] {
   return [
     ...combinedLines(projects),
     ...(machineNumbered > 0
@@ -170,7 +170,6 @@ function notesOf({ projects, counts: { machineNumbered }, held, missingImages }:
           }. The old ${machineNumbered === 1 ? "one still finds it" : "ones still find them"}.`,
         ]
       : []),
-    ...held,
     ...(missingImages > 0
       ? [
           `${missingImages === 1 ? "One image has" : `${missingImages} images have`} no file in the folder, so won't open.`,
@@ -225,6 +224,7 @@ function BringWindow({
                   archived={board.archived}
                   line={holdsLine(board.counts)}
                   notes={notesOf(board)}
+                  held={board.held}
                 />
               ))}
             </ComingBoards>
@@ -296,7 +296,11 @@ function LeftWindow({
         </DialogHeader>
         <DialogPanel className="flex flex-col gap-3 text-sm">
           {/* Its worktrees went with the folder: there is nothing left to commit or copy. */}
-          <BroughtList brought={removed ? { ...brought, worktrees: [] } : brought} colors={colors} />
+          <BroughtList
+            brought={removed ? { ...brought, worktrees: [] } : brought}
+            colors={colors}
+            dismissing={removed}
+          />
           <UnreadableBoards lines={report.unreadable} />
           {refusal ? (
             <Callout tone="warning">

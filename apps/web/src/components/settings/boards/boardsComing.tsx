@@ -1,12 +1,22 @@
-import { migrationProjectLine, oldWorktreeWork, type BroughtBoards, type MigrationProject } from "@repo/contracts";
+import {
+  migrationProjectLine,
+  oldWorktreeWork,
+  type BroughtBoards,
+  type HeldNote,
+  type MigrationProject,
+} from "@repo/contracts";
 import type { ReactNode } from "react";
 import { BoardDot } from "~/components/boards/BoardDot";
 import { useSailStatus } from "~/state/queries";
 import { Callout } from "../fleet/parts";
 import { CommandSnippet, SettingsLink } from "../shell/settingsLayout";
-import { holdsLine } from "./boardFiles.logic";
+import { FoldedList } from "../shell/FoldedList";
+import { rowOf } from "../shell/foldedList.logic";
+import { boardLines, heldLists, holdsLine } from "./boardFiles.logic";
 
 // What the windows that bring boards in have in common: the old folder's and a board file's.
+
+const NONE: readonly never[] = [];
 
 /** A board that comes, or came, with what to know of it. */
 export function ComingBoard({
@@ -14,7 +24,10 @@ export function ComingBoard({
   color,
   archived,
   line,
-  notes,
+  notes = NONE,
+  folders = NONE,
+  held = NONE,
+  dismissing = false,
   action,
 }: {
   name: string;
@@ -22,26 +35,42 @@ export function ComingBoard({
   archived: boolean;
   line: string;
   notes?: readonly string[];
+  /** Project folders that weren't set, each with what to do. */
+  folders?: readonly string[];
+  /** Tasks machines held. */
+  held?: readonly HeldNote[];
+  /** Dismiss is on offer, so its folders' lines don't fold (`boardLines`). */
+  dismissing?: boolean;
   action?: ReactNode;
 }) {
+  const { shown, folded } = boardLines({ notes, folders }, { dismissing });
   return (
-    <li className="flex items-start gap-3 px-3 py-2.5">
-      {color === undefined ? null : <BoardDot color={color} className="mt-1 size-3" />}
-      <div className="min-w-0 flex-1">
-        <p className="text-sm font-medium break-words">{name}</p>
-        <p className="text-xs text-muted-foreground tabular-nums">{archived ? `${line} · Archived` : line}</p>
-        {notes && notes.length > 0 ? (
-          <ul className="mt-1 flex flex-col gap-1 text-xs text-foreground/80">
-            {notes.map((note, i) => (
-              // oxlint-disable-next-line react/no-array-index-key -- two projects can have the same line
-              <li key={i} className="wrap-anywhere">
-                {note}
-              </li>
-            ))}
-          </ul>
-        ) : null}
+    <li className="flex flex-col gap-1.5 px-3 py-2.5">
+      <div className="flex items-start gap-3">
+        {color === undefined ? null : <BoardDot color={color} className="mt-1 size-3" />}
+        <div className="min-w-0 flex-1">
+          <p className="text-sm font-medium break-words">{name}</p>
+          <p className="text-xs text-muted-foreground tabular-nums">{archived ? `${line} · Archived` : line}</p>
+          {shown.length > 0 ? (
+            <ul className="mt-1 flex flex-col gap-1 text-xs text-foreground/80">
+              {shown.map((note, i) => (
+                // oxlint-disable-next-line react/no-array-index-key -- two projects can have the same line
+                <li key={i} className="wrap-anywhere">
+                  {note}
+                </li>
+              ))}
+            </ul>
+          ) : null}
+        </div>
+        {action}
       </div>
-      {action}
+      {/* The window's whole width: beside the dot and the link, a row has no room for its title. */}
+      {folded.map(({ label, lines }) => (
+        <FoldedList key={label} label={label} groups={[{ rows: lines.map(rowOf) }]} />
+      ))}
+      {heldLists(held).map((list) => (
+        <FoldedList key={list.label} {...list} />
+      ))}
     </li>
   );
 }
@@ -68,11 +97,14 @@ export function BroughtList({
   brought: { boards, machines, worktrees, backups },
   colors,
   opens = true,
+  dismissing = false,
 }: {
   brought: BroughtBoards;
   colors: ReadonlyMap<string, number>;
   /** Whether each links to its board, which loads another page: not where this list would be lost by it. */
   opens?: boolean;
+  /** Dismiss is on offer, which counts every folder's line as read. */
+  dismissing?: boolean;
 }) {
   const paused = useSailStatus()?.paused === true;
   return (
@@ -85,7 +117,10 @@ export function BroughtList({
             color={colors.get(board.id)}
             archived={board.archived}
             line={holdsLine(board.counts)}
-            notes={[...combinedLines(board.projects), ...board.held, ...board.folders]}
+            notes={combinedLines(board.projects)}
+            folders={board.folders}
+            held={board.held}
+            dismissing={dismissing}
             action={
               // Deleted here since, it has no page to open.
               opens && colors.has(board.id) ? (
@@ -138,13 +173,10 @@ export function BroughtList({
             {worktrees.length === 1 ? "A worktree has" : `${worktrees.length} worktrees have`} work nobody committed or
             pushed. Commit and push it, or copy it, before the old folder is removed.
           </p>
-          <ul className="flex flex-col gap-1 text-xs">
-            {worktrees.map((tree) => (
-              <li key={tree.path} className="break-all">
-                {tree.path}: {oldWorktreeWork(tree)}
-              </li>
-            ))}
-          </ul>
+          <FoldedList
+            label={worktrees.length === 1 ? "1 worktree" : `${worktrees.length} worktrees`}
+            groups={[{ rows: worktrees.map((tree) => ({ title: tree.path, detail: oldWorktreeWork(tree) })) }]}
+          />
         </Callout>
       ) : null}
     </>

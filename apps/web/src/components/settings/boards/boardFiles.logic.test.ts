@@ -11,6 +11,8 @@ import {
   bringBody,
   fileBoardLine,
   fileProblem,
+  boardLines,
+  heldLists,
   leftOutLine,
   oldBoardsLeft,
   oldBoardsOffer,
@@ -153,6 +155,86 @@ describe("readBoardFileHeader", () => {
     await expect(readBoardFileHeader(boardFile({ version: 2 }))).rejects.toThrow(/newer version/);
     await expect(readBoardFileHeader(boardFile({}, { body: 19 }))).rejects.toThrow(/cut short/);
     await expect(readBoardFileHeader(boardFile().slice(0, 100))).rejects.toThrow(/cut short/);
+  });
+});
+
+describe("boardLines", () => {
+  const lines = (n: number, of: string) => Array.from({ length: n }, (_, i) => `${of} ${i + 1}`);
+
+  it("folds more than three lines of a kind", () => {
+    const few = { notes: lines(3, "note"), folders: lines(3, "folder") };
+    expect(boardLines(few, { dismissing: false })).toEqual({ shown: [...few.notes, ...few.folders], folded: [] });
+    const many = { notes: lines(4, "note"), folders: lines(5, "folder") };
+    expect(boardLines(many, { dismissing: false })).toEqual({
+      shown: [],
+      folded: [
+        { label: "4 notes on its projects and tasks", lines: many.notes },
+        { label: "5 project folders to check", lines: many.folders },
+      ],
+    });
+  });
+
+  it("never folds a folder's line where dismissing says it was read", () => {
+    const many = { notes: lines(4, "note"), folders: lines(20, "folder") };
+    const { shown, folded } = boardLines(many, { dismissing: true });
+    expect(shown).toEqual(many.folders);
+    expect(folded.map(({ label }) => label)).toEqual(["4 notes on its projects and tasks"]);
+  });
+});
+
+describe("the tasks machines held", () => {
+  const task = (n: number, machine: string | null, prefix = machine && machine[0]!.toUpperCase()) => ({
+    task: `#${n}`,
+    title: `Task ${n}`,
+    machine,
+    prefix,
+    since: "2026-12-25",
+  });
+
+  it("says how many and what holds for them once, then each task", () => {
+    expect(heldLists([])).toEqual([]);
+    expect(heldLists([task(1, "engine")], new Date("2027-01-10T12:00:00Z"), "en-GB")).toEqual([
+      {
+        label: "1 task was held by engine",
+        explanation: "It comes as the board last knew it: changes made on engine after that aren't brought.",
+        groups: [{ rows: [{ number: "#1", title: "Task 1", detail: "since 25 Dec 2026" }] }],
+      },
+    ]);
+  });
+
+  it("leaves out this year", () => {
+    const [list] = heldLists([task(1, "engine")], new Date("2026-12-26T12:00:00Z"), "en-GB");
+    expect(list!.groups[0]!.rows[0]!.detail).toBe("since 25 Dec");
+  });
+
+  it("groups them by machine, a removed one too", () => {
+    const [list] = heldLists([task(1, "engine"), task(2, null), task(3, "engine")]);
+    expect(list!.label).toBe("3 tasks were held by 2 machines");
+    expect(list!.groups.map(({ heading, rows }) => [heading, rows.map((r) => r.number)])).toEqual([
+      ["2 tasks on engine", ["#1", "#3"]],
+      ["1 task on a machine that was removed", ["#2"]],
+    ]);
+  });
+
+  it("tells two machines of one name apart", () => {
+    const [list] = heldLists([task(1, "engine", "E"), task(2, "engine", "EN"), task(3, "nuc"), task(4, "engine", "E")]);
+    expect(list!.label).toBe("4 tasks were held by 3 machines");
+    expect(list!.groups.map(({ heading, rows }) => [heading, rows.map((r) => r.number)])).toEqual([
+      ["2 tasks on engine (E)", ["#1", "#4"]],
+      ["1 task on engine (EN)", ["#2"]],
+      ["1 task on nuc", ["#3"]],
+    ]);
+  });
+
+  it("still shows sentences: what was asked of a task, and an older version's saved result", () => {
+    const lists = heldLists([task(1, "engine"), "#E7 Copy: you asked to delete it", "2 more notes on held tasks"]);
+    expect(lists).toHaveLength(2);
+    expect(lists[1]).toEqual({
+      label: "2 notes on held tasks: some may need doing again here",
+      groups: [
+        { rows: [{ number: "#E7", title: "Copy: you asked to delete it" }, { title: "2 more notes on held tasks" }] },
+      ],
+    });
   });
 });
 
