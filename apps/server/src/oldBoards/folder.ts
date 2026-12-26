@@ -20,6 +20,7 @@ import {
   taskLabel,
   type BackupRow,
   type BoardDump,
+  type HeldTask,
   type MigrationExtras,
   type MigrationProject,
   type MoveImage,
@@ -214,14 +215,14 @@ function machinesOf(
 }
 
 /**
- * Tasks a machine held, each in a sentence: the task comes as the board last knew it, and what the machine changed
+ * Tasks a machine held, with it and since when: the task comes as the board last knew it, and what the machine changed
  * since stays on it.
  */
-function heldTasks(db: Db): string[] {
+function heldTasks(db: Db): HeldTask[] {
   if (!tables(db).has("task_holds")) return [];
   const rows = db
     .prepare(
-      `SELECT t.number, t.number_prefix, t.title, h.held_at, f.name, f.last_seen_at
+      `SELECT t.number, t.number_prefix, t.title, h.held_at, f.name, f.prefix, f.last_seen_at
          FROM task_holds h JOIN tasks t ON t.id = h.task_id LEFT JOIN fleet f ON f.id = h.machine_id
         ORDER BY h.held_at`,
     )
@@ -231,14 +232,16 @@ function heldTasks(db: Db): string[] {
     title: string;
     held_at: string;
     name: string | null;
+    prefix: string | null;
     last_seen_at: string | null;
   }>;
-  return rows.map((row) => {
-    const label = taskLabel({ number: row.number, numberPrefix: row.number_prefix ?? "" });
-    const machine = row.name ?? "a machine that was removed";
-    const since = row.last_seen_at && row.last_seen_at > row.held_at ? row.last_seen_at : row.held_at;
-    return `${label} ${row.title}: held by ${machine}. It comes as the board last knew it: changes made on ${machine} since ${since.slice(0, 10)} aren't brought.`;
-  });
+  return rows.map((row) => ({
+    task: taskLabel({ number: row.number, numberPrefix: row.number_prefix ?? "" }),
+    title: row.title,
+    machine: row.name,
+    prefix: row.prefix,
+    since: (row.last_seen_at && row.last_seen_at > row.held_at ? row.last_seen_at : row.held_at).slice(0, 10),
+  }));
 }
 
 /** What an owner's request on a held task was, as the line naming it says it, with where to for a move. */

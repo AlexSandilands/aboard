@@ -90,6 +90,9 @@ and other URLs. Like the other sections, each can be collapsed, moved or hidden 
 three sessions, **Show N more** reveals the rest. When the task has one T3 thread, its Claude Code sessions are in
 the thread's ⌄ menu instead of rows of their own.
 
+A card shows every PR but only one thread or session: one that is waiting for you, else the most recently active. An
+epic's header shows as many as fit, with a **+N** that lists the rest.
+
 Failing checks, requested changes, blocked steps, requests from agents ("please review the plans") and tasks on a
 machine that [disconnected](fleet.md#when-a-machine-disconnects) show up under
 **Needs attention** in the sidebar. An agent's request stays until you press **Dismiss** in the task panel (or the

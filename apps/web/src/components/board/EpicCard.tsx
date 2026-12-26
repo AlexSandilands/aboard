@@ -11,6 +11,7 @@ import { isWindowPress } from "./boardSelection.logic";
 import { CardContextMenu } from "./CardContextMenu";
 import { EpicActions } from "./EpicActions";
 import { EpicRollupBar } from "./EpicRollupBar";
+import { opensFromHeader, type HeaderClickTarget } from "./epicHeader.logic";
 import {
   EPIC_ACCENT_BAR,
   EPIC_ACCENT_CLASS,
@@ -67,33 +68,43 @@ export const EpicCard = memo(function EpicCard({
       )}
     >
       <CardContextMenu task={epic}>
+        {/* The whole header opens the epic, for the pointer; the title button is the keyboard and screen reader way. */}
+        {/* oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- a larger pointer target for the title button, which keyboards use */}
         <div
           // The marker the dependency lines look for: they end on the header, not the whole card with its tasks.
           data-task-card={epic.id}
-          className={cn("flex items-center gap-1 py-2 ps-1 pe-2.5", EPIC_HEADER_CLASS, !open && "rounded-b-xl")}
-        >
-          <Button
-            variant="ghost-muted"
-            size="icon-xs"
-            aria-expanded={open}
-            aria-label={
-              open ? `Hide the tasks of epic ${taskLabel(epic)}` : `Show the tasks of epic ${taskLabel(epic)}`
+          className={cn(
+            "flex cursor-pointer flex-col gap-0.5 py-1 ps-1 pe-2",
+            EPIC_HEADER_CLASS,
+            !open && "rounded-b-xl",
+          )}
+          onMouseDown={(event) => {
+            if (isWindowPress(event)) event.preventDefault();
+          }}
+          onClick={(event) => {
+            if (opensFromHeader(event.target as Partial<HeaderClickTarget> | null, event.currentTarget)) {
+              openTask(epic.id, event);
             }
-            onClick={() => setOpen(!open)}
-          >
-            <ChevronRightIcon className={cn("size-3.5 transition-transform", open && "rotate-90")} />
-          </Button>
-          <button
-            type="button"
-            className="flex min-w-0 flex-1 flex-col gap-1.5 rounded-md text-start outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            aria-current={selected || undefined}
-            title={describeEpicRollup(rollup)}
-            onMouseDown={(event) => {
-              if (isWindowPress(event)) event.preventDefault();
-            }}
-            onClick={(event) => openTask(epic.id, event)}
-          >
-            <span className="flex min-w-0 items-center gap-1.5">
+          }}
+        >
+          <div className="flex h-6 min-w-0 items-center gap-1.5">
+            <Button
+              variant="ghost-muted"
+              size="icon-xs"
+              aria-expanded={open}
+              aria-label={
+                open ? `Hide the tasks of epic ${taskLabel(epic)}` : `Show the tasks of epic ${taskLabel(epic)}`
+              }
+              onClick={() => setOpen(!open)}
+            >
+              <ChevronRightIcon className={cn("size-3.5 transition-transform", open && "rotate-90")} />
+            </Button>
+            <button
+              type="button"
+              className="flex h-6 min-w-0 flex-1 items-center gap-1.5 rounded-md text-start outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              aria-current={selected || undefined}
+              onClick={(event) => openTask(epic.id, event)}
+            >
               <GroupIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
               <span className="shrink-0 text-xs tabular-nums text-muted-foreground">{taskLabel(epic)}</span>
               <span className="min-w-0 truncate text-sm font-medium text-foreground/90">{epic.title}</span>
@@ -102,23 +113,26 @@ export const EpicCard = memo(function EpicCard({
                   Archived
                 </Badge>
               ) : null}
-            </span>
-            <span className="flex items-center gap-1.5">
+            </button>
+            {epic.archivedAt ? null : <ArchiveButton task={epic} />}
+          </div>
+          <div className="flex h-6 min-w-0 items-center gap-1 ps-1.5">
+            {/* No min-w-0: the count always shows, and the bar gives way first. */}
+            <span className="flex flex-1 items-center gap-1.5" title={describeEpicRollup(rollup)}>
               <EpicRollupBar rollup={rollup} className="min-w-0 flex-1" />
-              <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
-                {rollup.done}/{rollup.total} done
+              <span className="shrink-0 whitespace-nowrap text-xs tabular-nums text-muted-foreground">
+                {rollup.done}/{rollup.total}
               </span>
-              {/* Closed by hand: how, since its tasks alone may not add up to Done. */}
-              {resolution ? (
-                <Badge variant="secondary" size="sm" className="min-w-0 shrink">
-                  <span className="truncate">{resolution}</span>
-                </Badge>
-              ) : null}
             </span>
-          </button>
-          <EpicBranchBadge epic={epic} />
-          <EpicActions epic={epic} />
-          {epic.archivedAt ? null : <ArchiveButton task={epic} />}
+            {/* Closed by hand: how, since its tasks alone may not add up to Done. */}
+            {resolution ? (
+              <Badge variant="secondary" size="sm" className="min-w-0 shrink">
+                <span className="truncate">{resolution}</span>
+              </Badge>
+            ) : null}
+            <EpicBranchBadge epic={epic} compact />
+            <EpicActions epic={epic} />
+          </div>
         </div>
       </CardContextMenu>
       {open ? (
