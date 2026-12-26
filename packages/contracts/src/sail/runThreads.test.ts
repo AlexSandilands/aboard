@@ -10,6 +10,7 @@ import {
   leftBehind,
   liveAgentLinks,
   implementingThread,
+  outForReview,
   prAgentWait,
   type PrAgentWaitInput,
 } from "./runThreads.ts";
@@ -64,6 +65,23 @@ const idOf = (links: TaskLink[]) => {
   const found = implementingThread({ links }, NOW);
   return found?.ref.threadId ?? null;
 };
+
+describe("outForReview", () => {
+  const review = { state: "clean" } as TaskReviewSummary;
+  const task = { status: "review", review } as const;
+
+  it("says a task in Review has its PR open and no local round going", () => {
+    expect(outForReview({ ...task, links: [pr("feat/x")] })).toBe(true);
+    expect(outForReview({ ...task, links: [pr("feat/x")], review: null })).toBe(true);
+    expect(outForReview({ ...task, links: [pr("feat/x")], status: "in_progress" })).toBe(false);
+    for (const links of [[], [pr("feat/x", "draft")], [pr("feat/x", "merged")], [pr("feat/x", "closed")]]) {
+      expect(outForReview({ ...task, links })).toBe(false);
+    }
+    for (const state of ["pending", "running", "stalled"] as const) {
+      expect(outForReview({ ...task, links: [pr("feat/x")], review: { ...review, state } })).toBe(false);
+    }
+  });
+});
 
 describe("liveAgentLinks: a thread's word against the run that handed it work", () => {
   const ended = "2026-11-03T10:00:00.000Z";

@@ -1220,7 +1220,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
         ...(threads ? {} : { threadsUnread: true }),
       };
       // Kept for this runner's own count of its agents at work (fleet/runner/share.ts), which has no links to read.
-      seenAgents.record(reply, new Date());
+      seenAgents.record(reply, new Date(), request.reviewing);
       return reply;
     },
     start() {

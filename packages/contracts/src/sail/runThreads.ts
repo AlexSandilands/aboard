@@ -1,7 +1,7 @@
 import { SAIL_START_PLANNED, SAIL_TASK_SESSIONS, type SailRun } from "./sail.ts";
 import { customAutomationId } from "./customAutomations.ts";
 import { SAIL_FIX_PRS } from "../reviews/prReview.ts";
-import { prWaitsForLocalReview } from "../reviews/reviews.ts";
+import { prWaitsForLocalReview, reviewIsInProgress } from "../reviews/reviews.ts";
 import type { TaskLink, TaskSummary } from "../schemas.ts";
 
 // What the board can tell about a T3 thread or terminal session a Sail run handed work to. Such a run ends once
@@ -10,6 +10,9 @@ import type { TaskLink, TaskSummary } from "../schemas.ts";
 
 /** T3 thread statuses that mean an agent is at work: `waiting` is idle with subagents or monitors still going. */
 const BUSY_THREAD: ReadonlySet<string> = new Set(["working", "waiting", "input", "approval"]);
+
+/** The ones that keep a finished task's agent counted (`outForReview`): what is left of a `waiting` one watches its PR. */
+const BUSY_OUT_FOR_REVIEW: ReadonlySet<string> = new Set(["working", "input", "approval"]);
 
 /** The one T3 status that means the agent itself is working, rather than waiting on subagents, monitors or the user. */
 const WORKING_THREAD: ReadonlySet<string> = new Set(["working"]);
@@ -59,6 +62,27 @@ const BUSY_SESSION: ReadonlySet<string> = new Set(["busy", "input", "approval", 
  */
 export const runAgentWorking = (task: Pick<TaskSummary, "links">, run: SailRun, at: number, working = false): boolean =>
   t3RunWorking(task, run, at, working ? WORKING_THREAD : BUSY_THREAD);
+
+/**
+ * Whether the task's work is done and waits on others: it is in Review with an open pull request (a draft isn't out
+ * yet), and no local round is going, whose reviewer the agent would be waiting for.
+ */
+export const outForReview = (task: Pick<TaskSummary, "links" | "status" | "review">): boolean =>
+  task.status === "review" &&
+  !reviewIsInProgress(task.review, true) &&
+  task.links.some((l) => l.kind === "pr" && l.snapshot?.state === "open");
+
+/**
+ * Whether the agent a finished run started takes one of the places for agents (Agents at once): it is still at work on
+ * the task (`t3RunWorking`). Once the task is `reviewing` (`outForReview`), one that is idle beside a monitor or a
+ * subagent only watches its PR, so it takes none; it does again when it goes on working or asks the user something.
+ */
+export const agentTakesPlace = (
+  task: Pick<TaskSummary, "links">,
+  run: SailRun,
+  at: number,
+  reviewing: boolean,
+): boolean => t3RunWorking(task, run, at, reviewing ? BUSY_OUT_FOR_REVIEW : BUSY_THREAD);
 
 /** Session statuses that say its agent is done: anything else (idle, unknown, unreadable) may still be at work. */
 const ENDED_SESSION: ReadonlySet<string> = new Set(["not_running", "finished", "failed"]);

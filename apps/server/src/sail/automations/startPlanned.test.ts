@@ -532,6 +532,51 @@ describe("start planned tasks: limits", () => {
     expect(requests).toHaveLength(3);
   });
 
+  it("frees the slot of an agent that only waits on its open PR, though its thread still watches it", async () => {
+    const { machine, machineCap, s, task, pass, requests, turnOn, thread } = setup();
+    const a = task("A");
+    const b = task("B");
+    turnOn();
+    machineCap(1);
+    await pass();
+    expect(requests.map((r) => r.run.taskId)).toEqual([a.id]);
+    const taken = () => machineWorkingAgents(s, machine.id, new Date());
+    const pr = s.links.add(a.id, { value: "https://github.com/acme/app/pull/7" }, "agent");
+    const prIs = (state: "open" | "draft") =>
+      s.links.setSnapshot(pr.id, {
+        state,
+        title: "A",
+        checks: "pending",
+        reviewDecision: null,
+        mergeable: "unknown",
+        headRef: "feat/a",
+        updatedAt: null,
+      });
+    // At work on subagents with its PR open early: the task isn't in Review.
+    prIs("open");
+    thread(a.id, "waiting");
+    expect(taken()).toBe(1);
+    // In Review, but the PR isn't out for review yet, or a local round is still going.
+    s.tasks.move(a.id, { status: "review" }, "agent");
+    prIs("draft");
+    expect(taken()).toBe(1);
+    prIs("open");
+    s.reviews.openRound(a.id, { trigger: "manual", actor: "agent" });
+    expect(taken()).toBe(1);
+    await pass();
+    expect(requests).toHaveLength(1);
+    s.reviews.submit(a.id, { findings: [] }, "reviewer");
+    // Working again, or asking the user something, takes it back.
+    for (const status of ["working", "input", "approval"] as const) {
+      thread(a.id, status);
+      expect(taken()).toBe(1);
+    }
+    thread(a.id, "waiting");
+    expect(taken()).toBe(0);
+    await pass();
+    expect(requests.map((r) => r.run.taskId)).toEqual([a.id, b.id]);
+  });
+
   it("doesn't let a failed task at the top of Planned use up the room of the tasks below it", async () => {
     const { s, task, pass, requests, runs, turnOn, behaviour } = setup({ behaviour: { fail: "T3 isn't connected" } });
     const a = task("A");
