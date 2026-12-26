@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BRAND } from "@repo/contracts";
 import { isGitRedirect, testEnv } from "./gitEnv.ts";
+import { removeFolder } from "./removeFolder.ts";
 
 export const git = (cwd: string, ...args: string[]): string =>
   execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], env: testEnv() }).trim();
@@ -113,10 +114,9 @@ export function createGitFixture() {
     origin,
     checkout,
     worktrees: join(root, "worktrees"),
-    cleanup() {
+    async cleanup() {
       restore();
-      // On Windows a git process the test started can still hold a file for a moment after it exits (EPERM).
-      rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+      await removeFolder(root);
     },
   };
 }

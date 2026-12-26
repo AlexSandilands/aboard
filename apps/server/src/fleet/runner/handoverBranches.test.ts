@@ -8,9 +8,9 @@ import { looksSecret, pushLeftovers } from "./leftovers.ts";
 // What a machine that gives a task up does to origin's branches (docs/features/fleet.md#the-old-machine-gives-up), on
 // real git: leftover work only adds to its own branches.
 
-const cleanups: Array<() => void> = [];
-afterEach(() => {
-  for (const cleanup of cleanups.splice(0)) cleanup();
+const cleanups: Array<() => Promise<void> | void> = [];
+afterEach(async () => {
+  for (const cleanup of cleanups.splice(0)) await cleanup();
 });
 
 function setup() {

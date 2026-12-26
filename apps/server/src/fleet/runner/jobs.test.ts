@@ -154,4 +154,27 @@ describe("a runner's jobs", () => {
     expect(jobs.cancel("op")).toBe(false);
     expect(jobs.inFlight()).toBe(1);
   });
+
+  it("stops its operations as it closes, and waits until each has ended", async () => {
+    const jobs = createMachineJobs();
+    const task = held();
+    jobs.start(request("task"), task.handler);
+    let ended = false;
+    const handler: JobHandler = (_r, _update, signal) =>
+      new Promise((_resolve, reject) =>
+        signal.addEventListener("abort", () =>
+          setTimeout(() => {
+            ended = true;
+            reject(new Error("killed"));
+          }, 20),
+        ),
+      );
+    jobs.start(request("op", "operation"), handler, { cancellable: true });
+    await Promise.resolve();
+    await jobs.close();
+    expect(ended).toBe(true);
+    expect(await jobs.read("op", 0, 0)).toMatchObject({ state: "failed" });
+    expect((await jobs.read("task", 0, 0)).state).toBe("running");
+    expect(() => jobs.start(request("late", "operation"), handler, { cancellable: true })).toThrow("is stopping");
+  });
 });

@@ -1,4 +1,5 @@
 import type { MachineJobError, MachineJobState } from "@repo/contracts";
+import { AppError } from "../../errors.ts";
 import { jobError } from "../shared/work.ts";
 
 // A runner's jobs (docs/features/fleet.md#work-on-the-machine): work its board asked for on a task held
@@ -13,6 +14,9 @@ const KEEP_FINISHED_MS = 6 * 60 * 60_000;
  * recorded as ended anyway: longer than the grace a killed process gets.
  */
 const STOP_GRACE_MS = 10_000;
+
+/** How long a closing runner waits for its stopped operations: less than the desktop app gives it to stop (5 s). */
+const CLOSE_GRACE_MS = 2_000;
 
 export type JobUpdate = (patch: Record<string, unknown>) => void;
 /** What every job request has: the board's id for it and its kind; a task's job names its task. */
@@ -67,6 +71,11 @@ export interface MachineJobs {
   sentSince(taskId: string, fence: number): string[];
   /** Whether a job by this id is in memory here, going or finished. */
   has(id: string): boolean;
+  /**
+   * Stops the operations still going and waits for what they started to end (CLOSE_GRACE_MS at most), as the runner
+   * closes: nothing of theirs may hold a project's folder after it. A task's jobs are left to their own runs.
+   */
+  close(): Promise<void>;
 }
 
 interface Job {
@@ -82,6 +91,8 @@ interface Job {
   waiters: Set<() => void>;
   controller: AbortController;
   cancellable: boolean;
+  /** Settles once its handler has ended, or been given up on after a stop. */
+  ended: Promise<void>;
 }
 
 /** A job the board cancelled. */
@@ -99,6 +110,7 @@ const durationOf = (ms: number): string =>
 export function createMachineJobs(deps: { now?: () => number } = {}): MachineJobs {
   const now = deps.now ?? Date.now;
   const jobs = new Map<string, Job>();
+  let closed = false;
 
   const stateOf = (job: Job, after: number): MachineJobState => ({
     id: job.id,
@@ -123,6 +135,7 @@ export function createMachineJobs(deps: { now?: () => number } = {}): MachineJob
       prune();
       const known = jobs.get(request.id);
       if (known) return stateOf(known, 0);
+      if (closed) throw new AppError("CONFLICT", "This machine's runner is stopping");
       const job: Job = {
         id: request.id,
         kind: request.kind,
@@ -134,6 +147,7 @@ export function createMachineJobs(deps: { now?: () => number } = {}): MachineJob
         waiters: new Set(),
         controller: new AbortController(),
         cancellable: options.cancellable ?? false,
+        ended: Promise.resolve(),
       };
       const { signal } = job.controller;
       jobs.set(job.id, job);
@@ -156,7 +170,7 @@ export function createMachineJobs(deps: { now?: () => number } = {}): MachineJob
         });
       });
       stopped.catch(() => {});
-      void (async () => {
+      job.ended = (async () => {
         try {
           // Awaited first, so the board has its answer before the work begins.
           await Promise.resolve();
@@ -230,5 +244,18 @@ export function createMachineJobs(deps: { now?: () => number } = {}): MachineJob
       [...jobs.values()].filter((j) => j.taskId === taskId && j.fence !== null && j.fence >= fence).map((j) => j.id),
 
     has: (id) => jobs.has(id),
+
+    async close() {
+      closed = true;
+      const going = [...jobs.values()].filter((job) => job.state === "running" && job.cancellable);
+      if (going.length === 0) return;
+      for (const job of going) job.controller.abort(new Error("This machine's runner stopped"));
+      let timer: NodeJS.Timeout | undefined;
+      const grace = new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, CLOSE_GRACE_MS);
+      });
+      await Promise.race([Promise.all(going.map((job) => job.ended)), grace]);
+      clearTimeout(timer);
+    },
   };
 }

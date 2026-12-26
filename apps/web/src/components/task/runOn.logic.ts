@@ -60,13 +60,11 @@ export type Placement =
   | { state: "here" }
   /**
    * It hasn't started, and will start on this machine. The pick only says where it runs: it stays on the board until
-   * Sail or a session starts it. `atLaunch`: a Backlog or Planned task, which a session started on it now hands to the
-   * machine first (ADR 0020).
+   * Sail or a session starts it, which hands it to the machine first (ADR 0020).
    */
   | {
       state: "will";
       machine: MachineLike;
-      atLaunch: boolean;
       /** On Any machine: the board picked this one as the task went, and it is on its way there (ADR 0039). */
       picked?: true;
       /** Why the board picked it, in a sentence with no full stop. */
@@ -80,7 +78,7 @@ export type Placement =
    * A task on Any machine that hasn't gone yet: the board picks the machine when Sail or a session starts
    * it (ADR 0039). `source` says whose choice it follows.
    */
-  | { state: "any"; source: RunOnSource; atLaunch: boolean }
+  | { state: "any"; source: RunOnSource }
   /** A machine holds it. `machine` is undefined when the board no longer lists it. */
   | {
       state: "held";
@@ -122,8 +120,7 @@ export function placementOf(
       }
     : { state: "here" };
   // A task that started stays where it is, whatever it was set to.
-  const atLaunch = handsOverAtLaunch(task);
-  if (!atLaunch) return ran;
+  if (!handsOverAtLaunch(task)) return ran;
   const known = (id: string) => machines.some((m) => m.id === id);
   const resolved = resolveRunOn(task.runOn, project?.runOn, known, task.epicRunOn);
   if (resolved.any) {
@@ -131,15 +128,14 @@ export function placementOf(
     const pick = task.machinePick;
     const picked = pick?.machineId ? machines.find((m) => m.id === pick.machineId) : undefined;
     return picked
-      ? { state: "will", machine: picked, atLaunch, picked: true, reason: pick!.reason }
-      : { state: "any", source: resolved.source, atLaunch };
+      ? { state: "will", machine: picked, picked: true, reason: pick!.reason }
+      : { state: "any", source: resolved.source };
   }
   const machine = resolved.machineId ? machines.find((m) => m.id === resolved.machineId) : undefined;
   if (!machine) return ran;
   return {
     state: "will",
     machine,
-    atLaunch,
     source: resolved.source,
     ...(project?.onMachine ? { folder: true as const } : {}),
   };
@@ -714,8 +710,8 @@ export interface LaunchStatus {
 }
 
 /**
- * The machine a thread or session started on the task now runs on: the one that holds it, or the one a Backlog task is
- * handed to at launch (ADR 0020), or on Any machine the one the board would pick now (`preview`; the launch picks again
+ * The machine a thread or session started on the task now runs on: the one that holds it, or the one a Backlog or
+ * Planned task is handed to at launch (ADR 0020), or on Any machine the one the board would pick now (`preview`; the launch picks again
  * as it starts, ADR 0039). Null when it starts on this machine, or no machine can take it. Its T3 Code entry follows
  * that machine's (useHeldT3Entry).
  */
@@ -724,51 +720,13 @@ export function sessionMachine(
   preview?: MachinePick | null,
 ): { machineId: string; machineName: string } | null {
   if (placement.state === "held") return { machineId: placement.machineId, machineName: placement.machineName };
-  if (placement.state === "will" && placement.atLaunch) {
+  if (placement.state === "will") {
     return { machineId: placement.machine.id, machineName: placement.machine.name };
   }
-  if (placement.state === "any" && placement.atLaunch && preview && preview.machineId !== null) {
+  if (placement.state === "any" && preview && preview.machineId !== null) {
     return { machineId: preview.machineId, machineName: preview.name };
   }
   return null;
-}
-
-/**
- * What the hand-off windows say about a task that runs on another machine (ADR 0020): `blocker` when the session can't
- * start from here (the window's Send is off), and the `status` line under the strip.
- *
- * - A Backlog task set to run on a machine is handed to it when the session starts, which then runs there, as the
- *   strip's chip says: nothing to add.
- * - A Planned task goes to its machine when Sail's Start planned starts it. Planning it doesn't start it, so a
- *   planning session runs on this machine, with a warning saying so; work would start it here, so it is refused.
- * - A task a machine holds gets its threads and sessions there, with nothing to say: the strip's chip names it.
- *
- * Whether that machine's T3 Code can start the thread is the T3 window's to say (useHeldT3Entry).
- */
-export function launchElsewhere(
-  placement: Placement,
-  planning: boolean,
-): { blocker: string | null; status: LaunchStatus | null } {
-  const refused = (headline: string, detail: string) => ({
-    blocker: `${headline} ${detail}`,
-    status: { level: "error" as const, headline, detail },
-  });
-  if (placement.state !== "will" || placement.atLaunch) return { blocker: null, status: null };
-  const name = placement.machine.name;
-  if (planning) {
-    return {
-      blocker: null,
-      status: {
-        level: "warning",
-        headline: `This runs on this machine, not ${name}.`,
-        detail: `A Planned task goes to ${name} when Sail's Start planned starts it.`,
-      },
-    };
-  }
-  return refused(
-    `This task runs on ${name}.`,
-    "Sail's Start planned starts it there once its Sail flag is on; a thread or session from here would run on this machine. Choose This machine to start it here, or plan it with Plan with me.",
-  );
 }
 
 /**

@@ -16,7 +16,6 @@ import {
   withMoveSessionBranch,
   withMoveT3Branch,
   heldLabel,
-  launchElsewhere,
   sessionMachine,
   stripShowsMachine,
   machineNumberParts,
@@ -113,13 +112,11 @@ describe("placementOf", () => {
     expect(placementOf(task({ runOn: "engine" }), project, machines)).toEqual({
       state: "will",
       machine: engine,
-      atLaunch: true,
       source: "task",
     });
     expect(placementOf(task(), { ...project, runOn: "engine" }, machines)).toEqual({
       state: "will",
       machine: engine,
-      atLaunch: true,
       source: "project",
     });
     expect(placementOf(task({ runOn: "here" }), { ...project, runOn: "engine" }, machines)).toEqual({ state: "here" });
@@ -151,7 +148,6 @@ describe("Any machine (ADR 0039)", () => {
     expect(placementOf(task({ runOn: "any" }), project, machines)).toEqual({
       state: "any",
       source: "task",
-      atLaunch: true,
     });
     expect(placementOf(task({ epicRunOn: "any" }), { ...project, runOn: "engine" }, machines)).toMatchObject({
       state: "any",
@@ -382,10 +378,9 @@ describe("choosing the machine", () => {
     expect(placementOf(task({ status: "backlog", runOn: "engine" }), project, machines)).toEqual({
       state: "will",
       machine: engine,
-      atLaunch: true,
       source: "task",
     });
-    expect(placementOf(task({ runOn: "engine" }), project, machines)).toMatchObject({ atLaunch: true });
+    expect(placementOf(task({ runOn: "engine" }), project, machines)).toMatchObject({ state: "will", machine: engine });
   });
 });
 
@@ -588,49 +583,9 @@ describe("machineNumberParts", () => {
   });
 });
 
-describe("launchElsewhere", () => {
-  const will = { state: "will", machine: engine, atLaunch: false } as const;
-  const atLaunch = { state: "will", machine: engine, atLaunch: true } as const;
-  const held = {
-    state: "held",
-    machineId: "engine",
-    machineName: "engine",
-    machine: engine,
-    offline: false,
-  } as const;
-
-  it("says nothing for a Backlog task handed to its machine at launch: the chip names it", () => {
-    for (const planning of [true, false]) {
-      expect(launchElsewhere(atLaunch, planning)).toEqual({ blocker: null, status: null });
-    }
-  });
-
-  it("lets a planning thread on a Planned task run here, with a warning that it runs here", () => {
-    const { blocker, status } = launchElsewhere(will, true);
-    expect(blocker).toBeNull();
-    expect(status).toEqual({
-      level: "warning",
-      headline: "This runs on this machine, not engine.",
-      detail: "A Planned task goes to engine when Sail's Start planned starts it.",
-    });
-  });
-
-  it("blocks starting the work here for a task that will start on a machine, and shows why as an error", () => {
-    const { blocker, status } = launchElsewhere(will, false);
-    expect(blocker).toContain("This task runs on engine");
-    expect(status?.level).toBe("error");
-    expect(blocker).toBe(`${status?.headline} ${status?.detail}`);
-  });
-
-  it("says nothing for a task a machine holds: its thread or session runs there", () => {
-    expect(launchElsewhere(held, false)).toEqual({ blocker: null, status: null });
-    expect(launchElsewhere(held, true)).toEqual({ blocker: null, status: null });
-  });
-});
-
 describe("sessionMachine", () => {
-  it("is the machine holding the task, or the one a Backlog task is handed to at launch", () => {
-    expect(sessionMachine({ state: "will", machine: engine, atLaunch: true })).toEqual({
+  it("is the machine holding the task, or the one a task is handed to at launch", () => {
+    expect(sessionMachine({ state: "will", machine: engine })).toEqual({
       machineId: "engine",
       machineName: "engine",
     });
@@ -645,13 +600,12 @@ describe("sessionMachine", () => {
     ).toEqual({ machineId: "studio", machineName: "studio" });
   });
 
-  it("is null for a Planned task, which starts here until Sail hands it over, and for one that runs here", () => {
-    expect(sessionMachine({ state: "will", machine: engine, atLaunch: false })).toBeNull();
+  it("is null for a task that runs here", () => {
     expect(sessionMachine({ state: "here" })).toBeNull();
   });
 
   it("is the machine the board would pick now for a task on Any machine, and none when it finds none", () => {
-    const any = { state: "any", source: "project", atLaunch: true } as const;
+    const any = { state: "any", source: "project" } as const;
     const pick = { machineId: "engine", name: "engine", reason: "the most free slots", runnersUp: [] };
     expect(sessionMachine(any, pick)).toEqual({ machineId: "engine", machineName: "engine" });
     expect(sessionMachine(any, { machineId: null, reason: "engine is offline", skipped: [] })).toBeNull();
@@ -945,7 +899,6 @@ describe("the machine a cloud board's task needs", () => {
   it("sends a Planned task with a session too", () => {
     const set = placementOf(task({ runOn: "bridge" }), cloudProject, fleet);
     expect(sessionMachine(set)).toEqual({ machineId: "bridge", machineName: "bridge" });
-    expect(launchElsewhere(set, false).blocker).toBeNull();
   });
 
   it("lists each machine's status and note, and lets one that is away be chosen", () => {

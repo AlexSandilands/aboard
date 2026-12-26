@@ -11,7 +11,7 @@ import {
 } from "@repo/contracts";
 import { browseDirectory } from "../../fs.ts";
 import { findIconCandidatesCached, resolveIconFile } from "../../projectIcons.ts";
-import type { RunGit } from "../../integrations/backup/backup.ts";
+import { defaultRunGit, stoppableGit, type RunGit } from "../../integrations/backup/backup.ts";
 import { defineOperation, type MachineOperation } from "./operations.ts";
 import { checkoutRepository } from "./projectFolders.ts";
 
@@ -20,15 +20,19 @@ import { checkoutRepository } from "./projectFolders.ts";
 // folder there, with their bytes, which the board then keeps with the project.
 
 /** The images in `root` the icon picker offers, best first, each with its bytes, within the caps. */
-export async function iconCandidatesWithBytes(root: string, runGit?: RunGit): Promise<ProjectIconCandidate[]> {
+export async function iconCandidatesWithBytes(
+  root: string,
+  runGit: RunGit = defaultRunGit,
+  signal?: AbortSignal,
+): Promise<ProjectIconCandidate[]> {
   const found: ProjectIconCandidate[] = [];
   let total = 0;
-  for (const candidate of await findIconCandidatesCached(root, runGit)) {
+  for (const candidate of await findIconCandidatesCached(root, runGit, signal)) {
     if (found.length >= PROJECT_ICON_CANDIDATES_MAX) break;
     if (candidate.bytes > PROJECT_ICON_CANDIDATE_MAX_BYTES) continue;
     if (total + candidate.bytes > PROJECT_ICON_CANDIDATES_MAX_TOTAL_BYTES) break;
     // Only a file the scan listed, whose real path is still inside the folder: a link can't send anything else.
-    const file = await resolveIconFile(root, candidate.path);
+    const file = await resolveIconFile(root, candidate.path, runGit, signal);
     if (!file) continue;
     let bytes: Buffer;
     try {
@@ -54,17 +58,17 @@ export function folderOperations(deps: { runGit: RunGit; platform?: NodeJS.Platf
     defineOperation({
       spec: FS_BROWSE_OPERATION,
       // `cwd` is the home folder of the user the runner runs as: where an empty path and `~` start.
-      run: async ({ args, cwd }): Promise<FsBrowseResult> => {
+      run: async ({ args, cwd, signal }): Promise<FsBrowseResult> => {
         const listing = browseDirectory(args.path, deps.platform ?? process.platform, cwd);
         // A folder git can't read is still one to pick.
-        const repository = await checkoutRepository(listing.path, deps.runGit).catch(() => null);
+        const repository = await checkoutRepository(listing.path, stoppableGit(deps.runGit, signal)).catch(() => null);
         return { ...listing, repository };
       },
     }),
     defineOperation({
       spec: PROJECT_ICONS_OPERATION,
-      run: async ({ cwd }): Promise<ProjectIconsResult> => ({
-        candidates: await iconCandidatesWithBytes(cwd, deps.runGit),
+      run: async ({ cwd, signal }): Promise<ProjectIconsResult> => ({
+        candidates: await iconCandidatesWithBytes(cwd, deps.runGit, signal),
       }),
     }),
   ];

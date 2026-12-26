@@ -26,10 +26,10 @@ describe("pr.base-merge-check on the machine", { timeout: 60_000 }, () => {
     scratch = join(repo.root, "scratch");
     mkdirSync(scratch);
   }, 30_000);
-  afterEach(() => {
+  afterEach(async () => {
     remove = rmSync;
     warnings.length = 0;
-    repo.cleanup();
+    await repo.cleanup();
   });
 
   const host: CheckHost = { loginPath: () => Promise.resolve(process.env.PATH ?? ""), platform: process.platform };

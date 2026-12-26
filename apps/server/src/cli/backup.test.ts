@@ -24,6 +24,7 @@ import { withoutProcesses } from "../test/harness.ts";
 import { LOCAL_SIGN_IN, serverConfig } from "../test/serverConfig.ts";
 import { boardsServer, stopServers } from "../test/boards.ts";
 import { releasedRunner } from "../test/releasedRunner.ts";
+import { removeFolder } from "../test/removeFolder.ts";
 
 // `pnpm backup`, in this process and once as one, beside a cloud server on the same data dir.
 
@@ -36,7 +37,7 @@ beforeEach(() => {
 afterEach(async () => {
   // Windows removes no folder with a database open in it.
   await stopServers();
-  rmSync(home, { recursive: true, force: true, maxRetries: 5 });
+  await removeFolder(home);
 });
 
 function backup(...args: string[]): Promise<{ code: number | null; out: string }> {

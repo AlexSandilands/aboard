@@ -15,9 +15,9 @@ import { defaultRunGit } from "../integrations/backup/backup.ts";
 // wiped, and "engine 2" is what came back. The two are reached over HTTP as the other tests do; their records say they
 // connect by themselves, which is all a replace asks.
 
-const stops: Array<() => void> = [];
-afterEach(() => {
-  for (const stop of stops.splice(0).toReversed()) stop();
+const stops: Array<() => Promise<void> | void> = [];
+afterEach(async () => {
+  for (const stop of stops.splice(0).toReversed()) await stop();
 });
 
 const PLAN = { phases: [{ title: "Build", steps: [{ title: "Write it" }] }] };

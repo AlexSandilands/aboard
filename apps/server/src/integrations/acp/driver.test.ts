@@ -83,7 +83,7 @@ describe("the ACP driver (Antigravity)", { timeout: PROCESS_TEST_TIMEOUT }, () =
   });
 
   afterAll(async () => {
-    agent.cleanup();
+    await agent.cleanup();
     await server.close();
     rmSync(base, { recursive: true, force: true });
   });
@@ -1054,7 +1054,7 @@ describe("the ACP driver's edits (Antigravity)", { timeout: PROCESS_TEST_TIMEOUT
   });
 
   afterAll(async () => {
-    agent.cleanup();
+    await agent.cleanup();
     await server.close();
     rmSync(base, { recursive: true, force: true });
   });

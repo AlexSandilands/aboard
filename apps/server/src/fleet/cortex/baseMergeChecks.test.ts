@@ -11,9 +11,9 @@ import { createBaseMergeChecks } from "./baseMergeChecks.ts";
 // Review PRs' base-merge check from Cortex to a machine and back, over the connection and with the operations the
 // machine really registers. What it finds in each kind of move is tested in fleet/runner/baseMergeOperation.test.ts.
 
-const cleanups: Array<() => void> = [];
-afterEach(() => {
-  for (const cleanup of cleanups.splice(0).reverse()) cleanup();
+const cleanups: Array<() => Promise<void> | void> = [];
+afterEach(async () => {
+  for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
 });
 
 const COPIED = { title: "App", remote: "github.com/acme/app", remoteUrl: "https://github.com/acme/app" };

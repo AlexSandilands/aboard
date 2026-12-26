@@ -16,9 +16,9 @@ import { PROCESS_TEST_TIMEOUT } from "../../test/timeouts.ts";
 const REMOTE = "git@github.com:acme/app.git";
 const result = (fields: Record<string, unknown>) => JSON.stringify({ type: "result", subtype: "success", ...fields });
 
-const cleanups: Array<() => void> = [];
-afterEach(() => {
-  for (const cleanup of cleanups.splice(0).reverse()) cleanup();
+const cleanups: Array<() => Promise<void> | void> = [];
+afterEach(async () => {
+  for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
 });
 
 const runOf = (taskId: string, projectId: string): SailRun => ({
