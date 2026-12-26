@@ -398,6 +398,7 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
       return boardMachineName(ownName ?? CLOUD_MACHINE_NAME, record);
     },
     db: store.db,
+    changes: () => store.changes(),
     devices: store.devices,
     connectors: store.connectors,
     passkeys: store.passkeys,

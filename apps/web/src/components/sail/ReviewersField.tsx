@@ -15,6 +15,7 @@ import { useOperationSettings } from "~/state/queries";
 import { cn } from "~/lib/utils";
 import {
   changeReviewers,
+  newReviewerId,
   reviewerRows,
   reviewersPerPr,
   reviewersSummary,
@@ -28,40 +29,37 @@ const HEAD = "px-2 py-1.5 text-start text-2xs font-medium text-muted-foreground"
 /**
  * Review PRs' reviewers as a table (mockup option C): each reviewer's model, its rounds, and whether it reviews every
  * task PR (the first Reviewers per PR of them) or only when a task asks for more. Drag a row's grip to reorder.
- * Every change saves the whole list; an unset list shows the one reviewer that runs then, on the Model field.
+ * Each change is handed up by itself, to be made to the list as it is when it is saved; an unset list shows the one
+ * reviewer that runs then, on the Model field.
  */
 export function ReviewersField({
   field,
   value,
   config,
-  onSave,
+  onChange,
 }: {
   field: Extract<SailField, { kind: "reviewers" }>;
   value: unknown;
   /** The automation's config where this is set: its Model, rounds and Reviewers per PR. */
   config: Record<string, unknown>;
-  onSave: (next: PrReviewerSlot[]) => void;
+  onChange: (change: ReviewersChange) => void;
 }) {
   const settings = useOperationSettings(field.operation);
   const sensors = useSortableSensors();
   const saved = reviewerRows(value, config[field.modelKey]);
-  // A change shows at once, until its save comes back: the server's list only arrives after the PUT, and without this
-  // a dropped row snaps back to where it was and then slides to its new place. It is kept while the saved list is
-  // one it was made from (the list before, or an earlier change still saving), so a reply to an earlier change in a
-  // quick run doesn't flash it, and anything else (another tab's change) replaces it. A rejected save remounts this.
-  const [pending, setPending] = useState<{ through: string[]; rows: PrReviewerSlot[] } | null>(null);
+  // The cache has a change at once, but tells this field a moment later, and a dropped row would snap back in between.
+  // So it shows here until the saved list is another one. It can't come back after that, when the change is refused.
+  const [dropped, setDropped] = useState<{ over: string; rows: PrReviewerSlot[] } | null>(null);
   const savedKey = JSON.stringify(saved);
-  const live = pending?.through.includes(savedKey) ? pending : null;
-  const rows = live ? live.rows : saved;
+  if (dropped && dropped.over !== savedKey) setDropped(null);
+  const rows = dropped?.over === savedKey ? dropped.rows : saved;
   const base = typeof config[field.roundsKey] === "number" ? (config[field.roundsKey] as number) : 3;
   const perPr = reviewersPerPr(config[field.countKey], rows.length);
-  const change = (next: ReviewersChange) => {
-    const nextRows = changeReviewers(rows, next, field.max);
-    setPending({ through: [...(live?.through ?? []), savedKey, JSON.stringify(rows)], rows: nextRows });
-    onSave(nextRows);
-  };
   const onDragEnd = ({ active, over }: DragEndEvent) => {
-    if (over && active.id !== over.id) change({ kind: "move", id: String(active.id), overId: String(over.id) });
+    if (!over || active.id === over.id) return;
+    const move: ReviewersChange = { kind: "move", id: String(active.id), overId: String(over.id) };
+    setDropped({ over: savedKey, rows: changeReviewers(rows, move, field.max) });
+    onChange(move);
   };
   const inherit = settings ? { label: "Inherit", detail: inheritDetail(field.operation, {}, settings) } : null;
   const full = rows.length >= field.max;
@@ -101,7 +99,7 @@ export function ReviewersField({
                     operation={field.operation}
                     inherit={inherit}
                     removable={rows.length > 1}
-                    onChange={change}
+                    onChange={onChange}
                   />
                 ))}
               </tbody>
@@ -110,7 +108,12 @@ export function ReviewersField({
         </DndContext>
       </div>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <Button size="xs" variant="outline" disabled={full} onClick={() => change({ kind: "add", model: INHERIT })}>
+        <Button
+          size="xs"
+          variant="outline"
+          disabled={full}
+          onClick={() => onChange({ kind: "add", id: newReviewerId(rows), model: INHERIT })}
+        >
           <PlusIcon />
           {full ? `Add reviewer (${field.max} at most)` : "Add reviewer"}
         </Button>

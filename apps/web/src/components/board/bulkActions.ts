@@ -4,7 +4,7 @@ import type { PickResolution } from "~/components/task/CloseTaskDialog";
 import { copyToClipboard } from "~/components/task/InlineInput";
 import { toastManager } from "~/components/ui/toast";
 import { moveUpdate, sailUpdate } from "~/components/task/automation.logic";
-import { useMoveTask, useResolveTask, useUpdateTask } from "~/state/mutations";
+import { useEditLabels, useMoveTask, useResolveTask, useUpdateTask } from "~/state/mutations";
 import { bulkMove, bulkSummary, referenceList, type BulkMove } from "./bulkMenu.logic";
 
 /** Runs `fn` on every task at once and counts how many the server took. */
@@ -27,6 +27,7 @@ function toast(title: string, counts: { ok: number; skipped?: number; failed?: n
 export function useBulkActions() {
   const { mutateAsync: moveTask } = useMoveTask({ silent: true });
   const { mutateAsync: updateTask } = useUpdateTask({ silent: true });
+  const { mutateAsync: editLabels } = useEditLabels({ silent: true });
   const { mutateAsync: resolveTask } = useResolveTask({ silent: true });
 
   const move = async (tasks: readonly TaskSummary[], status: TaskStatus, label: string) => {
@@ -85,10 +86,7 @@ export function useBulkActions() {
 
   const setLabel = async (tasks: readonly TaskSummary[], label: string, mode: "add" | "remove") => {
     const { ok, failed } = await runAll(tasks, (t) =>
-      updateTask({
-        id: t.id,
-        labels: mode === "add" ? [...t.labels, label] : t.labels.filter((l) => l !== label),
-      }),
+      editLabels({ id: t.id, ...(mode === "add" ? { add: label } : { remove: label }) }),
     );
     toast(
       bulkSummary((n) => (mode === "add" ? `Added “${label}” to ${n}` : `Removed “${label}” from ${n}`), {

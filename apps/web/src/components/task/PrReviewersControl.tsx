@@ -22,12 +22,12 @@ import { Popover, PopoverPopup, PopoverTrigger } from "~/components/ui/popover";
 import { cn } from "~/lib/utils";
 import { useSailEpicScope, useSailOverview, useSailScope, useOperationSettings } from "~/state/queries";
 import {
-  changePrReviewerModels,
   offersCount,
   prReviewersLabel,
   prReviewersMode,
   stepPrReviewersCount,
   switchPrReviewersMode,
+  type PrReviewersChange,
   type PrReviewersMode,
 } from "./prReviewers.logic";
 
@@ -52,7 +52,7 @@ export function PrReviewersControl({
   onChange,
 }: {
   task: TaskDetail;
-  onChange: (next: TaskPrReviewers | null) => void;
+  onChange: (change: PrReviewersChange) => void;
 }) {
   const settings = useOperationSettings("prReview");
   const automation = useSailOverview().data?.automations.find((a) => a.key === SAIL_REVIEW_PRS);
@@ -69,6 +69,7 @@ export function PrReviewersControl({
   const running = resolvePrReviewers(task, config);
   const value = task.prReviewers ?? null;
   const mode = prReviewersMode(value);
+  const set = (next: TaskPrReviewers | null) => onChange({ kind: "value", value: next });
   const on = running.map((r) => reviewerOn(r.model, settings));
   const modes: Array<{ value: PrReviewersMode; label: string; detail: string }> = [
     {
@@ -121,7 +122,7 @@ export function PrReviewersControl({
                 role="radio"
                 aria-checked={mode === m.value}
                 className={cn(MENU_ROW, "py-1.5", mode === m.value && "bg-foreground/[0.08]")}
-                onClick={() => onChange(switchPrReviewersMode(m.value, value, running))}
+                onClick={() => set(switchPrReviewersMode(m.value, value, running))}
               >
                 <span className="min-w-0 flex-1">
                   <span className="block">{m.label}</span>
@@ -141,7 +142,7 @@ export function PrReviewersControl({
                   variant="ghost"
                   aria-label="One reviewer fewer"
                   disabled={value.count <= 1}
-                  onClick={() => onChange(stepPrReviewersCount(value.count, -1, listed.length))}
+                  onClick={() => set(stepPrReviewersCount(value.count, -1, listed.length))}
                 >
                   <MinusIcon />
                 </Button>
@@ -151,7 +152,7 @@ export function PrReviewersControl({
                   variant="ghost"
                   aria-label="One reviewer more"
                   disabled={value.count >= listed.length}
-                  onClick={() => onChange(stepPrReviewersCount(value.count, 1, listed.length))}
+                  onClick={() => set(stepPrReviewersCount(value.count, 1, listed.length))}
                 >
                   <PlusIcon />
                 </Button>
@@ -190,16 +191,14 @@ export function PrReviewersControl({
                     variant="row"
                     leading={<span className="w-2.5 text-2xs text-muted-foreground tabular-nums">{index + 1}</span>}
                     className="flex-1"
-                    onChange={(next) =>
-                      onChange(changePrReviewerModels(value.models, { kind: "set", index, model: next ?? INHERIT }))
-                    }
+                    onChange={(next) => onChange({ kind: "set", index, model: next ?? INHERIT })}
                   />
                   {value.models.length > 1 ? (
                     <Button
                       size="icon-micro"
                       variant="ghost"
                       aria-label={`Remove PR reviewer ${index + 1}`}
-                      onClick={() => onChange(changePrReviewerModels(value.models, { kind: "remove", index }))}
+                      onClick={() => onChange({ kind: "remove", index })}
                     >
                       <XIcon />
                     </Button>
@@ -210,7 +209,7 @@ export function PrReviewersControl({
                 <button
                   type="button"
                   className={cn(MENU_ROW, "text-muted-foreground hover:text-foreground")}
-                  onClick={() => onChange(changePrReviewerModels(value.models, { kind: "add", model: INHERIT }))}
+                  onClick={() => onChange({ kind: "add", model: INHERIT })}
                 >
                   <PlusIcon aria-hidden className="size-3.5" />
                   Add reviewer

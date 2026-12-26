@@ -55,7 +55,7 @@ export function ExportAutomationButton({ custom }: { custom: CustomAutomation })
       <Button
         size="xs"
         variant="ghost-muted"
-        disabled={exporting.isPending}
+        busy={exporting.isPending}
         onClick={() => (missing ? setAsking(true) : run(null))}
       >
         Export
@@ -74,10 +74,19 @@ export function ExportAutomationButton({ custom }: { custom: CustomAutomation })
           </DialogPanel>
           <DialogFooter>
             <DialogClose render={<Button variant="ghost" />}>Cancel</DialogClose>
-            <Button variant="outline" disabled={exporting.isPending} onClick={() => run(null)}>
+            <Button
+              variant="outline"
+              busy={exporting.isPending && exporting.variables.machineId === null}
+              disabled={exporting.isPending}
+              onClick={() => run(null)}
+            >
               Export without it
             </Button>
-            <Button disabled={!machineId || exporting.isPending} onClick={() => run(machineId)}>
+            <Button
+              busy={exporting.isPending && exporting.variables.machineId !== null}
+              disabled={!machineId || exporting.isPending}
+              onClick={() => run(machineId)}
+            >
               Export with it
             </Button>
           </DialogFooter>

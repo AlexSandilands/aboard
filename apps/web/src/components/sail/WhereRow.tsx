@@ -19,7 +19,7 @@ export function WhereRow({
   /** The project's or epic's name, for the switch's label. */
   title: string;
 }) {
-  const { input, description, apply } = useWhere(automation);
+  const { input, description, change } = useWhere(automation);
   const cantManage = useCantManage();
   const state = input ? scopeState(input, scope) : null;
   // The board is still loading, or the scope was just archived or deleted: nothing true to show yet.
@@ -40,11 +40,8 @@ export function WhereRow({
       preview={state === "preview"}
       where={description.sentence}
       blocked={automation.blocked}
-      disabled={apply.isPending || cantManage}
-      onChange={(next) => {
-        const writes = scopeToggle(input, scope, next);
-        if (writes.length > 0) apply.mutate(writes);
-      }}
+      disabled={cantManage}
+      onChange={(next) => change((now) => scopeToggle(now, scope, next))}
     />
   );
 }

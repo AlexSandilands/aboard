@@ -1,11 +1,18 @@
-import { boardState, parseLogins, projectState, whereProjectPreview, type SailAutomation } from "@repo/contracts";
+import {
+  boardState,
+  parseLogins,
+  projectState,
+  whereProjectPreview,
+  type SailAutomation,
+  type SailScopeEntry,
+} from "@repo/contracts";
 import { PlusIcon, Undo2Icon } from "lucide-react";
 import { useState } from "react";
 import { Input } from "~/components/ui/input";
 import { cn } from "~/lib/utils";
 import { useSailOverview, useSailProjectScopes, useSailScope } from "~/state/queries";
+import { queryKeys } from "~/state/queryKeys";
 import { staysOnText } from "./automationList.logic";
-import { entryFor } from "./sail.logic";
 import { ProjectTable, type ProjectTableColumn, type ProjectTableSwitchColumn } from "./ProjectTable";
 import {
   approveHeaderLoss,
@@ -21,13 +28,14 @@ import {
   peopleRoster,
   peopleRowWrite,
   reviewNewProjects,
+  reviewPrsScopes,
   reviewRowDiffers,
   sourceHeaderLoss,
   sourceHeaderWrites,
   sourceOn,
   sourceRowWrites,
-  togglePerson,
   type ReviewPrsScopes,
+  type PeopleEdit,
   type ReviewPrsWrite,
   type ReviewSource,
 } from "./reviewPrs.logic";
@@ -93,14 +101,14 @@ function PeoplePills({
   label: string;
   people: readonly string[];
   roster: readonly string[];
-  onChange: (people: string[]) => void;
+  onChange: (edit: PeopleEdit) => void;
   onReset?: () => void;
 }) {
   const [adding, setAdding] = useState(false);
   const shown = [...new Set([...roster, ...people])];
   const add = (text: string) => {
     const logins = parseLogins(text);
-    if (logins.length > 0) onChange([...new Set([...people, ...logins])]);
+    if (logins.length > 0) onChange({ add: logins });
     setAdding(false);
   };
   return (
@@ -133,7 +141,7 @@ function PeoplePills({
                   ? "border-primary/60 bg-primary/14 text-foreground"
                   : "border-input text-muted-foreground hover:bg-foreground/[0.03]",
               )}
-              onClick={() => onChange(togglePerson(people, login))}
+              onClick={() => onChange(chosen ? { remove: login } : { add: [login] })}
             >
               <Avatar login={login} className={chosen ? undefined : "opacity-55 grayscale"} />
               {login}
@@ -185,23 +193,22 @@ export function ReviewPrsProjects({
   where: ReturnType<typeof useWhere>;
   flush: boolean;
 }) {
-  const { input, scopes: whereScopes, apply } = where;
+  const { input, scopes: whereScopes, change } = where;
   const board = useSailScope(null);
   const ids = whereScopes?.projects.map((p) => p.id) ?? [];
   const projectScopes = useSailProjectScopes(ids);
   const overview = useSailOverview();
-  if (!input || !whereScopes || !board.data || projectScopes.some((q) => !q.data)) return null;
+  const scopes =
+    input &&
+    reviewPrsScopes(automation, input, (id) => (id === null ? board.data : projectScopes[ids.indexOf(id)]?.data));
+  if (!input || !whereScopes || !scopes) return null;
 
-  const scopes: ReviewPrsScopes = {
-    input,
-    board: { ...automation.defaults, ...entryFor(board.data, automation).config },
-    projects: Object.fromEntries(
-      ids.map((id, i) => [id, projectScopes[i]!.data!.find((e) => e.automation === automation.key)?.config ?? {}]),
-    ),
-  };
-  const save = (writes: ReviewPrsWrite[]) => {
-    if (writes.length > 0) apply.mutate(writes);
-  };
+  /** Saves an edit made to the switches and settings as they are when it is saved. */
+  const save = (edit: (now: ReviewPrsScopes) => ReviewPrsWrite[]) =>
+    change((at, read) => {
+      const now = reviewPrsScopes(automation, at, (id) => read<SailScopeEntry[]>(queryKeys.sailScope(id)));
+      return now ? edit(now) : [];
+    });
   const projects = tableProjects(whereScopes, automation.needsRepo);
   const shown = projects.map((p) => p.id);
   const othersOn = (id: string) => sourceOn(scopes, id, "otherPrs");
@@ -216,8 +223,8 @@ export function ReviewPrsProjects({
     key,
     label,
     isOn: (id) => sourceOn(scopes, id, key),
-    onToggle: (id, on) => save(sourceRowWrites(scopes, id, key, on)),
-    onHeader: (on) => save(sourceHeaderWrites(scopes, key, on)),
+    onToggle: (id, on) => save((now) => sourceRowWrites(now, id, key, on)),
+    onHeader: (on) => save((now) => sourceHeaderWrites(now, key, on)),
     headerLoss: (on) => sourceHeaderLoss(scopes, shown, key, on),
     // With the other source still on, the click doesn't switch the automation off here either.
     staysOn: boardSourceOn(scopes, key === "ownPrs" ? "otherPrs" : "ownPrs") ? null : staysOn,
@@ -248,8 +255,8 @@ export function ReviewPrsProjects({
       label: "Approve",
       appliesTo: othersOn,
       isOn: (id) => approveOn(scopes, id),
-      onToggle: (id, on) => save([approveRowWrite(scopes, id, on)]),
-      onHeader: (on) => save(approveHeaderWrites(scopes, on)),
+      onToggle: (id, on) => save(() => [approveRowWrite(id, on)]),
+      onHeader: (on) => save((now) => approveHeaderWrites(now, on)),
       headerLoss: (on) => approveHeaderLoss(scopes, shown, on),
     },
   ];
@@ -270,10 +277,9 @@ export function ReviewPrsProjects({
       preview={{
         isPreview: (id) => rowState(id) === "preview",
         isRunning: (id) => rowState(id) !== "off",
-        onChange: (id, preview) => save(whereProjectPreview(input, id, preview)),
+        onChange: (id, preview) => save((now) => whereProjectPreview(now.input, id, preview)),
       }}
       newProjects={reviewNewProjects(scopes)}
-      disabled={apply.isPending}
       blocked={automation.blocked}
       flush={flush}
       empty="No projects with a repository yet."
@@ -283,8 +289,8 @@ export function ReviewPrsProjects({
             label={`People in ${projectTitle(id)}`}
             people={peopleIn(scopes, id)}
             roster={roster}
-            onChange={(people) => save([peopleRowWrite(scopes, id, people)])}
-            onReset={hasOwnPeople(scopes, id) ? () => save([peopleResetWrite(id)]) : undefined}
+            onChange={(edit) => save(() => [peopleRowWrite(id, edit)])}
+            onReset={hasOwnPeople(scopes, id) ? () => save(() => [peopleResetWrite(id)]) : undefined}
           />
         ) : null
       }
@@ -293,7 +299,7 @@ export function ReviewPrsProjects({
           label="People in all projects"
           people={boardPeople(scopes)}
           roster={roster}
-          onChange={(people) => save([peopleBoardWrite(people)])}
+          onChange={(edit) => save(() => [peopleBoardWrite(edit)])}
         />
       }
     />

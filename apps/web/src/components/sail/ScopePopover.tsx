@@ -72,7 +72,7 @@ export function ScopePopover({
           <TooltipPopup>Sail settings</TooltipPopup>
         </Tooltip>
       </div>
-      {paused ? <PausedNotice disabled={resume.isPending} onResume={() => resume.mutate(false)} /> : null}
+      {paused ? <PausedNotice onResume={() => resume.mutate(false)} /> : null}
       {manages === "no" || manages === "unread" ? (
         <p className="px-0.5 text-2xs text-muted-foreground">
           Read only: {manages === "no" ? "this device can't" : "couldn't check whether this device can"} manage Cortex.

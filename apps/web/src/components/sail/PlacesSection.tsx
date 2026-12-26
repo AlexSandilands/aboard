@@ -23,14 +23,12 @@ function MachineSelect({
   label,
   follow,
   value,
-  disabled,
   onChange,
 }: {
   label: string;
   /** What following the project is called here. */
   follow: string;
   value: string | null;
-  disabled: boolean;
   onChange: (machineId: string | null) => void;
 }) {
   const machines = useSailMachines().data ?? NO_MACHINES;
@@ -50,7 +48,7 @@ function MachineSelect({
         if (next !== null && next !== current) onChange(next === PROJECTS_MACHINE ? null : next);
       }}
     >
-      <SelectTrigger size="sm" className={SETTINGS_TEXT_WIDTH} aria-label={label} disabled={disabled}>
+      <SelectTrigger size="sm" className={SETTINGS_TEXT_WIDTH} aria-label={label}>
         <SelectValue />
       </SelectTrigger>
       <SelectPopup>
@@ -102,7 +100,6 @@ export function PlacesSection({
                   label={`Orchestrate in ${title} runs on`}
                   follow="Project's machine"
                   value={place.picked}
-                  disabled={setPick.isPending}
                   onChange={(machineId) => setPick.mutate({ projectId: place.projectId, machineId })}
                 />
               ) : place.machineId === null && !place.any ? (
@@ -135,7 +132,6 @@ function ScheduleMachine({ custom }: { custom: CustomAutomation }) {
           label="Runs on"
           follow="Each project's machine"
           value={custom.machineId ?? null}
-          disabled={setMachine.isPending}
           onChange={(machineId) => setMachine.mutate(machineId)}
         />
       }

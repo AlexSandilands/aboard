@@ -110,4 +110,4 @@ Cards show the first three labels and `+N` for the rest.
 | `apps/web/src/components/labels/labels.logic.ts`            | Hashed hue, chip style, suggestions, `?labels=` parsing (tested)     |
 | `apps/web/src/components/labels/LabelChip.tsx`, `LabelsSection.tsx` | Chips, the colour picker, the panel's Labels section        |
 | `apps/web/src/components/board/BoardHeader.tsx`             | Label filter menu and active filter chips                            |
-| `apps/web/src/state/mutations.ts`                           | `useSetTaskLabels`, `useSetLabelColor`                               |
+| `apps/web/src/state/mutations.ts`                           | `useEditLabels`, `useSetLabelColor`                                  |

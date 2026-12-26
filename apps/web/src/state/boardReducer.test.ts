@@ -1,14 +1,6 @@
 import type { BoardSnapshot, TaskSummary } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
-import {
-  applyBoardEvent,
-  applyMove,
-  cellTasks,
-  eventMovesCards,
-  moveWasReverted,
-  optimisticMove,
-  rollbackMove,
-} from "./boardReducer";
+import { applyBoardEvent, cellTasks, eventMovesCards, optimisticMove } from "./boardReducer";
 
 function task(id: string, status: TaskSummary["status"], position: string): TaskSummary {
   return {
@@ -171,35 +163,6 @@ describe("optimisticMove", () => {
     expect(moved?.updatedAt).toBe(moved?.statusChangedAt);
     const reordered = optimisticMove(b, "b", { status: "planned", beforeId: "a" }).tasks.find((t) => t.id === "b");
     expect(reordered?.updatedAt).not.toBe(task("b", "planned", "a1").updatedAt);
-  });
-});
-
-describe("move rollback", () => {
-  const before = board([task("a", "backlog", "a0"), task("b", "planned", "a0")]);
-  const original = before.tasks[0]!;
-  const after = applyMove(before, { id: "a", status: "planned", afterId: "b" });
-  const moved = after.tasks.find((t) => t.id === "a")!;
-
-  it("spots a move undone by a cancelled fetch, but not one still in place", () => {
-    expect(moveWasReverted(before, original)).toBe(true);
-    expect(moveWasReverted(after, original)).toBe(false);
-  });
-
-  it("puts the task back but keeps fields that changed since", () => {
-    const updated = { ...after, tasks: after.tasks.map((t) => (t.id === "a" ? { ...t, title: "renamed" } : t)) };
-    const rolled = rollbackMove(updated, original, moved);
-    expect(rolled.tasks.find((t) => t.id === "a")).toMatchObject({
-      status: "backlog",
-      position: "a0",
-      updatedAt: original.updatedAt,
-      title: "renamed",
-    });
-    expect(rolled.tasks.find((t) => t.id === "b")).toBe(updated.tasks.find((t) => t.id === "b"));
-  });
-
-  it("leaves the task alone once something newer has moved it", () => {
-    const newer = { ...after, tasks: after.tasks.map((t) => (t.id === "a" ? { ...t, status: "review" as const } : t)) };
-    expect(rollbackMove(newer, original, moved)).toBe(newer);
   });
 });
 

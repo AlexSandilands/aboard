@@ -1,13 +1,13 @@
 import type { PlanPhase, PlanStep, StepStatus, TaskDetail } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
 import {
-  applyStepOrder,
   cycleStepStatus,
   isPhaseOpenByDefault,
   moveStepInOrder,
   patchStep,
   PHASE_DROP_PREFIX,
   placementOf,
+  placeStep,
   planInputFromOutline,
   railSegmentTone,
   samePlacement,
@@ -197,10 +197,46 @@ describe("optimistic patches", () => {
     expect(done.currentStep?.id).toBe("b1");
   });
 
-  it("applies a cross-phase order and updates phaseId", () => {
-    const next = applyStepOrder(base, moveStepInOrder(stepOrderOf(base.phases), "a2", "b1"));
+  const drop = (stepId: string, overId: string) =>
+    placementOf(moveStepInOrder(stepOrderOf(base.phases), stepId, overId), stepId)!;
+
+  it("puts a dropped step in another phase and updates phaseId", () => {
+    const next = placeStep(base, "a2", drop("a2", "b1"));
     expect(stepOrderOf(next.phases)).toEqual({ a: ["a1"], b: ["a2", "b1"] });
     expect(next.phases[1]!.steps[0]!.phaseId).toBe("b");
+    expect(placeStep(next, "a2", drop("a2", "b1"))).toEqual(next);
+  });
+
+  it("keeps the steps and phases that were added since the drop", () => {
+    const later = detail([
+      phase("a", [
+        ["a1", "done"],
+        ["a2", "todo"],
+        ["a3", "todo"],
+      ]),
+      phase("b", [
+        ["b0", "todo"],
+        ["b1", "todo"],
+        ["b2", "todo"],
+      ]),
+      phase("c", [["c1", "todo"]]),
+    ]);
+    expect(stepOrderOf(placeStep(later, "a2", drop("a2", "b1")).phases)).toEqual({
+      a: ["a1", "a3"],
+      b: ["b0", "a2", "b1", "b2"],
+      c: ["c1"],
+    });
+  });
+
+  it("puts a step among the ones there are when an earlier reorder was refused or a neighbour is gone", () => {
+    const neighbour = { phaseId: "a", beforeId: "b1", afterId: "a1" };
+    expect(stepOrderOf(placeStep(base, "a2", neighbour).phases)).toEqual({ a: ["a1", "a2"], b: ["b1"] });
+    expect(stepOrderOf(placeStep(base, "a1", { phaseId: "b", beforeId: "x", afterId: "y" }).phases)).toEqual({
+      a: ["a2"],
+      b: ["b1", "a1"],
+    });
+    expect(placeStep(base, "a1", { phaseId: "gone", beforeId: null, afterId: null })).toBe(base);
+    expect(placeStep(base, "gone", { phaseId: "a", beforeId: null, afterId: null })).toBe(base);
   });
 });
 
