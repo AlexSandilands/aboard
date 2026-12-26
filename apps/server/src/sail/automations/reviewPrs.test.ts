@@ -34,7 +34,8 @@ import {
   type RunnerResult,
 } from "../types.ts";
 import { RUN_SERVER_NAME } from "../../mcp/runTokens.ts";
-import { notMergeable, isPrLink } from "../mergeGate.ts";
+import { notMergeable, isPrLink, type PrLink } from "../mergeGate.ts";
+import { taskPrReviewsAtHead } from "../prReviewers.ts";
 import {
   REVIEW_ATTEMPTS,
   reviewThreadMessage,
@@ -490,6 +491,48 @@ describe("review PRs: triggers", () => {
     expect(runs()).toHaveLength(2);
     expect(requests[1]!.prompt).toContain("review round 2 of 3");
     expect(requests[1]!.label).toBe("Review PRs · PR #7 round 2");
+  });
+
+  it("reviews the same head again, whole, once the PR goes into another branch", async () => {
+    const { s, task, requests, setPr, pass, turnOn, runs, linkId } = setup();
+    turnOn();
+    setPr({ baseRef: "main" });
+    await pass();
+    expect(prReviewOutput(runs()[0]!)).toMatchObject({ headOid: SHA_A, baseRef: "main", handoff: "clean" });
+    const reviews = () => {
+      const link = s.tasks.summary(task.id).links.find((l) => l.id === linkId());
+      return taskPrReviewsAtHead(s, s.tasks.summary(task.id), runs(), link as PrLink);
+    };
+    expect(reviews().combined?.handoff).toBe("clean");
+
+    setPr({ baseRef: "develop" });
+    // The verdict was of another diff: nothing counts until the head is read again.
+    expect(reviews().combined).toBeNull();
+    await pass();
+    await pass();
+    expect(requests).toHaveLength(2);
+    expect(requests[1]!.prompt).toContain("review round 2 of 3");
+    expect(requests[1]!.prompt).toContain("the PR went into `main` then and goes into `develop` now");
+    expect(requests[1]!.prompt).toContain("read the whole diff again this round");
+    expect(prReviewOutput(runs()[0]!)).toMatchObject({ headOid: SHA_A, baseRef: "develop" });
+    expect(reviews().combined?.handoff).toBe("clean");
+  });
+
+  it("doesn't count a review that doesn't say what it was read against, on a task with a target branch", async () => {
+    const { s, task, requests, setPr, pass, turnOn, runs } = setup();
+    turnOn();
+    // As a review from before the base was kept.
+    setPr();
+    const link = () => s.tasks.summary(task.id).links.find((l) => l.kind === "pr") as PrLink;
+    const old = { ...link(), snapshot: { ...link().snapshot!, baseRef: "develop" } };
+    await pass();
+    expect(requests).toHaveLength(1);
+    const run = runs()[0]!;
+    const bare = { ...run, output: { ...run.output } };
+    delete bare.output.baseRef;
+    expect(taskPrReviewsAtHead(s, s.tasks.summary(task.id), [bare], old).combined?.handoff).toBe("clean");
+    const targeted = { ...s.tasks.summary(task.id), targetBranch: "develop" };
+    expect(taskPrReviewsAtHead(s, targeted, [bare], old).combined).toBeNull();
   });
 
   it("waits for a review that is still running, and skips it (no failure, no round) if the head moved meanwhile", async () => {

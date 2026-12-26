@@ -1,4 +1,4 @@
-import type { TaskLink } from "@repo/contracts";
+import { EPIC_BRANCH_PREFIX, type PrSnapshot, type TaskLink } from "@repo/contracts";
 import type { LinksService, SettingsService } from "../../services/types.ts";
 import { isHostWideError, toAppError, type GitHost } from "./gitHost.ts";
 import type { GitHosts } from "./gitHosts.ts";
@@ -85,6 +85,40 @@ export function createPrPoller(deps: {
     log.warn(`${tag(host)} ${label}: ${message}`);
   };
 
+  /**
+   * The snapshots with when the branch each PR merged into has itself merged into the default branch, which ends its
+   * task's "on <branch>" mark (contracts' `codeBranch`). Asked once per branch, and not again for a PR it is known of.
+   * An epic's own branch is left out: the epic's pull request says when that merged. A failed read is the next one's.
+   */
+  const withReachedDefault = async (
+    host: GitHost,
+    at: { host: string; repo: string },
+    read: readonly { link: RefPrLink; snapshot: PrSnapshot }[],
+  ): Promise<{ link: RefPrLink; snapshot: PrSnapshot }[]> => {
+    const asked = new Map<string, Promise<string[]>>();
+    const mergesOf = (branch: string): Promise<string[]> => {
+      const merges =
+        asked.get(branch) ??
+        host.mergesOf(at, branch).catch((error: unknown) => {
+          log.debug?.(`${tag(host)} couldn't read what ${branch} merged into: ${messageOf(error)}`);
+          return [];
+        });
+      asked.set(branch, merges);
+      return merges;
+    };
+    return Promise.all(
+      read.map(async ({ link, snapshot }) => {
+        const { state, baseRef, defaultBranch, mergedAt } = snapshot;
+        if (state !== "merged" || !baseRef || !defaultBranch || !mergedAt) return { link, snapshot };
+        if (baseRef === defaultBranch || baseRef.startsWith(EPIC_BRANCH_PREFIX)) return { link, snapshot };
+        const known = link.snapshot?.reachedDefaultAt;
+        const later = known ? [] : (await mergesOf(baseRef)).filter((m) => Date.parse(m) >= Date.parse(mergedAt));
+        const reached = known ?? later.sort((a, b) => Date.parse(a) - Date.parse(b))[0];
+        return { link, snapshot: reached ? { ...snapshot, reachedDefaultAt: reached } : snapshot };
+      }),
+    );
+  };
+
   /** Reads one batch of a repo's PRs and stores what came back. Per-PR failures are logged. */
   const pollBatch = async (host: GitHost, name: string, repo: string, links: readonly RefPrLink[]): Promise<void> => {
     const services = deps.services();
@@ -93,17 +127,21 @@ export function createPrPoller(deps: {
       repo,
       links.map((l) => l.ref.number),
     );
+    const read: { link: RefPrLink; snapshot: PrSnapshot }[] = [];
     links.forEach((link, i) => {
       const result = results[i];
       if (result && !("error" in result)) {
-        services.links.setSnapshot(link.id, result);
-        loggedErrors.delete(link.id);
-        failedAt.delete(link.id);
+        read.push({ link, snapshot: result });
         return;
       }
       failedAt.set(link.id, Date.now());
       logOnce(host, link.id, link.url, result?.error ?? "PR not found");
     });
+    for (const { link, snapshot } of await withReachedDefault(host, { host: name, repo }, read)) {
+      services.links.setSnapshot(link.id, snapshot);
+      loggedErrors.delete(link.id);
+      failedAt.delete(link.id);
+    }
   };
 
   /** Links being read now, so a poll, a panel opening and a new link never fetch one at once and race to store it. */
@@ -217,7 +255,9 @@ export function createPrPoller(deps: {
 
   /** Reads one link now and stores it, ending any back-off. Throws on failure. */
   const readOne = async (host: GitHost, link: RefPrLink): Promise<void> => {
-    deps.services().links.setSnapshot(link.id, await host.readSnapshot(link.ref));
+    const read = [{ link, snapshot: await host.readSnapshot(link.ref) }];
+    const [{ snapshot }] = (await withReachedDefault(host, link.ref, read)) as [(typeof read)[number]];
+    deps.services().links.setSnapshot(link.id, snapshot);
     loggedErrors.delete(link.id);
     // A read that worked ends any back-off, so an open panel polls the PR again.
     failedAt.delete(link.id);

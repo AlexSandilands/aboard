@@ -1,4 +1,4 @@
-import type { IntegrationMerge, TaskLink, TaskSummary } from "./schemas.ts";
+import type { IntegrationMerge, PrSnapshot, TaskLink, TaskSummary } from "./schemas.ts";
 
 /** Where every integration branch lives, so it reads as the epic's and never as a task's or Sail's own. */
 export const EPIC_BRANCH_PREFIX = "epic/";
@@ -13,6 +13,54 @@ export function epicBranchName(epic: { number: number; title: string }): string 
     .replace(/^-+|-+$/g, "");
   return `${EPIC_BRANCH_PREFIX}${epic.number}${slug ? `-${slug}` : ""}`;
 }
+
+/** The longest branch name taken: past it a ref no longer fits a file name on every system. */
+export const MAX_BRANCH_NAME = 200;
+
+/** What decided a task's target branch, in the order they are asked. */
+export type TargetSource = "task" | "epic" | "project" | "repository";
+
+export interface TaskTarget {
+  /** The branch; null for the repository's default, whose name only the git host knows for sure. */
+  branch: string | null;
+  source: TargetSource;
+  /** The board made the branch (`epic/…`), so it may make it again when it is gone. Any other has to exist already. */
+  boardMade: boolean;
+}
+
+/** What taskTarget reads of a task. Partial, as a prompt or a menu may know only part of one; what is missing isn't set. */
+export type TargetFields = Partial<
+  Pick<
+    TaskSummary,
+    "kind" | "manual" | "targetBranch" | "integrationBranch" | "integrationBranchAdopted" | "projectTargetBranch"
+  >
+>;
+
+/**
+ * The branch a task starts from, is reviewed against and goes into, and what decided it: its own target, else its epic's
+ * branch, else its project's default, else the repository's default branch. The one place that decides: everything
+ * that starts, reviews, completes or merges a task asks here (docs/features/github-prs.md#target-branches).
+ */
+export function taskTarget(task: TargetFields): TaskTarget {
+  // An epic has no work of its own, and nothing starts on a manual task.
+  if (task.kind !== "epic" && !task.manual) {
+    if (task.targetBranch) return { branch: task.targetBranch, source: "task", boardMade: false };
+    if (task.integrationBranch) {
+      return { branch: task.integrationBranch, source: "epic", boardMade: !task.integrationBranchAdopted };
+    }
+    if (task.projectTargetBranch) return { branch: task.projectTargetBranch, source: "project", boardMade: false };
+  }
+  return { branch: null, source: "repository", boardMade: false };
+}
+
+/** Whether a task's work goes into a branch somebody named, which has to exist and which no older runner knows of. */
+export const isNamedTarget = (target: TaskTarget): boolean => target.branch !== null && !target.boardMade;
+
+/** The branches others' work goes into, which are never the task's own though its links may name them. */
+export const basesOf = (task: TargetFields): Array<string | null> => [
+  task.integrationBranch ?? null,
+  taskTarget(task).branch,
+];
 
 type ChildLike = Pick<TaskSummary, "id" | "number" | "status" | "resolution" | "archivedAt" | "blockedBy">;
 
@@ -51,7 +99,10 @@ export function deliveryHintApplies(
  */
 export const SAIL_MERGE_EPIC_PRS = "merge_epic_prs";
 
-/** The start of the dedupe key of every run recording why a task can't merge into main by itself; it merges nothing. */
+/**
+ * The start of the dedupe key of every run recording why a flagged task can't merge by itself, into the default branch
+ * or its target; it merges nothing.
+ */
 export const MAIN_HOLD_KEY_PREFIX = "main-hold:";
 
 /**
@@ -61,14 +112,23 @@ export const MAIN_HOLD_KEY_PREFIX = "main-hold:";
  * main (or has no delivery chosen), and for anything that isn't an epic.
  */
 export function epicBranchMerge(
-  epic: Pick<TaskSummary, "kind" | "delivery" | "integrationBranch"> & { integrationMergedAt: string | null },
+  epic: Pick<TaskSummary, "kind" | "delivery" | "integrationBranch"> & {
+    integrationBranchAdopted?: boolean;
+    integrationMergedAt: string | null;
+  },
   links: readonly TaskLink[],
 ): IntegrationMerge | null {
   if (epic.kind !== "epic" || epic.delivery !== "integration" || !epic.integrationBranch) return null;
   const branch = epic.integrationBranch;
-  const prs = links.flatMap((l) => (l.kind === "pr" && l.ref && l.snapshot?.headRef === branch ? [l] : []));
-  const merged = prs.find((l) => l.snapshot?.state === "merged");
-  const shown = merged ?? prs[0];
+  // A fork's branch can have the same name, and isn't the epic's.
+  const prs = links.flatMap((l) =>
+    l.kind === "pr" && l.ref && l.snapshot?.headRef === branch && !l.snapshot.isCrossRepository ? [l] : [],
+  );
+  // A branch that existed already may have merged before the epic used it, and go on: its open pull request is what the
+  // epic's work goes in by.
+  const open = prs.find((l) => l.snapshot?.state === "open" || l.snapshot?.state === "draft");
+  const merged = epic.integrationBranchAdopted && open ? undefined : prs.find((l) => l.snapshot?.state === "merged");
+  const shown = merged ?? open ?? prs[0];
   const pr = shown?.ref ?? null;
   if (merged) return { merged: true, by: "pr", pr };
   if (epic.integrationMergedAt) return { merged: true, by: "manual", pr };
@@ -93,13 +153,42 @@ export function awaitingBranchMerge(task: Pick<TaskSummary, "integrationMerge" |
 /**
  * The epic's integration branch when a Done task's code is only there: the task merged into it and the epic's branch
  * hasn't merged into the default branch yet. Null for anything else (a task closed without being done, a task in an
- * epic delivered to main, or once the branch merged). `epic` is the task's parent, looked up by the caller.
+ * epic delivered to main or with a target of its own, or once the branch merged). `epic` is the task's parent, looked
+ * up by the caller.
  */
 export function unmergedEpicBranch(
-  task: Pick<TaskSummary, "kind" | "status" | "resolution" | "integrationBranch">,
+  task: Pick<TaskSummary, "kind" | "status" | "resolution" | "integrationBranch"> & TargetFields,
   epic: Pick<TaskSummary, "integrationMerge"> | null | undefined,
 ): string | null {
-  if (task.kind === "epic" || task.status !== "done" || task.resolution !== null || !task.integrationBranch)
-    return null;
-  return epic?.integrationMerge?.merged === false ? task.integrationBranch : null;
+  if (task.kind === "epic" || task.status !== "done" || task.resolution !== null) return null;
+  const target = taskTarget(task);
+  return target.source === "epic" && epic?.integrationMerge?.merged === false ? target.branch : null;
+}
+
+/**
+ * The target somebody named for a Done task (its own, or its project's) while its work is only there: its last pull
+ * request merged into that branch, and no pull request has taken the branch into the default one since.
+ */
+function unmergedTargetBranch(
+  task: Pick<TaskSummary, "kind" | "status" | "resolution"> & Partial<Pick<TaskSummary, "links">> & TargetFields,
+): string | null {
+  if (task.status !== "done" || task.resolution !== null) return null;
+  const { source } = taskTarget(task);
+  if (source !== "task" && source !== "project") return null;
+  const merged = (task.links ?? []).flatMap((l) =>
+    l.kind === "pr" && l.snapshot?.state === "merged" ? [l.snapshot] : [],
+  );
+  const timeOf = (pr: PrSnapshot) => (pr.mergedAt ? Date.parse(pr.mergedAt) : 0);
+  const last = merged.reduce<PrSnapshot | null>((a, b) => (a && timeOf(a) > timeOf(b) ? a : b), null);
+  // Without the default branch's name (a snapshot from before it was read) there is nothing to compare with.
+  if (!last?.baseRef || !last.defaultBranch || last.baseRef === last.defaultBranch) return null;
+  return last.reachedDefaultAt ? null : last.baseRef;
+}
+
+/** The branch a Done task's code is on while it isn't on the default branch, its epic's or its own target; else null. */
+export function codeBranch(
+  task: Parameters<typeof unmergedEpicBranch>[0] & Parameters<typeof unmergedTargetBranch>[0],
+  epic: Parameters<typeof unmergedEpicBranch>[1],
+): string | null {
+  return unmergedEpicBranch(task, epic) ?? unmergedTargetBranch(task);
 }

@@ -23,9 +23,12 @@ describe("mergeTargetsInfo", () => {
       task(8, { autoMerge: true, status: "done" }),
       task(10, { autoMerge: true, archivedAt: "2026-01-01" }),
       task(11),
+      task(12, { autoMerge: true, targetBranch: "develop" }),
+      task(13, { autoMerge: true, projectTargetBranch: "develop" }),
     ]);
     expect(info.epics).toEqual([{ number: 5, title: "Checkout", branch: "epic/5-checkout" }]);
     expect(info.flagged.map((t) => t.number)).toEqual([4, 9]);
+    expect(info.targeted.map((t) => t.number)).toEqual([12, 13]);
   });
 });
 
@@ -39,11 +42,11 @@ describe("the statuses", () => {
   });
 
   it("says one fact for each target", () => {
-    expect(epicsStatus({ epics: [], flagged: [] })).toBe("No epic uses one yet");
-    expect(epicsStatus({ epics: [{ number: 5, title: "Checkout", branch: "epic/5" }], flagged: [] })).toBe(
-      "1 epic: #5 Checkout",
-    );
-    expect(flaggedStatus({ epics: [], flagged: [] })).toBe("No task is flagged Auto-merge");
-    expect(flaggedStatus({ epics: [], flagged: items.slice(0, 2) })).toBe("2 flagged: #1 T1 and #2 T2");
+    expect(epicsStatus({ epics: [], targeted: [], flagged: [] })).toBe("No epic uses one yet");
+    expect(
+      epicsStatus({ epics: [{ number: 5, title: "Checkout", branch: "epic/5" }], targeted: [], flagged: [] }),
+    ).toBe("1 epic: #5 Checkout");
+    expect(flaggedStatus([])).toBe("No task that goes there is flagged Auto-merge");
+    expect(flaggedStatus(items.slice(0, 2))).toBe("2 flagged: #1 T1 and #2 T2");
   });
 });

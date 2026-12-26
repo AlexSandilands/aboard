@@ -1,4 +1,11 @@
-import { pickMachine, READING_STALE_AFTER_MS, type MachinePick, type PickCandidate } from "@repo/contracts";
+import {
+  pickMachine,
+  READING_STALE_AFTER_MS,
+  taskTarget,
+  type MachinePick,
+  type PickCandidate,
+  type TaskTarget,
+} from "@repo/contracts";
 import { machineRoomOf } from "../../sail/capacity.ts";
 import type { Services } from "../../services/types.ts";
 import type { FleetIntegration } from "./index.ts";
@@ -20,7 +27,9 @@ export function pickCandidates(
   now: Date,
   roomOf?: (machineId: string) => number,
 ): PickCandidate[] {
-  const project = services.projects.get(services.tasks.summary(taskId).projectId);
+  const task = services.tasks.summary(taskId);
+  const project = services.projects.get(task.projectId);
+  const target = taskTarget(task);
   const lettingGo = new Set(services.holds.stillToTell(taskId));
   return services.fleet.list().map((machine) => {
     const { id, name } = machine;
@@ -30,7 +39,7 @@ export function pickCandidates(
     return {
       id,
       name,
-      wait: waitOf(services, fleet, taskId, id, name, project, lettingGo),
+      wait: waitOf(fleet, id, name, project, target, lettingGo),
       freeSlots: Math.max(0, Math.min(room, saidFree(load, base.pending + Math.max(0, base.room - room)))),
       load,
       alwaysOn: services.fleet.alwaysOn(id, now),
@@ -49,15 +58,14 @@ function saidFree(load: ReturnType<PickFleet["reading"]>, given: number): number
 }
 
 function waitOf(
-  services: Services,
   fleet: PickFleet,
-  taskId: string,
   machineId: string,
   name: string,
   project: ReturnType<Services["projects"]["get"]>,
+  target: TaskTarget,
   lettingGo: ReadonlySet<string>,
 ): { detail: string } | null {
-  const wait = fleet.waitFor(machineId, project);
+  const wait = fleet.waitFor(machineId, project, undefined, target);
   if (wait) return wait;
   // As canTakeNow asks of a pinned task: a hand-over would only be refused.
   if (fleet.can(machineId, "sail") === null) return { detail: `${name} hasn't said yet what it can do` };

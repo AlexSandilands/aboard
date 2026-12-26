@@ -4,6 +4,9 @@ import {
   SAIL_REVIEW_PRS,
   checksWait,
   clockTime,
+  awaitsGo,
+  isOfRepository,
+  isUnapproved,
   reviewsTaskPrs,
   reviewIsInProgress,
   type SailRun,
@@ -11,13 +14,16 @@ import {
   type PrRef,
   type TaskLink,
   type TaskSummary,
+  isNamedTarget,
+  taskLabel,
+  taskTarget,
 } from "@repo/contracts";
 import { describeUnresolved } from "../integrations/git/prMerge.ts";
 import type { Services } from "../services/types.ts";
 import { reviewerAtHeadLabel, taskPrReviewsAtHead } from "./prReviewers.ts";
 
-// The gate every board-made merge passes: Sail's into an epic's branch (automations/mergeEpicPrs.ts) and
-// merge_task_pr's into the default branch (mcp/tools/merge.ts).
+// The gate every board-made merge passes: Sail's into an epic's branch (automations/mergeEpicPrs.ts), and a flagged
+// task's into its target branch or the default one (automations/mergeIntoMain.ts, merge_task_pr in mcp/tools/merge.ts).
 
 export type PrLink = Extract<TaskLink, { kind: "pr" }> & { ref: PrRef };
 
@@ -80,8 +86,31 @@ const reviewPrsOn = (services: Services, task: TaskSummary): boolean => {
 };
 
 /**
+ * Why a PR of another repository than its task's project isn't merged: the project says which branch the task goes into
+ * and whether Into main is on, and it says so of its own repository only. A task moved to another project keeps its PR.
+ * A project with no repository, as General is, says nothing of any: the settings it goes by are the whole board's, which
+ * the PR's own project may have switched off. Nor does the remote its folder on a machine has gained count before the
+ * project is keyed by it: any agent there can add one, and the address may be another project's.
+ */
+export function inOtherRepository(services: Services, task: TaskSummary, link: PrLink): string | null {
+  const { title, repository, onMachine } = services.projects.get(task.projectId);
+  if (repository && isOfRepository(link.ref, repository)) return null;
+  const where = `PR #${link.ref.number} is in ${link.ref.host}/${link.ref.repo}`;
+  const move = "Move the task to the project of the PR's repository";
+  if (repository) {
+    // A PR linked before a rename keeps the old address, and one linked after has the new: either side may be behind.
+    return `${where}, but the task's project is ${repository}. ${move}. If the repository was renamed, change the project's address in Settings, or link the PR again by its new address`;
+  }
+  const orAddress = onMachine ? ", or give this one that address in Settings" : "";
+  return `${where}, but the task's project, ${title}, has no repository. ${move}${orAddress}`;
+}
+
+/**
  * Why a task's PR can't be merged into `branch` yet, or null when it can. The same rules decide the candidates and
  * re-check them before the merge:
+ * - the owner approved the task: an agent may have chosen the branch it goes into, or moved it here itself. What an agent
+ *   writes in the plan once work has begun takes no approval back, but it can't change the branch any more;
+ * - the PR is of the project's own repository, whose branch and switches these are;
  * - the task is In Review and its PR is open (not a draft), into the branch, at a known head;
  * - its local review loop is over: no round pending, running or stalled, no blocking or major finding open;
  * - Review PRs, when it is on for the task, reviewed this head and found nothing at or above the fix threshold;
@@ -90,7 +119,8 @@ const reviewPrsOn = (services: Services, task: TaskSummary): boolean => {
  *   moment after a push): 10 minutes, or 1 in a repository known to have no CI (`checksWait`), and GitHub says it merges cleanly. With required checks, `checks` is their verdict
  *   alone (an optional check that is still running or failing is in `optionalChecks` and doesn't hold a merge back,
  *   as in GitHub's merge box); with none required, every check counts. GitHub's own `mergeState` backs that up: blocked
- *   (a required check not reported yet, say) holds the merge back unless it is only a required review.
+ *   (a required check not reported yet, say) holds the merge back unless it is only a required review;
+ * - a branch somebody named isn't another open task's own.
  */
 export function notMergeable(
   services: Services,
@@ -102,9 +132,17 @@ export function notMergeable(
 ): string | null {
   const snapshot = link.snapshot;
   if (task.kind === "epic" || task.archivedAt !== null) return "it isn't an open task";
+  if (isUnapproved(task)) {
+    return awaitsGo(task.gate?.approval)
+      ? "the task waits for the user's go, which turning Sail on for it gives"
+      : "the task waits for the user's approval";
+  }
+  const elsewhere = inOtherRepository(services, task, link);
+  if (elsewhere) return elsewhere;
   if (task.status !== "review") return "it isn't in Review";
   if (!snapshot || snapshot.state !== "open") return `PR #${link.ref.number} isn't open and ready for review`;
   if (snapshot.baseRef !== branch) return `PR #${link.ref.number} doesn't target ${branch}`;
+  if (snapshot.baseRefGone) return `${branch}, the branch PR #${link.ref.number} goes into, was deleted`;
   if (!snapshot.headOid) return `PR #${link.ref.number} has no head commit yet`;
   if (task.review) {
     if (reviewIsInProgress(task.review, services.reviews.effectiveAutoReview(task.id))) {
@@ -124,7 +162,7 @@ export function notMergeable(
   if (reviewPrsOn(services, task)) {
     // Every reviewer still in the loop must have reviewed this head and found nothing: one that failed or stopped
     // keeps it shut, so code never goes through unreviewed.
-    const at = taskPrReviewsAtHead(services, task, runs, link.id, snapshot.headOid);
+    const at = taskPrReviewsAtHead(services, task, runs, link);
     const several = at.reviewers.length > 1;
     const names = (list: typeof at.reviewers) =>
       list.map((r) => reviewerAtHeadLabel(r) ?? `reviewer ${r.slot.id}`).join(", ");
@@ -165,6 +203,11 @@ export function notMergeable(
     return snapshot.mergeable === "conflicting"
       ? `PR #${link.ref.number} conflicts with ${branch}`
       : "GitHub hasn't said it merges cleanly yet";
+  }
+  // Checked as the target was set too, but the branch may have become another task's since.
+  if (isNamedTarget(taskTarget(task))) {
+    const other = services.tasks.taskOnBranch(branch, task.projectId);
+    if (other) return `${branch} is the branch ${taskLabel(other)}'s own work is on, and that task is still open`;
   }
   return null;
 }

@@ -26,11 +26,12 @@ import {
   parsePlanMarkdown,
   selfLinkLookups,
   SUGGESTED_MODEL_REASON_MAX,
+  TargetBranchName,
   type Project,
   type TaskDetail,
   type LogbookEntry,
   type TaskSummary,
-  unmergedEpicBranch,
+  codeBranch,
 } from "@repo/contracts";
 import { currentRequester } from "../services/requester.ts";
 import { machineLine } from "./machineNames.ts";
@@ -196,11 +197,24 @@ export const sailField = z
 export const autoMergeField = z
   .enum(["default", "on", "off"])
   .describe(
-    "Whether this task's pull request may be merged into the default branch without the user once it is reviewed and " +
-      "green: by merge_task_pr, or by Sail's Merge ready PRs where the user has switched on its Into main. " +
+    "Whether this task's pull request may be merged into its target branch without the user once it is reviewed and " +
+      "green: by merge_task_pr, or by Sail's Merge ready PRs, which merges into the default branch only where the user " +
+      "has also switched on its Into main. " +
       "on: allow it. default and off: it never merges, and the user merges it. Set it only when the user has said so; " +
       "ask first, never on your own.",
   );
+
+export const targetBranchField = TargetBranchName.describe(
+  "The branch the task starts from and its pull request goes into, when that isn't where its epic or its project already " +
+    "sends it (get_task's Delivery or Target line says where that is; without one it is the repository's default branch). It must exist on the git host: the board makes none for a task. Set it when " +
+    "the user names one, or while planning when the work belongs on a branch that already exists; it isn't for the task's own new " +
+    "branch, nor for another open task's (use blockedBy). Once the task has started only the user can change it, on the board.",
+);
+
+export const deliveryBranchField = TargetBranchName.describe(
+  "With delivery integration: a branch that already exists to deliver the epic through, instead of one the board " +
+    "makes. The tasks start from it and go into it. The board uses it as it is and never deletes it. Not the default branch. Set it only when the user has named it.",
+);
 
 export const dueDateField = DueDate.describe(
   "The due date as YYYY-MM-DD, with no time or timezone. Set it only when the user gives you a date; never invent one. " +
@@ -226,7 +240,7 @@ export const deliveryField = z
   .enum(["main", "integration"])
   .describe(
     "How the epic's tasks are delivered. main: each task opens a pull request to the default branch and the user " +
-      "merges it. integration: the board makes the branch epic/<number>-<slug> on origin; the tasks start from it " +
+      "merges it. integration: the board makes the branch epic/<number>-<slug> on origin, or uses the one deliveryBranch names; the tasks start from it " +
       "and open their pull requests against it, Sail merges each one there once it is reviewed and green, and " +
       "the user merges the epic's own pull request into the default branch; the epic stays in Review after its " +
       "tasks are done until that branch has merged. Set it only after the user has chosen; " +
@@ -832,14 +846,15 @@ export const planInputFields = {
   suggestedModel: suggestedModelField.optional(),
 };
 
-/** The epic's integration branch while a Done task's code is only there (see unmergedEpicBranch), for a follow-up. */
-export function epicBranchOf(services: Services, task: TaskSummary): string | null {
-  if (!task.parent || !task.integrationBranch) return null;
+/** The branch a Done task's code is on while it isn't on the default one (contracts' `codeBranch`), for a follow-up. */
+export function codeBranchOf(services: Services, task: TaskSummary): string | null {
+  let epic: TaskSummary | null = null;
   try {
-    return unmergedEpicBranch(task, services.tasks.summary(task.parent.id));
+    if (task.parent) epic = services.tasks.summary(task.parent.id);
   } catch {
-    return null;
+    // An epic gone meanwhile has no branch to tell of.
   }
+  return codeBranch(task, epic);
 }
 
 /** What a tool called through one of this server's MCP endpoints answered, as a machine is sent it. */

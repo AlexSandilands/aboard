@@ -1,4 +1,4 @@
-import type { TaskApproval, TaskGate, TaskOrigin } from "@repo/contracts";
+import type { TaskApproval, TaskGate, TaskOrigin, TaskStatus } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
 import { gateNotice } from "./gate.logic";
 
@@ -13,7 +13,7 @@ const origin = (over: Partial<TaskOrigin> = {}): TaskOrigin => ({
 const owner = origin({ kind: "owner", id: "d0", name: "Browser" });
 const notice = (
   gate: TaskGate | undefined,
-  over: { kind?: "task" | "epic"; manual?: boolean; sail?: boolean | null; status?: "backlog" | "planned" } = {},
+  over: { kind?: "task" | "epic"; manual?: boolean; sail?: boolean | null; status?: TaskStatus } = {},
 ) => gateNotice({ kind: "task", manual: false, ...over, ...(gate ? { gate } : {}) });
 const approval = (how: TaskApproval["how"], by: TaskApproval["by"] = null): TaskApproval => ({
   how,
@@ -51,12 +51,36 @@ describe("gateNotice", () => {
     expect(notice(waiting, { sail: false, status: "backlog" })?.text).toContain("move it to Planned");
   });
 
+  it("says that a task an agent took past Planned isn't merged either, and how to allow it", () => {
+    const waiting = { origin: origin(), approval: null, needed: true, version: "v1" };
+    expect(notice(waiting, { status: "review" })?.text).toBe(
+      "Added by the agent or app laptop. Nothing starts on it, and Sail doesn't merge it, until you approve it: turn " +
+        "on “start it” below, or start a thread from the hand-off menu.",
+    );
+    const engine = origin({ kind: "runner", id: "m1", name: "engine" });
+    const trust = { machineId: "m1", deviceId: "dv1", level: "trusted" as const };
+    const trusted = {
+      origin: engine,
+      approval: { ...approval("trusted", engine), trust },
+      needed: false,
+      version: "v1",
+    };
+    expect(notice(trusted, { status: "review" })).toMatchObject({
+      go: "Nothing starts on it, and Sail doesn't merge it, until you turn on “start it” below or start a thread from the hand-off menu.",
+    });
+    expect(notice(trusted, { status: "review", sail: true })).toMatchObject({
+      go: expect.stringContaining("until you turn “start it” off and on again"),
+    });
+    expect(notice(trusted, { status: "done" })).toMatchObject({ go: null });
+  });
+
   it("says how and when an approved one was approved", () => {
     const claude = origin({ kind: "connector", id: "d2", name: "Claude" });
     expect(notice({ origin: claude, approval: approval("spoken", claude), needed: false, version: null })).toEqual({
       needed: false,
       text: "Added by the connector Claude. Approved by you, with a spoken yes to Claude",
       at: AT,
+      go: null,
     });
     const text = (from: TaskGate["origin"], how: TaskApproval["how"]) =>
       notice({ origin: from, approval: approval(how), needed: false, version: null })?.text;
@@ -79,14 +103,15 @@ describe("gateNotice", () => {
         },
         needed: false,
         version: null,
-      })?.text;
-    expect(trusted("trusted")).toBe(
-      "Added by an agent on engine. Approved because you trust engine. Nothing starts on it until you move it to " +
-        "Planned or start a thread from the hand-off menu.",
-    );
-    expect(trusted("full")).toBe(
-      "Added by an agent on engine. Approved because you let tasks from engine start by themselves",
-    );
+      });
+    expect(trusted("trusted")).toMatchObject({
+      text: "Added by an agent on engine. Approved because you trust engine",
+      go: "Nothing starts on it until you move it to Planned or start a thread from the hand-off menu.",
+    });
+    expect(trusted("full")).toMatchObject({
+      text: "Added by an agent on engine. Approved because you let tasks from engine start by themselves",
+      go: null,
+    });
   });
 
   it("says nothing for a task with no gate, or one the gate doesn't hold", () => {

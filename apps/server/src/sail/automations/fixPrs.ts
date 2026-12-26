@@ -1058,7 +1058,7 @@ export const fixPrs = defineAutomation({
             }
           }
           const active = activeTriggers(snapshot, config, {
-            review: taskPrReviewsAtHead(services, task, reviews, link.id, snapshot.headOid).combined,
+            review: taskPrReviewsAtHead(services, task, reviews, link).combined,
             ownReviewIds,
             sinceComment: newestHandled(handled, "comments"),
             sinceSummary: newestHandled(handled, "summary"),

@@ -18,6 +18,8 @@ import {
   type SailPlace,
   type SailWork,
   type WorkWait,
+  taskTarget,
+  type TaskTarget,
 } from "@repo/contracts";
 import { machineRoomOf } from "../../sail/capacity.ts";
 import { machineAgentsFull } from "../../sail/limits.ts";
@@ -48,8 +50,10 @@ export function machineWorkWait(
   needsAgent: boolean,
   /** The providers it can run on; those the board has in use when absent. */
   providers?: readonly ProviderId[],
+  /** The target branch of the task the run is for. */
+  target?: TaskTarget,
 ): WorkWait | null {
-  const wait = fleet.waitFor(machineId, services.projects.get(projectId), providers);
+  const wait = fleet.waitFor(machineId, services.projects.get(projectId), providers, target);
   if (wait && (needsAgent || !FOR_AGENTS.has(wait.reason))) {
     if (wait.reason !== "signed-out" || !providers) return wait;
     // Another agent may well be signed in there: these are the ones it can run on.
@@ -90,6 +94,7 @@ export function workPickCandidates(
   needsAgent: boolean,
   now: Date,
   providers?: readonly ProviderId[],
+  target?: TaskTarget,
 ): PickCandidate[] {
   return services.fleet.list().map(({ id, name }) => {
     const load = fleet.reading(id);
@@ -100,7 +105,7 @@ export function workPickCandidates(
       id,
       name,
       wait:
-        machineWorkWait(services, fleet, id, projectId, needsAgent, providers) ??
+        machineWorkWait(services, fleet, id, projectId, needsAgent, providers, target) ??
         (full ? { detail: `${name} has no free slot` } : null),
       freeSlots: needsAgent ? Math.max(0, Math.min(room, said ?? Number.POSITIVE_INFINITY)) : 1,
       load,
@@ -121,11 +126,12 @@ export function pickForWork(
   needsAgent: boolean,
   now: Date,
   automation?: string,
+  target?: TaskTarget,
 ): MachinePick {
   const held = heldTo(services, automation, projectId);
-  const candidates = workPickCandidates(services, fleet, projectId, needsAgent, now, held);
+  const candidates = workPickCandidates(services, fleet, projectId, needsAgent, now, held, target);
   const works = (machineId: string, provider: ProviderId) =>
-    machineWorkWait(services, fleet, machineId, projectId, true, [provider]) === null;
+    machineWorkWait(services, fleet, machineId, projectId, true, [provider], target) === null;
   const rank = needsAgent && automation ? mcpRankOf(services, automation, projectId, works) : null;
   if (rank) {
     const ranked = candidates.flatMap((candidate) => {
@@ -169,14 +175,15 @@ function machineFor(
   needsAgent: boolean,
   now: Date,
   automation?: string,
+  target?: TaskTarget,
 ): WorkMachine {
   if (choice.machineId) {
     const held = heldTo(services, automation, projectId);
-    const wait = machineWorkWait(services, fleet, choice.machineId, projectId, needsAgent, held);
+    const wait = machineWorkWait(services, fleet, choice.machineId, projectId, needsAgent, held, target);
     return wait ? { machine: null, wait } : { machine: named(services, choice.machineId), wait: null };
   }
   if (choice.any) {
-    const pick = pickForWork(services, fleet, projectId, needsAgent, now, automation);
+    const pick = pickForWork(services, fleet, projectId, needsAgent, now, automation, target);
     return pick.machineId
       ? { machine: named(services, pick.machineId), wait: null }
       : { machine: null, wait: { reason: "none-free", detail: pick.reason } };
@@ -230,13 +237,14 @@ export function taskWorkMachine(
   automation?: string,
 ): WorkMachine {
   const task = services.tasks.summary(taskId);
+  const target = taskTarget(task);
   const early = folderWait(services, task.projectId);
   if (early) return { machine: null, wait: early };
   // A folder on a machine is worked on there only, whatever the task ran on before it was pointed there.
   const { onMachine } = services.projects.get(task.projectId);
   if (onMachine) {
     const there = { machineId: onMachine.machineId, any: false };
-    return machineFor(services, fleet, there, task.projectId, needsAgent, now, automation);
+    return machineFor(services, fleet, there, task.projectId, needsAgent, now, automation, target);
   }
   const where = taskRunsOn(services, taskId);
   const ranOn = task.ranOn?.machineId;
@@ -245,7 +253,7 @@ export function taskWorkMachine(
     where.source === "task" || !known(ranOn)
       ? { machineId: where.machineId, any: where.any }
       : { machineId: ranOn, any: false };
-  return machineFor(services, fleet, choice, task.projectId, needsAgent, now, automation);
+  return machineFor(services, fleet, choice, task.projectId, needsAgent, now, automation, target);
 }
 
 /** Where an automation's work in a project runs, and why it doesn't now. */

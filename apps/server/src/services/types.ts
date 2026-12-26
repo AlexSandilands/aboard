@@ -50,6 +50,7 @@ import type {
   UpdateProjectInput,
   UpdateSettingsInput,
   UpdateTaskInput,
+  TaskRef,
 } from "@repo/contracts";
 import type { ImportRecord } from "../db/repos/imports.ts";
 import type { ReviewRecord } from "../db/repos/reviews.ts";
@@ -320,13 +321,26 @@ export interface TasksService {
    * archived, closed, flagged for Sail or a priority), or null once it is an epic (or already was one).
    */
   makeEpic(id: string, actor: string): string | null;
-  update(id: string, input: UpdateTaskInput, actor: string): TaskDetail;
+  /** The open task whose own work is on the branch, in any project of the repository (services/targets.ts). */
+  taskOnBranch(branch: string, projectId: string): TaskRef | null;
   /**
-   * Sets an epic's delivery. `integration` needs the branch, which the caller has already created on origin (see
-   * Integrations.setEpicDelivery). Going back to `main` is refused once one of the epic's tasks has started, since its
-   * branch and pull request already target the integration branch.
+   * `byUser`: the owner at a browser asks. Only they change where a started task's work goes, so every other caller
+   * leaves it out. A `targetBranch` has been asked of the git host by the caller (Integrations.checkTargetBranch).
    */
-  setDelivery(id: string, delivery: EpicDelivery, branch: string | null, actor: string): TaskDetail;
+  update(id: string, input: UpdateTaskInput, actor: string, opts?: { byUser?: boolean }): TaskDetail;
+  /**
+   * Sets an epic's delivery. `integration` needs the branch, which the caller has already created on origin, or, for
+   * one the epic takes as it is (`adopted`), found there (see Integrations.setEpicDelivery). Going back to `main`, or to
+   * another branch, is refused once one of the epic's tasks has started, since its branch and pull request already target
+   * the integration branch. `byUser` as for `update`.
+   */
+  setDelivery(
+    id: string,
+    delivery: EpicDelivery,
+    branch: string | null,
+    actor: string,
+    opts?: { adopted?: boolean; byUser?: boolean },
+  ): TaskDetail;
   /**
    * Sets where the task runs (contracts runOn.ts): a connected machine's id, `here`, or null to follow its project.
    * Only the user sets it. Refused (CONFLICT) once the task has started or while a machine holds it, and

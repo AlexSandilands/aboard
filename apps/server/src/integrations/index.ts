@@ -32,10 +32,12 @@ import {
   tmuxAttachCommand,
   type TaskSummary,
   type LinkStatusReply,
+  taskTarget,
 } from "@repo/contracts";
 import { joinAddressOf } from "../http/addresses.ts";
 import { createWorktreeCleanup } from "../sail/cleanup.ts";
-import { ensureEpicBranch } from "../sail/epicBranch.ts";
+import { assertTargetName, targetFrom } from "../services/targets.ts";
+import { ensureEpicBranch, goneFromOrigin } from "../sail/epicBranch.ts";
 import { createSailEngine } from "../sail/engine.ts";
 import { createSailRunner } from "../sail/actions.ts";
 import type { Runner } from "../sail/types.ts";
@@ -49,7 +51,7 @@ import { defaultRunGit } from "./backup/backup.ts";
 import { createTaskStopper } from "./agents/stopTask.ts";
 import { createBucketIntegration } from "./bucket/index.ts";
 import { createBucketStore } from "./bucket/s3.ts";
-import { toAppError } from "./git/gitHost.ts";
+import { toAppError, type GitHost, type RepoAt } from "./git/gitHost.ts";
 import { createGitHosts, gitHostActions, gitHostIssues } from "./git/gitHosts.ts";
 import { createGithubApp, githubRepositories, projectWanting } from "./git/githubApp.ts";
 import { createGithubHost } from "./git/githubHost.ts";
@@ -497,19 +499,24 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
       ...(overrides.log ? { log: overrides.log } : {}),
     });
   /**
-   * On a runner, a task in an epic delivered through an integration branch starts from that branch, made on origin
-   * with this machine's own login when it isn't there yet: the board made it when the epic was set up, but it may
-   * since have been deleted, and the board may be off.
+   * On a runner, readies the branch a task goes into (its target) before work on it starts. An epic's branch the board
+   * made is made again on origin, with this machine's own login, when it has since been deleted. The board makes no
+   * other: with `starts` (the work starts from it), one that is gone refuses the start, as a worktree would come from
+   * this clone's old copy of it, or from the wrong branch.
    */
-  const ensureEpicBranchHere = async (taskId: string | null): Promise<void> => {
-    if (taskId) await ensureEpicBranchOf(deps.services().tasks.summary(taskId));
-  };
-  /** The same for a task read from what came with its run: a Cortex's, which this machine keeps no copy of. */
-  const ensureEpicBranchOf = async (task: TaskSummary): Promise<void> => {
-    const s = deps.services();
-    const root = s.projects.get(task.projectId).workspaceRoot;
-    if (task.kind === "epic" || !task.integrationBranch || !root) return;
-    await ensureEpicBranch(overrides.sailGit ?? defaultRunGit, root, task.integrationBranch);
+  const readyTarget = async (task: TaskSummary, starts: boolean): Promise<void> => {
+    const root = deps.services().projects.get(task.projectId).workspaceRoot;
+    const target = taskTarget(task);
+    if (!target.branch || !root) return;
+    const git = overrides.sailGit ?? defaultRunGit;
+    if (target.boardMade) await ensureEpicBranch(git, root, target.branch);
+    else if (starts && (await goneFromOrigin(git, root, target.branch))) {
+      throw new AppError(
+        "CONFLICT",
+        `${taskLabel(task)} can't start: ${target.branch}, ${targetFrom(target)}, isn't on origin any more. ` +
+          "Push it again, or choose another target branch",
+      );
+    }
   };
   // Built with the runner host below; only called once a run starts.
   const t3Blocker = createT3Blocker({
@@ -566,7 +573,8 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
   const runner: Runner = isRunner
     ? {
         async start(request, update) {
-          await ensureEpicBranchHere(request.run.taskId);
+          const { taskId } = request.run;
+          if (taskId) await readyTarget(deps.services().tasks.summary(taskId), Boolean(request.workspace?.prBase));
           return machineStarts.start(request, update);
         },
       }
@@ -971,7 +979,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
       },
       // A task's work Cortex sent starts only under a grant it asks for over the connection open then (ADR 0048).
       leases: (job, signal) => startLeaseFor(leaseDeps, job, signal),
-      ensureEpicBranch: ensureEpicBranchOf,
+      readyTarget,
       // The session's state follows its run, which ended without the harness's files changing.
       runEnded: refreshSession,
       runShell: overrides.runShell ?? runShellCommand,
@@ -1064,6 +1072,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
       runGit: overrides.sailGit ?? defaultRunGit,
       worktreesDir: deps.config.worktreesDir,
       machine: thisMachine,
+      readyTarget,
       linker: carriedLinker,
       detached: {
         platform: overrides.detachedSessions?.platform ?? process.platform,
@@ -1081,6 +1090,40 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     }),
   };
   let started = false;
+  /** The project's repository and the git host serving it, signed in; `what` is what they are asked for. */
+  const repositoryHost = async (projectId: string, what: string): Promise<{ at: RepoAt; host: GitHost }> => {
+    const project = deps.services().projects.get(projectId);
+    const at = project.repository ? repositoryAt(project.repository) : null;
+    if (!at) {
+      throw new AppError(
+        "VALIDATION",
+        `${project.title} has no repository address, so there is no repository to look for ${what} in`,
+      );
+    }
+    const host = await hosts.resolve(at.host);
+    if (!host) throw new AppError("VALIDATION", `No git host this server knows serves ${at.host}`);
+    return { at, host };
+  };
+  /** Refuses a branch the host doesn't have now, and one it can't answer for: nobody would know until work started. */
+  const existingBranch = async (
+    host: GitHost,
+    at: RepoAt,
+    branch: string,
+  ): Promise<{ defaultBranch: string | null }> => {
+    let found: Awaited<ReturnType<GitHost["findBranch"]>>;
+    try {
+      found = await host.findBranch(at, branch);
+    } catch (error) {
+      throw toAppError(error, `Couldn't check that ${at.repo} has a branch ${branch}: `);
+    }
+    if (!found.exists) {
+      throw new AppError(
+        "VALIDATION",
+        `${at.repo} has no branch ${branch} on ${host.definition.label}. Push it first, or choose one that exists`,
+      );
+    }
+    return { defaultBranch: found.defaultBranch };
+  };
   /** Each epic's count of delivery switches asked for: a branch made for an earlier one sets nothing once it is done. */
   const deliverySwitches = new Map<string, number>();
   let warmTimer: NodeJS.Timeout | null = null;
@@ -1343,7 +1386,20 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
         { method: input.method },
         actor,
       ),
-    async setEpicDelivery(epicId, delivery, actor) {
+    async checkTargetBranch(projectId, branch) {
+      assertTargetName(branch);
+      const { at, host } = await repositoryHost(projectId, "a target branch");
+      await existingBranch(host, at, branch);
+    },
+    async targetBranches(projectId, query) {
+      const { at, host } = await repositoryHost(projectId, "a target branch");
+      try {
+        return await host.listBranches(at, query);
+      } catch (error) {
+        throw toAppError(error, `Couldn't read the branches of ${at.repo}: `);
+      }
+    },
+    async setEpicDelivery(epicId, delivery, actor, opts = {}) {
       const s = deps.services();
       const epic = s.tasks.summary(epicId);
       if (epic.kind !== "epic")
@@ -1351,13 +1407,42 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
       // The latest switch wins: one made while a branch was still being made isn't undone when that ends.
       const asked = (deliverySwitches.get(epicId) ?? 0) + 1;
       deliverySwitches.set(epicId, asked);
-      const integrate = (branch: string) =>
+      const byUser = opts.byUser === true;
+      const integrate = (branch: string, adopted = false) =>
         deliverySwitches.get(epicId) === asked
-          ? s.tasks.setDelivery(epicId, "integration", branch, actor)
+          ? s.tasks.setDelivery(epicId, "integration", branch, actor, { adopted, byUser })
           : s.tasks.detail(epicId);
-      if (delivery === "main") return s.tasks.setDelivery(epicId, "main", null, actor);
+      if (delivery === "main") return s.tasks.setDelivery(epicId, "main", null, actor, { byUser });
       // Already on it: nothing to make. A branch kept from an earlier switch is used again.
-      if (epic.delivery === "integration" && epic.integrationBranch) return s.tasks.detail(epicId);
+      const has = epic.delivery === "integration" ? epic.integrationBranch : null;
+      if (has && (opts.branch === undefined || opts.branch === has)) return s.tasks.detail(epicId);
+      if (has && opts.branch === null && !epic.integrationBranchAdopted) return s.tasks.detail(epicId);
+      if (opts.branch) {
+        assertTargetName(opts.branch);
+        const { at, host } = await repositoryHost(epic.projectId, "an epic's branch");
+        const { defaultBranch } = await existingBranch(host, at, opts.branch);
+        if (opts.branch === defaultBranch) {
+          throw new AppError(
+            "VALIDATION",
+            `${opts.branch} is the default branch of ${at.repo}: deliver the epic through pull requests to it instead`,
+          );
+        }
+        const set = integrate(opts.branch, true);
+        if (set.integrationBranch !== opts.branch) return set;
+        // Its pull request into the default branch is the epic's, so the epic is Done when that merges. One that can't
+        // be looked for now is found when the first task merges (Merge ready PRs' ensurePr).
+        try {
+          const pr = await host.openPrFrom(at, opts.branch);
+          if (pr && s.tasks.summary(epicId).integrationBranch === opts.branch) {
+            s.links.add(epicId, { value: pr.url }, actor);
+          }
+        } catch (error) {
+          (overrides.log ?? console).warn(
+            `[epic] couldn't look for a pull request from ${opts.branch}: ${messageOf(error)}`,
+          );
+        }
+        return s.tasks.detail(epicId);
+      }
       const project = s.projects.get(epic.projectId);
       const branch = epicBranchName(epic);
       const couldnt = `Couldn't make the epic's branch ${branch}: `;

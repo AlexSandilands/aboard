@@ -88,10 +88,15 @@ export function taskRef(task: TaskRecord | undefined): TaskRef | null {
   return task ? { id: task.id, number: task.number, numberPrefix: task.numberPrefix, title: task.title } : null;
 }
 
-/** An integration epic's branch, for the epic itself and for its tasks; null otherwise. */
-function integrationBranchOf(record: TaskRecord, parent: TaskRecord | undefined): string | null {
+/** An integration epic's branch and whose it is, for the epic itself and for its tasks; no branch otherwise. */
+export function integrationBranchOf(
+  record: TaskRecord,
+  parent: TaskRecord | undefined,
+): Pick<TaskSummary, "integrationBranch" | "integrationBranchAdopted"> {
   const epic = record.kind === "epic" ? record : parent;
-  return epic?.delivery === "integration" ? epic.integrationBranch : null;
+  return epic?.delivery === "integration" && epic.integrationBranch
+    ? { integrationBranch: epic.integrationBranch, integrationBranchAdopted: epic.integrationBranchAdopted }
+    : { integrationBranch: null, integrationBranchAdopted: false };
 }
 
 /**
@@ -203,6 +208,11 @@ export function assembleSummaries(repos: Repos, records: readonly TaskRecord[]):
     };
   };
 
+  // Each task's project default, so that a summary alone says where its work goes (taskTarget).
+  const projectTargets = new Map(
+    [...new Set(records.map((r) => r.projectId))].map((id) => [id, repos.projects.get(id)?.targetBranch ?? null]),
+  );
+
   const gated = repos.gated();
   const gateOf = (record: TaskRecord, phases: readonly PlanPhase[]): TaskGate | undefined => {
     if (!gated || record.kind === "epic") return undefined;
@@ -295,7 +305,9 @@ export function assembleSummaries(repos: Repos, records: readonly TaskRecord[]):
       manual: record.manual,
       dueDate: record.dueDate,
       delivery: record.kind === "epic" ? record.delivery : null,
-      integrationBranch: integrationBranchOf(record, record.parentId ? referenced.get(record.parentId) : undefined),
+      ...integrationBranchOf(record, record.parentId ? referenced.get(record.parentId) : undefined),
+      targetBranch: record.targetBranch,
+      projectTargetBranch: projectTargets.get(record.projectId) ?? null,
       workingBranch: record.workingBranch,
       integrationMerge: epicBranchMerge(record, links),
       review,

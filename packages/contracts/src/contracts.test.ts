@@ -9,6 +9,7 @@ import {
   parseProjectScope,
   epicBranchName,
   startedEpicTasks,
+  codeBranch,
   unmergedEpicBranch,
   deriveAttention,
   sessionHealth,
@@ -595,6 +596,20 @@ describe("epicBranchMerge", () => {
     const open = epicBranchMerge(epic, [pr("draft", branch, 4)]);
     expect(open).toEqual({ merged: false, by: null, pr: { host: "github.com", repo: "o/r", number: 4 } });
     expect(epicBranchMerge(epic, [pr("merged", branch, 4)])).toEqual({ merged: true, by: "pr", pr: open!.pr });
+    // A fork's branch of the same name isn't the epic's.
+    const fork = pr("merged", branch, 5) as Extract<TaskLink, { kind: "pr" }>;
+    fork.snapshot!.isCrossRepository = true;
+    expect(epicBranchMerge(epic, [fork])).toEqual({ merged: false, by: null, pr: null });
+  });
+
+  it("waits for the open PR of a branch that existed already, whatever merged from it before", () => {
+    const links = [pr("merged", branch, 4), pr("open", branch, 9)];
+    expect(epicBranchMerge(epic, links)).toMatchObject({ merged: true, pr: { number: 4 } });
+    const adopted = { ...epic, integrationBranchAdopted: true };
+    expect(epicBranchMerge(adopted, links)).toMatchObject({ merged: false, pr: { number: 9 } });
+    expect(epicBranchMerge(adopted, [pr("merged", branch, 4), pr("merged", branch, 9)])).toMatchObject({
+      merged: true,
+    });
   });
 
   it("ignores PRs from other branches, and a closed one that never merged", () => {
@@ -672,6 +687,43 @@ describe("epic delivery helpers", () => {
     expect(unmergedEpicBranch({ ...task, status: "review" }, open)).toBeNull();
     expect(unmergedEpicBranch({ ...task, resolution: "wont_do" }, open)).toBeNull();
     expect(unmergedEpicBranch({ ...task, integrationBranch: null }, open)).toBeNull();
+    // Its own target wins over the epic's branch, so the epic's merge says nothing about it.
+    expect(unmergedEpicBranch({ ...task, targetBranch: "develop" }, open)).toBeNull();
+    expect(codeBranch(task, open)).toBe("epic/3-x");
+  });
+
+  it("finds a Done task's code on its target branch until that branch merges into the default one", () => {
+    const merged = (over: Partial<PrSnapshot>): TaskLink =>
+      ({
+        kind: "pr",
+        snapshot: {
+          state: "merged",
+          baseRef: "develop",
+          defaultBranch: "main",
+          mergedAt: "2026-10-02T10:00:00Z",
+          ...over,
+        },
+      }) as TaskLink;
+    const task = {
+      kind: "task" as const,
+      status: "done" as const,
+      resolution: null,
+      integrationBranch: null,
+      targetBranch: "develop" as string | null,
+      links: [merged({})],
+    };
+    expect(codeBranch(task, null)).toBe("develop");
+    expect(codeBranch({ ...task, targetBranch: null, projectTargetBranch: "develop" }, null)).toBe("develop");
+    expect(codeBranch({ ...task, targetBranch: null }, null)).toBeNull();
+    expect(codeBranch({ ...task, status: "review" }, null)).toBeNull();
+    expect(codeBranch({ ...task, resolution: "duplicate" }, null)).toBeNull();
+    expect(codeBranch({ ...task, links: [merged({ reachedDefaultAt: "2026-10-03T10:00:00Z" })] }, null)).toBeNull();
+    // The target is the default branch by another way, or the base went unread.
+    expect(codeBranch({ ...task, links: [merged({ defaultBranch: "develop" })] }, null)).toBeNull();
+    expect(codeBranch({ ...task, links: [merged({ defaultBranch: undefined })] }, null)).toBeNull();
+    // The last one merged says where the work is now.
+    const later = merged({ baseRef: "main", mergedAt: "2026-10-05T10:00:00Z" });
+    expect(codeBranch({ ...task, links: [later, merged({})] }, null)).toBeNull();
   });
 });
 

@@ -16,6 +16,7 @@ import {
   type StartSessionInput,
   type StartSessionResult,
   type TaskSummary,
+  taskTarget,
 } from "@repo/contracts";
 import { AppError } from "../../errors.ts";
 import type { Services } from "../../services/types.ts";
@@ -34,8 +35,8 @@ export interface TaskLaunchInput {
   harness?: AgentHarness | undefined;
   baseRef?: string | undefined;
   startFromOrigin?: boolean | undefined;
-  /** A follow-up's epic branch while a Done task's code is only there (epicBranchOf). */
-  epicBranch: string | null;
+  /** For a follow-up on a Done task: the branch its code is on while it isn't on the default one (codeBranchOf). */
+  codeBranch: string | null;
 }
 
 export type TaskLaunched =
@@ -64,14 +65,12 @@ export function launchCommandId(taskId: string, threadsLinked: number): string {
 }
 
 /**
- * The branch a new worktree starts from when the agent named none: an integration epic's task starts from origin's copy
- * of its branch, where the tasks before it merged. So does a follow-up, unless the task is Done and its code already
- * reached the default branch with the epic (a task in Review is still on its way into the epic's branch).
+ * The branch a new worktree starts from when the agent named none: origin's copy of the task's target branch, where the
+ * work before it merged. So does a follow-up, unless the task is Done: then where its code is, which is the default
+ * branch once it got there (a task in Review is still on its way into its target).
  */
-const epicBase = (task: TaskSummary, input: TaskLaunchInput): string | null =>
-  task.integrationBranch && (input.mode !== "followup" || input.epicBranch || task.status !== "done")
-    ? task.integrationBranch
-    : null;
+const baseOf = (task: TaskSummary, input: TaskLaunchInput): string | null =>
+  input.mode === "followup" && task.status === "done" ? input.codeBranch : taskTarget(task).branch;
 
 /** The T3 launch the card's dialog would send, left to autoLaunchSettings to fill in from the machine's options. */
 export function t3LaunchInput(
@@ -80,7 +79,7 @@ export function t3LaunchInput(
   prompt: string,
   commandId: string,
 ): TaskThreadInput {
-  const base = input.baseRef ?? epicBase(task, input);
+  const base = input.baseRef ?? baseOf(task, input);
   return {
     prompt,
     commandId,
@@ -118,9 +117,9 @@ export function sessionLaunchInput(
     const fromOrigin = input.startFromOrigin && options.branches.includes(origin);
     workspace = { mode: "new_worktree", baseRef: fromOrigin ? origin : input.baseRef };
   } else {
-    // A follow-up starts where the code is: the epic's branch while it's only there, as the dialog does.
-    const integrationBranch = input.mode === "followup" ? input.epicBranch : epicBase(task, input);
-    workspace = toSessionWorkspace(initialWhere(options, integrationBranch));
+    // A follow-up starts where the code is: the branch it merged into while it's only there, as the dialog does.
+    const base = input.mode === "followup" ? input.codeBranch : baseOf(task, input);
+    workspace = toSessionWorkspace(initialWhere(options, base));
   }
   if (!workspace) throw new AppError("VALIDATION", "The project has no branch to start a worktree from; pass baseRef");
   const model = initialModel(options, harness, plan);
@@ -152,7 +151,7 @@ export function createTaskLauncher(deps: {
           boardUrl: deps.boardUrl(),
           mode: input.mode,
           linkedThread: true,
-          epicBranch: input.epicBranch,
+          codeBranch: input.codeBranch,
           // A thread runs in the machine's T3 Code, on its user's own setup, as a custom hand-off's thread does.
           mcpName: CLOUD_MCP_NAME,
         });
@@ -179,7 +178,7 @@ export function createTaskLauncher(deps: {
         linkedSession: true,
         // Codex picks its own session id, so its prompt asks it to link itself.
         sessionHarness: harness,
-        epicBranch: input.epicBranch,
+        codeBranch: input.codeBranch,
         mcpName: RUN_MCP_NAME,
       });
       const start = sessionLaunchInput(task, options, input, harness, prompt);

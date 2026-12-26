@@ -83,3 +83,13 @@ export function repositoryAt(address: string): { host: string; repo: string } | 
   if (slash <= 0 || !address.slice(slash + 1).includes("/")) return null;
   return { host: address.slice(0, slash), repo: address.slice(slash + 1) };
 }
+
+/**
+ * Whether a pull request is of the repository at `address`. One cloned by a host alias is told by its owner and name
+ * alone, as no pull request names that host.
+ */
+export function isOfRepository(ref: { host: string; repo: string }, address: string): boolean {
+  const [own, theirs] = [address.toLowerCase(), `${ref.host}/${ref.repo}`.toLowerCase()];
+  if (own === theirs) return true;
+  return mayBeHostAlias(own) && own.slice(own.indexOf("/")) === theirs.slice(theirs.indexOf("/"));
+}

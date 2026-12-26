@@ -14,7 +14,7 @@ const has = (
 
 describe("projectSettings", () => {
   it("lets a repository's project run anywhere, once there are two machines to choose from", () => {
-    expect(has(repository)).toEqual(["repository", "placed", "runOn", "checks", "move"]);
+    expect(has(repository)).toEqual(["repository", "targetBranch", "placed", "runOn", "checks", "move"]);
     for (const machines of [0, 1]) expect(has(repository, { machines })).not.toContain("runOn");
   });
 
@@ -28,7 +28,7 @@ describe("projectSettings", () => {
 
   it("has none of them for General, which can't move, until it is given a repository", () => {
     expect(has(neither, { general: true })).toEqual([]);
-    expect(has(repository, { general: true })).toEqual(["repository", "placed", "runOn", "checks"]);
+    expect(has(repository, { general: true })).toEqual(["repository", "targetBranch", "placed", "runOn", "checks"]);
   });
 
   it("moves a project only for whoever can manage the boards", () => {

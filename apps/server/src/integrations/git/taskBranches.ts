@@ -1,4 +1,4 @@
-import { linkBranches, type TaskBranch, type TaskSummary } from "@repo/contracts";
+import { linkBranches, type TaskBranch, type TaskSummary, basesOf, type TargetFields } from "@repo/contracts";
 import { canonicalPath, defaultBranchOf, isInside } from "../../sail/worktrees.ts";
 import type { RunGit } from "../backup/backup.ts";
 
@@ -50,7 +50,7 @@ function worktreeAt(worktrees: readonly GitWorktree[], cwd: string): GitWorktree
 }
 
 export async function taskBranches(input: {
-  task: Pick<TaskSummary, "links" | "integrationBranch" | "workingBranch">;
+  task: Pick<TaskSummary, "links" | "workingBranch"> & TargetFields;
   /** The project's folder; null when it has none on this machine (only the links' branches are known then). */
   root: string | null;
   defaultBranch: string | null;
@@ -80,7 +80,7 @@ export async function taskBranches(input: {
       if (!at || at === main) return null;
       return at.branch;
     },
-    exclude: [input.defaultBranch, task.integrationBranch],
+    exclude: [input.defaultBranch, ...basesOf(task)],
     working: task.workingBranch,
   });
   const byBranch = new Map(worktrees.filter((w) => w !== main && w.branch).map((w) => [w.branch!, w.path]));

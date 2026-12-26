@@ -101,6 +101,7 @@ function Approval({ task }: { task: TaskDetail }) {
         <time dateTime={notice.at} title={new Date(notice.at).toLocaleString()}>
           {formatRelativeTimeLabel(notice.at)}
         </time>
+        {notice.go && `. ${notice.go}`}
       </p>
     );
   }

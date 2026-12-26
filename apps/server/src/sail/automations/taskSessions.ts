@@ -10,6 +10,8 @@ import {
   type SailRun,
   type TaskLink,
   type TaskSummary,
+  taskTarget,
+  type TargetFields,
 } from "@repo/contracts";
 import { messageOf } from "../../integrations/util.ts";
 import type { Services } from "../../services/types.ts";
@@ -53,16 +55,17 @@ export function sessionPr(task: Pick<TaskSummary, "links">): { link: PrLink; bra
 
 /**
  * Where the session works: the open PR's branch at its head, else the branch made when the task was reassigned to
- * another machine, else a new branch (an integration epic's, from it).
+ * another machine, else a new branch (from the task's target branch, when it has one).
  */
 export function sessionWorkspace(
-  task: Pick<TaskSummary, "links" | "integrationBranch" | "workingBranch">,
+  task: Pick<TaskSummary, "links" | "workingBranch"> & TargetFields,
 ): Pick<RunnerRequest, "workspace" | "expectHead"> {
   const pr = sessionPr(task);
   if (pr) return { workspace: { branch: pr.branch }, expectHead: pr.head };
   const working = activeWorkingBranch(task);
   if (working) return { workspace: { branch: working } };
-  return task.integrationBranch ? { workspace: { prBase: task.integrationBranch } } : {};
+  const { branch } = taskTarget(task);
+  return branch ? { workspace: { prBase: branch } } : {};
 }
 
 /** The prompt: the task's hand-off prompt, then Orchestrate's note marked as its own, then what an unattended run must know. */

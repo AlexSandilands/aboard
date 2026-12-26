@@ -49,6 +49,7 @@ import {
   type TaskLink,
   type TaskRelation,
   type TaskStatus,
+  type TargetFields,
   type TaskSummary,
   ticketHref,
   ticketLabel,
@@ -57,10 +58,12 @@ import {
   approvalBlock,
   ApprovalHow,
   approvalText,
+  awaitsGo,
   isGated,
   needsApproval,
   notStartedYet,
   originText,
+  taskTarget,
 } from "@repo/contracts";
 
 /** A model choice as an agent writes it back: a tier, a custom model's id, or provider:model. */
@@ -361,6 +364,9 @@ export function eventText(event: LogbookEntry): string {
         str("delivery") === "integration"
           ? `delivery set to the integration branch ${str("branch") ?? ""}`.trimEnd()
           : "delivery set to pull requests to main";
+      break;
+    case "target_changed":
+      what = str("to") ? `target branch set to ${str("to")}` : `target branch ${str("from") ?? ""} taken off`;
       break;
     case "integration_marked_merged":
       what = `marked ${str("branch") ?? "the integration branch"} as merged into the default branch`;
@@ -884,18 +890,34 @@ export function renderEpicChildren(
   return lines.join("\n");
 }
 
+/** What named a target branch that isn't an epic's. */
+const TARGET_FROM = { task: "set on this task", project: "this project's default" } as const;
+
 /**
- * Where an integration epic's work goes: for the epic its branch, for its tasks the branch they start from and open
- * their pull requests against. Null for everything delivered to main.
+ * Where work goes that a branch was named for: for an integration epic its branch, for a task the branch it starts from
+ * and opens its pull request against, which its epic, its project or the task itself names (`taskTarget`). Null for
+ * everything that goes into the default branch because nobody said otherwise.
  */
 export function deliveryLine(
   task: Pick<TaskSummary, "kind" | "delivery" | "integrationBranch"> &
-    Partial<Pick<TaskSummary, "integrationMerge" | "rollup" | "resolution">>,
+    Partial<Pick<TaskSummary, "integrationMerge" | "rollup" | "resolution" | "status">> &
+    TargetFields,
 ): string | null {
-  if (!task.integrationBranch) return null;
   if (task.kind !== "epic") {
-    return `Delivery: start from ${task.integrationBranch} and open your pull request against it, not the default branch`;
+    const { branch, source } = taskTarget(task);
+    if (!branch || source === "repository") return null;
+    const done = task.status === "done";
+    if (source === "epic") {
+      return done
+        ? `Delivery: was through ${branch}, the epic's integration branch; this task is Done`
+        : `Delivery: start from ${branch} and open your pull request against it, not the default branch`;
+    }
+    const from = `Target: ${branch} (${TARGET_FROM[source]})`;
+    return done
+      ? `${from}; this task is Done`
+      : `${from}. Start from origin/${branch} and open your pull request against it (gh pr create --base ${branch})`;
   }
+  if (!task.integrationBranch) return null;
   const line = `Delivery: integration branch ${task.integrationBranch} (Sail merges its tasks' pull requests into it; the user merges it into the default branch)`;
   const state = mergeStateText(task);
   return state ? `${line}. ${state}` : line;
@@ -975,7 +997,7 @@ export const WHOSE_CHOICE: Record<"task" | "epic" | "project", string> = {
   project: "its project's default",
 };
 
-/** Why Sail isn't merging the flagged task. A switch is the user's, and holds back only Sail, not merge_task_pr. */
+/** Why Sail isn't merging the task. A switch is the user's, and holds back only Sail, not merge_task_pr. */
 function notMergingLine({ reason, setting, orElse }: NotMerging, epicBranch: boolean): string {
   if (orElse) {
     return `Not merging yet: ${reason} (the user can merge it by hand, or ${orElse}; never merge it with gh or git yourself)`;
@@ -1024,8 +1046,8 @@ export function renderTaskDetail(
     trustedBots?: readonly string[];
     /** The tier and custom model settings, to say when a label picks the task's model ("Runs on"). */
     modelSettings?: ModelSettings;
-    /** For a Done task: its epic's branch while its code is only there (epicBranchOf), so it isn't read as on main. */
-    epicBranch?: string | null;
+    /** For a Done task: the branch its code is on while it isn't on the default one (codeBranchOf). */
+    codeBranch?: string | null;
     /** The line that says where the task runs, when no machine holds it (mcp/machineNames.ts). */
     machineLine?: string | null;
     /** Which board the task is on (boardWhere), under its project. */
@@ -1044,11 +1066,11 @@ export function renderTaskDetail(
   if (task.parent) lines.push(`Epic: ${taskLabel(task.parent)} ${task.parent.title}`);
   // A Done task's work is finished, so the "start from / open your PR against" advice no longer applies: while the
   // epic's branch is unmerged its code is only there, and after that it is on the default branch with the epic.
-  const delivery = opts.epicBranch
-    ? `Delivery: merged into ${opts.epicBranch}, the epic's integration branch; not on the default branch yet (it gets there when the epic merges)`
-    : !epic && task.status === "done" && task.integrationBranch
-      ? `Delivery: was through ${task.integrationBranch}, the epic's integration branch; this task is Done`
-      : deliveryLine(task);
+  const delivery = opts.codeBranch
+    ? taskTarget(task).source === "epic"
+      ? `Delivery: merged into ${opts.codeBranch}, the epic's integration branch; not on the default branch yet (it gets there when the epic merges)`
+      : `Delivery: merged into ${opts.codeBranch}, its target branch; the board hasn't seen that branch merge into the default branch since`
+    : deliveryLine(task);
   if (delivery) lines.push(delivery);
   const working = epic || task.status === "done" ? null : workingBranchLine(task);
   if (working) lines.push(`Branch: ${working}`);
@@ -1092,10 +1114,11 @@ export function renderTaskDetail(
   }
   if (task.autoMerge !== null) {
     lines.push(
-      `Auto-merge: ${task.autoMerge ? "on (merge_task_pr, or Sail's Merge ready PRs with Into main on, may merge its PR)" : "off"}`,
+      `Auto-merge: ${task.autoMerge ? "on (merge_task_pr, or Sail's Merge ready PRs, may merge its PR into its target branch; into the default branch Sail does so only with Into main on)" : "off"}`,
     );
-    if (task.notMerging) lines.push(notMergingLine(task.notMerging, task.integrationBranch !== null));
   }
+  // An epic's task may have one with no flag: it merges into the epic's branch without.
+  if (task.notMerging) lines.push(notMergingLine(task.notMerging, taskTarget(task).source === "epic"));
   if (task.priority) lines.push("Priority: yes (shown in the priority lane)");
   if (task.manual) {
     lines.push("Manual task: yes (a to-do for a person; agents and Sail leave it alone, so don't work on it)");
@@ -1239,7 +1262,7 @@ export function approvalLine(task: TaskSummary, canApprove: boolean): string | n
       ? `It was approved ${approvalText(gate.approval, "the user")}, and rewritten since. `
       : "";
     return (
-      `Approval: needed. ${from ? `${from}. ` : ""}${before}Nothing starts on it until the user approves it. ` +
+      `Approval: needed. ${from ? `${from}. ` : ""}${before}Nothing starts on it, and nothing merges its pull request, until the user approves it. ` +
       (canApprove
         ? `Tell them what it is and where it came from, and record their yes with approve_task(version: "${gate.version}"), which approves it as it is here`
         : "They do that on the board, by turning Sail on for it, moving it to Planned or starting it, or by telling their connector; there is no tool for you to do it, so don't start it another way")
@@ -1250,15 +1273,17 @@ export function approvalLine(task: TaskSummary, canApprove: boolean): string | n
   const trust = gate.approval.how === "trusted" ? gate.approval.trust : null;
   const machine = gate.approval.by?.name ?? "its machine";
   const cancels = notStartedYet(task.status)
-    ? ` Until it starts, a change to its title, description, plan, project or machine by anyone but the user${trust ? ` or ${machine}` : ""} cancels that`
+    ? ` Until it starts, a change to its title, description, plan, project, target branch or machine by anyone but the user${trust ? ` or ${machine}` : ""} cancels that`
     : "";
   // What the level leaves to the user (ADR 0046): a Trusted machine's task waits in Backlog for them.
   const next =
     trust?.level === "trusted" && task.status === "backlog"
       ? ` Tasks from ${machine} go to Backlog, and the user moves one to Planned when they want it done; leave it there.`
-      : trust
-        ? " Sail starts it only once it is flagged: turn Sail on only when the user told you to."
-        : "";
+      : awaitsGo(gate.approval)
+        ? " Its pull request isn't merged until the user gives their go, on the board: by turning Sail on for it or starting it."
+        : trust
+          ? " Sail starts it only once it is flagged: turn Sail on only when the user told you to."
+          : "";
   return `Approval: approved ${approvalText(gate.approval, "the user")} (${at}).${from ? ` ${from}.` : ""}${next}${cancels}`;
 }
 

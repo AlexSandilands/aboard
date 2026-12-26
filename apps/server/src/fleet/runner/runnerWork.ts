@@ -264,8 +264,11 @@ export function createRunnerWork(deps: {
   home?: () => string;
   /** Links what a run of a carried task started on Cortex too, in case the update that carries it is lost. */
   linker?: CarriedLinker;
-  /** Makes a carried task's epic integration branch on origin when it isn't there yet, before its run starts. */
-  ensureEpicBranch?: (task: TaskSummary) => Promise<void>;
+  /**
+   * Readies the branch a carried task goes into before its run starts: an epic's branch the board made is made again
+   * when origin has lost it, and with `starts` (the run starts from it) any other has to be there still.
+   */
+  readyTarget?: (task: TaskSummary, starts: boolean) => Promise<void>;
   /** Stops a task's work here: a run's job registers what it does before its agent starts, and asks it after. */
   stopper?: Pick<TaskStopper, "guard" | "stops">;
   /**
@@ -464,7 +467,7 @@ export function createRunnerWork(deps: {
           // Under its lease before it readies anything: the integration branch's fetch and push, and the skills.
           await lease?.check();
           const ready = async () => {
-            if (task) await deps.ensureEpicBranch?.(task);
+            if (task) await deps.readyTarget?.(task, Boolean(sent.workspace?.prBase));
             // The skill its automation names, as Cortex says this machine should have it: in place before the agent looks.
             const skills = CarriedSkills.safeParse(sent.carriedSkills);
             if (skills.success) s.skillSync.install(skills.data);

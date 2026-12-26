@@ -17,6 +17,7 @@ import {
   type SessionLaunchOptions,
   type TaskSummary,
   type SessionWorkspace,
+  taskTarget,
 } from "@repo/contracts";
 import { boardUrl } from "~/lib/boardAddress";
 import { ArrowUpIcon, LightbulbIcon } from "lucide-react";
@@ -35,7 +36,7 @@ import { useStartSession } from "~/state/mutations";
 import {
   useAgentModels,
   useBoard,
-  useFollowupEpicBranch,
+  useFollowupCodeBranch,
   usePrFix,
   useSessionLaunchOptions,
   useMoveCheck,
@@ -222,7 +223,7 @@ function Composer({
   // on a Done task, whose work is finished.
   const epic = task.kind === "epic";
   const followup = !fix && defaultHandoffMode(task) === "followup";
-  const epicBranch = useFollowupEpicBranch(task);
+  const codeBranch = useFollowupCodeBranch(task);
   const mode = fix ? "fix" : epic ? "orchestrate" : followup ? "followup" : null;
   // A session runs on a machine, which has the board's own server.
   const promptFor = (plan: boolean) =>
@@ -237,7 +238,7 @@ function Composer({
             linkedSession: true,
             // Codex picks its own session id, so its prompt asks it to link itself.
             sessionHarness: harness,
-            epicBranch,
+            codeBranch,
             mcpName: SESSION_MCP.name,
           });
   // A hand-off's own text has no planning variant, so its dialog has no Plan with me.
@@ -249,18 +250,18 @@ function Composer({
   const approving = approvingFrom(read, task.gate?.version);
   // The choices start from the options. The dialog may open on cached ones that a refresh then changes (the task's
   // model, say), so until the user picks something they follow the newest; after that a refresh never moves them.
-  // A follow-up starts where the code is: the epic's branch while it's only there, else the default branch.
+  // A follow-up starts where the code is: the branch it merged into while it's only there, else the default branch.
   // A session moving the task to another machine starts from the task's branch, from origin.
   // The move check's branch first: it reads the machine with the code, so it knows a CLI session's branch too.
   const check = useMoveCheck(move.moveTo ? task : null, move.moveTo, "session");
   // Once checked, its answer stands, none included: that machine names only a branch origin has.
   const moveBranch = move.moveTo ? (check.data ? check.data.branch : moveStartBranch(rawOptions?.taskBranches)) : null;
   const options = useMemo(() => withMoveSessionBranch(rawOptions, moveBranch), [rawOptions, moveBranch]);
-  const integrationBranch = moveBranch ?? (followup ? epicBranch : task.integrationBranch);
+  const baseBranch = moveBranch ?? (followup ? codeBranch : taskTarget(task).branch);
   const [pickState, setPickState] = useState(() =>
-    syncSessionPicks(emptySessionPickState, options, harness, plan, integrationBranch, preset?.workspace ?? null),
+    syncSessionPicks(emptySessionPickState, options, harness, plan, baseBranch, preset?.workspace ?? null),
   );
-  const synced = syncSessionPicks(pickState, options, harness, plan, integrationBranch, preset?.workspace ?? null);
+  const synced = syncSessionPicks(pickState, options, harness, plan, baseBranch, preset?.workspace ?? null);
   if (synced !== pickState) setPickState(synced);
   const ready = options && synced.picks ? { options, ...synced.picks } : null;
   // The models the CLI lists, for the picker; anything else can still be typed while the scan runs or if it fails.

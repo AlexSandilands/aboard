@@ -79,6 +79,7 @@ export function absentSettings({
     "integrations.github.gh": ghInUse(github) !== null,
     "project.general.on-machine": has?.onMachine ?? false,
     "project.general.repository": has?.repository ?? false,
+    "project.general.target-branch": has?.targetBranch ?? false,
     "project.general.run-on": has?.runOn ?? false,
     "project.checks": has?.checks ?? false,
     "project.checks.enabled": has?.checks ?? false,

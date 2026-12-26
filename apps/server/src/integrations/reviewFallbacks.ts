@@ -6,6 +6,7 @@ import {
   implementingThread,
   isUnapproved,
   REVIEW_DONE_NEXT,
+  reviewBase,
   reviewFixInstructions,
   reviewIsDone,
   reviewLoopInstructions,
@@ -207,7 +208,7 @@ export function createReviewFallbacks(deps: {
 ${leftOutLine(sent.leftOut)}`
             : taskText,
           skill: s.reviews.briefSkillFor(task.id),
-          baseRef: null,
+          baseRef: reviewBase(task),
           hasImages: images.length > 0,
         }),
       };

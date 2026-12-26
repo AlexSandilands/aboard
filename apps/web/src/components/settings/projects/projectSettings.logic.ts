@@ -9,6 +9,8 @@ export interface ProjectSettings {
   /** The machine and folder it is known by, or the choice of one while it has neither key. */
   onMachine: boolean;
   repository: boolean;
+  /** Its branches are its repository's, so without one there is none to pick. */
+  targetBranch: boolean;
   /** Any machine can have it, so its folder on each is set here; one known by a folder runs on that machine only. */
   placed: boolean;
   runOn: boolean;
@@ -35,6 +37,7 @@ export function projectSettings(
     onMachine: !!project.onMachine || (!project.repository && !general),
     // General has none unless it was given one, which can still be changed or taken off.
     repository: !general || !!project.repository,
+    targetBranch: !!project.repository,
     placed,
     // With one machine there is nothing to choose between.
     runOn: placed && machines > 1,

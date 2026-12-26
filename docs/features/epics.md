@@ -180,7 +180,7 @@ Each lane stacks its epic bands above the loose cards, oldest epic first (`build
 
 - `create_epic` creates one, optionally with existing `tasks`, all checked before anything is written.
 - `add_to_backlog`, `create_task` and `update_task` take `epic`; `list_tasks` filters by it.
-- `create_epic` and `update_task` (on an epic) take `delivery` ([Delivery](#delivery)).
+- `create_epic` and `update_task` (on an epic) take `delivery`, with `deliveryBranch` for a branch that exists ([Delivery](#delivery)).
 - `close_task` closes an epic and names the open tasks it closed with it; `move_task` out of Done reopens a closed
   one ([Closing an epic](#closing-an-epic)).
 - `get_task` on an epic, and `epic_overview`, list its tasks by status with each one's summary line, live T3
@@ -196,7 +196,8 @@ Board task: #123. How an epic's tasks reach the default branch (`tasks.delivery`
 
 - **Pull requests to main** (null, or `main` once someone chose it): each task opens its PR to the default branch
   and the user merges it. A task blocked by it becomes startable after that.
-- **Integration branch** (`integration`): the epic has a branch `epic/<number>-<slug>` (`epicBranchName`). Its tasks
+- **Integration branch** (`integration`): the epic has a branch, `epic/<number>-<slug>` (`epicBranchName`) or [one that
+  existed already](#delivery-existing-branch). Its tasks
   start from origin's copy of it and open their PRs against it; Sail's Merge ready PRs merges each one
   there once it is reviewed and green, and keeps a draft PR from the branch into the default branch, which only the
   user merges ([Sail](sail.md); [its title](../guide/sail.md#merge-ready-prs) is a Conventional Commits
@@ -205,7 +206,8 @@ Board task: #123. How an epic's tasks reach the default branch (`tasks.delivery`
 
 `TaskSummary.delivery` is the epic's choice (null for tasks and for an epic nobody chose for), and
 `TaskSummary.integrationBranch` its branch: on the epic, and on each of its tasks too, so whatever starts a task
-reads it from the task.
+reads it from the task, through `taskTarget`: a task's own [target branch](github-prs.md#target-branches) wins over
+the epic's branch.
 
 - **Switching.** `PUT /api/tasks/:id/delivery` (the panel's branch button next to the Sail button, and the
   bottom of the epic's Sail popover: `EpicDelivery.tsx`), `update_task(epic, delivery)` and
@@ -219,6 +221,15 @@ reads it from the task.
   if it is missing (`ensureEpicBranch` in `sail/epicBranch.ts`: fetch origin, then push `origin/<default branch>` to
   it; one already on origin is used as it is). Then
   `tasks.setDelivery` stores it, logs `delivery_changed` and republishes the epic's tasks.
+- <a id="delivery-existing-branch"></a>**A branch that exists already.** `PUT /api/tasks/:id/delivery {delivery: "integration", branch}`, the Delivery menu's
+  picker, or `deliveryBranch` on `create_epic` / `update_task`. It has to exist on the host and not be the default
+  branch, another epic's branch or an open task's own. The board uses it as it is (`integration_branch_adopted`,
+  `integrationBranchAdopted`): it never makes it again when it is gone, and never deletes it. An open PR from it
+  into the default branch is linked on the epic; Merge ready PRs opens a draft one only when there is none, and writes the
+  description only of one it opened itself (`describesPr`). **Sail merges the epic's reviewed and green tasks into it as
+  into a branch of the board's**, with no flag on the task, so choosing `develop` here lets Sail merge there. An agent's
+  choice takes back the approval of the epic's tasks that haven't started, and once one has started only the user can
+  choose one. `branch: null` goes back to one the board makes; leaving `branch` out keeps the one it has.
 - **Finishing.** An integration epic is Done only once all its tasks are Done **and** its branch has merged into the
   default branch; until then `deriveEpicStatus` gets `awaitingMerge` and holds it in Review. The board knows the branch
   merged when a PR linked on the epic whose head is the branch (`snapshot.headRef`) shows `merged` in the poller's
@@ -228,10 +239,10 @@ reads it from the task.
   reads **waiting for merge into main** (warning colour), and the delivery popover names the PR (a link) or says to link
   one.
 - **Its tasks stay in Done.** A task whose PR merged into the branch is finished, so it is Done while the epic waits in
-  Review. Until the branch merges, its card and panel show an info **on epic branch** chip (`OnEpicBranchChip`; the
+  Review. Until the branch merges, its card and panel show an info **on epic branch** chip (`OnBranchChip`; the
   tooltip names the branch and says it isn't on main yet), `get_task` says "Delivery: merged into epic/…; not on the
   default branch yet", and a [follow-up](agent-handoff.md#follow-up-finished-tasks) on it starts from the branch
-  (`unmergedEpicBranch` in `delivery.ts`). All of these go once the epic merges.
+  (`codeBranch` in `delivery.ts`). All of these go once the epic merges.
 - **Marking merged.** For a merge with no PR to watch (Merge ready PRs is off, GitHub polling is off, or the
   branch merged some other way), **Mark merged into main** in that popover, or `move_task(epic, done)`, stores
   `integration_merged_at` on the epic (`integration_marked_merged` event) and `syncEpic` makes it Done (`status_changed`
@@ -240,10 +251,14 @@ reads it from the task.
   delivery clears the mark, and so does a task of the epic being open again (reopened, or added): the mark covered the
   branch as it stood, so the epic waits for a merge again once its tasks finish. A merge seen through the epic's PR stays on record (that PR did merge); Merge ready PRs doesn't open another PR once the epic's has merged, so that new work is delivered by hand. Unlinking the merged PR (or reopening a task) pulls a Done epic back to Review or the
   task's column, and a later merge or finish brings it back.
-- **Going back** to main is refused once one of its tasks has started (`startedEpicTasks`: In Progress, Review, or
-  Done without being closed), since their branches and PRs already target the epic's branch.
+- **Going back** to main, or on to another branch, is refused once one of its tasks has started (`startedEpicTasks`: In Progress, Review, or
+  Done without being closed), since their branches and PRs already target the epic's branch. An agent is also refused
+  when work on a task ever began, one moved back to Planned included, both for leaving an epic branch and for taking up an existing one
+  ([Changing it](github-prs.md#target-branches)).
+- **A fork's pull request is never the epic's.** Its branch may have the same name (`develop`, say), so the board skips a
+  cross-repository pull request when it looks for the epic's own, and when it reads whether the branch was merged.
 - **Starting tasks.** Start planned passes the branch as `workspace.prBase`; `taskHandoffPrompt` adds
-  `integrationBranchLine` to work and subagent prompts, and the orchestrating prompt says how the epic is
+  `targetBranchLine` to work and subagent prompts, and the orchestrating prompt says how the epic is
   delivered; `start_task_thread` defaults `baseRef` to the branch with `startFromOrigin`; the launch dialog opens
   on a new worktree from it (`initialWorkspaceChoice`). `get_task` shows a `Delivery:` line on the epic and its
   tasks, and `epic_overview` on the epic.
@@ -421,4 +436,4 @@ launch has no suggested model and returns the thread instead of a link.
 | `packages/contracts/src/delivery.ts`                   | `epicBranchName`, `startedEpicTasks`, `deliveryHintApplies`, `epicBranchMerge`, `awaitingBranchMerge` |
 | `apps/server/src/sail/epicBranch.ts`              | Making the integration branch on origin                               |
 | `apps/server/src/integrations/git/githubHost.ts`       | `ensureBranch`: making it on GitHub                                   |
-| `apps/web/src/components/task/EpicDelivery.tsx`        | The Delivery control and the panel's branch button                    |
+| `apps/web/src/components/task/EpicDelivery.tsx`        | The Delivery control with its branch picker, the panel's branch button, `OnBranchChip` |

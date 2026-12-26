@@ -425,18 +425,19 @@ export interface EpicMergeInput {
   headOid: string;
 }
 
-/** merge_task_pr's merge of a task's PR into the default branch, at the commit it checked. */
-export interface DefaultBranchMergeInput {
-  /** The base the board's snapshot shows; it must be the default branch, and still the PR's base on the host. */
+/** The merge of a flagged task's PR into its target branch (contracts' `taskTarget`), at the commit it checked. */
+export interface TargetMergeInput {
+  /** The base the board's snapshot shows; it must be the task's target, and still the PR's base on the host. */
   base: string;
   /** The head commit every condition was checked at; the merge is refused if the PR moved past it. */
   headOid: string;
   method: MergeMethod;
   /**
-   * Run after the host's last read, just before it merges: throws to merge nothing. The task's owner may have switched
-   * auto-merge off while the host answered.
+   * Run after the host's last read, and again just before it merges: throws to merge nothing. The task's owner may have
+   * switched auto-merge off while the host answered. `toDefault`: the base is the repository's default branch, as the
+   * host said a moment ago.
    */
-  stillAllowed?: () => void;
+  stillAllowed?: (toDefault: boolean) => void;
 }
 
 /** The epic's draft PR into the default branch. */
@@ -456,6 +457,8 @@ export interface MergeTarget {
   state: "open" | "closed" | "merged";
   headOid: string;
   base: string;
+  /** False once the branch it goes into was deleted. */
+  baseExists: boolean;
   /** The repository's default branch, or null when the host won't say. */
   defaultBranch: string | null;
   /** Whether the host would merge it now; undefined when it can't tell yet. */
@@ -473,6 +476,15 @@ export interface HostBranch {
   defaultBranch: string;
   /** False when the host already had the branch (switching back and forth, or a branch made by hand). */
   created: boolean;
+}
+
+/** Branches read off the host. */
+export interface HostBranches {
+  /** The repository's default branch; null for an empty repository. */
+  defaultBranch: string | null;
+  branches: string[];
+  /** Whether the host has more that match than it gave. */
+  more: boolean;
 }
 
 /**
@@ -645,6 +657,10 @@ export interface GitHost extends GitHostReads, GitHostCi {
   resolveReviewThread(at: RepoAt, threadId: string): Promise<void>;
   /** The open PR from `head` into the default branch, opened as a draft when there is none. Never merged. */
   ensurePr(input: EpicPrInput): Promise<{ number: number; url: string; created: boolean }>;
+  /** The open PR from `branch` into the repository's default branch, read now; null when there is none. */
+  openPrFrom(at: RepoAt, branch: string): Promise<{ number: number; url: string } | null>;
+  /** When PRs from `branch` merged into the repository's default branch, the newest ones, in any order. */
+  mergesOf(at: RepoAt, branch: string): Promise<string[]>;
   /**
    * A PR from `head` in the place of `ref`: the same title, description, base and draft state, saying which one it
    * carries on from. The open one from `head` into that base when there is one. `ref` itself is left as it is.
@@ -657,6 +673,10 @@ export interface GitHost extends GitHostReads, GitHostCi {
    * AppError.
    */
   ensureBranch(at: RepoAt, branch: string): Promise<HostBranch>;
+  /** Whether the repository has `branch` now, spelled exactly so, and what its default branch is. Throws AppError. */
+  findBranch(at: RepoAt, branch: string): Promise<{ exists: boolean; defaultBranch: string | null }>;
+  /** The branches whose name has `query` in it, those worked on last first. Throws AppError. */
+  listBranches(at: RepoAt, query: string): Promise<HostBranches>;
   /** Replaces a PR's description. Throws AppError. */
   setPrBody(ref: PrRef, body: string): Promise<void>;
   /** The URLs of an issue's sub-issues, in the host's order; none for an issue without any. */

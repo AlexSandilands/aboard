@@ -8,6 +8,7 @@ import {
   nextPrChanges,
   t3DesktopThreadUrl,
   taskLabel,
+  taskTarget,
   type AgentSessionRef,
   type AgentSessionSnapshot,
   type ClassifiedLink,
@@ -157,7 +158,7 @@ export function createLinksService(
   core: Core,
   deps: {
     task: (id: string) => TaskRecord;
-    tasks: Pick<TasksService, "move">;
+    tasks: Pick<TasksService, "move" | "addNote" | "summary">;
     /** Re-derives an epic's status, which depends on whether its PR from the integration branch has merged. */
     syncEpic: (epicId: string, actor: string, fx: Effects) => void;
     settings: SettingsService;
@@ -167,6 +168,27 @@ export function createLinksService(
 ): LinksModule {
   const { repos } = core;
 
+  /**
+   * Whether a merged PR took the task's work where it goes: into the target somebody named for it, or already into the
+   * default branch. A target that is the epic's or nobody's completes on any merge, as does a base the board didn't read.
+   */
+  const reachedTarget = (taskId: string, snapshot: PrSnapshot | null): boolean => {
+    const { source, branch } = taskTarget(deps.tasks.summary(taskId));
+    if ((source !== "task" && source !== "project") || !snapshot?.baseRef) return true;
+    return snapshot.baseRef === branch || snapshot.baseRef === snapshot.defaultBranch;
+  };
+
+  /** Says once why the task stays in Review though its pull requests are done with: none went into its target. */
+  const noteOtherBase = (taskId: string, merged: readonly PolledPr[]): void => {
+    const { branch } = taskTarget(deps.tasks.summary(taskId));
+    const [pr] = merged;
+    const text =
+      `PR #${pr!.ref.number} merged into ${pr!.snapshot?.baseRef}, not into ${branch}, the task's target branch, so the ` +
+      `task stays in Review. Move it to Done if that is where its work belongs, or open a pull request into ${branch}.`;
+    if (repos.logbook.ofTypes([taskId], ["note"]).some((note) => note.payload.text === text)) return;
+    deps.tasks.addNote(taskId, text, GITHUB_ACTOR);
+  };
+
   /** `creditLinkId` names the PR recorded as the merge, when it is one of the merged ones. */
   const completeIfPrsDone = (taskId: string, creditLinkId?: string): void => {
     const task = deps.task(taskId);
@@ -174,7 +196,9 @@ export function createLinksService(
     if (task.status !== "review" || task.archivedAt !== null || task.kind === "epic") return;
     const links = repos.links.forTasks([task.id]).map(toLink);
     if (!prsCompleteTask(links, deps.polls)) return;
-    const merged = polledPrs(links, deps.polls).filter((l) => l.snapshot?.state === "merged");
+    const allMerged = polledPrs(links, deps.polls).filter((l) => l.snapshot?.state === "merged");
+    const merged = allMerged.filter((l) => reachedTarget(task.id, l.snapshot));
+    if (merged.length === 0) return noteOtherBase(task.id, allMerged);
     const pr = merged.find((l) => l.id === creditLinkId) ?? merged[0]!;
     try {
       deps.tasks.move(task.id, { status: "done" }, GITHUB_ACTOR, { mergedPr: `${pr.ref.repo}#${pr.ref.number}` });

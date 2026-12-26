@@ -1294,31 +1294,35 @@ via: "nudge" | "t3" | "headless" }`.
   pushes there; pushing to `epic/*` needs no deny-rule change, since only the default branch is denied.
 
 **Merge ready PRs** (`merge_epic_prs`, #123, #127; `automations/mergeEpicPrs.ts`, `mergeIntoMain.ts`). Needs no
-agent and is off until switched on. It was Merge into epic branch, and keeps that key. Two targets: **Into epic
-branches**, always on with it, for epics with integration delivery ([epics](epics.md#delivery)); and **Into main**
-(`intoMain`, the one setting, essential, default off) for tasks flagged for auto-merge. Its detail in Settings → Automations explains integration branches and gives each target a sentence, its gate and an example
+agent and is off until switched on. It was Merge into epic branch, and keeps that key. Three targets, by where the task goes ([target
+branches](github-prs.md#target-branches)): **Into epic
+branches**, always on with it, for epics with integration delivery ([epics](epics.md#delivery)); **into a target branch**
+of the task's own or its project's, always on with it, for tasks flagged for auto-merge; and **Into main**
+(`intoMain`, the one setting, essential, default off) for flagged tasks that go into the repository's default branch. Its detail in Settings → Automations explains integration branches and gives each target a sentence, its gate and an example
 (`MergeTargets.tsx`; its counts are board-wide, from `mergeTargets.logic.ts`).
 
-- **Into main.** The candidates are open tasks in Review with `autoMerge` on, no integration branch, and `intoMain` on
-  for the task (`intoMainOn`: the automation resolved at the task's epic, then project, then board, so an epic's own
-  setting counts; checked again in the action). Each goes through
+- **Into a target branch, and Into main.** Both are `mergeIntoMain.ts`. The candidates are open tasks in Review with
+  `autoMerge` on that don't go into an epic's branch. One that goes into the default branch (`goesIntoDefault`: nothing is
+  set, or the branch named is the default one, or the board hasn't read the default branch's name) needs `intoMain` on too, asked by
+  `mergeSwitchOff`, again in the action and once more with the default branch GitHub names just before the merge
+  (`mayMerge`), so naming `main` as a target doesn't get round it. It resolves the automation at the task's epic, then project, then board, so an epic's own
+  setting counts. Each goes through
   `autoMergeVerdict` (`integrations/git/mergeTaskPr.ts`), the rules `merge_task_pr` refuses by: the task's one unfinished
   PR (unpolled ones count), not from a fork, passing `notMergeable` against its own base, an account that can merge,
-  no required approval still missing, and a base that isn't an `epic/` branch. `ready` makes a merge candidate `main:<linkId>:<headOid>` (retries
+  no required approval still missing, and a base that is the task's target. `ready` makes a merge candidate `main:<linkId>:<headOid>` (retries
   `:<n>`, up to `MAIN_MERGE_ATTEMPTS`, 3, as for the epic merges below); `wait` makes nothing, and that includes an
   approval GitHub requires (`reviewDecision` `review_required`): waiting for a review is how a PR normally ends, so it
   raises no flag. The account check comes before the approval one, so a PR that needs both is the user's. `yours`
-  (two open PRs, a fork, an account that can't merge, a PR into an `epic/` branch on a task that isn't in an epic
-  delivered through it) makes one skipped, flagged notice per PR head
+  (two open PRs, a fork, an account that can't merge, a PR into another branch than the task's target, or into one that is another open task's own or is gone) makes one skipped, flagged notice per PR head
   and reason (`main-hold:<linkId>:<headOid>:<hash>`), "Ready to merge into main, but Sail won't merge #N by
-  itself: …". **One at a time per repository:** at most one merge candidate per `host/repo` per pass, in order (a
-  task blocked by another flagged task after it, then by number), none while a run of this automation on a
-  default-branch task of that repository is queued or running, and none for a PR whose link was last read
+  itself: …" (or the target's name). **One at a time per repository:** at most one merge candidate per `host/repo` per pass, in order (a
+  task blocked by another flagged task after it, then by number), none while such a run of this automation on a
+  task of that repository is queued or running, and none for a PR whose link was last read
   (`syncedAt`) before the latest merge into its base that the board saw in the project (`PrChanges.merged` of any
   merged PR link there), so a PR the merge left conflicting waits for its next read. The action checks the verdict
   again at the same link and head, then calls `ctx.gitHosts.mergeAutoMergeTask`, which runs `mergeTaskPr` itself with
-  `expectedHeadOid` (the flag and gate again, then `mergeIntoDefaultBranch`: `checkSailMergeTarget` with
-  `into: "default"`, the host's fresh merge state, the head). Its note on the task says "with Sail's Merge ready
+  `expectedHeadOid` (the flag and gate again, then `mergeIntoTarget`: `checkSailMergeTarget` with
+  `into: "target"` against the task's target as the board has it then, the host's fresh merge state, the head). Its note on the task says "with Sail's Merge ready
   PRs". It claims the task's merge as the Merge button and `merge_task_pr` do, so only one of them merges a task at a
   time ([GitHub PRs](github-prs.md#merging)), and a PR found merged already ends the run as "PR #N was merged already". Then it rereads (`rereadPr`, the poller's `reread`) the repository's other open PRs of flagged tasks. A
   refusal from `mergeTaskPr` (something changed since the re-check) skips as a re-check, and so does any refusal
@@ -1333,8 +1337,8 @@ branches**, always on with it, for epics with integration delivery ([epics](epic
   checks only act on: null, or a reason, the switch behind it, and `orElse` when only
   the user merging by hand would do as it stands (the web says so; `get_task` tells the agent to leave that to the user). It is `TaskDetail.notMerging`, worked out with the
   detail, and shown under the **merge it** chip and by `get_task`. Only for a task with `autoMerge` on and an open or
-  draft PR. In order: what no switch would help with (`yours`, or a base that isn't `PrSnapshot.defaultBranch`), then
-  the switches (Sail paused, the automation off, paused by itself, Into main off, Preview;
+  draft PR, and, as those merge with no flag, for one in Review that goes into its epic's branch and whose PRs are all another repository's (`inOtherRepository`). In order: what no switch would help with (`yours`, the PR's base being gone or another than the task's target included), then
+  the switches (Sail paused, the automation off, paused by itself, Into main off for a task that goes into the default branch, Preview;
   the reason says when it is the project's or the epic's own setting, which wins over the one for all projects), then `wait`'s reason, then what earlier tries at this head left (an approval GitHub asked for, an API rate limit Sail waits out by itself, a merge that failed). For a task whose epic
   delivers through a branch it goes by that route: a PR into the branch, the same switches but Into main, then
   `notMergeable` against the branch. It decides nothing about what merges. An open panel reads it again on the task's
@@ -1342,8 +1346,10 @@ branches**, always on with it, for epics with integration delivery ([epics](epic
 
 - **Into epic branches: merging.** The epics are the listed ones and those a listed task is in. An
   archived epic is skipped. A task's PR is merged into its epic's branch when `notMergeable` (`sail/mergeGate.ts`, shared
-  with [`merge_task_pr`](github-prs.md#merge_task_pr)) finds nothing in the way: the task
-  is in Review; the PR is open (not a draft), from origin, with the epic's branch as its base (`PrSnapshot.baseRef`,
+  with [`merge_task_pr`](github-prs.md#merge_task_pr)) finds nothing in the way: the user has approved the
+  task (`isUnapproved`: an agent may have chosen the branch, or taken a Trusted machine's task to Review without the owner's go); the PR is
+  of the project's own repository (`inOtherRepository`: a task moved to another project keeps its PR, and that project's target and
+  switches say nothing of it, nor do those of a project with no repository, such as General. After a repository is renamed on GitHub, nothing merges until the project's address in Settings is changed, and a PR linked before by its old address is linked again); the task is in Review; the PR is open (not a draft), from origin, with the epic's branch as its base (`PrSnapshot.baseRef`,
   `baseRefName` in the poll) and a head commit; the local review isn't going (`reviewIsInProgress`) and left no
   blocking or major finding open; no Review PRs or Fix PRs run of the task is queued or running; when Review PRs is
   on for the task, every reviewer it expects at the current head (`prReviewsAtHead`, [several
@@ -1365,8 +1371,10 @@ branches**, always on with it, for epics with integration delivery ([epics](epic
   still hold the merge.
   The dedupe key is `merge:<linkId>:<headOid>`. The action re-checks all
   of it, then calls `ctx.gitHosts.mergeIntoEpicBranch` (`integrations/git/prMerge.ts`): a fresh read (the host's `mergeTarget`) of the PR and the repository's default
-  branch, `checkSailMergeTarget` (refuses the default branch, a base that isn't an `epic/` branch, and a PR
-  retargeted since the check, with `MergeTargetError`), and `mergePullRequest` at `expectedHeadOid`. A squash
+  branch, `checkSailMergeTarget` (refuses the default branch, a base that isn't the branch of the task's epic at that moment, and a PR
+  retargeted since the check, with `MergeTargetError`), and `mergePullRequest` at `expectedHeadOid`. Into a branch the board
+  didn't make, GitHub must also call the PR mergeable without an administrator's bypass (`IMMEDIATELY_MERGEABLE`), as for
+  the default branch: one that is behind or blocked there fails with the reason on the task. A squash
   sends the board's own commit message (title, subjects, trailers once at the end;
   [the squash commit message](github-prs.md#the-squash-commit-message)), since the epic's branch lands on `main` by
   rebase with its commits' messages as they are; a merge commit or a rebase keeps GitHub's. The method comes from the repository's `mergeCommitAllowed`,
@@ -1579,7 +1587,7 @@ started: …`), an epic, a manual task, an archived one, one in Planned (Start p
   works on that branch at that head (`workspace.branch` + `expectHead`; the prompt says to push there and not open
   another PR). A head that moved before the agent started skips the run as Deferred: head moved, and notes on the task that
   Orchestrate may ask again (a skipped session isn't retried). Otherwise a new
-  branch from the default branch, or from an integration epic's branch (`prBase`); since an earlier session's work may
+  branch from the task's target branch (`prBase`), else the default branch; since an earlier session's work may
   be only in its own worktree, the prompt says to read the task's notes and Logbook first.
 - **Retrying.** A failed run (a CLI missing, T3 refusing) is flagged on the task. `retry_sail_run` frees its key,
   so the request runs again on the next pass, within a day of the request; the run takes the request up again. A
@@ -1678,7 +1686,7 @@ the cap. Off until switched on. The headline automation: it starts an agent on a
   the engine counts. A dry run ignores this.
 - **Config**: the shared runner options plus `skill` (a `ReviewSkillRef`; built-in means the default workflow, labelled
   by the field's `builtinLabel`), `baseRef` (the worktree's start; blank is the default branch) and `graceMinutes`
-  (15). A task of an integration epic ignores `baseRef`: it starts from its epic's branch (`workspace.prBase`, below)
+  (15). A task with a [target branch](github-prs.md#target-branches), its epic's, its project's or its own, ignores `baseRef`: it starts from that branch (`workspace.prBase`, below)
   and its prompt says to open its PR against it.
 
 ### Custom automations
@@ -3219,7 +3227,7 @@ One file under `apps/server/src/sail/automations/`, added to `AUTOMATIONS` in it
   it runs. Return `needsAttention: true` for a failure the user should see.
 
 An automation must never close or delete tasks, force-push or push to the default branch. Its merges are Merge ready
-PRs': into an epic's branch through `ctx.gitHosts.mergeIntoEpicBranch`, and into the default branch only through
+PRs': into an epic's branch through `ctx.gitHosts.mergeIntoEpicBranch`, and into a task's target branch or the default branch only through
 `ctx.gitHosts.mergeAutoMergeTask`, which is `merge_task_pr`'s own `mergeTaskPr` (the auto-merge flag and the gate are
 checked there). No agent an automation starts merges: Orchestrate is denied `merge_task_pr`.
 
@@ -3481,8 +3489,8 @@ while the key is set at that scope) removes the key so it inherits.
 | `packages/contracts/src/reviews/repoPrReview.ts`                                                                                                | The other-people's-PR verdict, run output, markers, `/sail` commands and sensitive paths                                                                                                                 |
 | `apps/server/src/sail/automations/fixPrs.ts`                                                                                            | Fix PRs: the triggers, batching, the limits and the fix prompt                                                                                                                                           |
 | `apps/server/src/sail/automations/mergeEpicPrs.ts`                                                                                      | Merge ready PRs: Into epic branches (the merge, the epic's draft PR and `epicPrBody`) and the dispatch to Into main                                                                                      |
-| `apps/server/src/sail/automations/mergeIntoMain.ts`                                                                                     | Merge ready PRs' Into main: candidates one per repository, the hold notice and the merge through `mergeAutoMergeTask`                                                                                    |
-| `apps/server/src/sail/automations/whyNotMerging.ts` | Why a task flagged **merge it** isn't merging, for its detail |
+| `apps/server/src/sail/automations/mergeIntoMain.ts`                                                                                     | Merge ready PRs' flagged tasks, into a target branch or main: candidates one per repository, the hold notice and the merge through `mergeAutoMergeTask`                                                                                    |
+| `apps/server/src/sail/automations/whyNotMerging.ts` | Why a task's PR isn't merging, for its detail |
 | `apps/server/src/sail/epicBranch.ts`                                                                                                    | `ensureEpicBranch`: making an epic's integration branch on origin                                                                                                                                        |
 | `packages/contracts/src/sail/runThreads.ts`                                                                                                  | `t3RunWorking`: whether a T3 thread a run handed work to is still working on it, for Start planned, Fix PRs and the PR row                                                                               |
 | `apps/server/src/sail/threads.ts`                                                                                                       | `threadSeen`: whether the live poll has seen a thread lately                                                                                                                                             |

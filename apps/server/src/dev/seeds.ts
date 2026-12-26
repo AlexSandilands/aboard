@@ -2028,7 +2028,9 @@ const moving: Scenario = (s) => {
  * Pull requests ready to merge in each way the server's Merge treats them (ADR 0034): a plain one, one an agent is at
  * work on (the dialog warns), and one stuck on a conflict and a failing check, which a cloud board offers to hand to a
  * machine. And tasks flagged "merge it", for the reason beside the chip: Into main is off in one project and on in
- * another, whose PRs wait for something or for nothing (the sandbox's pollers are off, so that one isn't merged).
+ * another, whose PRs wait for something or for nothing (the sandbox's pollers are off, so that one isn't merged). A
+ * third project's work goes into `develop`, with tasks whose target branch is set at each level and each reason a PR
+ * isn't merged into one.
  */
 const merging: Scenario = (s) => {
   const project = s.projects.create({ title: "Shop", repository: acme("shop") });
@@ -2048,7 +2050,8 @@ const merging: Scenario = (s) => {
       title,
       status: "review",
       labels: ["web"],
-      links: [`https://${acme("shop")}/pull/${prNumber}`, ...extra],
+      // Of the project's own repository, as nothing else is merged; one with a folder of its own has none to name.
+      links: [`https://${s.projects.get(projectId).repository ?? acme("shop")}/pull/${prNumber}`, ...extra],
     });
     const pr = s.tasks.detail(id).links.find((l) => l.kind === "pr")!;
     s.links.setSnapshot(pr.id, {
@@ -2093,6 +2096,32 @@ const merging: Scenario = (s) => {
   flagged(billing.id, "Round totals to the cent", { checks: "pending" });
   flagged(billing.id, "Refund part of an order", { baseRef: "release/2027-payments-provider-migration" });
   flagged(billing.id, "Export invoices as PDF", { reviewDecision: "review_required", unresolvedThreads: 3 });
+
+  const platform = s.projects.create({ title: "Platform", repository: acme("platform") });
+  s.projects.update(platform.id, { targetBranch: "develop" });
+  intoMain(platform.id, false);
+  const targeted = (title: string, targetBranch: string, snapshot: Partial<PrSnapshot>) => {
+    const { id } = flagged(platform.id, title, snapshot);
+    s.tasks.update(id, { targetBranch }, "user", { byUser: true });
+  };
+  addTask(s, platform.id, { title: "Rate-limit the public API", status: "planned", labels: ["api"] });
+  flagged(platform.id, "Drop the old price endpoint", { baseRef: "main" });
+  targeted("Backport the rounding fix", "release/4.2", { baseRef: "release/4.2" });
+  targeted("Sign outgoing webhooks", "release/3.9", { baseRef: "release/3.9", baseRefGone: true });
+  targeted("Name the build in the footer", "main", { baseRef: "main" });
+  const merged = withPr("Compress API responses", { ...ready, baseRef: "develop" }, [], platform.id);
+  const pr = s.tasks.detail(merged).links.find((l) => l.kind === "pr")!;
+  s.links.setSnapshot(pr.id, { ...(pr.snapshot as PrSnapshot), state: "merged", mergedAt: now });
+  const gateway = s.tasks.create({
+    projectId: platform.id,
+    title: "Move to the new gateway",
+    kind: "epic",
+    actor: AGENT,
+  });
+  s.tasks.setDelivery(gateway.id, "integration", "feature/gateway", "user", { adopted: true, byUser: true });
+  for (const title of ["Route sign-in through the gateway", "Log requests at the gateway"]) {
+    addTask(s, platform.id, { title, status: "planned", labels: ["api"], epicId: gateway.id });
+  }
 };
 
 /** A board of somebody's own, beside the one for work (`--boards`). */

@@ -103,8 +103,8 @@ export function automationSentence(
     }
     case SAIL_MERGE_EPIC_PRS:
       return config.intoMain === true
-        ? "When a task's PR is reviewed, green and mergeable, merge it: into its epic's branch if the epic has one, or into main if you flagged the task Auto-merge."
-        : "When a task's PR into its epic's branch is reviewed, green and mergeable, merge it into that branch. Into main is off, so nothing merges into main.";
+        ? "When a task's PR is reviewed, green and mergeable, merge it: into its epic's branch if the epic has one, or into its target branch or main if you flagged the task Auto-merge."
+        : "When a task's PR is reviewed, green and mergeable, merge it into its epic's branch, or into its target branch if you flagged the task Auto-merge. Into main is off, so nothing merges into main.";
     case SAIL_RECURRING:
       return "Make a task whenever a recurring rule, in any project, comes due.";
     case AUTO_ARCHIVE:

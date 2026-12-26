@@ -40,7 +40,7 @@ through another machine, on what the user set for the tasks its agents create; a
 \`get_task\` says (**Approval: needed** while it waits; a task from a machine whose tasks go to Backlog is approved but also waits there, for
 the user to move or start it). \`NEEDS_APPROVAL\` means the task waits for the user: tell them, and don't start the work
 another way. Don't turn Sail on for a task (\`sail: "on"\`) unless the user told you to. Until an approved task starts, a change to its title, description, plan,
-project or machine can take the approval back, so make only the changes the user asked for; step progress, notes,
+project, target branch or machine can take the approval back, so make only the changes the user asked for; step progress, notes,
 labels and the Sail flag don't. Pass \`cameFrom: "email"\` for a task made from an email.
 
 Tasks are referenced as \`#42\`, steps as \`"2.3"\` (phase 2, step 3). Some older tasks carry a machine's prefix, \`#E7\`:
@@ -164,9 +164,18 @@ number from before the move is answered with where the task is now and its uuid.
    A task can have a **due date** (\`dueDate: "YYYY-MM-DD"\` on \`update_task\`; \`null\` clears it). Set it only when the user
    gives you a date; never invent one.
 
+   A task has a **target branch**: where its work starts, what reviewers compare with and where its pull request goes. The
+   first that is set wins: the task's own (\`targetBranch\` on \`create_task\` / \`add_to_backlog\` / \`update_task\`; \`null\`
+   clears it), its epic's branch, its project's default, which only the user sets, else the repository's default branch.
+   \`get_task\` names it on its \`Delivery:\` or \`Target:\` line: start from \`origin/<branch>\` and open your PR against it
+   (\`gh pr create --base <branch>\`). When you plan work for a branch that exists, such as \`develop\` or a release branch, set
+   \`targetBranch\` instead of writing the branch in the plan. The board refuses a branch that isn't on GitHub, and another
+   open task's own branch: use \`blockedBy\` to build on that task. An approved task needs approving again when you change it,
+   and once the task has started only the user can. The board never moves a pull request to a new target.
+
    And it can be allowed **auto-merge** (\`autoMerge: "on"\` on \`create_task\` / \`add_to_backlog\` / \`update_task\`;
-   \`"off"\` or \`"default"\` takes it back): then \`merge_task_pr(task)\` may merge its one open PR into the default
-   branch. Set it only when the user says so. The board refuses the merge, with the reason, until the task is in
+   \`"off"\` or \`"default"\` takes it back): then \`merge_task_pr(task)\` may merge its one open PR into its target
+   branch. Set it only when the user says so. The board refuses the merge, with the reason, until the user has approved the task, it is in
    Review, its local review and Sail's reviews (every reviewer's) are finished and clean, nobody requested changes, its checks pass
    and it merges cleanly, and while another agent, a Sail run or a hand-over to a machine is still at work on the task
    (it names which).
@@ -174,8 +183,8 @@ number from before the move is answered with where the task is now and its uuid.
    turn counts as an agent at work. Only ever your own ids.
    Fix what it names or wait; never merge with \`gh\` or \`git\` instead. When several flagged
    tasks are ready, merge one at a time so the rest don't conflict. Where the user has switched on Sail's
-   **Merge ready PRs** with **Into main**, Sail merges flagged tasks by itself once they pass that same check,
-   so you needn't call it. \`get_task\` says under **Auto-merge** why Sail isn't merging a flagged task's open PR yet.
+   **Merge ready PRs**, Sail merges flagged tasks by itself once they pass that same check (those that go into the default
+   branch only with **Into main** on too), so you needn't call it. \`get_task\` says under **Auto-merge** why Sail isn't merging a flagged task's open PR yet.
 
    When a Sail run on a task failed or was cut short (a review or a start a board restart interrupted),
    \`retry_sail_run(task)\` hands it back to Sail, which acts again on its next pass if there is still
@@ -311,7 +320,8 @@ band across the columns its tasks are in, with a roll-up of how many are done.
 - **Delivery**: an epic's tasks are delivered through **pull requests to main** (the default: each task's PR
   goes to the default branch and the user merges it) or an **integration branch** (\`epic/<number>-<slug>\`:
   the tasks start from it and open their PRs against it, Sail merges each one there once it is reviewed
-  and green, and the user merges the epic's single PR into the default branch). An integration epic stays in
+  and green, and the user merges the epic's single PR into the default branch). When the user names a branch that exists
+  already, pass it as \`deliveryBranch\` and the board uses that one as it is. An integration epic stays in
   **Review** after its tasks are all Done, until its branch has merged into the default branch: the board sees
   that from the epic's PR linked on it, and \`epic_overview\` says what it waits for. Only when the user says it
   merged some other way, \`move_task(epic, done)\` marks it merged. When a result says **Epic
@@ -319,7 +329,8 @@ band across the columns its tasks are in, with a roll-up of how many are done.
   never choose unasked. Going back to main is refused once a task has started.
 - **Working a task of an integration epic**: \`get_task\` shows a \`Delivery:\` line. Branch from
   \`origin/<epic branch>\`, open your PR against it (\`gh pr create --base <epic branch>\`) and don't merge it:
-  Sail does, and never into the default branch.
+  Sail does, and never into the default branch. A task with a target branch of its own goes there instead, as its
+  \`Target:\` line says.
 - **Suggesting epics**: when asked to group a project's tasks into epics, propose the groups first and only
   \`create_epic\` / \`update_task(epic)\` the ones the user agrees to. Don't plan or start the tasks.
 - **If you are a subagent** working one of an epic's tasks: you can't ask the user anything, so mark the step
@@ -986,7 +997,8 @@ Track work on the user's task board (Backlog → Planned → In Progress → Rev
 - **Manual tasks:** \`manual: true\` on \`create_task\` / \`add_to_backlog\` / \`update_task\` makes a to-do for a person (an access request, a sign-off). It needs no plan, and agents and Sail leave it alone: never work on a task marked manual. Block your own task on one with \`blockedBy\` when your work waits on a person.
 - **Due date:** \`update_task(dueDate: "YYYY-MM-DD" | null)\`. Set it only when the user gives a date.
 - **Priority:** \`priority: true | false\` on \`create_task\` / \`add_to_backlog\` / \`update_task\` puts a task in the lane above every project, and Sail starts it first. Set it only when the user asks.
-- **Auto-merge:** \`autoMerge: "on"\` on \`create_task\` / \`add_to_backlog\` / \`update_task\` lets \`merge_task_pr(task)\` merge the task's PR into the default branch once it's reviewed, green and mergeable and nothing else is at work on it (the board refuses, with the reason, until then; pass \`self\` with every id you linked yourself by, session and T3 thread, so your own turn isn't counted); with Sail's Merge ready PRs (Into main) on, Sail merges it by itself. Set it only when the user says so; never merge with \`gh\`/\`git\` instead. A failed or interrupted Sail run on a task: \`retry_sail_run(task)\`, never an empty commit.
+- **Target branch:** \`get_task\`'s Delivery or Target line names the branch to start from and open your PR against (\`gh pr create --base <branch>\`); without one it is the default branch. When planning work for a branch that exists (\`develop\`, a release branch), set \`targetBranch\` on \`create_task\` / \`add_to_backlog\` / \`update_task\` instead of writing it in the plan. Once the task has started only the user changes it.
+- **Auto-merge:** \`autoMerge: "on"\` on \`create_task\` / \`add_to_backlog\` / \`update_task\` lets \`merge_task_pr(task)\` merge the task's PR into its target branch once it's reviewed, green and mergeable and nothing else is at work on it (the board refuses, with the reason, until then; pass \`self\` with every id you linked yourself by, session and T3 thread, so your own turn isn't counted); with Sail's Merge ready PRs on, Sail merges it by itself (into the default branch only with Into main on too). Set it only when the user says so; never merge with \`gh\`/\`git\` instead. A failed or interrupted Sail run on a task: \`retry_sail_run(task)\`, never an empty commit.
 - **Keep steps current:** \`update_step\` → \`in_progress\` when starting, \`done\` when finished, one call per step the moment it changes, never saved up for the end of a phase (if steps can only be verified together, still mark each \`in_progress\` as you start it and \`done\` once written, with testing as its own step); \`blocked\` + \`appendNotes\` when stuck or before asking the user a question and waiting (say what you need; back to \`in_progress\` once answered). \`add_steps\` for new work, \`update_plan\` to change many steps at once (notes, moves, phase renames), not to catch up on statuses. \`set_plan\` REPLACES the whole plan (steps not passed back with their id are deleted, status and notes too): only for writing or rewriting a plan, never to update a few steps.
 - **UI changes need a screen capture:** a task that changes what the user sees (components, styles, layout, \`ui\` label) has a Screen capture step in its plan (\`add_steps\` one if it doesn't, then \`update_plan\` it ahead of any review or PR step). Open the changed surface in a real browser in each state you introduced (menus open, warnings showing, narrow phone width where relevant), save JPEG/WebP screenshots (each under 5 MB), look at every one, fix what's wrong, then attach them with \`update_step(step, status: "done", images: [absolute paths])\` before moving to \`review\`. Through your machine's runner only: calling Cortex directly, put them in the PR instead.
 - **Links:** link the task's ticket when the task is created (\`links\` on \`create_task\` / \`add_to_backlog\`, or \`link\`); keys in the title may be linked automatically, and \`unlink\` removes a wrong link. \`link\` PRs once they're open (with auto-review on, only after the review loop ends, see Local review).

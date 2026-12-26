@@ -1,4 +1,11 @@
-import { MAIN_HOLD_KEY_PREFIX, taskLabel, SAIL_MERGE_EPIC_PRS, type SailRun, type TaskSummary } from "@repo/contracts";
+import {
+  MAIN_HOLD_KEY_PREFIX,
+  taskLabel,
+  taskTarget,
+  SAIL_MERGE_EPIC_PRS,
+  type SailRun,
+  type TaskSummary,
+} from "@repo/contracts";
 import { createHash } from "node:crypto";
 import { AppError } from "../../errors.ts";
 import { isTransientHostError, rateLimitOf } from "../../integrations/git/gitHost.ts";
@@ -10,9 +17,10 @@ import type { Services } from "../../services/types.ts";
 import { approvalRefusal, awaitsApproval, isPrLink, NEEDS_APPROVAL, type PrLink } from "../mergeGate.ts";
 import type { ActionResult, Candidate } from "../types.ts";
 
-// Merge ready PRs' Into main (docs/guide/sail.md#merge-ready-prs): a task the user flagged for auto-merge has
-// its one open PR merged into the default branch once merge_task_pr's own rules (autoMergeVerdict) say it's ready, one
-// PR at a time per repository, and only once every other candidate there has been read again since the last merge.
+// Merge ready PRs outside epics (docs/guide/sail.md#merge-ready-prs): a task the user flagged for auto-merge has its one
+// open PR merged into its target branch, or with none into the default branch, once merge_task_pr's own rules
+// (autoMergeVerdict) say it's ready, one PR at a time per repository, and only once every other candidate there has been
+// read again since the last merge. The default branch needs Into main as well, however the task came to go there.
 
 export interface MainMergeData {
   kind: "main_merge";
@@ -59,15 +67,35 @@ export function mainRuns(runs: readonly SailRun[], linkId: string, headOid: stri
   };
 }
 
-/** Whether Into main is on for the task: its epic's setting, else its project's, else the board's (resolveSail). */
-function intoMainOn(services: Services, task: TaskSummary): boolean {
+/**
+ * Why Sail's switches don't let it merge the task, or null when they do: its epic's setting, else its project's, else
+ * the board's (resolveSail). The repository's default branch needs Into main on top of the automation, whether the task
+ * goes there by name, by its project or because nobody named a branch.
+ */
+export function mergeSwitchOff(services: Services, task: TaskSummary, toDefault: boolean): string | null {
   const automation = services.sail.automations().find((a) => a.key === SAIL_MERGE_EPIC_PRS);
-  if (!automation) return false;
-  const resolved = services.sail.resolve(automation, task.projectId, task.parent?.id ?? null);
-  return resolved.enabled && resolved.config?.intoMain === true;
+  const resolved = automation && services.sail.resolve(automation, task.projectId, task.parent?.id ?? null);
+  if (!resolved?.enabled) return `Merge ready PRs is off for ${taskLabel(task)}`;
+  return toDefault && resolved.config?.intoMain !== true ? `Into main is off for ${taskLabel(task)}` : null;
 }
 
-/** The tasks Into main looks at in a project: open tasks in Review flagged for auto-merge, not delivered through an epic's branch. */
+/**
+ * Whether the task goes into the repository's default branch, as far as its PRs' last read says; true while that isn't
+ * known, so Into main is asked for rather than passed over. The merge itself goes by the host's answer at that moment.
+ */
+export function goesIntoDefault(task: TaskSummary): boolean {
+  const { branch } = taskTarget(task);
+  if (branch === null) return true;
+  const defaults = task.links
+    .filter((l): l is PrLink => isPrLink(l) && l.snapshot?.state !== "merged" && l.snapshot?.state !== "closed")
+    .map((l) => l.snapshot?.defaultBranch);
+  return defaults.length === 0 || defaults.some((name) => name === undefined || name === branch);
+}
+
+/** The branch the task goes into, as the texts about it say it. */
+const intoOf = (task: TaskSummary): string => taskTarget(task).branch ?? "main";
+
+/** The tasks looked at in a project: open ones in Review flagged for auto-merge, not delivered through an epic's branch. */
 const flagged = (tasks: readonly TaskSummary[]) =>
   tasks.filter(
     (t) =>
@@ -75,18 +103,18 @@ const flagged = (tasks: readonly TaskSummary[]) =>
       t.archivedAt === null &&
       t.status === "review" &&
       t.autoMerge === true &&
-      !t.integrationBranch,
+      taskTarget(t).source !== "epic",
   );
 
 /**
- * Into main's candidates in one project: at most one merge per repository (the first ready PR, a task before those it
+ * The candidates in one project, into their targets or the default branch: at most one merge per repository (the first ready PR, a task before those it
  * blocks, then by number), none in a repository where one is already queued or running, and none for a PR the board
  * hasn't read since the latest merge into its base there (that merge may have left it conflicting). A flagged task held
  * by something only the user can settle (an account that can't merge, two open PRs) gets one notice per PR head and
  * reason. One waiting for an approving review makes nothing.
  */
 export function mainCandidates(services: Services, tasks: readonly TaskSummary[], now: Date): Candidate[] {
-  const all = flagged(tasks).filter((t) => intoMainOn(services, t));
+  const all = flagged(tasks).filter((t) => mergeSwitchOff(services, t, goesIntoDefault(t)) === null);
   if (all.length === 0) return [];
   const active = services.sail
     .status()
@@ -95,7 +123,7 @@ export function mainCandidates(services: Services, tasks: readonly TaskSummary[]
   const busy = new Set<string>();
   for (const run of active) {
     const task = tasks.find((t) => t.id === run.taskId);
-    if (!task || task.integrationBranch) continue;
+    if (!task || taskTarget(task).source === "epic") continue;
     for (const link of task.links.filter(isPrLink)) busy.add(repoOf(link));
   }
 
@@ -131,7 +159,7 @@ export function mainCandidates(services: Services, tasks: readonly TaskSummary[]
       const data: MainHoldData = { kind: "main_hold", reason: verdict.reason };
       out.push({
         dedupeKey: `${MAIN_HOLD_KEY_PREFIX}${verdict.link?.id ?? task.id}:${head}:${hashOf(verdict.reason)}`,
-        summary: `say why ${taskLabel(task)} can't merge into main by itself`,
+        summary: `say why ${taskLabel(task)} can't merge into ${intoOf(task)} by itself`,
         taskId: task.id,
         data,
       });
@@ -170,14 +198,15 @@ export function mainCandidates(services: Services, tasks: readonly TaskSummary[]
 export function holdAction(task: TaskSummary, data: MainHoldData): ActionResult {
   return {
     status: "skipped",
-    summary: `Ready to merge into main, but Sail won't merge ${taskLabel(task)} by itself: ${data.reason}. Merge it yourself, or fix that.`,
+    summary: `Ready to merge into ${intoOf(task)}, but Sail won't merge ${taskLabel(task)} by itself: ${data.reason}. Merge it yourself, or fix that.`,
     needsAttention: true,
   };
 }
 
 /**
- * Merges a flagged task's PR into the default branch through merge_task_pr's path (gitHosts.mergeAutoMergeTask), after
- * checking again that it is still ready at the head the check saw. Then reads the repository's other flagged PRs again,
+ * Merges a flagged task's PR into its target, or the default branch, through merge_task_pr's path
+ * (gitHosts.mergeAutoMergeTask), after checking again that it is still ready at the head the check saw. The switches are
+ * asked again just before the merge, with the default branch as the host names it then. Then reads the repository's other flagged PRs again,
  * so the next merge there waits for their state after this one.
  */
 export async function mainMergeAction(
@@ -188,9 +217,8 @@ export async function mainMergeAction(
   actor: string,
 ): Promise<ActionResult> {
   const task = services.tasks.summary(taskId);
-  if (!intoMainOn(services, task)) {
-    return { status: "skipped", summary: `Didn't merge PR #${data.number}: Into main is off for ${taskLabel(task)}` };
-  }
+  const off = mergeSwitchOff(services, task, goesIntoDefault(task));
+  if (off) return { status: "skipped", summary: `Didn't merge PR #${data.number}: ${off}`, output: RECHECK };
   const verdict = autoMergeVerdict(services, task, Date.now());
   if (verdict.kind !== "ready") {
     return { status: "skipped", summary: `Didn't merge PR #${data.number}: ${verdict.reason}`, output: RECHECK };
@@ -208,7 +236,11 @@ export async function mainMergeAction(
   try {
     ({ method, alreadyMerged: already = false } = await gitHosts.mergeAutoMergeTask(
       task.id,
-      { expectedHeadOid: data.headOid, via: "Sail's Merge ready PRs" },
+      {
+        expectedHeadOid: data.headOid,
+        via: "Sail's Merge ready PRs",
+        mayMerge: (toDefault) => mergeSwitchOff(services, services.tasks.summary(taskId), toDefault),
+      },
       actor,
     ));
   } catch (error) {
@@ -251,7 +283,7 @@ export async function mainMergeAction(
     }
     return {
       status: "skipped",
-      summary: `Ready to merge into main: the git host didn't let Sail merge PR #${data.number} into ${data.base} (${message}). Merge it yourself.`,
+      summary: `Ready to merge into ${intoOf(task)}: the git host didn't let Sail merge PR #${data.number} into ${data.base} (${message}). Merge it yourself.`,
       needsAttention: true,
     };
   }
@@ -264,5 +296,5 @@ export async function mainMergeAction(
   const done = already
     ? `PR #${data.number} was merged already`
     : `Merged PR #${data.number} into ${data.base} (${method})`;
-  return { summary: done, output: { into: "main" } };
+  return { summary: done, output: { into: intoOf(task) } };
 }

@@ -9,6 +9,7 @@ import {
   type HandoffMode,
   type Project,
   type TaskSummary,
+  type TargetFields,
 } from "@repo/contracts";
 import { boardUrl } from "~/lib/boardAddress";
 import { pastedMcpName } from "~/lib/serverRole";
@@ -43,7 +44,7 @@ import {
 import { offeredLaunchDialogs } from "./launchPrefetch.logic";
 import { SessionLaunchItems } from "./SessionLaunchItems";
 import { cn } from "~/lib/utils";
-import { useBoard, useFollowupEpicBranch, useMachinePickPreview, useSettings } from "~/state/queries";
+import { useBoard, useFollowupCodeBranch, useMachinePickPreview, useSettings } from "~/state/queries";
 import { useBoardPick, useDialogs } from "~/state/ui";
 import { pickedAmong, plannableTasks } from "~/components/board/boardSelection.logic";
 
@@ -62,22 +63,18 @@ const cardHandlers = { onClick: stop, onPointerDown: stop, onKeyDown: stop };
  */
 export function copyHandoffPrompt(
   task: Pick<TaskSummary, "id" | "number" | "title" | "suggestedModel"> &
-    Partial<
-      Pick<
-        TaskSummary,
-        "labels" | "kind" | "blocked" | "integrationBranch" | "delivery" | "parent" | "links" | "status"
-      >
-    >,
+    Partial<Pick<TaskSummary, "labels" | "kind" | "blocked" | "delivery" | "parent" | "links" | "status">> &
+    TargetFields,
   mode: HandoffMode,
   modelSettings: Pick<AppSettings, "modelTiers" | "modelProfiles"> | undefined,
-  /** For a follow-up: the epic's branch while the task's code is only there (see useFollowupEpicBranch in state/queries). */
-  epicBranch: string | null = null,
+  /** For a follow-up: the epic's branch while the task's code is only there (see useFollowupCodeBranch in state/queries). */
+  codeBranch: string | null = null,
 ) {
   const prompt = taskHandoffPrompt({
     task,
     boardUrl: boardUrl(),
     mode,
-    epicBranch,
+    codeBranch,
     mcpName: pastedMcpName(),
     ...(modelSettings ? { modelTiers: modelSettings.modelTiers, modelProfiles: modelSettings.modelProfiles } : {}),
   });
@@ -253,7 +250,7 @@ export function HandoffMenu({
   const offered = offeredLaunchDialogs({ canStartT3, heldT3: heldT3On ? heldT3 : null, sessionClis });
   useKeepLaunchOptionsWarm(task.id, offered, variant === "panel");
   const hoverPrefetch = usePrefetchLaunchOptionsOnHover(task.id, offered);
-  const epicBranch = useFollowupEpicBranch(task);
+  const codeBranch = useFollowupCodeBranch(task);
   return (
     <Menu>
       <Tooltip>
@@ -321,7 +318,7 @@ export function HandoffMenu({
           </MenuItem>
         ) : suggested === "followup" ? (
           // A Done task's work is finished: a session on it asks about it, never plans or reopens it.
-          <MenuItem onClick={() => copyHandoffPrompt(task, "followup", modelSettings, epicBranch)}>
+          <MenuItem onClick={() => copyHandoffPrompt(task, "followup", modelSettings, codeBranch)}>
             <ClipboardCopyIcon />
             Copy follow-up prompt
           </MenuItem>

@@ -5,6 +5,7 @@ import { onBoardServer, RUN_MCP_NAME } from "./access/connectors.ts";
 import { describeChoice, resolveTaskModel, type ModelProfile } from "./providers/modelProfiles.ts";
 import { modelTierDescription, type ModelTiers } from "./providers/modelTiers.ts";
 import type { Project, TaskSummary } from "./schemas.ts";
+import { taskTarget, type TargetFields } from "./delivery.ts";
 import {
   SELF_LINK_ENV_RULE,
   SELF_LINK_FAILED,
@@ -64,18 +65,10 @@ export interface HandoffPromptInput {
     Partial<
       Pick<
         TaskSummary,
-        | "suggestedModel"
-        | "labels"
-        | "kind"
-        | "blocked"
-        | "integrationBranch"
-        | "delivery"
-        | "parent"
-        | "links"
-        | "status"
-        | "workingBranch"
+        "suggestedModel" | "labels" | "kind" | "blocked" | "delivery" | "parent" | "links" | "status" | "workingBranch"
       >
-    >;
+    > &
+    TargetFields;
   /** Board origin, e.g. `http://127.0.0.1:5317`. */
   boardUrl: string;
   mode: HandoffMode;
@@ -98,10 +91,10 @@ export interface HandoffPromptInput {
    */
   subagent?: boolean;
   /**
-   * For a follow-up: the epic's integration branch while the task's code is only there (see unmergedEpicBranch), so
+   * For a follow-up: the branch the task's code is on while it isn't on the default one (contracts' `codeBranch`), so
    * the prompt says where to find it. Null or absent means it is on the default branch.
    */
-  epicBranch?: string | null;
+  codeBranch?: string | null;
   /**
    * What the agent reading the prompt calls the board's MCP server: RUN_MCP_NAME, the default, in what the board
    * starts with its own server; the user's own name for it in a prompt they copy or a thread on their own setup
@@ -216,13 +209,23 @@ export function suggestedModelLine(
   return `Suggested model: ${name}${reason}. ${advice}`;
 }
 
+/** What an agent is told of a target branch that isn't the board's: gh in a fork or a renamed default gets it wrong. */
+const intoTarget = (branch: string): string =>
+  `start from \`origin/${branch}\` and open your pull request against \`${branch}\` (\`gh pr create --base ${branch}\`)`;
+
 /**
- * For a task in an epic delivered through an integration branch: where its work starts and where its pull request
- * goes. Null for every other task.
+ * For a task whose work goes into a named branch (its own target, its epic's branch or its project's default): where it
+ * starts and where its pull request goes. Null for a task of the repository's default branch.
  */
-export function integrationBranchLine(task: HandoffPromptInput["task"]): string | null {
-  const branch = task.kind === "epic" ? null : task.integrationBranch;
+export function targetBranchLine(task: HandoffPromptInput["task"]): string | null {
+  const { branch, source } = taskTarget(task);
   if (!branch) return null;
+  if (source === "task") {
+    return `This task's target branch is \`${branch}\`: ${intoTarget(branch)}. Don't merge it yourself.`;
+  }
+  if (source === "project") {
+    return `This project's work goes into \`${branch}\`: ${intoTarget(branch)}. Don't merge it yourself.`;
+  }
   const epic = task.parent ? `epic ${taskLabel(task.parent)}` : "its epic";
   return (
     `This task is in ${epic}, which is delivered through the integration branch \`${branch}\`: branch from ` +
@@ -270,7 +273,7 @@ export function taskHandoffPrompt({
   modelTiers,
   modelProfiles,
   subagent = false,
-  epicBranch = null,
+  codeBranch = null,
   mcpName = RUN_MCP_NAME,
 }: HandoffPromptInput): string {
   const ref = `${taskLabel(task)} "${task.title}"`;
@@ -289,7 +292,7 @@ export function taskHandoffPrompt({
     return followupPrompt(task, boardUrl, on, {
       linkedThread,
       started: started(`Follow-up on ${taskLabel(task)}`),
-      epicBranch,
+      codeBranch,
     });
   }
   if (subagent) return subagentPrompt(task, boardUrl, on);
@@ -320,7 +323,7 @@ export function taskHandoffPrompt({
               ]
             : []),
         ];
-  const branch = mode === "work" ? integrationBranchLine(task) : null;
+  const branch = mode === "work" ? targetBranchLine(task) : null;
   if (branch) lines.push("", branch);
   const working = mode === "work" ? workingBranchLine(task) : null;
   if (working) lines.push("", working);
@@ -349,15 +352,21 @@ export function taskHandoffPrompt({
   return lines.join("\n");
 }
 
-/** Where a finished task's code is: the epic's branch while only there, its open PR, else the default branch. */
-function followupCodeLine(task: HandoffPromptInput["task"], epicBranch: string | null): string {
+/** Where a finished task's code is: its epic's or its target branch while only there, its open PR, else the default branch. */
+function followupCodeLine(task: HandoffPromptInput["task"], codeBranch: string | null): string {
   const prs = (task.links ?? []).filter((l) => l.kind === "pr").map((l) => l.url);
   const prText = prs.length === 0 ? "" : `Its pull request${prs.length === 1 ? "" : "s"}: ${prs.join(", ")}. `;
-  if (epicBranch) {
+  if (codeBranch && taskTarget(task).source !== "epic") {
+    return (
+      `${prText}It merged into \`${codeBranch}\`, its target branch, and the board hasn't seen that branch merge into the ` +
+      `default branch since: the code is on \`origin/${codeBranch}\`.`
+    );
+  }
+  if (codeBranch) {
     const epic = task.parent ? `epic ${taskLabel(task.parent)}` : "its epic";
     return (
-      `${prText}It merged into the integration branch \`${epicBranch}\` of ${epic}, which hasn't merged into the ` +
-      `default branch yet: the code is on \`origin/${epicBranch}\`, not on the default branch.`
+      `${prText}It merged into the integration branch \`${codeBranch}\` of ${epic}, which hasn't merged into the ` +
+      `default branch yet: the code is on \`origin/${codeBranch}\`, not on the default branch.`
     );
   }
   if (task.status === "review") {
@@ -376,7 +385,7 @@ function followupPrompt(
   task: HandoffPromptInput["task"],
   boardUrl: string,
   on: string,
-  linked: { linkedThread: boolean; started: string | null; epicBranch: string | null },
+  linked: { linkedThread: boolean; started: string | null; codeBranch: string | null },
 ): string {
   const where = task.status === "review" ? "in Review" : "finished";
   return [
@@ -384,11 +393,11 @@ function followupPrompt(
     `Board: ${taskBoardUrl(boardUrl, task.id)}`,
     "",
     `1. Call get_task("${task.id}") ${on} to see what was done: the plan, its step notes and the handover notes.`,
-    `2. ${followupCodeLine(task, linked.epicBranch)}`,
+    `2. ${followupCodeLine(task, linked.codeBranch)}`,
     "3. Ask me what I want to do: test it, investigate something about it, or fix a problem I found. Don't change anything before I've said.",
     "Don't move the task, change its plan or steps, or reopen it: its work is done. If we find something new to do, suggest a backlog task for it with add_to_backlog and add it once I agree. " +
-      (linked.epicBranch
-        ? `If I ask you to fix something here, work on a new branch from \`origin/${linked.epicBranch}\`, open a pull request against \`${linked.epicBranch}\` (\`gh pr create --base ${linked.epicBranch}\`), not the default branch, which would take the whole unmerged epic with it, and link it to the task`
+      (linked.codeBranch
+        ? `If I ask you to fix something here, work on a new branch from \`origin/${linked.codeBranch}\`, open a pull request against \`${linked.codeBranch}\` (\`gh pr create --base ${linked.codeBranch}\`), not the default branch, which would take ${taskTarget(task).source === "epic" ? "the whole unmerged epic" : "everything else on that branch"} with it, and link it to the task`
         : "If I ask you to fix something here, work on a new branch from where the code is, open a pull request and link it to the task") +
       "; still leave the task's status and plan alone.",
     "",
@@ -416,7 +425,7 @@ function subagentPrompt(task: HandoffPromptInput["task"], boardUrl: string, on: 
     "",
     `Call get_task("${task.id}") ${on} first: it has the description, plan, current step and latest handover notes.`,
     `Then follow the ${BRAND.id} skill: pick up from the current step, keep steps current with update_step (mark each in_progress when you start it and done the moment it finishes, never all at the end of a phase) and work in the git worktree or branch you were given.`,
-    ...[integrationBranchLine(task), workingBranchLine(task)].filter((line): line is string => line !== null),
+    ...[targetBranchLine(task), workingBranchLine(task)].filter((line): line is string => line !== null),
     SCREEN_CAPTURE_LINE,
     "You can't ask the user anything. If you need an answer, mark the step blocked with a note saying what you need, then stop and report back. Don't set the task's Sail flag: that is the user's call.",
     "When the work is done, move_task to review. If the result says a review round is open, don't run the review loop and don't open a pull request, even though the result describes the loop and a self-review: stop and report back that round's number, as the orchestrator runs the review. If no round opens, open the pull request and link it.",

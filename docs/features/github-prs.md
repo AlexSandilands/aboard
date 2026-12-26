@@ -136,6 +136,9 @@ query and mapping are `githubSnapshot.ts`):
 | `mergeable`        | `mergeable`, `conflicting`, `unknown`                                                              |
 | `baseRef`          | The branch it merges into                                                                          |
 | `defaultBranch`    | The repository's default branch, to say when a PR flagged **merge it** goes into another one        |
+| `baseRefGone`      | `true` once the branch it goes into was deleted; otherwise absent                                  |
+| `mergedAt`         | When it merged, by the host                                                                        |
+| `reachedDefaultAt` | When the branch it merged into reached the default branch ([Finishing on merge](#finishing-on-merge)) |
 | `autoMerge`        | The method auto-merge will use, or null when it's off                                             |
 | `mergeMethods`     | The repo's allowed methods (`merge`, `squash`, `rebase`)                                           |
 | `autoMergeAllowed` | Whether the repo allows auto-merge                                                                 |
@@ -276,6 +279,55 @@ host has it (the server's app), else the snapshot's `canMerge`; `merge_task_pr` 
 
 Merging is UI only, with one exception for agents: [`merge_task_pr`](#merge_task_pr).
 
+### Target branches
+
+Every task's work goes into one branch, its **target**. It decides where the worktree starts, the base its pull request
+is opened against, what reviewers compare with, when the task is Done and where Sail merges. `taskTarget(task)` in
+`packages/contracts/src/delivery.ts` is the one place that decides it. The first that is set wins:
+
+| `source` | Set on | By |
+| -------- | ------ | -- |
+| `task` | `tasks.target_branch` | the panel's **Target branch** (Details), `targetBranch` on `create_task`, `add_to_backlog` and `update_task` |
+| `epic` | the epic's `integration_branch` ([Delivery](epics.md#delivery)) | the epic's Delivery menu, `delivery` and `deliveryBranch` |
+| `project` | `projects.target_branch` | Settings → Projects → **Target branch** only; no tool sets it |
+| `repository` | nothing | the repository's default branch; `branch` is null, as only the host knows its name for sure |
+
+Epics and manual tasks have none of their own. A task in an integration epic with a target of its own leaves the epic's
+branch out altogether.
+
+**Setting it.** `Integrations.checkTargetBranch` asks the host whether the branch exists (`GitHost.findBranch`) and refuses
+one that doesn't, or that it can't ask about; names are case-sensitive and the board makes no branch for a task.
+`services/targets.ts` has the rules the board can tell by itself: a name git and a shell command both take, and not the
+branch of another open task (its open pull request's head, or its `Branch:` after a move between machines), nor the
+task's own. A move to a project of another repository drops it. The web's picker searches
+`GET /api/projects/:id/branches?query=` (`GitHost.listBranches`), since a repository may have more branches than one answer holds.
+
+**Changing it.** Before the task starts anyone may. The branch is part of what the owner approved, so an agent's change
+takes the approval back ([Cortex](cortex.md#approval)). Once it has started only the owner can (`byUser`). A
+task has started once work on it ever began (`isStarted` reads its logbook), so moving it back to Planned doesn't hand the choice back to
+agents. The same goes for everything else that would change where a started task goes (`assertMayRetarget`): another epic, another
+project, or the epic's own delivery. One move stays open to agents: onto a branch the board makes for an epic, whose pull
+request into the default branch the user merges. A started task with an unfinished pull request can't be moved by an agent to a
+project of another repository at all, as its pull request would stay behind. The board never changes a pull request's
+base: until that is done on GitHub the panel says which branch the pull request goes into, and nothing merges it.
+
+**Starting.** Every start takes the target: Start planned (`workspace.prBase`), T3 threads, CLI sessions, custom hand-offs and
+runs on a machine. A named branch that is gone from origin stops the start with the reason; only the board's own `epic/` branches are
+made again. The prompt names it (`targetBranchLine`), and so does `get_task`, on its `Target:` line (`Delivery:` for an epic's). A machine from
+before target branches is sent no task with a named one (capability `targetBranch`, [Fleet](fleet.md#the-machine-api)).
+
+**Reviewing.** The local reviewer's brief and the board's own reviewer compare with `origin/<target>`. Review PRs records
+the base each review was read against: a pull request moved to another base is reviewed again at the same head, whole,
+and the older verdict doesn't let it merge.
+
+**Finishing.** See [Finishing on merge](#finishing-on-merge). **Merging:** who may merge where is
+in [ADR 0008](../decisions/0008-autopilot-engine.md), and how in [`merge_task_pr`](#merge_task_pr) and
+[Sail](sail.md#automations).
+
+**Limits.** The board's own `epic/` branches start from, and go into, the repository's default branch also when the project
+has another default target. A target branch merged into the default one without a pull request can't be told, so the
+card's **on …** mark stays.
+
 ### Carrying a PR on from another branch
 
 `GitHost.continuePr(ref, head)` opens a pull request from `head` with the base, title, text and draft state of an existing
@@ -306,8 +358,8 @@ This repo's own `main` requires green checks but no approval ([GitHub setup](git
 ### merge_task_pr
 
 The MCP tool `merge_task_pr(task, method?)` lets an agent (the orchestrator of an epic, say) merge a task's PR into
-the default branch, for tasks the user allowed to be merged that way ([ADR 0008](../decisions/0008-autopilot-engine.md)).
-Sail's Merge ready PRs, with **Into main** on, merges through the same `mergeTaskPr` (with `expectedHeadOid`, so
+its [target branch](#target-branches), the default branch when none is set, for tasks the user allowed to be merged that way ([ADR 0008](../decisions/0008-autopilot-engine.md)).
+Sail's Merge ready PRs merges flagged tasks through the same `mergeTaskPr`, into the default branch only with **Into main** on (with `expectedHeadOid`, so
 only at the head it checked), one PR at a time per repository ([Sail](../guide/sail.md#merge-ready-prs)). The rules
 below are `autoMergeVerdict`, which both share.
 
@@ -316,7 +368,7 @@ below are `autoMergeVerdict`, which both share.
   only once the user has said so. The server can't tell an agent from the user, so an agent could set On unasked; it is
   trusted like the Sail flag, and the gate below limits the harm ([ADR 0008](../decisions/0008-autopilot-engine.md)). Epics can't have it. The task detail shows `Auto-merge:` when set, and the task panel's Sail section sets it (the **merge it** chip).
 - **The Merge button needs no flag.** `POST /api/links/:id/merge` (the PR row's Merge, `integrations.mergePr`) is a
-  person's click on that PR, so it doesn't ask for auto-merge: the flag is the user's leave for agents and Sail to merge
+  person's click on that PR, so it doesn't ask for auto-merge, or for the target: the flag is the user's leave for agents and Sail to merge
   without one. The guard lets only the owner at a browser send it (`OWNERS_WRITES`, a page of the server with `local`
   sign-in): an agent's credential gets a 403, so agents merge only through `merge_task_pr`. `mergeTaskPr` judges the task again after asking the host what
   the account may do, and once more (`stillAllowed`) immediately before each merge request is sent: the host runs it
@@ -327,8 +379,8 @@ below are `autoMergeVerdict`, which both share.
   new head, is judged afresh by the next call rather than merged on the old answer.
 - **Refused** (a `VALIDATION` error with the reason, `autoMergeVerdict` and `mergeTaskPr` in `integrations/git/mergeTaskPr.ts`) for an epic, a
   task without the flag On, a task in an epic delivered through an integration branch (Sail merges those), a
-  task with no PR, or more than one, not merged or closed, a PR from a fork, a PR into an `epic/` branch (the task isn't in that epic), and whenever `notMergeable`
-  ([Sail's gate](../guide/sail.md#merge-ready-prs)) gives a reason: not in Review, PR not open or a draft,
+  task with no PR, or more than one, not merged or closed, a PR from a fork, a PR into another branch than the task's target, a PR whose base is gone or is another open task's own branch, and whenever `notMergeable`
+  ([Sail's gate](../guide/sail.md#merge-ready-prs)) gives a reason: a task the user hasn't approved ([Cortex](cortex.md#approval)), a PR of another repository than the project's, or a project with none (`inOtherRepository`), not in Review, PR not open or a draft,
   local review going or blocking/major findings open, a Review PRs or Fix PRs run going, Review PRs (when on) not
   clean at the head (every reviewer it expects there, named when one is pending or stopped; [several reviewers](sail.md#several-reviewers)), changes requested, checks not passing (or none reported yet: the reason says when that counts as passing, 10 minutes after the head was first seen, or 1 in [a repository with no CI](#a-repository-with-no-ci)), not cleanly mergeable, GitHub saying it is blocked (a required check not reported yet) unless only a review is missing. Also when
   an approving review is still required (with the unresolved threads that may be why, `approvalBlockReason`), the account can't merge, or the repo doesn't allow the method asked for.
@@ -343,8 +395,9 @@ below are `autoMergeVerdict`, which both share.
 - **Workflow files.** GitHub refuses a login that may not write `.github/workflows` (an app without the Workflows
   permission, a `gh` token without the `workflow` scope) a merge that changes them. `WORKFLOW_REFUSED` (`prMerge.ts`)
   says so instead of GitHub's raw error, on every merge path.
-- **Merging.** `mergeIntoDefaultBranch` (`integrations/git/prMerge.ts`) reads the PR fresh with the host's `mergeTarget`, runs `checkSailMergeTarget` with
-  `into: "default"` (the base must be GitHub's default branch, and still the one the snapshot showed), stops with a
+- **Merging.** `mergeIntoTarget` (`integrations/git/prMerge.ts`) reads the PR fresh with the host's `mergeTarget`, runs `checkSailMergeTarget` with
+  `into: "target"` (the base must be the task's target as the board has it at that moment, or GitHub's default branch when
+  none is set, still the one the snapshot showed, and still there; a task that goes into its epic's branch is refused), stops with a
   `CONFLICT` and refreshes the link if the head moved, refuses unless GitHub's `mergeStateStatus` is `CLEAN`,
   `HAS_HOOKS` or `UNSTABLE` (so an admin's account never merges past a branch rule such as a required approval), then calls `mergePullRequest` with `expectedHeadOid` and the
   method (asked for, else `pickMergeMethod`'s squash, merge, rebase). The link is refreshed, which finishes the task
@@ -407,6 +460,13 @@ with its PRs already finished. PRs that aren't polled and were never fetched (ot
 to) never hold it back, except on github.com, which always counts (`holdsTasks`): while the login's status is
 still unknown, one merge mustn't finish a task whose other PR is open.
 
+A task with a named target finishes only when a PR merged into that branch, or straight into the default one
+(`reachedTarget` in `services/links.ts`); merged anywhere else, it stays in Review with a note saying where it went. A Done
+task whose code isn't on the default branch shows an info **on `<branch>`** mark on its card and panel, and a
+[follow-up](agent-handoff.md#follow-up-finished-tasks) starts from that branch (`codeBranch` in `delivery.ts`). It goes once
+the branch itself merges: the poller asks the host for pull requests merged from it since (`GitHost.mergesOf`), once per branch and 30
+minutes, as that pull request is rarely linked on the board, and stamps `PrSnapshot.reachedDefaultAt`.
+
 ## Decisions
 
 - **GraphQL with the login's token, not `gh pr view`.** Batching, Enterprise hosts and merging with an
@@ -429,7 +489,7 @@ still unknown, one merge mustn't finish a task whose other PR is open.
 | `apps/server/src/integrations/git/githubApi.ts`              | API URLs, `gh` tokens, auth status (rate-limited and unreachable logins), GraphQL with error and rate-limit handling |
 | `apps/server/src/integrations/git/gitHost.ts`, `gitHosts.ts` | The `GitHost` interface, `GitHostError`, the registry and Sail's actions |
 | `apps/server/src/integrations/git/prPoller.ts`               | Polling, back-off, `viewTask`, `pollLink`, `refresh`            |
-| `apps/server/src/integrations/git/prMerge.ts`                | The panel merge, the epic and default-branch merges and their guards |
+| `apps/server/src/integrations/git/prMerge.ts`                | The panel merge, the epic and target-branch merges and their guards |
 | `apps/server/src/integrations/git/githubHost.ts`             | GitHub's `GitHost`: merges, reviews, threads, epic PRs, `agentHints` |
 | `apps/server/src/integrations/git/squashMessage.ts`          | `squashCommitMessage`: the message a squash the board makes writes |
 | `apps/server/src/integrations/git/githubCi.ts`               | GitHub's CI for run tools: a head's checks, a workflow run's jobs, a job's log, rerunning failed jobs |
@@ -443,7 +503,10 @@ still unknown, one merge mustn't finish a task whose other PR is open.
 | `apps/server/src/integrations/git/prPolling.ts`              | `prTier`, `prIsDue`: how often each PR is read                  |
 | `apps/server/src/integrations/git/gh.ts`                     | Running `gh`                                                    |
 | `apps/server/src/integrations/index.ts`                  | Starts the integrations, `refreshLink`, `mergePr`, `mergeTaskPr` |
-| `apps/server/src/integrations/git/mergeTaskPr.ts`            | `merge_task_pr`'s checks and merge into the default branch      |
+| `apps/server/src/integrations/git/mergeTaskPr.ts`            | `merge_task_pr`'s checks and merge into the task's target        |
+| `packages/contracts/src/delivery.ts`                     | `taskTarget`, `isNamedTarget`, `codeBranch`                     |
+| `apps/server/src/services/targets.ts`                    | What a target may be: `assertTargetName`, `assertTargetBranch`, `taskOnBranch` |
+| `apps/web/src/components/task/TargetBranchPicker.tsx`, `targetBranch.logic.ts` | The searched branch picker and the panel's field; what they show (tested) |
 | `apps/server/src/services/mergeClaims.ts`, `integrations/git/mergeBusy.ts` | One merge per task, and what else is at work on it |
 | `apps/server/src/sail/mergeGate.ts`                 | `notMergeable`, the gate shared with Merge ready PRs            |
 | `apps/server/src/mcp/tools/merge.ts`                     | The `merge_task_pr` tool                                        |

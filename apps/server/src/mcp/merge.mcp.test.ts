@@ -1,3 +1,4 @@
+import { asOwner } from "../test/signIn.ts";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
@@ -7,7 +8,7 @@ import { createFakeGithub, fakePr, type FakePr } from "../test/fakeGithub.ts";
 import { createFakeGithubApp } from "../test/fakeGithubApp.ts";
 import { createTestHarness } from "../test/harness.ts";
 import { WORKFLOW_REFUSED } from "../integrations/git/prMerge.ts";
-import { holdOnMachine } from "../test/tasks.ts";
+import { holdOnMachine, ownersTask } from "../test/tasks.ts";
 
 type Harness = ReturnType<typeof createTestHarness>;
 
@@ -59,7 +60,7 @@ describe("merge_task_pr", () => {
     const s = h.services;
     gh.prs.set("o/r#7", fakePr(opts.pr));
     const project = s.projects.list()[0] ?? s.projects.create({ title: "Alpha", repository: "github.com/o/r" });
-    const task = s.tasks.create({
+    const task = ownersTask(s, {
       projectId: project.id,
       title: "Add the thing",
       plan: { phases: [{ title: "Do", steps: [{ title: "It", status: "done" }] }] },
@@ -89,6 +90,35 @@ describe("merge_task_pr", () => {
   afterEach(async () => {
     await agent.close();
     h.db.close();
+  });
+
+  it("merges nothing for a task in a project with no repository, whichever way its PR got there", async () => {
+    const s = h.services;
+    const refusal = "PR #7 is in github.com/o/r, but the task's project, General, has no repository";
+    // Moved there before its PR was linked, when nothing tells the move takes it out of its repository's rules.
+    const task = await reviewTask({ autoMerge: true });
+    const general = s.projects.general();
+    s.links.remove(linkOf(task.id).id, "agent");
+    asOwner(() => s.tasks.update(task.id, { projectId: general.id }, "user", { byUser: true }));
+    s.links.add(task.id, { value: PR_URL }, "agent");
+    await refresh(task.id);
+    const moved = await call("merge_task_pr", { task: task.id });
+    expect(moved.isError).toBe(true);
+    expect(moved.text).toContain(refusal);
+    // Made there.
+    s.links.remove(linkOf(task.id).id, "agent");
+    const made = ownersTask(s, {
+      projectId: general.id,
+      title: "Another thing",
+      plan: { phases: [{ title: "Do", steps: [{ title: "It", status: "done" }] }] },
+      links: [{ value: PR_URL }],
+      autoMerge: true,
+    });
+    s.tasks.update(made.id, { autoReview: false }, "user");
+    s.tasks.move(made.id, { status: "review" }, "agent");
+    await refresh(made.id);
+    expect((await call("merge_task_pr", { task: made.id })).text).toContain(refusal);
+    expect(merges()).toEqual([]);
   });
 
   it("merges a reviewed, green PR into the default branch when auto-merge is on, and the task goes Done", async () => {
@@ -397,11 +427,49 @@ describe("merge_task_pr", () => {
     expect(merges()).toEqual([]);
   });
 
-  it("never merges into a branch other than the default branch", async () => {
+  it("merges into the task's target branch, and into no other", async () => {
+    const task = await reviewTask({ autoMerge: true, pr: { baseRefName: "release" } });
+    asOwner(() => h.services.tasks.update(task.id, { targetBranch: "develop" }, "user", { byUser: true }));
+    const wrong = await call("merge_task_pr", { task: `#${task.number}` });
+    expect(wrong.isError).toBe(true);
+    expect(wrong.text).toContain("PR #7 goes into release, but its target branch is develop. Change its base to that");
+    expect(merges()).toEqual([]);
+    asOwner(() => h.services.tasks.update(task.id, { targetBranch: "release" }, "user", { byUser: true }));
+    const result = await call("merge_task_pr", { task: `#${task.number}` });
+    expect(result.text).toContain("into release with a squash merge");
+    expect(merges()).toHaveLength(1);
+    expect(h.services.tasks.summary(task.id).status).toBe("done");
+  });
+
+  it("merges nothing into a branch an agent chose after the user's approval", async () => {
+    gh.prs.set("o/r#7", fakePr({ baseRefName: "release" }));
+    const s = h.services;
+    const project = s.projects.create({ title: "Alpha", repository: "github.com/o/r" });
+    const steps = [{ title: "It", status: "done" as const }];
+    const task = ownersTask(s, {
+      projectId: project.id,
+      title: "Add the thing",
+      plan: { phases: [{ title: "Do", steps }] },
+      links: [{ value: PR_URL }],
+      targetBranch: "develop",
+      autoMerge: true,
+    });
+    s.tasks.update(task.id, { autoReview: false, targetBranch: "release" }, "agent");
+    s.tasks.move(task.id, { status: "review" }, "agent");
+    await refresh(task.id);
+    const result = await call("merge_task_pr", { task: `#${task.number}` });
+    expect(result.isError).toBe(true);
+    expect(result.text).toContain("the task waits for the user's approval");
+    expect(merges()).toEqual([]);
+  });
+
+  it("never merges into a branch other than the default branch without a target", async () => {
     const task = await reviewTask({ autoMerge: true, pr: { baseRefName: "release" } });
     const result = await call("merge_task_pr", { task: `#${task.number}` });
     expect(result.isError).toBe(true);
-    expect(result.text).toContain("merge_task_pr only merges into the default branch");
+    expect(result.text).toContain(
+      "The PR targets release, not the default branch (main), and the task has no target branch of its own",
+    );
     expect(merges()).toEqual([]);
   });
 

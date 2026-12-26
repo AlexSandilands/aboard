@@ -29,7 +29,7 @@ import {
   selectModel,
   setOption,
   showHandoffActions,
-  followupEpicBranch,
+  followupCodeBranch,
   syncPicks,
   toLaunchWorkspace,
   workspaceLabel,
@@ -163,10 +163,10 @@ describe("visibility", () => {
       parent: { id: "e", number: 3, title: "X" },
     };
     const epic = (merged: boolean) => ({ id: "e", integrationMerge: { merged, by: null, pr: null } });
-    expect(followupEpicBranch(done, [epic(false)])).toBe("epic/3-x");
-    expect(followupEpicBranch(done, [epic(true)])).toBeNull();
-    expect(followupEpicBranch(done, undefined)).toBeNull();
-    expect(followupEpicBranch({ ...done, parent: null }, [epic(false)])).toBeNull();
+    expect(followupCodeBranch(done, [epic(false)])).toBe("epic/3-x");
+    expect(followupCodeBranch(done, [epic(true)])).toBeNull();
+    expect(followupCodeBranch(done, undefined)).toBeNull();
+    expect(followupCodeBranch({ ...done, parent: null }, [epic(false)])).toBeNull();
   });
 
   it("offers no hand-off on a manual task, which is for a person", () => {
@@ -257,12 +257,12 @@ describe("initial picks", () => {
     expect(initialPicks({ ...options, isRepo: false }, { fixBranch: "feat/x" }, false).choice.mode).toBe("current");
   });
 
-  it("starts a task's worktree from its integration branch when T3 lists it", () => {
+  it("starts a task's worktree from its target branch", () => {
     const withBranch = {
       ...options,
       refs: [...options.refs, { ...options.refs[1]!, name: "epic/1", isDefault: false }],
     };
-    expect(initialPicks(withBranch, { integrationBranch: "epic/1" }, false).choice).toEqual({
+    expect(initialPicks(withBranch, { baseBranch: "epic/1" }, false).choice).toEqual({
       mode: "new_worktree",
       ref: "epic/1",
     });

@@ -489,7 +489,7 @@ you [trust the machine](#trusting-a-machine).
 - Sail turned on by an agent approves nothing, and neither does a move an agent made.
 - Only you start a thread on a task. An agent with a credential can't, even on a task you approved.
 - Only you change the board's settings, Sail, the machines and a project's settings. An agent can read them.
-- If an agent changes the title, description, plan, project or machine before the task starts, it needs your approval again.
+- If an agent changes the title, description, plan, project, target branch or machine before the task starts, it needs your approval again.
   Your own changes keep it, and once work has started nothing takes it back.
 
 Tasks that were on the server before it had approvals count as approved.
@@ -501,7 +501,8 @@ Each machine in **Settings → Cortex** has a setting for the **Tasks its agents
 - **Wait for me**, the default: they wait for your approval, as above.
 - **Go to Backlog**: they are approved, but land in **Backlog**. Nothing starts until you move one to **Planned** and it is
   flagged for Sail, or start it yourself; no agent can move it there, the machine's own or another's, and nothing starts
-  on it before then even if an agent moves it on to In progress or Review.
+  on it before then even if an agent moves it on to In progress or Review. Its pull request isn't merged by the board either:
+  turn on **start it** for the task to allow that.
 - **Can start by themselves**: they are approved and land where they would. Sail starts one once it is flagged, which an agent does only
   when you told it to. You are asked before you give a machine this.
 

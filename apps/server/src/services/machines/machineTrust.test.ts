@@ -222,13 +222,22 @@ describe("what a machine's agents make", () => {
     expect(() => services.approvals.assertApproved(task.id)).toThrow(
       "nothing starts on it until the user moves it to Planned or starts it",
     );
-    // Turning Sail on outside Planned isn't the go either.
-    asOwner(() => services.tasks.update(task.id, { sail: true, approving: gate(task.id).version! }, "user"));
+    // An agent's flag isn't either.
+    asMachine(engine.id, () => services.tasks.update(task.id, { sail: true }, "agent"));
     expect(isUnapproved(services.tasks.summary(task.id))).toBe(true);
     // The owner's move into Planned, having seen it as it is, is.
     asOwner(() => services.tasks.move(task.id, { status: "planned", approving: gate(task.id).version! }, "user"));
     expect(gate(task.id)).toMatchObject({ approval: { how: "planned" }, version: null });
     expect(notStartable(services.tasks.summary(task.id))).toBeNull();
+
+    // So is the owner turning Sail on for one an agent took past Planned, where nothing merges it before; not in Backlog.
+    const taken = make(engine.id);
+    const flag = () => services.tasks.update(taken.id, { sail: true, approving: gate(taken.id).version! }, "user");
+    asOwner(flag);
+    expect(isUnapproved(services.tasks.summary(taken.id))).toBe(true);
+    asMachine(engine.id, () => services.tasks.move(taken.id, { status: "review" }, "agent"));
+    asOwner(flag);
+    expect(gate(taken.id)).toMatchObject({ approval: { how: "sail" }, version: null });
 
     // So is the owner starting it.
     const started = make(engine.id);

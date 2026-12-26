@@ -19,6 +19,7 @@ import {
   type BoardEvent,
   type BoardSnapshot,
   type FsBrowseResult,
+  type ProjectBranches,
   type ProjectIconCandidates,
   type IntegrationsStatus,
   type PrFixInfo,
@@ -39,11 +40,11 @@ import {
   type TrashedTask,
   type Project,
 } from "@repo/contracts";
-import { useQueries, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useQueries, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo } from "react";
 import { taskActiveRun, taskActiveRuns } from "~/components/sail/sail.logic";
 import { projectHasOrchestrateWork } from "~/components/sail/orchestrate.logic";
-import { followupEpicBranch } from "~/components/handoff/handoff.logic";
+import { followupCodeBranch } from "~/components/handoff/handoff.logic";
 import { deliverNotification } from "~/components/notifications/delivery";
 import { withCreated } from "~/components/notifications/notifications.logic";
 import {
@@ -265,13 +266,11 @@ export function useProjectHasOrchestrateWork(projectId: string): boolean {
 }
 
 /**
- * The epic's branch while a Done task's code is only there (see followupEpicBranch), for its card chip and its
+ * The branch a Done task's code is on while it isn't on the default one (see followupCodeBranch), for its card chip and its
  * follow-up hand-off; re-renders only when it changes.
  */
-export function useFollowupEpicBranch(
-  task: Pick<TaskSummary, "kind" | "status" | "resolution" | "integrationBranch" | "parent">,
-): string | null {
-  return useQuery({ ...boardQuery, select: (board) => followupEpicBranch(task, board.tasks) }).data ?? null;
+export function useFollowupCodeBranch(task: Parameters<typeof followupCodeBranch>[0]): string | null {
+  return useQuery({ ...boardQuery, select: (board) => followupCodeBranch(task, board.tasks) }).data ?? null;
 }
 
 /** A run in flight on a task. The reducer keeps run objects stable between events. */
@@ -489,6 +488,24 @@ export function useIconCandidates(projectId: string | null, machineId: string | 
     // The folder changes under the board, so a reopened picker looks again.
     staleTime: 0,
     retry: false,
+  });
+}
+
+/** The branches of a project's repository with `search` in their name, asked of its git host while a picker is open. */
+export function useProjectBranches(projectId: string, search: string, enabled: boolean) {
+  return useQuery({
+    queryKey: queryKeys.projectBranches(projectId, search),
+    queryFn: ({ signal }) =>
+      api<ProjectBranches>(
+        `/api/projects/${encodeURIComponent(projectId)}/branches${search ? `?query=${encodeURIComponent(search)}` : ""}`,
+        { signal },
+      ),
+    enabled,
+    // Branches are pushed and deleted under the board, so a reopened picker looks again.
+    staleTime: 0,
+    retry: false,
+    // The rows found so far stay, filtered by what is typed, until the next answer.
+    placeholderData: keepPreviousData,
   });
 }
 

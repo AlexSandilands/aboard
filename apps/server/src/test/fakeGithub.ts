@@ -12,6 +12,8 @@ export interface FakePr extends GraphqlPr {
   /** What the fresh read before a merge reports. */
   mergeStateStatus?: string;
   isMergeQueueEnabled?: boolean;
+  /** The branch it goes into was deleted. */
+  baseDeleted?: boolean;
   /** The PR's commits, oldest first, for the fresh thread read; its head alone when unset. */
   history?: string[];
   /** The PR's commit messages for the merge read, oldest first; one commit titled like the PR when unset. */
@@ -47,6 +49,8 @@ export function createFakeGithub(opts: { hosts?: string[] } = {}) {
    * alone, and an empty map is an empty repository.
    */
   const branches = new Map<string, Map<string, string>>();
+  /** The default branch's name in every repository, for a test that renames it. */
+  const defaults = { branch: "main" };
   const branchesOf = (repo: string): Map<string, string> => {
     let found = branches.get(repo);
     if (!found) branches.set(repo, (found = new Map([["main", `oid-${repo}-main`]])));
@@ -69,6 +73,7 @@ export function createFakeGithub(opts: { hosts?: string[] } = {}) {
           rebaseMergeAllowed: false,
           autoMergeAllowed: true,
           viewerPermission: "WRITE",
+          defaultBranchRef: { name: defaults.branch },
         }
       : undefined);
 
@@ -108,7 +113,14 @@ export function createFakeGithub(opts: { hosts?: string[] } = {}) {
         if (!match) continue;
         const alias = `pr${match[1]}`;
         const pr = prs.get(`${owner}/${name}#${String(value)}`);
-        repository[alias] = pr ? { ...pr, mergeStateStatus: undefined, isMergeQueueEnabled: undefined } : null;
+        repository[alias] = pr
+          ? {
+              ...pr,
+              baseRef: pr.baseDeleted ? null : { id: `REF_${pr.baseRefName}` },
+              mergeStateStatus: undefined,
+              isMergeQueueEnabled: undefined,
+            }
+          : null;
         if (!pr) {
           errors.push({
             type: "NOT_FOUND",
@@ -185,12 +197,13 @@ export function createFakeGithub(opts: { hosts?: string[] } = {}) {
         data: {
           repository: {
             ...repoMergeSettings(owner, name),
-            defaultBranchRef: { name: "main" },
+            defaultBranchRef: { name: defaults.branch },
             pullRequest: {
               id: `PR_${key}`,
               state: pr.state,
               headRefOid: pr.headRefOid,
               baseRefName: pr.baseRefName ?? "main",
+              baseRef: pr.baseDeleted ? null : { name: pr.baseRefName ?? "main" },
               mergeStateStatus: pr.mergeStateStatus ?? "CLEAN",
               title: pr.title,
               number,
@@ -214,23 +227,51 @@ export function createFakeGithub(opts: { hosts?: string[] } = {}) {
         .filter(([key, pr]) => key.startsWith(`${owner}/${name}#`) && pr.headRefName === head && pr.state === "OPEN")
         .map(([key, pr]) => {
           const number = Number(key.slice(key.indexOf("#") + 1));
-          return { number, url: `https://github.com/${owner}/${name}/pull/${number}`, baseRefName: pr.baseRefName };
+          const url = `https://github.com/${owner}/${name}/pull/${number}`;
+          return { number, url, baseRefName: pr.baseRefName, isCrossRepository: pr.isCrossRepository ?? false };
         });
       return {
         data: {
-          repository: { id: `R_${owner}/${name}`, defaultBranchRef: { name: "main" }, pullRequests: { nodes } },
+          repository: {
+            id: `R_${owner}/${name}`,
+            defaultBranchRef: { name: defaults.branch },
+            pullRequests: { nodes },
+          },
+        },
+      };
+    }
+    if (operation === "BranchMerges") {
+      const { owner, name, head } = variables as { owner: string; name: string; head: string };
+      const nodes = [...prs.entries()]
+        .filter(([key, pr]) => key.startsWith(`${owner}/${name}#`) && pr.headRefName === head && pr.state === "MERGED")
+        .map(([, pr]) => ({
+          baseRefName: pr.baseRefName,
+          isCrossRepository: pr.isCrossRepository ?? false,
+          mergedAt: pr.mergedAt ?? null,
+        }));
+      return { data: { repository: { defaultBranchRef: { name: defaults.branch }, pullRequests: { nodes } } } };
+    }
+    if (operation === "Branches") {
+      const { owner, name, query: search } = variables as { owner: string; name: string; query: string | null };
+      const names = [...branchesOf(`${owner}/${name}`).keys()].filter((b) => !search || b.includes(search));
+      return {
+        data: {
+          repository: {
+            defaultBranchRef: { name: defaults.branch },
+            refs: { pageInfo: { hasNextPage: false }, nodes: names.map((n) => ({ name: n })) },
+          },
         },
       };
     }
     if (operation === "EpicBranch") {
       const { owner, name, ref } = variables as { owner: string; name: string; ref: string };
       const held = branchesOf(`${owner}/${name}`);
-      const main = held.get("main");
+      const main = held.get(defaults.branch);
       return {
         data: {
           repository: {
             id: `R_${owner}/${name}`,
-            defaultBranchRef: main ? { name: "main", target: { oid: main } } : null,
+            defaultBranchRef: main ? { name: defaults.branch, target: { oid: main } } : null,
             ref: held.has(ref.replace(/^refs\/heads\//, "")) ? { name: ref.replace(/^refs\/heads\//, "") } : null,
           },
         },
@@ -327,6 +368,7 @@ export function createFakeGithub(opts: { hosts?: string[] } = {}) {
         return { data: null, errors: [{ type: "UNPROCESSABLE", message: "Pull request is already merged" }] };
       }
       pr.state = "MERGED";
+      pr.mergedAt = new Date().toISOString();
     } else if (operation === "EnableAutoMerge") pr.autoMergeRequest = { mergeMethod: String(input.mergeMethod) };
     else if (operation === "DisableAutoMerge") pr.autoMergeRequest = null;
     else if (operation === "UpdatePullRequestBody") return { data: { updatePullRequest: { clientMutationId: null } } };
@@ -365,6 +407,7 @@ export function createFakeGithub(opts: { hosts?: string[] } = {}) {
     requests,
     mutations,
     branches,
+    defaults,
     fetch,
     runGh,
     /** Somebody else makes the branch just before the next CreateRef, which GitHub then refuses. */

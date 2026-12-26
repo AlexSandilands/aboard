@@ -124,6 +124,7 @@ export const CAPABILITIES: MachineCapability[] = [
   "projectIcons",
   "folderRemotes",
   "t3Catalog",
+  "targetBranch",
 ];
 
 /**

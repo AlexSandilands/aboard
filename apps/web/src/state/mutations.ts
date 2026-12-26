@@ -17,7 +17,6 @@ import type {
   OrchestrateState,
   CloseTaskInput,
   CreateTaskInput,
-  EpicDelivery,
   LinkInput,
   MergePrInput,
   MoveTaskInput,
@@ -33,6 +32,7 @@ import type {
   ResumeResult,
   ReviewFinding,
   TaskReview,
+  SetDeliveryInput,
   SetRunOnInput,
   StartSessionInput,
   StartSessionResult,
@@ -153,11 +153,13 @@ export const useUpdateTask = (opts?: MutationOpts) =>
     opts,
   );
 
-/** Sets an epic's delivery; switching to integration makes its branch on origin first, so it can take a moment. */
+/**
+ * Sets an epic's delivery. Switching to integration makes its branch on GitHub first, or checks that the one named is
+ * there, so it can take a moment.
+ */
 export const useSetEpicDelivery = (epicId: string, opts?: MutationOpts) =>
   useApiMutation(
-    (delivery: EpicDelivery) =>
-      api<TaskDetail>(`/api/tasks/${enc(epicId)}/delivery`, { method: "PUT", body: { delivery } }),
+    (body: SetDeliveryInput) => api<TaskDetail>(`/api/tasks/${enc(epicId)}/delivery`, { method: "PUT", body }),
     opts,
   );
 /**

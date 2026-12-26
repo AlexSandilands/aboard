@@ -911,7 +911,9 @@ The launch dialog keeps the text's half from when it opened and takes the machin
 `NEEDS_APPROVAL` (HTTP 409), except to hand an approved, unfinished task to the machine it is set to run on: a thread's first
 message is written by whoever starts it, so only the owner starts one. Sail asks `isUnapproved(task)` first and leaves
 the task alone, with no failed run: Start planned, task sessions, Review PRs, Fix PRs, the board's reviewer, and a custom
-automation that runs an agent on the task, whose event waits for the approval.
+automation that runs an agent on the task, whose event waits for the approval. So does every merge the board makes without the
+user's click, Sail's and `merge_task_pr` ([Sail's gate](sail.md)): an agent's change to an approved task could otherwise pick the
+branch it merges into.
 
 `isUnapproved` and the service don't look at the status, since anyone can finish a task or mark it manual. `gate.needed`
 does: it is what the board and agents are shown, and a finished, archived or manual task asks for nothing. An epic has no
@@ -971,7 +973,7 @@ levels in words (Wait for me, Go to Backlog, Can start by themselves) (`PUT /api
 | Level | Its agents' tasks |
 | ----- | ----------------- |
 | Ask (the default) | Wait for the owner, as above |
-| Trusted | Approved as they are made (`how: "trusted"`), and land in Backlog. Only the owner moves one to Planned, on the board (`tasks.move` refuses anyone else, the connector too, whose instructions send the user to the board): their move is the go, recorded as `how: "planned"` (or their start, as `start`). Until then the task shows as approved, but `awaitsGo` keeps its `gate.version` set, so `isUnapproved` holds and `assertApproved` refuses, whatever its status |
+| Trusted | Approved as they are made (`how: "trusted"`), and land in Backlog. Only the owner moves one to Planned, on the board (`tasks.move` refuses anyone else, the connector too, whose instructions send the user to the board): their move is the go, recorded as `how: "planned"` (or their start, as `start`, or Sail turned on for a task in Planned or past it, as `sail`). Until then the task shows as approved, but `awaitsGo` keeps its `gate.version` set, so `isUnapproved` holds and `assertApproved` refuses, whatever its status |
 | Full trust | Approved as they are made, and land where they would. Sail starts one once it is flagged; nothing turns the flag on for them |
 | This computer's (`self`) | With `local` sign-in, this computer's runner is the owner: its calls count as the owner's, and its level can't be set. Known by its credential, the one its `connection.json` names, together with its instance id (`ownRunner()`): the instance id alone is no secret. With any other sign-in it is a machine like the rest |
 

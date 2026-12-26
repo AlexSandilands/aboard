@@ -26,6 +26,7 @@ import {
   type T3IntegrationStatus,
   type TaskLink,
   type TaskSummary,
+  taskTarget,
 } from "@repo/contracts";
 import { createWorktree, removeWorktree } from "../../sail/worktrees.ts";
 import { AppError } from "../../errors.ts";
@@ -161,6 +162,8 @@ export function createRunnerInteractive(deps: {
    * lost; absent where nothing is carried.
    */
   linker?: CarriedLinker;
+  /** As runnerWork's: a task's target branch is there to start from, or the start is refused with why. */
+  readyTarget?: (task: TaskSummary, starts: boolean) => Promise<void>;
   /** This runner's own MCP endpoint, given to a CLI it starts. */
   mcpUrl?: () => string;
   /** The token that endpoint asks for, when the runner's server has one. */
@@ -272,6 +275,11 @@ export function createRunnerInteractive(deps: {
     }
   };
 
+  /** Before a worktree is made from the task's target branch: it is there to start from (`readyTarget`). */
+  const readyBase = async (task: TaskSummary, baseRef: string | null | undefined): Promise<void> => {
+    if (baseRef && baseRef.replace(/^origin\//, "") === taskTarget(task).branch) await deps.readyTarget?.(task, true);
+  };
+
   return {
     async t3(raw) {
       const request = MachineT3Request.parse(raw);
@@ -305,6 +313,7 @@ export function createRunnerInteractive(deps: {
             // A thread from origin's copy of a branch (a task moved here): fetched first, as a worktree the
             // board's sessions make here is, so it starts from what the machine it came from pushed.
             const workspace = request.input.workspace;
+            if (workspace.mode === "new_worktree") await readyBase(task, workspace.baseRef);
             if (workspace.mode === "new_worktree" && workspace.baseRef?.startsWith("origin/")) {
               const root = deps.services().projects.get(task.projectId).workspaceRoot;
               if (root) await deps.runGit(["fetch", "--quiet", "origin"], root).catch(() => null);
@@ -323,6 +332,7 @@ export function createRunnerInteractive(deps: {
             if (workspace?.mode === "new_worktree") {
               throw new AppError("VALIDATION", "A thread started without the dialog makes its own new worktree");
             }
+            if (!workspace) await readyBase(task, input.baseRef);
             // The board built the choice from its own settings and the hand-off; this machine only carries it out.
             const launch = {
               ...input,
@@ -344,9 +354,7 @@ export function createRunnerInteractive(deps: {
         }
       });
     },
-
     t3Status,
-
     async connectT3(raw) {
       const { value } = ConnectMachineT3Input.parse(raw);
       let result: Awaited<ReturnType<typeof deps.t3.connect>>;
@@ -364,7 +372,6 @@ export function createRunnerInteractive(deps: {
       );
       return { t3: status, warning: result.warning ?? null };
     },
-
     async session(raw) {
       const request = MachineSessionRequest.parse(raw);
       const task = taskFor(request.carried);
@@ -388,6 +395,7 @@ export function createRunnerInteractive(deps: {
           // The board names a branch as its own checkout has it; this machine builds on origin's copy, after a fetch.
           const baseRef = request.workspace.baseRef?.replace(/^origin\//, "") ?? null;
           await lease?.check();
+          await readyBase(task, baseRef);
           try {
             const worktree = await createWorktree(deps.runGit, {
               repo: root,
@@ -475,7 +483,6 @@ export function createRunnerInteractive(deps: {
         return { cwd, branch, linkId: null, session };
       });
     },
-
     async detached(raw) {
       const request = MachineDetachedSessionRequest.parse(raw);
       const host = detachedHost();
@@ -535,9 +542,7 @@ export function createRunnerInteractive(deps: {
         return { state: "resumed" as const, tmux };
       });
     },
-
     startingFor: (taskId) => starting.has(taskId),
-
     terminalFor(session, opts) {
       forgetStale();
       if (session.launch) {

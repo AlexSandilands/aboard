@@ -690,11 +690,20 @@ describe("integration epics", () => {
   });
 
   it("clears a merge marked by hand when the delivery changes, and re-derives the epic", () => {
-    const { s, epic, branch } = finished();
+    const { s, epic, a, b, branch } = finished();
     s.tasks.move(epic.id, { status: "done" }, "user");
     // Same branch again is a no-op, so the mark stays.
     s.tasks.setDelivery(epic.id, "integration", branch, "user");
     expect(s.tasks.summary(epic.id).status).toBe("done");
+    // Its tasks' work is on this branch, so the epic can't leave it.
+    expect(() => s.tasks.setDelivery(epic.id, "integration", "epic/99-elsewhere", "user")).toThrow(/already started/);
+    expect(s.tasks.summary(epic.id).status).toBe("done");
+    // Closed without any work on the branch, nothing holds it there.
+    for (const task of [a, b]) {
+      s.tasks.move(task.id, { status: "planned" }, "user");
+      s.tasks.close(task.id, { resolution: "wont_do" }, "user");
+    }
+    s.tasks.move(epic.id, { status: "done" }, "user");
     s.tasks.setDelivery(epic.id, "integration", "epic/99-elsewhere", "user");
     expect(s.tasks.summary(epic.id)).toMatchObject({ status: "review", integrationMerge: { merged: false } });
   });

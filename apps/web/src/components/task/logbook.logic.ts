@@ -219,6 +219,13 @@ export function describeEvent(event: LogbookEntry, ctx: LogbookContext): Logbook
           ? `set delivery to the integration branch${str(p.branch) ? ` ${str(p.branch)}` : ""}`
           : "set delivery to pull requests to main",
       );
+    case "target_changed":
+      return line(
+        "edit",
+        str(p.to)
+          ? `set the target branch to ${str(p.to)}`
+          : `took off the target branch ${str(p.from) ?? ""}`.trimEnd(),
+      );
     case "integration_marked_merged":
       return line("edit", `marked ${str(p.branch) ?? "its integration branch"} as merged into the default branch`);
     case "suggested_model_changed": {

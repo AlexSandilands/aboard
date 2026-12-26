@@ -8,6 +8,7 @@ import {
   type PrSnapshot,
   type TaskLink,
   type TaskStatus,
+  type TargetFields,
 } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
 import { AppError } from "../../errors.ts";
@@ -89,7 +90,12 @@ function prLink(id: string, url: string, ref: PrLink["ref"]): PrLink {
 const ghLink = (id: string, number: number, host = "github.com", repoName = "o/r") =>
   prLink(id, `https://${host}/${repoName}/pull/${number}`, { host, repo: repoName, number });
 
-function fakeServices(links: TaskLink[], settings: Partial<AppSettings> = {}, taskStatus: TaskStatus = "review") {
+function fakeServices(
+  links: TaskLink[],
+  settings: Partial<AppSettings> = {},
+  taskStatus: TaskStatus = "review",
+  target: TargetFields = {},
+) {
   const snapshots = new Map<string, LinkSnapshot | null>();
   const services: GithubServices = {
     links: {
@@ -101,7 +107,7 @@ function fakeServices(links: TaskLink[], settings: Partial<AppSettings> = {}, ta
       },
       setSnapshot: (id, snapshot) => void snapshots.set(id, snapshot),
     },
-    tasks: { summary: () => ({ status: taskStatus }) as ReturnType<GithubServices["tasks"]["summary"]> },
+    tasks: { summary: () => ({ status: taskStatus, ...target }) as ReturnType<GithubServices["tasks"]["summary"]> },
     settings: {
       get: () => ({ ...defaultSettings, ...settings }),
     },
@@ -116,10 +122,10 @@ const silentLog = () => {
 
 function setup(
   links: TaskLink[],
-  opts: { settings?: Partial<AppSettings>; hosts?: string[]; status?: TaskStatus } = {},
+  opts: { settings?: Partial<AppSettings>; hosts?: string[]; status?: TaskStatus; target?: TargetFields } = {},
 ) {
   const gh = createFakeGithub(opts.hosts ? { hosts: opts.hosts } : {});
-  const { services, snapshots } = fakeServices(links, opts.settings, opts.status);
+  const { services, snapshots } = fakeServices(links, opts.settings, opts.status, opts.target);
   const { log, warnings } = silentLog();
   const github = createGithubStack({ services: () => services, runGh: gh.runGh, fetch: gh.fetch, log });
   return { gh, github, snapshots, warnings };
@@ -165,6 +171,46 @@ describe("github poller", () => {
         { host: "ghe.example.com", login: "me", authenticated: true },
       ],
     });
+  });
+
+  it("reads when the branch a PR merged into has merged into the default branch since", async () => {
+    const links = [1, 2, 3, 4, 5].map((n) => ghLink(`l${n}`, n));
+    const { gh, github, snapshots } = setup(links);
+    const merged = (baseRefName: string, mergedAt: string, over = {}) =>
+      fakePr({ state: "MERGED", baseRefName, mergedAt, ...over });
+    gh.prs.set("o/r#1", merged("develop", "2026-10-02T10:00:00Z"));
+    gh.prs.set("o/r#2", merged("develop", "2026-10-06T10:00:00Z"));
+    gh.prs.set("o/r#3", merged("main", "2026-10-02T10:00:00Z"));
+    gh.prs.set("o/r#4", merged("epic/3-x", "2026-10-02T10:00:00Z"));
+    gh.prs.set("o/r#5", merged("release", "2026-10-02T10:00:00Z"));
+    // develop went into main between the two; release only into develop, and a fork's branch of that name into main.
+    gh.prs.set("o/r#90", merged("main", "2026-10-01T10:00:00Z", { headRefName: "develop" }));
+    gh.prs.set("o/r#91", merged("main", "2026-10-04T10:00:00Z", { headRefName: "develop" }));
+    gh.prs.set("o/r#92", merged("main", "2026-10-05T10:00:00Z", { headRefName: "develop" }));
+    gh.prs.set("o/r#93", merged("develop", "2026-10-05T10:00:00Z", { headRefName: "release" }));
+    gh.prs.set("o/r#94", merged("main", "2026-10-05T10:00:00Z", { headRefName: "release", isCrossRepository: true }));
+    await github.pollAll();
+    const reached = (id: string) => (snapshots.get(id) as PrSnapshot).reachedDefaultAt;
+    expect(links.map((l) => reached(l.id))).toEqual([
+      "2026-10-04T10:00:00Z",
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+    ]);
+    // One question a branch, none for the default branch or an epic's.
+    const asked = gh.requests.filter((r) => r.operation === "BranchMerges").map((r) => r.variables.head);
+    expect(asked).toHaveLength(2);
+    expect(new Set(asked)).toEqual(new Set(["develop", "release"]));
+  });
+
+  it("says when a closed PR's base branch is gone", async () => {
+    const { gh, github, snapshots } = setup([ghLink("l1", 1), ghLink("l2", 2)]);
+    gh.prs.set("o/r#1", fakePr({ state: "CLOSED", baseRefName: "develop", baseDeleted: true }));
+    gh.prs.set("o/r#2", fakePr({ state: "CLOSED", baseRefName: "develop" }));
+    await github.pollAll();
+    expect(snapshots.get("l1")).toMatchObject({ baseRef: "develop", baseRefGone: true });
+    expect(snapshots.get("l2")).not.toHaveProperty("baseRefGone");
   });
 
   it("skips GitHub hosts gh isn't signed in to", async () => {
@@ -585,11 +631,14 @@ describe("github poller schedule", () => {
   });
 });
 
+/** The task of the PR, whose epic delivers through a branch: the board's own word on where Sail may merge it. */
+const INTO_EPIC: TargetFields = { integrationBranch: "epic/3-checkout" };
+
 describe("github merge into an epic's branch", () => {
   const link = () => ghLink("l1", 7);
 
   it("merges with a merge commit at the checked head, then refreshes the snapshot", async () => {
-    const { gh, github, snapshots } = setup([link()]);
+    const { gh, github, snapshots } = setup([link()], { target: INTO_EPIC });
     gh.prs.set("o/r#7", fakePr({ baseRefName: "epic/3-checkout" }));
     await github.mergeIntoEpicBranch(link(), { base: "epic/3-checkout", headOid: "head-1" });
     expect(gh.mutations).toEqual([
@@ -611,7 +660,7 @@ describe("github merge into an epic's branch", () => {
       { allowed: [false, false, true], method: "rebase", sent: "REBASE" },
     ] as const;
     for (const { allowed, method, sent } of cases) {
-      const { gh, github, snapshots } = setup([link()]);
+      const { gh, github, snapshots } = setup([link()], { target: INTO_EPIC });
       const [mergeCommitAllowed, squashMergeAllowed, rebaseMergeAllowed] = allowed;
       gh.repos.set("o/r", { ...repo, mergeCommitAllowed, squashMergeAllowed, rebaseMergeAllowed });
       gh.prs.set("o/r#7", fakePr({ baseRefName: "epic/3-checkout" }));
@@ -622,7 +671,7 @@ describe("github merge into an epic's branch", () => {
   });
 
   it("writes the squash's message itself: the title, each commit's subject and the trailers once at the end", async () => {
-    const { gh, github } = setup([link()]);
+    const { gh, github } = setup([link()], { target: INTO_EPIC });
     gh.repos.set("o/r", { ...repo, mergeCommitAllowed: false, squashMergeAllowed: true, rebaseMergeAllowed: false });
     gh.prs.set("o/r#7", fakePr({ baseRefName: "epic/3-checkout", messages: stackedCommits }));
     await github.mergeIntoEpicBranch(link(), epicInput);
@@ -635,7 +684,7 @@ describe("github merge into an epic's branch", () => {
   });
 
   it("sends no message with a merge commit or a rebase, and one with a squash tried after a refusal", async () => {
-    const { gh, github } = setup([link()]);
+    const { gh, github } = setup([link()], { target: INTO_EPIC });
     gh.prs.set("o/r#7", fakePr({ baseRefName: "epic/3-checkout", messages: stackedCommits }));
     await github.mergeIntoEpicBranch(link(), epicInput);
     gh.repos.set("o/r", { ...repo, mergeCommitAllowed: false, squashMergeAllowed: false, rebaseMergeAllowed: true });
@@ -653,7 +702,7 @@ describe("github merge into an epic's branch", () => {
   });
 
   it("keeps a long subject whole, which GitHub's own headline field would cut", async () => {
-    const { gh, github } = setup([link()]);
+    const { gh, github } = setup([link()], { target: INTO_EPIC });
     gh.repos.set("o/r", { ...repo, mergeCommitAllowed: false, squashMergeAllowed: true, rebaseMergeAllowed: false });
     const long = "feat(server): write the board's own commit message whenever it squash-merges a task PR";
     gh.prs.set("o/r#7", fakePr({ baseRefName: "epic/3-checkout", messages: [{ headline: long }, { headline: "b" }] }));
@@ -662,7 +711,7 @@ describe("github merge into an epic's branch", () => {
   });
 
   it("keeps every commit's trailers when each body is only trailers", async () => {
-    const { gh, github } = setup([link()]);
+    const { gh, github } = setup([link()], { target: INTO_EPIC });
     gh.repos.set("o/r", { ...repo, mergeCommitAllowed: false, squashMergeAllowed: true, rebaseMergeAllowed: false });
     const other = "Co-Authored-By: Other <o@example.com>";
     const messages = [
@@ -675,7 +724,7 @@ describe("github merge into an epic's branch", () => {
   });
 
   it("leaves the body out past the commits it read, keeping their trailers", async () => {
-    const { gh, github } = setup([link()]);
+    const { gh, github } = setup([link()], { target: INTO_EPIC });
     gh.repos.set("o/r", { ...repo, mergeCommitAllowed: false, squashMergeAllowed: true, rebaseMergeAllowed: false });
     gh.prs.set("o/r#7", fakePr({ baseRefName: "epic/3-checkout", messages: stackedCommits, commitCount: 300 }));
     await github.mergeIntoEpicBranch(link(), epicInput);
@@ -683,7 +732,7 @@ describe("github merge into an epic's branch", () => {
   });
 
   it("moves to the next method when GitHub refuses one as not allowed, and not for any other error", async () => {
-    const { gh, github } = setup([link()]);
+    const { gh, github } = setup([link()], { target: INTO_EPIC });
     // The settings say a merge commit is fine; a ruleset on the branch says otherwise.
     gh.repos.set("o/r", { ...repo, mergeCommitAllowed: true, squashMergeAllowed: true, rebaseMergeAllowed: false });
     gh.prs.set("o/r#7", fakePr({ baseRefName: "epic/3-checkout" }));
@@ -706,7 +755,7 @@ describe("github merge into an epic's branch", () => {
   });
 
   it("throws GitHub's refusal when every allowed method is refused", async () => {
-    const { gh, github } = setup([link()]);
+    const { gh, github } = setup([link()], { target: INTO_EPIC });
     gh.repos.set("o/r", { ...repo, mergeCommitAllowed: true, squashMergeAllowed: true, rebaseMergeAllowed: false });
     gh.prs.set("o/r#7", fakePr({ baseRefName: "epic/3-checkout" }));
     gh.failNextMutation("Merge commits are not allowed on this repository.");
@@ -718,7 +767,7 @@ describe("github merge into an epic's branch", () => {
   });
 
   it("fails with a clear message when the repository allows no merge method", async () => {
-    const { gh, github } = setup([link()]);
+    const { gh, github } = setup([link()], { target: INTO_EPIC });
     gh.repos.set("o/r", { ...repo, mergeCommitAllowed: false, squashMergeAllowed: false, rebaseMergeAllowed: false });
     gh.prs.set("o/r#7", fakePr({ baseRefName: "epic/3-checkout" }));
     await expect(github.mergeIntoEpicBranch(link(), epicInput)).rejects.toThrow(/allows no merge method/);
@@ -726,10 +775,10 @@ describe("github merge into an epic's branch", () => {
   });
 
   it("never merges into the default branch, whatever it was asked", async () => {
-    const { gh, github } = setup([link()]);
+    const { gh, github } = setup([link()], { target: INTO_EPIC });
     gh.prs.set("o/r#7", fakePr({ baseRefName: "main" }));
     await expect(github.mergeIntoEpicBranch(link(), { base: "epic/3-checkout", headOid: "head-1" })).rejects.toThrow(
-      /never merges into the default branch \(main\)/,
+      /never merges .* into the default branch \(main\)/,
     );
     await expect(github.mergeIntoEpicBranch(link(), { base: "main", headOid: "head-1" })).rejects.toThrow(
       MergeTargetError,
@@ -737,8 +786,43 @@ describe("github merge into an epic's branch", () => {
     expect(gh.mutations).toEqual([]);
   });
 
+  it("merges into an epic's branch that existed already, and only while it is the task's epic's", async () => {
+    const adopted = { base: "develop", headOid: "head-1" };
+    const yes = setup([link()], { target: { integrationBranch: "develop", integrationBranchAdopted: true } });
+    yes.gh.prs.set("o/r#7", fakePr({ baseRefName: "develop" }));
+    await expect(yes.github.mergeIntoEpicBranch(link(), adopted)).resolves.toEqual({ method: "merge" });
+    for (const target of [
+      {},
+      { integrationBranch: "epic/3-checkout" },
+      // Its own target wins over its epic's branch, and that is a merge by its own switch.
+      { integrationBranch: "develop", targetBranch: "develop" },
+    ]) {
+      const no = setup([link()], { target });
+      no.gh.prs.set("o/r#7", fakePr({ baseRefName: "develop" }));
+      await expect(no.github.mergeIntoEpicBranch(link(), adopted)).rejects.toThrow(
+        /isn't the branch of the task's epic/,
+      );
+      expect(no.gh.mutations).toEqual([]);
+    }
+  });
+
+  it("keeps to the rules of a branch it didn't make, which an admin's account could merge past", async () => {
+    for (const mergeStateStatus of ["BEHIND", "BLOCKED"]) {
+      const theirs = setup([link()], { target: { integrationBranch: "develop", integrationBranchAdopted: true } });
+      theirs.gh.prs.set("o/r#7", fakePr({ baseRefName: "develop", mergeStateStatus }));
+      await expect(theirs.github.mergeIntoEpicBranch(link(), { base: "develop", headOid: "head-1" })).rejects.toThrow(
+        `can't be merged yet (${mergeStateStatus})`,
+      );
+      expect(theirs.gh.mutations).toEqual([]);
+      const own = setup([link()], { target: INTO_EPIC });
+      own.gh.prs.set("o/r#7", fakePr({ baseRefName: "epic/3-checkout", mergeStateStatus }));
+      await own.github.mergeIntoEpicBranch(link(), { base: "epic/3-checkout", headOid: "head-1" });
+      expect(own.gh.mutations).toHaveLength(1);
+    }
+  });
+
   it("refuses a PR retargeted elsewhere, or moved past the checked head", async () => {
-    const { gh, github } = setup([link()]);
+    const { gh, github } = setup([link()], { target: INTO_EPIC });
     gh.prs.set("o/r#7", fakePr({ baseRefName: "epic/4-other" }));
     await expect(github.mergeIntoEpicBranch(link(), { base: "epic/3-checkout", headOid: "head-1" })).rejects.toThrow(
       /now merges into epic\/4-other/,
@@ -751,7 +835,7 @@ describe("github merge into an epic's branch", () => {
   });
 
   it("refreshes the snapshot when it doesn't merge, so the next check sees the new head", async () => {
-    const { gh, github, snapshots } = setup([link()]);
+    const { gh, github, snapshots } = setup([link()], { target: INTO_EPIC });
     gh.prs.set("o/r#7", fakePr({ baseRefName: "epic/3-checkout", headRefOid: "head-2" }));
     await expect(github.mergeIntoEpicBranch(link(), { base: "epic/3-checkout", headOid: "head-1" })).rejects.toThrow(
       "moved on to head-2",
@@ -760,14 +844,16 @@ describe("github merge into an epic's branch", () => {
   });
 });
 
-describe("github merge into the default branch", () => {
+describe("github merge into the task's target", () => {
   const link = () => ghLink("l1", 7);
   const input = { base: "main", headOid: "head-1", method: "squash" as const };
+  const develop = { ...input, base: "develop" };
+  const INTO_DEVELOP: TargetFields = { targetBranch: "develop" };
 
   it("merges with the given method at the checked head, then refreshes the snapshot", async () => {
     const { gh, github, snapshots } = setup([link()]);
     gh.prs.set("o/r#7", fakePr({ baseRefName: "main" }));
-    await github.mergeIntoDefaultBranch(link(), input);
+    await github.mergeIntoTarget(link(), input);
     expect(gh.mutations).toEqual([
       {
         operation: "MergePullRequest",
@@ -777,15 +863,83 @@ describe("github merge into the default branch", () => {
     expect(snapshots.get("l1")).toMatchObject({ state: "merged", baseRef: "main" });
   });
 
-  it("refuses a PR into any other branch, one retargeted since the poll, or one moved past the checked head", async () => {
+  it("with no target named, refuses a PR into any branch but the default one", async () => {
     const { gh, github } = setup([link()]);
+    for (const base of ["epic/3-checkout", "develop"]) {
+      gh.prs.set("o/r#7", fakePr({ baseRefName: base }));
+      await expect(github.mergeIntoTarget(link(), { ...input, base })).rejects.toThrow(
+        /not the default branch \(main\)/,
+      );
+      await expect(github.mergeIntoTarget(link(), input)).rejects.toThrow(`now merges into ${base}, not main`);
+    }
+    expect(gh.mutations).toEqual([]);
+  });
+
+  it("merges into the named target, and tells the caller it isn't the default branch", async () => {
+    const { gh, github } = setup([link()], { target: INTO_DEVELOP });
+    gh.prs.set("o/r#7", fakePr({ baseRefName: "develop" }));
+    const asked: boolean[] = [];
+    await github.mergeIntoTarget(link(), { ...develop, stillAllowed: (toDefault) => void asked.push(toDefault) });
+    // Once on the host's answer, once more just before the merge is sent.
+    expect(asked).toEqual([false, false]);
+    expect(gh.mutations).toHaveLength(1);
+  });
+
+  it("refuses a PR retargeted since it was checked, whatever branch it goes into now", async () => {
+    const { gh, github } = setup([link()], { target: INTO_DEVELOP });
+    for (const base of ["main", "feat/other"]) {
+      gh.prs.set("o/r#7", fakePr({ baseRefName: base }));
+      await expect(github.mergeIntoTarget(link(), develop)).rejects.toThrow(`now merges into ${base}, not develop`);
+      // Asked to follow it there, the task's own target still says no.
+      await expect(github.mergeIntoTarget(link(), { ...input, base })).rejects.toThrow(/the task goes into develop/);
+    }
+    expect(gh.mutations).toEqual([]);
+  });
+
+  it("refuses a target changed on the board while the host answered", async () => {
+    const target: TargetFields = { targetBranch: "develop" };
+    const { gh, github } = setup([link()], { target });
+    gh.prs.set("o/r#7", fakePr({ baseRefName: "develop" }));
+    let asked = 0;
+    const stillAllowed = () => {
+      asked += 1;
+      target.targetBranch = "release/4";
+    };
+    await expect(github.mergeIntoTarget(link(), { ...develop, stillAllowed })).rejects.toThrow(
+      /the task goes into release\/4 now/,
+    );
+    expect(asked).toBe(1);
+    expect(gh.mutations).toEqual([]);
+  });
+
+  it("goes by the default branch's name on the host at that moment, not the one stored", async () => {
+    const { gh, github } = setup([link()], { target: INTO_DEVELOP });
+    gh.prs.set("o/r#7", fakePr({ baseRefName: "develop" }));
+    gh.defaults.branch = "develop";
+    const stillAllowed = (toDefault: boolean) => {
+      if (toDefault) throw new AppError("VALIDATION", "Into main is off");
+    };
+    await expect(github.mergeIntoTarget(link(), { ...develop, stillAllowed })).rejects.toThrow("Into main is off");
+    expect(gh.mutations).toEqual([]);
+  });
+
+  it("refuses a deleted branch, one moved past the checked head, and one its branch rules hold back", async () => {
+    const { gh, github } = setup([link()], { target: INTO_DEVELOP });
+    gh.prs.set("o/r#7", fakePr({ baseRefName: "develop", baseDeleted: true }));
+    await expect(github.mergeIntoTarget(link(), develop)).rejects.toThrow(/develop, .* no longer exists/);
+    gh.prs.set("o/r#7", fakePr({ baseRefName: "develop", headRefOid: "head-2" }));
+    await expect(github.mergeIntoTarget(link(), develop)).rejects.toMatchObject({ code: "CONFLICT" });
+    gh.prs.set("o/r#7", fakePr({ baseRefName: "develop", mergeStateStatus: "BLOCKED" }));
+    await expect(github.mergeIntoTarget(link(), develop)).rejects.toThrow(/can't be merged yet \(BLOCKED\)/);
+    expect(gh.mutations).toEqual([]);
+  });
+
+  it("refuses a task that goes into its epic's branch", async () => {
+    const { gh, github } = setup([link()], { target: INTO_EPIC });
     gh.prs.set("o/r#7", fakePr({ baseRefName: "epic/3-checkout" }));
-    await expect(github.mergeIntoDefaultBranch(link(), { ...input, base: "epic/3-checkout" })).rejects.toThrow(
+    await expect(github.mergeIntoTarget(link(), { ...input, base: "epic/3-checkout" })).rejects.toThrow(
       MergeTargetError,
     );
-    await expect(github.mergeIntoDefaultBranch(link(), input)).rejects.toThrow(/now merges into epic\/3-checkout/);
-    gh.prs.set("o/r#7", fakePr({ baseRefName: "main", headRefOid: "head-2" }));
-    await expect(github.mergeIntoDefaultBranch(link(), input)).rejects.toMatchObject({ code: "CONFLICT" });
     expect(gh.mutations).toEqual([]);
   });
 });
@@ -864,6 +1018,16 @@ describe("the epic's pull request", () => {
     ]);
     expect(await github.ensureEpicPr(input)).toMatchObject({ number: 101, created: false });
     expect(gh.mutations).toHaveLength(1);
+  });
+
+  it("doesn't take a fork's pull request from a branch of the same name for the repository's own", async () => {
+    const gh = createFakeGithub();
+    const host = createGithubHost({ runGh: gh.runGh, fetch: gh.fetch });
+    gh.prs.set("o/r#1", fakePr({ headRefName: "develop", isCrossRepository: true }));
+    const at = { host: "github.com", repo: "o/r" };
+    expect(await host.openPrFrom(at, "develop")).toBeNull();
+    expect(await host.ensurePr({ ...input, head: "develop" })).toMatchObject({ number: 101, created: true });
+    expect(await host.openPrFrom(at, "develop")).toMatchObject({ number: 101 });
   });
 
   it("opens a pull request like the old one from the branch that goes on, once, and leaves the old one", async () => {

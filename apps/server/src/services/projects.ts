@@ -26,6 +26,7 @@ import { canonicalPath } from "../sail/worktrees.ts";
 import { approveDefaultMachine } from "./approvals.ts";
 import type { Core, Effects } from "./core.ts";
 import { isOwner } from "./requester.ts";
+import { assertTargetBranch } from "./targets.ts";
 import type { ProjectRef, ProjectsService } from "./types.ts";
 
 /** True when `key` is `root` or lies inside it (segment-boundary aware). */
@@ -813,6 +814,7 @@ export function createProjectsService(
           planSkill: null,
           // Its folder's machine is where it runs, fixed.
           runOn: onMachine?.machineId ?? null,
+          targetBranch: null,
           checklist: null,
           position: nextPosition(),
           collapsed: false,
@@ -907,6 +909,12 @@ export function createProjectsService(
           });
         }
         next.runOn = runOnOf(next);
+        if (input.targetBranch !== undefined && input.targetBranch !== (current.targetBranch ?? null)) {
+          if (input.targetBranch !== null) assertTargetBranch(repos, input.targetBranch, id, null);
+          next.targetBranch = input.targetBranch;
+          // Its tasks' summaries say where their work goes.
+          for (const task of repos.tasks.list({ projectId: id })) fx.task(task.id);
+        }
         if (input.collapsed !== undefined) next.collapsed = input.collapsed;
         if (input.archived !== undefined)
           next.archivedAt = input.archived ? (current.archivedAt ?? next.updatedAt) : null;

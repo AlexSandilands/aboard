@@ -5,6 +5,7 @@ import {
   startedEpicTasks,
   type EpicDelivery,
   type TaskSummary,
+  taskTarget,
 } from "@repo/contracts";
 import { GitBranchIcon } from "lucide-react";
 import { Badge } from "~/components/ui/badge";
@@ -14,13 +15,14 @@ import { Toggle, ToggleGroup } from "~/components/ui/toggle-group";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { cn } from "~/lib/utils";
 import { useMarkEpicMerged, useSetEpicDelivery } from "~/state/mutations";
-import { useBoard, useFollowupEpicBranch, useIntegrationsStatus } from "~/state/queries";
+import { useBoard, useFollowupCodeBranch, useIntegrationsStatus } from "~/state/queries";
+import { TargetBranchPicker } from "./TargetBranchPicker";
 
 type EpicLike = Pick<
   TaskSummary,
-  "id" | "number" | "title" | "kind" | "delivery" | "integrationBranch" | "archivedAt" | "resolution"
+  "id" | "projectId" | "number" | "title" | "kind" | "delivery" | "integrationBranch" | "archivedAt" | "resolution"
 > &
-  Partial<Pick<TaskSummary, "integrationMerge" | "rollup" | "links">>;
+  Partial<Pick<TaskSummary, "integrationBranchAdopted" | "integrationMerge" | "rollup" | "links">>;
 
 const OPTIONS: ReadonlyArray<{ value: EpicDelivery; label: string }> = [
   { value: "main", label: "Pull requests to main" },
@@ -35,8 +37,8 @@ export function deliveryDescription(epic: EpicLike): string {
 }
 
 /**
- * Whether the board can make an epic's branch: it makes it on GitHub, so only while it is signed in there, with its
- * GitHub App or this computer's `gh`. Null while the answer is still on its way.
+ * Whether the board can make an epic's branch, or look for one: that is done on GitHub, so only while it is signed in
+ * there, with its GitHub App or this computer's `gh`. Null while the answer is still on its way.
  */
 function useCanMakeBranch(): boolean | null {
   const status = useIntegrationsStatus();
@@ -45,8 +47,9 @@ function useCanMakeBranch(): boolean | null {
 }
 
 /**
- * How the epic's tasks are delivered: pull requests to main, or an integration branch of the epic's own. Switching to
- * the integration branch makes it on GitHub (`epic/<n>-<slug>`); going back is refused once a task has started.
+ * How the epic's tasks are delivered: pull requests to main, or an integration branch. Switching to the integration
+ * branch makes one on GitHub (`epic/<n>-<slug>`), unless a branch that exists already is picked, which is used as it is.
+ * Going back, or to another branch, is refused once a task has started.
  */
 export function EpicDeliveryControl({ epic }: { epic: EpicLike }) {
   const set = useSetEpicDelivery(epic.id);
@@ -65,7 +68,7 @@ export function EpicDeliveryControl({ epic }: { epic: EpicLike }) {
         value={value ? [value] : []}
         onValueChange={(next) => {
           const delivery = next[0];
-          if ((delivery === "main" || delivery === "integration") && delivery !== value) set.mutate(delivery);
+          if ((delivery === "main" || delivery === "integration") && delivery !== value) set.mutate({ delivery });
         }}
       >
         {OPTIONS.map((option) => (
@@ -78,15 +81,36 @@ export function EpicDeliveryControl({ epic }: { epic: EpicLike }) {
           </Toggle>
         ))}
       </ToggleGroup>
+      {ready === true || epic.integrationBranch ? (
+        <TargetBranchPicker
+          projectId={epic.projectId}
+          // Nothing is picked while the tasks go to main, so a new branch can be picked here too.
+          value={epic.integrationBranch ? (epic.integrationBranchAdopted ? epic.integrationBranch : null) : undefined}
+          inherit={{
+            label: "New branch",
+            detail: (!epic.integrationBranchAdopted && epic.integrationBranch) || epicBranchName(epic),
+          }}
+          ariaLabel={epic.integrationBranch ? `The epic's branch: ${epic.integrationBranch}` : "Use an existing branch"}
+          className="w-auto max-w-full self-start"
+          disabled={set.isPending || locked}
+          noDefault="Choose Pull requests to main instead"
+          footer="A branch that exists is used as it is, and the board never deletes it."
+          onPick={(branch) => set.mutate({ delivery: "integration", branch })}
+        >
+          {epic.integrationBranch ?? "Use an existing branch"}
+        </TargetBranchPicker>
+      ) : null}
       <p className="text-2xs text-muted-foreground">
-        {set.isPending && set.variables === "integration"
-          ? `Making ${epicBranchName(epic)} on GitHub…`
+        {set.isPending && set.variables.delivery === "integration"
+          ? set.variables.branch
+            ? `Looking for ${set.variables.branch} on GitHub…`
+            : `Making ${epicBranchName(epic)} on GitHub…`
           : deliveryDescription(epic)}
       </p>
       {ready === false && value !== "integration" ? (
         <p className="text-2xs text-muted-foreground">
-          An integration branch is made on GitHub, which this server isn&apos;t signed in to: Settings says how, under
-          Source control &amp; issues › GitHub.
+          An integration branch is made or found on GitHub, which this server isn&apos;t signed in to: Settings says
+          how, under Source control &amp; issues › GitHub.
         </p>
       ) : null}
       {locked ? (
@@ -254,26 +278,30 @@ export function EpicDeliveryButton({ epic, className }: { epic: EpicLike; classN
 }
 
 /**
- * On a Done task whose work merged into its epic's integration branch while that branch hasn't merged into main yet:
- * the task's own work is finished (so it stays Done), but its code isn't on main. Gone once the epic merges.
+ * On a Done task whose work merged into its epic's branch, or into a target branch of its own, while that branch hasn't
+ * merged into the default one yet: the task's own work is finished (so it stays Done), but its code isn't there. Gone
+ * once the branch merges.
  */
-export function OnEpicBranchChip({
+export function OnBranchChip({
   task,
   className,
 }: {
-  task: Pick<TaskSummary, "kind" | "status" | "resolution" | "integrationBranch" | "parent">;
+  task: Parameters<typeof useFollowupCodeBranch>[0];
   className?: string;
 }) {
-  const branch = useFollowupEpicBranch(task);
+  const branch = useFollowupCodeBranch(task);
   if (!branch) return null;
-  const label = `Merged into ${branch}, the epic's branch, which isn't on main yet`;
+  const epic = taskTarget(task).source === "epic";
+  const label = epic
+    ? `Merged into ${branch}, the epic's branch, which isn't on main yet`
+    : `Merged into ${branch}, its target branch, which hasn't merged into the default branch since`;
   return (
     <Tooltip>
       <TooltipTrigger
         render={<Badge variant="info" size="sm" aria-label={label} className={cn("shrink-0", className)} />}
       >
         <GitBranchIcon aria-hidden />
-        on epic branch
+        {epic ? "on epic branch" : <span className="max-w-32 truncate">{`on ${branch}`}</span>}
       </TooltipTrigger>
       <TooltipPopup>{label}</TooltipPopup>
     </Tooltip>

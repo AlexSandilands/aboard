@@ -39,6 +39,7 @@ import {
   type ProviderId,
   type UpdateMachineInput,
   type UpdateMachineRequest,
+  type TaskTarget,
 } from "@repo/contracts";
 import type { EventBus } from "../../bus.ts";
 import type { MachineRecord } from "../../db/repos/fleet.ts";
@@ -162,12 +163,14 @@ export interface FleetIntegration {
   /**
    * Why the machine can't start a task of `project` now, from what it last said (contracts' machineWait); null when
    * it can. `providers`: the ones the work runs with, of which one must work there; the board's in use when absent.
+   * `target`: the task's target branch (`taskTarget`), which a machine from before them wouldn't start from.
    * Throws NOT_FOUND.
    */
   waitFor(
     id: string,
     project: Pick<Project, "id" | "title" | "repository" | "onMachine"> | null,
     providers?: readonly ProviderId[],
+    target?: TaskTarget | null,
   ): MachineWait | null;
   /**
    * Whether the machine is a board's own runner (ADR 0017), which keeps cloning projects by itself: it is part of that
@@ -334,6 +337,7 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
       versionState: order === null ? null : order < 0 ? "older" : order > 0 ? "newer" : "same",
       note: record.note,
       runsSail: entry?.capabilities?.includes("sail") ?? null,
+      knowsTargetBranches: entry?.capabilities?.includes("targetBranch") ?? null,
       // A project it never had isn't in its report, and isn't set up there either. A board's own runner clones instead.
       projectsSetUp: clonesProjects(entry)
         ? null
@@ -741,7 +745,6 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
       joinAddress: deps.joinAddress(),
       cortexOn: deps.cortexOn(),
     }),
-
     acceptConnection(device, socket) {
       deps.connections.accept(device, socket).catch((error: unknown) => {
         log.warn(`[fleet] the connection of ${device.name} failed: ${messageOf(error)}`);
@@ -752,14 +755,12 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
     joined,
     heartbeat,
     credentialRevoked: (deviceId) => deps.connections.drop(deviceId, "Its credential was revoked."),
-
     update(id, input) {
       const machine = fleet().update(id, input);
       if (!live.has(id)) startLink(machine);
       changed();
       return compose(machine);
     },
-
     async remove(id) {
       const machine = fleet().get(id);
       const entry = live.get(id);
@@ -783,7 +784,6 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
         }
       }
     },
-
     dropHere(id) {
       const machine = fleet()
         .list()
@@ -793,7 +793,6 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
       live.delete(id);
       forgetHere(machine);
     },
-
     async dropStore(id, boardId) {
       const { machine, entry } = entryOf(id);
       if (entry.capabilities && !entry.capabilities.includes("boards")) return "dropped";
@@ -812,7 +811,6 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
       }
       return "dropped";
     },
-
     machinesChanged(id) {
       const machine = fleet()
         .list()
@@ -825,7 +823,6 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
       else void entry?.link.check().catch(() => {});
       changed();
     },
-
     replace(id, fresh, actor) {
       const old = fleet().get(id);
       const joining = fleet()
@@ -852,19 +849,16 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
       changed();
       return compose(machine);
     },
-
     async check(id) {
       const { entry } = entryOf(id);
       await entry.link.check();
       return compose(fleet().get(id));
     },
-
     async checkReadiness(id) {
       const { entry } = entryOf(id);
       await entry.link.check();
       return compose(fleet().get(id));
     },
-
     async requestUpdate(id, now) {
       const { machine, entry } = entryOf(id);
       if (!releaseAvailable) {
@@ -887,7 +881,6 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
       changed();
       return compose(fleet().get(id));
     },
-
     async connectT3(id, value) {
       const { machine, entry } = entryOf(id);
       if (entry.capabilities && !entry.capabilities.includes("t3Connect")) {
@@ -931,22 +924,18 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
       await entry.link.check();
       return { machine: compose(fleet().get(id)), warning: result.success ? result.data.warning : null };
     },
-
     demoReport(id, report) {
       if (report) demoReports.set(id, report);
       else demoReports.delete(id);
       changed();
       return compose(fleet().get(id));
     },
-
-    waitFor: (id, project, providers) =>
-      machineWait(compose(fleet().get(id)), project, providers ?? providersInUse(deps.services())),
-
+    waitFor: (id, project, providers, target) =>
+      machineWait(compose(fleet().get(id)), project, providers ?? providersInUse(deps.services()), target),
     reading(id) {
       const last = readings.get(id);
       return last ? { reading: last.reading, ageMs: Math.max(0, clock() - last.at) } : null;
     },
-
     can(id, capability) {
       const machine = fleet()
         .list()
@@ -956,28 +945,22 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
     },
     // A machine with no link yet gets one with its first request.
     comingUp: (id) => (live.get(id)?.link.state().connection ?? "connecting") === "connecting",
-
     checkouts: (id) => live.get(id)?.status?.checkouts ?? null,
     machineSharesSessions: (id) => live.get(id)?.status?.sharesSessions ?? null,
-
     clonesProjects: (id) => clonesProjects(live.get(id)),
-
     async refresh(id) {
       await live
         .get(id)
         ?.link.check()
         .catch(() => {});
     },
-
     request,
-
     start() {
       if (started) return;
       started = true;
       ended = false;
       for (const machine of fleet().list()) if (!live.has(machine.id)) startLink(machine);
     },
-
     stop() {
       started = false;
       ended = true;
