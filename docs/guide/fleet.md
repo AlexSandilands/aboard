@@ -82,8 +82,10 @@ below. Browsers and phones aren't here: they are under **Sign-in & devices**.
 
 - **Map** has Cortex in the middle, saying where it runs, with its machines around it. Drag to move around, and scroll over
   the map to zoom. With many machines each is a light, which becomes a box as you zoom in.
-- **List** has the same machines in a column. The page remembers which you chose on each device; a phone always gets the
-  list.
+- **The expand button** on the map opens it over the whole window. Pick a machine there and its settings open beside the
+  map. **Escape** closes the settings first, then the large map.
+- **List** has the same machines in a column. The page remembers which you chose on each device; a phone gets the
+  list, and its **Map** button opens the large map.
 - **From nine machines** there is a search (name, note or system) and filters: **Working**, **Needs attention** and
   **Offline**. On the map the others dim; the funnel takes them off it instead.
 
@@ -92,7 +94,7 @@ Under each machine's name is how it is:
 | It says                                   | What it means                                                                                                                                                           |
 | ----------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Ready                                     | Connected, with everything it needs                                                                                                                                     |
-| 2 agents running                          | At work                                                                                                                                                                 |
+| 2 agents running                          | At work: every agent there, whether Sail or you started it, in T3 Code, in a terminal or in the background |
 | What is wrong, or "3 things to fix"       | It needs something from you: pick it to see [what](#what-needs-fixing)                                                                                                  |
 | No new work                               | You switched off [Takes new work](#its-settings)                                                                                                                        |
 | Offline                                   | It isn't connected right now. It connects again by itself, and **Try now** tries at once. After five minutes its tasks [need you](#when-a-machine-disconnects)            |

@@ -1,3 +1,4 @@
+import type { InFlight } from "../fleet/runner/types.ts";
 import type { ModelPriceService } from "./usage/modelPrices.ts";
 import type { GithubApp } from "./git/githubApp.ts";
 import type { T3ThreadUsage } from "./usage/t3Usage.ts";
@@ -113,6 +114,10 @@ export interface RunnerHost {
   workInFlight(): number;
   /** The same for every store of the machine (ADR 0038): what an update or a restart waits for. */
   machineWorkInFlight(): number;
+  /** `workInFlight`, and the agents among it. */
+  inFlight(): InFlight;
+  /** The same for every store of the machine: what Cortex asks for. */
+  machineInFlight(): InFlight;
   /** Registers how the server is stopped so its service starts it again, after an update. */
   onRestart(restart: () => void): void;
   /** Threads in this machine's T3 Code and the folders of CLI sessions, for tasks it holds. */

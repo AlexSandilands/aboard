@@ -1,8 +1,19 @@
 // Settings › Cortex (docs/features/fleet.md#the-cortex-page): Cortex and its machines, as a map or a list. Both only
 // choose what the settings are for.
-import { ListIcon, NetworkIcon, PlusIcon } from "lucide-react";
+import { ListIcon, Maximize2Icon, NetworkIcon, PlusIcon } from "lucide-react";
 import { useSplitScroll } from "../agents/useSplitScroll";
-import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  type Dispatch,
+  type ReactNode,
+  type RefObject,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useReducer,
+  useRef,
+  useState,
+} from "react";
+import { createPortal } from "react-dom";
 import { Button } from "~/components/ui/button";
 import { ToggleGroup, ToggleGroupItem } from "~/components/ui/toggle-group";
 import { cn } from "~/lib/utils";
@@ -16,6 +27,8 @@ import { SettingsGroup, SettingsNote } from "../shell/settingsLayout";
 import { SettingsScroller, SettingsTopBar } from "../shell/SettingsShell";
 import { CortexDetail } from "./CortexDetail";
 import { CortexMap } from "./CortexMap";
+import { coveredBy, type LargeMap, type LargeMapStep, nextLargeMap, settingsCoverAll, SHUT } from "./largeMap.logic";
+import { LargeMapWindow, MapSlot } from "./LargeMapWindow";
 import { MachineTile, Orb, STATUS_DOT } from "./look";
 import { MachineDetail } from "./MachineDetail";
 import { MachineFilters, type MachineSearch, MachineSearchInput } from "./MachineSearch";
@@ -28,6 +41,7 @@ import {
   type CortexHome,
   type MachineView,
 } from "./machines.logic";
+import { roomFor, sameSize, type Size } from "./mapLayout.logic";
 import { useAddMachine } from "./useAddMachine";
 import { type CortexServer, useCortexHome, useCortexServer, useMachine, useMachineViews } from "./useCortex";
 
@@ -84,6 +98,14 @@ export function CortexPage() {
   const map = roomy && mode === "map";
   const { data: machines, error } = useMachineViews();
   const server = useCortexServer();
+  const [large, step] = useReducer(nextLargeMap, SHUT);
+  // The page keeps its height while the large map is over it, so closing finds it where it was scrolled to.
+  const [kept, setKept] = useState(0);
+  const openLarge = (settings: boolean) => {
+    setKept(measure.current!.offsetHeight);
+    step({ to: "open", settings });
+  };
+  const largeButton = useRef<HTMLButtonElement>(null);
   return (
     <>
       <SettingsTopBar
@@ -104,13 +126,33 @@ export function CortexPage() {
                 List
               </ToggleGroupItem>
             </ToggleGroup>
+          ) : width > 0 && machines && server ? (
+            // Too narrow for the map on the page, so it has only the large one.
+            <Button ref={largeButton} size="xs" variant="outline" onClick={() => openLarge(false)}>
+              <Maximize2Icon />
+              Map
+            </Button>
           ) : null
         }
       />
       <SettingsScroller fit={!map}>
-        <div ref={measure} id="server.fleet" className="scroll-mt-4 space-y-4">
+        <div
+          ref={measure}
+          id="server.fleet"
+          className="scroll-mt-4 space-y-4"
+          style={{ minHeight: large.open ? kept : undefined }}
+        >
           {width === 0 ? null : machines && server ? (
-            <Machines machines={machines} server={server} map={map} width={width} />
+            <Machines
+              machines={machines}
+              server={server}
+              map={map}
+              width={width}
+              large={large}
+              step={step}
+              openLarge={openLarge}
+              largeButton={largeButton}
+            />
           ) : (
             <SettingsGroup>
               <SettingsNote>{error ? error.message : "Loading machines..."}</SettingsNote>
@@ -127,11 +169,20 @@ function Machines({
   server,
   map,
   width,
+  large,
+  step,
+  openLarge,
+  largeButton,
 }: {
   machines: readonly MachineView[];
   server: CortexServer;
   map: boolean;
   width: number;
+  large: LargeMap;
+  step: Dispatch<LargeMapStep>;
+  openLarge: (settings: boolean) => void;
+  /** The button that opens the large map where the page has none. */
+  largeButton: RefObject<HTMLButtonElement | null>;
 }) {
   const home = useCortexHome();
   const { selected, select, opened, setOpened, connectingT3, setConnectingT3 } = useSelection();
@@ -144,8 +195,9 @@ function Machines({
     (id: string) => {
       select(id);
       setPicks((n) => n + 1);
+      step({ to: "pick" });
     },
-    [select],
+    [select, step],
   );
   const { add, dialog } = useAddMachine();
   const onAdd = useReadOnly() ? null : add;
@@ -160,9 +212,48 @@ function Machines({
     const first = machines.find((m) => matches(m, search.query, search.filter));
     if (!first) return;
     select(first.id);
-    if (map) setFlyingTo({ id: first.id });
-    else setOpened(true);
+    if (map || large.open) {
+      setFlyingTo({ id: first.id });
+      step({ to: "pick" });
+    } else setOpened(true);
   };
+
+  // The map is drawn into an element of its own, which moves between the page and the large map's window: one map, which
+  // keeps its place, its zoom and its canvas.
+  const [host] = useState(() => {
+    const el = document.createElement("div");
+    el.className = "h-full rounded-[inherit]";
+    return el;
+  });
+  const [room, setRoom] = useState<Size | null>(null);
+  // The observer says the size again when it begins to watch: the same one is no change.
+  const measured = useCallback((size: Size) => setRoom((was) => (was && sameSize(was, size) ? was : size)), []);
+  const view = large.open ? room : null;
+  const covered = coveredBy(large, view);
+  const behind = large.open && large.settings && settingsCoverAll(view);
+  const layout = map || !view ? { width: width - 2 } : roomFor(view);
+  // On a phone the list stands in for the page's map, with the settings that were open.
+  const close = () => {
+    setOpened(large.settings);
+    // Measured anew the next time: the window may have another size by then.
+    setRoom(null);
+    step({ to: "close" });
+  };
+  // Closed, the button that opened it has the focus again. Not left to the window: that button is only now back.
+  const wasOpen = useRef(false);
+  useEffect(() => {
+    if (wasOpen.current && !large.open)
+      (host.querySelector<HTMLElement>("[data-expand]") ?? largeButton.current)?.focus();
+    wasOpen.current = large.open;
+  }, [large.open, host, largeButton]);
+  // A link to a machine, followed in the large map.
+  const nonce = useSettingsNav((s) => s.scrollTarget?.nonce);
+  const followedNonce = useRef(nonce);
+  useEffect(() => {
+    if (nonce === followedNonce.current) return;
+    followedNonce.current = nonce;
+    if (pickedByTarget(useSettingsNav.getState().scrollTarget?.id ?? "")) step({ to: "pick" });
+  }, [nonce, step]);
   const tools = { machines, search, onSearch };
   const detail = (back?: ReactNode) => (
     <div className="@container/detail">
@@ -188,33 +279,59 @@ function Machines({
       )}
     </div>
   );
+  const searchRow = (
+    <>
+      <MachineSearchInput {...tools} onEnter={goToFirst} className="min-w-40 flex-1" />
+      <MachineFilters {...tools} map />
+      <Button id="server.fleet.add" size="xs" variant="outline" disabled={!onAdd} onClick={add}>
+        <PlusIcon />
+        Add machine
+      </Button>
+    </>
+  );
   return (
     <>
-      {map ? (
-        <>
-          <SettingsGroup className="overflow-clip">
-            {moveLine}
-            {thisComputerLine}
-            {many ? (
-              <div className="flex flex-wrap items-center gap-x-4 px-3 sm:px-4">
-                <MachineSearchInput {...tools} onEnter={goToFirst} className="min-w-40 flex-1" />
-                <MachineFilters {...tools} map />
-                <Button id="server.fleet.add" size="xs" variant="outline" disabled={!onAdd} onClick={add}>
-                  <PlusIcon />
-                  Add machine
-                </Button>
-              </div>
-            ) : null}
+      {map || large.open
+        ? createPortal(
             <CortexMap
               machines={machines}
               home={home}
-              width={width - 2}
+              {...layout}
+              view={view}
+              covered={covered}
+              behind={behind}
+              onExpand={large.open ? null : () => openLarge(machine !== undefined)}
               selected={machine?.id ?? CORTEX}
               onSelect={pickOnMap}
               search={search}
               flyingTo={flyingTo}
               onAdd={onAdd}
-            />
+            />,
+            host,
+          )
+        : null}
+      {large.open ? (
+        <LargeMapWindow
+          host={host}
+          onSize={measured}
+          tools={many ? searchRow : null}
+          line={moveLine}
+          settings={large.settings ? detail() : null}
+          settingsOf={machine?.id ?? CORTEX}
+          coversAll={settingsCoverAll(view)}
+          onBack={() => (large.settings ? step({ to: "back" }) : close())}
+          onCloseSettings={() => step({ to: "close-settings" })}
+          onClose={close}
+        >
+          {dialog}
+        </LargeMapWindow>
+      ) : map ? (
+        <>
+          <SettingsGroup className="overflow-clip">
+            {moveLine}
+            {thisComputerLine}
+            {many ? <div className="flex flex-wrap items-center gap-x-4 px-3 sm:px-4">{searchRow}</div> : null}
+            <MapSlot host={host} />
           </SettingsGroup>
           <Below picks={picks}>{detail()}</Below>
         </>
@@ -243,7 +360,7 @@ function Machines({
           </MachineList>
         </>
       )}
-      {dialog}
+      {large.open ? null : dialog}
     </>
   );
 }

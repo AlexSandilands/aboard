@@ -32,6 +32,7 @@ const importRun = {
  */
 export const IMPORT_TICKET_OPERATION = defineMachineOperation({
   id: "import.ticket",
+  agent: true,
   scopes: ["machine"],
   args: z.object({
     ...importRun,
@@ -48,6 +49,7 @@ export const IMPORT_TICKET_OPERATION = defineMachineOperation({
 /** `import.summarise`: an agent with no tools at all turns a GitHub issue or milestone Cortex read into a task. */
 export const IMPORT_SUMMARISE_OPERATION = defineMachineOperation({
   id: "import.summarise",
+  agent: true,
   scopes: ["machine"],
   args: z.object(importRun),
   timeoutMs: IMPORT_SUMMARISE_TIMEOUT_MS,

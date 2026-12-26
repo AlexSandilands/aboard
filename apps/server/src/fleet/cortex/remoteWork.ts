@@ -308,7 +308,9 @@ export type JobEnding =
 export function createRemoteWork(deps: {
   services: () => Services;
   fleet: Pick<FleetIntegration, "request" | "can"> &
-    Partial<Pick<FleetIntegration, "check" | "comingUp" | "checkouts" | "machineSharesSessions" | "waitFor">>;
+    Partial<
+      Pick<FleetIntegration, "agentsChanged" | "check" | "comingUp" | "checkouts" | "machineSharesSessions" | "waitFor">
+    >;
   /** Puts an image's file on disk where it is only in the bucket (a cloud server). */
   bringImage?: (id: string) => Promise<void>;
   runGit: RunGit;
@@ -597,6 +599,8 @@ export function createRemoteWork(deps: {
     onUpdate: (patch: Record<string, unknown>) => void = () => {},
     /** Asked on each try of the POST that starts the job (the dispatch fence). */
     gate?: SendGate,
+    /** The machine has it going. */
+    onStarted: () => void = () => {},
   ): Promise<unknown> {
     // Said before anything is sent: a runner from before work on a machine would only answer 404.
     if (deps.fleet.can(machine.id, "runs") === false) {
@@ -609,6 +613,7 @@ export function createRemoteWork(deps: {
     try {
       const first = await ask(FLEET_JOBS_PATH, () => json("POST", job), JOB_MARGIN_MS, gate);
       logInfo(log, "fleet", `${label} started on ${machine.name}`);
+      onStarted();
       state = await follow(job.id, first, ask, onUpdate);
     } catch (error) {
       logInfo(
@@ -778,6 +783,13 @@ export function createRemoteWork(deps: {
         }
       : undefined;
     const call = { settled: false };
+    /** An agent there that no board knows by a task or a run: only the machine's own word counts it. */
+    let agentThere = false;
+    const onStarted = () => {
+      if (!spec.agent) return;
+      agentThere = true;
+      deps.fleet.agentsChanged?.([machineId]);
+    };
     /**
      * Asks the machine to stop it until the job has ended: one DELETE can be lost, or reach the machine before the
      * POST does (it then cancels nothing). The read that follows it sees it cancelled.
@@ -791,7 +803,7 @@ export function createRemoteWork(deps: {
     const onAbort = () => void cancel();
     opts.signal?.addEventListener("abort", onAbort, { once: true });
     try {
-      const result = await runJob(machine, job, COMMAND_GRACE_MS, opts.onUpdate, gate);
+      const result = await runJob(machine, job, COMMAND_GRACE_MS, opts.onUpdate, gate, onStarted);
       // Ended before the cancel reached it: the caller asked to stop, so it isn't handed a result it gave up on.
       if (opts.signal?.aborted) throw new AppError("CONFLICT", `It was cancelled on ${machine.name}`);
       return result;
@@ -802,6 +814,7 @@ export function createRemoteWork(deps: {
       throw error;
     } finally {
       call.settled = true;
+      if (agentThere) deps.fleet.agentsChanged?.([machineId]);
       opts.signal?.removeEventListener("abort", onAbort);
     }
   };

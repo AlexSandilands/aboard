@@ -4,6 +4,7 @@ import { SailStatus } from "./sail/sail.ts";
 import { KeybindingOverrides } from "./keybindings.ts";
 import { LabelHue } from "./labels.ts";
 import {
+  AgentHarness,
   AgentSessionRef,
   AgentSessionSnapshot,
   LinkMachine,
@@ -496,6 +497,8 @@ export const T3ThreadSnapshot = z.object({
   archived: z.boolean().optional(),
   lastActivityAt: IsoDate.nullable().optional(),
   model: z.string().nullable().optional(),
+  /** The CLI its agent is, which tells its own session from another's on the task; null for one the board doesn't know. */
+  harness: AgentHarness.nullish().catch(null),
   branch: z.string().nullable().optional(),
 });
 export type T3ThreadSnapshot = z.infer<typeof T3ThreadSnapshot>;
