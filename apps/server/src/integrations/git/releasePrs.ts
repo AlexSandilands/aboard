@@ -7,11 +7,12 @@ import type { PollLogger, RefPrLink } from "./prPoller.ts";
 import { WARM_INTERVAL_MS } from "./prPolling.ts";
 
 /**
- * Links the pull request somebody opened in the place of a closed one from an epic's branch that existed already. The
- * epic is Done when that one merges, and nothing else may ever look for it: Merge ready PRs opens none after its own was
- * closed on purpose, and does nothing where it is off. Run with each poll over the links it covers; an epic with a closed
- * one is asked about at the warm interval until it is Done. One that merged with all the epic's work comes first, also
- * while a later release is open: that one says nothing of this epic any more.
+ * Links the pull request that came after a closed one from an epic's branch that existed already, or after one that merged
+ * before the last of the epic's work went in. The epic is Done when that one merges, and nothing else may ever look for
+ * it: Merge ready PRs opens none after its own was closed on purpose, and does nothing where it is off. Run with each
+ * poll over the links it covers; an epic with such a one is asked about at the warm interval until it is Done. One that
+ * merged with all the epic's work comes first, also while a later release is open: that one says nothing of this epic any
+ * more.
  */
 export function createReleaseFinder(deps: {
   services: () => Pick<Services, "tasks" | "projects" | "links">;
@@ -19,23 +20,23 @@ export function createReleaseFinder(deps: {
 }): (links: readonly { link: RefPrLink; host: GitHost }[], now: number) => Promise<void> {
   const askedAt = new Map<string, number>();
 
-  const findFor = async (closed: RefPrLink, host: GitHost): Promise<void> => {
+  const findFor = async (ended: RefPrLink, host: GitHost): Promise<void> => {
     const { tasks, projects, links } = deps.services();
-    const branch = closed.snapshot!.headRef!;
-    const { repository } = projects.get(tasks.summary(closed.taskId).projectId);
-    if (!repository || !isOfRepository(closed.ref, repository)) return;
+    const branch = ended.snapshot!.headRef!;
+    const { repository } = projects.get(tasks.summary(ended.taskId).projectId);
+    if (!repository || !isOfRepository(ended.ref, repository)) return;
     const ofProject = (l: TaskLink): l is RefPrLink =>
       l.kind === "pr" && l.ref !== null && isOfRepository(l.ref, repository);
     /** The epic while it waits for its branch to be released, else null. */
     const waiting = () => {
-      const epic = tasks.summary(closed.taskId);
+      const epic = tasks.summary(ended.taskId);
       if (epic.kind !== "epic" || epic.status === "done" || epic.archivedAt !== null) return null;
       if (!epic.integrationBranchAdopted || epic.integrationBranch !== branch) return null;
       return epic;
     };
     const epic = waiting();
     if (!epic) return;
-    const at = { host: closed.ref.host, repo: closed.ref.repo };
+    const at = { host: ended.ref.host, repo: ended.ref.repo };
     const work = tasks
       .summaries({ projectId: epic.projectId, includeArchived: true })
       .filter((t) => t.parent?.id === epic.id)
@@ -65,20 +66,29 @@ export function createReleaseFinder(deps: {
   };
 
   return async (links, now) => {
-    const closed = new Map<string, { link: RefPrLink; host: GitHost }>();
+    const ended = new Map<string, { link: RefPrLink; host: GitHost }>();
+    // Every finished task has a merged one, so those are told apart here, with one read of a short column: an epic whose
+    // tasks are all done waits there.
+    const waiting = new Set(
+      deps
+        .services()
+        .tasks.summaries({ status: "review" })
+        .flatMap((t) => (t.kind === "epic" && t.integrationBranchAdopted ? [t.id] : [])),
+    );
     for (const each of links) {
       const { snapshot, taskId } = each.link;
-      if (snapshot?.state !== "closed" || !snapshot.headRef || snapshot.isCrossRepository) continue;
-      if (snapshot.baseRef === snapshot.defaultBranch) closed.set(`${taskId}\n${snapshot.headRef}`, each);
+      if (snapshot?.state !== "closed" && !(snapshot?.state === "merged" && waiting.has(taskId))) continue;
+      if (!snapshot.headRef || snapshot.isCrossRepository) continue;
+      if (snapshot.baseRef === snapshot.defaultBranch) ended.set(`${taskId}\n${snapshot.headRef}`, each);
     }
-    for (const key of askedAt.keys()) if (!closed.has(key)) askedAt.delete(key);
-    for (const [key, { link, host }] of closed) {
+    for (const key of askedAt.keys()) if (!ended.has(key)) askedAt.delete(key);
+    for (const [key, { link, host }] of ended) {
       if (now - (askedAt.get(key) ?? -Infinity) < WARM_INTERVAL_MS || host.pollBudgetLow(link.ref.host)) continue;
       askedAt.set(key, now);
       try {
         await findFor(link, host);
       } catch (error) {
-        deps.log?.debug?.(`[git] couldn't look for what replaced ${link.url}: ${messageOf(error)}`);
+        deps.log?.debug?.(`[git] couldn't look for what came after ${link.url}: ${messageOf(error)}`);
       }
     }
   };

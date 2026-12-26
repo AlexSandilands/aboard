@@ -109,6 +109,26 @@ describe("the pull request opened in the place of a closed release", () => {
     }
   });
 
+  it("is found after a release that merged before the epic's last work, open or merged", async () => {
+    const { epic, show, github, poll, urls, status } = setup();
+    show(epic.id, pull(90), { state: "merged", mergedAt: at(1) });
+    github.merges = [{ url: pull(90), mergedAt: at(1) }];
+    await poll();
+    expect(github.asked).toBe(1);
+    expect(urls()).toEqual([pull(90)]);
+    expect(status()).toBe("review");
+    github.merges.unshift({ url: pull(91), mergedAt: at(7) });
+    await poll();
+    expect(urls()).toEqual([pull(90), pull(91)]);
+    show(epic.id, pull(91), { state: "merged", mergedAt: at(7) });
+    expect(status()).toBe("done");
+    const open = setup();
+    open.show(open.epic.id, pull(90), { state: "merged", mergedAt: at(1) });
+    open.github.open = { number: 91, url: pull(91) };
+    await open.poll();
+    expect(open.urls()).toEqual([pull(90), pull(91)]);
+  });
+
   it("isn't taken for there because of a fork's open one from a branch of the same name", async () => {
     const { epic, show, github, poll, urls } = setup();
     show(epic.id, pull(95), { isCrossRepository: true });

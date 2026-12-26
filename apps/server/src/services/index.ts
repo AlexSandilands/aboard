@@ -250,6 +250,7 @@ export function createServices(deps: ServiceDeps): Services {
       return has ? state : "unknown";
     },
     byRepository: inCloud,
+    syncEpic: (epicId, actor, fx) => syncEpicStatus(core.repos, epicId, actor, fx),
     onUnarchived: (id) => restartRecurring?.([id]),
     onTasksDeleted: (ids) => ids.forEach((id) => attachments.removeFilesOf(id)),
   });

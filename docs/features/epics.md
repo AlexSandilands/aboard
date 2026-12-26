@@ -233,8 +233,8 @@ the epic's branch.
   into the default branch is linked on the epic; Merge ready PRs opens a draft one only when there is none, or only ones that were closed or merged before the last
   of the epic's work went in, and writes the
   description only of one it opened itself (`describesPr`). One it opened that somebody closed is followed by another only
-  once more of the epic's work has gone in. While one was closed and the epic isn't Done, the poller looks for the one somebody
-  opened in its place and links it (`releasePrs.ts`): one merged since the epic's last work went in, even while a later release is
+  once more of the epic's work has gone in. While one was closed, or merged before the last of the work went in, and the epic isn't Done, the
+  poller looks for the one somebody opened after it and links it (`releasePrs.ts`): one merged since the epic's last work went in, even while a later release is
   open, else the open one. So the epic finishes with it whether or not Sail would open one. Without a repository on the project
   no pull request counts, and only **Mark merged into main** finishes the epic. Only pull requests of the project's own repository count, for this and for
   finishing, as other repositories have a `develop` too. **Sail merges the epic's reviewed and green tasks into it as
@@ -275,7 +275,8 @@ the epic's branch.
   that name elsewhere may be somebody's. So an epic delivered through a branch can't move to a project of another repository
   (change its delivery to main first), and when its project gets another address, which may be the same repository
   renamed or a different one, `disownEpicBranches` marks the epic's branch as one that existed already. The change's `note`
-  names them. A finished epic stays Done. `delivery_changed` notes the repository, so the board takes a branch found on
+  names them. A finished epic stays Done, and one whose branch existed already is looked at again
+  (`syncEpicsByRepository`): a merge read while the project had no address counts once it has it back. `delivery_changed` notes the repository, so the board takes a branch found on
   GitHub for its own only if it made it there.
 - **A fork's pull request is never the epic's.** Its branch may have the same name (`develop`, say), so the board skips a
   cross-repository pull request when it looks for the epic's own, and when it reads whether the branch was merged.

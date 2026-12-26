@@ -29,6 +29,9 @@ import { isOwner } from "./requester.ts";
 import { assertTargetBranch } from "./targets.ts";
 import type { ProjectRef, ProjectsService } from "./types.ts";
 
+/** The board itself, in the Logbook. */
+const BOARD_ACTOR = "board";
+
 /** True when `key` is `root` or lies inside it (segment-boundary aware). */
 export function isWithinWorkspace(key: string, root: string): boolean {
   if (key === root) return true;
@@ -310,12 +313,14 @@ const unknownCheckout: MachineCheckoutLookup = () => "unknown";
 export function createProjectsService(
   core: Core,
   hooks: {
+    /** Works an epic's status out again (tasks.ts syncEpicStatus, which can't be imported here: it would be a cycle). */
+    syncEpic: (epicId: string, actor: string, fx: Effects) => void;
     onUnarchived?: (projectId: string) => void;
     onTasksDeleted?: (taskIds: readonly string[]) => void;
     checkout?: MachineCheckoutLookup;
     /** In the cloud: the repository is a project's key, and no folder is named or read. */
     byRepository?: boolean;
-  } = {},
+  },
 ): ProjectsService {
   const { repos } = core;
 
@@ -409,6 +414,17 @@ export function createProjectsService(
       repos.tasks.update(next);
       fx.task(epic.id);
       for (const child of repos.tasks.childrenOf([epic.id])) fx.task(child.id);
+    }
+  };
+
+  /**
+   * After the project's repository changed. Only its pull requests say when an epic's branch that existed already has
+   * merged (summaries.ts epicMergeOf), so one read while the project had no address counts once it has it back, and
+   * nothing else may ever look at that epic again.
+   */
+  const syncEpicsByRepository = (projectId: string, fx: Effects): void => {
+    for (const epic of repos.tasks.list({ projectId })) {
+      if (epic.kind === "epic" && epic.integrationBranchAdopted) hooks.syncEpic(epic.id, BOARD_ACTOR, fx);
     }
   };
 
@@ -952,7 +968,10 @@ export function createProjectsService(
           // Its tasks' summaries say where their work goes.
           for (const task of repos.tasks.list({ projectId: id })) fx.task(task.id);
         }
-        if (current.repository && next.repository !== current.repository) disownEpicBranches(id, fx);
+        if (next.repository !== current.repository) {
+          if (current.repository) disownEpicBranches(id, fx);
+          syncEpicsByRepository(id, fx);
+        }
         keepKeyFolder(current, next);
         fx.project(id);
         // Where its work without a task runs follows its folder's machine or its repository (workPlaces.placeOf): the
@@ -977,6 +996,7 @@ export function createProjectsService(
         const current = repos.projects.get(id);
         if (!current || current.repository || current.workspaceRoot !== workspaceRoot) return;
         repos.projects.update({ ...current, repository: address, updatedAt: nowIso() });
+        syncEpicsByRepository(id, fx);
         fx.project(id);
       });
     },
