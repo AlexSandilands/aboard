@@ -1,3 +1,5 @@
+import type { ChildProcess } from "node:child_process";
+import { subscribe, unsubscribe } from "node:diagnostics_channel";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -87,6 +89,37 @@ describe("activity.read: commits", () => {
       ).rejects.toThrow("stopped");
       expect(started).toBe(stopAt);
     }
+  });
+
+  it("answers only once both ends of its git pipe have ended, when it is stopped in the middle of one", async () => {
+    // Until they have, they hold the checkout: on Windows its folder can't be removed.
+    const controller = new AbortController();
+    const { signal } = controller;
+    const pipe: ChildProcess[] = [];
+    // Node announces a child before it starts, so what it runs is known a moment later.
+    const onChild = (message: unknown) => {
+      const child = (message as { process: ChildProcess }).process;
+      queueMicrotask(() => {
+        const args = child.spawnargs ?? [];
+        if (args.includes("--no-walk=unsorted") || args.includes("patch-id")) pipe.push(child);
+        if (args.includes("patch-id")) controller.abort(new Error("stopped"));
+      });
+    };
+    subscribe("child_process", onChild);
+    try {
+      const reading = activityReadOperation({ runGit: defaultRunGit, usage: noUsage }).run({
+        args: ACTIVITY_READ_OPERATION.args.parse({ since: null }),
+        cwd: fixture.checkout,
+        signal,
+        update: () => {},
+        exec: operationExec(fixture.checkout, signal, Date.now() + 60_000),
+      });
+      await expect(reading).rejects.toThrow("The operation was aborted");
+    } finally {
+      unsubscribe("child_process", onChild);
+    }
+    expect(pipe).toHaveLength(2);
+    for (const child of pipe) expect(child.exitCode ?? child.signalCode).not.toBeNull();
   });
 
   it("counts a commit made here, with its branch's task and patch id", async () => {
