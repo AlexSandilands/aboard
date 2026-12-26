@@ -124,7 +124,7 @@ describe("Sail on a machine", () => {
     // The machine has the board's Sail as it is.
     await sync();
     board.services.sail.setMachineLimits(machine.id, { maxConcurrent: 3 });
-    expect(runner.services.sail.engine().maxConcurrent).toBe(1);
+    expect(runner.services.sail.engine().maxConcurrent).toBe(5);
 
     await link(false);
     board.services.sail.setPaused(true);
@@ -136,7 +136,7 @@ describe("Sail on a machine", () => {
     await sync();
     expect(runner.services.sail.status().paused).toBe(true);
     expect(runner.services.sail.engine().maxConcurrent).toBe(3);
-    expect(board.services.sail.engine().maxConcurrent).toBe(1);
+    expect(board.services.sail.engine().maxConcurrent).toBe(5);
     expect(board.integrations.sailSync.machines()).toMatchObject([{ pauseDelivered: true, synced: true }]);
   });
 

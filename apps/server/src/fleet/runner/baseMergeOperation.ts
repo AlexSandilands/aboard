@@ -14,7 +14,7 @@ import {
 } from "@repo/contracts";
 import { defaultRunGit, stoppableGit, type RunGit } from "../../integrations/backup/backup.ts";
 import { classifyHeadMove, fetchForHeadMove } from "../../sail/headMove.ts";
-import { gateFetches, type RepoGate } from "../../sail/repoGate.ts";
+import { gateFetches, retryLockedFetches, type RepoGate } from "../../sail/repoGate.ts";
 import { messageOf, type Logger } from "../../integrations/util.ts";
 import { VERIFY_FILE_MAX_BYTES } from "./checklistOperation.ts";
 import {
@@ -250,7 +250,8 @@ export function baseMergeCheckOperation(deps: {
   return defineOperation({
     spec: PR_BASE_MERGE_CHECK_OPERATION,
     async run({ args, cwd, exec, signal, update }): Promise<BaseMergeCheckResult> {
-      const git = deps.gate ? gateFetches(gitOf(exec), deps.gate) : gitOf(exec);
+      const fetching = retryLockedFetches(gitOf(exec));
+      const git = deps.gate ? gateFetches(fetching, deps.gate) : fetching;
       const input = { fromOid: args.before, toOid: args.after, baseRef: args.base, headRef: args.pr.headRef };
       await fetchForHeadMove(git, cwd, input);
       const headMove = await classifyHeadMove(git, cwd, input);
