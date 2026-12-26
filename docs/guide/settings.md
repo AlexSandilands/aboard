@@ -175,7 +175,7 @@ chose (on the board or a project), the skills you chose in Sail's automations (S
 PRs' and Fix PRs' skill), your custom automations' prompts, and the skills those automations name. Each
 suggestion waits under **Settings → Skills → Suggested changes**, with a count beside **Skills** in the list and a
 notification when a new one arrives. Nothing changes until you decide. The
-[Improve automations](sail.md#improve-automations) automation can make them every week.
+[Dream](sail.md#dream) automation can make them every week.
 
 Each one shows why the agent suggests it, the evidence (tasks open on the board, links open in a new tab), and the
 change as a diff; **Show the whole proposed text** shows all of it. Read it before you accept: it is an agent's

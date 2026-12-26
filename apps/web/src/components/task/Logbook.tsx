@@ -1,4 +1,4 @@
-import type { Project, TaskDetail } from "@repo/contracts";
+import { actorTitle, type Project, type TaskDetail } from "@repo/contracts";
 import {
   ArchiveIcon,
   ArrowRightIcon,
@@ -79,7 +79,7 @@ export function Logbook({ task, projects }: { task: TaskDetail; projects: Readon
             <div className="flex min-h-6 min-w-0 items-center gap-1.5 text-[13px] leading-relaxed">
               <span className="flex size-5 shrink-0 items-center justify-center">{ICONS[line.icon]}</span>
               <span className="min-w-0 flex-1 truncate text-secondary-label">
-                <span className="font-medium text-foreground/80">{event.actor}</span> {line.text}
+                <span className="font-medium text-foreground/80">{actorTitle(event.actor)}</span> {line.text}
               </span>
               <time
                 dateTime={event.at}

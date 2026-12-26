@@ -2,6 +2,7 @@ import {
   CUSTOM_AUTOMATION_PREFIX,
   SAIL_AUTO_ARCHIVE,
   SAIL_FIX_PRS,
+  SAIL_IMPROVE,
   SAIL_MERGE_EPIC_PRS,
   SAIL_ORCHESTRATE,
   SAIL_REVIEW_PRS,
@@ -38,6 +39,7 @@ const KIND_ORDER = [
   "orchestrate",
   "check",
   "archive",
+  "dream",
   "other",
 ] as const;
 type ActivityKind = (typeof KIND_ORDER)[number];
@@ -69,6 +71,8 @@ function kindOf(run: SailActiveRun, task: ActivityTask | undefined): ActivityKin
       return "orchestrate";
     case SAIL_AUTO_ARCHIVE:
       return "archive";
+    case SAIL_IMPROVE:
+      return "dream";
     default:
       return run.automation.startsWith(CUSTOM_AUTOMATION_PREFIX) ? "custom" : "other";
   }
@@ -121,6 +125,8 @@ function textOf(
       return `Archiving ${tasks}`;
     case "orchestrate":
       return "Looking over tasks";
+    case "dream":
+      return "Dreaming";
     case "custom":
       return one ? runningText(automation, catalogue) : `Running ${count} automations`;
     case "other":

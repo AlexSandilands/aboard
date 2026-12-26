@@ -257,7 +257,7 @@ export const defineAutomation = <C extends AutomationConfig>(automation: Automat
 
 /**
  * Agent work an automation asks for. Normally on a task: the run's task is the one the agent works on. A run with no
- * task (Improve automations, a scheduled custom agent) is headless only, in an empty folder of its own, with no
+ * task (Dream, a scheduled custom agent) is headless only, in an empty folder of its own, with no
  * worktree, no session link and no nudge.
  */
 export interface RunnerRequest {
@@ -266,7 +266,7 @@ export interface RunnerRequest {
   prompt: string;
   /**
    * What the run is, short, for the session's name: "Review PRs · PR #73 round 1". The runner names the session with it
-   * (`sailSessionName`: "#7 Task title · Sail: Review PRs · PR #73 round 1", or "Sail · Improve automations"
+   * (`sailSessionName`: "#7 Task title · Sail: Review PRs · PR #73 round 1", or "Sail · Dream"
    * with no task), so leave the task's number out. That name is the session link's label, the `claude --name` and the
    * T3 thread's title.
    */

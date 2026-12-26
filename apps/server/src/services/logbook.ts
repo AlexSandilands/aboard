@@ -186,7 +186,7 @@ export interface LogbookService {
   /**
    * Everything in `[from, to)`, for one project or all of them. With `machineId`, only the Sail runs that worked on
    * that machine (PR review rounds counted from them alone) and the usage it reported, and no stalls from the inbox,
-   * which don't say where they happened: an Improve automations run reviews its own machine's.
+   * which don't say where they happened: a Dream run reviews its own machine's.
    */
   between(from: Date, to: Date, projectId?: string, machineId?: string): BoardLogbook;
 }
