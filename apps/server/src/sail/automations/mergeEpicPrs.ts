@@ -25,6 +25,7 @@ import {
   checksWaitEnds,
   headSeenSince,
   isPrLink,
+  mergeRetryAt,
   NEEDS_APPROVAL,
   notMergeable,
   type PrLink,
@@ -61,6 +62,8 @@ export function mergeRuns(runs: readonly SailRun[], linkId: string, headOid: str
     count: ofHead.filter((r) => r.output?.recheck !== true).length,
     // Running, merged, flagged or refused: nothing more to try at this head.
     settled: ofHead.some((r) => !(r.status === "skipped" && r.output?.retry === true)),
+    /** No sooner than this is it tried again, as the last try failed for a reason that may pass; null: at once. */
+    retryAt: mergeRetryAt(ofHead),
   };
 }
 
@@ -333,6 +336,10 @@ function intoEpicBranches(
         const earlier = mergeRuns(runsOf(task.id), link.id, link.snapshot!.headOid!);
         if (awaitsApproval(link, runsOf(task.id), SAIL_MERGE_EPIC_PRS, earlier.key)) return [];
         if (earlier.settled || earlier.count >= MERGE_ATTEMPTS) return [];
+        if (earlier.retryAt !== null && earlier.retryAt > timing.now) {
+          wakeAt?.(earlier.retryAt);
+          return [];
+        }
         const data: MergeData = {
           kind: "merge",
           linkId: link.id,
@@ -454,7 +461,7 @@ async function actEpic(
       }
       // The host's API limit ran out: the engine defers the run to the reset, using up no try.
       if (rateLimitOf(error)) throw error;
-      // A race (another PR just merged into the branch, a push) or a network error may pass: try again next pass.
+      // A race (another PR just merged into the branch, a push) or a network error may pass: try again in a minute (`mergeRetryAt`).
       const passing =
         (error instanceof AppError && error.code === "CONFLICT") ||
         MERGE_RACE.test(message) ||

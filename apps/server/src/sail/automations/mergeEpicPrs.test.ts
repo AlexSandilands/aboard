@@ -17,6 +17,7 @@ import { createSailEngine, type SailEngine } from "../engine.ts";
 import { NO_GIT_HOSTS, type GitHostActions } from "../../integrations/git/gitHosts.ts";
 import { NO_BASE_MERGE_CHECK, NO_RUNNER } from "../types.ts";
 
+import { MERGE_RETRY_MS } from "../mergeGate.ts";
 import { epicPrBody, epicPrTitle, MERGE_ATTEMPTS, mergeEpicPrs, parseConventionalHeader } from "./mergeEpicPrs.ts";
 import { reviewPrs } from "./reviewPrs.ts";
 import { ownersTask } from "../../test/tasks.ts";
@@ -414,9 +415,19 @@ describe("merge into epic branch", () => {
     await pass();
     expect(runs()[0]).toMatchObject({ status: "skipped", needsAttention: false, output: { retry: true } });
     expect(s.tasks.summary(task.id).attention).toEqual([]);
+    // Whatever wakes Sail meanwhile, a try waits a minute for what failed the last one to pass.
+    for (let i = 0; i < MERGE_ATTEMPTS; i++) await pass();
+    vi.setSystemTime(Date.now() + MERGE_RETRY_MS - 1);
+    await pass();
+    expect(merges).toHaveLength(1);
+    vi.setSystemTime(Date.now() + 1);
     await pass();
     await pass();
-    await pass();
+    expect(merges).toHaveLength(2);
+    for (let i = 0; i < 2; i++) {
+      vi.setSystemTime(Date.now() + MERGE_RETRY_MS);
+      await pass();
+    }
     expect(merges).toHaveLength(MERGE_ATTEMPTS);
     expect(runs()[0]).toMatchObject({ needsAttention: true });
     expect(runs()[0]!.summary).toMatch(/^Ready to merge into the epic branch/);
@@ -425,6 +436,26 @@ describe("merge into epic branch", () => {
     setPr({ headOid: SHA_B });
     await pass();
     expect(merges.at(-1)!.input.headOid).toBe(SHA_B);
+  });
+
+  it("merges as the minute after a failed try ends, not at the next tick", async () => {
+    vi.useFakeTimers();
+    const { engine, setPr, toReview, turnOn, merges, failMerge } = setup();
+    turnOn();
+    failMerge(new AppError("VALIDATION", "GitHub at github.com returned HTTP 502"));
+    toReview();
+    setPr();
+    engine.start();
+    await vi.advanceTimersByTimeAsync(100);
+    expect(merges).toHaveLength(1);
+    failMerge(null);
+    // A pass comes meanwhile, as the tick's does at the latest.
+    await vi.advanceTimersByTimeAsync(MERGE_RETRY_MS / 2);
+    await engine.pass();
+    await vi.advanceTimersByTimeAsync(MERGE_RETRY_MS / 2 - 200);
+    expect(merges).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(200);
+    expect(merges).toHaveLength(2);
   });
 
   it("asks the user at once about a refusal that only mentions a number in the 500s", async () => {

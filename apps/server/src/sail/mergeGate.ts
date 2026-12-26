@@ -41,6 +41,24 @@ export const approvalRefusal = (link: TaskLink) => {
   };
 };
 
+/** How long after a failed try at a merge that may pass the next one waits, whatever wakes a pass meanwhile. */
+export const MERGE_RETRY_MS = 60_000;
+
+/**
+ * When a head may be tried again after its earlier merge runs (`runs`), or null when nothing holds it back. A pass can
+ * come seconds after the last, so without this a failure that takes a moment to pass would use up every try before it
+ * did. A re-check tried nothing, and an approval refusal waits for the PR to change (`awaitsApproval`), so neither waits
+ * here; one with no `updatedAt` to wait on does.
+ */
+export function mergeRetryAt(runs: readonly SailRun[]): number | null {
+  const failed = runs.filter(
+    ({ output }) =>
+      output?.retry === true && output.recheck !== true && (output.approval !== true || output.prUpdatedAt === null),
+  );
+  if (failed.length === 0) return null;
+  return Math.max(...failed.map((r) => Date.parse(r.finishedAt ?? r.updatedAt))) + MERGE_RETRY_MS;
+}
+
 /**
  * Whether the PR waits for an approving review: GitHub says one is required, or it refused a merge at this head for
  * want of one (a run under `key`, `<prefix>:<linkId>:<headOid>`) and the PR hasn't changed on GitHub since.

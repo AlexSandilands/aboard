@@ -9,6 +9,7 @@ import { createRepos } from "../../db/repos/index.ts";
 import { createTestHarness } from "../../test/harness.ts";
 import { createSailEngine, type SailEngine } from "../engine.ts";
 import { NO_BASE_MERGE_CHECK, NO_RUNNER } from "../types.ts";
+import { MERGE_RETRY_MS } from "../mergeGate.ts";
 import { mergeEpicPrs } from "./mergeEpicPrs.ts";
 import { ownersTask } from "../../test/tasks.ts";
 
@@ -437,6 +438,15 @@ describe("Merge ready PRs: Into main", () => {
     failMerge(new AppError("CONFLICT", "The PR moved on to abc1234 since it was checked"));
     await pass();
     expect(runs(task.id)[0]).toMatchObject({ status: "skipped", output: { retry: true } });
+    // Not with every pass that comes meanwhile, nor does another PR there go before it.
+    const next = flaggedTask(6);
+    setPr(next.id);
+    await pass();
+    await pass();
+    expect(runs(task.id)).toHaveLength(1);
+    expect(runs(next.id)).toEqual([]);
+    setPr(next.id, { checks: "failing" });
+    vi.setSystemTime((clock += MERGE_RETRY_MS));
     // A refusal the refreshed PR doesn't explain (it still reads ready). The host's own BLOCKED refusal refreshes to a
     // blocked PR, which the gate waits on silently, as it does before any merge is tried.
     failMerge(

@@ -1333,7 +1333,7 @@ branches**, always on with it, for epics with integration delivery ([epics](epic
   refusal from `mergeTaskPr` (something changed since the re-check) skips as a re-check, and so does any refusal
   after which the refreshed link gives a `wait` verdict (the host's own "can't be merged yet (BLOCKED)" refusal for a
   PR that turns out to need an approval); a race, "try again in a
-  minute" or a network error retries; anything else ends "Ready to merge into main: … Merge it yourself." flagged;
+  minute" or a network error retries, a minute later as below (it keeps its turn in the repository meanwhile); anything else ends "Ready to merge into main: … Merge it yourself." flagged;
   `MergeTargetError` fails the run, flagged.
 
 <a id="why-merge-it-isnt-merging"></a>
@@ -1390,8 +1390,9 @@ branches**, always on with it, for epics with integration delivery ([epics](epic
   The refreshed snapshot says merged, which moves the task to Done (`completeIfPrsDone`), so the unblocked notification
   notifies and Start planned starts what waited on it, from the updated branch.
 - **Refused.** A failure another try may get past (another PR merged into the branch first, a push, GitHub still
-  computing mergeability, the network) ends the run skipped with `output.retry`, and the next pass tries the same
-  head again under `merge:<linkId>:<headOid>:<n>`, up to `MERGE_ATTEMPTS` (3). A refusal for a missing approving
+  computing mergeability, the network) ends the run skipped with `output.retry`, and the same
+  head is tried again a minute later (`MERGE_RETRY_MS`, `mergeRetryAt`; no pass that comes sooner does, whatever woke it, or a
+  burst of them would use up the tries in seconds) under `merge:<linkId>:<headOid>:<n>`, up to `MERGE_ATTEMPTS` (3). A refusal for a missing approving
   review that GitHub's read didn't show (`NEEDS_APPROVAL`, "At least 1 approving review is required…") also ends it
   skipped and unflagged, as a counted try, with `approvalRefusal`'s output: the PR's `updatedAt` and `reviewDecision`
   as the merge's refresh left them. The next try waits until one of them changes (`awaitsApproval`; a review bumps
@@ -1677,8 +1678,8 @@ the cap. Off until switched on. The headline automation: it starts an agent on a
   its review loop there) or still Planned (the thread hasn't moved them yet) whose latest Start planned or Task sessions run began a T3 thread (the run's `threadUrl`, whatever the run's
   outcome: one that failed at the grace period may still move the task) that is `working`, `waiting` (subagents still
   going), `input` or `approval` in its snapshot, and not settled or archived. Once the task is out for review
-  (`outForReview`: in Review, with an open PR that isn't a draft and no local round going), a `waiting` thread only
-  watches its PR and takes no slot (`agentTakesPlace`); it takes one again when it goes on working or asks you something. `check` drops candidates that already
+  (`outForReview`: in Review, with an open PR that isn't a draft and no local round going or, with auto-review on for the
+  task, still to come), a `waiting` thread only watches its PR and takes no slot (`agentTakesPlace`); it takes one again when it goes on working or asks you something. `check` drops candidates that already
   have a run (a failed or still-starting task would otherwise use up the room of those below it) and returns only as
   many as `maxConcurrent` leaves after those and the engine's running runs. A snapshot only counts as
   evidence when it was taken after the run ended (the launch-time poll sees a thread that hasn't run yet, "idle"). A
@@ -2259,7 +2260,8 @@ so the model is the run's model ([Models](#models)) when its T3 model is ready, 
   thread with a run that is past `preparing` (`threadWorkspace`, every 2 s), for up to three minutes (`T3_PREPARE_MS`;
   then the gate is let go and the run carries on), twice that when the preparation is retried. The headless runner's
   worktree fetch takes the same gate (`gateFetches`), and so do the base-merge check's and the making of an epic's
-  branch at a start (`ensureEpicBranch`, its push included). A runner has one gate for the machine, which every board's store
+  branch at a start (`ensureEpicBranch`, its push included, which asks whether the start may still go ahead once its turn
+  comes, and again before the push: [the start lease](fleet.md#the-start-lease)). A runner has one gate for the machine, which every board's store
   shares (`runnerHost.repoGate`, made in `fleet/runner/stores.ts`), so two boards' runs in one checkout fetch in turn. What the user asks for doesn't, since a hold can last minutes:
   launches from the dialog and `start_task_thread`, sessions, and switching an epic to its own branch. A wait for an
   unreachable T3 lets the gate go meanwhile.

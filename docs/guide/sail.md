@@ -443,7 +443,7 @@ start means the epic stops every time a task is done. An epic can instead delive
   conflict for a task whose branch was built on another task's branch that hasn't merged yet; tasks normally start
   from the epic's branch once the tasks blocking them are Done, so it rarely comes up.
 - If the merge fails for a reason that may pass (another task's pull request merged into the branch first), it
-  tries again a couple of times. A pull request waiting for an approving review just waits, and merges once it's
+  tries again a couple of times, a minute apart. A pull request waiting for an approving review just waits, and merges once it's
   approved. If GitHub won't let it merge for another reason (a branch rule the board can't see), the task shows
   **Ready to merge into the epic branch** under Needs attention and you get a notification. Merge it yourself.
 - After the first merge it opens a **draft pull request** from the epic's branch into the default branch, links it

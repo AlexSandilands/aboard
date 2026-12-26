@@ -12,6 +12,7 @@ import {
   awaitsApproval,
   checksWaitEnds,
   isPrLink,
+  mergeRetryAt,
   NEEDS_APPROVAL,
   type PrLink,
 } from "../mergeGate.ts";
@@ -63,6 +64,8 @@ export function mainRuns(runs: readonly SailRun[], linkId: string, headOid: stri
     runs: ofHead.length,
     count: ofHead.filter((r) => r.output?.recheck !== true).length,
     settled: ofHead.some((r) => !(r.status === "skipped" && r.output?.retry === true)),
+    /** No sooner than this is it tried again, as the last try failed for a reason that may pass; null: at once. */
+    retryAt: mergeRetryAt(ofHead),
   };
 }
 
@@ -162,7 +165,12 @@ export function mainCandidates(
     const earlier = mainRuns(runs, link.id, headOid);
     if (earlier.settled || earlier.count >= MAIN_MERGE_ATTEMPTS) continue;
     if (awaitsApproval(link, runs, SAIL_MERGE_EPIC_PRS, earlier.key)) continue;
+    // It keeps its turn while it waits to be tried again: one that builds on it doesn't go first.
     taken.add(repo);
+    if (earlier.retryAt !== null && earlier.retryAt > now.getTime()) {
+      wakeAt?.(earlier.retryAt);
+      continue;
+    }
     const data: MainMergeData = {
       kind: "main_merge",
       linkId: link.id,
