@@ -99,6 +99,7 @@ Rules carried over (from `C:\Code\t3code\docs\internals\web-ui.md` + AGENTS.md "
 | Detail panel frame + resize handle | `W/components/preview/PreviewPanelShell.tsx`, `RightPanelResizeHandle.tsx`, `W/hooks/useResizableWidth.ts` |
 | Panel rows ("Open in T3 Code", PR rows) | `W/components/chat/threadDetailsPanelStyles.ts`, `ThreadDetailsCard.tsx`, `ThreadDetailsSection.tsx` |
 | Settings-style grouped card | `W/components/settings/SettingsGroup.tsx`, `settingsLayout.tsx` |
+| Long list in a window: its count, folded, then a scrolling box (`settings/shell/FoldedList.tsx`) | ours, on `W/components/ui/collapsible.tsx` and `scroll-area.tsx` |
 | Plan step icons/colours, segmented progress | `W/components/chat/ComposerTasksBadge.tsx` (`TaskSegments`) |
 | Logbook lines      | `W/components/chat/WorkLog.tsx` |
 | Rich Markdown editor (`components/editor/`) | `W/components/ComposerPromptEditorTiptap.tsx`, `W/composer-rich-text-doc.ts`, `W/composer-rich-text.ts`, `C:\Code\t3code\docs\internals\composer-editors.md` |
@@ -112,6 +113,10 @@ Rules carried over (from `C:\Code\t3code\docs\internals\web-ui.md` + AGENTS.md "
 | Themes, palettes, `html[data-theme-id]` mapping | `C:\Code\t3code\packages\shared\src\themePalettes.ts`, `W/themePalette.ts`, `W/index.css` ~1252–1317 |
 | Appearance settings (theme cards, sliders, fonts) | `W/components/settings/ThemeSettings.tsx`, `ThemePreviewCircles.tsx`, `ThemeWireframe.tsx`, `SettingsPanels.tsx` ~1066–1432 |
 | Sidebar night-sky art | `W/components/SidebarStageBackdrop.tsx` |
+
+Not from T3 Code: the black hole and stars of the Cortex map. A page the web app doesn't draw (sign-in, the desktop app's
+own) uses them through `@repo/contracts/cortex-look`, with the logo and name from `brandLine`, never a drawing or a colour of its own
+([the Cortex look](../features/appearance.md#the-cortex-look)).
 
 ## 5. Key class strings (quick copy)
 

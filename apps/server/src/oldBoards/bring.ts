@@ -1,4 +1,12 @@
-import type { BoardDump, BoardFileSource, BroughtBoard, MigrationExtras, MoveImage, Requester } from "@repo/contracts";
+import type {
+  BoardDump,
+  BoardFileSource,
+  BroughtBoard,
+  HeldNote,
+  MigrationExtras,
+  MoveImage,
+  Requester,
+} from "@repo/contracts";
 import type { BoardHost } from "../boards/host.ts";
 import { AppError } from "../errors.ts";
 import { logInfo, messageOf, type Logger } from "../integrations/util.ts";
@@ -24,7 +32,7 @@ export interface BoardToBring {
   images: readonly MoveImage[];
   imagesFrom: string;
   folders: ReadonlyArray<{ projectId: string; folder: string }>;
-  held: readonly string[];
+  held: readonly HeldNote[];
   /** Where it was, when the boards of one bring were on different kinds of server; else `BringDeps.from`. */
   from?: BoardFileSource;
 }

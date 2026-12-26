@@ -50,7 +50,7 @@ import { computer, freePort, ownerBrowser, PNG, type MovingContext } from "../te
 import { startServer } from "../server.ts";
 import { serverConfig } from "../test/serverConfig.ts";
 import { addBoardTask, addUnsentChange, projectOnlyBoard, releasedRunner } from "../test/releasedRunner.ts";
-import { exportOldFolder } from "./cli.ts";
+import { exportOldFolder, reportLines } from "./cli.ts";
 import { boardFileStream, readBoardFile, writeBoardFile } from "./file.ts";
 import { readOldFolder } from "./folder.ts";
 import { oldBoardDirOf } from "./service.ts";
@@ -75,6 +75,14 @@ afterEach(async () => {
 });
 
 const AT = "2026-11-01T10:00:00.000Z";
+/** The old folder's task that a machine held, as the reader names it. */
+const heldByEngine = {
+  task: expect.stringMatching(/^#\d+$/) as string,
+  title: "On the engine",
+  machine: "engine",
+  prefix: "E",
+  since: "2026-11-01",
+};
 // No maintenance in the background: it would write in the old folder while a test hashes it.
 const gitIn = (cwd: string, ...args: string[]) =>
   execFileSync("git", ["-c", "gc.auto=0", "-c", "maintenance.auto=false", ...args], { cwd, stdio: "ignore" });
@@ -763,8 +771,13 @@ describe("reading an old board server's folder", { timeout: PROCESS_TEST_TIMEOUT
       notifications: 1,
       images: 1,
     });
-    expect(main.held).toEqual([expect.stringContaining("held by engine")]);
-    expect(main.held[0]).toContain(`changes made on engine since ${AT.slice(0, 10)} aren't brought`);
+    expect(main.held).toEqual([heldByEngine]);
+    // At a terminal, a sentence.
+    expect(reportLines(read.report)).toContainEqual(
+      expect.stringMatching(
+        new RegExp(`held by engine\\. .*changes made on engine since ${heldByEngine.since} aren't brought`),
+      ),
+    );
     // The folder's origin names the repository its project didn't store.
     expect(main.projects.find((p) => p.title === "Tool")).toMatchObject({
       fate: "repository",
@@ -2217,7 +2230,9 @@ describe("board files", { timeout: DISK_TEST_TIMEOUT }, () => {
       expect(res.status).toBe(200);
       const brought = (await res.json()) as BroughtBoards;
       expect(brought.boards.map((b) => b.name)).toEqual([`${old.name} 2`, "Side"]);
-      expect(brought.boards[0]!.held).toEqual([expect.stringContaining("held by engine")]);
+      expect(brought.boards[0]!.held).toEqual([heldByEngine]);
+      // An older Cortex reads the same as sentences.
+      expect(header.boards[0]!.held).toEqual([expect.stringContaining("held by engine. It comes as")]);
       // This computer's runner isn't one of Cortex's machines: its folders wait for it.
       expect(brought.boards[0]!.folders).toEqual(expect.arrayContaining([expect.stringContaining(old.folder)]));
       const main = arrived(cloud).get(`${old.name} 2`)!.ctx;
@@ -2496,11 +2511,12 @@ describe("board files", { timeout: DISK_TEST_TIMEOUT }, () => {
         tempDir: spools,
       });
       unread.destroy();
-      const held = told.boards[0]!.held;
+      const { held, heldNotes } = told.boards[0]!;
+      expect(heldNotes).toEqual(held);
       expect(held).toHaveLength(1000);
       expect(held[0]).toHaveLength(500);
       expect(held[0]!.endsWith("…")).toBe(true);
-      expect(held.at(-1)).toMatch(/^And 2 more like these/);
+      expect(held.at(-1)).toMatch(/^2 more notes on held tasks/);
       const bytes = readFileSync(good);
       const copy = (name: string, content: Buffer) => {
         const path = join(work, name);

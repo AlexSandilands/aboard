@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   canMoveProject,
   firstTarget,
-  folderLines,
+  foldersLeft,
   moveTargets,
   moveTo,
   movesLine,
@@ -159,27 +159,27 @@ describe("the preview", () => {
     expect(notes).toEqual([
       {
         title: "1 of them gets a new number: “Personal” has used its number already.",
-        items: ["#1 Fix it → #7"],
+        rows: [{ number: "#1 → #7", title: "Fix it" }],
       },
       {
         title: "1 link to tasks of other projects is dropped.",
-        items: ["#2 Build is blocked by #5 Design (web)"],
+        rows: [{ number: "#2", title: "Build is blocked by #5 Design", detail: "web" }],
       },
       {
-        title: "“Personal” is given what it doesn't have.",
-        items: ["Label colours: ui"],
+        title: "“Personal” is given 1 label colour it doesn't have.",
+        rows: [{ title: "ui" }],
       },
       {
-        title: "Switched off there until you turn them on.",
-        items: ["2 recurring tasks"],
+        title: "2 recurring tasks are off there until you turn them on.",
+        rows: [],
       },
-      { title: "1 image has no file here, and moves without one.", items: [] },
+      { title: "1 image has no file here, and moves without one.", rows: [] },
     ]);
   });
 
   it("names a new board as the new board", () => {
     const [note] = previewNotes(preview({ to: null, copied: { labels: ["ui"] } }));
-    expect(note?.title).toBe("The new board is given what it doesn't have.");
+    expect(note?.title).toBe("The new board is given 1 label colour it doesn't have.");
   });
 });
 
@@ -208,15 +208,37 @@ describe("the result", () => {
         images: { copied: 0, missing: 0 },
       }),
     ).toBe("Moved 12 tasks to “Personal”.");
-    expect(folderLines(result)).toEqual([
-      "laptop: the folder is chosen there too.",
-      "desk: choose its folder again there.",
-    ]);
+    // Those left to do first.
+    expect(foldersLeft(result)).toEqual({
+      title: "Its folder has to be chosen again on 1 of 2 machines.",
+      rows: [{ title: "desk: choose its folder again there." }, { title: "laptop: the folder is chosen there too." }],
+    });
     expect(
-      folderLines({
-        ...result,
-        folders: [{ machine: "laptop", done: true, note: "laptop runs a version that can't forget it; update it" }],
+      foldersLeft({ folders: [{ machine: "laptop", done: true, note: "laptop runs an old version; update it" }] }),
+    ).toEqual({
+      title: "Its folder is chosen there too, but 1 machine needs a look.",
+      rows: [{ title: "laptop: the folder is chosen there too. laptop runs an old version; update it" }],
+    });
+    // A warning is said in the title, and comes before the machines with nothing to do.
+    expect(
+      foldersLeft({
+        folders: [
+          { machine: "shuttle", done: true, note: null },
+          { machine: "laptop", done: true, note: "Update it." },
+          { machine: "desk", done: false, note: null },
+        ],
       }),
-    ).toEqual(["laptop: the folder is chosen there too. laptop runs a version that can't forget it; update it"]);
+    ).toEqual({
+      title: "Its folder has to be chosen again on 1 of 3 machines, and 1 more needs a look.",
+      rows: [
+        { title: "desk: choose its folder again there." },
+        { title: "laptop: the folder is chosen there too. Update it." },
+        { title: "shuttle: the folder is chosen there too." },
+      ],
+    });
+    expect(foldersLeft({ folders: [{ machine: "shuttle", done: true, note: null }] })?.title).toBe(
+      "Its folder is chosen there too, on 1 machine.",
+    );
+    expect(foldersLeft({ folders: [] })).toBeNull();
   });
 });
