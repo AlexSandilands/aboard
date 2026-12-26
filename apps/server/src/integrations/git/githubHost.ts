@@ -239,7 +239,7 @@ const BRANCH_MERGES_QUERY = `query BranchMerges($owner: String!, $name: String!,
   repository(owner: $owner, name: $name) {
     defaultBranchRef { name }
     pullRequests(headRefName: $head, states: [MERGED], first: 20, orderBy: { field: CREATED_AT, direction: DESC }) {
-      nodes { baseRefName isCrossRepository mergedAt }
+      nodes { url baseRefName isCrossRepository mergedAt }
     }
   }
 }`;
@@ -249,7 +249,12 @@ const BranchMerges = z.object({
     pullRequests: z.object({
       nodes: z.array(
         z
-          .object({ baseRefName: z.string(), isCrossRepository: z.boolean().nullish(), mergedAt: z.string().nullish() })
+          .object({
+            url: z.string(),
+            baseRefName: z.string(),
+            isCrossRepository: z.boolean().nullish(),
+            mergedAt: z.string().nullish(),
+          })
           .nullable(),
       ),
     }),
@@ -885,7 +890,9 @@ export function createGithubHost(
       const { defaultBranchRef, pullRequests } = parsed.data.repository;
       return pullRequests.nodes.flatMap((pr) =>
         // A fork's branch of the same name isn't this repository's.
-        pr?.mergedAt && !pr.isCrossRepository && pr.baseRefName === defaultBranchRef?.name ? [pr.mergedAt] : [],
+        pr?.mergedAt && !pr.isCrossRepository && pr.baseRefName === defaultBranchRef?.name
+          ? [{ url: pr.url, mergedAt: pr.mergedAt }]
+          : [],
       );
     },
     async ensurePr(input) {

@@ -1,6 +1,7 @@
 import {
   AGENT_HARNESSES,
   agentSessionUrl,
+  isOfRepository,
   isWaitingSession,
   linkMachineOf,
   classifyLink,
@@ -171,22 +172,31 @@ export function createLinksService(
 
   /**
    * Whether a merged PR took the task's work where it goes: into its target branch (its own, its epic's or its
-   * project's), or already into the default branch. With no target any merge completes the task, as does one into a base
-   * the board didn't read.
+   * project's), or already into the default branch, in the project's own repository: another one has a `develop` or
+   * `main` too. With no target any merge completes the task, as does one into a base the board didn't read.
    */
-  const reachedTarget = (taskId: string, snapshot: PrSnapshot | null): boolean => {
-    const { branch } = taskTarget(deps.tasks.summary(taskId));
-    if (branch === null || !snapshot?.baseRef) return true;
+  const reachedTarget = (taskId: string, ref: PolledPr["ref"] | null, snapshot: PrSnapshot | null): boolean => {
+    const task = deps.tasks.summary(taskId);
+    const { branch } = taskTarget(task);
+    if (branch === null) return true;
+    const repository = repos.projects.get(task.projectId)?.repository;
+    if (repository && ref && !isOfRepository(ref, repository)) return false;
+    if (!snapshot?.baseRef) return true;
     return snapshot.baseRef === branch || snapshot.baseRef === snapshot.defaultBranch;
   };
 
   /** Says once why the task stays in Review though its pull requests are done with: none went into its target. */
   const noteOtherBase = (taskId: string, merged: readonly PolledPr[]): void => {
-    const target = taskTarget(deps.tasks.summary(taskId));
+    const task = deps.tasks.summary(taskId);
+    const target = taskTarget(task);
     const { branch } = target;
-    const [pr] = merged;
+    const repository = repos.projects.get(task.projectId)?.repository;
+    const elsewhere = (l: PolledPr) => Boolean(repository) && !isOfRepository(l.ref, repository!);
+    // The project's own says more than one of another repository, which never was to go into the target.
+    const pr = merged.find((l) => !elsewhere(l)) ?? merged[0];
+    const into = `${pr!.snapshot?.baseRef ?? "a branch the board doesn't know"}${elsewhere(pr!) ? ` of ${pr!.ref.repo}` : ""}`;
     const text =
-      `PR #${pr!.ref.number} merged into ${pr!.snapshot?.baseRef}, not into ${branch}, ${targetFrom(target)}, so the ` +
+      `PR #${pr!.ref.number} merged into ${into}, not into ${branch}, ${targetFrom(target)}, so the ` +
       `task stays in Review. Move it to Done if that is where its work belongs, or open a pull request into ${branch}.`;
     if (repos.logbook.ofTypes([taskId], ["note"]).some((note) => note.payload.text === text)) return;
     deps.tasks.addNote(taskId, text, GITHUB_ACTOR);
@@ -200,7 +210,7 @@ export function createLinksService(
     const links = repos.links.forTasks([task.id]).map(toLink);
     if (!prsCompleteTask(links, deps.polls)) return;
     const allMerged = polledPrs(links, deps.polls).filter((l) => l.snapshot?.state === "merged");
-    const merged = allMerged.filter((l) => reachedTarget(task.id, l.snapshot));
+    const merged = allMerged.filter((l) => reachedTarget(task.id, l.ref, l.snapshot));
     if (merged.length === 0) return noteOtherBase(task.id, allMerged);
     const pr = merged.find((l) => l.id === creditLinkId) ?? merged[0]!;
     try {
@@ -257,7 +267,9 @@ export function createLinksService(
     if (prev?.state === "merged") return prev.tookWork ? { ...next, tookWork: true } : next;
     const task = deps.task(row.task_id);
     const had = task.kind !== "epic" && next.baseRef && taskTarget(deps.tasks.summary(task.id)).branch !== null;
-    return had && reachedTarget(task.id, next) ? { ...next, tookWork: true } : next;
+    return had && reachedTarget(task.id, parseJson<PolledPr["ref"]>(row.ref_json), next)
+      ? { ...next, tookWork: true }
+      : next;
   };
 
   /**

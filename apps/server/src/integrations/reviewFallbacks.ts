@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import {
   taskNumberValue,
   taskLabel,
+  BOARD_ACTOR,
   BOARD_REVIEWER,
   implementingThread,
   isUnapproved,
@@ -10,6 +11,7 @@ import {
   reviewFixInstructions,
   reviewIsDone,
   reviewLoopInstructions,
+  taskTarget,
   MACHINE_IMAGE_PREFIX,
   REVIEW_IMAGES_MAX_BYTES,
   type CliEffort,
@@ -208,7 +210,8 @@ export function createReviewFallbacks(deps: {
 ${leftOutLine(sent.leftOut)}`
             : taskText,
           skill: s.reviews.briefSkillFor(task.id),
-          baseRef: reviewBase(task),
+          // As it is now, which is what the claim just compared with the round.
+          baseRef: reviewBase(s.tasks.summary(task.id)),
           hasImages: images.length > 0,
         }),
       };
@@ -317,6 +320,13 @@ ${leftOutLine(sent.leftOut)}`
     if (task.status !== "review" || task.archivedAt || task.manual) return;
     // No agent is started on it, or sent back to it, before the owner has approved it: the round waits for that.
     if (isUnapproved(task)) return;
+    // Issued for another branch than the task goes into now, and its reviewer may be at work: a new round takes its
+    // place, whose own id also starts a machine's review anew instead of joining the old one.
+    if ((round.targetBranch ?? null) !== taskTarget(task).branch) {
+      resumed.delete(round.id);
+      s.reviews.openRound(task.id, { trigger: "manual", actor: BOARD_ACTOR });
+      return;
+    }
     const thread = implementingThread(task);
     // A board review a restart cut short goes again at once: a machine may still be running it, and a resend it gets
     // while the review is going joins it, where one after the grace would pay for a second (local-review.md).

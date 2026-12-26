@@ -233,7 +233,9 @@ the epic's branch.
   into the default branch is linked on the epic; Merge ready PRs opens a draft one only when there is none, or only ones that were closed or merged before the last
   of the epic's work went in, and writes the
   description only of one it opened itself (`describesPr`). One it opened that somebody closed is followed by another only
-  once more of the epic's work has gone in. Only pull requests of the project's own repository count, for this and for
+  once more of the epic's work has gone in. While a closed one has no successor, the poller looks for the one somebody
+  opened in its place, open or merged since the epic's last work went in, and links it (`releasePrs.ts`), so the epic finishes
+  with it whether or not Sail would open one. Only pull requests of the project's own repository count, for this and for
   finishing, as other repositories have a `develop` too. **Sail merges the epic's reviewed and green tasks into it as
   into a branch of the board's**, with no flag on the task, so choosing `develop` here lets Sail merge there. An agent's
   choice takes back the approval of the epic's tasks that haven't started, and once one has started only the user can

@@ -2,6 +2,7 @@ import { asOwner } from "../test/signIn.ts";
 import {
   agentAtWorkOn,
   checksWait,
+  codeBranch,
   NO_CHECKS_WAIT_MS,
   NO_CI_WAIT_MS,
   SAIL_START_PLANNED,
@@ -26,7 +27,7 @@ const pr = (state: PrSnapshot["state"]): PrSnapshot => ({
 function setup(status: TaskStatus = "review", prNumbers: number[] = [1]) {
   const h = createTestHarness();
   const s = h.services;
-  const project = s.projects.create({ title: "Alpha", repository: "github.com/acme/alpha" });
+  const project = s.projects.create({ title: "Alpha", repository: "github.com/acme/app" });
   const task = s.tasks.create({
     projectId: project.id,
     title: "Ship it",
@@ -165,6 +166,34 @@ describe("moving Review tasks to Done when their PR merges", () => {
         s.tasks.move(task.id, { status: "review" }, "agent");
         expect(status()).toBe("done");
       }
+    });
+
+    it("isn't finished by a pull request of another repository", () => {
+      const { s, task, links, status, notes } = targeted();
+      s.links.setSnapshot(links[0]!.id, into("staging"));
+      expect(notes()).toHaveLength(1);
+      const other = (n: number, baseRef: string) => {
+        const link = s.links.add(task.id, { value: `https://github.com/acme/docs/pull/${n}` }, "agent");
+        s.links.setSnapshot(link.id, into(baseRef));
+        return s.links.get(link.id);
+      };
+      for (const link of [other(3, "main"), other(4, "develop")]) {
+        expect(status()).toBe("review");
+        expect(link.kind === "pr" && link.snapshot?.tookWork).toBeUndefined();
+      }
+      const text = notes()[0]!.payload.text;
+      expect(text).toContain("merged into staging, not into develop");
+      expect(notes()).toHaveLength(1);
+      expect(codeBranch(s.tasks.summary(task.id), null, "github.com/acme/app")).toBeNull();
+    });
+
+    it("says so when only one of another repository merged", () => {
+      const { s, task, links, status, notes } = targeted();
+      s.links.remove(links[0]!.id, "user");
+      const link = s.links.add(task.id, { value: "https://github.com/acme/docs/pull/3" }, "agent");
+      s.links.setSnapshot(link.id, into("main"));
+      expect(status()).toBe("review");
+      expect(notes()[0]!.payload.text).toContain("PR #3 merged into main of acme/docs, not into develop");
     });
 
     it("remembers a merge that took the work there, whatever the target becomes", () => {

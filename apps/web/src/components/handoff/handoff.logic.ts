@@ -41,9 +41,10 @@ export function showHandoffActions(
 export function followupCodeBranch(
   task: Parameters<typeof codeBranch>[0] & Pick<TaskSummary, "parent">,
   tasks: readonly (Pick<TaskSummary, "id" | "integrationMerge"> & Partial<Pick<TaskSummary, "links">>)[] | undefined,
+  repository?: string | null,
 ): string | null {
   const parentId = task.parent?.id;
-  return codeBranch(task, parentId ? tasks?.find((t) => t.id === parentId) : null);
+  return codeBranch(task, parentId ? tasks?.find((t) => t.id === parentId) : null, repository);
 }
 
 /**

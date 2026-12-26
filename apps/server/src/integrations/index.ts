@@ -63,6 +63,7 @@ import { RUN_TOOLS_PATH, type RunToolsContext } from "../mcp/runTools.ts";
 import { mergeBusy } from "./git/mergeBusy.ts";
 import { createPrMerges } from "./git/prMerge.ts";
 import { createPrPoller } from "./git/prPoller.ts";
+import { createReleaseFinder } from "./git/releasePrs.ts";
 import { messageOf } from "./util.ts";
 import { mergeTaskPr } from "./git/mergeTaskPr.ts";
 import { createHeadlessExecutor } from "./agents/headlessExecutor.ts";
@@ -205,6 +206,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
   });
   const hosts = createGitHosts([github]);
   const poller = createPrPoller({
+    findReleases: createReleaseFinder({ services: deps.services, ...(overrides.log ? { log: overrides.log } : {}) }),
     services: deps.services,
     hosts,
     wakeSail: () => sail.wake(),

@@ -705,6 +705,50 @@ describe("Merge ready PRs: into a target branch", () => {
       expect(merged).toEqual([]);
     });
 
+    it("counts no review of the old branch submitted after a new one was asked for", async () => {
+      const { s, task, setPr, pass, merged } = locallyReviewed(SHA_A);
+      const { round } = s.reviews.openRound(task.id, { trigger: "manual", actor: "agent" });
+      asOwner(() => s.tasks.update(task.id, { targetBranch: "release/4" }, "user", { byUser: true }));
+      setPr(task.id, { baseRef: "release/4" });
+      const next = s.reviews.openRound(task.id, { trigger: "manual", actor: "agent" });
+      expect(next.round).toBe(round + 1);
+      expect(() => s.reviews.submit(task.id, { round, headSha: SHA_A, findings: [] }, "first")).toThrow(/was replaced/);
+      await pass();
+      expect(merged).toEqual([]);
+      s.reviews.submit(task.id, { round: next.round, headSha: SHA_A, findings: [] }, "second");
+      tick();
+      setPr(task.id, { baseRef: "release/4", title: "read again" });
+      await pass();
+      expect(merged.map((m) => m.input.base)).toEqual(["release/4"]);
+    });
+
+    it("waits for a first review also while the task is on no machine to have one", async () => {
+      for (const takenBack of [false, true]) {
+        const { s, db, flaggedTask, setPr, pass, turnOn, merged } = setup();
+        const task = flaggedTask(4, { targetBranch: "develop" });
+        if (takenBack) {
+          const machine = s.fleet.add({
+            instanceId: "engine-1",
+            name: "engine",
+            routes: [{ kind: "socket", deviceId: "d-1" }],
+          });
+          const { holds } = createRepos(db);
+          holds.insert({ taskId: task.id, machineId: machine.id, heldAt: new Date().toISOString() });
+          holds.delete(task.id);
+        }
+        s.tasks.update(task.id, { autoReview: true }, "user");
+        expect(s.reviews.effectiveAutoReview(task.id)).toBe(false);
+        setPr(task.id, { baseRef: "develop" });
+        turnOn(true);
+        await pass();
+        expect(merged).toEqual([]);
+        // Switched off for the task, nothing waits for one.
+        s.tasks.update(task.id, { autoReview: false }, "user");
+        await pass();
+        expect(merged).toHaveLength(1);
+      }
+    });
+
     it("asks nothing new of a task with no target", async () => {
       const { pass, merged } = locallyReviewed(undefined, null);
       await pass();

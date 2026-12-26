@@ -767,6 +767,15 @@ describe("epic delivery helpers", () => {
     const docs = merged({ baseRef: "docs", mergedAt: "2026-10-05T10:00:00Z" });
     expect(codeBranch({ ...task, links: [merged({}), docs] }, null)).toBe("develop");
 
+    // Another repository's merge says nothing of it, unless it was noted as taking the work there.
+    const other = {
+      ...merged({ baseRef: "main", mergedAt: "2026-10-05T10:00:00Z" }),
+      ref: { host: "github.com", repo: "o/docs", number: 3 },
+    } as TaskLink;
+    const own = { ...merged({}), ref: { host: "github.com", repo: "o/r", number: 1 } } as TaskLink;
+    expect(codeBranch({ ...task, links: [own, other] }, null, "github.com/o/r")).toBe("develop");
+    expect(codeBranch({ ...task, links: [other] }, null, "github.com/o/r")).toBeNull();
+
     // The merge that took the work is what counts, not where the settings send the task since.
     const took = merged({ tookWork: true });
     expect(codeBranch({ ...task, targetBranch: null, links: [took] }, null)).toBe("develop");

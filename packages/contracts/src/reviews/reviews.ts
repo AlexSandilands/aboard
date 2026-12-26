@@ -176,6 +176,10 @@ interface FindingLike {
   resolvedAt?: string | null;
 }
 
+/** A round replaced before anyone submitted it, as the task got another target branch, uses up none of the limit. */
+const countsAsRound = (round: RoundLike, latest: RoundLike): boolean =>
+  round.status === "submitted" || round.round === latest.round;
+
 /**
  * `cleanPrReviewAt` is when Sail's newest clean PR review started (`cleanPrReviewTimes` in the runs repo). Fixes the
  * latest round raised are re-reviewed by it when it came after the last of them was resolved: that's what a
@@ -192,7 +196,7 @@ export function deriveReviewSummary(
   if (!latest) return null;
   const open: SeverityCounts = { blocking: 0, major: 0, minor: 0, nit: 0 };
   for (const f of findings) if (f.status === "open") open[f.severity] += 1;
-  const cycleRounds = rounds.filter((r) => r.cycle === latest.cycle).length;
+  const cycleRounds = rounds.filter((r) => r.cycle === latest.cycle && countsAsRound(r, latest)).length;
   const base = {
     round: cycleRounds,
     maxRounds,

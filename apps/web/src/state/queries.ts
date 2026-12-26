@@ -269,8 +269,16 @@ export function useProjectHasOrchestrateWork(projectId: string): boolean {
  * The branch a Done task's code is on while it isn't on the default one (see followupCodeBranch), for its card chip and its
  * follow-up hand-off; re-renders only when it changes.
  */
-export function useFollowupCodeBranch(task: Parameters<typeof followupCodeBranch>[0]): string | null {
-  return useQuery({ ...boardQuery, select: (board) => followupCodeBranch(task, board.tasks) }).data ?? null;
+export function useFollowupCodeBranch(
+  task: Parameters<typeof followupCodeBranch>[0] & Pick<TaskSummary, "projectId">,
+): string | null {
+  return (
+    useQuery({
+      ...boardQuery,
+      select: (board) =>
+        followupCodeBranch(task, board.tasks, board.projects.find((p) => p.id === task.projectId)?.repository),
+    }).data ?? null
+  );
 }
 
 /** A run in flight on a task. The reducer keeps run objects stable between events. */

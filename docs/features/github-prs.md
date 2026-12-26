@@ -484,10 +484,10 @@ to) never hold it back, except on github.com, which always counts (`holdsTasks`)
 still unknown, one merge mustn't finish a task whose other PR is open.
 
 A task with a target, its own, its epic's or its project's, finishes only when a PR merged into that branch, or straight into the default one
-(`reachedTarget` in `services/links.ts`); merged anywhere else, it stays in Review with a note saying where it went. A Done
+(`reachedTarget` in `services/links.ts`), in the project's own repository; merged anywhere else, it stays in Review with a note saying where it went. A Done
 task whose code isn't on the default branch shows an info **on `<branch>`** mark on its card and panel, and a
 [follow-up](agent-handoff.md#follow-up-finished-tasks) starts from that branch (`codeBranch` in `delivery.ts`). Which branch that is was noted as the merge was first seen (`tookWork`), so changing
-the target later moves no mark. It goes once
+the target later moves no mark. A merge from before that was noted counts only in the project's repository. It goes once
 the branch itself merges: the poller asks the host for pull requests merged from it since (`GitHost.mergesOf`), once per branch and 30
 minutes, as that pull request is rarely linked on the board, and stamps `PrSnapshot.reachedDefaultAt`.
 
@@ -513,6 +513,7 @@ minutes, as that pull request is rarely linked on the board, and stamps `PrSnaps
 | `apps/server/src/integrations/git/githubApi.ts`              | API URLs, `gh` tokens, auth status (rate-limited and unreachable logins), GraphQL with error and rate-limit handling |
 | `apps/server/src/integrations/git/gitHost.ts`, `gitHosts.ts` | The `GitHost` interface, `GitHostError`, the registry and Sail's actions |
 | `apps/server/src/integrations/git/prPoller.ts`               | Polling, back-off, `viewTask`, `pollLink`, `refresh`            |
+| `apps/server/src/integrations/git/releasePrs.ts`             | Finds what replaced an epic's closed release pull request       |
 | `apps/server/src/integrations/git/prMerge.ts`                | The panel merge, the epic and target-branch merges and their guards |
 | `apps/server/src/integrations/git/githubHost.ts`             | GitHub's `GitHost`: merges, reviews, threads, epic PRs, `agentHints` |
 | `apps/server/src/integrations/git/squashMessage.ts`          | `squashCommitMessage`: the message a squash the board makes writes |

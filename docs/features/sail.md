@@ -1365,7 +1365,7 @@ of the task's own or its project's, always on with it, for tasks flagged for aut
   switches say nothing of it, nor do those of a project with no repository, such as General. After a repository is renamed on GitHub, nothing merges until the project's address in Settings is changed, and a PR linked before by its old address is linked again); the task is in Review; the PR is open (not a draft), from origin, with the epic's branch as its base (`PrSnapshot.baseRef`,
   `baseRefName` in the poll) and a head commit; the local review isn't going (`reviewIsInProgress`) and left no
   blocking or major finding open; into a branch somebody named, with local review on and Review PRs off, its last round read the
-  pull request's head compared with that branch (`localReviewElsewhere`; a push or a new target waits for another round); no Review PRs or Fix PRs run of the task is queued or running; when Review PRs is
+  pull request's head compared with that branch (`localReviewElsewhere`; a push or a new target waits for another round, and a task that never had one waits, on a machine or not); no Review PRs or Fix PRs run of the task is queued or running; when Review PRs is
   on for the task, every reviewer it expects at the current head (`prReviewsAtHead`, [several
   reviewers](#several-reviewers)) has reviewed it and found nothing actionable: one still pending or stopped there
   keeps the gate shut, and the reason names the reviewers it waits on (a verdict Review PRs

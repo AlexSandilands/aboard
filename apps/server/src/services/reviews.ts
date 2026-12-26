@@ -141,7 +141,7 @@ export function createReviewsService(
     return found;
   };
 
-  /** What the round's reviewer is told to compare with, noted as it is handed out: the merge gate asks (mergeGate.ts). */
+  /** What a round opened now is told to compare with. It never changes on a round: the merge gate asks (mergeGate.ts). */
   const targetNow = (taskId: string): string | null => taskTarget(targetFieldsOf(repos, deps.task(taskId))).branch;
 
   const openRoundIn = (taskId: string, opts: OpenRoundOptions, fx: Effects): ReviewRecord => {
@@ -170,16 +170,15 @@ export function createReviewsService(
       if (opts.trigger === "move") return latest;
       throw new AppError("CONFLICT", `Round ${latest.round} is already being reviewed`);
     }
+    // One issued for another branch may still be under way: what its reviewer submits is of a diff with that one, so it
+    // keeps its number and its branch, and takes no review any more. It uses up no round (`deriveReviewSummary`).
+    const targetBranch = targetNow(taskId);
+    const replaced = latest && latest.status !== "submitted" && (latest.targetBranch ?? null) !== targetBranch;
     // An unfinished round is reused rather than skipped, so round numbers only count real reviews. A move
     // still starts a new cycle on it, which resets the round limit.
-    if (latest && latest.status !== "submitted") {
+    if (latest && latest.status !== "submitted" && !replaced) {
       // Already waiting for a reviewer. Only a move onto a manually opened round starts a new cycle.
-      if (latest.status === "pending" && (opts.trigger !== "move" || latest.trigger === "move")) {
-        // The brief is given anew, against where the task goes now.
-        const waiting = { ...latest, targetBranch: targetNow(taskId) };
-        if (waiting.targetBranch !== latest.targetBranch) repos.reviews.update(waiting);
-        return waiting;
-      }
+      if (latest.status === "pending" && (opts.trigger !== "move" || latest.trigger === "move")) return latest;
       const reopened: ReviewRecord = {
         ...latest,
         status: "pending",
@@ -187,7 +186,6 @@ export function createReviewsService(
         cycle: opts.trigger === "move" ? latest.cycle + 1 : latest.cycle,
         openedBy: opts.actor,
         skill: reviewSkillName(skillFor(taskId)),
-        targetBranch: targetNow(taskId),
         error: null,
         nudgedAt: null,
         updatedAt: now,
@@ -198,9 +196,20 @@ export function createReviewsService(
       touch(taskId, fx);
       return reopened;
     }
+    if (replaced) {
+      repos.reviews.update({
+        ...latest,
+        status: "failed",
+        error: `The task goes into ${targetBranch ?? "the default branch"} now: round ${latest.round + 1} replaces this one`,
+        updatedAt: now,
+        completedAt: now,
+      });
+    }
     const cycle = latest ? (opts.trigger === "move" ? latest.cycle + 1 : latest.cycle) : 1;
-    if (latest && opts.trigger !== "move" && !opts.force) {
-      const inCycle = repos.reviews.forTasks([taskId]).filter((r) => r.cycle === cycle).length;
+    if (latest && !replaced && opts.trigger !== "move" && !opts.force) {
+      const inCycle = repos.reviews
+        .forTasks([taskId])
+        .filter((r) => r.cycle === cycle && r.status === "submitted").length;
       const max = loadSettings(repos).reviewMaxRounds;
       if (inCycle >= max) {
         throw new AppError(
@@ -220,7 +229,7 @@ export function createReviewsService(
       reviewer: null,
       skill: reviewSkillName(skillFor(taskId)),
       headSha: null,
-      targetBranch: targetNow(taskId),
+      targetBranch,
       summary: null,
       error: null,
       nudgedAt: null,
@@ -283,6 +292,19 @@ export function createReviewsService(
           throw new AppError(
             "CONFLICT",
             `Round ${round.round} was already submitted; call start_review to open the next round`,
+          );
+        }
+        // Replaced as the task got another target: whoever reviews now has to say that it is the new round it read for.
+        const others = repos.reviews.forTasks([taskId]).filter((r) => r.id !== round.id);
+        const newer = others.find((r) => r.round > round.round);
+        const older = others.find((r) => r.status !== "submitted" && r.round === round.round - 1);
+        if (newer || (older && input.round === undefined)) {
+          const now = newer ? repos.reviews.latest(taskId)! : round;
+          throw new AppError(
+            "CONFLICT",
+            `Round ${(newer ? round : older!).round} was replaced by round ${now.round}, which compares the change with ` +
+              `${now.targetBranch ?? "the default branch"}: the task's target changed. Call start_review for its brief, ` +
+              `review against that branch, and pass round: ${now.round}`,
           );
         }
         const now = nowIso();
@@ -391,12 +413,12 @@ export function createReviewsService(
         const round = repos.reviews.get(reviewId);
         if (!round) throw notFound("Review", reviewId);
         if (opts.from && !opts.from.includes(round.status)) return null;
+        // The board's own reviewer reads the task as it is now: a round for another branch isn't its to run (openRound).
+        if (status === "running" && (round.targetBranch ?? null) !== targetNow(round.taskId)) return null;
         const now = nowIso();
         repos.reviews.update({
           ...round,
           status,
-          // The board's own reviewer starts, and reads the brief as it is now.
-          ...(status === "running" ? { targetBranch: targetNow(round.taskId) } : {}),
           error: opts.error ?? null,
           updatedAt: now,
           completedAt: status === "failed" ? now : round.completedAt,

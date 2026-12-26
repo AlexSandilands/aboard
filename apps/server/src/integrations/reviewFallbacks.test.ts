@@ -424,6 +424,26 @@ describe("review fallbacks", () => {
     expect(jobs).toHaveLength(2);
   });
 
+  it("starts a new round, not the machine's old review, when the target changed before a restart", async () => {
+    const { s, task, fallbacks, advance, round, jobs } = setup({ headless: true });
+    s.tasks.move(task.id, { status: "review" }, "user");
+    const old = round()!;
+    s.reviews.setRoundStatus(old.id, "running", { actor: BOARD_REVIEWER });
+    asOwner(() => s.tasks.update(task.id, { targetBranch: "develop" }, "user", { byUser: true }));
+    fallbacks.start();
+    fallbacks.stop();
+    await fallbacks.tick();
+    expect(round()).toMatchObject({ round: old.round + 1, status: "pending", targetBranch: "develop" });
+    expect(jobs).toEqual([]);
+    advance(60 * 60_000);
+    await fallbacks.tick();
+    await fallbacks.idle();
+    expect(jobs.map((j) => j.round.id)).toEqual([round()!.id]);
+    expect(round()!.id).not.toBe(old.id);
+    expect(jobs[0]!.prompt).toContain("origin/develop");
+    expect(round()).toMatchObject({ status: "submitted", targetBranch: "develop" });
+  });
+
   it("sends an agent's round a restart cut short at once, while the machine may still be reviewing it", async () => {
     // A busy implementing thread and an agent's round would each hold an ordinary round back for a while.
     const { s, task, fallbacks, round, jobs } = setup({ headless: true, thread: "working" });

@@ -66,6 +66,8 @@ export function createPrPoller(deps: {
    * one after a merge, or the one that shows a repository with no CI still has no checks.
    */
   wakeSail?: () => void;
+  /** Run with each poll over all the links it covers, due or not (releasePrs.ts). */
+  findReleases?: (links: readonly { link: RefPrLink; host: GitHost }[], now: number) => Promise<void>;
   log?: PollLogger;
 }): PrPoller {
   const { hosts } = deps;
@@ -115,8 +117,8 @@ export function createPrPoller(deps: {
         return null;
       }
     };
-    const asked = new Map<string, Promise<string[]>>();
-    const mergesOf = (branch: string): Promise<string[]> => {
+    const asked = new Map<string, ReturnType<GitHost["mergesOf"]>>();
+    const mergesOf = (branch: string): ReturnType<GitHost["mergesOf"]> => {
       const merges =
         asked.get(branch) ??
         host.mergesOf(at, branch).catch((error: unknown) => {
@@ -132,7 +134,8 @@ export function createPrPoller(deps: {
         if (state !== "merged" || !baseRef || !defaultBranch || !mergedAt) return { link, snapshot };
         if (baseRef === defaultBranch || baseRef === epicBranchOf(link.taskId)) return { link, snapshot };
         const known = link.snapshot?.reachedDefaultAt;
-        const later = known ? [] : (await mergesOf(baseRef)).filter((m) => Date.parse(m) >= Date.parse(mergedAt));
+        const times = known ? [] : (await mergesOf(baseRef)).map((m) => m.mergedAt);
+        const later = times.filter((m) => Date.parse(m) >= Date.parse(mergedAt));
         const reached = known ?? later.sort((a, b) => Date.parse(a) - Date.parse(b))[0];
         return { link, snapshot: reached ? { ...snapshot, reachedDefaultAt: reached } : snapshot };
       }),
@@ -347,6 +350,7 @@ export function createPrPoller(deps: {
         if (low.has(l.link.ref.host) && prTier(l.link, now, viewed) !== "hot") return false;
         return prIsDue(l.link, now, viewed);
       });
+      await deps.findReleases?.(links, now);
       if (due.length === 0) return;
       const reads = await pollLinks(due);
       // Only when the number of PRs it polls changes: a line every 20 s was most of an idle runner's log, and how many

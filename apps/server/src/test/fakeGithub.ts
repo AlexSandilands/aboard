@@ -248,7 +248,8 @@ export function createFakeGithub(opts: { hosts?: string[] } = {}) {
       const { owner, name, head } = variables as { owner: string; name: string; head: string };
       const nodes = [...prs.entries()]
         .filter(([key, pr]) => key.startsWith(`${owner}/${name}#`) && pr.headRefName === head && pr.state === "MERGED")
-        .map(([, pr]) => ({
+        .map(([key, pr]) => ({
+          url: `https://github.com/${owner}/${name}/pull/${key.slice(key.indexOf("#") + 1)}`,
           baseRefName: pr.baseRefName,
           isCrossRepository: pr.isCrossRepository ?? false,
           mergedAt: pr.mergedAt ?? null,

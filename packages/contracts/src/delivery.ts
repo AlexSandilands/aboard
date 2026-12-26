@@ -1,3 +1,4 @@
+import { isOfRepository } from "./repository.ts";
 import type { IntegrationMerge, PrSnapshot, TaskLink, TaskSummary } from "./schemas.ts";
 
 /** Where every integration branch lives, so it reads as the epic's and never as a task's or Sail's own. */
@@ -209,6 +210,9 @@ const newestMerge = (merged: readonly PrSnapshot[]): PrSnapshot | null => {
  * Told from the merge that took the work where it went at the time (`tookWork`), so that a target changed or cleared
  * since moves no mark; for one from before the board noted that, from the newest merge into where the task goes now.
  *
+ * With the project's `repository`, a merge the board didn't note counts only in that one: the pull request of another says
+ * nothing of where this task's code is, though its branches may have the same names.
+ *
  * An epic's branch that existed already is released more than once, so there each task's own merge counts: what an
  * earlier release took to the default branch stays there when more of the epic's work goes in after it.
  */
@@ -217,10 +221,13 @@ export function codeBranch(
     Partial<Pick<TaskSummary, "links">> &
     TargetFields,
   epic: (Pick<TaskSummary, "integrationMerge"> & Partial<Pick<TaskSummary, "links">>) | null | undefined,
+  repository?: string | null,
 ): string | null {
   if (task.kind === "epic" || task.status !== "done" || task.resolution !== null) return null;
   const target = taskTarget(task);
-  const merged = mergedPrs(task.links ?? []).map((l) => l.snapshot);
+  const merged = mergedPrs(task.links ?? [])
+    .filter((l) => l.snapshot.tookWork || !repository || (l.ref !== null && isOfRepository(l.ref, repository)))
+    .map((l) => l.snapshot);
   const took = newestMerge(merged.filter((pr) => pr.tookWork));
   const released = (pr: PrSnapshot | null): boolean => {
     if (!task.integrationBranchAdopted || !pr?.mergedAt) return false;

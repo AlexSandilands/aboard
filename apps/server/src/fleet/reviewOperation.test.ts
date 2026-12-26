@@ -5,13 +5,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createBoardAndRunner } from "../test/boardAndRunner.ts";
+import { removeFolder } from "../test/removeFolder.ts";
 import { asOwner } from "../test/signIn.ts";
 import type { HeadlessJob } from "../integrations/agents/headlessReview.ts";
 import { reviewOnMachine } from "./cortex/reviewOnMachine.ts";
 
-const stops: Array<() => void> = [];
-afterEach(() => {
-  for (const stop of stops.splice(0)) stop();
+const stops: Array<() => void | Promise<void>> = [];
+afterEach(async () => {
+  // Newest first: a pair of servers lets go of the folders made before it.
+  for (const stop of stops.splice(0).toReversed()) await stop();
 });
 
 const plan = { phases: [{ title: "Build", steps: [{ title: "Write it" }] }] };
@@ -76,7 +78,7 @@ describe("a board review of a task on a machine", () => {
 
   it("says which commit it read, unless the worktree held something uncommitted or moved meanwhile", async () => {
     const folder = mkdtempSync(join(tmpdir(), "review-head-"));
-    stops.push(() => rmSync(folder, { recursive: true, force: true }));
+    stops.push(() => removeFolder(folder));
     const git = (...args: string[]) => execFileSync("git", args, { cwd: folder, encoding: "utf8" }).trim();
     const commit = (name: string) => {
       writeFileSync(join(folder, name), name);

@@ -855,7 +855,7 @@ export function codeBranchOf(services: Services, task: TaskSummary): string | nu
   } catch {
     // An epic gone meanwhile has no branch to tell of.
   }
-  return codeBranch(task, epic);
+  return codeBranch(task, epic, services.projects.get(task.projectId).repository);
 }
 
 /** What a tool called through one of this server's MCP endpoints answered, as a machine is sent it. */
