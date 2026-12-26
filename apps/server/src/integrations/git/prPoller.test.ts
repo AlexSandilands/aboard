@@ -46,6 +46,13 @@ function setup(prs: Record<number, Partial<PrSnapshot>>) {
   }));
   const reads: Array<{ at: number; numbers: readonly number[] }> = [];
   const budget = { low: false };
+  const hold: { until: Promise<void> | null } = { until: null };
+  /** Holds the reads that start from now on until the function it returns is called; later ones go on as usual. */
+  const slow = () => {
+    let release!: () => void;
+    hold.until = new Promise((resolve) => (release = resolve));
+    return { release, over: () => (hold.until = null) };
+  };
   const read = (numbers: readonly number[]) => {
     reads.push({ at: (Date.now() - NOW) / SECOND, numbers });
     return numbers.map((n) => github.get(n)!);
@@ -57,7 +64,11 @@ function setup(prs: Record<number, Partial<PrSnapshot>>) {
     reaches: () => true,
     pollBudgetLow: () => budget.low,
     readSnapshot: (ref: { number: number }) => Promise.resolve(read([ref.number])[0]!),
-    readSnapshots: (_host: string, _repo: string, numbers: readonly number[]) => Promise.resolve(read(numbers)),
+    // What the host says as it is asked, which comes back once the read is let go.
+    readSnapshots: (_host: string, _repo: string, numbers: readonly number[]) => {
+      const answer = read(numbers);
+      return hold.until ? hold.until.then(() => answer) : Promise.resolve(answer);
+    },
   } as unknown as GitHost;
   const wakeSail = vi.fn<() => void>();
   const poller = createPrPoller({
@@ -87,7 +98,7 @@ function setup(prs: Record<number, Partial<PrSnapshot>>) {
     await poller.reread(link(number) as RefPrLink);
     reads.length = 0;
   };
-  return { poller, github, reads, budget, wakeSail, link, merge };
+  return { poller, github, reads, budget, slow, wakeSail, link, merge };
 }
 
 describe("the other PRs into a base one merged into", () => {
@@ -143,6 +154,57 @@ describe("the other PRs into a base one merged into", () => {
     await t.merge(3);
     await vi.advanceTimersByTimeAsync(10 * SECOND);
     expect(t.reads).toEqual([]);
+    t.poller.stop();
+  });
+
+  it("are read again when a read from before the merge was still on its way", async () => {
+    const t = setup({ 1: {}, 2: {}, 3: {} });
+    t.poller.start();
+    await vi.advanceTimersByTimeAsync(0);
+    // Asked before the merge, so it will say what GitHub knew then.
+    const early = t.slow();
+    const reading = t.poller.pollLink("l2");
+    await vi.advanceTimersByTimeAsync(0);
+    early.over();
+    await t.merge(1);
+    t.github.set(2, snapshot({ mergeable: "unknown" }));
+    await vi.advanceTimersByTimeAsync(4 * SECOND);
+    // The other one doesn't wait for it.
+    expect(t.reads).toEqual([{ at: 2, numbers: [3] }]);
+    early.release();
+    await reading;
+    await vi.advanceTimersByTimeAsync(0);
+    expect(t.reads.slice(1)).toEqual([{ at: 4, numbers: [2] }]);
+    expect(t.link(2)).toMatchObject({ snapshot: { mergeable: "unknown" } });
+    // And followed until GitHub knows.
+    t.github.set(2, snapshot({ mergeable: "conflicting" }));
+    await vi.advanceTimersByTimeAsync(5 * SECOND);
+    expect(t.reads.slice(2)).toEqual([{ at: 9, numbers: [2] }]);
+    expect(t.link(2)).toMatchObject({ snapshot: { mergeable: "conflicting" } });
+    await vi.advanceTimersByTimeAsync(60 * SECOND);
+    expect(t.reads).toHaveLength(3);
+    t.poller.stop();
+  });
+
+  it("are read once more after a second merge that came during a slow read for the first", async () => {
+    const t = setup({ 1: {}, 2: {}, 3: {} });
+    t.poller.start();
+    await vi.advanceTimersByTimeAsync(0);
+    await t.merge(1);
+    const first = t.slow();
+    await vi.advanceTimersByTimeAsync(2 * SECOND);
+    expect(t.reads).toEqual([{ at: 2, numbers: [2, 3] }]);
+    first.over();
+    await t.merge(2);
+    t.github.set(3, snapshot({ mergeable: "conflicting" }));
+    await vi.advanceTimersByTimeAsync(3 * SECOND);
+    expect(t.reads).toEqual([]);
+    first.release();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(t.reads).toEqual([{ at: 5, numbers: [3] }]);
+    expect(t.link(3)).toMatchObject({ snapshot: { mergeable: "conflicting" } });
+    await vi.advanceTimersByTimeAsync(30 * SECOND);
+    expect(t.reads).toHaveLength(1);
     t.poller.stop();
   });
 

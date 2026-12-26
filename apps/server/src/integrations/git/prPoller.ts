@@ -100,7 +100,8 @@ export function createPrPoller(deps: {
   /**
    * Reads the other open PRs into the base `merged` went into soon, and again while the host doesn't know whether they
    * merge cleanly (AFTER_MERGE_READS_MS), with the ones stacked on it. A merge into the same base meanwhile starts it
-   * over for both, so a run of merges costs no more than the last one's reads.
+   * over for both, so a run of merges costs no more than the last one's reads. One being read as its turn comes is read
+   * once that ends: that read may have begun before the merge, and says nothing of what came of it.
    */
   const readAfterMerge = (merged: RefPrLink) => {
     if (!started) return;
@@ -126,11 +127,27 @@ export function createPrPoller(deps: {
       try {
         const others = async () =>
           ((await pollableLinks(Date.now())) ?? []).filter((l) => sharesBase(l.link, merged, heads));
-        const due = (await others()).filter((l) => step === 0 || unknown(l));
+        const wanted = async () => (await others()).filter((l) => step === 0 || unknown(l));
+        const due = await wanted();
         // A host whose allowance runs low keeps it for its hot PRs, as in pollAll.
         if (due.length === 0 || due[0]!.host.pollBudgetLow(merged.ref.host)) return done();
-        await pollLinks(due);
-        deps.wakeSail?.();
+        const busy = new Set(due.map((l) => l.link.id).filter((id) => inFlight.has(id)));
+        const free = due.filter((l) => !busy.has(l.link.id));
+        const readBusy = async () => {
+          await Promise.all([...busy].map(readEnds));
+          // Another merge meanwhile reads them all itself.
+          if (!current()) return;
+          // As that read left them. One being read again by now is so since the merge, which is as good.
+          const again = (await wanted()).filter((l) => busy.has(l.link.id));
+          await pollLinks(again);
+          await Promise.all(again.map((l) => readEnds(l.link.id)));
+          deps.wakeSail?.();
+        };
+        const readFree = async () => {
+          await pollLinks(free);
+          deps.wakeSail?.();
+        };
+        await Promise.all([...(free.length > 0 ? [readFree()] : []), ...(busy.size > 0 ? [readBusy()] : [])]);
         const more = (await others()).some(unknown);
         if (more && current()) readIn(step + 1);
         else done();
@@ -174,17 +191,24 @@ export function createPrPoller(deps: {
     });
   };
 
-  /** Links being read now, so a poll, a panel opening and a new link never fetch one at once and race to store it. */
-  const inFlight = new Set<string>();
+  /**
+   * Links being read now, so a poll, a panel opening and a new link never fetch one at once and race to store it, each
+   * with a promise that resolves once its read ended, however it did.
+   */
+  const inFlight = new Map<string, Promise<void>>();
+  const readEnds = (linkId: string): Promise<void> => inFlight.get(linkId) ?? Promise.resolve();
 
-  /** Reads the links in batches per host and repo, and returns how many reads went out. */
+  /** Reads the links in batches per host and repo, without those being read already, and returns how many reads went out. */
   const pollLinks = async (all: readonly { link: RefPrLink; host: GitHost }[]): Promise<number> => {
     const links = all.filter((l) => !inFlight.has(l.link.id));
-    for (const { link } of links) inFlight.add(link.id);
+    let ended!: () => void;
+    const reading = new Promise<void>((resolve) => (ended = resolve));
+    for (const { link } of links) inFlight.set(link.id, reading);
     try {
       return await pollBatches(links);
     } finally {
       for (const { link } of links) inFlight.delete(link.id);
+      ended();
     }
   };
 

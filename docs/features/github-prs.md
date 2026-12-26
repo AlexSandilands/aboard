@@ -115,7 +115,8 @@ query and mapping are `githubSnapshot.ts`):
   out anew only when asked, answering `unknown` until it has. So when a read finds a PR just merged, whoever merged it, the
   open PRs into its base (and those stacked on it, `sharesBase`) are read 2 seconds later, and the ones still `unknown`
   again after 5, 15, 30 and 60 seconds more (`AFTER_MERGE_READS_MS`); then they are left to their tier. Another merge
-  into the same base starts this over, so a run of merges costs one set of reads. Low on requests, it stops. Sail
+  into the same base starts this over, so a run of merges costs one set of reads. One already being read when its turn
+  comes is read again as that read ends, which may have begun before the merge. Low on requests, it stops. Sail
   looks again after each read.
 - **Back-off.** A PR GitHub can't find, or a host that answered with a rate limit or a refused token, is left alone
   for the warm interval (2 minutes) rather than asked again every tick.
