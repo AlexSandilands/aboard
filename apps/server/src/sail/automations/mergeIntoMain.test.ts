@@ -9,6 +9,7 @@ import { createRepos } from "../../db/repos/index.ts";
 import { createTestHarness } from "../../test/harness.ts";
 import { createSailEngine, type SailEngine } from "../engine.ts";
 import { NO_BASE_MERGE_CHECK, NO_RUNNER } from "../types.ts";
+import { MERGE_RETRY_MS } from "../mergeGate.ts";
 import { mergeEpicPrs } from "./mergeEpicPrs.ts";
 import { ownersTask } from "../../test/tasks.ts";
 
@@ -121,6 +122,7 @@ function setup() {
   return {
     ...h,
     s,
+    engine,
     project,
     flaggedTask,
     linkOf,
@@ -190,6 +192,18 @@ describe("Merge ready PRs: Into main", () => {
     await pass();
     expect(merged).toEqual([]);
     expect(runs(task.id)).toEqual([]);
+  });
+
+  it("merges a PR without checks as its 10 minutes end, not at the next tick", async () => {
+    vi.useFakeTimers({ now: clock });
+    const { engine, flaggedTask, setPr, turnOn, merged } = setup();
+    turnOn();
+    setPr(flaggedTask(4).id, { checks: "none" });
+    engine.start();
+    await vi.advanceTimersByTimeAsync(NO_CHECKS_WAIT_MS - 10);
+    expect(merged).toEqual([]);
+    await vi.advanceTimersByTimeAsync(20);
+    expect(merged).toHaveLength(1);
   });
 
   it("merges a PR without checks after 10 minutes, or 1 where the repository has no CI", async () => {
@@ -424,6 +438,15 @@ describe("Merge ready PRs: Into main", () => {
     failMerge(new AppError("CONFLICT", "The PR moved on to abc1234 since it was checked"));
     await pass();
     expect(runs(task.id)[0]).toMatchObject({ status: "skipped", output: { retry: true } });
+    // Not with every pass that comes meanwhile, nor does another PR there go before it.
+    const next = flaggedTask(6);
+    setPr(next.id);
+    await pass();
+    await pass();
+    expect(runs(task.id)).toHaveLength(1);
+    expect(runs(next.id)).toEqual([]);
+    setPr(next.id, { checks: "failing" });
+    vi.setSystemTime((clock += MERGE_RETRY_MS));
     // A refusal the refreshed PR doesn't explain (it still reads ready). The host's own BLOCKED refusal refreshes to a
     // blocked PR, which the gate waits on silently, as it does before any merge is tried.
     failMerge(

@@ -68,6 +68,16 @@ describe("a machine's free slots", () => {
     expect(freeSlotsOnMachine(stores, later)?.freeSlots).toBe(2);
     seen.record({ sessions: [], threads: [{ threadId: "thread-1", snapshot: { title: "T", status: "idle" } }] }, later);
     expect(freeSlotsOnMachine(stores, later)?.freeSlots).toBe(3);
+
+    // Waiting on subagents or a monitor takes the place, until Cortex says its task is out for review.
+    const waiting = {
+      sessions: [],
+      threads: [{ threadId: "thread-1", snapshot: { title: "T", status: "waiting" as const } }],
+    };
+    seen.record(waiting, later);
+    expect(freeSlotsOnMachine(stores, later)?.freeSlots).toBe(2);
+    seen.record(waiting, later, ["thread-1"]);
+    expect(freeSlotsOnMachine(stores, later)?.freeSlots).toBe(3);
   });
 
   it("count a custom automation's agent at work here, though the runner has no custom automations", () => {

@@ -85,6 +85,12 @@ export interface CheckContext<C> {
    * and has candidates once it ends; the engine's minute tick would get there too, only later.
    */
   wake?: () => void;
+  /**
+   * Asks for a pass at `at` (ms since the epoch), for a check that holds something back until a time it knows: it goes
+   * on then, not at the next minute tick. A time that has passed asks for nothing. The check asks again on every pass it
+   * still waits: only the earliest time asked for is kept.
+   */
+  wakeAt?: (at: number) => void;
   /** Reads on the git host, for a check that finds its work there (Review PRs' other people's PRs). */
   gitHosts?: GitHostActions;
   /** The repository a project's folder pushes to (its `origin`), or null when it has none the board can read. */

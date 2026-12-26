@@ -1,7 +1,8 @@
 import {
+  agentTakesPlace,
+  outForReview,
   SAIL_START_PLANNED,
   SAIL_TASK_SESSIONS,
-  t3RunWorking,
   type SailEngineSettings,
   type SailLimits,
   type TaskSummary,
@@ -77,7 +78,8 @@ const OPEN_STATUSES: ReadonlySet<string> = new Set(["planned", "in_progress", "r
  * The agents Sail started on a machine in T3 threads that are still at work, by its runs and the thread snapshots read
  * from the machine. Such a run has ended, so `usage` doesn't count it, but Start planned leaves room for it
  * (startPlanned.ts' workingAgents) as long as its thread works. Only an open task (Planned, In Progress or Review)
- * counts: a Done task frees its slot even while the machine still holds it because its thread runs on.
+ * counts: a Done task frees its slot even while the machine still holds it because its thread runs on, and one in
+ * Review with its PR open frees it once its agent only watches that PR (`agentTakesPlace`).
  */
 export function machineWorkingAgents(s: Services, machineId: string, at: Date): number {
   return s.holds.forMachine(machineId).filter((hold) => {
@@ -92,7 +94,8 @@ export function machineWorkingAgents(s: Services, machineId: string, at: Date): 
       .runsForTask(task.id, 20)
       .find((r) => STARTS_AGENTS.has(r.automation) && !r.dryRun && r.status !== "queued");
     if (!run || s.sail.workedOn(run) !== machineId) return false;
-    return t3RunWorking(machineThreadsSeen(task, at), run, at.getTime());
+    const reviewing = outForReview(task, s.reviews.effectiveAutoReview(task.id));
+    return agentTakesPlace(machineThreadsSeen(task, at), run, at.getTime(), reviewing);
   }).length;
 }
 
