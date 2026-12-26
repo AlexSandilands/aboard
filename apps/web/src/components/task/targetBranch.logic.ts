@@ -10,7 +10,7 @@ export function targetLabel(task: TargetFields): { branch: string; from: string 
     task: "set on this task",
     epic: "its epic's branch",
     project: "its project's default target",
-    repository: "the repository's",
+    repository: "of the repository",
   }[source];
   return { branch: branch ?? DEFAULT_BRANCH_LABEL, from };
 }
@@ -51,6 +51,17 @@ export function branchChoices(
   // Not among them all: deleted. Not among the first of many: just not read.
   const gone = rest.length === rows.length && !found.more;
   return [gone ? { name: chosen, badge: "not on GitHub", disabledReason: null } : choice(chosen), ...rest];
+}
+
+/**
+ * The task's target, when GitHub says it was deleted under the pull requests that went into it. A later one that has its
+ * base means the branch was pushed again.
+ */
+export function targetGone(task: TargetFields & Pick<TaskSummary, "status" | "links">): string | null {
+  const { branch } = taskTarget(task);
+  if (!branch || task.kind === "epic" || task.manual || task.status === "done") return null;
+  const into = task.links.filter((l) => l.kind === "pr" && l.snapshot?.baseRef === branch);
+  return into.length > 0 && into.every((l) => l.snapshot?.baseRefGone) ? branch : null;
 }
 
 /**

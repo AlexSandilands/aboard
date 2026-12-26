@@ -21,7 +21,7 @@ export function ProjectTargetBranchRow({ project }: { project: Project }) {
         <TargetBranchPicker
           projectId={project.id}
           value={branch}
-          inherit={{ label: DEFAULT_BRANCH_LABEL, detail: "the repository's" }}
+          inherit={{ label: DEFAULT_BRANCH_LABEL, detail: "of the repository" }}
           ariaLabel="Target branch"
           size="sm"
           align="end"

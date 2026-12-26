@@ -1,6 +1,6 @@
 import type { ProjectBranches, TaskLink, TaskSummary } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
-import { branchChoices, followedTarget, prElsewhere, targetLabel } from "./targetBranch.logic";
+import { branchChoices, followedTarget, prElsewhere, targetGone, targetLabel } from "./targetBranch.logic";
 
 const levels = { targetBranch: "release/2", integrationBranch: "epic/7-checkout", projectTargetBranch: "develop" };
 
@@ -12,7 +12,7 @@ describe("targetLabel", () => {
       from: "its epic's branch",
     });
     expect(targetLabel({ projectTargetBranch: "develop" }).from).toBe("its project's default target");
-    expect(targetLabel({})).toEqual({ branch: "Default branch", from: "the repository's" });
+    expect(targetLabel({})).toEqual({ branch: "Default branch", from: "of the repository" });
   });
 });
 
@@ -58,7 +58,7 @@ describe("branchChoices", () => {
   });
 });
 
-describe("prElsewhere", () => {
+describe("a task's pull request", () => {
   const task = (snapshot: object, over: Partial<TaskSummary> = {}) => ({
     status: "review" as const,
     targetBranch: "develop",
@@ -82,5 +82,15 @@ describe("prElsewhere", () => {
     expect(prElsewhere(task({ state: "merged" }))).toBeNull();
     expect(prElsewhere(task({ baseRef: null }))).toBeNull();
     expect(prElsewhere(task({}, { status: "done" }))).toBeNull();
+  });
+
+  it("tells that the target was deleted, until another is picked", () => {
+    const gone = { state: "closed", baseRef: "develop", baseRefGone: true };
+    expect(targetGone(task(gone))).toBe("develop");
+    expect(targetGone(task(gone, { targetBranch: "release/2" }))).toBeNull();
+    expect(targetGone(task({ baseRef: "develop" }))).toBeNull();
+    expect(targetGone(task(gone, { status: "done" }))).toBeNull();
+    const again = [...task(gone).links, ...task({ baseRef: "develop" }).links];
+    expect(targetGone(task(gone, { links: again }))).toBeNull();
   });
 });
