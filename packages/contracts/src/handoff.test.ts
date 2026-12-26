@@ -15,7 +15,7 @@ import {
   taskShortUrl,
   workingBranchLine,
 } from "./handoff.ts";
-import type { TaskLink } from "./schemas.ts";
+import type { TaskLink, TaskSummary } from "./schemas.ts";
 import { EMPTY_MODEL_TIERS, type SuggestedModel } from "./providers/modelTiers.ts";
 
 const task = { id: "abc-123", number: 9, title: "Hand tasks to agents" };
@@ -410,6 +410,27 @@ describe("suggestEpicsPrompt", () => {
   it("only groups, without planning or starting anything", () => {
     expect(prompt).toContain("Don't plan, start or move any task");
     expect(prompt).not.toContain("set_plan(");
+  });
+});
+
+describe("a target branch in the prompts", () => {
+  const work = (target: Partial<TaskSummary>) =>
+    taskHandoffPrompt({ task: { ...task, kind: "task", ...target }, boardUrl: "http://x", mode: "work" });
+
+  it("says where the work starts and where its pull request goes, and what decided it", () => {
+    const own = work({ targetBranch: "release/2.1", projectTargetBranch: "develop" });
+    expect(own).toContain("This task's target branch is `release/2.1`: start from `origin/release/2.1`");
+    expect(own).toContain("`gh pr create --base release/2.1`");
+    expect(own).not.toContain("develop");
+    expect(work({ projectTargetBranch: "develop" })).toContain("This project's work goes into `develop`: start from");
+    expect(work({})).not.toContain("--base");
+  });
+
+  it("goes before the epic's branch, and never promises that Sail merges", () => {
+    const own = work({ targetBranch: "develop", integrationBranch: "epic/4-checkout" });
+    expect(own).not.toContain("epic/4-checkout");
+    expect(own).not.toContain("Sail merges");
+    expect(own).toContain("Don't merge it yourself.");
   });
 });
 

@@ -2,6 +2,8 @@ import {
   type AddedProject,
   CreateProjectInput,
   SetProjectChecklistInput,
+  MAX_BRANCH_NAME,
+  type ProjectBranches,
   type ProjectChecklistView,
   type ProjectIconCandidates,
   type UpdatedProject,
@@ -58,6 +60,7 @@ export function registerProjectRoutes(app: Hono, { services, integrations }: App
     "/api/projects/:id",
     handle(async (c) => {
       const input = await parseBody(c, UpdateProjectInput);
+      if (input.targetBranch) await integrations.checkTargetBranch(idParam(c), input.targetBranch);
       return c.json((await integrations.folderProjects.update(idParam(c), input)) satisfies UpdatedProject);
     }),
   );
@@ -67,6 +70,14 @@ export function registerProjectRoutes(app: Hono, { services, integrations }: App
     handle((c) => {
       services.projects.delete(idParam(c));
       return noContent(c);
+    }),
+  );
+  // The branches of its repository, for the target branch picker (docs/features/github-prs.md#target-branches).
+  app.get(
+    "/api/projects/:id/branches",
+    handle(async (c) => {
+      const { query } = parseQuery(c, z.object({ query: z.string().max(MAX_BRANCH_NAME).optional() }));
+      return c.json((await integrations.targetBranches(idParam(c), query ?? "")) satisfies ProjectBranches);
     }),
   );
   // The project's checklist on each machine (docs/features/fleet.md#a-projects-checklist). Only these

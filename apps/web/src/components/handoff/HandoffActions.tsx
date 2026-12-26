@@ -9,6 +9,7 @@ import {
   type HandoffMode,
   type Project,
   type TaskSummary,
+  type TargetFields,
 } from "@repo/contracts";
 import { boardUrl } from "~/lib/boardAddress";
 import { pastedMcpName } from "~/lib/serverRole";
@@ -62,12 +63,8 @@ const cardHandlers = { onClick: stop, onPointerDown: stop, onKeyDown: stop };
  */
 export function copyHandoffPrompt(
   task: Pick<TaskSummary, "id" | "number" | "title" | "suggestedModel"> &
-    Partial<
-      Pick<
-        TaskSummary,
-        "labels" | "kind" | "blocked" | "integrationBranch" | "delivery" | "parent" | "links" | "status"
-      >
-    >,
+    Partial<Pick<TaskSummary, "labels" | "kind" | "blocked" | "delivery" | "parent" | "links" | "status">> &
+    TargetFields,
   mode: HandoffMode,
   modelSettings: Pick<AppSettings, "modelTiers" | "modelProfiles"> | undefined,
   /** For a follow-up: the epic's branch while the task's code is only there (see useFollowupEpicBranch in state/queries). */

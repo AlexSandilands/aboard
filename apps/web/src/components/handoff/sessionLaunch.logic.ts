@@ -26,11 +26,11 @@ export { initialModel, initialWhere, toSessionWorkspace, type SessionWhere } fro
 export function presetWhere(
   options: Pick<SessionLaunchOptions, "isRepo" | "defaultBaseRef" | "branches" | "taskBranches">,
   workspace: CustomHandoffWorkspace,
-  integrationBranch: string | null = null,
+  base: string | null = null,
 ): SessionWhere {
   if (workspace === "current") return { mode: "current" };
   const own = workspace === "task_worktree" && options.isRepo ? taskWorktreeWhere(options) : null;
-  return own ?? initialWhere(options, integrationBranch);
+  return own ?? initialWhere(options, base);
 }
 
 /** The dialog's choices: the model ("" for the CLI's default), its effort, and where the session runs. */
@@ -44,16 +44,14 @@ export function initialSessionPicks(
   options: SessionLaunchOptions,
   harness: AgentHarness,
   plan: boolean,
-  integrationBranch: string | null,
+  base: string | null,
   /** A custom hand-off's workspace, which the dialog opens on. */
   presetWorkspace: CustomHandoffWorkspace | null = null,
 ): SessionPicks {
   return {
     model: initialModel(options, harness, plan),
     effort: initialEffort(options, harness, plan),
-    where: presetWorkspace
-      ? presetWhere(options, presetWorkspace, integrationBranch)
-      : initialWhere(options, integrationBranch),
+    where: presetWorkspace ? presetWhere(options, presetWorkspace, base) : initialWhere(options, base),
   };
 }
 
@@ -76,14 +74,14 @@ export function syncSessionPicks(
   options: SessionLaunchOptions | undefined,
   harness: AgentHarness,
   plan: boolean,
-  integrationBranch: string | null,
+  base: string | null,
   presetWorkspace: CustomHandoffWorkspace | null = null,
 ): SessionPickState {
   if (!options) return state;
   if (state.picks && (options === state.seededFrom || state.touched)) return state;
   return {
     ...state,
-    picks: initialSessionPicks(options, harness, plan, integrationBranch, presetWorkspace),
+    picks: initialSessionPicks(options, harness, plan, base, presetWorkspace),
     seededFrom: options,
   };
 }

@@ -969,6 +969,22 @@ describe("start planned tasks: one attempt per entry into Planned", () => {
     expect(requests[0]?.prompt).not.toContain("SKILL.md");
   });
 
+  it("starts a task from its target branch, its own before its project's, whatever Start from says", async () => {
+    for (const [own, expected] of [
+      ["release/2.1", "release/2.1"],
+      [null, "develop"],
+    ] as const) {
+      const { s, task, pass, requests, turnOn } = setup();
+      const t = task("Flagged");
+      s.projects.update(t.projectId, { targetBranch: "develop" });
+      asOwner(() => s.tasks.update(t.id, { targetBranch: own }, "user"));
+      turnOn({ baseRef: "feat/sail" });
+      await pass();
+      expect(requests[0]?.workspace).toEqual({ prBase: expected });
+      expect(requests[0]?.prompt).toContain(`gh pr create --base ${expected}`);
+    }
+  });
+
   it("starts a task of an integration epic from the epic's branch, whatever Start from says", async () => {
     const { s, task, pass, requests, turnOn } = setup();
     const t = task("Flagged");

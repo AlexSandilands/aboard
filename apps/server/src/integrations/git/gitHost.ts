@@ -456,6 +456,8 @@ export interface MergeTarget {
   state: "open" | "closed" | "merged";
   headOid: string;
   base: string;
+  /** False once the branch it goes into was deleted. */
+  baseExists: boolean;
   /** The repository's default branch, or null when the host won't say. */
   defaultBranch: string | null;
   /** Whether the host would merge it now; undefined when it can't tell yet. */
@@ -473,6 +475,15 @@ export interface HostBranch {
   defaultBranch: string;
   /** False when the host already had the branch (switching back and forth, or a branch made by hand). */
   created: boolean;
+}
+
+/** Branches read off the host. */
+export interface HostBranches {
+  /** The repository's default branch; null for an empty repository. */
+  defaultBranch: string | null;
+  branches: string[];
+  /** Whether the host has more that match than it gave. */
+  more: boolean;
 }
 
 /**
@@ -657,6 +668,10 @@ export interface GitHost extends GitHostReads, GitHostCi {
    * AppError.
    */
   ensureBranch(at: RepoAt, branch: string): Promise<HostBranch>;
+  /** Whether the repository has `branch` now, spelled exactly so, and what its default branch is. Throws AppError. */
+  findBranch(at: RepoAt, branch: string): Promise<{ exists: boolean; defaultBranch: string | null }>;
+  /** The branches whose name has `query` in it, those worked on last first. Throws AppError. */
+  listBranches(at: RepoAt, query: string): Promise<HostBranches>;
   /** Replaces a PR's description. Throws AppError. */
   setPrBody(ref: PrRef, body: string): Promise<void>;
   /** The URLs of an issue's sub-issues, in the host's order; none for an issue without any. */

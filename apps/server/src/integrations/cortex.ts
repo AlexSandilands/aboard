@@ -96,6 +96,8 @@ export const CLOUD_STANDS = {
   mergeTaskPr: HERE,
   // The branch is made on the host rather than with git (index.ts).
   setEpicDelivery: HERE,
+  checkTargetBranch: HERE,
+  targetBranches: HERE,
   t3LaunchOptions: PARTLY,
   moveCheck: PARTLY,
   machinePickNow: HERE,

@@ -12,6 +12,8 @@ export interface FakePr extends GraphqlPr {
   /** What the fresh read before a merge reports. */
   mergeStateStatus?: string;
   isMergeQueueEnabled?: boolean;
+  /** The branch it goes into was deleted. */
+  baseDeleted?: boolean;
   /** The PR's commits, oldest first, for the fresh thread read; its head alone when unset. */
   history?: string[];
   /** The PR's commit messages for the merge read, oldest first; one commit titled like the PR when unset. */
@@ -191,6 +193,7 @@ export function createFakeGithub(opts: { hosts?: string[] } = {}) {
               state: pr.state,
               headRefOid: pr.headRefOid,
               baseRefName: pr.baseRefName ?? "main",
+              baseRef: pr.baseDeleted ? null : { name: pr.baseRefName ?? "main" },
               mergeStateStatus: pr.mergeStateStatus ?? "CLEAN",
               title: pr.title,
               number,
@@ -219,6 +222,18 @@ export function createFakeGithub(opts: { hosts?: string[] } = {}) {
       return {
         data: {
           repository: { id: `R_${owner}/${name}`, defaultBranchRef: { name: "main" }, pullRequests: { nodes } },
+        },
+      };
+    }
+    if (operation === "Branches") {
+      const { owner, name, query: search } = variables as { owner: string; name: string; query: string | null };
+      const names = [...branchesOf(`${owner}/${name}`).keys()].filter((b) => !search || b.includes(search));
+      return {
+        data: {
+          repository: {
+            defaultBranchRef: { name: "main" },
+            refs: { pageInfo: { hasNextPage: false }, nodes: names.map((n) => ({ name: n })) },
+          },
         },
       };
     }

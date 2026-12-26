@@ -24,6 +24,7 @@ import {
 import type { Context, Hono } from "hono";
 import { z } from "zod";
 import type { AppContext } from "../../app.ts";
+import { ownerAtBrowser } from "../caller.ts";
 import { actorOf, handle, noContent, parseBody, parseQuery, queryFlag, idParam } from "../respond.ts";
 
 const TaskListQuery = z.object({
@@ -53,6 +54,8 @@ const MoveQuery = z.object({ to: RunOn, kind: z.enum(["t3", "session"]).default(
 /** /api/tasks — task cards, plan replacement, phases, links and notes scoped to a task. */
 export function registerTaskRoutes(app: Hono, { services, integrations }: AppContext): void {
   const taskId = (c: Context) => services.tasks.resolveId(idParam(c));
+  /** Only the owner at a browser changes where a started task goes: an agent on this computer may call here too. */
+  const byUser = ownerAtBrowser;
   const deleteTasks = (refs: readonly string[], opts: { withTasks?: boolean }, actor: string): DeleteTasksResult => {
     const ids = refs.map((ref) => services.tasks.resolveId(ref));
     return { deleted: services.tasks.delete(ids, opts, actor) };
@@ -95,6 +98,7 @@ export function registerTaskRoutes(app: Hono, { services, integrations }: AppCon
     handle(async (c) => {
       const input = await parseBody(c, CreateTaskInput);
       const actor = c.req.header(ACTOR_HEADER)?.trim() || input.actor || actorOf(c);
+      if (input.targetBranch) await integrations.checkTargetBranch(input.projectId, input.targetBranch);
       const task = services.tasks.create({ ...input, actor });
       if (task.import?.status === "pending") integrations.startImport(task.id);
       return c.json(task, 201);
@@ -133,7 +137,15 @@ export function registerTaskRoutes(app: Hono, { services, integrations }: AppCon
   );
   app.patch(
     "/api/tasks/:id",
-    handle(async (c) => c.json(services.tasks.update(taskId(c), await parseBody(c, UpdateTaskInput), actorOf(c)))),
+    handle(async (c) => {
+      const id = taskId(c);
+      const input = await parseBody(c, UpdateTaskInput);
+      if (input.targetBranch) {
+        const projectId = input.projectId ?? services.tasks.summary(id).projectId;
+        await integrations.checkTargetBranch(projectId, input.targetBranch);
+      }
+      return c.json(services.tasks.update(id, input, actorOf(c), { byUser: byUser(c) }));
+    }),
   );
   app.delete(
     "/api/tasks/:id",
@@ -171,7 +183,9 @@ export function registerTaskRoutes(app: Hono, { services, integrations }: AppCon
     handle(async (c) => {
       const id = taskId(c);
       const input = await parseBody(c, SetDeliveryInput);
-      return c.json(await integrations.setEpicDelivery(id, input.delivery, actorOf(c)));
+      return c.json(
+        await integrations.setEpicDelivery(id, input.delivery, actorOf(c), { branch: input.branch, byUser: byUser(c) }),
+      );
     }),
   );
   app.get(

@@ -124,7 +124,7 @@ export function notMergeable(
   if (reviewPrsOn(services, task)) {
     // Every reviewer still in the loop must have reviewed this head and found nothing: one that failed or stopped
     // keeps it shut, so code never goes through unreviewed.
-    const at = taskPrReviewsAtHead(services, task, runs, link.id, snapshot.headOid);
+    const at = taskPrReviewsAtHead(services, task, runs, link);
     const several = at.reviewers.length > 1;
     const names = (list: typeof at.reviewers) =>
       list.map((r) => reviewerAtHeadLabel(r) ?? `reviewer ${r.slot.id}`).join(", ");

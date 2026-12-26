@@ -139,6 +139,12 @@ export const MachineCapability = z.enum([
   "folderRemotes",
   /** `POST /fleet/t3` answers `catalog`: its T3 Code's models, for the board's model pickers (`T3ModelCatalog`). */
   "t3Catalog",
+  /**
+   * Work it is sent for a task starts from the task's target branch, says so to the agent and is reviewed against it
+   * (`taskTarget`, docs/features/github-prs.md#target-branches). One without it takes such a task for one of the
+   * default branch, so it is sent none (`machineWait`).
+   */
+  "targetBranch",
 ]);
 export type MachineCapability = z.infer<typeof MachineCapability>;
 
@@ -634,6 +640,8 @@ export const Machine = z.object({
    * anything by itself; false means it needs an update. Null until it has answered.
    */
   runsSail: z.boolean().nullable(),
+  /** Whether it starts a task from its target branch (the `targetBranch` capability). Null until it has answered. */
+  knowsTargetBranches: z.boolean().nullable().optional(),
   /** The board's projects it has a folder for (ADR 0019), as it last said; null when it hasn't said, or needs none. */
   projectsSetUp: z.array(z.string()).nullable(),
   /** The zone its clock goes by, as it last said: its schedules are in it. Null when it hasn't said. */

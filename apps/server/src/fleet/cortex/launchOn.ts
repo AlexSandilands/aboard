@@ -15,6 +15,9 @@ import {
   type T3LaunchOptions,
   type TaskDetail,
   type TaskSummary,
+  needsUpdateForTarget,
+  isNamedTarget,
+  taskTarget,
 } from "@repo/contracts";
 import { defaultBranchOf } from "../../sail/worktrees.ts";
 import { AppError } from "../../errors.ts";
@@ -244,6 +247,10 @@ export function createLaunchHandOver(deps: {
       );
     }
     if (!held) checkFolder(task, machine);
+    const into = taskTarget(task);
+    if (isNamedTarget(into) && fleet.can(machine.id, "targetBranch") === false) {
+      throw new AppError("CONFLICT", needsUpdateForTarget(machine.name, into.branch));
+    }
     if (kind === "t3") {
       if (!held && fleet.can(machine.id, "launchHandOver") === false) {
         throw new AppError(
@@ -375,7 +382,6 @@ export function createLaunchHandOver(deps: {
       return target(taskId);
     },
     moveCheck,
-
     async t3Options(taskId, choice, moveTo) {
       check(taskId, "t3", moveTo);
       const machine = target(taskId, moveTo);
@@ -388,7 +394,6 @@ export function createLaunchHandOver(deps: {
         ...(choice ? { choice } : {}),
       })) as T3LaunchOptions;
     },
-
     async around(taskId, kind, actor, launch, validate, moveTo) {
       // Checked before `target`: once the first launch has handed the task over it no longer has one, and a second
       // session started there meanwhile would be left behind if the first fails and the task is taken back.
@@ -431,7 +436,6 @@ export function createLaunchHandOver(deps: {
         launching.delete(taskId);
       }
     },
-
     async choose(taskId, runOn, actor, place) {
       // Before the choice is saved: a change to the task meanwhile would fail the hand-over going on.
       assertFree(taskId);

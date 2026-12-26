@@ -82,6 +82,10 @@ export interface TaskRecord {
   delivery: EpicDelivery | null;
   /** An epic's integration branch while it uses integration delivery. */
   integrationBranch: string | null;
+  /** That branch was there already: the board didn't make it, so it never makes it again. */
+  integrationBranchAdopted: boolean;
+  /** The task's own target branch; null follows its epic, then its project (contracts taskTarget). */
+  targetBranch: string | null;
   /** When an integration epic was marked merged into the default branch by hand; null when not. */
   integrationMergedAt: string | null;
   /** Where the task was moved to on another machine, while this copy stays archived; null otherwise. */
@@ -163,6 +167,8 @@ interface TaskRow {
   suggested_reason: string | null;
   delivery: EpicDelivery | null;
   integration_branch: string | null;
+  integration_branch_adopted: number;
+  target_branch: string | null;
   integration_merged_at: string | null;
   moved_to_json: string | null;
   moved_from_json?: string | null;
@@ -217,6 +223,8 @@ const toRecord = (r: TaskRow): TaskRecord => ({
   suggestedModel: r.suggested_tier ? { tier: r.suggested_tier, reason: r.suggested_reason } : null,
   delivery: r.delivery,
   integrationBranch: r.integration_branch,
+  integrationBranchAdopted: r.integration_branch_adopted !== 0,
+  targetBranch: r.target_branch,
   integrationMergedAt: r.integration_merged_at,
   movedTo: parseMovedTo(r.moved_to_json),
   movedFrom: parseMovedFrom(r.moved_from_json ?? null),
@@ -267,6 +275,8 @@ const toRow = (t: TaskRecord): TaskRow => ({
   suggested_reason: t.suggestedModel?.reason ?? null,
   delivery: t.delivery,
   integration_branch: t.integrationBranch,
+  integration_branch_adopted: t.integrationBranchAdopted ? 1 : 0,
+  target_branch: t.targetBranch,
   integration_merged_at: t.integrationMergedAt,
   moved_to_json: t.movedTo ? JSON.stringify(t.movedTo) : null,
   moved_from_json: t.movedFrom ? JSON.stringify(t.movedFrom) : null,

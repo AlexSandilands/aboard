@@ -305,9 +305,9 @@ export interface RunnerRequest {
   kind?: "start" | "nudge";
   /**
    * Where a new session works. A new branch from `baseRef` (default: the default branch), or one based on an
-   * existing `branch` that the agent pushes to, e.g. a pull request's. Never the default branch. `prBase` is the branch
-   * the agent's pull request goes to when that isn't the default branch (an integration epic's): the session starts
-   * from origin's copy of it, and the workspace note says to open the pull request against it.
+   * existing `branch` that the agent pushes to, e.g. a pull request's. Never the default branch. `prBase` is the task's
+   * target branch when one is named (its own, its epic's or its project's, `taskTarget`): the session starts from
+   * origin's copy of it, and the workspace note says to open the pull request against it.
    */
   workspace?: {
     baseRef?: string | null;

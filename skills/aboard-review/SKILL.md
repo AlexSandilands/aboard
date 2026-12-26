@@ -12,8 +12,9 @@ job is to find what would make a careful maintainer send the change back, before
 
 1. The task: description, plan, plan context and step notes say what the change is meant to do.
 2. The diff of the current branch against where it forked, plus uncommitted work: find the fork point with
-   `git merge-base HEAD origin/HEAD` (fall back to `origin/main` or `main`), then run `git diff <that commit>`
-   and `git status`. Run them as separate commands; `$(...)` substitutions may need a permission you don't have.
+   `git merge-base HEAD <base>`, then run `git diff <that commit>` and `git status`. `<base>` is the branch your
+   instructions say the work goes into, as `origin/<branch>`; when they name none it is `origin/HEAD` (fall back to
+   `origin/main` or `main`). Run them as separate commands; `$(...)` substitutions may need a permission you don't have.
 3. Enough of the surrounding code to judge the change: callers, tests, and the project's own conventions
    (AGENTS.md, CLAUDE.md, CONTRIBUTING.md, linters' configs).
 4. For a UI task (it changes what the user sees, or has the `ui` label): the screenshots the author attached.

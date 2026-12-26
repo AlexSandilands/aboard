@@ -20,6 +20,9 @@ import {
   type StartSessionResult,
   type TaskBranch,
   type TaskSummary,
+  initialWhere,
+  taskTarget,
+  toSessionWorkspace,
 } from "@repo/contracts";
 import { AppError } from "../../errors.ts";
 import type { Services } from "../../services/types.ts";
@@ -97,6 +100,7 @@ export function createCustomHandoffLauncher(deps: {
     // A task with no worktree yet gets a new one, as its dialog would start in.
     const existing =
       handoff.workspace === "task_worktree" ? taskWorktree(await deps.taskBranches(task.id).catch(() => [])) : null;
+    const target = taskTarget(task).branch;
     const launch = await deps.launchThread(
       task.id,
       {
@@ -109,8 +113,8 @@ export function createCustomHandoffLauncher(deps: {
         ...(handoff.model === "inherit" ? {} : { modelChoice: handoff.model }),
         ...(handoff.workspace === "current" ? { workspace: { mode: "current" as const } } : {}),
         ...(existing ? { workspace: { mode: "existing_worktree" as const, ...existing } } : {}),
-        // A new worktree for an integration epic's task starts from origin's copy of the epic's branch.
-        ...(task.integrationBranch ? { baseRef: task.integrationBranch, startFromOrigin: true } : {}),
+        // A new worktree for a task with a target branch starts from origin's copy of it.
+        ...(target ? { baseRef: target, startFromOrigin: true } : {}),
       },
       actor,
     );
@@ -143,14 +147,9 @@ export function createCustomHandoffLauncher(deps: {
       const existing = handoff.workspace === "task_worktree" ? taskWorktree(options.taskBranches ?? []) : null;
       if (existing) workspace = { mode: "existing_worktree", ...existing };
       else {
-        // An integration epic's task starts from the epic's branch (origin's copy first), else the default branch.
-        const epic = task.integrationBranch;
-        const baseRef =
-          (epic &&
-            (options.branches.find((b) => b === `origin/${epic}`) ?? options.branches.find((b) => b === epic))) ||
-          options.defaultBaseRef;
-        if (!baseRef) throw new AppError("VALIDATION", "The project has no branch to start a worktree from");
-        workspace = { mode: "new_worktree", baseRef };
+        const made = toSessionWorkspace(initialWhere(options, taskTarget(task).branch));
+        if (!made) throw new AppError("VALIDATION", "The project has no branch to start a worktree from");
+        workspace = made;
       }
     }
     const { cliModel, cliEffort } = customHandoffModel(handoff, task, deps.services().settings.get());

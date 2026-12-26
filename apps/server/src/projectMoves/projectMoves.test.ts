@@ -213,6 +213,9 @@ describe("moving a project to another board", () => {
       const A = ctxOf(s, main);
       const { project, epic, task, other } = seed(A);
       const image = addImage(s, main, task.id);
+      A.services.projects.update(project.id, { targetBranch: "develop" });
+      A.services.tasks.update(other.id, { targetBranch: "release/2.1" }, "user");
+      A.services.tasks.setDelivery(epic.id, "integration", "checkout-v2", "user", { adopted: true, byUser: true });
       const stays = A.services.tasks.create({
         projectId: A.services.projects.general().id,
         title: "Shared session",
@@ -282,6 +285,12 @@ describe("moving a project to another board", () => {
       const there = B.services.tasks.detail(task.id);
       expect(there.parent?.id).toBe(epic.id);
       expect(there.labels).toEqual(["ui"]);
+      // What each goes into: its own target, the branch its epic took over, the project's default.
+      expect(there).toMatchObject({ integrationBranch: "checkout-v2", integrationBranchAdopted: true });
+      expect(B.services.tasks.detail(other.id)).toMatchObject({
+        targetBranch: "release/2.1",
+        projectTargetBranch: "develop",
+      });
       expect(there.phases[0]!.steps.map((step) => step.title)).toEqual(["Step one", "Step two"]);
       expect(count(B.db, "SELECT count(*) AS n FROM review_findings WHERE task_id = ?", task.id)).toBe(1);
       expect(count(B.db, "SELECT count(*) AS n FROM task_relations WHERE blocker_id = ?", task.id)).toBe(1);

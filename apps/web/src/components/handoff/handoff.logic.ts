@@ -261,37 +261,38 @@ export function refDisabledReason(ref: T3Ref, mode: WorkspaceMode, workspaceRoot
 }
 
 /**
- * The workspace the dialog opens with. A task of an integration epic starts in a new worktree from its epic's branch
- * (origin's copy when T3 lists it), since its pull request goes there; anything else follows T3's settings.
+ * The workspace the dialog opens with. A task with a target branch starts in a new worktree from it, since its pull
+ * request goes there: origin's copy, which T3 is asked for even when its list doesn't have it (it lists the first 100,
+ * as last fetched). Anything else follows T3's settings.
  */
 export function initialWorkspaceChoice(
   options: Pick<T3LaunchOptions, "isRepo" | "defaults"> & Partial<Pick<T3LaunchOptions, "refs">>,
-  integrationBranch: string | null = null,
+  base: string | null = null,
 ): WorkspaceChoice {
-  if (options.isRepo && integrationBranch) {
+  if (options.isRepo && base) {
     const refs = options.refs ?? [];
-    const ref =
-      refs.find((r) => r.isRemote && r.name === `origin/${integrationBranch}`) ??
-      refs.find((r) => !r.isRemote && r.name === integrationBranch);
-    if (ref) return { mode: "new_worktree", ref: ref.name };
+    const origin = `origin/${base}`;
+    const local =
+      !refs.some((r) => r.isRemote && r.name === origin) && refs.some((r) => !r.isRemote && r.name === base);
+    return { mode: "new_worktree", ref: local ? base : origin };
   }
   return { mode: options.isRepo && options.defaults.envMode === "worktree" ? "new_worktree" : "current", ref: null };
 }
 
 /**
- * Where a custom hand-off's dialog starts: the project's checkout, a new worktree (from the epic's branch for an
- * integration epic's task), or the task's own worktree. Null leaves the dialog's usual choice: a folder that isn't a
+ * Where a custom hand-off's dialog starts: the project's checkout, a new worktree (from the task's target
+ * branch when it has one), or the task's own worktree. Null leaves the dialog's usual choice: a folder that isn't a
  * repository, or a task with no worktree yet. `options` carry the task's worktrees on their refs (withTaskRefs).
  */
 export function presetWorkspaceChoice(
   options: Pick<T3LaunchOptions, "isRepo" | "defaults" | "refs" | "workspaceRoot" | "taskBranches">,
   workspace: CustomHandoffWorkspace,
-  integrationBranch: string | null = null,
+  base: string | null = null,
 ): WorkspaceChoice | null {
   if (!options.isRepo) return null;
   if (workspace === "current") return { mode: "current", ref: null };
   if (workspace === "new_worktree") {
-    const initial = initialWorkspaceChoice(options, integrationBranch);
+    const initial = initialWorkspaceChoice(options, base);
     return initial.mode === "new_worktree" ? initial : { mode: "new_worktree", ref: null };
   }
   // The first of the task's branches that runs in a worktree of its own, in picker order (open PRs first).
@@ -316,7 +317,8 @@ export interface Picks {
 export function initialPicks(
   options: T3LaunchOptions,
   subject: {
-    integrationBranch?: string | null;
+    /** The branch a new worktree starts from: the task's target, or the one a fix or a move works on. */
+    baseBranch?: string | null;
     fixBranch?: string | null;
     /** A custom hand-off's workspace, which the dialog opens on. */
     workspace?: CustomHandoffWorkspace | null;
@@ -329,10 +331,10 @@ export function initialPicks(
     options.providers.find((p) => p.instanceId === selection?.instanceId),
   );
   const preset = subject.workspace
-    ? presetWorkspaceChoice(options, subject.workspace, subject.integrationBranch ?? null)
+    ? presetWorkspaceChoice(options, subject.workspace, subject.baseBranch ?? null)
     : null;
   if (preset) return { selection, runtimeMode, choice: preset };
-  const initial = initialWorkspaceChoice(options, subject.integrationBranch ?? null);
+  const initial = initialWorkspaceChoice(options, subject.baseBranch ?? null);
   // A fix never starts in the user's own checkout, even when T3 lists no ref for the PR's branch.
   const choice: WorkspaceChoice =
     subject.fixBranch && options.isRepo && initial.mode !== "new_worktree"

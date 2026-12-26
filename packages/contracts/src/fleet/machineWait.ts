@@ -1,6 +1,7 @@
 import { machineT3Unavailable, type Machine } from "./fleet.ts";
 import { noProviderWorks } from "./machineReadiness.ts";
 import type { ProviderId } from "../providers/providers.ts";
+import { isNamedTarget, type TaskTarget } from "../delivery.ts";
 
 // Why a machine can't take a task now (docs/features/fleet.md#waiting-for-a-machine). On a cloud server a task set to
 // run on a machine runs there and nowhere else, so Sail, the board and the MCP tools all ask this one question before a
@@ -30,7 +31,7 @@ export type WaitMachine = Pick<
   Machine,
   "name" | "connection" | "logins" | "t3" | "readiness" | "runsSail" | "projectsSetUp"
 > &
-  Partial<Pick<Machine, "takesWork" | "id">>;
+  Partial<Pick<Machine, "takesWork" | "id" | "knowsTargetBranches">>;
 
 /** What machineWait reads of a project. */
 export interface WaitProject {
@@ -44,14 +45,20 @@ export interface WaitProject {
 export const otherMachinesFolder = (title: string): string =>
   `${title} is a folder on another machine, so its work runs only there`;
 
+/** Why a machine from before target branches gets no work on a task that has one: it would start it from the default. */
+export const needsUpdateForTarget = (name: string, branch: string | null): string =>
+  `${name} needs an update first: it doesn't know target branches, so it could start work for ${branch} from the wrong branch`;
+
 /**
  * Why `machine` can't start a task now, or null when it can. With `project`, also whether that project has a folder
- * there. What the machine hasn't said yet stops nothing: the hand-over asks it.
+ * there. With `target`, the target branch of the task it is for, also whether it would start from that branch. What the
+ * machine hasn't said yet stops nothing: the hand-over asks it.
  */
 export function machineWait(
   machine: WaitMachine,
   project: WaitProject | null,
   providersInUse?: readonly ProviderId[],
+  target?: TaskTarget | null,
 ): MachineWait | null {
   const { name } = machine;
   if (machine.takesWork === false) {
@@ -67,6 +74,9 @@ export function machineWait(
     return { reason: "offline", detail: `${name}'s credential was revoked; add it again from Add machine` };
   }
   if (machine.connection !== "connected") return { reason: "offline", detail: `${name} is offline` };
+  if (target && isNamedTarget(target) && machine.knowsTargetBranches === false) {
+    return { reason: "update", detail: needsUpdateForTarget(name, target.branch) };
+  }
   // A project keyed by a folder on a machine is set up there, by its runner, and nowhere else.
   if (project?.onMachine && machine.id !== undefined && machine.id !== project.onMachine.machineId) {
     return { reason: "not-set-up", detail: otherMachinesFolder(project.title) };

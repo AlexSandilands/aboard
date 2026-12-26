@@ -1825,6 +1825,21 @@ describe("Sail runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
       expect(launches[0]!.prompt).toContain("never merge a pull request");
     });
 
+    it("names the task's target branch, which may be the default branch by name", async () => {
+      const { h, task, launches, start } = setup({ t3: T3_UP });
+      h.services.tasks.update(task.id, { targetBranch: "develop" }, "user");
+      await start({ options: { runner: "t3" }, workspace: { prBase: "develop" } });
+      expect(launches[0]).toMatchObject({ baseRef: "develop", startFromOrigin: true });
+      expect(launches[0]!.prompt).toContain("against `develop`, the task's target branch");
+      expect(launches[0]!.prompt).toContain("never push to `main` or `develop`");
+      expect(launches[0]!.prompt).not.toContain("Sail merges it");
+
+      h.services.tasks.update(task.id, { targetBranch: "main" }, "user");
+      await start({ options: { runner: "t3" }, workspace: { prBase: "main" } });
+      expect(launches[1]).toMatchObject({ baseRef: "main", startFromOrigin: true });
+      expect(launches[1]!.prompt).toContain("never push to `main` and never merge");
+    });
+
     it("starts T3 from origin's copy of every base for a run on a machine (fromOrigin)", async () => {
       const { launches, start } = setup({ t3: T3_UP });
       // No base named: the default branch, from origin.

@@ -28,13 +28,36 @@ import { actsAsOwner, currentRequester, isOwner } from "./requester.ts";
 
 const fingerprint = (value: unknown): string => createHash("sha256").update(JSON.stringify(value)).digest("base64url");
 
-/** What the owner reads before saying yes, as one fingerprint: the title, the description and the plan, without its progress. */
+/**
+ * The branch somebody named for the task's work, for it alone or for its epic; null when it goes where the board decides or
+ * its project does, which the owner alone sets. An epic's own `epic/` branch isn't one: only the epic's pull request
+ * takes that work any further.
+ */
+const namedBranch = (repos: Repos, task: TaskRecord): string | null => {
+  if (task.targetBranch) return task.targetBranch;
+  const epic = task.parentId ? repos.tasks.getAny(task.parentId) : null;
+  return epic?.delivery === "integration" && epic.integrationBranchAdopted ? epic.integrationBranch : null;
+};
+
+/** Only when there is one, so that what was approved before targets existed still reads the same. */
+const branchPart = (branch: string | null): string[] => (branch === null ? [] : [`branch ${branch}`]);
+
+/**
+ * What the owner reads before saying yes, as one fingerprint: the title, the description, the plan without its progress,
+ * and the branch named for its work.
+ */
 export function contentOf(repos: Repos, task: TaskRecord): string {
   const steps = repos.plans.stepsFor([task.id]);
   const phases = repos.plans
     .phasesFor([task.id])
     .map((phase) => [phase.title, steps.filter((s) => s.phaseId === phase.id).map((s) => s.title)]);
-  return fingerprint([task.title, task.description ?? "", task.planContext ?? "", phases]);
+  return fingerprint([
+    task.title,
+    task.description ?? "",
+    task.planContext ?? "",
+    phases,
+    ...branchPart(namedBranch(repos, task)),
+  ]);
 }
 
 /**
@@ -117,7 +140,14 @@ export function versionOf(
   // A Trusted machine's task has one too: the owner's move into Planned sends it back, as their go.
   if (!isHeldBack(task)) return null;
   const plan = phases.map((phase) => [phase.title, phase.steps.map((s) => [s.title, s.notes ?? ""])]);
-  const text = [task.title, task.description ?? "", task.planContext ?? "", plan, task.projectId];
+  const text = [
+    task.title,
+    task.description ?? "",
+    task.planContext ?? "",
+    plan,
+    task.projectId,
+    ...branchPart(namedBranch(repos, task)),
+  ];
   // Apart, so that picking a machine while reading a task doesn't take over a text changed meanwhile (approvingFrom).
   return `${fingerprint(text).slice(0, TEXT_LENGTH)}.${fingerprint(machineFor(repos, task)).slice(0, MACHINE_LENGTH)}`;
 }
@@ -160,7 +190,7 @@ export interface ApprovalsService {
    */
   assertApproved(taskId: string): void;
   /**
-   * What an approval of the task covers as it is now (`contentOf`, and its project), on any board: a start built from the
+   * What an approval of the task covers as it is now (`contentOf`, its project and its target branch), on any board: a start built from the
    * task compares it before it is sent, so one built before a change goes nowhere, approved again or not. Throws
    * NOT_FOUND.
    */
@@ -441,7 +471,9 @@ export function createApprovalsService(
 
     contentNow(taskId) {
       const task = taskOf(taskId);
-      return `${contentOf(repos, task)}.${task.projectId}`;
+      // The project's default is the owner's to change, which cancels no approval; a start built before it still goes nowhere.
+      const branch = namedBranch(repos, task) ?? repos.projects.get(task.projectId)?.targetBranch ?? "";
+      return `${contentOf(repos, task)}.${task.projectId}.${branch}`;
     },
 
     assertApproved(taskId) {

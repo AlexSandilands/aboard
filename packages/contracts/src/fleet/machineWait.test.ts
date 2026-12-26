@@ -37,6 +37,17 @@ describe("why a machine can't take a task now", () => {
     expect(reasonOf(out)).toBe("signed-out");
   });
 
+  it("is its version for a task with a target branch it doesn't know of, and not before it has said", () => {
+    const wait = (branch: string | null, knowsTargetBranches: boolean | null, boardMade = false) =>
+      machineWait({ ...engine, knowsTargetBranches }, app, ["claude-code"], { branch, source: "epic", boardMade });
+    expect(wait("develop", false)).toMatchObject({ reason: "update", detail: expect.stringContaining("develop") });
+    expect(wait("develop", true)).toBeNull();
+    expect(wait("develop", null)).toBeNull();
+    expect(wait(null, false)).toBeNull();
+    // The board's own epic branches are older than target branches.
+    expect(wait("epic/4-checkout", false, true)).toBeNull();
+  });
+
   it("holds a task only when no provider in use works there", () => {
     const out = [{ name: "claude" as const, state: "logged-out" as const, detail: null }];
     const t3 = (state: NonNullable<WaitMachine["t3"]>["state"]) =>

@@ -117,7 +117,7 @@ const MERGE_TARGET_QUERY = `query PullRequestMergeTarget($owner: String!, $name:
     mergeCommitAllowed squashMergeAllowed rebaseMergeAllowed
     defaultBranchRef { name }
     pullRequest(number: $number) {
-      id state headRefOid baseRefName mergeStateStatus title number
+      id state headRefOid baseRefName baseRef { name } mergeStateStatus title number
       commits(last: ${SQUASH_COMMITS}) {
         totalCount
         nodes { commit { message parents { totalCount } } }
@@ -136,6 +136,8 @@ const MergeTargetData = z.object({
       state: z.string(),
       headRefOid: z.string(),
       baseRefName: z.string(),
+      // Null once the branch was deleted.
+      baseRef: z.object({ name: z.string() }).nullable(),
       mergeStateStatus: z.string().nullish(),
       title: z.string(),
       number: z.number(),
@@ -223,6 +225,29 @@ const EpicBranchData = z.object({
     // Null in an empty repository, which has no commit to start from.
     defaultBranchRef: z.object({ name: z.string(), target: z.object({ oid: z.string() }).nullish() }).nullish(),
     ref: z.object({ name: z.string() }).nullish(),
+  }),
+});
+// The picker's list, and whether a branch somebody named is there.
+const LIST_BRANCHES_LIMIT = 50;
+const BRANCHES_QUERY = `query Branches($owner: String!, $name: String!, $query: String) {
+  repository(owner: $owner, name: $name) {
+    defaultBranchRef { name }
+    refs(
+      refPrefix: "refs/heads/", query: $query, first: ${LIST_BRANCHES_LIMIT},
+      orderBy: { field: TAG_COMMIT_DATE, direction: DESC }
+    ) {
+      pageInfo { hasNextPage }
+      nodes { name }
+    }
+  }
+}`;
+const BranchesData = z.object({
+  repository: z.object({
+    defaultBranchRef: z.object({ name: z.string() }).nullish(),
+    refs: z.object({
+      pageInfo: z.object({ hasNextPage: z.boolean() }),
+      nodes: z.array(z.object({ name: z.string() }).nullable()),
+    }),
   }),
 });
 const CREATE_REF_MUTATION = `mutation CreateRef($input: CreateRefInput!) {
@@ -605,6 +630,7 @@ export function createGithubHost(
         state: state === "MERGED" ? "merged" : state === "CLOSED" ? "closed" : "open",
         headOid: pr.headRefOid,
         base: pr.baseRefName,
+        baseExists: pr.baseRef !== null,
         defaultBranch: defaultBranchRef?.name ?? null,
         mergeState: asMergeState(pr.mergeStateStatus),
         mergeMethods: allowedMergeMethods(parsed.repository),
@@ -869,6 +895,34 @@ export function createGithubHost(
           throw error;
         }
         return { ...found, created: true };
+      });
+    },
+    async findBranch(at, branch) {
+      await requireSignedIn(at.host);
+      const [owner, name] = splitRepo(at.repo);
+      return asAppError(async () => {
+        const parsed = EpicBranchData.safeParse(
+          await api.graphql(at, EPIC_BRANCH_QUERY, { owner, name, ref: `refs/heads/${branch}` }),
+        );
+        if (!parsed.success) throw new Error("GitHub returned an unexpected repository shape");
+        const { ref, defaultBranchRef } = parsed.data.repository;
+        return { exists: ref?.name === branch, defaultBranch: defaultBranchRef?.name ?? null };
+      });
+    },
+    async listBranches(at, query) {
+      await requireSignedIn(at.host);
+      const [owner, name] = splitRepo(at.repo);
+      return asAppError(async () => {
+        const parsed = BranchesData.safeParse(
+          await api.graphql(at, BRANCHES_QUERY, { owner, name, query: query.trim() || null }),
+        );
+        if (!parsed.success) throw new Error("GitHub returned an unexpected repository shape");
+        const { refs, defaultBranchRef } = parsed.data.repository;
+        return {
+          defaultBranch: defaultBranchRef?.name ?? null,
+          branches: refs.nodes.flatMap((node) => (node ? [node.name] : [])),
+          more: refs.pageInfo.hasNextPage,
+        };
       });
     },
     async setPrBody(ref, body) {

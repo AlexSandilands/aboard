@@ -34,6 +34,8 @@ import {
   type ResolvedModel,
   type TaskSummary,
   type T3ThreadRef,
+  taskTarget,
+  type TargetSource,
 } from "@repo/contracts";
 import { defaultRunGit, type RunGit } from "../integrations/backup/backup.ts";
 import { notInstalled } from "../integrations/agents/userMcp.ts";
@@ -180,18 +182,26 @@ interface Hold {
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
-const SAFETY = (defaultBranch: string | null) =>
-  `Never force-push, never push to ${defaultBranch ? `\`${defaultBranch}\`` : "the default branch"} and never merge a pull request; ` +
+const SAFETY = (defaultBranch: string | null, prBase?: string | null) =>
+  `Never force-push, never push to ${defaultBranch ? `\`${defaultBranch}\`` : "the default branch"}` +
+  `${prBase && prBase !== defaultBranch ? ` or \`${prBase}\`` : ""} and never merge a pull request; ` +
   "fix conflicts with a merge, not a rebase.";
 
-/** Where the agent's pull request goes when it isn't the default branch: an integration epic's branch. */
-const prBaseNote = (prBase: string | null | undefined) =>
-  prBase
-    ? ` Open your pull request against \`${prBase}\`, the epic's integration branch (\`gh pr create --base ${prBase}\`), not the default branch; Sail merges it there once it is reviewed and green.`
-    : "";
+/** Where the agent's pull request goes when a branch was named for it: the task's target (`taskTarget`), or its epic's. */
+const prBaseNote = (prBase: string | null | undefined, source: TargetSource) =>
+  prBase && source !== "epic"
+    ? ` Open your pull request against \`${prBase}\`, ${source === "project" ? "which this project's work goes into" : "the task's target branch"} (\`gh pr create --base ${prBase}\`).`
+    : prBase
+      ? ` Open your pull request against \`${prBase}\`, the epic's integration branch (\`gh pr create --base ${prBase}\`), not the default branch; Sail merges it there once it is reviewed and green.`
+      : "";
 
 /** What a headless agent is told about where it works and how its work leaves the worktree. */
-export function headlessWorkspaceNote(worktree: Worktree, readOnly: boolean, prBase?: string | null): string {
+export function headlessWorkspaceNote(
+  worktree: Worktree,
+  readOnly: boolean,
+  prBase?: string | null,
+  source: TargetSource = "epic",
+): string {
   // The board links this session itself, under the run's name (an agent linking it again would rename it).
   const where = `You are running unattended as ${BRAND.name} Sail, in a git worktree made for this run (${worktree.path}) on branch \`${worktree.branch}\`. Sail tracks this session on the task itself, so don't link it yourself.`;
   if (readOnly) return `${where} Don't edit files, commit or push.`;
@@ -203,7 +213,7 @@ export function headlessWorkspaceNote(worktree: Worktree, readOnly: boolean, prB
     worktree.pushTo === worktree.branch
       ? `Commit there and push with \`git push -u origin ${worktree.branch}\`.`
       : `Commit there and push to the pull request's branch with \`git push origin HEAD:${worktree.pushTo}\`.`;
-  return `${where} ${push}${prBaseNote(prBase)} ${SAFETY(worktree.defaultBranch)}`;
+  return `${where} ${push}${prBaseNote(prBase, source)} ${SAFETY(worktree.defaultBranch, prBase)}`;
 }
 
 /**
@@ -216,13 +226,18 @@ export function folderWorkspaceNote(folder: string, readOnly: boolean): string {
 }
 
 /** The same for a T3 thread, which gets its worktree from T3. */
-export function t3WorkspaceNote(branch: string | null, defaultBranch: string | null, prBase?: string | null): string {
+export function t3WorkspaceNote(
+  branch: string | null,
+  defaultBranch: string | null,
+  prBase?: string | null,
+  source: TargetSource = "epic",
+): string {
   const push = branch
     ? `Your worktree starts from the pull request's branch \`${branch}\`; push your commits to it with \`git push origin HEAD:${branch}\`. `
     : prBase
-      ? `Your worktree starts from \`${prBase}\`.${prBaseNote(prBase)} `
+      ? `Your worktree starts from \`${prBase}\`.${prBaseNote(prBase, source)} `
       : "";
-  return `You were started by ${BRAND.name} Sail. ${push}${SAFETY(defaultBranch)}`;
+  return `You were started by ${BRAND.name} Sail. ${push}${SAFETY(defaultBranch, prBase)}`;
 }
 
 export function createSailRunner(deps: {
@@ -551,12 +566,12 @@ export function createSailRunner(deps: {
     if (!project.workspaceRoot && !project.t3ProjectId) {
       throw new Error(`${project.title} has neither a workspace folder nor a T3 project to start a thread in`);
     }
-    const defaultBranch = await checkBranch(project.workspaceRoot, branch ?? prBase);
+    const defaultBranch = await checkBranch(project.workspaceRoot, branch);
     const choice = taskOperationChoice(task, request.operation);
     const model = t3Model(request, task, options, choice && "t3" in choice ? choice.t3 : null);
     if (model.before) update({ detail: model.before });
     const launchInput = (): TaskThreadInput => ({
-      prompt: `${request.prompt}\n\n${t3WorkspaceNote(branch, defaultBranch, prBase)}`,
+      prompt: `${request.prompt}\n\n${t3WorkspaceNote(branch, defaultBranch, prBase, taskTarget(task).source)}`,
       commandId: runCommandId(request.run.id),
       ...(request.label ? { title: sailSessionName(request.label, task) } : {}),
       work: true,
@@ -926,6 +941,7 @@ export function createSailRunner(deps: {
       taskNumber: taskNumberValue(task),
       runId: request.run.id,
       baseRef: request.workspace?.prBase || request.workspace?.baseRef,
+      prBase: request.workspace?.prBase,
       baseFromOrigin: Boolean(request.workspace?.prBase) || Boolean(request.workspace?.fromOrigin),
       branch: request.workspace?.branch,
       // A reviewer can't push, so it may read the default branch too.
@@ -955,7 +971,7 @@ export function createSailRunner(deps: {
       update,
       {
         cwd: worktree.path,
-        prompt: `${request.prompt}\n\n${headlessWorkspaceNote(worktree, readOnly, request.workspace?.branch ? null : request.workspace?.prBase)}`,
+        prompt: `${request.prompt}\n\n${headlessWorkspaceNote(worktree, readOnly, request.workspace?.branch ? null : request.workspace?.prBase, taskTarget(task).source)}`,
         defaultBranch: worktree.defaultBranch,
         pushGuard: worktree.pushGuard,
         pushTo: worktree.pushTo,

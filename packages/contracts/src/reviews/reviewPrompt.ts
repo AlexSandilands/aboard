@@ -3,6 +3,7 @@ import { BRAND } from "../brand.ts";
 import { onBoardServer, RUN_MCP_NAME } from "../access/connectors.ts";
 import { REVIEW_PR_STEP } from "./reviews.ts";
 import type { TaskSummary } from "../schemas.ts";
+import { taskTarget, type TargetFields } from "../delivery.ts";
 
 /**
  * Body of the board's built-in review skill. `skills/aboard-review/SKILL.md` ships the same text with
@@ -18,8 +19,9 @@ job is to find what would make a careful maintainer send the change back, before
 
 1. The task: description, plan, plan context and step notes say what the change is meant to do.
 2. The diff of the current branch against where it forked, plus uncommitted work: find the fork point with
-   \`git merge-base HEAD origin/HEAD\` (fall back to \`origin/main\` or \`main\`), then run \`git diff <that commit>\`
-   and \`git status\`. Run them as separate commands; \`$(...)\` substitutions may need a permission you don't have.
+   \`git merge-base HEAD <base>\`, then run \`git diff <that commit>\` and \`git status\`. \`<base>\` is the branch your
+   instructions say the work goes into, as \`origin/<branch>\`; when they name none it is \`origin/HEAD\` (fall back to
+   \`origin/main\` or \`main\`). Run them as separate commands; \`$(...)\` substitutions may need a permission you don't have.
 3. Enough of the surrounding code to judge the change: callers, tests, and the project's own conventions
    (AGENTS.md, CLAUDE.md, CONTRIBUTING.md, linters' configs).
 4. For a UI task (it changes what the user sees, or has the \`ui\` label): the screenshots the author attached.
@@ -128,7 +130,7 @@ One problem per finding, with every place it occurs: a short title, the file and
 and a concrete suggestion. Be specific enough that someone can act on it without asking you.
 `;
 
-type TaskRef = Pick<TaskSummary, "number" | "title">;
+type TaskRef = Pick<TaskSummary, "number" | "title"> & TargetFields;
 
 /**
  * The review skill as a prompt gives it, resolved by the server from the chosen skill's name: the built-in one, one
@@ -173,6 +175,12 @@ const skillLines = (skill: ReviewBriefSkill): string[] => {
   }
 };
 
+/** What a task's review is read against: origin's copy of the branch its work goes into; null for the default branch. */
+export const reviewBase = (task: TargetFields): string | null => {
+  const { branch } = taskTarget(task);
+  return branch && `origin/${branch}`;
+};
+
 /** What the reviewer subagent (or the board's headless reviewer) is given. Read-only: it records, never edits. */
 export function reviewerBrief({
   task,
@@ -181,11 +189,18 @@ export function reviewerBrief({
   mcpName = RUN_MCP_NAME,
 }: Pick<ReviewPromptInput, "task" | "round" | "skill" | "mcpName">): string {
   const ref = `"${taskLabel(task)}"`;
+  const base = reviewBase(task);
   return [
     `Review task ${taskLabel(task)} "${task.title}" from the ${BRAND.id} task board. This is review round ${round}.`,
     "",
     `- Call get_task(${ref}) ${onBoardServer(mcpName)} for what the change should do and for earlier rounds' findings and resolutions.`,
     "- Review the changes on the current branch, including uncommitted work. Don't edit any files.",
+    // The chosen skill may be the user's own and say the default branch: the task's target wins.
+    ...(base
+      ? [
+          `- This work goes into \`${taskTarget(task).branch}\`: read the diff from \`git merge-base HEAD ${base}\`, whatever branch the skill below compares with.`,
+        ]
+      : []),
     `- Record your result with submit_review(task: ${ref}, round: ${round}, summary, headSha: output of \`git rev-parse HEAD\`, findings: [{severity, title, file, line, body, suggestion}]). Submit an empty findings list if the change is clean.`,
     "- Then reply with one short paragraph: the number of findings by severity.",
     "",

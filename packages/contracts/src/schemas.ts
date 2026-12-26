@@ -11,6 +11,7 @@ import {
   TerminalSetting,
 } from "./providers/agentSessions.ts";
 import { ApprovingVersion, CameFrom, TaskGate } from "./access/approvals.ts";
+import { MAX_BRANCH_NAME } from "./delivery.ts";
 import { MachineName } from "./backup.ts";
 import { ModelChoice } from "./providers/modelProfiles.ts";
 import { TaskUsage } from "./usage.ts";
@@ -192,6 +193,11 @@ export const Project = z.object({
   planSkill: PlanSkillRef.nullable(),
   /** Where its tasks run unless a task says otherwise: a connected machine's id; null or `here` for this machine. */
   runOn: z.string().nullable().optional(),
+  /**
+   * The branch its tasks start from and go into unless a task or its epic says otherwise (taskTarget); null (or absent)
+   * for the repository's default branch. Only the owner sets it.
+   */
+  targetBranch: z.string().nullable().optional(),
   /**
    * What the project needs on a machine, checked there (projectChecks.ts); null until an agent proposed checks or the
    * user added one. Written only through `PUT /api/projects/:id/checklist`.
@@ -821,6 +827,12 @@ export const TaskSummary = z.object({
    * branch, which the task starts from and opens its pull request against. Null otherwise.
    */
   integrationBranch: z.string().nullable(),
+  /** That branch was there already and isn't the board's, which never makes it again or deletes it. */
+  integrationBranchAdopted: z.boolean().optional(),
+  /** The task's own target branch; null (or absent) follows its epic, then its project. Read it with `taskTarget`. */
+  targetBranch: z.string().nullable().optional(),
+  /** Its project's default target branch, so that a task alone says where it goes; null (or absent) for none. */
+  projectTargetBranch: z.string().nullable().optional(),
   /** Set once the task was reassigned to another machine with work pushed; null or absent otherwise. */
   workingBranch: WorkingBranch.nullable().optional(),
   /** An integration epic's merge into the default branch; null for anything else. */
@@ -946,6 +958,19 @@ export type BoardEvent = z.infer<typeof BoardEvent>;
 
 // ── Inputs ───────────────────────────────────────────────────────────────
 
+/** A branch somebody names for work to go into: its spelling is checked on the server (`branchNameProblem`). */
+export const TargetBranchName = z.string().trim().min(1).max(MAX_BRANCH_NAME);
+
+/** `GET /api/projects/:id/branches`: the branches of a project's repository, for the picker, as its git host has them now. */
+export const ProjectBranches = z.object({
+  defaultBranch: z.string().nullable(),
+  /** Those whose name has the search in it, the default branch included. */
+  branches: z.array(z.string()),
+  /** Whether there are more than were read. */
+  more: z.boolean(),
+});
+export type ProjectBranches = z.infer<typeof ProjectBranches>;
+
 export const PlanStepInput = z.object({
   /** Existing step id — when present in set_plan, the step keeps its status/timestamps. */
   id: z.string().optional(),
@@ -1021,6 +1046,8 @@ export const UpdateProjectInput = z.object({
    * machine, a cloud board's); null for this machine.
    */
   runOn: z.string().trim().min(1).max(200).nullable().optional(),
+  /** The default target branch of its tasks, one that exists on its git host; null for the repository's default branch. */
+  targetBranch: TargetBranchName.nullable().optional(),
 });
 export type UpdateProjectInput = z.infer<typeof UpdateProjectInput>;
 
@@ -1058,6 +1085,8 @@ export const CreateTaskInput = z
     autoMerge: z.boolean().nullable().optional(),
     /** True puts the task in the priority lane. Defaults to false. */
     priority: z.boolean().optional(),
+    /** The branch the task starts from and goes into, which exists already; null or omitted follows its epic, then its project. */
+    targetBranch: TargetBranchName.nullable().optional(),
     /** True makes a manual task, which needs no plan and which agents and Sail leave alone. Defaults to false. */
     manual: z.boolean().optional(),
     /** Tasks that block this one (uuid, "#42" or "42"). */
@@ -1105,6 +1134,8 @@ export const UpdateTaskInput = z.object({
   autoMerge: z.boolean().nullable().optional(),
   /** True puts the task in the priority lane above every project; false takes it out. */
   priority: z.boolean().optional(),
+  /** As on create; null follows its epic, then its project. Only the user changes it once the task has started. */
+  targetBranch: TargetBranchName.nullable().optional(),
   /** True makes it a manual task, clearing its Sail and auto-merge flags; false makes it a code task again. */
   manual: z.boolean().optional(),
   /** null clears it. */
@@ -1127,7 +1158,14 @@ export const UpdateTaskInput = z.object({
 });
 export type UpdateTaskInput = z.infer<typeof UpdateTaskInput>;
 
-export const SetDeliveryInput = z.object({ delivery: EpicDelivery });
+export const SetDeliveryInput = z.object({
+  delivery: EpicDelivery,
+  /**
+   * With `integration`: a branch that exists already, used as it is; null for one the board makes,
+   * `epic/<number>-<title>`. Left out keeps the branch the epic has, or makes one.
+   */
+  branch: TargetBranchName.nullable().optional(),
+});
 export type SetDeliveryInput = z.infer<typeof SetDeliveryInput>;
 
 export const MoveTaskInput = z.object({

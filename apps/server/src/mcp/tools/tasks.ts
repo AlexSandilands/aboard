@@ -32,12 +32,14 @@ import {
   priorityField,
   dueDateField,
   blockedByField,
+  deliveryBranchField,
   deliveryField,
   epicField,
   generalField,
   hasProjectRef,
   labelsField,
   suggestedModelField,
+  targetBranchField,
   planFromArgs,
   planInputFields,
   projectFields,
@@ -126,6 +128,12 @@ function newTaskMachine(ctx: AppContext, args: { machine?: string | undefined; m
   return machineRef(ctx, args.machine, { any: true });
 }
 
+function assertDeliveryBranch(args: { delivery?: string | undefined; deliveryBranch?: string | undefined }): void {
+  if (args.deliveryBranch && args.delivery !== "integration") {
+    throw new AppError("VALIDATION", 'deliveryBranch goes with delivery: "integration", on an epic.');
+  }
+}
+
 /**
  * Task lifecycle tools: add_to_backlog, create_task, create_epic, move_task, close_task, update_task,
  * add_note, request_attention.
@@ -170,6 +178,7 @@ export const registerTaskTools: ToolRegistrar = (server, tc) => {
         sail: sailField.optional(),
         autoMerge: autoMergeField.optional(),
         priority: priorityField.optional(),
+        targetBranch: targetBranchField.optional(),
         manual: manualField.optional(),
         machine: machineField.optional(),
         t3Thread: (direct ? t3ThreadFieldOnCortex : t3ThreadField).optional(),
@@ -182,6 +191,7 @@ export const registerTaskTools: ToolRegistrar = (server, tc) => {
         requireWritingProject(args);
         const runOn = newTaskMachine(ctx, args);
         const { project, created } = writingProject(services, args, passedOn);
+        if (args.targetBranch) await ctx.integrations.checkTargetBranch(project.id, args.targetBranch);
         const { links, note } = await linkInputs({ services, ctx, passedOn }, args);
         const task = services.tasks.create({
           projectId: project.id,
@@ -194,6 +204,7 @@ export const registerTaskTools: ToolRegistrar = (server, tc) => {
           ...(args.sail ? { sail: sailValue(args.sail) } : {}),
           ...(args.autoMerge ? { autoMerge: sailValue(args.autoMerge) } : {}),
           ...(args.priority ? { priority: true } : {}),
+          ...(args.targetBranch ? { targetBranch: args.targetBranch } : {}),
           ...(args.manual ? { manual: true } : {}),
           ...(args.cameFrom ? { cameFrom: args.cameFrom } : {}),
           actor: actor(args.actor),
@@ -240,6 +251,7 @@ export const registerTaskTools: ToolRegistrar = (server, tc) => {
         sail: sailField.optional(),
         autoMerge: autoMergeField.optional(),
         priority: priorityField.optional(),
+        targetBranch: targetBranchField.optional(),
         manual: manualField.optional(),
         machine: machineField.optional(),
         t3Thread: (direct ? t3ThreadFieldOnCortex : t3ThreadField).optional(),
@@ -260,6 +272,7 @@ export const registerTaskTools: ToolRegistrar = (server, tc) => {
         }
         const runOn = newTaskMachine(ctx, args);
         const { project, created } = writingProject(services, args, passedOn);
+        if (args.targetBranch) await ctx.integrations.checkTargetBranch(project.id, args.targetBranch);
         const { links, note } = await linkInputs({ services, ctx, passedOn }, args);
         const task = services.tasks.create({
           projectId: project.id,
@@ -274,6 +287,7 @@ export const registerTaskTools: ToolRegistrar = (server, tc) => {
           ...(args.sail ? { sail: sailValue(args.sail) } : {}),
           ...(args.autoMerge ? { autoMerge: sailValue(args.autoMerge) } : {}),
           ...(args.priority ? { priority: true } : {}),
+          ...(args.targetBranch ? { targetBranch: args.targetBranch } : {}),
           ...(args.manual ? { manual: true } : {}),
           ...(args.cameFrom ? { cameFrom: args.cameFrom } : {}),
           actor: actor(args.actor),
@@ -313,12 +327,14 @@ export const registerTaskTools: ToolRegistrar = (server, tc) => {
         labels: labelsField.optional(),
         t3Thread: (direct ? t3ThreadFieldOnCortex : t3ThreadField).optional(),
         delivery: deliveryField.optional(),
+        deliveryBranch: deliveryBranchField.optional(),
         actor: actorField,
       },
     },
     (args) =>
       run(async () => {
         requireProjectRef(args);
+        assertDeliveryBranch(args);
         const { project, created } = services.projects.resolveOrCreate(projectRef(args, passedOn));
         // Check every task first, so a bad reference doesn't leave a half-filled epic behind.
         const children = (args.tasks ?? []).map((ref) => services.tasks.summary(services.tasks.resolveId(ref)));
@@ -354,7 +370,9 @@ export const registerTaskTools: ToolRegistrar = (server, tc) => {
         const headline = `${newProjectNotice(project, created, "this epic")}Created epic ${taskLabel(epic)} in ${project.title}${added}.${note}`;
         if (args.delivery) {
           try {
-            await ctx.integrations.setEpicDelivery(epic.id, args.delivery, actor(args.actor));
+            await ctx.integrations.setEpicDelivery(epic.id, args.delivery, actor(args.actor), {
+              branch: args.deliveryBranch,
+            });
           } catch (error) {
             // The epic exists either way; say why its delivery didn't change rather than fail the whole call.
             const why = error instanceof AppError ? error.message : String(error);
@@ -515,9 +533,10 @@ export const registerTaskTools: ToolRegistrar = (server, tc) => {
     {
       title: "Update task fields",
       description:
-        "Edit a task's title, description, plan context, labels, suggested model, reviewer model, Sail or auto-merge flag, due date, manual flag, the machine it runs on, or archive/unarchive it. " +
-        "The Sail flag lets the board start the task by itself, and the auto-merge flag lets merge_task_pr (or " +
-        "Sail's Merge ready PRs, when its Into main is on) merge its PR into the default branch, so set either only after the user has said so, dueDate (YYYY-MM-DD, null clears it) only when the user gives a date, and machine only when the user names one. To move the task to a different " +
+        "Edit a task's title, description, plan context, labels, suggested model, reviewer model, Sail or auto-merge flag, target branch, due date, manual flag, the machine it runs on, or archive/unarchive it. " +
+        "The Sail flag lets the board start the task by itself, and the auto-merge flag lets merge_task_pr or " +
+        "Sail's Merge ready PRs merge its PR into its target branch (the default branch only where the user has " +
+        "switched on Into main, for Sail), so set either only after the user has said so, dueDate (YYYY-MM-DD, null clears it) only when the user gives a date, and machine only when the user names one. To move the task to a different " +
         "project pass moveToProjectId, moveToWorkspacePath or moveToRepository (the target project must already exist); that takes " +
         "it out of its epic unless you also pass an epic there. Pass epic to put the task in an epic (or move it " +
         "to another), or epic: null to take it out. Pass addBlockedBy / removeBlockedBy to set or clear the tasks " +
@@ -569,6 +588,10 @@ export const registerTaskTools: ToolRegistrar = (server, tc) => {
         sail: sailField.optional(),
         autoMerge: autoMergeField.optional(),
         priority: priorityField.optional(),
+        targetBranch: targetBranchField
+          .nullable()
+          .optional()
+          .describe(`${targetBranchField.description} null follows the epic, then the project.`),
         manual: manualField.optional(),
         machine: machineField
           .nullable()
@@ -581,6 +604,7 @@ export const registerTaskTools: ToolRegistrar = (server, tc) => {
         addBlockedBy: blockedByField.optional().describe("Tasks to add as blockers of this one."),
         removeBlockedBy: blockedByField.optional().describe("Blockers to remove; one that isn't a blocker is ignored."),
         delivery: deliveryField.optional().describe(`Epics only. ${deliveryField.description}`),
+        deliveryBranch: deliveryBranchField.optional(),
         actor: actorField,
       },
     },
@@ -590,6 +614,7 @@ export const registerTaskTools: ToolRegistrar = (server, tc) => {
         if (args.delivery !== undefined && services.tasks.summary(id).kind !== "epic") {
           throw new AppError("VALIDATION", "delivery is set on an epic, not on a task: pass the epic.");
         }
+        assertDeliveryBranch(args);
         const runOn = args.machine == null ? args.machine : machineRef(ctx, args.machine, { any: true });
         const moveRef = {
           projectId: args.moveToProjectId,
@@ -599,6 +624,12 @@ export const registerTaskTools: ToolRegistrar = (server, tc) => {
         const projectId = hasProjectRef(moveRef)
           ? services.projects.resolve(projectRef(moveRef, passedOn), { autoCreate: false }).id
           : undefined;
+        if (args.targetBranch) {
+          await ctx.integrations.checkTargetBranch(
+            projectId ?? services.tasks.summary(id).projectId,
+            args.targetBranch,
+          );
+        }
         const task = services.tasks.update(
           id,
           {
@@ -622,6 +653,7 @@ export const registerTaskTools: ToolRegistrar = (server, tc) => {
             ...(args.sail !== undefined ? { sail: sailValue(args.sail) } : {}),
             ...(args.autoMerge !== undefined ? { autoMerge: sailValue(args.autoMerge) } : {}),
             ...(args.priority !== undefined ? { priority: args.priority } : {}),
+            ...(args.targetBranch !== undefined ? { targetBranch: args.targetBranch } : {}),
             ...(args.manual !== undefined ? { manual: args.manual } : {}),
             ...(args.dueDate !== undefined ? { dueDate: args.dueDate } : {}),
             ...(args.epic !== undefined ? { epicId: args.epic } : {}),
@@ -634,7 +666,9 @@ export const registerTaskTools: ToolRegistrar = (server, tc) => {
         // when it starts, or when the user picks it in the panel.
         if (runOn !== undefined) services.tasks.setRunOn(id, runOn, actor(args.actor));
         // After the other fields, so a refused switch (git, or tasks already started) leaves them saved and says why.
-        if (args.delivery !== undefined) await ctx.integrations.setEpicDelivery(id, args.delivery, actor(args.actor));
+        if (args.delivery !== undefined) {
+          await ctx.integrations.setEpicDelivery(id, args.delivery, actor(args.actor), { branch: args.deliveryBranch });
+        }
         // Labels usually arrive after the plan is saved, so this is when a new ui label can ask for the capture step.
         return taskResult(ctx, task.id, `Updated ${taskLabel(task)}.`, {
           passedOn,

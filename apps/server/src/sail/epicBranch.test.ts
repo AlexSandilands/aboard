@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { defaultRunGit } from "../integrations/backup/backup.ts";
 import { createGitFixture, git } from "../test/gitRepo.ts";
-import { ensureEpicBranch } from "./epicBranch.ts";
+import { ensureEpicBranch, goneFromOrigin } from "./epicBranch.ts";
 import { createWorktree } from "./worktrees.ts";
 
 // Real git processes are slow on the Windows CI runner.
@@ -22,6 +22,17 @@ describe("an epic's integration branch", { timeout: 30_000 }, () => {
 
     const again = await ensureEpicBranch(defaultRunGit, repo.checkout, "epic/4-checkout");
     expect(again.created).toBe(false);
+  });
+
+  it("is told gone only when origin says so, not by this clone's old copy or an origin out of reach", async () => {
+    git(repo.checkout, "push", "--quiet", "origin", "main:develop");
+    git(repo.checkout, "fetch", "--quiet", "origin");
+    expect(await goneFromOrigin(defaultRunGit, repo.checkout, "develop")).toBe(false);
+    git(repo.origin, "update-ref", "-d", "refs/heads/develop");
+    expect(git(repo.checkout, "rev-parse", "origin/develop")).toBeTruthy();
+    expect(await goneFromOrigin(defaultRunGit, repo.checkout, "develop")).toBe(true);
+    git(repo.checkout, "remote", "set-url", "origin", `${repo.origin}-elsewhere`);
+    expect(await goneFromOrigin(defaultRunGit, repo.checkout, "develop")).toBe(false);
   });
 
   it("refuses the default branch and option-like names", async () => {

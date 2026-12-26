@@ -68,7 +68,8 @@ function seed() {
   );
   repos.holds.delete(a.id);
   // The reviewer model overrides, so every round trip below carries both columns.
-  s.projects.update(project.id, { reviewModel: { tier: "standard" } });
+  s.projects.update(project.id, { reviewModel: { tier: "standard" }, targetBranch: "develop" });
+  s.tasks.update(a.id, { targetBranch: "release/2.1" }, "user");
   s.tasks.update(a.id, { reviewModel: { provider: "claude-code", model: "claude-opus-5-5" } }, "agent");
   s.labels.setColor("ui", 120);
   // A recurring rule remembers the task it last made, so it must come back after the tasks.
@@ -352,6 +353,13 @@ describe("restore", { timeout: DISK_TEST_TIMEOUT }, () => {
       expect(restored.prepare("SELECT delivery, integration_branch FROM tasks WHERE kind = 'epic'").all()).toEqual([
         { delivery: "integration", integration_branch: "epic/4-checkout" },
       ]);
+      // And the target branches, a task's own and its project's.
+      expect(restored.prepare("SELECT target_branch FROM tasks WHERE id = ?").get(a.id)).toEqual({
+        target_branch: "release/2.1",
+      });
+      expect(restored.prepare("SELECT target_branch FROM projects WHERE title = 'Alpha'").get()).toEqual({
+        target_branch: "develop",
+      });
       expect(restored.prepare("SELECT snapshot_json FROM task_links").all()).toEqual(
         expect.arrayContaining([{ snapshot_json: null }]),
       );
@@ -525,6 +533,12 @@ describe("restore", { timeout: DISK_TEST_TIMEOUT }, () => {
     const dbPath = join(tempDir(), "data.sqlite");
     restoreBoard(dbPath, {
       ...dump,
+      // Nor were there target branches then.
+      projects: dump.projects.map(({ target_branch: _tb, ...project }) => project),
+      tasks: dump.tasks.map((bundle) => {
+        const { target_branch: _tb, integration_branch_adopted: _ia, ...task } = bundle.task;
+        return { ...bundle, task };
+      }),
       settings,
       sail_settings,
       manifest: {
@@ -611,6 +625,7 @@ describe("restore", { timeout: DISK_TEST_TIMEOUT }, () => {
           machine_folder: _mf,
           machine_folder_key: _mk,
           machine_folder_remote: _mr,
+          target_branch: _tb,
           ...project
         }) => project,
       ),
@@ -631,6 +646,8 @@ describe("restore", { timeout: DISK_TEST_TIMEOUT }, () => {
           delivery: _d,
           integration_branch: _b,
           integration_merged_at: _im,
+          integration_branch_adopted: _ia,
+          target_branch: _tb,
           moved_to_json: _mt,
           deleted_at: _del,
           run_on: _ron,

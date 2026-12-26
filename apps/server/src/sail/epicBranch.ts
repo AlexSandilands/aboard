@@ -16,6 +16,18 @@ const gitError = (what: string, result: { stderr: string; stdout: string }) =>
   new Error(`${what}: ${(result.stderr || result.stdout).trim().slice(0, 300) || "git failed"}`);
 
 /**
+ * Whether origin has no such branch any more, asked of origin itself: a clone keeps its copy of a deleted branch, and a
+ * worktree would start from that. False when origin can't be asked, as a worktree is made offline too.
+ */
+export async function goneFromOrigin(runGit: RunGit, repo: string, branch: string): Promise<boolean> {
+  const asked = await runGit(["ls-remote", "--exit-code", "--heads", "origin", `refs/heads/${branch}`], repo).catch(
+    () => null,
+  );
+  // --exit-code answers 2 for "no matching refs", and git's own 128 for an origin that can't be reached.
+  return asked?.code === 2;
+}
+
+/**
  * Makes sure `branch` exists on origin, creating it from origin's default branch and pushing it when it doesn't. Never
  * the default branch itself, and never anything but a new ref: an existing branch is used as it is, not reset.
  */

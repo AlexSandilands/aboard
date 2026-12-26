@@ -257,12 +257,12 @@ describe("initial picks", () => {
     expect(initialPicks({ ...options, isRepo: false }, { fixBranch: "feat/x" }, false).choice.mode).toBe("current");
   });
 
-  it("starts a task's worktree from its integration branch when T3 lists it", () => {
+  it("starts a task's worktree from its target branch", () => {
     const withBranch = {
       ...options,
       refs: [...options.refs, { ...options.refs[1]!, name: "epic/1", isDefault: false }],
     };
-    expect(initialPicks(withBranch, { integrationBranch: "epic/1" }, false).choice).toEqual({
+    expect(initialPicks(withBranch, { baseBranch: "epic/1" }, false).choice).toEqual({
       mode: "new_worktree",
       ref: "epic/1",
     });

@@ -1,4 +1,10 @@
-import { SAIL_START_PLANNED, SAIL_TASK_SESSIONS, type MachinePick, type MachineWait } from "@repo/contracts";
+import {
+  SAIL_START_PLANNED,
+  SAIL_TASK_SESSIONS,
+  taskTarget,
+  type MachinePick,
+  type MachineWait,
+} from "@repo/contracts";
 import { MachineWaitError, type Runner, type RunnerRequest } from "../../sail/types.ts";
 import { taskRunsOn } from "../../services/machines/runOn.ts";
 import type { Services } from "../../services/types.ts";
@@ -74,6 +80,17 @@ export async function handOverAtStart(
   return { machineId, machineName };
 }
 
+/** Why the machine can't take the task now, from what it last said: its project and target branch count. */
+function taskWait(
+  services: Services,
+  fleet: Pick<FleetIntegration, "waitFor">,
+  taskId: string,
+  machineId: string,
+): MachineWait | null {
+  const task = services.tasks.summary(taskId);
+  return fleet.waitFor(machineId, services.projects.get(task.projectId), undefined, taskTarget(task));
+}
+
 /**
  * Whether the machine a task is set to run on can take it now: what a cloud server's Start planned asks first
  * (cloudPlacement). False with no machine, and for one that hasn't said which projects it has yet, since a hand-over
@@ -85,8 +102,7 @@ export function canTakeNow(services: Services, fleet: PickFleet, taskId: string)
   // On Any machine: whether some machine can take it now.
   if (!machineId && any) return pickFor(services, fleet, taskId, new Date()).machineId !== null;
   if (!machineId) return false;
-  const project = services.projects.get(services.tasks.summary(taskId).projectId);
-  if (fleet.waitFor(machineId, project) !== null || fleet.can(machineId, "sail") === null) return false;
+  if (taskWait(services, fleet, taskId, machineId) !== null || fleet.can(machineId, "sail") === null) return false;
   const choosesFolders = fleet.can(machineId, "checkouts") !== false && !fleet.clonesProjects(machineId);
   return !choosesFolders || fleet.checkouts(machineId) !== null;
 }
@@ -99,8 +115,7 @@ export async function waitAfterFailure(
   machineId: string,
 ): Promise<MachineWait | null> {
   await fleet.refresh(machineId);
-  const project = services.projects.get(services.tasks.summary(taskId).projectId);
-  return fleet.waitFor(machineId, project);
+  return taskWait(services, fleet, taskId, machineId);
 }
 
 /**

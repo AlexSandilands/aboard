@@ -26,6 +26,7 @@ import {
   parsePlanMarkdown,
   selfLinkLookups,
   SUGGESTED_MODEL_REASON_MAX,
+  TargetBranchName,
   type Project,
   type TaskDetail,
   type LogbookEntry,
@@ -196,11 +197,24 @@ export const sailField = z
 export const autoMergeField = z
   .enum(["default", "on", "off"])
   .describe(
-    "Whether this task's pull request may be merged into the default branch without the user once it is reviewed and " +
-      "green: by merge_task_pr, or by Sail's Merge ready PRs where the user has switched on its Into main. " +
+    "Whether this task's pull request may be merged into its target branch without the user once it is reviewed and " +
+      "green: by merge_task_pr, or by Sail's Merge ready PRs, which merges into the default branch only where the user " +
+      "has also switched on its Into main. " +
       "on: allow it. default and off: it never merges, and the user merges it. Set it only when the user has said so; " +
       "ask first, never on your own.",
   );
+
+export const targetBranchField = TargetBranchName.describe(
+  "The branch the task starts from and its pull request goes into, when that isn't where its epic or its project already " +
+    "sends it (get_task's Target line says where that is). It must exist on the git host: the board makes none for a task. Set it when " +
+    "the user names one, or while planning when the work belongs on a branch that already exists; it isn't for the task's own new " +
+    "branch, nor for another open task's (use blockedBy). Once the task has started only the user can change it, on the board.",
+);
+
+export const deliveryBranchField = TargetBranchName.describe(
+  "With delivery integration: a branch that already exists to deliver the epic through, instead of one the board " +
+    "makes. The board uses it as it is and never deletes it. Not the default branch. Set it only when the user has named it.",
+);
 
 export const dueDateField = DueDate.describe(
   "The due date as YYYY-MM-DD, with no time or timezone. Set it only when the user gives you a date; never invent one. " +

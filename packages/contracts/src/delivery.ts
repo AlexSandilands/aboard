@@ -14,6 +14,54 @@ export function epicBranchName(epic: { number: number; title: string }): string 
   return `${EPIC_BRANCH_PREFIX}${epic.number}${slug ? `-${slug}` : ""}`;
 }
 
+/** The longest branch name taken: past it a ref no longer fits a file name on every system. */
+export const MAX_BRANCH_NAME = 200;
+
+/** What decided a task's target branch, in the order they are asked. */
+export type TargetSource = "task" | "epic" | "project" | "repository";
+
+export interface TaskTarget {
+  /** The branch; null for the repository's default, whose name only the git host knows for sure. */
+  branch: string | null;
+  source: TargetSource;
+  /** The board made the branch (`epic/…`), so it may make it again when it is gone. Any other has to exist already. */
+  boardMade: boolean;
+}
+
+/** What taskTarget reads of a task. Partial, as a prompt or a menu may know only part of one; what is missing isn't set. */
+export type TargetFields = Partial<
+  Pick<
+    TaskSummary,
+    "kind" | "manual" | "targetBranch" | "integrationBranch" | "integrationBranchAdopted" | "projectTargetBranch"
+  >
+>;
+
+/**
+ * The branch a task starts from, is reviewed against and goes into, and what decided it: its own target, else its epic's
+ * branch, else its project's default, else the repository's default branch. The one place that decides: everything
+ * that starts, reviews, completes or merges a task asks here (docs/features/github-prs.md#target-branches).
+ */
+export function taskTarget(task: TargetFields): TaskTarget {
+  // An epic has no work of its own, and nothing starts on a manual task.
+  if (task.kind !== "epic" && !task.manual) {
+    if (task.targetBranch) return { branch: task.targetBranch, source: "task", boardMade: false };
+    if (task.integrationBranch) {
+      return { branch: task.integrationBranch, source: "epic", boardMade: !task.integrationBranchAdopted };
+    }
+    if (task.projectTargetBranch) return { branch: task.projectTargetBranch, source: "project", boardMade: false };
+  }
+  return { branch: null, source: "repository", boardMade: false };
+}
+
+/** Whether a task's work goes into a branch somebody named, which has to exist and which no older runner knows of. */
+export const isNamedTarget = (target: TaskTarget): boolean => target.branch !== null && !target.boardMade;
+
+/** The branches others' work goes into, which are never the task's own though its links may name them. */
+export const basesOf = (task: TargetFields): Array<string | null> => [
+  task.integrationBranch ?? null,
+  taskTarget(task).branch,
+];
+
 type ChildLike = Pick<TaskSummary, "id" | "number" | "status" | "resolution" | "archivedAt" | "blockedBy">;
 
 /**

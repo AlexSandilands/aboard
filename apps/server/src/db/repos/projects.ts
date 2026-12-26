@@ -27,6 +27,7 @@ interface ProjectRow {
   review_model_json: string | null;
   plan_skill_json: string | null;
   run_on: string | null;
+  target_branch: string | null;
   checklist_json: string | null;
   position: string;
   collapsed: number;
@@ -51,6 +52,7 @@ const toProject = (r: ProjectRow): Project => ({
   reviewModel: overrideValue(parseModelChoice(parseJson(r.review_model_json))),
   planSkill: parseJson<PlanSkillRef>(r.plan_skill_json),
   runOn: r.run_on,
+  targetBranch: r.target_branch,
   // A check that no longer keeps the rules is left out rather than the whole list (readChecklist).
   checklist: readChecklist(parseJson(r.checklist_json)),
   position: r.position,
@@ -76,6 +78,7 @@ const toRow = (p: Project): ProjectRow => ({
   review_model_json: overrideValue(p.reviewModel) ? JSON.stringify(p.reviewModel) : null,
   plan_skill_json: p.planSkill ? JSON.stringify(p.planSkill) : null,
   run_on: p.runOn ?? null,
+  target_branch: p.targetBranch ?? null,
   checklist_json: p.checklist ? JSON.stringify(p.checklist) : null,
   position: p.position,
   collapsed: p.collapsed ? 1 : 0,

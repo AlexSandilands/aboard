@@ -27,6 +27,17 @@ describe("review prompts", () => {
     expect(own).not.toContain("# Local review");
   });
 
+  it("names the branch the work goes into, whatever the skill compares with", () => {
+    const brief = (over: object) =>
+      reviewerBrief({ task: { ...task, ...over }, round: 1, skill: { source: "board", name: "mine", body: "x" } });
+    expect(brief({})).not.toContain("This work goes into");
+    expect(brief({ targetBranch: "develop" })).toContain(
+      "This work goes into `develop`: read the diff from `git merge-base HEAD origin/develop`",
+    );
+    expect(brief({ integrationBranch: "epic/3-x" })).toContain("git merge-base HEAD origin/epic/3-x");
+    expect(brief({ projectTargetBranch: "next" })).toContain("git merge-base HEAD origin/next");
+  });
+
   it("tells the implementer to leave a Needs a person finding to the user, in the loop and after a board round", () => {
     const loop = reviewLoopInstructions({ task, round: 1, cycleRound: 1, maxRounds: 3, skill: { source: "builtin" } });
     const fix = reviewFixInstructions({ task, round: 1, cycleRound: 1, maxRounds: 3 });

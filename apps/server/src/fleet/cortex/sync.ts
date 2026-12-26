@@ -42,6 +42,7 @@ import {
   type TaskStatus,
   type TaskSummary,
   handsOverAtLaunch,
+  taskTarget,
 } from "@repo/contracts";
 import type { EventBus } from "../../bus.ts";
 import { mergedHeadsOf } from "../../sail/worktrees.ts";
@@ -606,10 +607,12 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
     if (!connectedTo(machineId)) throw new AppError("CONFLICT", `${machine.name} isn't connected`);
     // Nor in a project the machine has no folder for: the user chooses it there first (ADR 0019).
     const project = services().projects.get(task.projectId);
-    const wait = deps.fleet.waitFor?.(machineId, project);
+    const wait = deps.fleet.waitFor?.(machineId, project, undefined, taskTarget(task));
     if (wait?.reason === "not-set-up") {
       throw new AppError("CONFLICT", `${wait.detail}: choose its folder there under Settings › Projects`);
     }
+    // From before target branches: it would start the task from the default branch.
+    if (wait?.reason === "update") throw new AppError("CONFLICT", wait.detail);
     // A project made by machine and folder has no repository, so the check above doesn't see it: what the machine said
     // of the folder does, as Run on asks it.
     services().projects.machineChoice(task.projectId, machineId);
@@ -1085,13 +1088,11 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
     stopOn,
     moveFrom,
     handingOver: (taskId) => handing.has(taskId),
-
     async handOver(taskId, machineId, actor, opts = {}) {
       const detail = handOverOne(taskId, machineId, actor, opts);
       logPlaced(detail, opts.forRun);
       return detail;
     },
-
     async pullBack(taskId, opts, actor) {
       const hold = services().holds.get(taskId);
       const task = services().tasks.summary(taskId);
@@ -1122,15 +1123,10 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
       logInfo(log, "fleet", `pulled ${taskLabel(task)} back from ${machine.name} to run here`);
       return services().tasks.detail(taskId);
     },
-
     handBackFinished,
-
     release: (taskId, opts, actor) => release(taskId, opts, actor),
-
     pump,
-
     ask: (machineId, method, params, over) => answer(machineId, method, params, over),
-
     owed: (machineId) => {
       const s = services();
       const losses = s.holds.toGiveUp(machineId).flatMap((taskId) => {
@@ -1154,26 +1150,21 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
       ];
       return [...losses, ...stops];
     },
-
     setToolCaller(call) {
       callTool = call;
     },
-
     setRunCaller(call) {
       callRun = call;
     },
-
     start() {
       if (started) return;
       started = true;
       deps.contact?.start();
       startLoops();
     },
-
     beforeReadOnly() {
       deps.contact?.saveUptime();
     },
-
     stop() {
       started = false;
       deps.contact?.stop();

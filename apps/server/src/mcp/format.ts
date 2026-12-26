@@ -362,6 +362,9 @@ export function eventText(event: LogbookEntry): string {
           ? `delivery set to the integration branch ${str("branch") ?? ""}`.trimEnd()
           : "delivery set to pull requests to main";
       break;
+    case "target_changed":
+      what = str("to") ? `target branch set to ${str("to")}` : `target branch ${str("from") ?? ""} taken off`;
+      break;
     case "integration_marked_merged":
       what = `marked ${str("branch") ?? "the integration branch"} as merged into the default branch`;
       break;

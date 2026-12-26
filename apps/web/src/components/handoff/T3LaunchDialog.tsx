@@ -20,6 +20,7 @@ import {
   type T3ModelSelection,
   type T3ThreadRef,
   type TaskSummary,
+  taskTarget,
 } from "@repo/contracts";
 import { boardUrl } from "~/lib/boardAddress";
 import { pastedMcpName } from "~/lib/serverRole";
@@ -84,7 +85,7 @@ interface LaunchSubject {
   successDescription: string;
   copyPrompt: () => void;
   /** An integration epic's branch, which the task's worktree starts from by default. */
-  integrationBranch?: string | null;
+  baseBranch?: string | null;
   /** A PR's branch the thread works on ("Fix in →"): the worktree starts from it, and the dialog says when it doesn't. */
   fixBranch?: string | null;
   /** A custom hand-off's workspace, which the dialog opens on. */
@@ -237,7 +238,7 @@ function TaskLaunchContent({
         initialPlan: false,
         successDescription: `${taskLabel(task)} is linked to the new thread, which works on ${fix.branch}.`,
         copyPrompt: () => copyPrompt(fix.prompt, "fix prompt"),
-        integrationBranch: fix.branch,
+        baseBranch: fix.branch,
         fixBranch: fix.branch,
       }
     : preset
@@ -249,7 +250,7 @@ function TaskLaunchContent({
           initialPlan: false,
           successDescription: `${taskLabel(task)} is linked to the new thread.`,
           copyPrompt: () => copyPrompt(renderCustomHandoffPrompt(preset, task, boardUrl(), pastedMcpName()), "prompt"),
-          integrationBranch: task.integrationBranch,
+          baseBranch: taskTarget(task).branch,
           workspace: preset.workspace,
           handoffName: preset.name,
         }
@@ -270,8 +271,8 @@ function TaskLaunchContent({
           initialPlan: defaultHandoffMode(task) === "plan",
           successDescription: `${taskLabel(task)} is linked to the new thread.`,
           copyPrompt: () => copyHandoffPrompt(task, defaultHandoffMode(task), modelSettings, epicBranch),
-          // A follow-up starts where the code is: the epic's branch while it's only there, else the default branch.
-          integrationBranch: epic ? null : followup ? epicBranch : task.integrationBranch,
+          // A follow-up starts where the code is: the branch it merged into while it's only there, else the default branch.
+          baseBranch: followup ? epicBranch : taskTarget(task).branch,
         };
   const subject: LaunchSubject = { ...base, ...where };
   const starter: Starter = {
@@ -372,7 +373,7 @@ function Composer({
     [loaded, fixing, moveBranch],
   );
   const subjectFor = useMemo(
-    () => (moveBranch ? { ...subject, integrationBranch: moveBranch } : subject),
+    () => (moveBranch ? { ...subject, baseBranch: moveBranch } : subject),
     [subject, moveBranch],
   );
   const [planWithMe, setPlanWithMe] = useState(subject.initialPlan);

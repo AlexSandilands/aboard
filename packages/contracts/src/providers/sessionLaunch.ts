@@ -142,19 +142,20 @@ export type SessionWhere =
   | { mode: "current" };
 
 /**
- * A new worktree when the folder is a repository, else the checkout itself. The worktree starts from the task's
- * integration branch when its epic has one (origin's copy first, as the T3 dialog does), else the default branch.
+ * A new worktree when the folder is a repository, else the checkout itself. The worktree starts from `base`, the task's
+ * target branch (origin's copy first, as the T3 dialog does), else from the default branch. A base this folder hasn't
+ * fetched yet is asked for all the same: the machine fetches before it makes the worktree, and says so if origin has
+ * none, where the default branch would be the wrong place to start.
  */
 export function initialWhere(
   options: Pick<SessionLaunchOptions, "isRepo" | "defaultBaseRef"> & Partial<Pick<SessionLaunchOptions, "branches">>,
-  integrationBranch: string | null = null,
+  base: string | null = null,
 ): SessionWhere {
   if (!options.isRepo) return { mode: "current" };
   const branches = options.branches ?? [];
-  const epicRef = integrationBranch
-    ? (branches.find((b) => b === `origin/${integrationBranch}`) ?? branches.find((b) => b === integrationBranch))
-    : undefined;
-  return { mode: "new_worktree", baseRef: epicRef ?? options.defaultBaseRef };
+  if (!base) return { mode: "new_worktree", baseRef: options.defaultBaseRef };
+  const origin = `origin/${base}`;
+  return { mode: "new_worktree", baseRef: !branches.includes(origin) && branches.includes(base) ? base : origin };
 }
 
 /** The workspace to send, or null while a worktree has no branch to start from. */

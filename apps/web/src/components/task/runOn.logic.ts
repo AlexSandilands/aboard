@@ -27,13 +27,16 @@ import {
   type RunOnSource,
   type SetRunOnInput,
   type TaskSummary,
+  taskTarget,
+  type TargetFields,
 } from "@repo/contracts";
 
 // Where a task runs, as the card, the task panel and the hand-off window show it
 // (docs/features/fleet.md#choosing-the-machine).
 
 export type RunOnTask = Pick<TaskSummary, "kind" | "manual" | "archivedAt" | "status" | "runOn" | "hold"> &
-  Partial<Pick<TaskSummary, "ranOn" | "gate" | "epicRunOn" | "machinePick">>;
+  Partial<Pick<TaskSummary, "ranOn" | "gate" | "epicRunOn" | "machinePick">> &
+  TargetFields;
 type RunOnProject = Pick<Project, "workspaceRoot" | "runOn"> & Partial<Pick<Project, "repository" | "onMachine">>;
 
 /**
@@ -170,7 +173,9 @@ export function machineNeed(
   if (placement.state === "any" || (placement.state === "will" && placement.picked)) return null;
   if (placement.state === "will") {
     const machine = machines.find((m) => m.id === placement.machine.id);
-    const wait = machine ? machineWait(machine, { repository: null, ...project }, providersInUse) : null;
+    const wait = machine
+      ? machineWait(machine, { repository: null, ...project }, providersInUse, taskTarget(task))
+      : null;
     if (!wait) return null;
     return {
       kind: "waiting",
@@ -973,7 +978,9 @@ export function stuckPrHandOver(
   if (task.kind === "epic" || task.manual || task.archivedAt || task.status === "done") return null;
   if (!task.attention.some((a) => STUCK_PR_FLAGS.has(a.kind))) return null;
   const ready = machines.filter(
-    (m) => m.connection === "connected" && !machineWait(m, { repository: null, ...project }, providersInUse),
+    (m) =>
+      m.connection === "connected" &&
+      !machineWait(m, { repository: null, ...project }, providersInUse, taskTarget(task)),
   );
   const { machineId } = resolveRunOn(
     task.runOn,

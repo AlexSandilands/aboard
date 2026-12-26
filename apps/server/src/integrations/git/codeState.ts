@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
-import type { TaskCodeState, TaskSummary } from "@repo/contracts";
+import type { TaskCodeState, TaskSummary, TargetFields } from "@repo/contracts";
 import type { RunGit } from "../backup/backup.ts";
 import { canonicalPath } from "../../sail/worktrees.ts";
 import { parseWorktrees, taskBranches, type GitWorktree } from "./taskBranches.ts";
@@ -22,7 +22,7 @@ function gitAbout(root: string, worktrees: readonly string[]): boolean {
 }
 
 export async function taskCodeState(input: {
-  task: Pick<TaskSummary, "links" | "integrationBranch" | "workingBranch">;
+  task: Pick<TaskSummary, "links" | "workingBranch"> & TargetFields;
   /** The project's checkout on this machine; null when it has none (then nothing here can be unpushed). */
   root: string | null;
   defaultBranch: string | null;

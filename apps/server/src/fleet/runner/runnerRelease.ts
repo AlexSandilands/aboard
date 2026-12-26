@@ -11,6 +11,7 @@ import {
   type TaskCodeState,
   type TaskLink,
   type TaskSummary,
+  basesOf,
 } from "@repo/contracts";
 import {
   canonicalPath,
@@ -238,7 +239,7 @@ export function createRunnerRelease(deps: {
       worktrees: [...worktrees].filter((path) => !taken(path)),
       root,
       branches: found.filter((b) => !b.inactive && !newerBranches.has(b.name)).map((b) => b.name),
-      never: [defaultBranch, task.integrationBranch].filter((name): name is string => !!name),
+      never: [defaultBranch, ...basesOf(task)].filter((name): name is string => !!name),
       mergedHeads: mergedHeadsOf(task.links),
       // No task number: GitHub would link it to an issue of its own.
       commitMessage: `wip: what ${machine} had left`,
