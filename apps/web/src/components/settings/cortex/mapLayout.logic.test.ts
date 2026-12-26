@@ -4,7 +4,9 @@ import {
   BOX,
   type Camera,
   cameraFor,
-  HOME,
+  type Drawn,
+  homeFor,
+  roomFor,
   zoomLimits,
   clearStretches,
   constellation,
@@ -14,9 +16,9 @@ import {
   narrowed,
   nearestSpot,
   nextStop,
+  type Size,
   type Spot,
   tabStop,
-  keepMiddle,
 } from "./mapLayout.logic";
 
 const CARD_HALF_HEIGHT = 26;
@@ -192,33 +194,65 @@ describe("the keyboard on the map", () => {
   });
 });
 
-describe("the camera when the map's room changes", () => {
-  const [wide, narrow] = [
-    { width: 1000, height: 520 },
-    { width: 700, height: 420 },
-  ];
-
-  it("stays at the start, and keeps its zoom and what is in the middle elsewhere", () => {
-    expect(keepMiddle({ k: 1, x: 0, y: 0 }, wide, narrow)).toEqual({ k: 1, x: 0, y: 0 });
-    // The point a fifth of the way along and down is in the middle, before and after.
-    const seen = { k: 3, x: 500 - 200 * 3, y: 260 - 104 * 3 };
-    const after = keepMiddle(seen, wide, narrow);
-    expect(after.k).toBe(3);
-    expect((350 - after.x) / 3).toBeCloseTo(140);
-    expect((210 - after.y) / 3).toBeCloseTo(84);
-  });
-
-  /** The map of `count` machines with what the user chose, as it is drawn. */
-  const map = (count: number, of = "working ") => {
+describe("the camera when the map is drawn again", () => {
+  /** The map of `count` machines with what the user chose, as it is drawn: on the page, or in a large view of it. */
+  const map = (
+    count: number,
+    { of = "working ", width = 1000, view }: { of?: string; width?: number; view?: Size } = {},
+  ) => {
     const cards = count <= CARDS_UP_TO;
-    const layout = cards ? narrowed(count, 1000) : constellation(count, 1000);
-    return { is: { of, width: 1000, height: layout.height }, zoom: zoomLimits(layout, cards) };
+    const layout = cards ? narrowed(count, width) : constellation(count, width);
+    const seen = view ?? { width, height: layout.height };
+    const home = homeFor(layout, seen, cards);
+    const is: Drawn = { of, map: layout, view: seen, home };
+    return { is, zoom: zoomLimits(layout, cards, home.k) };
   };
   /** What part of the map, along and down, is in the middle of the view. */
-  const middle = ({ k, x, y }: Camera, { width, height }: { width: number; height: number }) => [
-    (width / 2 - x) / k / width,
-    (height / 2 - y) / k / height,
+  const middle = ({ k, x, y }: Camera, { map: l, view }: Drawn) => [
+    (view.width / 2 - x) / k / l.width,
+    (view.height / 2 - y) / k / l.height,
   ];
+  const start = { k: 1, x: 0, y: 0 };
+  const close = (a: Camera, b: Camera) => {
+    expect(a.k).toBeCloseTo(b.k);
+    expect(a.x).toBeCloseTo(b.x);
+    expect(a.y).toBeCloseTo(b.y);
+  };
+
+  it("starts with all of the map, which on the page is as big as its room", () => {
+    expect(map(40).is.home).toEqual(start);
+    // Half as big again at most, for cards, and in the middle.
+    const { map: l, home } = map(3, { view: { width: 2400, height: 1300 } }).is;
+    expect(home).toEqual({ k: 1.5, x: (2400 - 1500) / 2, y: (1300 - l.height * 1.5) / 2 });
+  });
+
+  it("stays at the start, and keeps its zoom and what is in the middle elsewhere", () => {
+    const [wide, narrow] = [map(40), map(40, { width: 700 })];
+    close(cameraFor(start, wide.is, narrow.is, narrow.zoom), start);
+    const seen = { k: 3, x: 500 - 200 * 3, y: 260 - 104 * 3 };
+    const after = cameraFor(seen, wide.is, narrow.is, narrow.zoom);
+    expect(after.k).toBe(3);
+    middle(after, narrow.is).forEach((at, i) => expect(at).toBeCloseTo(middle(seen, wide.is)[i]!));
+  });
+
+  it("opens large and closes again where it was, at the start, moved and as far in as it goes", () => {
+    for (const count of [3, 40, 200]) {
+      for (const view of [
+        { width: 1280, height: 750 },
+        { width: 2560, height: 1390 },
+        { width: 800, height: 1000 },
+      ]) {
+        const [page, large] = [map(count), map(count, { view })];
+        close(cameraFor(start, page.is, large.is, large.zoom), large.is.home);
+        for (const k of [1, page.zoom.max]) {
+          const seen = { k, x: 500 - 430 * k, y: 200 - 260 * k };
+          const opened = cameraFor(seen, page.is, large.is, large.zoom);
+          middle(opened, large.is).forEach((at, i) => expect(at).toBeCloseTo(middle(seen, page.is)[i]!));
+          close(cameraFor(opened, large.is, page.is, page.zoom), seen);
+        }
+      }
+    }
+  });
 
   it("keeps its place as the last machine more than fits as cards goes, and as one comes", () => {
     const [lights, cards] = [map(CARDS_UP_TO + 1), map(CARDS_UP_TO)];
@@ -236,11 +270,25 @@ describe("the camera when the map's room changes", () => {
     expect(back.k).toBe(inCards.k);
     expect(middle(back, lights.is)[0]).toBeCloseTo(along!);
     expect(middle(back, lights.is)[1]).toBeCloseTo(down!);
-    expect(cameraFor(HOME, lights.is, cards.is, cards.zoom)).toEqual(HOME);
   });
 
   it("starts over when the user chooses to see something else", () => {
-    const [working, all] = [map(12), map(12, "")];
-    expect(cameraFor({ k: 3, x: -400, y: -200 }, working.is, all.is, all.zoom)).toEqual(HOME);
+    const [working, all] = [map(12), map(12, { of: "" })];
+    expect(cameraFor({ k: 3, x: -400, y: -200 }, working.is, all.is, all.zoom)).toEqual(start);
+  });
+});
+
+describe("the room of a phone's map", () => {
+  it("has the phone's shape, and is wide enough for cards that don't touch", () => {
+    const phone = { width: 390, height: 720 };
+    const room = roomFor(phone);
+    expect(room.width / room.height).toBeCloseTo(phone.width / phone.height, 2);
+    for (let count = 1; count <= CARDS_UP_TO; count++) {
+      const l = fan(count, room.width, true, room.height);
+      expect(faults(l, room.width)).toEqual([]);
+      expect(l.height).toBe(room.height);
+    }
+    // On its side it is as tall as the map needs, and the camera takes it all in.
+    expect(roomFor({ width: 800, height: 340 })).toEqual({ width: 800, height: 420 });
   });
 });

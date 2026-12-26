@@ -3,7 +3,15 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { drawCore, rgbOf } from "./drawCore";
 import { isWorking, type MachineView } from "./machines.logic";
-import { boxed, type Camera, clearStretches, curveTo, type MapLayout, type Stretch } from "./mapLayout.logic";
+import {
+  boxed,
+  type Camera,
+  clearStretches,
+  curveTo,
+  type MapLayout,
+  type Size,
+  type Stretch,
+} from "./mapLayout.logic";
 
 const noise = (i: number, salt: number) => {
   const v = Math.sin(i * 12.9898 + salt * 78.233) * 43758.5453;
@@ -37,6 +45,8 @@ const wrap = (v: number, size: number) => ((v % size) + size) % size;
 
 interface Scene {
   layout: MapLayout;
+  /** The room it is seen in. */
+  frame: Size;
   machines: readonly MachineView[];
   lit: readonly boolean[];
   cards: boolean;
@@ -135,7 +145,7 @@ export function useMapSky(
     };
 
     const draw = (ms: number) => {
-      const { layout: l, machines: all, lit: on, cards: few, focus: at } = now.current;
+      const { layout: l, frame: room, machines: all, lit: on, cards: few, focus: at } = now.current;
       const { k, x: px, y: py } = camRef.current;
       const t = ms / 1000;
       if (ms - read > 1000 || ms < read) {
@@ -151,8 +161,7 @@ export function useMapSky(
         read = ms;
       }
       const ratio = Math.min(2, devicePixelRatio || 1);
-      const w = host.clientWidth;
-      const h = l.height;
+      const { width: w, height: h } = room;
       if (canvas.width !== Math.round(w * ratio) || canvas.height !== Math.round(h * ratio)) {
         canvas.width = Math.round(w * ratio);
         canvas.height = Math.round(h * ratio);

@@ -1,6 +1,6 @@
 // The Cortex map: Cortex as the fixture in the middle, its machines around it. Drag to move, zoom in, and a light turns
 // into the machine's box. What moves means something: light runs along a line while agents are working there.
-import { MaximizeIcon, MinusIcon, PlusIcon } from "lucide-react";
+import { FocusIcon, Maximize2Icon, MinusIcon, PlusIcon } from "lucide-react";
 import {
   type Dispatch,
   type KeyboardEvent,
@@ -10,6 +10,7 @@ import {
   type SetStateAction,
   useCallback,
   useEffect,
+  useEffectEvent,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -20,7 +21,16 @@ import { cn } from "~/lib/utils";
 import { MachineTile, Orb, STATUS_DOT } from "./look";
 import type { MachineSearch } from "./MachineSearch";
 import { CARDS_UP_TO, chosenOnMap, CORTEX, matches, type CortexHome, type MachineView } from "./machines.logic";
-import { constellation, fan, type MapLayout, narrowed as few, nearestSpot, nextStop, tabStop } from "./mapLayout.logic";
+import {
+  constellation,
+  fan,
+  type MapLayout,
+  narrowed as few,
+  nearestSpot,
+  nextStop,
+  type Size,
+  tabStop,
+} from "./mapLayout.logic";
 import { type Level, useMapCamera } from "./useMapCamera";
 import { orbScale, useMapSky } from "./useMapSky";
 
@@ -34,8 +44,15 @@ const at = (x: number, y: number, grows = false) => ({
 export interface CortexMapProps {
   machines: readonly MachineView[];
   home: CortexHome;
-  /** The room the map has. */
+  /** The room it is laid out for; as tall as it needs where that isn't said. */
   width: number;
+  height?: number;
+  /** The large map's room, which it is seen in instead of its own. */
+  view: Size | null;
+  /** How much of the right of that a picked machine's settings cover. */
+  covered: number;
+  /** Opens it large; null while it is. */
+  onExpand: (() => void) | null;
   /** A machine's id, or CORTEX. */
   selected: string;
   /** Keep it the same function: every machine on the map holds it. */
@@ -51,6 +68,10 @@ export function CortexMap({
   machines: every,
   home,
   width,
+  height,
+  view: large,
+  covered,
+  onExpand,
   selected,
   onSelect,
   search: { query, filter, only },
@@ -67,8 +88,17 @@ export function CortexMap({
   const agents = useMemo(() => every.reduce((sum, m) => sum + m.running, 0), [every]);
   const cards = machines.length <= CARDS_UP_TO;
   const layout = useMemo(
-    () => (cards ? (swarm ? few : fan)(machines.length, width) : constellation(machines.length, width)),
-    [cards, swarm, machines.length, width],
+    () =>
+      !cards
+        ? constellation(machines.length, width, height)
+        : swarm
+          ? few(machines.length, width, height)
+          : fan(machines.length, width, true, height),
+    [cards, swarm, machines.length, width, height],
+  );
+  const frame = useMemo(
+    () => large ?? { width: layout.width, height: layout.height },
+    [large, layout.width, layout.height],
   );
   const lit = useMemo(() => machines.map((m) => cards || matches(m, query, filter)), [machines, cards, query, filter]);
   const [hover, setHover] = useState<string | null>(null);
@@ -76,7 +106,8 @@ export function CortexMap({
   const { camRef, movedRef, view, zoom, flyTo, reset, limits, settle } = useMapCamera(
     stage,
     layout,
-    width,
+    frame,
+    covered,
     cards,
     chosenOnMap({ query, filter, only }),
   );
@@ -84,8 +115,8 @@ export function CortexMap({
   useLayoutEffect(settle);
   const focus = hover ?? selected;
   const scene = useMemo(
-    () => ({ layout, machines, lit, cards, focus, agents }),
-    [layout, machines, lit, cards, focus, agents],
+    () => ({ layout, frame, machines, lit, cards, focus, agents }),
+    [layout, frame, machines, lit, cards, focus, agents],
   );
   const still = useMapSky(stage, camRef, movedRef, scene);
 
@@ -134,6 +165,14 @@ export function CortexMap({
     if (spot) flyTo(spot);
   }, [flyingTo, flyTo, layout, machines]);
 
+  // A pick opens its settings over the large map: it moves out from under them.
+  const clear = useEffectEvent(() => {
+    const { k, x } = camRef.current;
+    const spot = layout.spots[machines.findIndex((m) => m.id === selected)];
+    if (spot && covered > 0 && spot.x * k + x > frame.width - covered - 90) flyTo(spot, k);
+  });
+  useEffect(() => clear(), [selected, covered]);
+
   // One tab stop for the machines, then the arrow keys: hundreds of stops would be a trap.
   const stop = tabStop(
     lit,
@@ -153,7 +192,7 @@ export function CortexMap({
     const spot = layout.spots[to]!;
     const x = spot.x * camRef.current.k + camRef.current.x;
     const y = spot.y * camRef.current.k + camRef.current.y;
-    if (x < 60 || x > width - 60 || y < 30 || y > layout.height - 30) flyTo(spot, camRef.current.k);
+    if (x < 60 || x > frame.width - covered - 60 || y < 30 || y > frame.height - 30) flyTo(spot, camRef.current.k);
   };
   const seen = useMemo(() => new Set(view.seen ? view.seen.split(",").map(Number) : []), [view.seen]);
   const { min, max } = limits();
@@ -169,7 +208,7 @@ export function CortexMap({
         "cortex-stage relative isolate overflow-clip rounded-[inherit] select-none",
         still && "cortex-still",
       )}
-      style={{ height: layout.height }}
+      style={{ height: frame.height }}
     >
       <canvas aria-hidden className="cortex-sky pointer-events-none absolute inset-0 -z-10 size-full" />
       <div className="cortex-at -z-10" {...at(layout.cx, layout.cy)} style={{ scale: orbScale(view.k, cards) }}>
@@ -242,7 +281,7 @@ export function CortexMap({
           machines={machines}
           layout={layout}
           k={view.k}
-          width={width}
+          width={layout.width}
           lit={lit}
           hover={hover}
           selected={selected}
@@ -267,15 +306,20 @@ export function CortexMap({
       {narrow && !lit.some(Boolean) ? (
         <p
           role="status"
-          className="absolute start-1/2 bottom-5 m-0 -translate-x-1/2 text-sm whitespace-nowrap text-muted-foreground"
+          className="absolute bottom-5 m-0 -translate-x-1/2 text-sm whitespace-nowrap text-muted-foreground"
+          style={{ left: (frame.width - covered) / 2 }}
         >
           No machine matches
         </p>
       ) : null}
-      <div
-        data-fixed=""
-        className="absolute end-3 bottom-3 flex cursor-default items-center gap-0.5 rounded-lg border bg-popover/85 p-0.5 shadow-sm backdrop-blur-sm"
-      >
+      {onExpand ? (
+        <div data-fixed="" className={cn(TOOLS, "end-2 top-2")}>
+          <Tool label="Open the large map" disabled={false} onClick={onExpand} data-expand="">
+            <Maximize2Icon />
+          </Tool>
+        </div>
+      ) : null}
+      <div data-fixed="" className={cn(TOOLS, "bottom-3")} style={{ right: covered + 12 }}>
         <Tool label="Zoom out" disabled={view.k <= min + 0.01} onClick={() => zoom(1 / 1.7)}>
           <MinusIcon />
         </Tool>
@@ -283,25 +327,38 @@ export function CortexMap({
           <PlusIcon />
         </Tool>
         <Tool label="Show everything" disabled={view.home} onClick={reset}>
-          <MaximizeIcon />
+          <FocusIcon />
         </Tool>
       </div>
     </div>
   );
 }
 
+const TOOLS =
+  "absolute flex cursor-default items-center gap-0.5 rounded-lg border bg-popover/85 p-0.5 shadow-sm backdrop-blur-sm";
+
 const Tool = ({
   label,
   disabled,
   onClick,
   children,
+  ...marks
 }: {
   label: string;
   disabled: boolean;
   onClick: () => void;
   children: ReactNode;
+  "data-expand"?: string;
 }) => (
-  <Button size="icon-xs" variant="ghost-muted" aria-label={label} title={label} disabled={disabled} onClick={onClick}>
+  <Button
+    size="icon-xs"
+    variant="ghost-muted"
+    aria-label={label}
+    title={label}
+    disabled={disabled}
+    onClick={onClick}
+    {...marks}
+  >
     {children}
   </Button>
 );
