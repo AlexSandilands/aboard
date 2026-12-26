@@ -318,7 +318,7 @@ export interface SailService {
   lastHandover(automation: string, projectId: string, sentTo?: string): string | null;
   /**
    * The machines real runs of these automations in the project worked on since `since` (ISO), by id: where Dream
-   * automations sends its runs, one to each.
+   * sends its runs, one to each.
    */
   machinesThatRan(projectId: string, automations: readonly string[], since: string): string[];
   /**

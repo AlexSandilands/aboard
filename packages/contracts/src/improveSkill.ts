@@ -18,7 +18,8 @@ export const BUILTIN_IMPROVE_SKILL_NAME = `${BRAND.id}-dream`;
 
 /**
  * The skill of the built-in automation Dream (docs/features/suggestions.md#dream): the rules that keep its
- * suggestions few, backed by evidence and lean. It is part of the automation, not a file to install: the run's prompt carries it, so the automation can't run without it and silently propose nothing.
+ * suggestions few, backed by evidence and lean. It is part of the automation, not a file to install: the run's prompt
+ * carries it, so the automation can't run without it and silently propose nothing.
  */
 export const BUILTIN_IMPROVE_SKILL_BODY = `# Improve the board's prompts and skills
 

@@ -248,7 +248,9 @@ function DecidedSuggestion({ suggestion: s }: { suggestion: SuggestionView }) {
       }
       description={[
         `Suggested by ${actorTitle(s.actor)}`,
-        s.resolvedBy ? `${status.label.toLowerCase()} by ${s.resolvedBy} ${formatRelativeTimeLabel(when)}` : null,
+        s.resolvedBy
+          ? `${status.label.toLowerCase()} by ${actorTitle(s.resolvedBy)} ${formatRelativeTimeLabel(when)}`
+          : null,
       ]
         .filter(Boolean)
         .join(", ")}
