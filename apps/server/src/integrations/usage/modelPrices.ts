@@ -4,6 +4,7 @@ import { MODEL_PRICES_AS_OF, parseLiteLlmPrices, type PriceSource, type PriceTab
 import { z } from "zod";
 import type { FetchFn } from "../t3/t3.ts";
 import { messageOf, type Logger } from "../util.ts";
+import { track } from "../loopMonitor.ts";
 
 // Model prices from LiteLLM's list, fetched once a day and kept on disk so a restart or being offline still has them
 // (docs/features/token-usage.md). Usage pricing reads current(); nothing here blocks a read on the network.
@@ -151,7 +152,7 @@ export function createModelPriceService(deps: {
     refresh,
     start() {
       if (timer) return;
-      const tick = () => void refresh().catch(() => undefined);
+      const tick = () => void track("model prices", refresh).catch(() => undefined);
       tick();
       timer = setInterval(tick, CHECK_EVERY_MS);
       timer.unref?.();

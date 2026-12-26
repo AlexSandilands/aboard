@@ -94,11 +94,31 @@ function integrationBranchOf(record: TaskRecord, parent: TaskRecord | undefined)
   return epic?.delivery === "integration" ? epic.integrationBranch : null;
 }
 
+/** What was assembled since the database last changed, per board. */
+const kept = new WeakMap<Repos, { stamp: string; tasks: Map<string, AssembledTask> }>();
+
 /**
- * Builds summaries (and ordered phases) for many tasks with a fixed number of queries.
- * The returned map preserves the order of `records`.
+ * Summaries (and ordered phases) for many tasks, in the order of `records`. Kept until anything in the database changes:
+ * a pass of Sail asks for a whole project once per automation, and most passes find that nothing did. They are made of
+ * the database alone, so its stamp is all there is to compare. Shared between callers, so never change one.
  */
 export function assembleSummaries(repos: Repos, records: readonly TaskRecord[]): Map<string, AssembledTask> {
+  const stamp = repos.changes();
+  // Inside a write: what it did so far may be rolled back.
+  if (stamp === null) return assemble(repos, records);
+  let now = kept.get(repos);
+  if (now?.stamp !== stamp) {
+    now = { stamp, tasks: new Map() };
+    kept.set(repos, now);
+  }
+  const { tasks } = now;
+  const missing = records.filter((r) => !tasks.has(r.id));
+  for (const [id, task] of assemble(repos, missing)) tasks.set(id, task);
+  return new Map(records.map((r) => [r.id, tasks.get(r.id)!]));
+}
+
+/** Builds them with a fixed number of queries. */
+function assemble(repos: Repos, records: readonly TaskRecord[]): Map<string, AssembledTask> {
   const ids = records.map((r) => r.id);
   const result = new Map<string, AssembledTask>();
   if (ids.length === 0) return result;
@@ -120,6 +140,8 @@ export function assembleSummaries(repos: Repos, records: readonly TaskRecord[]):
   const findingsByTask = groupBy(repos.reviews.findingsFor(ids), (f) => f.taskId);
   const labelsByTask = repos.labels.forTasks(ids);
   const relations = repos.relations.forTasks(ids);
+  const blockersOf = groupBy(relations, (r) => r.blockedId);
+  const blockedByIt = groupBy(relations, (r) => r.blockerId);
   const related = new Map(
     repos.tasks.getMany([...new Set(relations.flatMap((r) => [r.blockerId, r.blockedId]))]).map((t) => [t.id, t]),
   );
@@ -229,7 +251,7 @@ export function assembleSummaries(repos: Repos, records: readonly TaskRecord[]):
     const findings = findingsByTask.get(record.id) ?? [];
     const review = deriveReviewSummary(rounds, findings, reviewMaxRounds, cleanPrReviewByTask.get(record.id) ?? null);
     const issueImport = toTaskImport(importsByTask.get(record.id));
-    const blockedBy = relatedTasks(relations.filter((r) => r.blockedId === record.id).map((r) => r.blockerId));
+    const blockedBy = relatedTasks((blockersOf.get(record.id) ?? []).map((r) => r.blockerId));
     const hold = holdOf(record.id);
     const attention = deriveAttention({
       phases,
@@ -271,7 +293,7 @@ export function assembleSummaries(repos: Repos, records: readonly TaskRecord[]):
       statusChangedAt: record.statusChangedAt,
       labels: labelsByTask.get(record.id) ?? [],
       blockedBy,
-      blocks: relatedTasks(relations.filter((r) => r.blockerId === record.id).map((r) => r.blockedId)),
+      blocks: relatedTasks((blockedByIt.get(record.id) ?? []).map((r) => r.blockedId)),
       blocked: isBlocked(blockedBy),
       resolution: record.resolution,
       resolvedBy: taskRef(record.resolvedByTaskId ? referenced.get(record.resolvedByTaskId) : undefined),

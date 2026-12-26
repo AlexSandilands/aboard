@@ -37,7 +37,7 @@ function WarningContent({ taskId, link, onDone }: { taskId: string; link: Sessio
   const target = useDialogs((s) => s.sessionWarning);
   const board = useBoard().data;
   const settings = useSettings().data;
-  const { open, pending } = useSessionActions(taskId);
+  const { open, opening } = useSessionActions(taskId);
   const thread = board?.tasks.find((t) => t.id === taskId)?.links.find((l) => l.kind === "t3_thread");
   const warning = sessionWarning(link, target?.snapshot ?? link.snapshot, { hasThread: !!thread });
   const threadHref =
@@ -66,14 +66,20 @@ function WarningContent({ taskId, link, onDone }: { taskId: string; link: Sessio
         ) : null}
         <Button
           variant={warning.canFork ? "outline" : "default"}
-          disabled={pending}
+          busy={opening === "resume"}
+          disabled={opening !== null}
           onClick={() => open(link, "resume", true, onDone)}
         >
           <SquareTerminalIcon className="size-4" />
           Open anyway
         </Button>
         {warning.canFork ? (
-          <Button autoFocus disabled={pending} onClick={() => open(link, "fork", false, onDone)}>
+          <Button
+            autoFocus
+            busy={opening === "fork"}
+            disabled={opening !== null}
+            onClick={() => open(link, "fork", false, onDone)}
+          >
             <GitForkIcon className="size-4" />
             Fork
           </Button>

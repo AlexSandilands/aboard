@@ -2,7 +2,8 @@ import type { DeviceList, ListedDevice } from "@repo/contracts";
 import { QueryClient } from "@tanstack/react-query";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { pinBoard } from "~/lib/boardAddress";
-import { changeDevice, devicesKey, makeCredential, setCanManage } from "./devices";
+import { canManageWrite, changeDevice, devicesKey, makeCredential } from "./devices";
+import { atOnceOptions } from "./optimistic";
 
 // A write first learns the page's board when the address doesn't name one: this page is on "main".
 pinBoard("main");
@@ -93,15 +94,19 @@ it("keeps the device, and says why, when revoking it fails", async () => {
   expect(listed()).toEqual(["a", "b"]);
 });
 
+const setCanManage = (id: string, canManage: boolean) =>
+  client
+    .getMutationCache()
+    .build(client, atOnceOptions(client, { ...canManageWrite(client), failed: () => {} }))
+    .execute({ id, canManage });
+
 it("shows a new permission at once, and keeps it when the server took it", async () => {
-  let shown: boolean | undefined;
   const row = () => client.getQueryData<DeviceList>(devicesKey)!.devices[0]!;
-  fetched.mockImplementationOnce(async () => {
-    shown = row().canManage;
-    return new Response("{}", { status: 200, headers: { "content-type": "application/json" } });
-  });
-  await setCanManage(client, { id: "a", canManage: true });
-  expect([shown, row().canManage]).toEqual([true, true]);
+  answer(200, {});
+  const saved = setCanManage("a", true);
+  expect(row().canManage).toBe(true);
+  await saved;
+  expect(row().canManage).toBe(true);
 });
 
 it("puts the permission and the ask back when the change fails and the list can't be read either", async () => {
@@ -115,8 +120,8 @@ it("puts the permission and the ask back when the change fails and the list can'
   const broke = { error: { code: "INTERNAL", message: "It broke" } };
   answer(500, broke);
   answer(500, broke);
-  await expect(setCanManage(client, { id: "a", canManage: false })).rejects.toThrow("It broke");
-  await expect(setCanManage(client, { id: "b", canManage: true })).rejects.toThrow("It broke");
+  await expect(setCanManage("a", false)).rejects.toThrow("It broke");
+  await expect(setCanManage("b", true)).rejects.toThrow("It broke");
   const read = {
     queryKey: devicesKey,
     queryFn: () => Promise.reject(new Error("no server")),

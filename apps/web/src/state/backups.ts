@@ -22,6 +22,7 @@ import {
   useQueryClient,
   type QueryClient,
 } from "@tanstack/react-query";
+import { toastManager } from "~/components/ui/toast";
 import { api } from "~/lib/api";
 import { goToBoard, useBoards } from "./boards";
 import { queryKeys } from "./queryKeys";
@@ -60,6 +61,9 @@ export function useDisconnectBackup() {
   return useMutation({
     mutationFn: () => api<void>(`${BACKUPS_PATH}/repository`, { method: "DELETE" }),
     onSuccess: () => forgetRepository(client),
+    // A toast, over the question that is still open: the page behind it can't be seen.
+    onError: (error) =>
+      void toastManager.add({ type: "error", title: "Couldn't disconnect GitHub", description: error.message }),
     onSettled: () => client.invalidateQueries({ queryKey: queryKeys.backups }),
   });
 }

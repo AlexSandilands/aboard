@@ -31,6 +31,7 @@ import { GENERAL_PROJECT_KEY } from "../services/projects.ts";
 import { createRestoring, type Restoring } from "./restore.ts";
 import { CLONE_FOLDER, CLONE_ID_FILE, NO_BACKUP, patchBackupState, readBackupState, SAVED_BY_FILE } from "./state.ts";
 import { letGoOfClone } from "./unpushed.ts";
+import { track } from "../integrations/loopMonitor.ts";
 
 // Cortex's one backup, of all its boards, to a GitHub repository of its owner's (docs/features/backup.md, ADR 0052): every
 // board into a folder of its own, in one commit, every hour. The clone it commits in is the server's own.
@@ -406,7 +407,7 @@ export function createCortexBackup(
   const tick = () => {
     if (inFlight || !state().repository || host.serverMoves?.leaving() || boards().length === 0) return;
     if (lastRunAt && now().getTime() - Date.parse(lastRunAt) < BACKUP_EVERY_MS) return;
-    void backUp();
+    void track("backup to GitHub", backUp);
   };
 
   const nextKey = () => {

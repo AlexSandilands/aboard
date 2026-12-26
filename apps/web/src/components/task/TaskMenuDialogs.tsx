@@ -43,7 +43,7 @@ function CloseEpicDialog() {
   // Keep the last epic while the confirmation animates out, so its text doesn't blank.
   const [shown, setShown] = useState(confirm);
   if (confirm && confirm !== shown) setShown(confirm);
-  const { mutate: resolveTask } = useResolveTask();
+  const { mutateAsync: resolveTask } = useResolveTask();
   const text = shown ? closeEpicConfirmText(shown.epic, shown.open, shown.resolution, shown.by) : null;
   return (
     <ConfirmDialog
@@ -54,7 +54,7 @@ function CloseEpicDialog() {
       confirmLabel={text?.confirmLabel ?? "Close"}
       onConfirm={() => {
         if (!shown) return;
-        resolveTask({
+        return resolveTask({
           id: shown.epic.id,
           resolution: shown.resolution,
           ...(shown.by ? { byTask: shown.by.id } : {}),
@@ -95,8 +95,8 @@ function DeleteTasksDialog({
     setOpenFor(tasks);
     setWithTasks(false);
   }
-  const { mutate: restore } = useRestoreTasks();
-  const { mutate: deleteTasks } = useDeleteTasks();
+  const { mutate: restore } = useRestoreTasks({ doing: "Restoring…" });
+  const { mutateAsync: deleteTasks, isPending: isDeleting } = useDeleteTasks({ errorTitle: "Couldn't delete" });
   const text = deleteConfirmText(tasks, retentionDays);
   const label = epicTasksLabel(tasks, epicTasks);
 
@@ -110,10 +110,13 @@ function DeleteTasksDialog({
       onConfirm={() => {
         if (tasks.length === 0) return;
         const picked = tasks;
-        deleteTasks(
+        return deleteTasks(
           { ids: picked.map((t) => t.id), withTasks: label !== null && withTasks },
           {
             onSuccess: ({ deleted }) => {
+              // The question first: the panel's closing animation would draw the board over it.
+              useDialogs.getState().closeDeleteTask();
+              onDeleted?.();
               if (deleted.length === 0) return;
               toastManager.add({
                 type: "success",
@@ -123,15 +126,12 @@ function DeleteTasksDialog({
             },
           },
         );
-        // Close up front: task.deleted can arrive before the response and flash "Task not found". Failures still toast,
-        // since the hook's onError outlives the panel.
-        onDeleted?.();
       }}
     >
       {label ? (
         <label className="flex items-center justify-between gap-3 text-sm">
           {label}
-          <Switch checked={withTasks} onCheckedChange={setWithTasks} />
+          <Switch checked={withTasks} disabled={isDeleting} onCheckedChange={setWithTasks} />
         </label>
       ) : null}
     </ConfirmDialog>

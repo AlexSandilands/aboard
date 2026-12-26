@@ -216,7 +216,7 @@ export function RuleEditorForm({
         <Button variant="ghost" onClick={onCancel}>
           Cancel
         </Button>
-        <Button disabled={pending} onClick={save}>
+        <Button busy={pending} onClick={save}>
           {ruleId ? "Save rule" : "Create rule"}
         </Button>
       </EditorFooter>

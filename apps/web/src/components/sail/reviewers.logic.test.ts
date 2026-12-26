@@ -40,7 +40,7 @@ describe("changeReviewers", () => {
   it("adds at the end, up to the most", () => {
     const added = changeReviewers(rows, { kind: "add", model: sol, id: "r4" }, 5);
     expect(added.at(-1)).toEqual({ id: "r4", model: sol, rounds: null });
-    expect(changeReviewers(rows, { kind: "add", model: sol }, 3)).toHaveLength(3);
+    expect(changeReviewers(rows, { kind: "add", model: sol, id: "r4" }, 3)).toHaveLength(3);
   });
 
   it("removes, but never the last one", () => {

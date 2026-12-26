@@ -93,12 +93,7 @@ function Inbox({ onClose }: { onClose: () => void }) {
     <div className="flex max-h-[min(32rem,var(--available-height,32rem))] flex-col">
       <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border/60 px-3 py-1.5">
         <h2 className="text-sm font-medium">Notifications</h2>
-        <Button
-          variant="ghost-muted"
-          size="sm"
-          disabled={unread === 0 || markAll.isPending}
-          onClick={() => markAll.mutate()}
-        >
+        <Button variant="ghost-muted" size="sm" disabled={unread === 0} onClick={() => markAll.mutate()}>
           Mark all read
         </Button>
       </div>
