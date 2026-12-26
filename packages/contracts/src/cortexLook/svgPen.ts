@@ -1,4 +1,5 @@
-// Draws what a canvas would as SVG, for pages that run no script. It knows only what `Pen` has.
+// Draws what a canvas would as SVG, for pages that run no script. It knows only what the drawing uses, and throws at the
+// rest: a change to the drawing that the still can't follow fails the tests instead of drawing something else.
 import type { Pen } from "./drawCore.ts";
 
 type Matrix = readonly [number, number, number, number, number, number];
@@ -29,26 +30,35 @@ const times = ([a, b, c, d, e, f]: Matrix, [g, h, i, j, k, l]: Matrix): Matrix =
 const short = (v: number, places = 1) => String(Number(v.toFixed(places)));
 const TAU = Math.PI * 2;
 
+const cannot = (what: string): never => {
+  throw new Error(`The still can't draw ${what}: teach SvgPen first`);
+};
+
 /** One recording of a drawing. */
 class SvgPen implements Pen {
   readonly shapes: Shape[] = [];
   fillStyle: unknown = "#000";
   strokeStyle: unknown = "#000";
   lineWidth = 1;
-  // The drawing only ever clears these two, so they are not drawn.
   globalAlpha = 1;
-  setLineDash() {}
+  setLineDash(segments: number[]) {
+    if (segments.length) cannot("a dashed line");
+  }
   private d = "";
   private matrix = UNMOVED;
   private clipped: Shape["clip"] = null;
-  private readonly saved: Array<Pick<Shape, "matrix" | "clip">> = [];
+  private readonly saved: Array<() => void> = [];
 
   save() {
-    this.saved.push({ matrix: this.matrix, clip: this.clipped });
+    const { matrix, clipped, fillStyle, strokeStyle, lineWidth, globalAlpha } = this;
+    this.saved.push(() => {
+      this.matrix = matrix;
+      this.clipped = clipped;
+      Object.assign(this, { fillStyle, strokeStyle, lineWidth, globalAlpha });
+    });
   }
   restore() {
-    const last = this.saved.pop();
-    if (last) [this.matrix, this.clipped] = [last.matrix, last.clip];
+    this.saved.pop()?.();
   }
   translate(x: number, y: number) {
     this.matrix = times(this.matrix, [1, 0, 0, 1, x, y]);
@@ -73,13 +83,15 @@ class SvgPen implements Pen {
     this.d += `M${short(x)} ${short(y)}h${short(w)}v${short(h)}h${short(-w)}z`;
   }
   arc(x: number, y: number, r: number, from: number, to: number, back = false) {
-    if (Math.abs(to - from) < TAU) return this.ellipse(x, y, r, r, 0, from, to);
+    if (Math.abs(to - from) < TAU)
+      return back ? cannot("part of a circle backwards") : this.ellipse(x, y, r, r, 0, from, to);
     // SVG draws no arc that ends where it began: two halves make the circle.
     const [round, sweep] = [short(r), back ? 0 : 1];
     const half = (dx: number) => `a${round} ${round} 0 1 ${sweep} ${short(dx)} 0`;
     this.d += `M${short(x + r)} ${short(y)}${half(-2 * r)}${half(2 * r)}`;
   }
-  ellipse(x: number, y: number, rx: number, ry: number, _turn: number, from: number, to: number) {
+  ellipse(x: number, y: number, rx: number, ry: number, _turn: 0, from: number, to: number) {
+    if (to <= from || to - from >= TAU) cannot("an ellipse that isn't an arc of one, forwards");
     const at = (a: number) => `${short(x + Math.cos(a) * rx)} ${short(y + Math.sin(a) * ry)}`;
     this.d += `M${at(from)}A${short(rx)} ${short(ry)} 0 ${to - from > Math.PI ? 1 : 0} 1 ${at(to)}`;
   }
@@ -99,9 +111,14 @@ class SvgPen implements Pen {
     });
   }
   private add(paint: unknown, width: number | null) {
+    if (this.globalAlpha !== 1) cannot("with globalAlpha");
     this.shapes.push({ d: this.d, paint: paint as Shape["paint"], width, matrix: this.matrix, clip: this.clipped });
   }
 }
+
+/** All of a shape but its colours. */
+const form = ({ paint, ...shape }: Shape) =>
+  JSON.stringify([shape, typeof paint === "string" ? null : [paint.at, paint.stops.map(([at]) => at)]]);
 
 /** A colour for the light scheme and one for the dark, as one. */
 const either = (light: string, dark: string) => (light === dark ? light : `light-dark(${light},${dark})`);
@@ -120,13 +137,17 @@ const moved = (matrix: Matrix) =>
 
 /**
  * What `draw` draws, as the inside of an `<svg>` without fill of its own. It draws once in the light scheme's colours and
- * once in the dark's, the same shapes both times, and each shape carries both. `id` begins the ids it needs, which are
+ * once in the dark's, and each shape carries both; it throws when the shapes aren't the same both times. `id` begins the ids it needs, which are
  * the whole page's.
  */
 export function drawnAsSvg(id: string, draw: (pen: Pen, dark: boolean) => void): string {
   const [light, dark] = [new SvgPen(), new SvgPen()];
   draw(light, false);
   draw(dark, true);
+  const other = dark.shapes.map(form);
+  if (light.shapes.length !== other.length || light.shapes.some((shape, i) => form(shape) !== other[i])) {
+    throw new Error("The drawing has other shapes in dark than in light: one still can't show both");
+  }
   let defs = "";
   let body = "";
   let ids = 0;
@@ -148,10 +169,10 @@ export function drawnAsSvg(id: string, draw: (pen: Pen, dark: boolean) => void):
     clip = next;
   };
   light.shapes.forEach((shape, i) => {
-    const other = dark.shapes[i]!.paint;
+    const inDark = dark.shapes[i]!.paint;
     clipTo(shape.clip);
     if (typeof shape.paint === "string") {
-      const colour = either(rough(shape.paint), rough(other as string));
+      const colour = either(rough(shape.paint), rough(inDark as string));
       const how =
         shape.width === null
           ? ` style="fill:${colour}"`
@@ -165,7 +186,7 @@ export function drawnAsSvg(id: string, draw: (pen: Pen, dark: boolean) => void):
     const [x, y, r, inner] = shape.paint.at;
     const stops = shape.paint.stops.map(
       ([at, colour], n) =>
-        `<stop offset="${short(at, 3)}" style="stop-color:${either(colour, (other as Gradient).stops[n]![1])}"/>`,
+        `<stop offset="${short(at, 3)}" style="stop-color:${either(colour, (inDark as Gradient).stops[n]![1])}"/>`,
     );
     defs += `<radialGradient id="${name}" gradientUnits="userSpaceOnUse" cx="${short(x)}" cy="${short(y)}" r="${short(r)}"${inner ? ` fr="${short(inner)}"` : ""}>${stops.join("")}</radialGradient>`;
     body += `<path d="${shape.d}" fill="url(#${name})"${moved(shape.matrix)}/>`;

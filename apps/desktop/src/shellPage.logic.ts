@@ -437,6 +437,7 @@ p{margin:0 0 1.25rem;color:var(--text-muted)}
 pre{margin:0 0 1.25rem;padding:.6rem .75rem;border-radius:.5rem;background:var(--muted);font:12px/1.45 ui-monospace,monospace;white-space:pre-wrap;word-break:break-word;max-height:10rem;overflow:auto}
 .notice{margin:0 0 1.25rem;padding:.7rem .85rem;border-radius:.5rem;background:light-dark(#fff8e6,#2b2414);border:1px solid light-dark(#f1dca4,#4a3d1c);color:inherit;font-size:.9rem}
 a.button,button.button{display:block;box-sizing:border-box;width:100%;margin:0 0 .5rem;padding:.55rem 1rem;border-radius:.5rem;border:1px solid var(--input);background:none;color:inherit;font:inherit;text-align:center;text-decoration:none;cursor:pointer}
+h1+a.button{margin-top:1.25rem}
 a.button:hover,button.button:hover{background:var(--muted)}
 a.primary,a.primary:hover,button.primary,button.primary:hover{background:var(--message-action);color:var(--message-action-foreground);border-color:transparent}
 button:disabled{opacity:.6;cursor:default}

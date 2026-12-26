@@ -10,13 +10,13 @@ const session = {
 };
 
 /** Starts a sign-in whose browser is this test: returns the query Cortex was opened with. */
-async function start(cortex: SignInDeps["fetch"], waitMs?: number) {
+async function start(cortex: SignInDeps["fetch"], waitMs?: number, appName = "Aboard") {
   let opened = "";
   const signIn = await signInThroughBrowser({
     cortexUrl: CORTEX,
     computer: "bridge",
     runner: "3f0e",
-    appName: "Aboard",
+    appName,
     openBrowser: (url) => (opened = url),
     fetch: cortex,
     ...(waitMs ? { waitMs } : {}),
@@ -53,6 +53,17 @@ describe("signing in through the browser", () => {
     expect(createHash("sha256").update(secret).digest("base64url")).toBe(query.challenge);
     // The secret was never in the link.
     expect(url.href).not.toContain(secret);
+  });
+
+  it("lets the page get there whole before it closes the connection", async () => {
+    // More than any system takes in one go.
+    const appName = "Aboard".repeat(1_000_000);
+    const { signIn, query } = await start(async () => Response.json(session), undefined, appName);
+    const page = await back(query.port!, { state: query.state!, code: "the-code" });
+    expect(await signIn.done).toEqual({ status: "signed-in", session });
+    expect((await page.text()).endsWith("</html>")).toBe(true);
+    // And then nothing listens any more.
+    await vi.waitFor(() => expect(back(query.port!, { state: query.state! })).rejects.toThrow("fetch failed"));
   });
 
   it("trades the code once when the browser answers twice at once", async () => {

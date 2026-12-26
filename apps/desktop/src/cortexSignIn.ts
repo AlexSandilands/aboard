@@ -60,6 +60,7 @@ function answerPage(response: ServerResponse, appName: string, status: number, t
   response.writeHead(status, {
     "content-type": "text/html; charset=utf-8",
     "cache-control": "no-store",
+    connection: "close",
     "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'",
   });
   response.end(`<!doctype html><html lang="en"><head><meta charset="utf-8">
@@ -84,13 +85,19 @@ export async function signInThroughBrowser(deps: SignInDeps): Promise<BrowserSig
   let trading = false;
 
   const server = createServer((request, response) => void answer(request, response));
-  const finish = (outcome: SignInOutcome) => {
+  /** `last` is the browser's answer, when there is one: it gets there whole before its connection is closed. */
+  const finish = (outcome: SignInOutcome, last?: ServerResponse) => {
     if (settled) return;
     settled = true;
     clearTimeout(timer);
-    server.close();
-    // A browser keeps the connection open; it has had its answer.
-    server.closeAllConnections();
+    const close = () => {
+      server.close();
+      // A browser keeps its connections open.
+      server.closeAllConnections();
+    };
+    // Closing the server also cuts an answer that is still on its way.
+    if (last && !last.destroyed) last.once("close", close);
+    else close();
     settle(outcome);
   };
 
@@ -110,7 +117,7 @@ export async function signInThroughBrowser(deps: SignInDeps): Promise<BrowserSig
         "Sign-in cancelled",
         `${deps.appName} isn't signed in. You can close this tab.`,
       );
-      finish({ status: "cancelled" });
+      finish({ status: "cancelled" }, response);
       return;
     }
     const code = url.searchParams.get("code");
@@ -141,7 +148,7 @@ export async function signInThroughBrowser(deps: SignInDeps): Promise<BrowserSig
     } else {
       answerPage(response, deps.appName, 502, "Couldn't sign in", `${deps.appName} says why. You can close this tab.`);
     }
-    finish(outcome);
+    finish(outcome, response);
   }
 
   async function exchange(code: string): Promise<SignInOutcome> {

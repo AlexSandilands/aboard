@@ -410,7 +410,8 @@ Those have no theme, and mostly no script, so they get a still of the same drawi
   calls it needs. On the map that is the canvas's own context. For the still, `drawnAsSvg` hands it a pen that writes
   SVG instead, so a change to the drawing changes both.
 - **Light and dark in one still.** The drawing differs only in its colours, so `drawnAsSvg` runs it once with each set
-  and gives every shape both, as `light-dark()`. It throws if the shapes don't match.
+  and gives every shape both, as `light-dark()`. It throws if the shapes don't
+  match, and at a canvas call it can't write, so such a change to the drawing fails the tests.
 - **What a page adds**: `CORTEX_LOOK_CSS` once, `cortexSky()` for the stars behind everything, `cortexAbove()` for the
   black hole over its card, and `brandLine(BRAND.name)` for the logo and name. The still's glow, `CORTEX_GLOW`, is
   the default theme's message action colour; a web test compares it with the theme.

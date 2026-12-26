@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import type { Pen } from "./drawCore.ts";
 import { cortexStars, cortexStill } from "./still.ts";
 import { drawnAsSvg } from "./svgPen.ts";
 
@@ -61,6 +62,44 @@ describe("drawing as SVG", () => {
       /<g clip-path="url\(#t0\)"><path [^>]*transform="matrix\(1 0 0 0.5 3 4\)"\/><\/g><path [^>]*"\/>$/,
     );
     expect(svg).toContain('<clipPath id="t0"><path d="M0 0h2v2h-2z" transform="matrix(1 0 0 1 3 4)"/></clipPath>');
+  });
+
+  it("puts back the colours and the width a restore would", () => {
+    const svg = drawnAsSvg("t", (pen) => {
+      pen.strokeStyle = "rgba(0,0,0,1)";
+      pen.lineWidth = 3;
+      pen.beginPath();
+      pen.lineTo(1, 1);
+      pen.save();
+      pen.strokeStyle = "rgba(255,0,0,1)";
+      pen.lineWidth = 1;
+      pen.restore();
+      pen.stroke();
+    });
+    expect(svg).toContain('style="stroke:#000f" stroke-width="3"');
+  });
+
+  it("refuses a drawing with other shapes in dark than in light", () => {
+    const dots = (pen: Pen, ...at: number[]) => {
+      pen.fillStyle = "rgba(0,0,0,1)";
+      for (const x of at) {
+        pen.beginPath();
+        pen.arc(x, 0, 1, 0, Math.PI * 2);
+        pen.fill();
+      }
+    };
+    expect(() => drawnAsSvg("t", (pen, dark) => (dark ? dots(pen, 1, 2) : dots(pen, 1)))).toThrow("other shapes");
+    expect(() => drawnAsSvg("t", (pen, dark) => (dark ? dots(pen, 1) : dots(pen, 1, 2)))).toThrow("other shapes");
+    expect(() => drawnAsSvg("t", (pen, dark) => dots(pen, dark ? 2 : 1))).toThrow("other shapes");
+  });
+
+  it.each<[string, (pen: Pen) => void]>([
+    ["a dashed line", (pen) => pen.setLineDash([3, 5])],
+    ["with globalAlpha", (pen) => ((pen.globalAlpha = 0.5), pen.fill())],
+    ["part of a circle backwards", (pen) => pen.arc(0, 0, 1, 0, 2, true)],
+    ["an ellipse", (pen) => pen.ellipse(0, 0, 2, 1, 0, 0, Math.PI * 2)],
+  ])("refuses what it can't draw: %s", (what, draw) => {
+    expect(() => drawnAsSvg("t", draw)).toThrow(what);
   });
 });
 

@@ -3,6 +3,7 @@ import {
   AUTHORIZE_PATH,
   BRAND,
   GITHUB_APP_CONNECT_PATH,
+  PASSKEY_NEW_OPTIONS_PATH,
   PASSKEY_NEW_PATH,
   PASSKEY_PATH,
   PASSKEY_SCRIPT_PATH,
@@ -10,6 +11,7 @@ import {
   SIGN_IN_PAGE_PATH,
   SIGN_IN_PATH,
 } from "@repo/contracts";
+import type { PublicKeyCredentialCreationOptionsJSON } from "@simplewebauthn/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { STAND_IN_PATH } from "../integrations/signIn/standIn.ts";
 import { authorizeInBrowser, authorizeQuery, testMetadata } from "../test/connectApp.ts";
@@ -17,19 +19,21 @@ import { boardsServer, stopServers } from "../test/boards.ts";
 import { createTestHarness, TEST_SIGN_IN } from "../test/harness.ts";
 import { ownerBrowser } from "../test/moves.ts";
 import { managingBrowser, testBrowser } from "../test/signIn.ts";
+import { softAuthenticator } from "../test/softAuthenticator.ts";
 import { SIGNED_OUT_PATH } from "./publicGuard.ts";
 
 // Every kind of page the server makes itself, asked for as a browser would: each has the product's look, and none a
 // policy looser than the one it needs.
 
 const cortex = () => createTestHarness({ role: "cortex", readClientMetadata: testMetadata });
+const ORIGIN = "http://127.0.0.1:4317";
 const passkeyCortex = () =>
   createTestHarness({
     role: "cortex",
     signIn: {
       provider: { kind: "passkey" },
       ownerEmail: "",
-      origin: "http://127.0.0.1:4317",
+      origin: ORIGIN,
       cookieSecret: "a cookie secret that only tests use",
     },
   });
@@ -88,12 +92,12 @@ const PAGES: ReadonlyArray<[name: string, status: number, policy: string, ask: (
       const { browser } = await authorizeInBrowser(h);
       // Again, up to the question itself.
       const started = await browser.request(`${AUTHORIZE_PATH}?${authorizeQuery()}`);
-      const standIn = new URL(started.headers.get("location")!, "http://127.0.0.1:4317").searchParams;
+      const standIn = new URL(started.headers.get("location")!, ORIGIN).searchParams;
       const code = `owner.${standIn.get("code_challenge")}`;
       const back = await browser.request(
         `/auth/callback?${new URLSearchParams({ state: standIn.get("state")!, code }).toString()}`,
       );
-      return browser.request(new URL(back.headers.get("location")!, "http://127.0.0.1:4317").pathname);
+      return browser.request(new URL(back.headers.get("location")!, ORIGIN).pathname);
     },
   ],
   ["an app that can't connect", 400, policy(), asStranger(`${AUTHORIZE_PATH}?client_id=nobody`)],
@@ -106,6 +110,26 @@ const PAGES: ReadonlyArray<[name: string, status: number, policy: string, ask: (
     policy(),
     async () => {
       const browser = testBrowser(passkeyCortex());
+      await browser.request(SIGN_IN_PATH);
+      return browser.request(PASSKEY_PATH);
+    },
+  ],
+  [
+    "sign in with a passkey",
+    200,
+    policy(undefined, RUNS_OURS),
+    async () => {
+      const h = passkeyCortex();
+      const code = h.services.passkeys.issueSetupCode();
+      const owner = testBrowser(h);
+      const asked = await owner.request(PASSKEY_NEW_OPTIONS_PATH, { method: "POST", json: { code } });
+      const made = softAuthenticator().create((await asked.json()) as PublicKeyCredentialCreationOptionsJSON, ORIGIN);
+      await owner.request(PASSKEY_NEW_PATH, {
+        method: "POST",
+        headers: { "content-type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({ response: JSON.stringify(made), name: "Key", code }).toString(),
+      });
+      const browser = testBrowser(h);
       await browser.request(SIGN_IN_PATH);
       return browser.request(PASSKEY_PATH);
     },
@@ -134,7 +158,8 @@ describe("the server's own pages", () => {
     expect(html.match(/<h1>/g)).toHaveLength(1);
     // Nothing on the page asks for a script, an image or a style: the policy would refuse it, and leave a hole.
     const runs = expected.includes(RUNS_OURS) ? [`<script src="${PASSKEY_SCRIPT_PATH}" defer>`] : null;
-    expect(html.match(/<script[^>]*>/g)).toEqual(runs);
+    // (The passkey pages' options are data, which no policy runs.)
+    expect(html.replace(/<script type="application\/json"[^>]*>/, "").match(/<script[^>]*>/g)).toEqual(runs);
     expect(html).not.toMatch(/<(img|link|iframe|object|image|use)\b|@import|\son\w+=|url\((?!#)/);
   });
 });

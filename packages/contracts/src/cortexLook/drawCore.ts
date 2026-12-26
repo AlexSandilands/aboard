@@ -44,7 +44,7 @@ export interface Pen {
   lineTo(x: number, y: number): void;
   rect(x: number, y: number, w: number, h: number): void;
   arc(x: number, y: number, r: number, from: number, to: number, back?: boolean): void;
-  ellipse(x: number, y: number, rx: number, ry: number, turn: number, from: number, to: number): void;
+  ellipse(x: number, y: number, rx: number, ry: number, turn: 0, from: number, to: number): void;
   clip(): void;
   fill(): void;
   stroke(): void;
