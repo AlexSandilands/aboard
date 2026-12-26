@@ -65,11 +65,12 @@ export const runAgentWorking = (task: Pick<TaskSummary, "links">, run: SailRun, 
 
 /**
  * Whether the task's work is done and waits on others: it is in Review with an open pull request (a draft isn't out
- * yet), and no local round is going, whose reviewer the agent would be waiting for.
+ * yet), and no local round is going, whose reviewer the agent would be waiting for. `autoReview`: whether auto-review is on
+ * for the task. Off, nobody opens the next round once its findings are fixed, so its agent waits for none.
  */
-export const outForReview = (task: Pick<TaskSummary, "links" | "status" | "review">): boolean =>
+export const outForReview = (task: Pick<TaskSummary, "links" | "status" | "review">, autoReview: boolean): boolean =>
   task.status === "review" &&
-  !reviewIsInProgress(task.review, true) &&
+  !reviewIsInProgress(task.review, autoReview) &&
   task.links.some((l) => l.kind === "pr" && l.snapshot?.state === "open");
 
 /**

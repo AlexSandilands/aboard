@@ -55,7 +55,8 @@ export function workingAgents(services: Services, now: Date): number {
       .runsForTask(task.id, 20)
       .find((r) => STARTS_AGENTS.has(r.automation) && !r.dryRun && r.status !== "queued");
     // A run a machine's Sail made takes that machine's room, not this server's.
-    return run && !run.machine ? agentTakesPlace(task, run, at, outForReview(task)) : false;
+    if (!run || run.machine) return false;
+    return agentTakesPlace(task, run, at, outForReview(task, services.reviews.effectiveAutoReview(task.id)));
   }).length;
 }
 

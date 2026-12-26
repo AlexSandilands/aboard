@@ -598,6 +598,38 @@ describe("start planned tasks: limits", () => {
     expect(requests.map((r) => r.run.taskId)).toEqual([a.id, b.id]);
   });
 
+  it("goes by the task's auto-review for whether a waiting agent has another local round to come", async () => {
+    const { machine, machineCap, s, task, pass, turnOn, thread } = setup();
+    const a = task("A");
+    turnOn();
+    machineCap(1);
+    await pass();
+    const taken = () => machineWorkingAgents(s, machine.id, new Date());
+    s.tasks.update(a.id, { autoReview: false }, "user");
+    s.tasks.move(a.id, { status: "review" }, "agent");
+    const pr = s.links.add(a.id, { value: "https://github.com/acme/app/pull/7" }, "agent");
+    s.links.setSnapshot(pr.id, {
+      state: "open",
+      title: "A",
+      checks: "pending",
+      reviewDecision: null,
+      mergeable: "unknown",
+      headRef: "feat/a",
+      updatedAt: null,
+    });
+    thread(a.id, "waiting");
+    // A review asked for by hand, its finding fixed and rounds left: nobody opens the next one.
+    s.reviews.openRound(a.id, { trigger: "manual", actor: "user" });
+    expect(taken()).toBe(1);
+    s.reviews.submit(a.id, { findings: [{ severity: "major", title: "Off by one" }] }, "reviewer");
+    s.reviews.resolveFinding(a.id, "R1.1", { status: "fixed" }, "agent");
+    expect(s.tasks.summary(a.id).review).toMatchObject({ state: "fixed", round: 1 });
+    expect(taken()).toBe(0);
+    // With auto-review on, the next round is the board's to open, and the agent waits for it.
+    s.tasks.update(a.id, { autoReview: true }, "user");
+    expect(taken()).toBe(1);
+  });
+
   it("doesn't let a failed task at the top of Planned use up the room of the tasks below it", async () => {
     const { s, task, pass, requests, runs, turnOn, behaviour } = setup({ behaviour: { fail: "T3 isn't connected" } });
     const a = task("A");

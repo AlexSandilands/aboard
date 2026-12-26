@@ -71,15 +71,26 @@ describe("outForReview", () => {
   const task = { status: "review", review } as const;
 
   it("says a task in Review has its PR open and no local round going", () => {
-    expect(outForReview({ ...task, links: [pr("feat/x")] })).toBe(true);
-    expect(outForReview({ ...task, links: [pr("feat/x")], review: null })).toBe(true);
-    expect(outForReview({ ...task, links: [pr("feat/x")], status: "in_progress" })).toBe(false);
+    expect(outForReview({ ...task, links: [pr("feat/x")] }, true)).toBe(true);
+    expect(outForReview({ ...task, links: [pr("feat/x")], review: null }, true)).toBe(true);
+    expect(outForReview({ ...task, links: [pr("feat/x")], status: "in_progress" }, true)).toBe(false);
     for (const links of [[], [pr("feat/x", "draft")], [pr("feat/x", "merged")], [pr("feat/x", "closed")]]) {
-      expect(outForReview({ ...task, links })).toBe(false);
+      expect(outForReview({ ...task, links }, true)).toBe(false);
     }
     for (const state of ["pending", "running", "stalled"] as const) {
-      expect(outForReview({ ...task, links: [pr("feat/x")], review: { ...review, state } })).toBe(false);
+      expect(outForReview({ ...task, links: [pr("feat/x")], review: { ...review, state } }, true)).toBe(false);
     }
+  });
+
+  it("waits for no round after a manual one's fixes, with auto-review off", () => {
+    // Its major findings are resolved, with rounds left: only auto-review opens the next one.
+    const fixed = { ...review, state: "fixed", round: 1, maxRounds: 3 } as const;
+    expect(outForReview({ ...task, links: [pr("feat/x")], review: fixed }, true)).toBe(false);
+    expect(outForReview({ ...task, links: [pr("feat/x")], review: fixed }, false)).toBe(true);
+    // One asked for and still going is waited for either way.
+    expect(outForReview({ ...task, links: [pr("feat/x")], review: { ...review, state: "running" } }, false)).toBe(
+      false,
+    );
   });
 });
 

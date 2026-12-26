@@ -106,6 +106,15 @@ describe("T3 Code threads of a task a machine holds", () => {
     });
     await board.integrations.fleetSync.handBackFinished(machine.id);
     expect(read).toHaveBeenLastCalledWith({ sessions: [], threads: ["thread-1"], reviewing: ["thread-1"] });
+    // Nor does a review asked for by hand keep it, once fixed: with auto-review off no other round comes.
+    board.services.reviews.openRound(task.id, { trigger: "manual", actor: "user" });
+    board.services.reviews.submit(task.id, { findings: [{ severity: "major", title: "Off by one" }] }, "reviewer");
+    board.services.reviews.resolveFinding(task.id, "R1.1", { status: "fixed" }, "claude");
+    await board.integrations.fleetSync.handBackFinished(machine.id);
+    expect(read).toHaveBeenLastCalledWith({ sessions: [], threads: ["thread-1"], reviewing: ["thread-1"] });
+    board.services.tasks.update(task.id, { autoReview: true }, "user");
+    await board.integrations.fleetSync.handBackFinished(machine.id);
+    expect(read).toHaveBeenLastCalledWith({ sessions: [], threads: ["thread-1"] });
   });
 
   it("linked by an agent on the machine name the machine", async () => {

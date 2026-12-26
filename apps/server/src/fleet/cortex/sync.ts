@@ -752,7 +752,9 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
       try {
         const task = s.tasks.summary(hold.taskId);
         const found = task.links.filter((link) => linkMachineOf(link) === instanceId);
-        if (outForReview(task)) for (const l of found) if (l.kind === "t3_thread") reviewing.add(l.ref.threadId);
+        if (outForReview(task, s.reviews.effectiveAutoReview(task.id))) {
+          for (const l of found) if (l.kind === "t3_thread") reviewing.add(l.ref.threadId);
+        }
         asked.set(hold.taskId, { generation: s.holds.generation(hold.taskId), links: new Set(found.map((l) => l.id)) });
         return found;
       } catch {

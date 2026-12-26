@@ -94,7 +94,8 @@ export function machineWorkingAgents(s: Services, machineId: string, at: Date): 
       .runsForTask(task.id, 20)
       .find((r) => STARTS_AGENTS.has(r.automation) && !r.dryRun && r.status !== "queued");
     if (!run || s.sail.workedOn(run) !== machineId) return false;
-    return agentTakesPlace(machineThreadsSeen(task, at), run, at.getTime(), outForReview(task));
+    const reviewing = outForReview(task, s.reviews.effectiveAutoReview(task.id));
+    return agentTakesPlace(machineThreadsSeen(task, at), run, at.getTime(), reviewing);
   }).length;
 }
 
