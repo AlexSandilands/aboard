@@ -28,7 +28,7 @@ const BATCH_SIZE = 25;
 export type PollLogger = Logger & Partial<Pick<Console, "debug">>;
 
 export interface PrPollerServices {
-  links: Pick<LinksService, "listByKind" | "get" | "setSnapshot">;
+  links: Pick<LinksService, "listByKind" | "get" | "setSnapshot" | "readStamp">;
   settings: Pick<SettingsService, "get">;
 }
 
@@ -159,10 +159,14 @@ export function createPrPoller(deps: {
     readIn(0);
   };
 
-  /** Stores what a read of a link said, and does what follows from it. */
-  const store = (link: RefPrLink, snapshot: PrSnapshot): void => {
+  /**
+   * Stores what a read of a link said, and does what follows from it. `readAt` is when it was asked (`links.readStamp`):
+   * batches and direct reads (`readOne`) of a PR can overlap, and one asked before the one stored already is dropped,
+   * however late it comes back, or its `unknown` would replace the answer the reads after a merge ended on.
+   */
+  const store = (link: RefPrLink, snapshot: PrSnapshot, readAt: string): void => {
     const { links } = deps.services();
-    links.setSnapshot(link.id, snapshot);
+    links.setSnapshot(link.id, snapshot, { readAt });
     const now = Date.now();
     const before = link.snapshot;
     if (snapshot.state === "merged" && before && before.state !== "merged") readAfterMerge({ ...link, snapshot });
@@ -173,6 +177,7 @@ export function createPrPoller(deps: {
 
   /** Reads one batch of a repo's PRs and stores what came back. Per-PR failures are logged. */
   const pollBatch = async (host: GitHost, name: string, repo: string, links: readonly RefPrLink[]): Promise<void> => {
+    const readAt = deps.services().links.readStamp();
     const results = await host.readSnapshots(
       name,
       repo,
@@ -181,7 +186,7 @@ export function createPrPoller(deps: {
     links.forEach((link, i) => {
       const result = results[i];
       if (result && !("error" in result)) {
-        store(link, result);
+        store(link, result, readAt);
         loggedErrors.delete(link.id);
         failedAt.delete(link.id);
         return;
@@ -309,7 +314,8 @@ export function createPrPoller(deps: {
 
   /** Reads one link now and stores it, ending any back-off. Throws on failure. */
   const readOne = async (host: GitHost, link: RefPrLink): Promise<void> => {
-    store(link, await host.readSnapshot(link.ref));
+    const readAt = deps.services().links.readStamp();
+    store(link, await host.readSnapshot(link.ref), readAt);
     loggedErrors.delete(link.id);
     // A read that worked ends any back-off, so an open panel polls the PR again.
     failedAt.delete(link.id);

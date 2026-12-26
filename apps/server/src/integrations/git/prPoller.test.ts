@@ -57,18 +57,19 @@ function setup(prs: Record<number, Partial<PrSnapshot>>) {
     reads.push({ at: (Date.now() - NOW) / SECOND, numbers });
     return numbers.map((n) => github.get(n)!);
   };
+  /** What the host says as it is asked, which comes back once the read is let go. */
+  const answer = (numbers: readonly number[]) => {
+    const said = read(numbers);
+    return hold.until ? hold.until.then(() => said) : Promise.resolve(said);
+  };
   const host = {
     kind: "github",
     status: () => ({ authenticated: true }),
     ensureStatus: () => Promise.resolve({ authenticated: true }),
     reaches: () => true,
     pollBudgetLow: () => budget.low,
-    readSnapshot: (ref: { number: number }) => Promise.resolve(read([ref.number])[0]!),
-    // What the host says as it is asked, which comes back once the read is let go.
-    readSnapshots: (_host: string, _repo: string, numbers: readonly number[]) => {
-      const answer = read(numbers);
-      return hold.until ? hold.until.then(() => answer) : Promise.resolve(answer);
-    },
+    readSnapshot: (ref: { number: number }) => answer([ref.number]).then(([only]) => only!),
+    readSnapshots: (_host: string, _repo: string, numbers: readonly number[]) => answer(numbers),
   } as unknown as GitHost;
   const wakeSail = vi.fn<() => void>();
   const poller = createPrPoller({
@@ -77,9 +78,13 @@ function setup(prs: Record<number, Partial<PrSnapshot>>) {
       links: {
         listByKind: () => links.slice(),
         get: (id) => links.find((l) => l.id === id)!,
-        setSnapshot: (id, next) => {
+        readStamp: () => new Date().toISOString(),
+        // As the links service: a read asked before the one stored is dropped.
+        setSnapshot: (id, next, opts) => {
           const i = links.findIndex((l) => l.id === id);
-          links[i] = { ...links[i]!, snapshot: next as PrSnapshot, syncedAt: new Date().toISOString() };
+          const readAt = opts?.readAt ?? new Date().toISOString();
+          if (readAt < links[i]!.syncedAt!) return;
+          links[i] = { ...links[i]!, snapshot: next as PrSnapshot, syncedAt: readAt };
         },
       },
     }),
@@ -205,6 +210,49 @@ describe("the other PRs into a base one merged into", () => {
     expect(t.link(3)).toMatchObject({ snapshot: { mergeable: "conflicting" } });
     await vi.advanceTimersByTimeAsync(30 * SECOND);
     expect(t.reads).toHaveLength(1);
+    t.poller.stop();
+  });
+
+  it("keep what a scheduled read said when a direct one asked before it comes back later", async () => {
+    const t = setup({ 1: {}, 2: {} });
+    t.poller.start();
+    await vi.advanceTimersByTimeAsync(0);
+    await t.merge(1);
+    // As Into main does right after its merge, while GitHub hasn't worked it out.
+    t.github.set(2, snapshot({ mergeable: "unknown" }));
+    const direct = t.slow();
+    const rereading = t.poller.reread(t.link(2) as RefPrLink);
+    direct.over();
+    t.github.set(2, snapshot({ mergeable: "conflicting" }));
+    await vi.advanceTimersByTimeAsync(3 * SECOND);
+    expect(t.reads.map((r) => r.at)).toEqual([0, 2]);
+    direct.release();
+    await rereading;
+    expect(t.link(2)).toMatchObject({ snapshot: { mergeable: "conflicting" } });
+    await vi.advanceTimersByTimeAsync(60 * SECOND);
+    expect(t.reads).toHaveLength(2);
+    t.poller.stop();
+  });
+
+  it("are followed on when a direct read asked during a scheduled one says GitHub doesn't know yet", async () => {
+    const t = setup({ 1: {}, 2: {} });
+    t.poller.start();
+    await vi.advanceTimersByTimeAsync(0);
+    await t.merge(1);
+    const scheduled = t.slow();
+    await vi.advanceTimersByTimeAsync(3 * SECOND);
+    scheduled.over();
+    t.github.set(2, snapshot({ mergeable: "unknown" }));
+    // Its own read at once, not the end of the one going on.
+    await t.poller.reread(t.link(2) as RefPrLink);
+    expect(t.link(2)).toMatchObject({ snapshot: { mergeable: "unknown" } });
+    scheduled.release();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(t.link(2)).toMatchObject({ snapshot: { mergeable: "unknown" } });
+    t.github.set(2, snapshot());
+    await vi.advanceTimersByTimeAsync(5 * SECOND);
+    expect(t.reads.map((r) => r.at)).toEqual([2, 3, 8]);
+    expect(t.link(2)).toMatchObject({ snapshot: { mergeable: "mergeable" } });
     t.poller.stop();
   });
 
