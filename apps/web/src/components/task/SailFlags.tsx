@@ -12,7 +12,7 @@ import { TriangleAlertIcon } from "lucide-react";
 import { inheritDetail, resolvesTo } from "~/components/models/choicePicker.logic";
 import { ModelChoicePicker } from "~/components/models/ModelChoicePicker";
 import { useOpenSettings } from "~/components/settings/shell/settingsNavigation";
-import { useUpdateTask } from "~/state/mutations";
+import { useEditPrReviewers, useUpdateTask } from "~/state/mutations";
 import { useBoard, useSettings } from "~/state/queries";
 import { cn } from "~/lib/utils";
 import { automationUpdate, MAY_FLAGS, mayState, type AutomationChange } from "./automation.logic";
@@ -53,6 +53,7 @@ const OPERATION_ROWS: ReadonlyArray<{ op: TaskOperationId; label: string; hint: 
  */
 export function SailFlags({ task }: { task: TaskDetail }) {
   const { mutate: updateTask } = useUpdateTask();
+  const { mutate: editReviewers } = useEditPrReviewers();
   const settings = useSettings().data;
   const globalReview = settings?.autoReview ?? false;
   const change = (next: AutomationChange, onError?: () => void) =>
@@ -87,7 +88,7 @@ export function SailFlags({ task }: { task: TaskDetail }) {
         label="PR reviewers"
         hint="How many independent reviewers Review PRs runs on this task's pull request, or which models"
       >
-        <PrReviewersControl task={task} onChange={(prReviewers) => updateTask({ id: task.id, prReviewers })} />
+        <PrReviewersControl task={task} onChange={(edit) => editReviewers({ id: task.id, edit })} />
       </Row>
       {OPERATION_ROWS.map(({ op, label, hint }) => (
         <Row key={op} label={label} hint={hint}>

@@ -1,6 +1,6 @@
 import type { ProjectChecklist, ProjectChecklistView } from "@repo/contracts";
 import { MutationObserver, QueryClient } from "@tanstack/react-query";
-import { expect, it, vi } from "vitest";
+import { beforeEach, expect, it, vi } from "vitest";
 import type { ChecklistEdit } from "~/components/settings/projects/projectChecklist.logic";
 import { checklistWrite, projectChecklistKey } from "./fleet";
 import { atOnceOptions } from "./optimistic";
@@ -23,14 +23,18 @@ const check = (id: string, accepted: boolean) => ({
 const view = (enabled: boolean, ...checks: ReturnType<typeof check>[]) =>
   ({ checklist: { enabled, checks } as unknown as ProjectChecklist }) as ProjectChecklistView;
 
-it("builds each save from what the server has, so a refused edit isn't in the next one", async () => {
-  const sent: { body: unknown; answer: (view: ProjectChecklistView) => void; refuse: () => void }[] = [];
+let sent: { body: unknown; answer: (view: ProjectChecklistView) => void; refuse: () => void }[];
+beforeEach(() => {
+  sent = [];
   api.mockImplementation(
     (_path, { body }) =>
       new Promise((answer, reject) => {
         sent.push({ body, answer, refuse: () => reject(new Error("no")) });
       }),
   );
+});
+
+it("builds each save from what the server has, so a refused edit isn't in the next one", async () => {
   const client = new QueryClient();
   const key = projectChecklistKey("p");
   client.setQueryData(key, view(true, check("node", false), check("pnpm", false)));
@@ -62,4 +66,28 @@ it("builds each save from what the server has, so a refused edit isn't in the ne
   sent[3]!.answer(view(false, check("node", false), check("git", true)));
   await settle();
   expect(shown()).toEqual([false, "node", "git accepted"]);
+});
+
+it("keeps a check that was added when an older read of the list lands after it", async () => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const queryKey = projectChecklistKey("p");
+  client.setQueryData(queryKey, view(true, check("node", false)));
+  const reads: ((view: ProjectChecklistView) => void)[] = [];
+  const queryFn = () => new Promise<ProjectChecklistView>((answer) => reads.push(answer));
+  const ids = () => client.getQueryData<ProjectChecklistView>(queryKey)!.checklist!.checks.map((c) => c.id);
+  const options = atOnceOptions(client, { ...checklistWrite(client, "p"), failed: () => {} });
+  const edit = (vars: ChecklistEdit) => void new MutationObserver(client, options).mutate(vars).catch(() => {});
+
+  void client.fetchQuery({ queryKey, queryFn });
+  edit({ adds: true, checks: (all) => [...all, { ...check("git", true), id: "" }] });
+  await settle();
+  sent[0]!.answer(view(true, check("node", false), check("git", true)));
+  await settle();
+  expect(ids()).toEqual(["node", "git"]);
+  reads[0]!(view(true, check("node", false)));
+  await settle();
+  expect(ids()).toEqual(["node", "git"]);
+  edit({ enabled: false });
+  await settle();
+  expect(sent[1]!.body).toEqual({ enabled: false, checks: [check("node", false), check("git", true)] });
 });

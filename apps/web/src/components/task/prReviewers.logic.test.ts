@@ -1,6 +1,8 @@
+import type { ModelChoice, TaskPrReviewers } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
 import {
   offersCount,
+  pickedAt,
   changePrReviewerModels,
   prReviewersLabel,
   stepPrReviewersCount,
@@ -43,11 +45,31 @@ describe("stepPrReviewersCount", () => {
 });
 
 describe("changePrReviewerModels", () => {
+  const luna = { provider: "codex", model: "luna" } as const;
+  const change = (models: ModelChoice[], ...args: Parameters<typeof changePrReviewerModels>[1][]) =>
+    args.reduce<TaskPrReviewers | null>(changePrReviewerModels, { models });
+
   it("sets, adds up to five and removes, keeping one", () => {
-    expect(changePrReviewerModels([opus], { kind: "set", index: 0, model: sol })).toEqual({ models: [sol] });
-    expect(changePrReviewerModels([opus, opus, opus, opus, opus], { kind: "add", model: sol }).models).toHaveLength(5);
-    expect(changePrReviewerModels([opus, sol], { kind: "remove", index: 0 })).toEqual({ models: [sol] });
-    expect(changePrReviewerModels([opus], { kind: "remove", index: 0 })).toEqual({ models: [opus] });
+    expect(change([opus], { kind: "set", picked: pickedAt([opus], 0), model: sol })).toEqual({ models: [sol] });
+    expect(change([opus, opus, opus, opus, opus], { kind: "add", model: sol })).toEqual({
+      models: [opus, opus, opus, opus, opus],
+    });
+    expect(change([opus, sol], { kind: "remove", picked: pickedAt([opus, sol], 0) })).toEqual({ models: [sol] });
+    expect(change([opus], { kind: "remove", picked: pickedAt([opus], 0) })).toEqual({ models: [opus] });
+  });
+
+  it("finds the reviewer it was made on in a list that differs from the one shown", () => {
+    // Taking the first one off was refused.
+    expect(change([opus, sol, opus], { kind: "set", picked: pickedAt([sol, opus], 0), model: luna })).toEqual({
+      models: [opus, luna, opus],
+    });
+    // Its own change to another model was.
+    expect(change([opus, sol], { kind: "set", picked: pickedAt([opus, luna], 1), model: opus })).toEqual({
+      models: [opus, opus],
+    });
+    // Adding it was, so there is nothing to change.
+    expect(change([opus], { kind: "remove", picked: pickedAt([opus, luna], 1) })).toEqual({ models: [opus] });
+    expect(changePrReviewerModels(null, { kind: "add", model: sol })).toBeNull();
   });
 });
 

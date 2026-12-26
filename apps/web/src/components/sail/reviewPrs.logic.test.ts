@@ -1,4 +1,4 @@
-import type { SailMode } from "@repo/contracts";
+import type { SailConfig, SailMode } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
 import {
   approveHeaderLoss,
@@ -8,13 +8,16 @@ import {
   peopleIn,
   peopleResetWrite,
   peopleRoster,
+  peopleBoardWrite,
   peopleRowWrite,
   reviewRowDiffers,
   sourceHeaderLoss,
   sourceHeaderWrites,
   sourceOn,
   sourceRowWrites,
+  type PeopleEdit,
   type ReviewPrsScopes,
+  type ReviewPrsWrite,
 } from "./reviewPrs.logic";
 
 const scopes = (
@@ -172,14 +175,8 @@ describe("sourceHeaderLoss", () => {
 describe("approve", () => {
   it("stores a row's value only where it differs from the board", () => {
     const t = scopes("on", { otherApprove: true }, { a: {} });
-    expect(approveRowWrite(t, "a", true)).toEqual({
-      target: { kind: "project", id: "a" },
-      config: { otherApprove: undefined },
-    });
-    expect(approveRowWrite(t, "a", false)).toEqual({
-      target: { kind: "project", id: "a" },
-      config: { otherApprove: false },
-    });
+    expect(keysOf(approveRowWrite("a", true), {}, t.board)).toEqual({ otherApprove: undefined });
+    expect(keysOf(approveRowWrite("a", false), {}, t.board)).toEqual({ otherApprove: false });
   });
 
   it("the header clears the own value of each row showing Approve, and leaves a hidden one's opt-out", () => {
@@ -211,19 +208,23 @@ describe("approve", () => {
   });
 });
 
+/** The config keys a write sets, given the scope's own config and the one above it. */
+const keysOf = ({ config }: ReviewPrsWrite, own: SailConfig, above: SailConfig) =>
+  typeof config === "function" ? config(own, above) : config;
+
 describe("people", () => {
   it("an own list replaces the default, matching the default drops it, and reset returns to it", () => {
     const t = scopes("on", { otherAuthors: "alice, bob" }, { a: { config: { otherAuthors: "carol" } }, b: {} });
     expect(peopleIn(t, "a")).toEqual(["carol"]);
     expect(peopleIn(t, "b")).toEqual(["alice", "bob"]);
-    expect(peopleRowWrite(t, "a", ["bob", "alice"])).toEqual({
-      target: { kind: "project", id: "a" },
-      config: { otherAuthors: undefined },
+    const inProject = (id: string, edit: PeopleEdit) => keysOf(peopleRowWrite(id, edit), t.projects[id]!, t.board);
+    expect(inProject("a", { add: ["dan", "carol"] })).toEqual({ otherAuthors: "carol, dan" });
+    expect(inProject("b", { add: ["dan"] })).toEqual({ otherAuthors: "alice, bob, dan" });
+    expect(inProject("b", { remove: "bob" })).toEqual({ otherAuthors: "alice" });
+    expect(keysOf(peopleRowWrite("a", { remove: "dan" }), { otherAuthors: "bob, dan, alice" }, t.board)).toEqual({
+      otherAuthors: undefined,
     });
-    expect(peopleRowWrite(t, "b", ["dan"])).toEqual({
-      target: { kind: "project", id: "b" },
-      config: { otherAuthors: "dan" },
-    });
+    expect(keysOf(peopleBoardWrite({ remove: "alice" }), t.board, {})).toEqual({ otherAuthors: "bob" });
     expect(peopleResetWrite("a")).toEqual({
       target: { kind: "project", id: "a" },
       config: { otherAuthors: undefined },

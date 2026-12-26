@@ -45,7 +45,7 @@ import { useEffect } from "react";
 import { checklistInput, type ChecklistEdit } from "~/components/settings/projects/projectChecklist.logic";
 import { toastManager } from "~/components/ui/toast";
 import { api } from "~/lib/api";
-import { type AtOnce, changeItem, patchServerCopy, serverCopyOf, shownIn, withValues } from "./optimistic";
+import { type AtOnce, changeItem, serverCopyOf, shownIn, withValues } from "./optimistic";
 import { queryKeys, useSettingsSelect } from "./queries";
 import { useAtOnce } from "./useAtOnce";
 
@@ -360,23 +360,30 @@ export function useProjectChecklist(projectId: string) {
   });
 }
 
-/** The routes answer with the view, which goes straight into the cache. */
-function useChecklistMutation<Input>(
-  projectId: string,
-  request: (input: Input) => Promise<ProjectChecklistView>,
-  failure: string,
-) {
+/**
+ * Starts something the checklist shows. The route answers with the whole view, which can be older than an edit saved
+ * meanwhile, so it is read again instead; the button is busy until then.
+ */
+function useChecklistMutation(projectId: string, action: "generate" | "run", failure: string) {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: request,
-    onSuccess: (view) => patchServerCopy(client, projectChecklistKey(projectId), () => view),
+    mutationFn: () =>
+      api<ProjectChecklistView>(`/api/projects/${enc(projectId)}/checklist/${action}`, { method: "POST" }),
+    onSuccess: () => readChecklist(client, projectId),
     onError: failed(failure),
   });
 }
 
+/** Reads the checklist again, giving up a read that began before this. */
+const readChecklist = (client: QueryClient, projectId: string) =>
+  client.invalidateQueries({ queryKey: projectChecklistKey(projectId), exact: true });
+
 /** Saves an edit to the checklist. */
 export const useSaveProjectChecklist = (projectId: string) =>
   useAtOnce("Couldn't save the checklist", (client) => checklistWrite(client, projectId));
+
+/** The list each edit that adds a check was saved as. */
+const addedTo = new WeakMap<ChecklistEdit, ProjectChecklistView["checklist"]>();
 
 /**
  * The server takes the whole list, so it is built from what it has when the edit is sent: one made while an earlier one
@@ -386,43 +393,37 @@ export const checklistWrite = (
   client: QueryClient,
   projectId: string,
 ): Omit<AtOnce<ChecklistEdit, ProjectChecklistView>, "failed"> => ({
-  save: (edit) => {
-    const saved = serverCopyOf<ProjectChecklistView>(client, projectChecklistKey(projectId));
-    return api(`/api/projects/${enc(projectId)}/checklist`, {
+  save: async (edit) => {
+    const path = `/api/projects/${enc(projectId)}/checklist`;
+    const saved =
+      serverCopyOf<ProjectChecklistView>(client, projectChecklistKey(projectId)) ??
+      (await api<ProjectChecklistView>(path));
+    const view = await api<ProjectChecklistView>(path, {
       method: "PUT",
-      body: checklistInput(saved?.checklist ?? null, edit),
+      body: checklistInput(saved.checklist, edit),
     });
+    if (edit.adds) addedTo.set(edit, view.checklist);
+    return view;
   },
-  shows: (edit) =>
-    // The server gives a new check its id, so it shows once that is known.
-    edit.adds
-      ? []
-      : [
-          shownIn<ProjectChecklistView>(projectChecklistKey(projectId), (view) => ({
-            ...view,
-            // Every check has its id, so none is made up here.
-            checklist: editChecklist(view.checklist, checklistInput(view.checklist, edit), () => ""),
-          })),
-        ],
+  shows: (edit) => [
+    shownIn<ProjectChecklistView>(projectChecklistKey(projectId), (view) => {
+      // The server gives a new check its id, so it shows once that is known.
+      if (edit.adds) return addedTo.has(edit) ? { ...view, checklist: addedTo.get(edit)! } : view;
+      // Every check has its id, so none is made up here.
+      const checklist = editChecklist(view.checklist, checklistInput(view.checklist, edit), () => "");
+      return { ...view, checklist };
+    }),
+  ],
   order: () => `checklist:${projectId}`,
-  saved: (view) => patchServerCopy(client, projectChecklistKey(projectId), () => view),
+  // How the checks do on each machine.
+  saved: () => void readChecklist(client, projectId),
 });
 
-export function useProposeProjectChecklist(projectId: string) {
-  return useChecklistMutation(
-    projectId,
-    () => api<ProjectChecklistView>(`/api/projects/${enc(projectId)}/checklist/generate`, { method: "POST" }),
-    "Couldn't propose checks",
-  );
-}
+export const useProposeProjectChecklist = (projectId: string) =>
+  useChecklistMutation(projectId, "generate", "Couldn't propose checks");
 
-export function useRunProjectChecks(projectId: string) {
-  return useChecklistMutation(
-    projectId,
-    () => api<ProjectChecklistView>(`/api/projects/${enc(projectId)}/checklist/run`, { method: "POST" }),
-    "Couldn't run the checks",
-  );
-}
+export const useRunProjectChecks = (projectId: string) =>
+  useChecklistMutation(projectId, "run", "Couldn't run the checks");
 
 // --- Each machine's agent CLIs, their models and plan limits (docs/features/plan-limits.md) ---
 

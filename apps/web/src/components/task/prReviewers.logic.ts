@@ -34,17 +34,47 @@ export function stepPrReviewersCount(count: number, delta: number, listed: numbe
   return { count: Math.max(1, Math.min(count + delta, Math.max(1, Math.min(listed, MAX_PR_REVIEWERS)))) };
 }
 
-/** The models list after setting, adding or removing one. It keeps at least one model. */
+/**
+ * A model in the list as it was shown: which of the equal ones it is, and its place. The list a change is saved to can
+ * differ from the one it was made in, when a change before it was refused.
+ */
+export interface PickedModel {
+  model: ModelChoice;
+  nth: number;
+  index: number;
+  of: number;
+}
+
+const same = (a: ModelChoice, b: ModelChoice) => JSON.stringify(a) === JSON.stringify(b);
+
+export const pickedAt = (models: readonly ModelChoice[], index: number): PickedModel => ({
+  model: models[index]!,
+  nth: models.slice(0, index).filter((m) => same(m, models[index]!)).length,
+  index,
+  of: models.length,
+});
+
+/** Where it is in the list now, -1 when it isn't. */
+function placeOf({ model, nth, index, of }: PickedModel, models: readonly ModelChoice[]): number {
+  const at = models.flatMap((m, i) => (same(m, model) ? [i] : []))[nth];
+  // Its model was to be another one, which was refused: it is still the one in that place.
+  return at ?? (models.length === of ? index : -1);
+}
+
+/** The value after setting, adding or removing one of its models. It keeps at least one, and one without any stays. */
 export function changePrReviewerModels(
-  models: readonly ModelChoice[],
+  current: TaskPrReviewers | null,
   change:
-    | { kind: "set"; index: number; model: ModelChoice }
+    | { kind: "set"; picked: PickedModel; model: ModelChoice }
     | { kind: "add"; model: ModelChoice }
-    | { kind: "remove"; index: number },
-): { models: ModelChoice[] } {
-  if (change.kind === "set") return { models: models.map((m, i) => (i === change.index ? change.model : m)) };
+    | { kind: "remove"; picked: PickedModel },
+): TaskPrReviewers | null {
+  if (!current || !("models" in current)) return current;
+  const { models } = current;
   if (change.kind === "add") return { models: [...models, change.model].slice(0, MAX_PR_REVIEWERS) };
-  return { models: models.length <= 1 ? [...models] : models.filter((_, i) => i !== change.index) };
+  const at = placeOf(change.picked, models);
+  if (change.kind === "set") return { models: models.map((m, i) => (i === at ? change.model : m)) };
+  return { models: models.length <= 1 ? models : models.filter((_, i) => i !== at) };
 }
 
 /** The trigger's text: "Follow Review PRs · 2", "3 of Review PRs' 3", "2 picked". */

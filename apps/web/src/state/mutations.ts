@@ -1,11 +1,10 @@
-import { ATTENTION_SAIL_KEY, type SailMode, type WhereTarget, type WhereWrite } from "@repo/contracts";
+import { ATTENTION_SAIL_KEY, type WhereTarget, type WhereWrite } from "@repo/contracts";
 import type {
   DeleteTasksResult,
   AddLinkResult,
   AppSettings,
   AskSettingsInput,
   AskSettingsResult,
-  SailConfig,
   SailEngineSettings,
   SailOnMode,
   SailOverview,
@@ -51,23 +50,21 @@ import { api, ApiError } from "~/lib/api";
 import { snapshotCardRects } from "~/components/board/cardMotion";
 import { epicOpenTasks } from "~/components/task/resolution.logic";
 import { toastManager } from "~/components/ui/toast";
-import { serverCopyOf, shownIn, changeItem, withValues, type Shown } from "./optimistic";
+import { shownIn, changeItem, withValues, type Shown } from "./optimistic";
 import { queryKeys } from "./queries";
 import {
   dismissedFlags,
   restoredFlags,
-  type ScopeEdit,
-  scopeKeyOf,
-  shownScopeEdits,
   shownInTasks,
   shownProjectEdit,
   taskEdit,
   withAllRead,
   withRead,
 } from "./shownChanges.logic";
+import { scopeSettingPath, scopeWrite, whereWrite } from "./scopeWrites";
 import { useAtOnce } from "./useAtOnce";
 import { settingsWriteOptions } from "./settingsWrites";
-import { knownTask, labelEditWrite, moveTaskWrite, taskOrder } from "./taskWrites";
+import { knownTask, labelEditWrite, moveTaskWrite, prReviewersEditWrite, taskOrder } from "./taskWrites";
 
 /*
  * Mutation hooks. The server pushes every change back over /events, so those that start, send or delete something don't
@@ -297,6 +294,10 @@ export const useMarkEpicMerged = (epicId: string, opts?: MutationOpts) =>
 /** Adds a label to a task or takes one off. */
 export const useEditLabels = (opts?: MutationOpts) =>
   useAtOnce(titleOf(opts, "Couldn't update the labels"), (client) => labelEditWrite(client));
+
+/** Changes which reviewers a task's pull request gets. */
+export const useEditPrReviewers = (opts?: MutationOpts) =>
+  useAtOnce(titleOf(opts, "Couldn't save the reviewers"), (client) => prReviewersEditWrite(client));
 
 /** Sets a label's colour override, or clears it with `hue: null`. */
 export const useSetLabelColor = (opts?: MutationOpts) =>
@@ -555,9 +556,6 @@ export function useUpdateProviders() {
 
 // ── Sail ────────────────────────────────────────────────────────────
 
-/** An automation's changes reach the server in the order they were made, as each sends its whole config at a scope. */
-const sailScopeOrder = (automation: string) => `sail-scope:${automation}`;
-
 /**
  * Sets one automation's mode and/or config at the board (`projectId` null), a project, or one of its epics
  * (`epicId`). The server replaces a scope's whole config, so `config` is a function from the config as it is to the new
@@ -571,16 +569,7 @@ export function useSetSailScope(projectId: string | null, onRejected?: () => voi
       : epicId
         ? { kind: "epic", id: epicId, projectId }
         : { kind: "project", id: projectId };
-  const set = useAtOnce<
-    { automation: string; mode?: SailMode; config?: (current: SailConfig) => SailConfig },
-    SailScopeEntry[]
-  >("Couldn't save the Sail setting", (client) => ({
-    save: ({ automation, mode, config }) => putScope(client, target, automation, mode, config),
-    shows: ({ automation, mode, config }) => shownScopes(client, automation, [{ target, mode, config }]),
-    order: ({ automation }) => sailScopeOrder(automation),
-    // A board or project change moves what everything below it inherits.
-    saved: () => void client.invalidateQueries({ queryKey: queryKeys.sailScopeAll }),
-  }));
+  const set = useAtOnce("Couldn't save the Sail setting", (client) => scopeWrite(client, target));
   const { mutateAsync } = set;
   const mutate = useCallback(
     (vars: Parameters<typeof mutateAsync>[0]) => void mutateAsync(vars).catch(() => onRejected?.()),
@@ -589,78 +578,14 @@ export function useSetSailScope(projectId: string | null, onRejected?: () => voi
   return { ...set, mutate };
 }
 
-/** What an edit does at one scope: its mode (unset keeps it) and config keys (undefined removes a key), saved together. */
-export interface WhereScopeWrite {
-  target: WhereTarget;
-  mode?: SailMode;
-  config?: Record<string, unknown>;
-}
-
-const whereScopePath = (target: WhereTarget) =>
-  target.kind === "board"
-    ? "board"
-    : target.kind === "project"
-      ? `projects/${enc(target.id)}`
-      : `projects/${enc(target.projectId)}/epics/${enc(target.id)}`;
-
-/** One PUT of a scope's switch and config for an automation: `config` changes the one the server has. */
-function putScope(
-  client: QueryClient,
-  target: WhereTarget,
-  automation: string,
-  mode: SailMode | undefined,
-  config: ((current: SailConfig) => SailConfig) | undefined,
-) {
-  const saved = serverCopyOf<SailScopeEntry[]>(client, scopeKeyOf(target))?.find((e) => e.automation === automation);
-  const body: UpdateSailSettingInput = { mode, config: config?.(saved?.config ?? {}) };
-  return api<SailScopeEntry[]>(`/api/sail/${whereScopePath(target)}/${enc(automation)}`, { method: "PUT", body });
-}
-
-/** Shows changes to an automation's scopes in every scope that is loaded (see `shownScopeEdits`). */
-function shownScopes(client: QueryClient, automation: string, edits: readonly ScopeEdit[]): Shown[] {
-  const loaded = client
-    .getQueryCache()
-    .findAll({ queryKey: queryKeys.sailScopeAll })
-    .flatMap(({ queryKey: [, id, epicId] }): WhereTarget[] => {
-      if (typeof id !== "string" || id === queryKeys.sailModes[1]) return [];
-      return [typeof epicId === "string" ? { kind: "epic", id: epicId, projectId: id } : { kind: "project", id }];
-    });
-  return shownScopeEdits(
-    automation,
-    edits,
-    loaded,
-    (target) => client.getQueryData<SailScopeEntry[]>(scopeKeyOf(target)),
-    client.getQueryData<SailOverview>(queryKeys.sail)?.automations.find((a) => a.key === automation)?.defaults ?? {},
-  );
-}
-
 /**
  * Saves the scope writes an edit in the Where it runs widget came to (see `sailWhere.ts` in contracts), one PUT
  * each, in order. A scope's mode and config go in one PUT, and config keys merge over the scope's latest saved config
  * (the server replaces it whole), as `useSetSailScope` does. If one is refused the ones before it stay: what the server
  * kept is read again.
  */
-export function useApplyWhere(automation: string) {
-  const patched =
-    (keys: Record<string, unknown>) =>
-    (config: SailConfig): SailConfig =>
-      Object.fromEntries(Object.entries({ ...config, ...keys }).filter(([, value]) => value !== undefined));
-  return useAtOnce<ReadonlyArray<WhereScopeWrite>, void>("Couldn't save where it runs", (client) => ({
-    save: async (writes) => {
-      for (const { target, mode, config } of writes) {
-        await putScope(client, target, automation, mode, config && patched(config));
-      }
-    },
-    shows: (writes) =>
-      shownScopes(
-        client,
-        automation,
-        writes.map(({ target, mode, config }) => ({ target, mode, config: config && patched(config) })),
-      ),
-    order: () => sailScopeOrder(automation),
-    saved: () => void client.invalidateQueries({ queryKey: queryKeys.sailScopeAll }),
-  }));
-}
+export const useApplyWhere = (automation: string) =>
+  useAtOnce("Couldn't save where it runs", (client) => whereWrite(client, automation));
 
 /**
  * Switches several automations on, or into Preview, one after another: the server has no batch. They don't depend on
@@ -679,7 +604,7 @@ export function useTurnOnAutomations() {
       for (const { automation, title, writes } of changes) {
         try {
           for (const { target, mode } of writes) {
-            await api<SailScopeEntry[]>(`/api/sail/${whereScopePath(target)}/${enc(automation)}`, {
+            await api<SailScopeEntry[]>(scopeSettingPath(target, automation), {
               method: "PUT",
               body: { mode } satisfies UpdateSailSettingInput,
             });

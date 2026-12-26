@@ -144,8 +144,15 @@ export const useRename = () =>
 - **News from the server goes under the changes.** Anything that patches one of these queries uses `patchServerCopy`
   rather than `setQueryData`.
 - **A save that sends a whole list takes the edit, not the list.** It applies the edit to `serverCopyOf` as it is sent
-  (`labelEditWrite`, `checklistWrite`, `useSetSailScope`) and shows only that edit. A list built at the click would have
-  the edits before it in it, so one that was refused would be saved with the next.
+  (`labelEditWrite`, `prReviewersEditWrite`, `checklistWrite`, and `scopeWrite` and `whereWrite` for an automation's
+  config, the reviewers and People in it) and shows only that edit. A list built at the click would have the edits before
+  it in it, so one that was refused would be saved with the next.
+  - A copy that may be old, or isn't loaded, is read first: an archived task's list and panel are only kept current while
+    they are open.
+  - An edit that can't be made twice (take the second reviewer off, move a row) shows as what it was sent as from then on.
+  - What an edit needs from elsewhere (the board's people, for a project's list) it is given as it is sent, too.
+- **Don't put the answer of an action in one of these queries** when it can be older than a change saved meanwhile (Run
+  now and Propose on a checklist): invalidate the query and stay busy until it is read.
 - **Moving a card is one of these** (`moveTaskWrite`). It shows inside `mutate`, so a dropped card renders in its new slot
   in the commit that ends the drag. Its place is worked out from the cards shown (`movePlacement`), and is the server's
   own once that answers.

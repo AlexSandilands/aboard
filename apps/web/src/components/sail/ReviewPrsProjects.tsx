@@ -26,8 +26,8 @@ import {
   sourceHeaderWrites,
   sourceOn,
   sourceRowWrites,
-  togglePerson,
   type ReviewPrsScopes,
+  type PeopleEdit,
   type ReviewPrsWrite,
   type ReviewSource,
 } from "./reviewPrs.logic";
@@ -93,14 +93,14 @@ function PeoplePills({
   label: string;
   people: readonly string[];
   roster: readonly string[];
-  onChange: (people: string[]) => void;
+  onChange: (edit: PeopleEdit) => void;
   onReset?: () => void;
 }) {
   const [adding, setAdding] = useState(false);
   const shown = [...new Set([...roster, ...people])];
   const add = (text: string) => {
     const logins = parseLogins(text);
-    if (logins.length > 0) onChange([...new Set([...people, ...logins])]);
+    if (logins.length > 0) onChange({ add: logins });
     setAdding(false);
   };
   return (
@@ -133,7 +133,7 @@ function PeoplePills({
                   ? "border-primary/60 bg-primary/14 text-foreground"
                   : "border-input text-muted-foreground hover:bg-foreground/[0.03]",
               )}
-              onClick={() => onChange(togglePerson(people, login))}
+              onClick={() => onChange(chosen ? { remove: login } : { add: [login] })}
             >
               <Avatar login={login} className={chosen ? undefined : "opacity-55 grayscale"} />
               {login}
@@ -248,7 +248,7 @@ export function ReviewPrsProjects({
       label: "Approve",
       appliesTo: othersOn,
       isOn: (id) => approveOn(scopes, id),
-      onToggle: (id, on) => save([approveRowWrite(scopes, id, on)]),
+      onToggle: (id, on) => save([approveRowWrite(id, on)]),
       onHeader: (on) => save(approveHeaderWrites(scopes, on)),
       headerLoss: (on) => approveHeaderLoss(scopes, shown, on),
     },
@@ -282,7 +282,7 @@ export function ReviewPrsProjects({
             label={`People in ${projectTitle(id)}`}
             people={peopleIn(scopes, id)}
             roster={roster}
-            onChange={(people) => save([peopleRowWrite(scopes, id, people)])}
+            onChange={(edit) => save([peopleRowWrite(id, edit)])}
             onReset={hasOwnPeople(scopes, id) ? () => save([peopleResetWrite(id)]) : undefined}
           />
         ) : null
@@ -292,7 +292,7 @@ export function ReviewPrsProjects({
           label="People in all projects"
           people={boardPeople(scopes)}
           roster={roster}
-          onChange={(people) => save([peopleBoardWrite(people)])}
+          onChange={(edit) => save([peopleBoardWrite(edit)])}
         />
       }
     />

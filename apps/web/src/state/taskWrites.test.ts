@@ -1,12 +1,13 @@
 import type { BoardEvent, BoardSnapshot, TaskDetail, TaskStatus, TaskSummary } from "@repo/contracts";
 import { MutationObserver, QueryClient } from "@tanstack/react-query";
 import { beforeEach, expect, it, vi } from "vitest";
+import { changePrReviewerModels, pickedAt } from "~/components/task/prReviewers.logic";
 import { applyBoardEvent } from "./boardReducer";
 import { type AtOnce, atOnceOptions, patchServerCopy } from "./optimistic";
 import { queryKeys } from "./queryKeys";
-import { labelEditWrite, moveTaskWrite } from "./taskWrites";
+import { labelEditWrite, moveTaskWrite, prReviewersEditWrite, type PrReviewersEdit } from "./taskWrites";
 
-const api = vi.hoisted(() => vi.fn<(path: string, options: { body: unknown }) => Promise<unknown>>());
+const api = vi.hoisted(() => vi.fn<(path: string, options?: { body: unknown }) => Promise<unknown>>());
 vi.mock("~/lib/api", async (original) => ({ ...(await original<object>()), api }));
 vi.mock("~/components/board/cardMotion", () => ({ snapshotCardRects: () => {} }));
 
@@ -51,9 +52,9 @@ beforeEach(() => {
   sent = [];
   api.mockReset();
   api.mockImplementation(
-    (path, { body }) =>
+    (path, options) =>
       new Promise((answer, reject) => {
-        sent.push({ path, body, answer, refuse: () => reject(new Error("no")) });
+        sent.push({ path, body: options?.body, answer, refuse: () => reject(new Error("no")) });
       }),
   );
   client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
@@ -151,4 +152,52 @@ it("doesn't send a refused label again with the next one", async () => {
   // One that somebody else added stays in what is shown.
   heard({ type: "task.upserted", task: task("a", { labels: ["api", "bug", "theirs"] }) });
   expect(onBoard("a")?.labels).toEqual(["api", "theirs"]);
+});
+
+it("reads an archived task for the save, as its list and its panel can each be old", async () => {
+  const archived = task("z", { archivedAt: "then", labels: ["bug"] });
+  client.setQueryData(queryKeys.archivedTasks, [archived]);
+  client.setQueryData(queryKeys.task("z"), { ...archived, labels: ["bug", "theirs"], children: [] });
+  make(labelEditWrite(client))({ id: "z", add: "api" });
+  expect(client.getQueryData<TaskDetail>(queryKeys.task("z"))?.labels).toEqual(["api", "bug", "theirs"]);
+  await settle();
+  expect(sent.map((s) => [s.path, s.body])).toEqual([["/api/tasks/z", undefined]]);
+  sent[0]!.answer(task("z", { archivedAt: "then", labels: ["bug", "newer", "theirs"] }));
+  await settle();
+  expect(sent[1]!.body).toEqual({ labels: ["api", "bug", "newer", "theirs"] });
+});
+
+it("saves no labels for a task it can't read", async () => {
+  client.setQueryData(queryKeys.task("z"), { ...task("z", { labels: ["bug"] }), children: [] });
+  make(labelEditWrite(client))({ id: "z", add: "api" });
+  await settle();
+  sent[0]!.refuse();
+  await settle();
+  expect(sent).toHaveLength(1);
+  expect(client.getQueryData<TaskDetail>(queryKeys.task("z"))?.labels).toEqual(["bug"]);
+});
+
+it("doesn't save a refused reviewer with the next change to them, nor takes two off for one", async () => {
+  const [opus, sol, luna] = ["opus", "sol", "luna"].map((model) => ({ provider: "codex", model }) as const);
+  const reviewers = () => (onBoard("a")!.prReviewers as { models: unknown[] }).models;
+  heard({ type: "task.upserted", task: task("a", { prReviewers: { models: [opus!, sol!, sol!] } }) });
+  const edit = make(prReviewersEditWrite(client));
+  const change =
+    (...[what]: [Parameters<typeof changePrReviewerModels>[1]]): PrReviewersEdit =>
+    (current) =>
+      changePrReviewerModels(current, what);
+  edit({ id: "a", edit: change({ kind: "add", model: luna! }) });
+  edit({ id: "a", edit: change({ kind: "remove", picked: pickedAt([opus!, sol!, sol!, luna!], 1) }) });
+  expect(reviewers()).toEqual([opus, sol, luna]);
+  await settle();
+  sent[0]!.refuse();
+  await settle();
+  expect(sent[1]!.body).toEqual({ prReviewers: { models: [opus, sol] } });
+  // The event can come before the answer, with the change in it already.
+  const saved = task("a", { prReviewers: { models: [opus!, sol!] } });
+  heard({ type: "task.upserted", task: saved });
+  expect(reviewers()).toEqual([opus, sol]);
+  sent[1]!.answer(saved);
+  await settle();
+  expect(reviewers()).toEqual([opus, sol]);
 });

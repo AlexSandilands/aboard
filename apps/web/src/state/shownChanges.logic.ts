@@ -220,7 +220,7 @@ export function scopeEntryEdit(
   { mode, config }: Pick<ScopeEdit, "mode" | "config">,
   above: Resolved,
 ): SailScopeEntry {
-  const own = config ? config(entry.config) : entry.config;
+  const own = config ? config(entry.config, above.effectiveConfig) : entry.config;
   const effectiveConfig = { ...entry.effectiveConfig, ...own };
   for (const key of Object.keys(entry.config)) {
     if (key in own) continue;
@@ -236,11 +236,14 @@ export function scopeEntryEdit(
   return { ...next, mode, lastOnMode: mode, enabled: true, preview: mode !== "on", source: kind };
 }
 
+/** The config set at a scope after an edit of it. `above` is what applies there for a key that isn't set. */
+export type ScopeConfigEdit = (current: SailConfig, above: SailConfig) => SailConfig;
+
 /** A change to an automation at one scope. */
 export interface ScopeEdit {
   target: WhereTarget;
   mode?: SailMode | undefined;
-  config?: ((current: SailConfig) => SailConfig) | undefined;
+  config?: ScopeConfigEdit | undefined;
 }
 
 /** From the widest scope to the narrowest: one with a switch of its own doesn't follow those before it. */
