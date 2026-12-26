@@ -212,7 +212,8 @@ the task [wait for that one](#blocking) instead.
   one by a pull request.
 - **Sail merges into a target branch** only the tasks you allowed under **merge it**, and into the default branch only with
   **Into main** on as well, even if you pick that branch by name ([Merge ready PRs](sail.md#merge-ready-prs)).
-- **If the branch is deleted** before the task starts, the task doesn't start and says why.
+- **If the branch is deleted** before the task starts, the task doesn't start and says why. Deleted
+  later, under its pull request, the panel says so: pick another branch, or push it again.
 - A machine that runs an older version of the board gets no task with a target until you update it.
 
 ## Finding a task on the board

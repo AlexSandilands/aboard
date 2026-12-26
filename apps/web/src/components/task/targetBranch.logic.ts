@@ -60,8 +60,8 @@ export function branchChoices(
 export function targetGone(task: TargetFields & Pick<TaskSummary, "status" | "links">): string | null {
   const { branch } = taskTarget(task);
   if (!branch || task.kind === "epic" || task.manual || task.status === "done") return null;
-  const into = task.links.filter((l) => l.kind === "pr" && l.snapshot?.baseRef === branch);
-  return into.length > 0 && into.every((l) => l.snapshot?.baseRefGone) ? branch : null;
+  const into = task.links.flatMap((l) => (l.kind === "pr" && l.snapshot?.baseRef === branch ? [l.snapshot] : []));
+  return into.length > 0 && into.every((snapshot) => snapshot.baseRefGone) ? branch : null;
 }
 
 /**
