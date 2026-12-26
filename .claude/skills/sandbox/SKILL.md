@@ -76,6 +76,9 @@ runner, on a made-up machine "Workstation" that never connects.
   in Preview (so no agent ever starts), a failed run, an agent's draft and a custom automation with an empty tool slot.
 - `crowded`: the `sail` board plus eighteen empty projects, past the eight Where it runs shows without a search
   box, so its rows scroll and it shows the search.
+- `epics`: for the links on cards and epic headers: cards with one and five sessions, three PRs and one waiting for the
+  user, and epics one, two and five columns wide with long titles, up to eight sessions, and an integration branch under
+  way, waiting to merge and merged.
 - `dense`: for checking rendering cost. A project with twenty cards in every column, one with an epic whose children
   span every column, fifteen cards spread across the columns beside the same fifteen in backlog, and a single card.
   Pair it with `--prod`.
