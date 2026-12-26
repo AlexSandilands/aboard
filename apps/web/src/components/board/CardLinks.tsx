@@ -122,15 +122,16 @@ function PrChip({ task, link }: { task: TaskSummary; link: Extract<TaskLink, { k
   );
   const { primary } = slot;
   if (!primary) return chip;
+  // One group, so a row that wraps never puts the action beside another PR.
   return (
-    <>
+    <span className="inline-flex shrink-0 items-center gap-1">
       {chip}
       {primary.kind === "merge" ? (
         <MergeChip taskId={task.id} linkId={link.id} label={mergeButtonLabel(primary.action)} />
       ) : (
         <FixChip task={task} link={link} slot={slot} />
       )}
-    </>
+    </span>
   );
 }
 

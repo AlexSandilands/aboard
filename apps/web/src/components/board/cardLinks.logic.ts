@@ -1,5 +1,5 @@
 import { isWaitingSession, type TaskLink } from "@repo/contracts";
-import { isActiveThread, isSessionLink } from "~/components/task/links.logic";
+import { groupLinks, isActiveThread } from "~/components/task/links.logic";
 import { isSettledSession } from "~/components/sessions/sessions.logic";
 
 type ActivityLink = Extract<TaskLink, { kind: "t3_thread" | "agent_session" }>;
@@ -29,14 +29,18 @@ function rank(link: ActivityLink): number {
 
 /**
  * A task's threads and sessions worth jumping to, the first being the one to show when there is room for one: those
- * waiting for the user, then the most recently active. Settled and archived threads stay in the panel only. Agent
- * sessions are left off a task with a T3 thread, since a thread runs a Claude session underneath and would show twice.
+ * waiting for the user, then the most recently active. Settled and archived threads stay in the panel only, and so do:
+ *
+ * - The Claude sessions the panel folds into a thread: the thread runs them underneath, so they would show twice.
+ * - Sessions that have stopped, on a task with a thread: the thread is the way back in, and Sail's finished runs would
+ *   otherwise stay on every card.
  */
 export function activityLinks(links: ReadonlyArray<TaskLink>): ActivityLink[] {
   const hasThread = links.some((link) => link.kind === "t3_thread");
-  return links
-    .filter(isSessionLink)
-    .filter((link) => (link.kind === "t3_thread" ? isActiveThread(link.snapshot) : !hasThread))
+  return groupLinks(links)
+    .sessionRows.filter((link) =>
+      link.kind === "t3_thread" ? isActiveThread(link.snapshot) : !hasThread || !isSettledSession(link.snapshot),
+    )
     .toSorted((a, b) => rank(a) - rank(b) || activityMs(b) - activityMs(a));
 }
 

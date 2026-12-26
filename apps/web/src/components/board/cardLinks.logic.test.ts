@@ -109,9 +109,37 @@ describe("cardLinks with agent sessions", () => {
     expect(ids(cardLinks([pr("1"), session("s")]))).toEqual(["1", "s"]);
   });
 
-  it("hides sessions once the task has a T3 thread, even a settled one", () => {
+  it("hides the Claude sessions a T3 thread runs, even a settled one", () => {
     expect(ids(cardLinks([session("s"), thread("t", { status: "working" })]))).toEqual(["t"]);
     expect(ids(cardLinks([session("s"), thread("t", { settled: true })]))).toEqual([]);
+  });
+
+  const independent = (id: string, status: AgentSessionSnapshot["status"], createdAt = ""): TaskLink => ({
+    ...base,
+    id,
+    kind: "agent_session",
+    url: `agent-session://antigravity/${id}`,
+    ref: { harness: "antigravity", sessionId: id, cwd: "/code" },
+    snapshot: { status, inApp: false },
+    createdAt,
+  });
+
+  it("shows another CLI's session that waits for the user, beside a quiet or a settled T3 thread", () => {
+    const quiet = thread("quiet", { status: "working", lastActivityAt: "2026-01-03T00:00:00Z" });
+    const settled = thread("settled", { settled: true });
+    for (const status of ["input", "approval"] as const) {
+      const asking = independent("asking", status, "2026-01-01T00:00:00Z");
+      expect(ids(cardLinks([quiet, asking]))).toEqual(["asking"]);
+      expect(ids(activityLinks([quiet, asking]))).toEqual(["asking", "quiet"]);
+      expect(ids(cardLinks([settled, asking]))).toEqual(["asking"]);
+    }
+  });
+
+  it("ranks another CLI's working session with the threads, and leaves out one that stopped", () => {
+    const quiet = thread("quiet", { status: "done", lastActivityAt: "2026-01-01T00:00:00Z" });
+    expect(ids(cardLinks([quiet, independent("busy", "busy", "2026-01-02T00:00:00Z")]))).toEqual(["busy"]);
+    expect(ids(activityLinks([quiet, independent("stopped", "not_running")]))).toEqual(["quiet"]);
+    expect(ids(cardLinks([thread("settled", { settled: true }), independent("ended", "finished")]))).toEqual([]);
   });
 
   it("shows one session: waiting, else the newest live one, else the newest that stopped", () => {

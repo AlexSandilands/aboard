@@ -2163,6 +2163,39 @@ const epics: Scenario = (s) => {
   const cli = addTask(s, project.id, { title: "Three CLI sessions", status: "in_progress" });
   addSessions(cli);
 
+  // Started again in another CLI, which asks: it shows although the task has a thread.
+  const other = addTask(s, project.id, { title: "Settled thread, Antigravity asking", status: "in_progress" });
+  const settled = s.links.add(other, { value: "t3code://threads/sandbox-env/epics-settled" }, AGENT);
+  s.links.setSnapshot(settled.id, { title: "First attempt", status: "done", settled: true, lastActivityAt: at(600) });
+  const agy = {
+    harness: "antigravity" as const,
+    sessionId: "00000000-0000-4000-8000-000000000600",
+    cwd: "/home/you/work/storefront",
+  };
+  const agyLink = s.links.add(other, { agentSession: agy, label: "Second attempt" }, AGENT);
+  s.links.setSnapshot(agyLink.id, { status: "approval", inApp: false, lastActivityAt: at(5) });
+  // Each PR has a Merge or Fix button, which stays beside its number when the row wraps.
+  const actions = addTask(s, project.id, { title: "Four PRs with actions", status: "review" });
+  for (const n of [4, 5, 6, 7]) {
+    const link = s.links.add(actions, { value: `https://github.com/acme/storefront/pull/${n}` }, AGENT);
+    s.links.setSnapshot(link.id, {
+      state: "open",
+      title: `Pull request ${n}`,
+      checks: n === 5 ? "failing" : "passing",
+      reviewDecision: "approved",
+      mergeable: "mergeable",
+      mergeMethods: ["squash"],
+      autoMergeAllowed: true,
+      canMerge: true,
+      autoMerge: null,
+      baseRef: "main",
+      defaultBranch: "main",
+      headRef: `feat/part-${n}`,
+      headOid: `head-${n}`,
+      updatedAt: at(0),
+    });
+  }
+
   const long = "that keeps every saved cart, address and voucher in step across devices";
   const all: TaskStatus[] = ["backlog", "planned", "in_progress", "review", "done"];
   const epic = (

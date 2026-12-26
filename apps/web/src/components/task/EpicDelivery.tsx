@@ -111,10 +111,20 @@ function StartedTasks({ tasks }: { tasks: ReadonlyArray<Pick<TaskSummary, "numbe
         {tasks.length} {tasks.length === 1 ? "task" : "tasks"}
       </PopoverTrigger>
       <PopoverPopup side="top" tooltipStyle className="max-w-64">
-        {tasks
-          .toSorted((a, b) => a.number - b.number)
-          .map((t) => taskLabel(t))
-          .join(", ")}
+        {/* A tooltip-style popup clips what is taller than the window, so the list scrolls itself. Opened with Enter it
+            takes the focus, which the arrow keys scroll it from. */}
+        <div
+          role="group"
+          aria-label="Tasks already started"
+          // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- keyboard users scroll a long list from here
+          tabIndex={0}
+          className="max-h-[min(10rem,calc(var(--available-height)-0.75rem))] overflow-y-auto rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          {tasks
+            .toSorted((a, b) => a.number - b.number)
+            .map((t) => taskLabel(t))
+            .join(", ")}
+        </div>
       </PopoverPopup>
     </Popover>
   );
