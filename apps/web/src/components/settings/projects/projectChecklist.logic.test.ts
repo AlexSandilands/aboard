@@ -70,15 +70,15 @@ describe("saving", () => {
       verifyFile: null,
       lastVerify: null,
     };
-    expect(checklistInput(list, (checks) => checks.map((c) => ({ ...c, accepted: true })))).toEqual({
+    expect(checklistInput(list, { checks: (all) => all.map((c) => ({ ...c, accepted: true })) })).toEqual({
       enabled: true,
       checks: [{ ...pnpm, id: "a", accepted: true }],
     });
-    expect(checklistInput(null, (checks) => [...checks, { ...pnpm, accepted: true }])).toEqual({
+    expect(checklistInput(null, { checks: (all) => [...all, { ...pnpm, accepted: true }] })).toEqual({
       enabled: true,
       checks: [{ ...pnpm, accepted: true }],
     });
-    expect(checklistInput(list, undefined, false).enabled).toBe(false);
+    expect(checklistInput(list, { enabled: false }).enabled).toBe(false);
   });
 });
 

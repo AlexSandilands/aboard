@@ -24,6 +24,7 @@ export function TargetBranchPicker({
   children,
   ariaLabel,
   disabled = false,
+  busy = false,
   size = "xs",
   className,
   align = "start",
@@ -39,6 +40,8 @@ export function TargetBranchPicker({
   children: ReactNode;
   ariaLabel: string;
   disabled?: boolean;
+  /** While a pick is checked on GitHub, which can refuse it: the button spins and shows the branch from before. */
+  busy?: boolean;
   size?: "xs" | "sm";
   className?: string;
   align?: "start" | "end";
@@ -69,9 +72,24 @@ export function TargetBranchPicker({
       }}
     >
       <PopoverTrigger
-        render={<SelectButton size={size} className={className} aria-label={ariaLabel} disabled={disabled} />}
+        render={
+          <SelectButton
+            size={size}
+            className={className}
+            aria-label={ariaLabel}
+            aria-busy={busy || undefined}
+            disabled={disabled || busy}
+          />
+        }
       >
-        {children}
+        {busy ? (
+          <span className="flex min-w-0 items-center gap-1.5">
+            <Spinner size="xs" className="shrink-0" />
+            <span className="truncate">{children}</span>
+          </span>
+        ) : (
+          children
+        )}
       </PopoverTrigger>
       <PopoverPopup align={align} padding="none" className="before:hidden">
         <div className="flex max-h-96 w-screen max-w-80 flex-col overflow-hidden p-1.5">
@@ -185,14 +203,15 @@ export function TargetBranchField({ task }: { task: TaskDetail }) {
             inherit={followedTarget(task)}
             ariaLabel={`Target branch: ${branch}, ${from}`}
             className="w-auto max-w-56 min-w-28"
-            disabled={isPending || task.status === "done" || task.archivedAt !== null}
+            busy={isPending}
+            disabled={task.status === "done" || task.archivedAt !== null}
             footer={
               started ? "This task has started. Changing its target doesn't move its branch or its pull request." : null
             }
             onPick={(targetBranch) => updateTask({ id: task.id, targetBranch })}
           >
             <span className="flex min-w-0 items-center gap-1.5">
-              <GitBranchIcon aria-hidden className="size-3 shrink-0 text-muted-foreground" />
+              {isPending ? null : <GitBranchIcon aria-hidden className="size-3 shrink-0 text-muted-foreground" />}
               <span className="truncate">{branch}</span>
             </span>
           </TargetBranchPicker>

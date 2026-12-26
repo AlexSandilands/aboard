@@ -17,6 +17,7 @@ import { logInfo, messageOf, type Logger } from "../../integrations/util.ts";
 import type { Services } from "../../services/types.ts";
 import type { FleetIntegration } from "./index.ts";
 import type { MachineProjects } from "./projects.ts";
+import { track } from "../../integrations/loopMonitor.ts";
 
 // A folder on a machine and the repository it is a checkout of (docs/features/cortex.md#adding-a-folder, ADR 0049): a
 // folder added as a project is known by its repository when it has one, and a folder project whose folder gains one is
@@ -222,7 +223,9 @@ export function createFolderProjects(deps: {
   };
 
   const look = () => {
-    keyNoticed().catch((error: unknown) => log.warn(`[fleet] couldn't key the folder projects: ${messageOf(error)}`));
+    track("folder projects", keyNoticed).catch((error: unknown) =>
+      log.warn(`[fleet] couldn't key the folder projects: ${messageOf(error)}`),
+    );
   };
 
   return {

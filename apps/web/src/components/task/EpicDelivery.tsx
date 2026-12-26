@@ -96,6 +96,7 @@ export function EpicDeliveryControl({ epic }: { epic: EpicLike }) {
           }}
           ariaLabel={epic.integrationBranch ? `The epic's branch: ${epic.integrationBranch}` : "Use an existing branch"}
           className="w-auto max-w-full self-start"
+          busy={set.isPending && set.variables.delivery === "integration"}
           disabled={set.isPending || locked}
           noDefault="Choose Pull requests to main instead"
           footer="A branch that exists is used as it is, and the board never deletes it."
@@ -105,11 +106,13 @@ export function EpicDeliveryControl({ epic }: { epic: EpicLike }) {
         </TargetBranchPicker>
       ) : null}
       <p className="text-2xs text-muted-foreground">
-        {set.isPending && set.variables.delivery === "integration"
-          ? set.variables.branch
-            ? `Looking for ${set.variables.branch} on GitHub…`
-            : `Making ${epicBranchName(epic)} on GitHub…`
-          : deliveryDescription(epic)}
+        {!set.isPending
+          ? deliveryDescription(epic)
+          : set.variables.delivery !== "integration"
+            ? "Saving…"
+            : set.variables.branch
+              ? `Looking for ${set.variables.branch} on GitHub…`
+              : `Making ${epicBranchName(epic)} on GitHub…`}
       </p>
       {ready === false && value !== "integration" ? (
         <p className="text-2xs text-muted-foreground">
@@ -220,7 +223,7 @@ function EpicMergeStatus({ epic }: { epic: EpicLike }) {
         size="xs"
         variant="outline"
         className="self-start"
-        disabled={mark.isPending}
+        busy={mark.isPending}
         onClick={() => mark.mutate(undefined)}
       >
         Mark merged into main

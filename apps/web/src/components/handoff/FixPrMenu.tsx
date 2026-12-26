@@ -14,6 +14,7 @@ import { MenuItem } from "~/components/ui/menu";
 import { toastManager } from "~/components/ui/toast";
 import { api } from "~/lib/api";
 import { useSailEpicScope, useSailRuns, useSailScope, useBoard, useSettings } from "~/state/queries";
+import { withLoadingToast } from "~/state/mutations";
 import { useDialogs } from "~/state/ui";
 import { canStartT3Thread } from "./handoff.logic";
 import { prSailState } from "./fixPr.logic";
@@ -71,7 +72,9 @@ function useFixInT3(task: Pick<TaskSummary, "status" | "archivedAt" | "projectId
 /** Copies Fix PRs' prompt for the PR's problems now, for a session the board can't start. */
 export async function copyFixPrompt(linkId: string) {
   try {
-    const fix = await api<PrFixInfo>(`/api/links/${encodeURIComponent(linkId)}/fix`);
+    const fix = await withLoadingToast("Building the fix prompt…", () =>
+      api<PrFixInfo>(`/api/links/${encodeURIComponent(linkId)}/fix`),
+    );
     copyPrompt(fix.prompt, "fix prompt");
   } catch (error) {
     toastManager.add({

@@ -26,7 +26,7 @@ export function ProjectTargetBranchRow({ project }: { project: Project }) {
           size="sm"
           align="end"
           className={SETTINGS_TEXT_WIDTH}
-          disabled={updateProject.isPending}
+          busy={updateProject.isPending}
           onPick={(targetBranch) => updateProject.mutate({ id: project.id, targetBranch })}
         >
           {branch ?? DEFAULT_BRANCH_LABEL}

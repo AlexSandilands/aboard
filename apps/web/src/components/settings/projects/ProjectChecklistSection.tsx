@@ -26,7 +26,6 @@ import {
 } from "~/state/fleet";
 import {
   EMPTY_FORM,
-  checklistInput,
   expectWords,
   formOf,
   machineStates,
@@ -34,8 +33,8 @@ import {
   readForm,
   verifyStepView,
   lastVerifyView,
-  type CheckChange,
   type CheckForm,
+  type ChecklistEdit,
   type VerifyRunView,
   type VerifyStepView,
 } from "./projectChecklist.logic";
@@ -108,7 +107,7 @@ function CheckEditor({
       </div>
       {error ? <p className="text-xs text-destructive-foreground">{error}</p> : null}
       <div className="flex flex-wrap gap-1.5">
-        <Button size="xs" type="submit" disabled={pending}>
+        <Button size="xs" type="submit" busy={pending}>
           Save
         </Button>
         <Button size="xs" variant="ghost" type="button" onClick={onCancel}>
@@ -124,7 +123,7 @@ function CheckItem({
   check,
   view,
   editing,
-  pending,
+  saving,
   onEdit,
   onCancel,
   onSave,
@@ -134,7 +133,7 @@ function CheckItem({
   check: ProjectCheck;
   view: ProjectChecklistView;
   editing: boolean;
-  pending: boolean;
+  saving: boolean;
   onEdit: () => void;
   onCancel: () => void;
   onSave: (fields: ProjectCheckFields) => void;
@@ -150,7 +149,7 @@ function CheckItem({
       )}
     >
       {editing ? (
-        <CheckEditor initial={formOf(check)} pending={pending} onSave={onSave} onCancel={onCancel} />
+        <CheckEditor initial={formOf(check)} pending={saving} onSave={onSave} onCancel={onCancel} />
       ) : (
         <div className="flex min-w-0 flex-wrap items-start justify-between gap-x-3 gap-y-2">
           <div className="flex min-w-0 flex-1 basis-64 flex-col gap-1">
@@ -182,14 +181,14 @@ function CheckItem({
                 })
               : null}
             {draft ? (
-              <Button size="xs" disabled={pending} onClick={onAccept}>
+              <Button size="xs" onClick={onAccept}>
                 Accept
               </Button>
             ) : null}
             <Button size="xs" variant="ghost" onClick={onEdit}>
               Edit
             </Button>
-            <Button size="xs" variant="ghost" disabled={pending} onClick={onRemove}>
+            <Button size="xs" variant="ghost" onClick={onRemove}>
               {draft ? "Discard" : "Remove"}
             </Button>
           </div>
@@ -301,15 +300,19 @@ function VerifyStepNote({ verify, lastRun }: { verify: VerifyStepView | null; la
 function ChecklistBody({
   project,
   view,
+  propose,
   startWriting,
 }: {
   project: Project;
   view: ProjectChecklistView;
+  /** The section's own, as the first proposal is asked for before this shows. */
+  propose: ReturnType<typeof useProposeProjectChecklist>;
   /** Opens with an empty check to fill in. */
   startWriting: boolean;
 }) {
   const save = useSaveProjectChecklist(project.id);
-  const propose = useProposeProjectChecklist(project.id);
+  // Apart from the switches' saves, so that the editor is busy with its own only, and closes when that is done.
+  const saveEdit = useSaveProjectChecklist(project.id);
   const run = useRunProjectChecks(project.id);
   const [editing, setEditing] = useState<string | null>(startWriting ? "new" : null); // a check's id, or "new"
   const checklist = view.checklist;
@@ -320,7 +323,7 @@ function ChecklistBody({
   const verify = verifyStepView(checklist);
   const lastRun = lastVerifyView(checklist, formatRelativeTimeLabel);
   const listed = listedChecklist(checklist);
-  const change = (fn: CheckChange) => save.mutate(checklistInput(checklist, fn));
+  const change = (fn: ChecklistEdit["checks"]) => save.mutate({ checks: fn });
   const done = { onSuccess: () => setEditing(null) };
   const checksRan = lastRunLine(view);
   return (
@@ -351,15 +354,20 @@ function ChecklistBody({
         }
         control={
           <>
-            <Button size="sm" variant="outline" disabled={generating} onClick={() => propose.mutate(undefined)}>
+            <Button
+              size="sm"
+              variant="outline"
+              busy={propose.isPending}
+              disabled={generating}
+              onClick={() => propose.mutate(undefined)}
+            >
               {listed ? "Propose again" : "Propose checks"}
             </Button>
             {listed ? (
               <Switch
                 aria-label="Run the checks"
                 checked={listed.enabled}
-                disabled={save.isPending}
-                onCheckedChange={(enabled) => save.mutate(checklistInput(checklist, undefined, enabled))}
+                onCheckedChange={(enabled) => save.mutate({ enabled })}
               />
             ) : null}
           </>
@@ -371,7 +379,13 @@ function ChecklistBody({
               <span className="font-medium">The checklist may be out of date.</span> The project's lockfiles, version
               files or CI workflows on a machine changed since it was proposed.
             </span>
-            <Button size="xs" variant="outline" disabled={generating} onClick={() => propose.mutate(undefined)}>
+            <Button
+              size="xs"
+              variant="outline"
+              busy={propose.isPending}
+              disabled={generating}
+              onClick={() => propose.mutate(undefined)}
+            >
               Propose again
             </Button>
           </div>
@@ -394,7 +408,7 @@ function ChecklistBody({
         control={
           <>
             {checklist?.enabled && view.machines.length > 0 ? (
-              <Button size="sm" variant="ghost" disabled={run.isPending} onClick={() => run.mutate(undefined)}>
+              <Button size="sm" variant="ghost" busy={run.isPending} onClick={() => run.mutate(undefined)}>
                 Run now
               </Button>
             ) : null}
@@ -412,12 +426,12 @@ function ChecklistBody({
                 check={check}
                 view={view}
                 editing={editing === check.id}
-                pending={save.isPending}
+                saving={saveEdit.isPending}
                 onEdit={() => setEditing(check.id)}
                 onCancel={() => setEditing(null)}
                 onSave={(fields) =>
-                  save.mutate(
-                    checklistInput(checklist, (all) => all.map((c) => (c.id === check.id ? { ...c, ...fields } : c))),
+                  saveEdit.mutate(
+                    { checks: (all) => all.map((c) => (c.id === check.id ? { ...c, ...fields } : c)) },
                     done,
                   )
                 }
@@ -429,13 +443,10 @@ function ChecklistBody({
               <li className="rounded-lg border border-border/60 px-3 py-2.5">
                 <CheckEditor
                   initial={EMPTY_FORM}
-                  pending={save.isPending}
+                  pending={saveEdit.isPending}
                   onCancel={() => setEditing(null)}
                   onSave={(fields) =>
-                    save.mutate(
-                      checklistInput(checklist, (all) => [...all, { ...fields, accepted: true }]),
-                      done,
-                    )
+                    saveEdit.mutate({ adds: true, checks: (all) => [...all, { ...fields, accepted: true }] }, done)
                   }
                 />
               </li>
@@ -485,7 +496,7 @@ export function ProjectChecklistSection({ project }: { project: Project }) {
             }
           />
         ) : (
-          <ChecklistBody project={project} view={view} startWriting={writing} />
+          <ChecklistBody project={project} view={view} propose={propose} startWriting={writing} />
         )}
       </DetailSection>
     </SettingsSubsection>

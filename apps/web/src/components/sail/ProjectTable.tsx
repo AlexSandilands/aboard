@@ -111,7 +111,6 @@ export function ProjectTable({
   preview,
   newProjects,
   title,
-  disabled,
   blocked,
   flush = false,
   empty = "There are no projects yet.",
@@ -130,7 +129,6 @@ export function ProjectTable({
   newProjects: string;
   /** The automation's name, for the question a header click asks. */
   title: string;
-  disabled: boolean;
   /** Why it can't be switched on, or null: anything that would switch it on is disabled and says this. */
   blocked: string | null;
   /** Sits straight in a card of its own, so it draws no border and the line under it brings its own inset. */
@@ -249,7 +247,7 @@ export function ProjectTable({
                     mixed={state === "mixed"}
                     // On somewhere, so the track takes a tint of On, as the automation list's mixed switch does.
                     className={cn("data-[mixed]:bg-primary/45", boardPreview && previewTint)}
-                    disabled={disabled || turnOnBlocked}
+                    disabled={turnOnBlocked}
                     title={turnOnBlocked && blocked ? blocked : undefined}
                     onCheckedChange={() => headerClick(column)}
                   />
@@ -291,7 +289,6 @@ export function ProjectTable({
                     expanded={expanded === project.id}
                     onExpand={() => setExpanded((id) => (id === project.id ? null : project.id))}
                     detail={renderRowDetail?.(project.id)}
-                    disabled={disabled}
                     blocked={blocked}
                   />
                 ))
@@ -325,7 +322,6 @@ function ProjectRow({
   expanded,
   onExpand,
   detail,
-  disabled,
   blocked,
 }: {
   project: { id: string; title: string };
@@ -336,7 +332,6 @@ function ProjectRow({
   expanded: boolean;
   onExpand: () => void;
   detail: ReactNode;
-  disabled: boolean;
   blocked: string | null;
 }) {
   const running = preview?.isRunning(project.id) ?? false;
@@ -405,7 +400,7 @@ function ProjectRow({
                 aria-label={`${column.label} in ${project.title}`}
                 checked={on}
                 className={cn(inPreview && previewTint)}
-                disabled={disabled || turnOnBlocked}
+                disabled={turnOnBlocked}
                 title={turnOnBlocked && blocked ? blocked : undefined}
                 onCheckedChange={(next) => {
                   column.onToggle(project.id, next);
@@ -426,7 +421,7 @@ function ProjectRow({
               aria-label={`Preview in ${project.title}`}
               checked={inPreview}
               className={previewTint}
-              disabled={disabled || !running || Boolean(blocked)}
+              disabled={!running || Boolean(blocked)}
               title={blocked ?? (running ? undefined : "Switch it on in this project first")}
               onCheckedChange={(next) => preview.onChange(project.id, next)}
             />

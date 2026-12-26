@@ -68,15 +68,12 @@ function LiveProjects({
   where: ReturnType<typeof useWhere>;
   flush?: boolean;
 }) {
-  const { input, scopes, apply } = where;
+  const { input, scopes, change } = where;
   const elsewhere = useSailOverview().data?.elsewhere.filter((e) => e.automation === automation.key) ?? [];
   if (!input || !scopes) return null;
   if (automation.key === SAIL_REVIEW_PRS) {
     return <ReviewPrsProjects automation={automation} where={where} flush={flush} />;
   }
-  const save = (writes: Parameters<typeof apply.mutate>[0]) => {
-    if (writes.length > 0) apply.mutate(writes);
-  };
   const board = boardState(input.board);
   const projects = tableProjects(scopes, automation.needsRepo);
   const shownIds = projects.map((p) => p.id);
@@ -88,8 +85,8 @@ function LiveProjects({
     key: "on",
     label: "On",
     isOn: (id) => stateOf(id) !== "off",
-    onToggle: (id, on) => save(whereProject(input, id, on)),
-    onHeader: (on) => save(on ? whereOnEverywhere(input) : whereOffEverywhere(input)),
+    onToggle: (id, on) => change((now) => whereProject(now, id, on)),
+    onHeader: (on) => change(on ? (now) => whereOnEverywhere(now) : whereOffEverywhere),
     headerLoss: (on) => headerLoss(input, shownIds, on),
     staysOn: staysOnText(elsewhere),
   };
@@ -104,10 +101,9 @@ function LiveProjects({
       preview={{
         isPreview: (id) => stateOf(id) === "preview",
         isRunning: (id) => stateOf(id) !== "off",
-        onChange: (id, preview) => save(whereProjectPreview(input, id, preview)),
+        onChange: (id, preview) => change((now) => whereProjectPreview(now, id, preview)),
       }}
       newProjects={`New projects: ${NEW_PROJECT_WORD[board]}.`}
-      disabled={apply.isPending}
       blocked={automation.blocked}
       flush={flush}
       empty={automation.needsRepo ? "No projects with a repository yet." : undefined}
@@ -150,7 +146,6 @@ export function DraftProjects({
       columns={[column]}
       differs={(id) => !everywhere && projectIds.includes(id)}
       newProjects={`New projects: ${everywhere ? "on" : "off"}.`}
-      disabled={false}
       blocked={null}
     />
   );

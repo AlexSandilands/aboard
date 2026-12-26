@@ -15,6 +15,7 @@ import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import { MenuCheckboxItem, MenuItem, MenuSeparator } from "~/components/ui/menu";
 import { useNow } from "~/hooks/useNow";
+import { signedOut } from "~/hooks/useSigningOut";
 import { useDevices, useRenameDevice, useRevokeDevice, useSetCanManage, useSignOutOthers } from "~/state/devices";
 import { useSessionInfo } from "~/state/queries";
 import { ListRow, ListRows, ListTile } from "../shell/listRows";
@@ -42,7 +43,7 @@ import { PasskeysPart, SignInPart } from "./SignInPart";
 /** The page's two windows, which outlive the row that opened them: a list read again can take the row away. */
 export interface DeviceWindows {
   rename: (what: { name: string; save: (name: string) => void }) => void;
-  ask: (question: Question, run: () => void) => void;
+  ask: (question: Question, run: () => void | Promise<unknown>) => void;
 }
 
 const ICONS: Record<DeviceIcon, LucideIcon> = {
@@ -109,7 +110,11 @@ function DeviceRow({ device, current, now, windows, othersManage }: { device: Li
           <MenuItem
             variant="destructive"
             onClick={() =>
-              windows.ask(question, () => (here ? signOut.current?.requestSubmit() : revoke.mutate(device.id)))
+              windows.ask(question, () => {
+                if (!here) return revoke.mutateAsync(device.id);
+                signOut.current?.requestSubmit();
+                return signedOut();
+              })
             }
           >
             {question.confirm}…
@@ -136,8 +141,7 @@ function SignedInPart({ browsers, asking, ...row }: { browsers: ListedDevice[]; 
             id="server.devices.sign-out-others"
             size="xs"
             variant="outline"
-            disabled={signOut.isPending}
-            onClick={() => row.windows.ask(signOutOthersQuestion(others), () => signOut.mutate())}
+            onClick={() => row.windows.ask(signOutOthersQuestion(others), () => signOut.mutateAsync())}
           >
             Sign out everywhere else…
           </Button>

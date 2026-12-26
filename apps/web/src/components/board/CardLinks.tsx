@@ -320,7 +320,7 @@ export function SessionChip({
   /** A full row with its title and status, for a list, instead of a chip with a tooltip. */
   row?: boolean;
 }) {
-  const { open } = useSessionActions(taskId);
+  const { open } = useSessionActions(taskId, { fromMenu: true });
   const status = sessionStatusPresentation(link.snapshot);
   const menu = (
     <MenuPopup align="start" {...linkHandlers}>

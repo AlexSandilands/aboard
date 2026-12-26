@@ -175,7 +175,7 @@ export function GithubConnection({ settings }: { settings: AppSettings }) {
                 <Button
                   size="sm"
                   variant="ghost"
-                  disabled={disconnect.isPending}
+                  busy={disconnect.isPending}
                   onClick={() => disconnect.mutate(undefined)}
                 >
                   Keep using gh
@@ -216,7 +216,7 @@ export function GithubConnection({ settings }: { settings: AppSettings }) {
                     <Button
                       size="sm"
                       variant="destructive"
-                      disabled={disconnect.isPending}
+                      busy={disconnect.isPending}
                       onClick={() => disconnect.mutate(undefined, { onSuccess: () => setConfirming(false) })}
                     >
                       Disconnect

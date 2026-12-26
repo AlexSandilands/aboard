@@ -4,13 +4,15 @@ import {
   projectState,
   stateOf,
   modeToBe,
+  type SailAutomation,
   type SailConfig,
   type SailMode,
+  type SailScopeEntry,
   type WhereInput,
   type WhereProject,
   type WhereState,
-  type WhereTarget,
 } from "@repo/contracts";
+import type { WhereScopeWrite } from "~/state/scopeWrites";
 import type { HeaderLoss } from "./where.logic";
 
 // Review PRs in the project table: two sources (task PRs and other people's), who counts as other people, and Approve,
@@ -28,12 +30,28 @@ export interface ReviewPrsScopes {
   projects: Readonly<Record<string, SailConfig>>;
 }
 
-/** What one edit does at one scope. A config key set to undefined is removed, so the scope follows the board again. */
-export interface ReviewPrsWrite {
-  target: WhereTarget;
-  mode?: SailMode;
-  config?: Record<string, unknown>;
+/** The same from the scopes' entries, `null` being the board's; null while one isn't loaded. */
+export function reviewPrsScopes(
+  automation: Pick<SailAutomation, "key" | "defaults">,
+  input: WhereInput,
+  entriesAt: (projectId: string | null) => readonly SailScopeEntry[] | undefined,
+): ReviewPrsScopes | null {
+  const configAt = (id: string | null) => {
+    const entries = entriesAt(id);
+    return entries && (entries.find((e) => e.automation === automation.key)?.config ?? {});
+  };
+  const board = configAt(null);
+  const projects: Record<string, SailConfig> = {};
+  for (const { id } of input.projects) {
+    const config = configAt(id);
+    if (!config) return null;
+    projects[id] = config;
+  }
+  return board ? { input, board: { ...automation.defaults, ...board }, projects } : null;
 }
+
+/** What one edit does at one scope. A config key set to undefined is removed, so the scope follows the board again. */
+export type ReviewPrsWrite = WhereScopeWrite;
 
 type Sources = Record<ReviewSource, boolean>;
 
@@ -203,10 +221,10 @@ export function approveOn(scopes: ReviewPrsScopes, id: string): boolean {
 }
 
 /** One project's Approve, stored only where it differs from the board. */
-export function approveRowWrite(scopes: ReviewPrsScopes, id: string, on: boolean): ReviewPrsWrite {
-  const value = on === (scopes.board.otherApprove === true) ? undefined : on;
-  return { target: { kind: "project", id }, config: { otherApprove: value } };
-}
+export const approveRowWrite = (id: string, on: boolean): ReviewPrsWrite => ({
+  target: { kind: "project", id },
+  config: (_own, board) => ({ otherApprove: on === (board.otherApprove === true) ? undefined : on }),
+});
 
 /** Approve's header: the board's value, every project following it again. */
 export function approveHeaderWrites(scopes: ReviewPrsScopes, on: boolean): ReviewPrsWrite[] {
@@ -246,11 +264,21 @@ export function peopleIn(scopes: ReviewPrsScopes, id: string): string[] {
 const sameLogins = (a: readonly string[], b: readonly string[]): boolean =>
   a.length === b.length && [...a].sort().join() === [...b].sort().join();
 
-/** A project's list: it replaces the board's, and matching the board's again drops it. */
-export function peopleRowWrite(scopes: ReviewPrsScopes, id: string, people: readonly string[]): ReviewPrsWrite {
-  const value = sameLogins(people, boardPeople(scopes)) ? undefined : people.join(", ");
-  return { target: { kind: "project", id }, config: { otherAuthors: value } };
-}
+/** People to put on a list, or one to take off. An edit rather than the list, which can have others' edits in it. */
+export type PeopleEdit = { add: readonly string[] } | { remove: string };
+
+const withPeople = (people: readonly string[], edit: PeopleEdit): string[] =>
+  "remove" in edit ? people.filter((p) => p !== edit.remove) : [...new Set([...people, ...edit.add])];
+
+/** An edit of a project's list: it replaces the board's, and matching the board's again drops it. */
+export const peopleRowWrite = (id: string, edit: PeopleEdit): ReviewPrsWrite => ({
+  target: { kind: "project", id },
+  config: (own, board) => {
+    const everywhere = parseLogins(board.otherAuthors);
+    const people = withPeople(typeof own.otherAuthors === "string" ? parseLogins(own.otherAuthors) : everywhere, edit);
+    return { otherAuthors: sameLogins(people, everywhere) ? undefined : people.join(", ") };
+  },
+});
 
 /** Puts a project back on the board's list. */
 export const peopleResetWrite = (id: string): ReviewPrsWrite => ({
@@ -258,15 +286,13 @@ export const peopleResetWrite = (id: string): ReviewPrsWrite => ({
   config: { otherAuthors: undefined },
 });
 
-/** The board's list, which every project without its own follows. */
-export const peopleBoardWrite = (people: readonly string[]): ReviewPrsWrite => ({
+/** An edit of the board's list, which every project without its own follows. */
+export const peopleBoardWrite = (edit: PeopleEdit): ReviewPrsWrite => ({
   target: { kind: "board" },
-  config: { otherAuthors: people.join(", ") },
+  config: (own, defaults) => ({
+    otherAuthors: withPeople(parseLogins(own.otherAuthors ?? defaults.otherAuthors), edit).join(", "),
+  }),
 });
-
-/** The list with `login` taken out if it is there, or added if it isn't. */
-export const togglePerson = (people: readonly string[], login: string): string[] =>
-  people.includes(login) ? people.filter((p) => p !== login) : [...people, login];
 
 /** The names to offer: already used on the board, in this table or as the authors waiting for your approval. */
 export function peopleRoster(scopes: ReviewPrsScopes, waiting: ReadonlyArray<string | null>): string[] {

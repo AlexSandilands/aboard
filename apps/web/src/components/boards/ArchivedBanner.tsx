@@ -18,7 +18,7 @@ export function ArchivedBanner() {
   const moved = list.boards.find(({ id }) => id === list.current)?.moved ?? null;
   const href = moved ? movedHref(moved.to) : null;
   const turnBackOn = () =>
-    restore.mutate(list.current, {
+    restore.mutateAsync(list.current, {
       onError: (error) =>
         toastManager.add({ type: "error", title: "Couldn't restore the board", description: error.message }),
     });
@@ -49,8 +49,9 @@ export function ArchivedBanner() {
         <Button
           size="xs"
           variant="outline"
-          disabled={restore.isPending || offline}
-          onClick={() => (moved ? setConfirming(true) : turnBackOn())}
+          busy={restore.isPending}
+          disabled={offline}
+          onClick={() => (moved ? setConfirming(true) : void turnBackOn().catch(() => {}))}
         >
           {moved ? "Turn back on…" : "Restore"}
         </Button>

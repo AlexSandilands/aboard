@@ -139,6 +139,7 @@ export function optimisticMove(
   board: BoardSnapshot,
   taskId: string,
   to: { status: TaskStatus; beforeId?: string | null; afterId?: string | null },
+  now = new Date().toISOString(),
 ): BoardSnapshot {
   const task = board.tasks.find((t) => t.id === taskId);
   if (!task) return board;
@@ -164,7 +165,6 @@ export function optimisticMove(
       if (t.id !== taskId) return t;
       // The server stamps every move as an update, so a column sorted by Recently updated puts the card where it
       // will stay rather than jumping once the server's event lands.
-      const now = new Date().toISOString();
       if (to.status === t.status) return { ...t, position, updatedAt: now };
       // Leaving its column reopens a closed task; the server clears the resolution the same way.
       // statusChangedAt puts it on top of Done, which is newest-first.
@@ -190,29 +190,11 @@ export const applyMove = (
     beforeId,
     afterId,
   }: { id: string; status?: TaskStatus; beforeId?: string | null; afterId?: string | null },
+  now?: string,
 ) =>
-  optimisticMove(board, id, {
-    status: status ?? board.tasks.find((t) => t.id === id)?.status ?? "backlog",
-    beforeId,
-    afterId,
-  });
-
-/** True when the task is back where it was before its move, e.g. a cancelled fetch restored the cache. */
-export function moveWasReverted(board: BoardSnapshot, original: TaskSummary): boolean {
-  const task = board.tasks.find((t) => t.id === original.id);
-  return task?.status === original.status && task.position === original.position;
-}
-
-/**
- * Undoes a failed optimistic move on the task as it is now, so newer fields from events survive.
- * Leaves the task alone once something newer has replaced the optimistic placement.
- */
-export function rollbackMove(board: BoardSnapshot, original: TaskSummary, moved: TaskSummary): BoardSnapshot {
-  const task = board.tasks.find((t) => t.id === original.id);
-  if (!task || task.status !== moved.status || task.position !== moved.position) return board;
-  const { status, position, statusChangedAt, resolution, resolvedBy } = original;
-  // updatedAt goes back too, unless an event has stamped a newer one since.
-  const updatedAt = task.updatedAt === moved.updatedAt ? original.updatedAt : task.updatedAt;
-  const restored = { ...task, status, position, updatedAt, statusChangedAt, resolution, resolvedBy };
-  return { ...board, tasks: board.tasks.map((t) => (t === task ? restored : t)) };
-}
+  optimisticMove(
+    board,
+    id,
+    { status: status ?? board.tasks.find((t) => t.id === id)?.status ?? "backlog", beforeId, afterId },
+    now,
+  );

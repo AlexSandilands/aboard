@@ -367,7 +367,7 @@ function SkillDetail({
         subtitle={skill.on ? LOOK[skill.source].line : "Off: taken away from every machine at the next sync."}
         actions={
           <EditingControls>
-            <Button size="xs" variant="outline" disabled={add.isPending} onClick={duplicate}>
+            <Button size="xs" variant="outline" busy={add.isPending} onClick={duplicate}>
               <CopyPlusIcon />
               Duplicate
             </Button>
@@ -439,7 +439,7 @@ function SkillDetail({
           uses.length > 0 ? ` ${uses.map((use) => use.label).join(", ")} ${uses.length === 1 ? "uses" : "use"} it.` : ""
         }`}
         confirmLabel="Delete"
-        onConfirm={() => remove.mutate(skill.name, { onSuccess: () => onPick(null) })}
+        onConfirm={() => remove.mutateAsync(skill.name, { onSuccess: () => onPick(null) })}
       />
     </DetailBody>
   );
@@ -467,6 +467,7 @@ function MachineSkillRow({ sync, skill }: { sync: MachineSkillSync; skill: Board
             <Button
               size="xs"
               variant="outline"
+              busy={run.isPending}
               disabled={busy}
               onClick={() => run.mutate({ machineId: sync.machineId, overwrite: [skill.name] })}
             >
@@ -479,6 +480,7 @@ function MachineSkillRow({ sync, skill }: { sync: MachineSkillSync; skill: Board
                     key={harness}
                     size="xs"
                     variant="outline"
+                    busy={keep.isPending && keep.variables.harness === harness}
                     disabled={busy}
                     onClick={() => keep.mutate({ machineId: sync.machineId, name: skill.name, harness })}
                   >
@@ -548,7 +550,8 @@ function SkillTextDialog({
             </Button>
           ) : readOnly ? null : (
             <Button
-              disabled={text === skill.body || !text.trim() || update.isPending}
+              busy={update.isPending}
+              disabled={text === skill.body || !text.trim()}
               onClick={() => update.mutate({ name: skill.name, body: text }, { onSuccess: () => show(false) })}
             >
               Save
@@ -636,7 +639,8 @@ function AddSkillDialog({
         <DialogFooter>
           <DialogClose render={<Button variant="ghost" />}>Cancel</DialogClose>
           <Button
-            disabled={body.trim().length === 0 || add.isPending}
+            busy={add.isPending}
+            disabled={body.trim().length === 0}
             onClick={() =>
               add.mutate(
                 { body, ...(name.trim() ? { name: name.trim() } : {}) },
