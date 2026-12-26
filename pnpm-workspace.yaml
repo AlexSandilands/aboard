@@ -25,7 +25,9 @@ overrides:
   "@peculiar/asn1-schema": ^2.11.1
   # Security fixes that the tools packaging the desktop app don't allow yet: each pins an older range. Remove one once
   # its parent's own range takes the fixed version (`pnpm why <package>`).
-  # app-builder-lib and node-gyp want ^7; every fix is in 8 only.
+  # app-builder-lib and node-gyp want ^7; most fixes are in 8 only. node-gyp can't unpack Node's headers with 8, where
+  # `extract()` is no Node stream. Nothing here compiles a native module (`npmRebuild: false` in
+  # apps/desktop/scripts/package.ts); one that has to be compiled needs this override gone or a newer node-gyp.
   tar: ^8.0.2
   # ~7.7.3; fixed in 7.8.6. electron-updater's copy is bundled into the app.
   app-builder-lib>semver: ^7.8.6

@@ -105,8 +105,8 @@ commitlint checks every commit in the PR, not only its title.
   depend on (most of what electron-builder brings in). Fix those by hand: `pnpm update -r --depth Infinity --no-save
   <package>` where the parent's range allows the fixed version, else an override in `pnpm-workspace.yaml` with a comment
   saying when it can go. That command can leave a package's older majors as they were: move those with an override,
-  install, then remove it and install again, and the lockfile keeps the version. `pnpm audit` says what is left. An override of a packaging tool needs the packages built once on
-  Linux and Windows, which CI doesn't do.
+  install, then remove it and install again, and the lockfile keeps the version. `pnpm audit` says what is left.
+  An override of a packaging tool needs the packages built once on Linux and Windows, which CI doesn't do.
 - The `pacman` and `aur` jobs in `release.yml` run in the `release` environment, which holds the signing secrets
   and only deploys from `main` and `v*` tags. A workflow on a PR branch can't read them.
 
