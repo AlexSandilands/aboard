@@ -768,6 +768,21 @@ export function setUpProblem(
   return { error: null, missing: null };
 }
 
+/**
+ * What picking a machine in a Run on menu does. `forget`: drops a choice still waiting for a clone here. `next`: opens
+ * Set up (the choice is saved once the folder is set), saves the choice, or finds it is the current one already.
+ * The current machine picked again always drops the waiting choice, and opens Set up when it needs it; another machine
+ * that needs it leaves the waiting choice until its own is made, as Cancel keeps things as they were.
+ */
+export function pickOutcome(
+  option: Pick<RunOnOption, "value" | "needsSetUp">,
+  current: string | null,
+): { forget: boolean; next: "set-up" | "save" | "current" } {
+  const again = option.value === current;
+  if (option.needsSetUp) return { forget: again, next: "set-up" };
+  return { forget: true, next: again ? "current" : "save" };
+}
+
 /** Where a Run on choice is saved: one task's Run on, or its project's Runs on. */
 export interface RunOnPlace {
   projectId: string;

@@ -17,12 +17,14 @@ import { Spinner } from "~/components/ui/spinner";
 import { Toggle, ToggleGroup } from "~/components/ui/toggle-group";
 import { cn } from "~/lib/utils";
 import {
+  useCheckMachine,
   useCloneMachineProject,
   useMachineFolderCheck,
   useMachineFolderSuggestions,
+  useMachineProjects,
   useSetMachineCheckout,
 } from "~/state/fleet";
-import { asSentence, cloneUrlNote, defaultCloneFolder } from "./fleet.logic";
+import { asSentence, cloneUrlNote, defaultCloneFolder, setUpBlocked } from "./fleet.logic";
 import { Callout } from "./parts";
 
 type Mode = "use" | "clone";
@@ -154,19 +156,30 @@ export function SetUpWaiting({
 
 /**
  * Set up a project on a machine (ADR 0019): use a folder that is already a clone of its repository there, checked on
- * the machine as it is typed, or have the machine clone it into a folder the user names.
+ * the machine as it is typed, or have the machine clone it into a folder the user names. While the machine can't be
+ * asked it says why, with Try again, and keeps what was typed.
  */
 export function SetUpCheckout({ machine, view, then, onSetUp, onClose }: SetUpCheckoutProps) {
   const [mode, setMode] = useState<Mode>("use");
   // The machine's own folders, listed by it: Cortex has none of the user's to show.
   const [browsing, setBrowsing] = useState(false);
-  const suggestions = useMachineFolderSuggestions(machine.id, view.projectId);
+  const projects = useMachineProjects(machine.id);
+  const recheck = useCheckMachine();
+  const blocked = setUpBlocked(projects, machine);
+  const retrying = projects.isFetching || recheck.isPending;
+  const retry = () => {
+    // A machine that is away is reached for first; its list is read again either way.
+    if (machine.connection === "connected") void projects.refetch();
+    else recheck.mutate(machine.id, { onSettled: () => void projects.refetch() });
+  };
+  // Not asked while blocked, so what failed meanwhile is asked again once the machine answers.
+  const suggestions = useMachineFolderSuggestions(machine.id, view.projectId, blocked === null);
   const found = suggestions.data?.suggestions ?? [];
   // Until the user types, the folder is the one chosen before, else the first clone found there.
   const [typedPath, setPath] = useState<string | null>(view.path);
   const path = typedPath ?? found[0] ?? "";
   const typed = useDebounced(path.trim(), CHECK_DELAY_MS);
-  const check = useMachineFolderCheck(machine.id, view.projectId, mode === "use" ? typed : "");
+  const check = useMachineFolderCheck(machine.id, view.projectId, mode === "use" ? typed : "", blocked === null);
   // The previous folder's answer, kept while the new one is asked, is shown as pending, never as this folder's.
   const checked = check.data && !check.isPlaceholderData && typed === path.trim() ? check.data : null;
 
@@ -180,6 +193,7 @@ export function SetUpCheckout({ machine, view, then, onSetUp, onClose }: SetUpCh
   const error = (mode === "use" ? save.error : clone.error)?.message ?? null;
 
   const submit = () => {
+    if (blocked !== null || busy) return;
     if (mode === "use") {
       if (!checked?.ok) return;
       save.mutate(
@@ -218,6 +232,18 @@ export function SetUpCheckout({ machine, view, then, onSetUp, onClose }: SetUpCh
         {then ? <p className="rounded-md bg-accent/60 px-2.5 py-1.5 text-xs text-foreground/85">{then}</p> : null}
       </DialogHeader>
       <DialogPanel className="flex flex-col gap-4 text-sm">
+        {blocked === null ? null : (
+          <Callout tone="error">
+            <div className="flex items-start justify-between gap-3">
+              <p role="alert" className="min-w-0 break-words">
+                {blocked}
+              </p>
+              <Button size="sm" variant="outline" disabled={retrying} onClick={retry}>
+                {retrying ? "Trying…" : "Try again"}
+              </Button>
+            </div>
+          </Callout>
+        )}
         <ToggleGroup
           aria-label="How to set it up"
           value={[mode]}
@@ -251,14 +277,14 @@ export function SetUpCheckout({ machine, view, then, onSetUp, onClose }: SetUpCh
                 <Button
                   size="sm"
                   variant="outline"
-                  disabled={machine.connection !== "connected"}
+                  disabled={blocked !== null}
                   onClick={() => setBrowsing((open) => !open)}
                 >
                   Browse…
                 </Button>
               </div>
             </div>
-            {browsing ? (
+            {browsing && blocked === null ? (
               <FolderBrowser
                 machineId={machine.id}
                 machineName={machine.name}
@@ -272,11 +298,13 @@ export function SetUpCheckout({ machine, view, then, onSetUp, onClose }: SetUpCh
             ) : null}
             <div className="flex flex-wrap items-center gap-1.5">
               <span className="text-xs text-muted-foreground">
-                {suggestions.isPending
-                  ? `Looking for clones on ${machine.name}…`
-                  : found.length > 0
-                    ? `Found on ${machine.name}:`
-                    : `No clone of ${view.remote} found in ${machine.name}'s home folder.`}
+                {blocked !== null && !suggestions.data
+                  ? null
+                  : suggestions.isPending
+                    ? `Looking for clones on ${machine.name}…`
+                    : found.length > 0
+                      ? `Found on ${machine.name}:`
+                      : `No clone of ${view.remote} found in ${machine.name}'s home folder.`}
               </span>
               {found.map((folder) => (
                 <button
@@ -292,7 +320,7 @@ export function SetUpCheckout({ machine, view, then, onSetUp, onClose }: SetUpCh
                 </button>
               ))}
             </div>
-            {path.trim() === "" ? null : checked ? (
+            {path.trim() === "" || blocked !== null ? null : checked ? (
               <CheckLine
                 ok={checked.ok}
                 text={
@@ -367,7 +395,10 @@ export function SetUpCheckout({ machine, view, then, onSetUp, onClose }: SetUpCh
         <Button variant="ghost" onClick={onClose}>
           Cancel
         </Button>
-        <Button disabled={busy || (mode === "use" ? !checked?.ok : !dest.trim() || !url)} onClick={submit}>
+        <Button
+          disabled={blocked !== null || busy || (mode === "use" ? !checked?.ok : !dest.trim() || !url)}
+          onClick={submit}
+        >
           {mode === "use" ? (save.isPending ? "Saving…" : "Use this folder") : clone.isPending ? "Starting…" : "Clone"}
         </Button>
       </DialogFooter>

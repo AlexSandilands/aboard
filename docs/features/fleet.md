@@ -1230,7 +1230,9 @@ app with `resolveRunOn` too (`components/task/runOn.logic.ts`).
 - **Setting up from the menu.** Picking a machine under Needs setting up opens the Set up dialog
   (`components/task/RunOnSetUp.tsx`) with a line saying what happens next; the choice is saved only once the folder is
   set, and Cancel keeps the old one. Until the machine's projects are read the dialog says it is asking; when they can't
-  be, or don't have this project, it says why with **Try again** (`setUpProblem`, `SetUpWaiting`). A clone takes a while, so the choice waits in memory (`PendingRunOn`, in the app
+  be, or don't have this project, it says why with **Try again** (`setUpProblem`, `SetUpWaiting`). The form itself, here and
+  from a project's Folder row, does the same while the machine is away or its list can't be read again (`setUpBlocked`): what was typed stays, and nothing can
+  be saved or cloned. Picking the current machine again drops a choice still waiting for a clone (`pickOutcome`). A clone takes a while, so the choice waits in memory (`PendingRunOn`, in the app
   shell) and is saved once the machine reports the folder ready; a clone that fails or is cancelled drops it with a
   toast. Closing the tab before then drops it too.
 - **A machine that can't be reached** greys the chip and the card's prefix, and the panel says since when, with Try

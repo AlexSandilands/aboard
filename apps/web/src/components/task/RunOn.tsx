@@ -378,10 +378,7 @@ function useTaskRunOnMenu(
     apply: (machineId) => setRunOn.mutate({ runOn: machineId }),
   });
   const onPick = (option: RunOnOption) => {
-    // Picked again, the current machine cancels a choice waiting for a clone here, even when it needs setting up itself.
-    if (option.value === value) setUp.chose();
-    if (setUp.pick(option)) return;
-    setUp.chose();
+    if (setUp.pick(option, value) === "set-up") return;
     setRunOn.mutate(runOnPick(opened, option.value, task.gate?.version));
   };
   const warmUp = () => setWarm(true);

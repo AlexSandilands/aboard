@@ -29,6 +29,7 @@ import {
   placementTitle,
   heldSinceText,
   pendingCloneOutcome,
+  pickOutcome,
   ranLabel,
   reassignOptions,
   reassignText,
@@ -650,6 +651,28 @@ describe("Set up from the menu", () => {
     const blocked = { data: { blocked: "Update it first" }, error: null };
     expect(setUpProblem(blocked, "engine", "Shop").missing).toBe("Update it first");
     expect(setUpProblem({ data: { blocked: null }, error: null }, "engine", "Shop").missing).toContain("Shop");
+  });
+});
+
+describe("pickOutcome", () => {
+  const ready = { value: "engine", needsSetUp: false };
+  const bare = { value: "studio", needsSetUp: true };
+
+  it("opens Set up for the current machine when it needs it, and drops a choice waiting for a clone", () => {
+    expect(pickOutcome(bare, "studio")).toEqual({ forget: true, next: "set-up" });
+  });
+
+  it("only drops the waiting choice when the current machine is ready", () => {
+    expect(pickOutcome(ready, "engine")).toEqual({ forget: true, next: "current" });
+  });
+
+  it("saves another machine that is ready, over the waiting choice", () => {
+    expect(pickOutcome(ready, "studio")).toEqual({ forget: true, next: "save" });
+    expect(pickOutcome(ready, null)).toEqual({ forget: true, next: "save" });
+  });
+
+  it("keeps the waiting choice while another machine is set up, so Cancel changes nothing", () => {
+    expect(pickOutcome(bare, "engine")).toEqual({ forget: false, next: "set-up" });
   });
 });
 

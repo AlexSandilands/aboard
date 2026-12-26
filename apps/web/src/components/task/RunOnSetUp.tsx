@@ -7,7 +7,14 @@ import { toastManager } from "~/components/ui/toast";
 import { api } from "~/lib/api";
 import { useBoard } from "~/state/queries";
 import { machineProjectsKey, useMachineProjects, useFleet } from "~/state/fleet";
-import { pendingCloneOutcome, setUpProblem, withoutPlace, type RunOnOption, type RunOnPlace } from "./runOn.logic";
+import {
+  pendingCloneOutcome,
+  pickOutcome,
+  setUpProblem,
+  withoutPlace,
+  type RunOnOption,
+  type RunOnPlace,
+} from "./runOn.logic";
 
 // Choosing a machine the project isn't set up on (docs/features/fleet.md#choosing-the-machine): the pick
 // opens Set up, and the choice is saved only once the folder is set. A clone takes a while, so a choice waiting for
@@ -51,9 +58,9 @@ const failed = (title: string) => (error: unknown) =>
   toastManager.add({ type: "error", title, description: error instanceof Error ? error.message : String(error) });
 
 /**
- * For a Run on menu: `pick` opens Set up for a machine the project isn't set up on (and says it did), and `dialog` is
- * that dialog, rendered outside the menu so it outlives it. Cancel keeps the choice as it was. Call `chose` when a
- * choice is saved straight away, so one still waiting for a clone here doesn't overwrite it when the clone finishes.
+ * For a Run on menu: `pick` does what `pickOutcome` says (opens Set up, drops a choice waiting for a clone here) and
+ * returns its `next`, for the menu to save the choice. `dialog` is Set up, rendered outside the menu so it outlives it.
+ * Cancel keeps the choice as it was.
  */
 export function useRunOnSetUp({
   projectId,
@@ -67,7 +74,10 @@ export function useRunOnSetUp({
   current: string;
   /** Saves the choice once the folder is set. */
   apply: (machineId: string) => void;
-}): { pick: (option: RunOnOption) => boolean; chose: () => void; dialog: ReactNode } {
+}): {
+  pick: (option: RunOnOption, value: string | null) => ReturnType<typeof pickOutcome>["next"];
+  dialog: ReactNode;
+} {
   const machines = useFleet().data?.machines;
   const [machineId, setMachineId] = useState<string | null>(null);
   const projects = useMachineProjects(machineId);
@@ -79,13 +89,14 @@ export function useRunOnSetUp({
 
   const title = useBoard().data?.projects.find((p) => p.id === projectId)?.title ?? "the project";
 
-  const pick = (option: RunOnOption) => {
-    if (!option.needsSetUp || !option.machine || !projectId) return false;
-    setMachineId(option.machine.id);
-    return true;
-  };
   const chose = () => {
     if (projectId) forget({ projectId, target });
+  };
+  const pick = (option: RunOnOption, value: string | null) => {
+    const outcome = pickOutcome(option, value);
+    if (outcome.forget) chose();
+    if (outcome.next === "set-up") setMachineId(option.value);
+    return outcome.next;
   };
   const onSetUp = (how: "used" | "cloning") => {
     if (!machine || !projectId) return;
@@ -123,7 +134,7 @@ export function useRunOnSetUp({
         )}
       </SetUpDialog>
     ) : null;
-  return { pick, chose, dialog };
+  return { pick, dialog };
 }
 
 /** Saves each choice waiting for a clone once the clone has finished; mounted once, in the app shell. */
