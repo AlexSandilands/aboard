@@ -52,6 +52,8 @@ export interface CortexMapProps {
   view: Size | null;
   /** How much of the right of that a picked machine's settings cover. */
   covered: number;
+  /** They cover all of it. */
+  behind: boolean;
   /** Opens it large; null while it is. */
   onExpand: (() => void) | null;
   /** A machine's id, or CORTEX. */
@@ -72,6 +74,7 @@ export function CortexMap({
   height,
   view: large,
   covered,
+  behind,
   onExpand,
   selected,
   onSelect,
@@ -119,7 +122,7 @@ export function CortexMap({
     () => ({ layout, frame, machines, lit, cards, focus, agents }),
     [layout, frame, machines, lit, cards, focus, agents],
   );
-  const still = useMapSky(stage, camRef, movedRef, scene);
+  const still = useMapSky(stage, camRef, movedRef, scene, behind);
 
   // In a ref: a new function each time a machine changes would draw all of them again.
   const drawn = useRef(scene);

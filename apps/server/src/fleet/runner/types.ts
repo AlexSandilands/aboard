@@ -13,6 +13,8 @@ export interface RunnerScope {
   boardId: string | null;
   /** Work going on in every store: an update or a restart of the runner waits for all of it. */
   workInFlight(): number;
+  /** Those of it that are an agent. */
+  agentsInFlight(): number;
   /** What the first store does for the whole machine; null in the first store itself. */
   machine: { updater: SelfUpdater } | null;
   /** Every store that is open, this one too, for what is counted across them. */

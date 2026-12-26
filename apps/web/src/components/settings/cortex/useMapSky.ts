@@ -54,15 +54,22 @@ interface Scene {
   agents: number;
 }
 
-/** Draws the scene. It stops while the map is out of sight or the window hidden, and stands still for reduced motion. */
+/**
+ * Draws the scene. It stops while the map is out of sight, behind something (`behind`) or the window hidden, and stands
+ * still for reduced motion.
+ */
 export function useMapSky(
   stageRef: { current: HTMLDivElement | null },
   camRef: { current: Camera },
   movedRef: { current: () => void },
   scene: Scene,
+  /** Something covers all of it, which an IntersectionObserver doesn't notice. */
+  behind: boolean,
 ) {
   const [still, setStill] = useState(false);
   const now = useRef(scene);
+  const behindRef = useRef(behind);
+  const settleRef = useRef<() => void>(() => {});
   // Lines fade in when the map is laid out again.
   const laid = useRef({ layout: scene.layout, at: -Infinity });
   useLayoutEffect(() => {
@@ -293,15 +300,20 @@ export function useMapSky(
       draw(ms);
       frame = requestAnimationFrame(loop);
     };
-    const resting = () => calm || !seen || document.hidden;
+    const resting = () => calm || !seen || behindRef.current || document.hidden;
+    /** One frame, unless nobody can see it: `settle` draws it as it is by the time they can. */
+    const once = () => {
+      if (!behindRef.current) draw(4000);
+    };
     const settle = () => {
       cancelAnimationFrame(frame);
       setStill(resting());
-      if (resting()) draw(4000);
+      if (resting()) once();
       else frame = requestAnimationFrame(loop);
     };
+    settleRef.current = settle;
     movedRef.current = () => {
-      if (resting()) draw(4000);
+      if (resting()) once();
     };
     const sight = new IntersectionObserver(([entry]) => {
       seen = entry!.isIntersecting;
@@ -318,11 +330,18 @@ export function useMapSky(
     return () => {
       cancelAnimationFrame(frame);
       movedRef.current = () => {};
+      settleRef.current = () => {};
       sight.disconnect();
       motion.removeEventListener("change", motionChanged);
       document.removeEventListener("visibilitychange", settle);
     };
   }, [camRef, movedRef, stageRef]);
+  // Before the browser paints, so the map isn't seen a frame old as what covered it goes.
+  useLayoutEffect(() => {
+    if (behindRef.current === behind) return;
+    behindRef.current = behind;
+    settleRef.current();
+  }, [behind]);
   return still;
 }
 

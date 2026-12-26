@@ -3,9 +3,11 @@ import { PANEL } from "./largeMap.logic";
 import { CARDS_UP_TO } from "./machines.logic";
 import {
   BOX,
+  boxed,
   type Camera,
   cameraBeside,
   cameraFor,
+  cameraOn,
   type Drawn,
   homeFor,
   roomFor,
@@ -315,7 +317,7 @@ describe("opening large with the settings beside it, and closing both", () => {
     const home = homeFor(layout, large, cards);
     const beside = homeFor(layout, { width: width - PANEL, height }, cards);
     const { min } = zoomLimits(layout, cards, home.k);
-    const closed = cameraBeside(beside, true, { was: PANEL, is: 0 }, home, min);
+    const closed = cameraBeside(beside, "home", { was: PANEL, is: 0 }, home, min);
     expect(closed).toEqual(home);
     const drawn = (view: typeof page) => ({ of: "", map: layout, view, home: homeFor(layout, view, cards) });
     const back = cameraFor(closed, drawn(large), drawn(page), zoomLimits(layout, cards, drawn(page).home.k));
@@ -323,14 +325,32 @@ describe("opening large with the settings beside it, and closing both", () => {
     expect(back.x).toBeCloseTo(drawn(page).home.x);
     expect(back.y).toBeCloseTo(drawn(page).home.y);
   });
-  it("moves nothing when they open, or where the user had moved it", () => {
+  it("goes back to the place the user had, also on the page, after a machine moved out from under them", () => {
+    const layout = constellation(200, page.width);
+    const large = { width: 1440, height: 850 };
+    const drawn = (view: typeof page) => ({ of: "", map: layout, view, home: homeFor(layout, view, false) });
+    const zoom = (view: typeof page) => zoomLimits(layout, false, drawn(view).home.k);
+    // Zoomed in and dragged, with a machine at the right picked.
+    const seen = { k: 4, x: -700, y: -500 };
+    const cleared = cameraOn(layout.spots[0]!, seen.k, { x: (large.width - PANEL) / 2, y: 425 }, zoom(large));
+    expect(cleared).not.toEqual(seen);
+    const { home } = drawn(large);
+    expect(cameraBeside(cleared, seen, { was: PANEL, is: 0 }, home, zoom(large).min)).toBe(seen);
+    // The window closed with them open: what to go back to is first put in the page's room.
+    const onPage = cameraFor(seen, drawn(large), drawn(page), zoom(page));
+    const moved = cameraFor(cleared, drawn(large), drawn(page), zoom(page));
+    const closed = cameraBeside(moved, onPage, { was: PANEL, is: 0 }, drawn(page).home, zoom(page).min);
+    expect(closed).toBe(onPage);
+    expect((page.width / 2 - closed.x) / closed.k).toBeCloseTo((large.width / 2 - seen.x) / seen.k);
+  });
+  it("moves nothing when they open, or once the user has moved it", () => {
     const [camera, home] = [
       { k: 1, x: 5, y: 6 },
       { k: 0.8, x: 0, y: 0 },
     ];
-    expect(cameraBeside(camera, true, { was: 0, is: PANEL }, home, 0.5)).toBe(camera);
-    expect(cameraBeside(camera, false, { was: PANEL, is: 0 }, home, 0.5)).toBe(camera);
-    expect(cameraBeside({ ...camera, k: 0.4 }, false, { was: PANEL, is: 0 }, home, 0.5)).toBe(home);
+    expect(cameraBeside(camera, "home", { was: 0, is: PANEL }, home, 0.5)).toBe(camera);
+    expect(cameraBeside(camera, null, { was: PANEL, is: 0 }, home, 0.5)).toBe(camera);
+    expect(cameraBeside({ ...camera, k: 0.4 }, null, { was: PANEL, is: 0 }, home, 0.5)).toBe(home);
   });
 });
 
@@ -346,5 +366,26 @@ describe("the room of a phone's map", () => {
     }
     // On its side it is as tall as the map needs, and the camera takes it all in.
     expect(roomFor({ width: 800, height: 340 })).toEqual({ width: 800, height: 420 });
+  });
+
+  it("zooms in until many machines are boxes, and has the one searched for in the middle", () => {
+    const phone = { width: 390, height: 720 };
+    const room = roomFor(phone);
+    for (const count of [CARDS_UP_TO + 1, 40, 200]) {
+      const l = constellation(count, room.width, room.height);
+      const home = homeFor(l, phone, false);
+      expect(home.k).toBeLessThan(1);
+      const zoom = zoomLimits(l, false, home.k);
+      expect(boxed(l, zoom.max)).toBe(true);
+      const middle = { x: phone.width / 2, y: phone.height / 2 };
+      const outer = l.spots.reduce((a, b) => (b.x > a.x ? b : a));
+      for (const k of [l.boxesAt * 1.05, l.boxesAt * 9]) {
+        const c = cameraOn(outer, k, middle, zoom);
+        expect(boxed(l, c.k)).toBe(true);
+        expect(c.k).toBeLessThanOrEqual(zoom.max);
+        expect(outer.x * c.k + c.x).toBeCloseTo(middle.x);
+        expect(outer.y * c.k + c.y).toBeCloseTo(middle.y);
+      }
+    }
   });
 });

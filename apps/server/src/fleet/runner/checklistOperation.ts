@@ -119,6 +119,7 @@ export function projectChecklistOperation(deps: {
 }): MachineOperation<typeof PROJECT_CHECKLIST_OPERATION.args> {
   return defineOperation({
     spec: PROJECT_CHECKLIST_OPERATION,
+    agent: true,
     async run({ args, cwd, signal }): Promise<ChecklistProposal> {
       // Taken before the run, so a change made while it reads counts as a change after.
       const fingerprint = stackFingerprint(cwd);

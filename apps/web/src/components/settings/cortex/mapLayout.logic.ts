@@ -57,12 +57,13 @@ export interface Zoom {
 /**
  * How far out and in the map goes: cards stay about their size, lights go on until they are boxes. `fit` is how far in
  * all of it is, so a zoom means the same in the large map; `beside` is that in what the settings leave of the room, which
- * it always reaches.
+ * it always reaches. The boxes keep their size whatever `fit` is, so they are in reach also where all of it is shrunk to
+ * fit, as on a phone.
  */
 export const zoomLimits = (l: Pick<MapLayout, "boxesAt">, cards: boolean, fit = 1, beside = fit): Zoom =>
   cards
     ? { min: Math.min(0.6 * fit, beside), max: 2 * fit }
-    : { min: Math.min(0.7 * fit, beside), max: l.boxesAt * 1.35 * fit };
+    : { min: Math.min(0.7 * fit, beside), max: l.boxesAt * 1.35 * Math.max(1, fit) };
 
 /** What the map was drawn of, and in: `of` is what the user chose to see. */
 export interface Drawn {
@@ -74,7 +75,7 @@ export interface Drawn {
   home: Camera;
 }
 
-const same = (a: Size, b: Size) => a.width === b.width && a.height === b.height;
+export const sameSize = (a: Size, b: Size) => a.width === b.width && a.height === b.height;
 
 /**
  * The camera for a map drawn again. Something else the user chose to see starts over. Otherwise machines came, went or
@@ -84,25 +85,35 @@ const same = (a: Size, b: Size) => a.width === b.width && a.height === b.height;
 export function cameraFor(camera: Camera, was: Drawn | null, is: Drawn, { min, max }: Zoom): Camera {
   if (was?.of !== is.of) return is.home;
   const k = Math.min(max, Math.max(min, (camera.k / was.home.k) * is.home.k));
-  if (k === camera.k && same(was.map, is.map) && same(was.view, is.view)) return camera;
+  if (k === camera.k && sameSize(was.map, is.map) && sameSize(was.view, is.view)) return camera;
   const along = (at: number, side: keyof Size) =>
     is.view[side] / 2 - ((was.view[side] / 2 - at) / camera.k / was.map[side]) * is.map[side] * k;
   return { k, x: along(camera.x, "width"), y: along(camera.y, "height") };
 }
 
+/** The camera with a spot at `middle`, as far in as the map goes: worked out at another zoom, it would land beside it. */
+export function cameraOn(spot: Spot, k: number, middle: Spot, { min, max }: Zoom): Camera {
+  const to = Math.min(max, Math.max(min, k));
+  return { k: to, x: middle.x - spot.x * to, y: middle.y - spot.y * to };
+}
+
+/** What the user had in view before the settings covered some of it: all of the map, wherever that is now, or a place. */
+export type Before = "home" | Camera;
+
 /**
  * The camera once the settings cover more or less of the room (`covered`, before and now). Opening them moves nothing;
- * closing them gives all of the map its room back, if that is what was seen (`atHome`), or was until a machine moved out
- * from under them. Never further out than it goes now.
+ * closing them goes back to what was in view (`before`), as a machine may have moved out from under them since. Null when
+ * the user has moved the map themselves. Never further out than it goes now.
  */
 export function cameraBeside(
   camera: Camera,
-  atHome: boolean,
+  before: Before | null,
   covered: { was: number; is: number },
   home: Camera,
   min: number,
 ): Camera {
-  return (atHome && covered.is < covered.was) || camera.k < min ? home : camera;
+  const next = before !== null && covered.is < covered.was ? before : camera;
+  return next === "home" || next.k < min ? home : next;
 }
 
 /** A light close in, where it is a box. */

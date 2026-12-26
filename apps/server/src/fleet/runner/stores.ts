@@ -188,9 +188,12 @@ export function createRunnerStores(deps: RunnerStoresDeps): RunnerStores {
   // In the runner's data dir, which every store's config shares; a board's store has only its own files in its folder.
   const sessionSharing = createSessionSharingFile(config.homeDir, log);
   const workInFlight = () => all().reduce((sum, store) => sum + store.ctx.integrations.runnerHost.workInFlight(), 0);
+  const agentsInFlight = () =>
+    all().reduce((sum, store) => sum + store.ctx.integrations.runnerHost.agentsInFlight(), 0);
   const scopeOf = (boardId: string | null): RunnerScope => ({
     boardId,
     workInFlight,
+    agentsInFlight,
     machine: boardId === null ? null : { updater: firstStore.ctx.integrations.runnerHost.updater },
     stores: () =>
       all().map((store) => ({

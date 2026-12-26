@@ -121,11 +121,14 @@ export function createLinksRepo(sql: Sql) {
         kind,
       );
     },
-    /** The session and thread links of the tasks that are on a machine, with which one; archived tasks aside. */
+    /**
+     * The session and thread links of the tasks that are on a machine, with which one; archived tasks aside. CROSS JOIN
+     * keeps SQLite to this order: left to choose it reads every link there is, and few tasks are on a machine.
+     */
     agentsOnMachines(): Array<LinkRow & { machine_id: string }> {
       return sql.all<LinkRow & { machine_id: string }>(
-        `SELECT l.*, h.machine_id FROM task_holds h JOIN tasks t ON t.id = h.task_id
-         JOIN task_links l ON l.task_id = h.task_id
+        `SELECT l.*, h.machine_id FROM task_holds h CROSS JOIN tasks t ON t.id = h.task_id
+         CROSS JOIN task_links l ON l.task_id = h.task_id
          WHERE l.kind IN ('agent_session', 't3_thread') AND t.archived_at IS NULL AND t.deleted_at IS NULL
          ORDER BY l.created_at, l.rowid`,
       );

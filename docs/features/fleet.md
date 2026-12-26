@@ -398,13 +398,23 @@ and one line: Offline, Connecting…, Needs an update, Access revoked, what need
 it redraws nothing.
 
 **The agents running** (`agentsAtWork`, by contracts' `countAgents`) are those at work on the machine for every board,
-however they run and whoever started them: its headless runs (`runsInFlight`), and the T3 Code threads and terminal
-sessions linked to the tasks it holds, on any provider (`linkedAgents`). A session that only says it is open, as Codex's does, counts
-until it is closed. Each agent counts once: a run's own session or thread is that run, and a session inside an app is the
-agent of a thread at work on the same task. `runsInFlight` alone is what an [update](#updates) waits for, as a T3 Code run ends
+however they run and whoever started them:
+
+- its headless agents, as it reports them (`agentsInFlight`): its runs, and the operations that run an agent (`agent` in
+  `MachineOperation`: a review, a ticket import, a checklist's draft). A clone, a check, a command or a script is none. A
+  runner from before `agentsInFlight` is taken at its `runsInFlight`;
+- the T3 Code threads and terminal sessions linked to the tasks it holds, on any provider (`linkedAgents`).
+
+Each agent counts once. A run's own session or thread is that run. A session inside T3 Code is paired with a thread at work
+on the same task and of the same CLI (the thread snapshot's `harness`, from T3's provider instance; one not known may be
+any), one session to a thread. A session that only says it is open, as Codex's does, counts until it is closed in a
+terminal; inside T3 Code, which keeps it open long after the conversation is over, the task's thread of that CLI decides.
+
+`runsInFlight` is what an [update](#updates) waits for, and no count of agents: it has every job, and a T3 Code run ends
 once its thread has started. Each board keeps its part between reads (`fleet/cortex/agentsAtWork.ts`), reads it again
 after a task or a run changed, and publishes `fleet.changed` on every board only when an agent there did. When a run starts or
-ends it also asks the machine for its status at once.
+ends, every board also asks the machine for its status at once, as each keeps its own copy of it. A list of the machines
+takes the boards' parts once, however many machines there are.
 
 **The map** (`CortexMap.tsx`) has Cortex in the middle, saying where it runs: on this computer, on another one, or in the
 cloud (`cortexHome`, from `cortexOn` in the response and whether the browser is on that computer).
@@ -415,7 +425,7 @@ cloud (`cortexHome`, from `cortexOn` in the response and whether the browser is 
   only from the last box in its way to its own (`clearStretches`), so none runs behind another.
 - **Drawing.** Each machine is a DOM button, so it takes the pointer, the keyboard and a screen reader. The sky, the lines,
   the light on them and Cortex itself are one canvas (`useMapSky.ts`, `drawCore.ts`). The canvas stops while the map is
-  out of sight and stands still with reduced motion.
+  out of sight or wholly behind the large map's settings, and stands still with reduced motion.
 - **Pointing.** Lights are easier to hit than they are big, so far out the places to click them overlap: the closest light
   to the pointer is the one meant (`nearestSpot`). A name means its own machine, except right on another's light. Cortex's own name
   takes no clicks there, as lights can sit under it.
@@ -468,7 +478,7 @@ full screen, so it is the same in the desktop app and on a phone.
   in the window. The picked machine, search, filter, zoom and place come along both ways: the layout is seen through
   a view the size of what holds it, and a zoom is relative to all of it fitting there (`homeFor`, `cameraFor`).
 - **Picking** a machine or Cortex opens its settings in a panel over the map, and a machine that would be under the panel is moved
-  clear of it. Closing the panel shows all of the map again if it did before, unless the user moved it since
+  clear of it. Closing the panel goes back to what was in view before, all of the map or a place in it, unless the user moved it since
   (`cameraBeside`). Below 720 px the panel covers the map (`settingsCoverAll`).
 - **Escape** takes one layer a press (`nextLargeMap` in `largeMap.logic.ts`): the panel, then the large map, and only then
   Settings. In the search it clears that first.
@@ -723,6 +733,7 @@ While a machine is connected Cortex reads `GET /fleet/status` on every check and
   "version": "1.4.2",
   "platform": "linux-x64",
   "runsInFlight": 0,
+  "agentsInFlight": 0,
   "logins": [
     { "name": "claude", "state": "ok", "detail": null },
     {

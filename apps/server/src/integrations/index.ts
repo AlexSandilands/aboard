@@ -716,8 +716,8 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
           boards: {
             replace: <T>(oldId: string, freshId: string, actor: string, run: () => T): T =>
               shared.replace(deps.server!.boardId, oldId, freshId, actor, run),
-            agentsOn: (machineId) => shared.agentsOn(deps.server!.boardId, machineId),
-            agentsChanged: () => shared.agentsChanged(deps.server!.boardId),
+            agents: () => shared.agents(deps.server!.boardId),
+            agentsChanged: (machineIds) => shared.agentsChanged(deps.server!.boardId, machineIds),
           },
         }
       : {}),
@@ -891,6 +891,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
   // A run's job is counted once, by its run here (adopted), not again as a job.
   const workInFlight = () =>
     deps.services().sail.status().active.length + jobs.inFlight((kind) => kind !== "run" && kind !== "project-run");
+  const agentsInFlight = () => deps.services().sail.status().active.length + jobs.agents();
   const folders: FolderRules = {
     // The user's home as configured (a sandbox's runner has its own), which `~` means in what they type.
     home: overrides.runnerHost?.home?.() ?? deps.config.userHome,
@@ -961,6 +962,8 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     stopper,
     workInFlight,
     machineWorkInFlight,
+    agentsInFlight,
+    machineAgentsInFlight: () => deps.runner?.agentsInFlight() ?? agentsInFlight(),
     work: createRunnerWork({
       services: deps.services,
       jobs,

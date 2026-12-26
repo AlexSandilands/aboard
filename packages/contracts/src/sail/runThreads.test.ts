@@ -246,14 +246,12 @@ describe("countAgents", () => {
       snapshot: { status: over.status ?? "busy", inApp: over.inApp ?? false },
     });
   };
-  const count = (
-    tasks: TaskLink[][],
-    { runs = [], runsInFlight = 0 }: { runs?: RunAgent[]; runsInFlight?: number } = {},
-  ) => countAgents({ tasks: tasks.map((links) => ({ links })), runs, runsInFlight, machine: ENGINE }, NOW);
+  const count = (tasks: TaskLink[][], { runs = [], headless = 0 }: { runs?: RunAgent[]; headless?: number } = {}) =>
+    countAgents({ tasks: tasks.map((links) => ({ links })), runs, headless, machine: ENGINE }, NOW);
 
   it("counts headless runs, which the machine reports whatever their provider", () => {
     expect(count([])).toBe(0);
-    expect(count([], { runsInFlight: 3 })).toBe(3);
+    expect(count([], { headless: 3 })).toBe(3);
   });
 
   it.each(Object.keys(AGENT_HARNESSES) as AgentHarness[])(
@@ -282,16 +280,65 @@ describe("countAgents", () => {
     expect(count([[t3("t"), cli("a", { inApp: true }), cli("b", { inApp: true })]])).toBe(2);
   });
 
+  it("goes by the thread for an app's session that only says it is open, as Codex's does in T3 Code", () => {
+    const open = cli("a", { harness: "codex", status: "running", inApp: true });
+    for (const done of [
+      t3("t", "idle", { harness: "codex" }),
+      t3("t", "done"),
+      t3("t", "working", { harness: "codex", settled: true }),
+      t3("t", "working", { harness: "codex", archived: true }),
+    ])
+      expect(count([[done, open]])).toBe(0);
+    expect(count([[t3("t", "working", { harness: "codex" }), open]])).toBe(1);
+    // An older one of the task's, whose thread is done, beside the one at work.
+    expect(count([[t3("old", "idle", { harness: "codex" }), t3("t", "working", { harness: "codex" }), open]])).toBe(1);
+    // In a terminal it counts until it is closed, and so does one no thread speaks for.
+    expect(count([[t3("t", "idle", { harness: "codex" }), cli("b", { harness: "codex", status: "running" })]])).toBe(1);
+    expect(count([[open]])).toBe(1);
+    expect(count([[t3("t", "idle", { harness: "claude-code" }), open]])).toBe(1);
+  });
+
+  it("never takes one CLI's session for the agent of another's thread", () => {
+    const claude = t3("t", "working", { harness: "claude-code" });
+    expect(count([[claude, cli("a", { harness: "codex", status: "running", inApp: true })]])).toBe(2);
+    expect(count([[claude, cli("a", { harness: "antigravity", inApp: true })]])).toBe(2);
+    expect(count([[claude, cli("a", { inApp: true })]])).toBe(1);
+  });
+
+  it("takes a thread linked to several tasks for one session's, and pairs as many as it can", () => {
+    const [shared, own] = [t3("shared"), t3("own")];
+    const [a, b] = [cli("a", { inApp: true }), cli("b", { inApp: true })];
+    expect(
+      count([
+        [shared, a],
+        [shared, b],
+      ]),
+    ).toBe(2);
+    // The first could be of either, the second only of the shared one.
+    expect(
+      count([
+        [shared, own, a],
+        [shared, b],
+      ]),
+    ).toBe(2);
+    expect(
+      count([
+        [own, shared, a],
+        [shared, b],
+      ]),
+    ).toBe(2);
+  });
+
   it("counts one linked to several tasks or boards once", () => {
     expect(count([[t3("t"), cli("a", { inApp: true })], [t3("t")], [cli("a", { inApp: true })]])).toBe(1);
   });
 
   it("counts a run with its session or thread once, before and after the machine has said it has it", () => {
     const runs = [{ sessionId: "s-a", threadUrl: null }];
-    expect(count([[cli("a")]], { runs, runsInFlight: 1 })).toBe(1);
-    expect(count([[cli("a")]], { runs, runsInFlight: 0 })).toBe(1);
+    expect(count([[cli("a")]], { runs, headless: 1 })).toBe(1);
+    expect(count([[cli("a")]], { runs, headless: 0 })).toBe(1);
     const starting = [{ sessionId: null, threadUrl: "t3code://threads/env/t" }];
-    expect(count([[t3("t"), cli("b", { inApp: true })]], { runs: starting, runsInFlight: 1 })).toBe(1);
+    expect(count([[t3("t"), cli("b", { inApp: true })]], { runs: starting, headless: 1 })).toBe(1);
   });
 
   it("leaves out what is linked on another machine", () => {

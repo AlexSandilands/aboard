@@ -213,6 +213,26 @@ describe("a job on a machine without a task", () => {
     PROCESS_TEST_TIMEOUT,
   );
 
+  it("counts what runs an agent as an agent at work, and a clone or a check only as work an update waits for", async () => {
+    const { runner, board, machine } = await setup();
+    const { jobs } = runner.integrations.runnerHost;
+    const ends: Array<() => void> = [];
+    const going = (id: string, agent: boolean) =>
+      jobs.start({ id, kind: "operation" }, () => new Promise<void>((resolve) => ends.push(resolve)), { agent });
+    const shown = async () => {
+      await board.integrations.fleet.check(machine.id);
+      const [m] = board.integrations.fleet.list().machines;
+      return { runs: m?.runsInFlight, agents: m?.agentsAtWork };
+    };
+    going("clone", false);
+    expect(await shown()).toEqual({ runs: 1, agents: 0 });
+    going("review", true);
+    expect(await shown()).toEqual({ runs: 2, agents: 1 });
+    for (const end of ends) end();
+    await vi.waitFor(() => expect(jobs.inFlight()).toBe(0));
+    expect(await shown()).toEqual({ runs: 0, agents: 0 });
+  });
+
   it("refuses an operation the machine's version doesn't know, and arguments the operation can't take", async () => {
     const { work, machine, net } = await setup();
     await expect(work.taskless(machine.id, { scope: "machine" }, NEWER, {})).rejects.toMatchObject({

@@ -110,6 +110,10 @@ export interface RunnerHost {
   workInFlight(): number;
   /** The same for every store of the machine (ADR 0038): what an update or a restart waits for. */
   machineWorkInFlight(): number;
+  /** The agents among `workInFlight`: its runs, and the operations that run one. */
+  agentsInFlight(): number;
+  /** The same for every store of the machine: what Cortex shows as at work there. */
+  machineAgentsInFlight(): number;
   /** Registers how the server is stopped so its service starts it again, after an update. */
   onRestart(restart: () => void): void;
   /** Threads in this machine's T3 Code and the folders of CLI sessions, for tasks it holds. */

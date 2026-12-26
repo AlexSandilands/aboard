@@ -2,13 +2,16 @@
 // machine. The camera moves the elements itself; the map only renders again when what it shows changes.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
+  type Before,
   boxed,
   type Camera,
   cameraBeside,
   cameraFor,
+  cameraOn,
   type Drawn,
   homeFor,
   type MapLayout,
+  sameSize,
   type Size,
   type Spot,
   zoomLimits,
@@ -46,8 +49,9 @@ export function useMapCamera(
   const camRef = useRef<Camera>({ k: 1, x: 0, y: 0 });
   /** Whether that is all of it. */
   const homeRef = useRef(true);
-  /** Whether it was when the settings opened, and the user hasn't moved it since: the map may have, out from under them. */
-  const asideRef = useRef(false);
+  /** What was seen when the settings opened, until the user moves the map: it may have moved itself, out from under them. */
+  const beforeRef = useRef<Before | null>(null);
+  const seenNow = useCallback((): Before => (homeRef.current ? "home" : camRef.current), []);
   const movedRef = useRef<() => void>(() => {});
   const flight = useRef(0);
   /** Where the wheel is taking the zoom. */
@@ -118,7 +122,7 @@ export function useMapCamera(
   const fly = useCallback(
     (to: Camera) => {
       aim.current = null;
-      asideRef.current = false;
+      beforeRef.current = null;
       cancelAnimationFrame(flight.current);
       if (calm()) return apply(to);
       const from = { ...camRef.current };
@@ -145,19 +149,18 @@ export function useMapCamera(
 
   const flyTo = useCallback(
     (spot: Spot, k = now.current.cards ? Math.max(1.4, home().k) : now.current.layout.boxesAt * 1.05) => {
-      const { x, y } = middle();
-      fly({ k, x: x - spot.x * k, y: y - spot.y * k });
+      fly(cameraOn(spot, k, middle(), limits()));
     },
-    [fly, home, middle],
+    [fly, home, limits, middle],
   );
   /** Moves a machine out from under the settings, until they close. */
   const clear = useCallback(
     (spot: Spot) => {
-      const all = homeRef.current || asideRef.current;
+      const before = beforeRef.current ?? seenNow();
       flyTo(spot, camRef.current.k);
-      asideRef.current = all;
+      beforeRef.current = before;
     },
-    [flyTo],
+    [flyTo, seenNow],
   );
 
   const zoom = useCallback(
@@ -186,10 +189,14 @@ export function useMapCamera(
     const was = shown.current;
     const is = { of, map: layout, view: frame, home: homeFor(layout, frame, cards) };
     shown.current = is;
-    if (was?.of !== of || was.view !== frame || was.map.width !== layout.width || was.map.height !== layout.height) {
+    // By what they measure: the same size in a new object must not cut a flight off.
+    if (was?.of !== of || !sameSize(was.view, frame) || !sameSize(was.map, layout)) {
       cancelAnimationFrame(flight.current);
       aim.current = null;
     }
+    // The place to go back to is one on this map, in this room.
+    const { current: before } = beforeRef;
+    if (before && before !== "home") beforeRef.current = was?.of !== of ? "home" : cameraFor(before, was, is, limits());
     // All of it stays all of it, also beside the settings.
     apply(homeRef.current || was?.of !== of ? home() : cameraFor(camRef.current, was, is, limits()));
   }, [layout, frame, cards, of, apply, home, limits]);
@@ -197,16 +204,16 @@ export function useMapCamera(
   useLayoutEffect(() => {
     const was = coveredRef.current;
     coveredRef.current = covered;
-    const all = homeRef.current || asideRef.current;
-    const next = cameraBeside(camRef.current, all, { was, is: covered }, home(), limits().min);
+    const before = beforeRef.current ?? (covered > was ? seenNow() : homeRef.current ? "home" : null);
+    const next = cameraBeside(camRef.current, before, { was, is: covered }, home(), limits().min);
     if (next !== camRef.current) {
       cancelAnimationFrame(flight.current);
       aim.current = null;
     }
     // Set before the camera is placed: beside the settings, "all of it" is somewhere else.
-    asideRef.current = all && covered > was;
+    if (covered !== was) beforeRef.current = covered > was ? before : null;
     apply(next);
-  }, [covered, apply, home, limits]);
+  }, [covered, apply, home, limits, seenNow]);
 
   useEffect(() => {
     const el = stageRef.current!;
@@ -228,11 +235,15 @@ export function useMapCamera(
       if (e.button !== 0 || (e.target as HTMLElement).closest("[data-fixed]")) return;
       cancelAnimationFrame(flight.current);
       aim.current = null;
-      if (e.pointerType === "touch") fingers.set(e.pointerId, at(e));
+      if (e.pointerType === "touch") {
+        // The first finger down: one still here was lifted where the map couldn't hear it.
+        if (e.isPrimary) fingers.clear();
+        fingers.set(e.pointerId, at(e));
+      }
       if (fingers.size === 2) {
         from = null;
         dragged = true;
-        asideRef.current = false;
+        beforeRef.current = null;
         pinch = { ...span(), cam: camRef.current };
         return;
       }
@@ -255,7 +266,7 @@ export function useMapCamera(
       if (!dragged && Math.hypot(dx, dy) < 5) return;
       if (!dragged) {
         dragged = true;
-        asideRef.current = false;
+        beforeRef.current = null;
         el.setPointerCapture(e.pointerId);
         el.dataset.dragging = "";
       }
@@ -307,7 +318,7 @@ export function useMapCamera(
         Math.max(min, (aim.current?.k ?? camRef.current.k) * Math.exp(-Math.max(-120, Math.min(120, by)) * speed)),
       );
       cancelAnimationFrame(flight.current);
-      asideRef.current = false;
+      beforeRef.current = null;
       aim.current = { k, p: at(e), ms: aim.current?.ms ?? performance.now() - 16 };
       flight.current = requestAnimationFrame(glide);
     };

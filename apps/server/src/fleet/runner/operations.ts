@@ -79,6 +79,8 @@ export interface OperationContext<Args> {
 
 export interface MachineOperation<Args extends z.ZodType = z.ZodType> {
   spec: MachineOperationSpec<Args>;
+  /** It runs an agent here: the machine counts one more at work while it goes. */
+  agent?: true;
   /** What it does. What it returns is the job's result, and must be JSON. */
   run(ctx: OperationContext<z.infer<Args>>): Promise<unknown>;
 }

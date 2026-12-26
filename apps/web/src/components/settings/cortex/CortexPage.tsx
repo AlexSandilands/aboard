@@ -41,7 +41,7 @@ import {
   type CortexHome,
   type MachineView,
 } from "./machines.logic";
-import { roomFor, type Size } from "./mapLayout.logic";
+import { roomFor, sameSize, type Size } from "./mapLayout.logic";
 import { useAddMachine } from "./useAddMachine";
 import { type CortexServer, useCortexHome, useCortexServer, useMachine, useMachineViews } from "./useCortex";
 
@@ -226,12 +226,17 @@ function Machines({
     return el;
   });
   const [room, setRoom] = useState<Size | null>(null);
+  // The observer says the size again when it begins to watch: the same one is no change.
+  const measured = useCallback((size: Size) => setRoom((was) => (was && sameSize(was, size) ? was : size)), []);
   const view = large.open ? room : null;
   const covered = coveredBy(large, view);
+  const behind = large.open && large.settings && settingsCoverAll(view);
   const layout = map || !view ? { width: width - 2 } : roomFor(view);
   // On a phone the list stands in for the page's map, with the settings that were open.
   const close = () => {
     setOpened(large.settings);
+    // Measured anew the next time: the window may have another size by then.
+    setRoom(null);
     step({ to: "close" });
   };
   // Closed, the button that opened it has the focus again. Not left to the window: that button is only now back.
@@ -294,6 +299,7 @@ function Machines({
               {...layout}
               view={view}
               covered={covered}
+              behind={behind}
               onExpand={large.open ? null : () => openLarge(machine !== undefined)}
               selected={machine?.id ?? CORTEX}
               onSelect={pickOnMap}
@@ -307,7 +313,7 @@ function Machines({
       {large.open ? (
         <LargeMapWindow
           host={host}
-          onSize={setRoom}
+          onSize={measured}
           tools={many ? searchRow : null}
           line={moveLine}
           settings={large.settings ? detail() : null}
