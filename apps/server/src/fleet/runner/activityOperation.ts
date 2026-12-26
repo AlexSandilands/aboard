@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { spawn, type ChildProcess } from "node:child_process";
 import {
   ACTIVITY_COMMITS_MAX,
   ACTIVITY_LINKS_MAX,
@@ -60,42 +60,45 @@ interface ReflogEntry {
   subject: string;
 }
 
-/** Runs `first`, piping its output into `second`, and answers `second`'s output. Killed when `signal` aborts. */
-function gitPipe(
+/**
+ * Runs `first`, piping its output into `second`, and answers `second`'s output. Killed when `signal` aborts. Settles
+ * only once both have ended, killed or not: until then they hold `cwd`, which Windows won't remove meanwhile.
+ */
+async function gitPipe(
   cwd: string,
   first: { args: string[]; stdin?: string },
   second: string[] | null,
   signal: AbortSignal,
 ): Promise<{ code: number; stdout: string; stderr: string }> {
-  return new Promise((resolve, reject) => {
-    const env = childEnvironment({ GIT_TERMINAL_PROMPT: "0" });
-    const opts = { cwd, env, signal, windowsHide: true } as const;
-    const a = spawn("git", first.args, opts);
-    const b = second ? spawn("git", second, opts) : null;
-    const out = b ?? a;
-    let stdout = "";
-    let stderr = "";
-    out.stdout.setEncoding("utf8").on("data", (chunk: string) => (stdout += chunk));
-    a.stderr.setEncoding("utf8").on("data", (chunk: string) => (stderr += chunk));
-    b?.stderr.setEncoding("utf8").on("data", (chunk: string) => (stderr += chunk));
-    if (b) {
-      a.stdout.pipe(b.stdin);
-      // The reader may stop early (an error): the writer's broken pipe is that, not a second failure.
-      b.stdin.on("error", () => {});
-    }
-    a.stdin.on("error", () => {});
-    a.stdin.end(first.stdin ?? "");
-    let firstCode = 0;
-    a.on("error", reject);
-    b?.on("error", reject);
-    a.on("close", (code) => {
-      firstCode = code ?? 1;
+  signal.throwIfAborted();
+  const env = childEnvironment({ GIT_TERMINAL_PROMPT: "0" });
+  const opts = { cwd, env, signal, windowsHide: true } as const;
+  const a = spawn("git", first.args, opts);
+  const b = second ? spawn("git", second, opts) : null;
+  let stdout = "";
+  let stderr = "";
+  (b ?? a).stdout.setEncoding("utf8").on("data", (chunk: string) => (stdout += chunk));
+  for (const child of b ? [a, b] : [a]) {
+    child.stderr.setEncoding("utf8").on("data", (chunk: string) => (stderr += chunk));
+    // The reader may stop early (an error): the writer's broken pipe is that, not a second failure.
+    child.stdin.on("error", () => {});
+  }
+  if (b) {
+    a.stdout.pipe(b.stdin);
+    // With no reader left, the writer would wait on a full pipe forever.
+    b.stdin.on("close", () => a.stdout.destroy());
+  }
+  a.stdin.end(first.stdin ?? "");
+  let failure: Error | null = null;
+  const ended = (child: ChildProcess) =>
+    new Promise<number>((resolve) => {
+      // "close" follows it, as it does a program that couldn't be started.
+      child.on("error", (error) => (failure ??= error));
+      child.on("close", (code) => resolve(code ?? 1));
     });
-    out.on("close", (code) => {
-      // `b` can close first; `a`'s status follows at once.
-      setImmediate(() => resolve({ code: code === 0 && firstCode !== 0 ? firstCode : (code ?? 1), stdout, stderr }));
-    });
-  });
+  const [firstCode, code] = await Promise.all([ended(a), b ? ended(b) : 0]);
+  if (failure) throw failure as Error;
+  return { code: code || firstCode, stdout, stderr };
 }
 
 const gitFailure = (what: string, result: { stderr: string; stdout: string }) =>
@@ -172,7 +175,12 @@ export async function readCommits(input: {
   branches: Readonly<Record<string, string>>;
   signal: AbortSignal;
 }): Promise<ActivityCommit[]> {
-  const { cwd, runGit, since, signal } = input;
+  const { cwd, since, signal } = input;
+  // A read that was stopped starts no more git: the runner may be closing, and its checkout be on its way out.
+  const runGit: RunGit = async (...args) => {
+    signal.throwIfAborted();
+    return input.runGit(...args);
+  };
   const logs = await reflogs(cwd, runGit);
   /** Every entry made here, of all time, per branch, oldest first: what a squash is compared with. */
   const madeOf = new Map<string, Made[]>();

@@ -1844,6 +1844,8 @@ are in memory, and a run's outcome is also in the runner's record of the run (be
 - A runner that restarted while a job was going answers that it was cut short, and Cortex fails the run with
   "<machine> restarted while this was going". A run's job can't be cancelled; one
   [without a task](#jobs-without-a-task) can.
+- A runner that stops ends the operations it is running (the ones that can be cancelled) and waits up to 2 seconds for
+  them before it closes its database, so none goes on using git in a folder after it (`MachineJobs.close`).
 - A machine Cortex can't reach is asked again (2 seconds, doubling to 30) until it has been silent for 15 minutes (5 for
   a command or a script), counted from its last answer and not from when the job began: a connection that drops late in
   a long run costs nothing. The silence is Cortex's own awake time (`fleet/cortex/silence.ts`): the waits

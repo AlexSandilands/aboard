@@ -75,6 +75,23 @@ describe("startServer", { timeout: 20_000 }, () => {
     expect(existsSync(untagged)).toBe(true);
   });
 
+  it("closes a runner only once the operations it was running have ended", async () => {
+    const server = await startServer(testConfig({ role: "runner" }), withoutProcesses());
+    let ended = false;
+    server.ctx.integrations.runnerHost.jobs.start(
+      { id: "op", kind: "operation" },
+      async (_request, _update, signal) => {
+        await new Promise((resolve) => signal.addEventListener("abort", resolve));
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        ended = true;
+      },
+      { cancellable: true },
+    );
+    await Promise.resolve();
+    await server.close();
+    expect(ended).toBe(true);
+  });
+
   // Tailscale sign-in (docs/features/cortex.md#tailscale): `tailscale serve` reaches the server on a socket only the
   // server's user opens, and the login it names is believed there alone. Serve's Unix sockets aren't on Windows.
   it.skipIf(process.platform === "win32")(

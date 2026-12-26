@@ -65,6 +65,30 @@ function otherClone(): string {
 }
 
 describe("activity.read: commits", () => {
+  it("starts no more git once it is stopped, whichever it was running", async () => {
+    // Stopped as each of its git commands starts: the runner that closes then has its checkout to itself again.
+    for (let stopAt = 1; stopAt <= 4; stopAt += 1) {
+      const controller = new AbortController();
+      let started = 0;
+      const runGit: typeof defaultRunGit = (...args) => {
+        started += 1;
+        if (started === stopAt) controller.abort(new Error("stopped"));
+        return defaultRunGit(...args);
+      };
+      const { signal } = controller;
+      await expect(
+        activityReadOperation({ runGit, usage: noUsage }).run({
+          args: ACTIVITY_READ_OPERATION.args.parse({ since: null }),
+          cwd: fixture.checkout,
+          signal,
+          update: () => {},
+          exec: operationExec(fixture.checkout, signal, Date.now() + 60_000),
+        }),
+      ).rejects.toThrow("stopped");
+      expect(started).toBe(stopAt);
+    }
+  });
+
   it("counts a commit made here, with its branch's task and patch id", async () => {
     const { checkout } = fixture;
     expect(fromFixture.size).toBeGreaterThan(0);
