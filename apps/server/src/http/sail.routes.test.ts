@@ -129,7 +129,7 @@ describe("Sail REST routes", () => {
       Object.fromEntries(
         ((await (await h.request("/api/sail")).json()) as SailOverview).automations.map((a) => [a.key, a.improve]),
       );
-    // Off until switched on; none for what starts no agent, or for Improve itself.
+    // Off until switched on; none for what starts no agent, or for Dream itself.
     expect(await improveOf()).toEqual({ archive: null, asker: false, [SAIL_IMPROVE]: null });
     const put = (key: string, improve: boolean) =>
       h.request(`/api/sail/improve/${key}`, { method: "PUT", json: { improve } });

@@ -77,7 +77,7 @@ export const Suggestion = z.object({
   baseHash: z.string(),
   proposed: z.string(),
   rationale: z.string(),
-  /** Task refs ("#12"), URLs or short notes backing the change. */
+  /** Task refs ("#12"), URLs, quoted lines of the text or short notes backing the change. */
   evidence: z.array(z.string()),
   status: SuggestionStatus,
   actor: z.string(),

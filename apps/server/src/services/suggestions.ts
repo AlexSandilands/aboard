@@ -1,10 +1,13 @@
 import { createHash, randomUUID } from "node:crypto";
 import {
+  actorTitle,
   checkCustomDefinition,
   CUSTOM_PROMPT_MAX,
   editableTargetKey,
   planSkillName,
   reviewSkillName,
+  SAIL_IMPROVE_ACTOR_PREFIX,
+  SAIL_IMPROVE_TITLE,
   SaveSkillInput,
   SuggestChangeInput,
   type BoardSkill,
@@ -58,7 +61,8 @@ export interface SuggestionsService {
   read(key: string): EditablePromptText;
   /**
    * Records an agent's proposed change, replacing any open one for the same target, and notifies the user. CONFLICT
-   * when the text changed since the agent read it, VALIDATION when the change is empty or can't be saved there.
+   * when the text changed since the agent read it, VALIDATION when the change is empty or can't be saved there, or
+   * when a Dream run gives no evidence for it.
    */
   suggest(input: SuggestChangeInput, actor: string): { suggestion: Suggestion; replaced: Suggestion | null };
   list(): SuggestionList;
@@ -72,8 +76,8 @@ export interface SuggestionsService {
   accept(id: string, actor: string): Suggestion;
   reject(id: string, actor: string): Suggestion;
   /**
-   * Holds one run to its limits after the fact, for a run that can't be held to them by its tools (Improve
-   * automations). Looks only at the open suggestions made under `runActor`, oldest first: those whose target
+   * Holds one run to its limits after the fact, for a run that can't be held to them by its tools (Dream).
+   * Looks only at the open suggestions made under `runActor`, oldest first: those whose target
    * `allowed` refuses are rejected, then those past the first `max`. Each is rejected as `by`, with an outcome saying
    * why, so it isn't read as the user's verdict. Returns what stays open and what it rejected.
    */
@@ -130,7 +134,7 @@ export function createSuggestionsService(
     const settings = deps.settings.get();
     addSkillRef("review", settings.reviewSkill, "Review skill (board)");
     addSkillRef("plan", settings.planSkill, "Planning skill (board)");
-    // The skills chosen in built-in automations' settings, which an Improve run may suggest changes to: one a project
+    // The skills chosen in built-in automations' settings, which a Dream run may suggest changes to: one a project
     // inherits from the board is listed once, as the board's.
     const onBoard = new Set<string>();
     for (const { automation, field, name } of deps.sail.chosenSkills(null)) {
@@ -314,6 +318,12 @@ export function createSuggestionsService(
 
     suggest(input, actor) {
       const { target: key, baseHash, proposed, rationale, evidence } = SuggestChangeInput.parse(input);
+      if (evidence.length === 0 && actor.startsWith(SAIL_IMPROVE_ACTOR_PREFIX)) {
+        throw new AppError(
+          "VALIDATION",
+          `${SAIL_IMPROVE_TITLE} suggests nothing without evidence: name the runs or tasks, or quote the lines, in evidence`,
+        );
+      }
       const prompt = resolve(key);
       const current = textOf(prompt);
       if (promptHash(current) !== baseHash.trim()) {
@@ -351,7 +361,7 @@ export function createSuggestionsService(
         deps.notifications.notify({
           kind: "suggestion",
           title: `Suggested change to ${prompt.title}`,
-          body: `${actor}: ${firstLine.length > 200 ? `${firstLine.slice(0, 199)}…` : firstLine}`,
+          body: `${actorTitle(actor)}: ${firstLine.length > 200 ? `${firstLine.slice(0, 199)}…` : firstLine}`,
           dedupeKey: `suggestion:${suggestion.id}`,
         });
         return { suggestion, replaced };

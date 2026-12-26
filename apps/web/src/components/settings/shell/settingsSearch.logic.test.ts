@@ -65,6 +65,15 @@ describe("searchSettings", () => {
     expect(settingsLocation(first!)).toBe("Sail › Automations › Fix PRs");
   });
 
+  it("finds Dream by its name and by the one it had, Improve automations", () => {
+    for (const query of ["dream", "improve", "improve automations"]) {
+      expect(ids(query)).toContain("sail.automations.improve_automations");
+    }
+    expect(ids("dream")[0]).toBe("sail.automations.improve_automations");
+    expect(ids("dream model")).toContain("agents.operations.improve");
+    expect(ids("improve model")).toContain("agents.operations.improve");
+  });
+
   it("finds generated rows: notification kinds and model tiers", () => {
     expect(ids("checks failing")).toContain("board.notifications.group-pull_requests");
     expect(ids("deep")).toContain("agents.models.tiers.deep");

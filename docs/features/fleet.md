@@ -2321,7 +2321,7 @@ on. Cortex refuses before asking while that last status says off. A status is re
 after the owner turns it on again Cortex still refuses; the machine refuses on its own as soon as the owner turns it
 off.
 
-The switches keep transcripts from being read from elsewhere (`POST /fleet/transcript`), and an Improve run sent to the
+The switches keep transcripts from being read from elsewhere (`POST /fleet/transcript`), and a Dream run sent to the
 machine reads its sessions that way too (`get_session_transcript`), so it is refused like anyone else. What they don't
 stop is what the board shows about each session on its card: the hourly activity report (`activity.read`) sends their
 token counts, and `POST /fleet/links/status` each linked session's status and title (Claude Code's name for it, which

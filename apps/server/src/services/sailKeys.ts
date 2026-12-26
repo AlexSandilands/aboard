@@ -3,7 +3,7 @@
 /** Settings-table keys for the engine. Only the settings are exported in backups; pause stays with the machine. */
 export const SAIL_ENGINE_KEY = "sailEngine";
 export const SAIL_PAUSED_KEY = "sailPaused";
-/** The automations the user let machines suggest improvements to (Improve automations), by key. */
+/** The automations the user let machines suggest improvements to (Dream), by key. */
 export const SAIL_IMPROVE_KEY = "sailImprove";
 /** The tuning hints the user dismissed, by id, newest last. Like pause, not in backups. */
 export const SAIL_DISMISSED_HINTS_KEY = "sailDismissedHints";

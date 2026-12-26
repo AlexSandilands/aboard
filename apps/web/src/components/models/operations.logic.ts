@@ -3,6 +3,7 @@
 import {
   INHERIT,
   OPERATIONS,
+  SAIL_IMPROVE_TITLE,
   type BoardOperationId,
   type ModelChoice,
   type OperationModels,
@@ -18,7 +19,7 @@ export const OPERATION_DESCRIPTIONS: Record<BoardOperationId, string> = {
   prReview: "Review PRs: reads a pull request and posts its review on GitHub.",
   prFix: "Fix PRs: works on a pull request's failed checks, conflicts and review comments.",
   orchestrate: "Orchestrate's check over a project's work every few minutes.",
-  improve: "Improve automations: the weekly audit that suggests changes to prompts and skills.",
+  improve: `${SAIL_IMPROVE_TITLE}: the weekly look back that suggests improvements to prompts and skills.`,
   issueImport: "Fills in a task pasted as a ticket or GitHub issue URL.",
 };
 

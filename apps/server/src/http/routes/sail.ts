@@ -46,7 +46,7 @@ export function registerSailRoutes(app: Hono, { services, integrations, config }
     "/api/sail/fleet/:id/limits",
     handle(async (c) => c.json(sail.setMachineLimits(idParam(c), await parseBody(c, UpdateSailLimitsInput)))),
   );
-  // Improve automations' opt-in, on each automation's page: whether machines suggest improvements to it.
+  // Dream's opt-in, on each automation's page: whether machines suggest improvements to it.
   app.put(
     "/api/sail/improve/:automation",
     handle(async (c) => {

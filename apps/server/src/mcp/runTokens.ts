@@ -39,7 +39,7 @@ export interface BoardSlice {
    */
   onServer?: boolean;
   /**
-   * Only this machine's runs and sessions can be read (by its id on the board): an Improve automations run, which
+   * Only this machine's runs and sessions can be read (by its id on the board): a Dream run, which
    * reviews the runs on the machine it was sent to and no other's.
    */
   machineId?: string;

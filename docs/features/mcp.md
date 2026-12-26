@@ -458,7 +458,7 @@ bound to its target, with a run token as its credential (`mcp/runTools.ts`, [ADR
 and `pr_comments`, read-only and paged (from a reviewer's second round `pr_files` and `pr_diff` can show only what
 changed since its last, with `sinceLastRound`), and for another person's PR the same plus `pr_threads` and `repo_issue`. A
 board slice is some of the board's own tools, registered as `/mcp` registers them and filtered by name, with the
-run's writes pinned to its actor: Orchestrate's, Improve's and an untrusted check item's sets. A host slice is
+run's writes pinned to its actor: Orchestrate's, Dream's and an untrusted check item's sets. A host slice is
 Orchestrate's pull request and CI reads (`pr_status`, `pr_checks`, `ci_run`, `ci_log`, `ci_rerun` and the PR reads with
 a `pr` argument). An Orchestrate run's board slice also has `start_task_session(task, note)`, which asks the board for a new agent
 session on a stalled task In Progress or in Review and is refused, with the reason, for manual, Planned, blocked or

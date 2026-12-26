@@ -5,6 +5,8 @@
 // the ids the components render, so a row added without an entry fails a test.
 import {
   SAIL_FIX_PRS,
+  SAIL_IMPROVE,
+  SAIL_IMPROVE_TITLE,
   SAIL_REVIEW_PRS,
   SAIL_START_PLANNED,
   BoardOperationId,
@@ -77,6 +79,8 @@ export const AUTOMATION_ENTRIES: ReadonlyArray<{
   key: string;
   title: string;
   description: string;
+  /** Extra words that find this one. */
+  keywords?: ReadonlyArray<string>;
 }> = [
   {
     key: SAIL_START_PLANNED,
@@ -98,6 +102,14 @@ export const AUTOMATION_ENTRIES: ReadonlyArray<{
     key: "auto_archive",
     title: "Auto-archive Done",
     description: "Archives tasks that have been in Done for more than the set number of days, and finished epics.",
+  },
+  {
+    key: SAIL_IMPROVE,
+    title: SAIL_IMPROVE_TITLE,
+    description:
+      "Every week, an agent looks back over the runs of the automations you choose and suggests changes to their prompts and skills.",
+    // Its name until it became Dream.
+    keywords: ["improve automations", "improvements", "suggested changes", "audit", "tidy", "dreaming"],
   },
 ];
 
@@ -709,7 +721,7 @@ const OPERATION_ROWS: Record<BoardOperationId, { title: string; within?: string 
   prReview: { title: "Model", within: "Review PRs" },
   prFix: { title: "Model", within: "Fix PRs" },
   orchestrate: { title: "Model", within: "Orchestrate" },
-  improve: { title: "Model", within: "Improve automations" },
+  improve: { title: "Model", within: SAIL_IMPROVE_TITLE },
   issueImport: { title: "Model", within: "Importing issues" },
 };
 
@@ -823,8 +835,16 @@ function generated(): Draft[] {
       ]),
       ...(OPERATION_ROWS[op].within ? { within: OPERATION_ROWS[op].within } : {}),
     })),
-    ...AUTOMATION_ENTRIES.map(({ key, title, description }) =>
-      draft(`sail.automations.${key}`, title, description, ["automation", "sail", "switch", "inherit", "on", "off"]),
+    ...AUTOMATION_ENTRIES.map(({ key, title, description, keywords = [] }) =>
+      draft(`sail.automations.${key}`, title, description, [
+        "automation",
+        "sail",
+        "switch",
+        "inherit",
+        "on",
+        "off",
+        ...keywords,
+      ]),
     ),
     draft(
       ORCHESTRATE_ID,

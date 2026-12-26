@@ -150,7 +150,7 @@ export function loadSailStatus(repos: Repos): SailStatus {
   };
 }
 
-/** Whether Improve automations can learn from an automation's runs: they start an agent, and it isn't Improve itself. */
+/** Whether Dream can learn from an automation's runs: they start an agent, and it isn't Dream itself. */
 export const improvable = (a: Pick<Automation, "key" | "needsAgent">): boolean =>
   a.needsAgent && a.key !== SAIL_IMPROVE;
 
@@ -228,11 +228,11 @@ export interface SailService {
   machineShareOn(machineId: string, at: Date): (OthersOnMachine & { totals: SailLimits }) | null;
   updateEngine(input: UpdateSailEngineInput): SailEngineSettings;
   /**
-   * The automations whose runs Improve automations may review on each machine and suggest changes to (opt-in, each
+   * The automations whose runs Dream may review on each machine and suggest changes to (opt-in, each
    * on its own page): keys of ones the board has that it can learn from (`improvable`).
    */
   improveOptIns(): string[];
-  /** Lets machines suggest improvements to an automation, or stops them. VALIDATION for one Improve can't learn from. */
+  /** Lets machines suggest improvements to an automation, or stops them. VALIDATION for one Dream can't learn from. */
   setImprove(automation: string, improve: boolean): void;
   /** Pause Sail: no new runs start; runs already going finish. */
   setPaused(paused: boolean): SailStatus;
@@ -317,12 +317,12 @@ export interface SailService {
    */
   lastHandover(automation: string, projectId: string, sentTo?: string): string | null;
   /**
-   * The machines real runs of these automations in the project worked on since `since` (ISO), by id: where Improve
-   * automations sends its runs, one to each.
+   * The machines real runs of these automations in the project worked on since `since` (ISO), by id: where Dream
+   * sends its runs, one to each.
    */
   machinesThatRan(projectId: string, automations: readonly string[], since: string): string[];
   /**
-   * For a reader limited to one machine's runs (an Improve run): which of these runs worked on it, and per task the
+   * For a reader limited to one machine's runs (a Dream run): which of these runs worked on it, and per task the
    * needs-attention message of its runs there alone.
    */
   onMachine(machineId: string): {

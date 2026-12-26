@@ -7,7 +7,7 @@ import type { Runner, RunnerRequest } from "../sail/types.ts";
 import { createBoardAndRunner } from "../test/boardAndRunner.ts";
 import { asOwner } from "../test/signIn.ts";
 
-// Improve automations on Cortex (docs/features/suggestions.md#the-improve-automation): one run per machine that ran an
+// Dream on Cortex (docs/features/suggestions.md#dream): one run per machine that ran an
 // automation the user opted in, sent to that machine, whose tools read only that machine's runs and sessions.
 
 const stops: Array<() => void> = [];
@@ -25,7 +25,7 @@ const MINUTE = 60_000;
 async function setup() {
   process.env.TZ = "UTC";
   const started: RunnerRequest[] = [];
-  /** What the agent of an Improve run does on the machine before it answers. */
+  /** What the agent of a Dream run does on the machine before it answers. */
   const agent: { does: (request: RunnerRequest) => Promise<void> } = { does: () => Promise.resolve() };
   const sailRunner: Runner = {
     async start(request, update) {
@@ -156,7 +156,7 @@ async function setup() {
   };
 }
 
-describe("Improve automations on Cortex", () => {
+describe("Dream on Cortex", () => {
   it("sends one run to each machine that ran an opted-in automation, none while it is opted out", async () => {
     const { board, machine, spare, started, ranOn, switchOn, pass, later, improveRuns } = await setup();
     ranOn({ id: machine.id, name: machine.name }, "Broke on engine");
@@ -279,6 +279,7 @@ describe("Improve automations on Cortex", () => {
           baseHash: /hash: (\w+)/.exec(read.text)?.[1] ?? "",
           proposed: `---\nname: ${name}\n---\nDo it better.`,
           rationale: "Runs went wrong",
+          evidence: ["#1"],
         });
       }
     };
@@ -287,6 +288,9 @@ describe("Improve automations on Cortex", () => {
     expect(said["read build"]!.isError).toBe(false);
     expect(said.build!.isError).toBe(false);
     expect(started[0]!.prompt).toContain("build (skill:build)");
+    // The text it may change is in the prompt to compare; one it may not isn't.
+    expect(started[0]!.prompt).toContain("Build it.");
+    expect(started[0]!.prompt).not.toContain("Polish it.");
     const decided = s.suggestions.list().items.map((x) => [x.targetKey, x.status]);
     expect(decided).toEqual(
       expect.arrayContaining([

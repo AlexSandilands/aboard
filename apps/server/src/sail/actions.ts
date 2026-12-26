@@ -1068,7 +1068,7 @@ export function createSailRunner(deps: {
   };
 
   /**
-   * A run with no task (Improve automations, a scheduled agent): headless, in an empty folder of its own that is removed
+   * A run with no task (Dream, a scheduled agent): headless, in an empty folder of its own that is removed
    * afterwards. An editing run can clone or `git -C` any repository, so it gets the task-less push guard, in a folder
    * of the runner's outside that one (installTaskLessGuard), on every provider; Claude Code also gets its push deny
    * rules, as every run does.

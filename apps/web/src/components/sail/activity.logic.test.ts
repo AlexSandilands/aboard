@@ -46,7 +46,7 @@ const tasks = [
 const catalogue = [
   { key: SAIL_START_PLANNED, title: "Start planned tasks" },
   { key: SAIL_REVIEW_PRS, title: "Review PRs" },
-  { key: SAIL_IMPROVE, title: "Improve automations" },
+  { key: SAIL_IMPROVE, title: "Dream" },
   { key: SAIL_RECURRING, title: "Recurring tasks" },
   { key: "custom:a", title: "Flaky test report" },
   { key: "custom:b", title: "Release notes" },
@@ -92,7 +92,7 @@ describe("sailActivities", () => {
     ["custom:a", [null], "Running Flaky test report"],
     ["custom:a", ["t3", "t4"], "Running Flaky test report"],
     ["custom:gone", [null], "Running a custom automation"],
-    [SAIL_IMPROVE, [null], "Running Improve automations"],
+    [SAIL_IMPROVE, [null], "Dreaming"],
     [SAIL_RECURRING, [null], "Running Recurring tasks"],
     [SAIL_UNSTICK, ["t3"], "Running Remind me about stuck tasks"],
   ])("words %s on %j as %s", (automation, ids, text) => {
@@ -101,9 +101,11 @@ describe("sailActivities", () => {
 
   it("counts different custom automations, and names each one that has no wording of its own", () => {
     expect(texts(run("custom:a"), run("custom:b"))).toEqual(["Running 2 automations"]);
-    expect(texts(run(SAIL_IMPROVE), run(SAIL_RECURRING))).toEqual([
-      "Running Improve automations",
-      "Running Recurring tasks",
+    expect(texts(run(SAIL_IMPROVE), run(SAIL_RECURRING))).toEqual(["Dreaming", "Running Recurring tasks"]);
+    // One on each machine is still one thing going on, after the short work that would be missed behind it.
+    expect(texts(run(SAIL_IMPROVE), run(SAIL_IMPROVE), run(SAIL_AUTO_ARCHIVE, "t4"))).toEqual([
+      "Archiving #4",
+      "Dreaming",
     ]);
   });
 
@@ -243,7 +245,7 @@ describe("activityRows", () => {
       ["Reviewing #3's PR", "Task 3 · Review PRs"],
       ["Reviewing #4's PR", "Task 4 · Review PRs"],
       ["Running Flaky test report", "Custom automation"],
-      ["Running Improve automations", "Improve automations"],
+      ["Dreaming", "Dream"],
     ]);
   });
 });
