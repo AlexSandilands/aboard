@@ -112,7 +112,8 @@ export function useColumnStrips(input: {
   const setAnchor = useCallback((element: Element | null | undefined, pointerY?: number) => {
     // The cell, which stays: a card is hidden when its column shrinks, and a strip's button goes when it opens.
     const cell = element?.closest<HTMLElement>("[data-board-cell]");
-    if (!cell) return;
+    // The stuck priority lane stays put anyway, and what is under it wouldn't.
+    if (!cell || cell.closest("[data-stuck]")) return;
     anchor.current = { element: cell, top: cell.getBoundingClientRect().top, pointerY, at: performance.now() };
   }, []);
 
@@ -134,9 +135,9 @@ export function useColumnStrips(input: {
     if (!scroller || !header || (anchor.current && performance.now() - anchor.current.at < ANCHOR_MS)) return;
     const id = lastTaskId.current;
     const card = id && scroller.querySelector<HTMLElement>(`[data-task-card="${CSS.escape(id)}"]`);
-    // The stuck priority lane stays put anyway, and what is under it wouldn't.
-    const held = card && !card.closest("[data-stuck]") && onScreen(card, scroller);
-    setAnchor(held ? card : firstRow(scroller, header));
+    anchor.current = null;
+    if (card && onScreen(card, scroller)) setAnchor(card);
+    if (!anchor.current) setAnchor(firstRow(scroller, header));
   }, [scrollRef, headerRef, setAnchor]);
   const openTaskChanged = useEffectEvent(() => {
     if (taskId !== null) lastTaskId.current = taskId;
@@ -256,14 +257,17 @@ function onScreen(card: HTMLElement, scroller: HTMLElement): boolean {
   return rect.height > 0 && rect.bottom > box.top && rect.top < box.bottom;
 }
 
+/** Where the sticky headers end: the columns' own, and the priority lane while it is stuck under it. */
+const stickyEdge = (scroller: HTMLElement, header: HTMLElement) =>
+  (scroller.querySelector("[data-stuck]") ?? header).getBoundingClientRect().bottom;
+
 /** A cell of the first row to start below the sticky headers, or else of the row that fills the screen. */
 function firstRow(scroller: HTMLElement, header: HTMLElement): HTMLElement | null {
-  const stuck = scroller.querySelector("[data-stuck]");
-  const edge = (stuck ?? header).getBoundingClientRect().bottom;
+  const edge = stickyEdge(scroller, header);
   const end = scroller.getBoundingClientRect().bottom;
   let filling: HTMLElement | null = null;
   for (const cell of scroller.querySelectorAll<HTMLElement>("[data-board-cell]")) {
-    if (stuck?.contains(cell)) continue;
+    if (cell.closest("[data-stuck]")) continue;
     const { top, bottom } = cell.getBoundingClientRect();
     if (top >= edge) return top < end ? cell : filling;
     if (bottom > edge) filling = cell;
@@ -289,7 +293,7 @@ function scrollIntoRow(scroller: HTMLElement, column: HTMLElement) {
 function keepInPlace(scroller: HTMLElement, header: HTMLElement, { element, top, pointerY }: Anchor) {
   const now = element.getBoundingClientRect();
   if (now.height === 0) return;
-  const shift = rowShift(top, now, pointerY);
+  const shift = rowShift(top, now, pointerY === undefined ? { edge: stickyEdge(scroller, header) } : { pointerY });
   const before = scroller.scrollTop;
   scroller.scrollTop += shift;
   const short = shift - (scroller.scrollTop - before);

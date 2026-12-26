@@ -156,14 +156,27 @@ describe("strip state", () => {
 
 describe("rowShift", () => {
   it("scrolls by as much as the row moved", () => {
-    expect(rowShift(500, { top: 300, height: 200 })).toBe(-200);
-    expect(rowShift(500, { top: 650, height: 200 })).toBe(150);
+    expect(rowShift(500, { top: 300, height: 200 }, { edge: 90 })).toBe(-200);
+    expect(rowShift(500, { top: 650, height: 200 }, { edge: 90 })).toBe(150);
+    // A short row right under the headers isn't pushed down to show more than there is of it.
+    expect(rowShift(95, { top: 300, height: 56 }, { edge: 90 })).toBe(205);
+  });
+  it("keeps a row that still reaches the screen where it was, however far down it the board is scrolled", () => {
+    expect(rowShift(-600, { top: -900, height: 2000 }, { edge: 90 })).toBe(-300);
+  });
+  it("keeps the end of a row in sight that became shorter than what was scrolled past", () => {
+    const now = { top: -611, height: 400 };
+    const top = now.top - rowShift(-611, now, { edge: 90 });
+    expect(top).toBeLessThan(90);
+    expect(top + now.height).toBe(210);
+    // Shorter than that: all of it, right under the headers.
+    expect(-611 - rowShift(-611, { top: -611, height: 56 }, { edge: 90 })).toBe(90);
   });
   it("keeps the row under a pointer holding a card, even when it got shorter than the pointer was into it", () => {
-    expect(rowShift(500, { top: 300, height: 200 }, 600)).toBe(-200);
+    expect(rowShift(500, { top: 300, height: 200 }, { pointerY: 600 })).toBe(-200);
     // 700 px into a row that is now 200 tall: the row has to come down to the pointer.
     const now = { top: 500, height: 200 };
-    const top = now.top - rowShift(500, now, 1200);
+    const top = now.top - rowShift(500, now, { pointerY: 1200 });
     expect(top + now.height).toBeGreaterThan(1200);
     expect(top).toBeLessThan(1200);
   });

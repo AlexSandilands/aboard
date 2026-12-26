@@ -110,18 +110,26 @@ export function withOpenTask(state: StripState, taskId: string | null, column: T
   return taskColumn ? withColumnOpened(next, taskColumn) : next;
 }
 
+/** How far inside a row's end a held card's pointer is put. */
+const ROW_END = 16;
+/** How much of a row's end stays in sight below the sticky headers: about a card. */
+const ROW_SHOWN = 120;
+
 /**
  * How far the board has to scroll down for a row to stay where it was when the strips changed: rows above it hold other
- * cards now, so they are taller or shorter. `pointerY` is a pointer holding a card over the row. When the row has become
- * too short to reach it, the row's end goes under the pointer instead.
+ * cards now, so they are taller or shorter. The row itself may have become too short to reach what was on screen of it.
+ * Then its end is kept instead: under the pointer that holds a card over it, or else in sight below `edge`, where the
+ * sticky headers end.
  */
-export function rowShift(was: number, now: { top: number; height: number }, pointerY?: number): number {
-  const target = pointerY === undefined ? was : Math.max(was, pointerY + ROW_END - now.height);
-  return now.top - target;
+export function rowShift(
+  was: number,
+  now: { top: number; height: number },
+  keep: { pointerY: number } | { edge: number },
+): number {
+  const lowest =
+    "pointerY" in keep ? keep.pointerY + ROW_END - now.height : Math.min(keep.edge, keep.edge + ROW_SHOWN - now.height);
+  return now.top - Math.max(was, lowest);
 }
-
-/** How far inside a row's end the pointer is put. */
-const ROW_END = 16;
 
 /** The column a task's card is in, or null for an epic with a band (its header spans columns) or a card not shown. */
 export function columnOf(lanes: ReadonlyArray<Lane>, taskId: string): TaskStatus | null {
