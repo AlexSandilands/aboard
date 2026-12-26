@@ -801,7 +801,7 @@ export function createBoardBringing(
                   images: b.entry.images,
                   imagesFrom: b.imagesDir,
                   folders: b.entry.folders,
-                  held: b.entry.held,
+                  held: b.entry.heldNotes ?? b.entry.held,
                 })),
                 { by, now, log, runners: read.header.runners, from: read.header.from, ...journal },
               ),

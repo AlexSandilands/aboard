@@ -13,6 +13,7 @@ import {
   appDeviceName,
   type AppSignInSession,
   type Device,
+  escapeHtml,
 } from "@repo/contracts";
 import type { Context, Hono } from "hono";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
@@ -40,7 +41,7 @@ import {
 import { browserName } from "../browserName.ts";
 import { clientAddressOf, deviceOf, fromPage, isLocalOwner } from "../caller.ts";
 import { SIGNED_OUT_PATH } from "../publicGuard.ts";
-import { escapeHtml, page } from "../pages.ts";
+import { page } from "../pages.ts";
 
 /** On the signed-out page's address after the last device that could manage Cortex signed out (ADR 0051). */
 const LAST_MANAGER = "last";
