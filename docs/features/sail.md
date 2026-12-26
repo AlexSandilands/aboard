@@ -775,8 +775,10 @@ head>`, ignoring case): when the file differs, or the PR touches a file it names
   `fyi`). `renderReview` builds one review from it: the summary under `📋 <displayName> Sail review`
   (`prReviewHeader`, from `BRAND`), points with no place in the diff and the FYI ones in the body, and the rest as
   inline comments starting with `📋 <displayName> Sail · <severity>`. Both name who wrote the review, from the
-  provider and model the run recorded (`reviewerLabel`): `📋 <displayName> Sail review · Claude Code · opus` and
-  `📋 <displayName> Sail · Claude Code · opus · <severity>`, so a PR with several reviewers shows whose each
+  provider and model the run recorded (`reviewerLabel`): `📋 <displayName> Sail review · Claude Code · claude-opus-5-5` and
+  `📋 <displayName> Sail · Claude Code · claude-opus-5-5 · <severity>`. The model is the full name the agent's own output
+  gives for the one that was asked for (`usedModel` in `usage/runUsage.ts`, kept by `keepUsage` as the run's
+  `RunnerResult.usedModel`); an output that names none, or none that fits, leaves the name asked for (`opus`). So a PR with several reviewers shows whose each
   point is; a run that recorded no provider posts them plain. The reply parsers match by prefix, so the label changes
   nothing they read. `ctx.gitHosts.postReview` (GitHub's `GitHost`, `githubHost.ts`) sends it
   with the `gh` token as a GraphQL `addPullRequestReview` with `event: COMMENT`: it can never approve or request

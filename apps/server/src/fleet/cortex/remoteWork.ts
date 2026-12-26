@@ -71,6 +71,7 @@ import { InterpreterMissingError, type ScriptRequest, type ScriptResult } from "
 import type { TranscriptRead, TranscriptRef } from "../../integrations/agents/sessionTranscript.ts";
 import type { CarriedThreadLaunch, TaskThreadLaunch } from "../../integrations/t3/t3.ts";
 import type { SentWork, ShellRequest, ShellResult } from "../../integrations/shellCommand.ts";
+import { usedModel } from "../../integrations/usage/runUsage.ts";
 import { elapsed, logInfo, messageOf, type Logger } from "../../integrations/util.ts";
 import type { FleetIntegration } from "./index.ts";
 import { providersInUse } from "./providersInUse.ts";
@@ -621,7 +622,7 @@ export function createRemoteWork(deps: {
   /**
    * Stores the tokens a run's job brought back as the run's usage here: its session's files are on the machine, which
    * reads them in its activity reports, and these give way to that (sessionUsage.replaceFromMachine). Answers the
-   * result without them, as a run records nothing of them itself. Never throws.
+   * result without them, as a run records nothing of them itself, but with the model they name. Never throws.
    */
   const keepUsage = async (
     runId: string,
@@ -630,11 +631,13 @@ export function createRemoteWork(deps: {
   ): Promise<RunnerResult> => {
     const { usage: _sent, ...rest } = result;
     const usage = MachineRunUsage.safeParse(result).data?.usage ?? [];
+    let ranOn: string | null = null;
     try {
       const s = services();
       const run = s.sail.run(runId);
       // What the machine said it ran on, as it went; the run's record has it too once that was applied.
       const model = said ?? run.model;
+      ranOn = usedModel(model?.model, usage);
       const harness = AgentHarness.safeParse(model?.provider);
       if (harness.success) {
         await s.usage.recordRun({
@@ -654,7 +657,7 @@ export function createRemoteWork(deps: {
     } catch (error) {
       log.warn(`[fleet] couldn't record the usage of run ${runId}: ${messageOf(error)}`);
     }
-    return rest;
+    return ranOn ? { ...rest, usedModel: ranOn } : rest;
   };
 
   const reattach: RemoteWork["reattach"] = async (machineId, runId, onUpdate) => {

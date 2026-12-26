@@ -8,6 +8,7 @@ import {
   checkoutT3Line,
   cloneUrlNote,
   defaultCloneFolder,
+  setUpBlocked,
   t3Line,
 } from "./fleet.logic";
 
@@ -289,5 +290,37 @@ describe("removeMachineText", () => {
     expect(text).not.toMatch(/uninstall/);
     expect(text).toMatch(/joins again/);
     expect(removeMachineText(machine({ updatesWithApp: true }))).not.toMatch(/uninstall/);
+  });
+});
+
+describe("setUpBlocked", () => {
+  // The project is in the list each time: the list alone doesn't say the machine can be asked.
+  const project = { projectId: "p1", state: "not-set-up" };
+  const read = (blocked: string | null, error: Error | null = null) => ({
+    data: { blocked, projects: [project] },
+    error,
+  });
+
+  it("lets the form be used while the machine answers", () => {
+    expect(setUpBlocked(read(null), machine())).toBeNull();
+  });
+
+  it("says why when reading the list again failed and the old one is still shown", () => {
+    expect(setUpBlocked(read(null, new Error("Timed out")), machine())).toBe(
+      "Couldn't read engine's projects. Timed out.",
+    );
+  });
+
+  it("gives the server's reason when it sends the folders last known", () => {
+    expect(setUpBlocked(read("engine hasn't answered yet"), machine())).toBe("engine hasn't answered yet.");
+  });
+
+  it("says a machine that lost its connection is away, whatever was read before", () => {
+    expect(setUpBlocked(read(null), machine({ connection: "unreachable", error: null }))).toBe(
+      "engine isn't connected.",
+    );
+    expect(setUpBlocked(read(null), machine({ connection: "unreachable", error: "It closed the connection" }))).toBe(
+      "It closed the connection.",
+    );
   });
 });

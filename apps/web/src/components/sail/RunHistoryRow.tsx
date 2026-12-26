@@ -4,6 +4,7 @@ import { EditingControls } from "~/components/layout/OfflineBanner";
 import type { ReactNode } from "react";
 import { MachineLabel } from "~/components/sessions/MachineLabel";
 import { isWebUrl } from "~/components/task/links.logic";
+import { linkProps } from "~/lib/t3Links";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import { formatElapsedDurationLabel } from "~/lib/timestampFormat";
@@ -161,15 +162,7 @@ function RunDetail({ run, summary, cost }: { run: SailRun; summary: string; cost
       </span>,
     ]);
   if (run.threadUrl && isOpenable(run.threadUrl)) {
-    rows.push([
-      "Thread",
-      <DetailLink
-        key="thread"
-        href={run.threadUrl}
-        external={isWebUrl(run.threadUrl)}
-        label={threadLinkLabel(run.threadUrl)}
-      />,
-    ]);
+    rows.push(["Thread", <DetailLink key="thread" href={run.threadUrl} label={threadLinkLabel(run.threadUrl)} />]);
   }
   if (run.exitCode !== null) rows.push(["Exit code", String(run.exitCode)]);
   if (run.sessionId) rows.push(["Session", <SessionValue key="sessionId" sessionId={run.sessionId} />]);
@@ -212,9 +205,9 @@ const LINK_CLASS =
   "inline-flex cursor-pointer items-center gap-1 rounded-sm text-info-foreground underline-offset-2 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring";
 
 /** Something a run can open, as a link in its details (not a button: it opens, it doesn't act). */
-export function DetailLink({ href, external, label }: { href: string; external: boolean; label: string }) {
+export function DetailLink({ href, label }: { href: string; label: string }) {
   return (
-    <a href={href} {...(external ? { target: "_blank", rel: "noreferrer" } : {})} className={LINK_CLASS}>
+    <a {...linkProps(href)} className={LINK_CLASS}>
       {label}
       <ExternalLinkIcon aria-hidden className="size-3" />
     </a>

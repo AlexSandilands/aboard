@@ -38,12 +38,7 @@ export function ProjectRunOnRow({ project }: { project: Project }) {
     apply: choose,
   });
   const onPick = (option: RunOnOption) => {
-    const next = option.value ?? HERE;
-    // Picked again, the current machine still cancels a choice waiting for a clone here.
-    if (next === value) return setUp.chose();
-    if (setUp.pick(option)) return;
-    setUp.chose();
-    choose(next);
+    if (setUp.pick(option, value) === "save") choose(option.value ?? HERE);
   };
   return (
     <SettingsRow

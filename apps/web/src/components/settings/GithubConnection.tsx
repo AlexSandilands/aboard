@@ -1,4 +1,4 @@
-import { GITHUB_APP_CONNECT_PATH, type AppSettings, type GitHostStatus } from "@repo/contracts";
+import { BRAND, GITHUB_APP_CONNECT_PATH, type AppSettings, type GitHostStatus } from "@repo/contracts";
 import { useEffect, useState } from "react";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
@@ -19,6 +19,9 @@ import {
 } from "./githubApp.logic";
 import type { GitHostRow } from "./integrations.logic";
 import { CommandSnippet, SettingsNote, SettingsRow } from "./shell/settingsLayout";
+
+/** The app's logo, as GitHub takes one: `favicons/a-card.svg` as a 200 × 200 PNG (docs/features/cortex.md#github). */
+const LOGO_PATH = "/logo.png";
 
 /** Polling is one setting for every host, whatever login it is read with. */
 function PollRow({ settings }: { settings: AppSettings }) {
@@ -123,7 +126,7 @@ export function GithubConnection({ settings }: { settings: AppSettings }) {
   return (
     <DetailSection title="Connection">
       {note ? (
-        <div className="px-3 pt-3 sm:px-4">
+        <div className="px-3 py-3 sm:px-4">
           <Callout tone={note.tone === "error" ? "error" : "success"}>
             <div className="flex items-start justify-between gap-3">
               <p role="status">{note.text}</p>
@@ -226,6 +229,23 @@ export function GithubConnection({ settings }: { settings: AppSettings }) {
               </div>
             ) : null}
           </SettingsRow>
+          <SettingsRow
+            id="integrations.github.logo"
+            title="Add the logo"
+            description="GitHub makes the app without a picture, so its comments show a blank one. Download the logo, then upload it on the app's page under Display information."
+            control={
+              <>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  render={<a href={LOGO_PATH} download={`${BRAND.id}-logo.png`} aria-label="Download logo" />}
+                >
+                  Download logo
+                </Button>
+                <GithubLink href={app.app.settingsUrl} label="Open app's page" />
+              </>
+            }
+          />
         </>
       )}
       <PollRow settings={settings} />

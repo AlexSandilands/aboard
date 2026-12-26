@@ -188,6 +188,10 @@ elsewhere ([Where the server runs](#where-the-server-runs)).
   window would turn into a plain link and lose. A server's redirect, which
   will-navigate never sees, is held to the same rule, and a sub-frame's to its srcdoc (`decideRedirect`): a board on
   another computer can't send the window elsewhere.
+- A `t3code` link in the board opens as a new window here, and in place in a browser (`linkProps` and `openHref` in
+  `apps/web/src/lib/t3Links.ts`). `setWindowOpenHandler` hands it to the system without the page navigating. In place it
+  starts a navigation that `will-navigate` has to cancel, which is thought to be what made the page's zoom jump. Use those
+  two for any link that may be an app's.
 
 ### Notifications and badges
 

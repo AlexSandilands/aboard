@@ -190,9 +190,15 @@ describe("a run for a task a machine holds", () => {
         },
         dryRun: false,
       })!;
-      const out = await start({ run: board.services.sail.start(recorded.id), label: "Start planned" });
+      const out = await start({
+        run: board.services.sail.start(recorded.id),
+        label: "Start planned",
+        options: { modelChoice: { provider: "claude-code", model: "haiku" } },
+      });
       // The run records nothing of them itself.
       expect(out).not.toHaveProperty("usage");
+      // But the full name of the model it asked for by its short one goes on to a review's label.
+      expect(out.usedModel).toBe("claude-haiku-4-5");
       const usage = board.services.usage.taskUsage(task.id);
       expect(usage?.tokens).toMatchObject({ input: 12, output: 34, cacheRead: 56 });
       // Under the session the run linked, until the machine reads its transcript.

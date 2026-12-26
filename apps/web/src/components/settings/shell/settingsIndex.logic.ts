@@ -448,6 +448,12 @@ const WRITTEN: ReadonlyArray<Draft> = [
     ["connect github", "disconnect", "install", "repositories", "app", "merge", "manifest", "cortex", "cloud"],
   ),
   draft(
+    "integrations.github.logo",
+    "Add the logo",
+    "Download the logo for the server's GitHub App and open the app's page on GitHub, where it is uploaded by hand.",
+    ["github app", "avatar", "picture", "icon", "blank", "bot"],
+  ),
+  draft(
     "integrations.github.poll-prs",
     "Keep pull requests up to date",
     "Checks the state, checks and reviews of linked pull requests every 2 minutes.",

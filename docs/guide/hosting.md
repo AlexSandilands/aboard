@@ -423,6 +423,8 @@ Disconnect the app and the board goes back to `gh`.
 2. GitHub then asks where to install it. Choose the repositories your projects are in, or all of them.
 3. You're back in Settings, which lists each project's repository. **Not installed** means the app can't reach it: click
    **Install** beside it. **Read only** means it can read but not merge there.
+4. GitHub makes the app without a picture, so its comments show a blank one. Under **Add the logo**, click
+   **Download logo**, then **Open app's page**, and upload the file there under **Display information**.
 
 Every board on the server uses the one app, and each reaches only its own projects' repositories. **Disconnect** forgets it
 for all of them; the app stays on GitHub until you delete it there.

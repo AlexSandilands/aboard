@@ -165,7 +165,7 @@ agent itself only reads the pull request and reports its findings; Sail posts th
 
 Review PRs can have more than one agent review each pull request, each on its own model, since different models catch
 different things. Each reviewer reviews on its own and posts its own review, named after its provider and model
-("… Sail review · Claude Code · opus"), and keeps its own rounds.
+("… Sail review · Claude Code · claude-opus-5-5"), and keeps its own rounds.
 
 - **Reviewers** is a table of them, in order: each row's model, its rounds (Review PRs' own, or 1 to review each PR
   once and then leave the loop), and whether it reviews **Every PR** or only **On request**. Drag a row's grip to
