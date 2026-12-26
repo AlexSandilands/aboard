@@ -2,6 +2,7 @@ import {
   SAIL_FIX_PRS,
   SAIL_REVIEW_PRS,
   BRAND,
+  PR_SETTLE_MS,
   currentPrReview,
   isUnapproved,
   isRetried,
@@ -18,7 +19,7 @@ import {
   type VerifyRun,
   verifyFilePath,
 } from "@repo/contracts";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { StaleReviewError, type PostReviewInput, type ReviewThreadDetail } from "../../integrations/git/gitHost.ts";
 import { GithubApiError } from "../../integrations/git/githubApi.ts";
 import { githubAgentHints } from "../../integrations/git/githubHost.ts";
@@ -81,6 +82,7 @@ const issue = (severity: PrReviewIssue["severity"], over: Partial<PrReviewIssue>
 const engines: SailEngine[] = [];
 afterEach(() => {
   for (const engine of engines.splice(0)) engine.stop();
+  vi.useRealTimers();
 });
 
 interface Post {
@@ -693,6 +695,20 @@ describe("review PRs: waiting for the task's agent", () => {
     await pass();
     expect(requests).toHaveLength(1);
     expect(requests[0]!.prompt).toContain(`head commit ${SHA_B}`);
+  });
+
+  it("reviews as the two minutes end, not at the next tick", async () => {
+    vi.useFakeTimers();
+    const { engine, s, task, setPr, turnOn, requests, setClockOffset } = setup();
+    setClockOffset(0);
+    turnOn();
+    s.tasks.move(task.id, { status: "review" }, "agent");
+    setPr({ headOid: SHA_B });
+    engine.start();
+    await vi.advanceTimersByTimeAsync(PR_SETTLE_MS - 10);
+    expect(requests).toHaveLength(0);
+    await vi.advanceTimersByTimeAsync(20);
+    expect(requests).toHaveLength(1);
   });
 
   it("stops waiting on a busy agent 45 minutes after the head moved", async () => {

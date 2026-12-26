@@ -152,6 +152,7 @@ function setup() {
   return {
     ...h,
     s,
+    engine,
     project,
     epic,
     task,
@@ -216,6 +217,19 @@ describe("merge into epic branch", () => {
     expect(merges).toHaveLength(0);
     vi.setSystemTime(Date.now() + NO_CHECKS_WAIT_MS);
     await pass();
+    expect(merges).toHaveLength(1);
+  });
+
+  it("merges a PR without checks as its 10 minutes end, not at the next tick", async () => {
+    vi.useFakeTimers();
+    const { engine, setPr, toReview, turnOn, merges } = setup();
+    turnOn();
+    toReview();
+    setPr({ checks: "none" });
+    engine.start();
+    await vi.advanceTimersByTimeAsync(NO_CHECKS_WAIT_MS - 10);
+    expect(merges).toHaveLength(0);
+    await vi.advanceTimersByTimeAsync(20);
     expect(merges).toHaveLength(1);
   });
 

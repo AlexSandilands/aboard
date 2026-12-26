@@ -203,6 +203,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
   const poller = createPrPoller({
     services: deps.services,
     hosts,
+    wakeSail: () => sail.wake(),
     ...(overrides.log ? { log: overrides.log } : {}),
   });
   const merges = createPrMerges({

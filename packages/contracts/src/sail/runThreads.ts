@@ -245,21 +245,33 @@ export interface PrAgentWaitInput {
 }
 
 /**
- * Whether Review PRs holds off on a task's PR because its head is about to move: the local loop is still going
- * (`prWaitsForLocalReview`), the head moved under two minutes ago, or the task's agent is at work on it (a T3 thread
- * of the task's `working`, an agent session `busy`, or a Start planned, Fix PRs, Task sessions or custom automation
- * run that is queued, running or whose T3 thread is still `working` or terminal session `busy`). A thread waiting on CI or the user doesn't hold
- * it: it may be waiting on this very review. A submitted round with minors left open counts as an ended loop, but the
- * agent is told to fix them, so it is the agent being at work that holds the PR, with auto-review on or off. That stops
- * holding 45 minutes after the later of the round's submission and the head move.
+ * What Review PRs waits for on a task's PR because its head is about to move, or null when it doesn't: the local loop is
+ * still going (`prWaitsForLocalReview`), the head moved under two minutes ago, or the task's agent is at work on it (a
+ * T3 thread of the task's `working`, an agent session `busy`, or a Start planned, Fix PRs, Task sessions or custom
+ * automation run that is queued, running or whose T3 thread is still `working` or terminal session `busy`). A thread
+ * waiting on CI or the user doesn't hold it: it may be waiting on this very review. A submitted round with minors left
+ * open counts as an ended loop, but the agent is told to fix them, so it is the agent being at work that holds the PR,
+ * with auto-review on or off. That stops holding 45 minutes after the later of the round's submission and the head move.
+ *
+ * `until` is when the wait ends by itself at the latest (ms since the epoch), so Sail looks again then rather than at
+ * its next tick; null for the local loop, whose end the board hears of.
  */
-export function prWaitsForAgent({ task, autoReview, runs, headSince, now }: PrAgentWaitInput): boolean {
-  if (prWaitsForLocalReview(task.status, task.review, autoReview)) return true;
-  if (now - headSince < PR_SETTLE_MS) return true;
+export function prAgentWait({
+  task,
+  autoReview,
+  runs,
+  headSince,
+  now,
+}: PrAgentWaitInput): { until: number | null } | null {
+  if (prWaitsForLocalReview(task.status, task.review, autoReview)) return { until: null };
+  if (now - headSince < PR_SETTLE_MS) return { until: headSince + PR_SETTLE_MS };
   const submitted = task.review?.completedAt ? Date.parse(task.review.completedAt) : Number.NEGATIVE_INFINITY;
-  if (now - Math.max(headSince, submitted) >= AGENT_WAIT_CEILING_MS) return false;
-  if (workingLinks(task, now).length > 0) return true;
-  return runs.some(
-    (r) => isAgentRun(r) && (r.status === "queued" || r.status === "running" || runAgentWorking(task, r, now, true)),
-  );
+  const ceiling = Math.max(headSince, submitted) + AGENT_WAIT_CEILING_MS;
+  if (now >= ceiling) return null;
+  const atWork =
+    workingLinks(task, now).length > 0 ||
+    runs.some(
+      (r) => isAgentRun(r) && (r.status === "queued" || r.status === "running" || runAgentWorking(task, r, now, true)),
+    );
+  return atWork ? { until: ceiling } : null;
 }

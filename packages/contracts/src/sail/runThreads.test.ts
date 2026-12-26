@@ -10,7 +10,7 @@ import {
   leftBehind,
   liveAgentLinks,
   implementingThread,
-  prWaitsForAgent,
+  prAgentWait,
   type PrAgentWaitInput,
 } from "./runThreads.ts";
 import type { T3ThreadSnapshot, TaskLink } from "../schemas.ts";
@@ -226,7 +226,7 @@ describe("linkedAgents", () => {
   });
 });
 
-describe("prWaitsForAgent", () => {
+describe("prAgentWait", () => {
   const SUBMITTED = "2026-11-03T11:50:00Z";
   const minorsLeft: TaskReviewSummary = {
     state: "clean",
@@ -238,9 +238,10 @@ describe("prWaitsForAgent", () => {
     completedAt: SUBMITTED,
   };
   const HEAD = Date.parse("2026-11-03T11:40:00Z");
-  const wait = (over: Partial<PrAgentWaitInput> & { links?: TaskLink[] } = {}) => {
+  type Over = Partial<PrAgentWaitInput> & { links?: TaskLink[] };
+  const waitOf = (over: Over = {}) => {
     const { links = [], ...rest } = over;
-    return prWaitsForAgent({
+    return prAgentWait({
       task: { links, status: "review", review: minorsLeft },
       autoReview: true,
       runs: [],
@@ -249,6 +250,13 @@ describe("prWaitsForAgent", () => {
       ...rest,
     });
   };
+  const wait = (over: Over = {}) => waitOf(over) !== null;
+
+  it("says when the wait ends by itself, for the ones that do", () => {
+    expect(waitOf({ headSince: NOW - 30_000 })).toEqual({ until: NOW - 30_000 + PR_SETTLE_MS });
+    expect(waitOf({ links: [session("s", "busy")] })).toEqual({ until: Date.parse(SUBMITTED) + AGENT_WAIT_CEILING_MS });
+    expect(waitOf({ task: { links: [], status: "in_progress", review: null } })).toEqual({ until: null });
+  });
 
   it("doesn't wait on an idle task with minors left open", () => {
     expect(wait({ links: [thread("impl", { snapshot: { status: "done" } }), session("s", "idle")] })).toBe(false);

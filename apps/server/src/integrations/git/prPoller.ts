@@ -1,14 +1,16 @@
-import type { TaskLink } from "@repo/contracts";
+import { checksWait, type PrSnapshot, type TaskLink } from "@repo/contracts";
 import type { LinksService, SettingsService } from "../../services/types.ts";
 import { isHostWideError, toAppError, type GitHost } from "./gitHost.ts";
 import type { GitHosts } from "./gitHosts.ts";
 import {
+  AFTER_MERGE_READS_MS,
   isOlderThan,
   PANEL_OPEN_TTL_MS,
   PANEL_REFRESH_AGE_MS,
   POLL_TICK_MS,
   prIsDue,
   prTier,
+  sharesBase,
   WARM_INTERVAL_MS,
 } from "./prPolling.ts";
 import { mapWithConcurrency, messageOf, type Logger } from "../util.ts";
@@ -36,7 +38,8 @@ export type RefPrLink = PrLink & { ref: NonNullable<PrLink["ref"]> };
 export interface PrPoller {
   /**
    * One poll over the PR links that are due: hot ones every 20 s, warm every 2 minutes, merged or closed every 30
-   * (`prIsDue`). No-op when polling is off or no host's CLI is signed in. `now` is for tests.
+   * (`prIsDue`). No-op when polling is off or no host's CLI is signed in. `now` is for tests. Once started, a PR any
+   * read finds just merged has the others into its base read soon after (AFTER_MERGE_READS_MS).
    */
   pollAll(now?: number): Promise<void>;
   /**
@@ -57,6 +60,11 @@ export interface PrPoller {
 export function createPrPoller(deps: {
   services: () => PrPollerServices;
   hosts: GitHosts;
+  /**
+   * Asks Sail to look again after a read it may be waiting for that changes nothing on the board, so no event tells it:
+   * one after a merge, or the one that shows a repository with no CI still has no checks.
+   */
+  wakeSail?: () => void;
   log?: PollLogger;
 }): PrPoller {
   const { hosts } = deps;
@@ -65,6 +73,7 @@ export function createPrPoller(deps: {
   /** How many PRs the last logged poll covered, so a run of polls over the same PRs logs once. */
   let lastPollCount = -1;
   const timers: NodeJS.Timeout[] = [];
+  let started = false;
   /** Last error logged per link (or host), so a persistent failure is logged once. */
   const loggedErrors = new Map<string, string>();
   /** When each task's panel last asked for its PRs, so they're polled hot while it's open. */
@@ -85,9 +94,65 @@ export function createPrPoller(deps: {
     log.warn(`${tag(host)} ${label}: ${message}`);
   };
 
+  /** The reads still to come after a merge, by the repository and base it went into. */
+  const afterMerge = new Map<string, NodeJS.Timeout>();
+
+  /**
+   * Reads the other open PRs into the base `merged` went into soon, and again while the host doesn't know whether they
+   * merge cleanly (AFTER_MERGE_READS_MS). A merge into the same base meanwhile starts it over, so a run of merges costs
+   * no more than the last one's reads.
+   */
+  const readAfterMerge = (merged: RefPrLink) => {
+    if (!started) return;
+    const key = `${merged.ref.host}\n${merged.ref.repo.toLowerCase()}\n${merged.snapshot?.baseRef ?? ""}`;
+    const readIn = (step: number) => {
+      clearTimeout(afterMerge.get(key));
+      afterMerge.delete(key);
+      if (step >= AFTER_MERGE_READS_MS.length) return;
+      const timer = setTimeout(() => void read(step), AFTER_MERGE_READS_MS[step]);
+      timer.unref();
+      afterMerge.set(key, timer);
+    };
+    const read = async (step: number) => {
+      const timer = afterMerge.get(key);
+      // Another merge may start it over while this one reads, and the poller may stop.
+      const current = () => afterMerge.get(key) === timer;
+      const done = () => {
+        if (current()) afterMerge.delete(key);
+      };
+      const unknown = (l: { link: RefPrLink }) => l.link.snapshot?.mergeable === "unknown";
+      try {
+        const others = async () => ((await pollableLinks(Date.now())) ?? []).filter((l) => sharesBase(l.link, merged));
+        const due = (await others()).filter((l) => step === 0 || unknown(l));
+        // A host whose allowance runs low keeps it for its hot PRs, as in pollAll.
+        if (due.length === 0 || due[0]!.host.pollBudgetLow(merged.ref.host)) return done();
+        await pollLinks(due);
+        deps.wakeSail?.();
+        const more = (await others()).some(unknown);
+        if (more && current()) readIn(step + 1);
+        else done();
+      } catch (error) {
+        done();
+        log.warn(`[git] couldn't read the other PRs after a merge: ${messageOf(error)}`);
+      }
+    };
+    readIn(0);
+  };
+
+  /** Stores what a read of a link said, and does what follows from it. */
+  const store = (link: RefPrLink, snapshot: PrSnapshot): void => {
+    const { links } = deps.services();
+    links.setSnapshot(link.id, snapshot);
+    const now = Date.now();
+    const before = link.snapshot;
+    if (snapshot.state === "merged" && before && before.state !== "merged") readAfterMerge({ ...link, snapshot });
+    if (checksWait(link, now) === null) return;
+    const after = links.get(link.id);
+    if (after.kind === "pr" && checksWait(after, now) === null) deps.wakeSail?.();
+  };
+
   /** Reads one batch of a repo's PRs and stores what came back. Per-PR failures are logged. */
   const pollBatch = async (host: GitHost, name: string, repo: string, links: readonly RefPrLink[]): Promise<void> => {
-    const services = deps.services();
     const results = await host.readSnapshots(
       name,
       repo,
@@ -96,7 +161,7 @@ export function createPrPoller(deps: {
     links.forEach((link, i) => {
       const result = results[i];
       if (result && !("error" in result)) {
-        services.links.setSnapshot(link.id, result);
+        store(link, result);
         loggedErrors.delete(link.id);
         failedAt.delete(link.id);
         return;
@@ -217,7 +282,7 @@ export function createPrPoller(deps: {
 
   /** Reads one link now and stores it, ending any back-off. Throws on failure. */
   const readOne = async (host: GitHost, link: RefPrLink): Promise<void> => {
-    deps.services().links.setSnapshot(link.id, await host.readSnapshot(link.ref));
+    store(link, await host.readSnapshot(link.ref));
     loggedErrors.delete(link.id);
     // A read that worked ends any back-off, so an open panel polls the PR again.
     failedAt.delete(link.id);
@@ -270,11 +335,15 @@ export function createPrPoller(deps: {
       }
     },
     start() {
+      started = true;
       void track("PR poll", () => hosts.checkStatuses().then(() => pollAll()));
       timers.push(setInterval(() => void track("PR poll", () => pollAll()), POLL_TICK_MS).unref());
     },
     stop() {
+      started = false;
       for (const timer of timers.splice(0)) clearInterval(timer);
+      for (const timer of afterMerge.values()) clearTimeout(timer);
+      afterMerge.clear();
     },
   };
 }

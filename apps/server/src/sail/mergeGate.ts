@@ -69,6 +69,23 @@ export const headSeenSince = (link: PrLink, changes: PrChanges | undefined): num
   Date.parse(link.snapshot?.headSeenAt ?? changes?.newHead ?? link.createdAt);
 
 /**
+ * When the gate stops waiting for checks on a PR none reported on, while that is still to come; null otherwise. For a
+ * check that asks to look again then (CheckContext.wakeAt). In a repository with no CI the PR has to be read again
+ * after it too, and that read asks for the pass (prPoller.ts).
+ */
+export function checksWaitEnds(
+  services: Services,
+  task: TaskSummary,
+  link: PrLink,
+  now: number,
+  headSince = headSeenSince(link, services.links.prChanges([link.id]).get(link.id)),
+): number | null {
+  if (task.status !== "review") return null;
+  const until = checksWait(link, now, headSince);
+  return until !== null && until > now ? until : null;
+}
+
+/**
  * Review PRs reviews the task's PR, in Preview too: a merge then waits for its review. In Preview that review
  * never comes, which holds merges back rather than letting a PR through unreviewed.
  */

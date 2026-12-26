@@ -2410,7 +2410,7 @@ A T3 Code-only automation runs headless on a machine rather than fail, since the
 and the work still gets done. A run that can only be headless (read-only, with tools or structured output) stays
 headless without asking. The thread is linked with `ref.machine` like any the machine starts, and its status read from
 the machine, so Start planned keeps its slot taken while the thread works, Review PRs waits on it
-(`prWaitsForAgent`), and Cortex counts it against the machine's limit (`machineAgentsFull`).
+(`prAgentWait`), and Cortex counts it against the machine's limit (`machineAgentsFull`).
 
 **Nudges.** Fix PRs' nudge and Review PRs' hand-off to the task's thread (`kind: "nudge"`) are runs like any other:
 they go to the machine that holds the task, never to Cortex's own runner, and the job keeps its kind there

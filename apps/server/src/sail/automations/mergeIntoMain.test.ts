@@ -121,6 +121,7 @@ function setup() {
   return {
     ...h,
     s,
+    engine,
     project,
     flaggedTask,
     linkOf,
@@ -190,6 +191,18 @@ describe("Merge ready PRs: Into main", () => {
     await pass();
     expect(merged).toEqual([]);
     expect(runs(task.id)).toEqual([]);
+  });
+
+  it("merges a PR without checks as its 10 minutes end, not at the next tick", async () => {
+    vi.useFakeTimers({ now: clock });
+    const { engine, flaggedTask, setPr, turnOn, merged } = setup();
+    turnOn();
+    setPr(flaggedTask(4).id, { checks: "none" });
+    engine.start();
+    await vi.advanceTimersByTimeAsync(NO_CHECKS_WAIT_MS - 10);
+    expect(merged).toEqual([]);
+    await vi.advanceTimersByTimeAsync(20);
+    expect(merged).toHaveLength(1);
   });
 
   it("merges a PR without checks after 10 minutes, or 1 where the repository has no CI", async () => {

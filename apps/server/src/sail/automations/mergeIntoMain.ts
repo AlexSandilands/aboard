@@ -7,7 +7,14 @@ import { autoMergeVerdict } from "../../integrations/git/mergeTaskPr.ts";
 import { MergeTargetError } from "../../integrations/git/prMerge.ts";
 import { messageOf } from "../../integrations/util.ts";
 import type { Services } from "../../services/types.ts";
-import { approvalRefusal, awaitsApproval, isPrLink, NEEDS_APPROVAL, type PrLink } from "../mergeGate.ts";
+import {
+  approvalRefusal,
+  awaitsApproval,
+  checksWaitEnds,
+  isPrLink,
+  NEEDS_APPROVAL,
+  type PrLink,
+} from "../mergeGate.ts";
 import type { ActionResult, Candidate } from "../types.ts";
 
 // Merge ready PRs' Into main (docs/guide/sail.md#merge-ready-prs): a task the user flagged for auto-merge has
@@ -85,7 +92,12 @@ const flagged = (tasks: readonly TaskSummary[]) =>
  * by something only the user can settle (an account that can't merge, two open PRs) gets one notice per PR head and
  * reason. One waiting for an approving review makes nothing.
  */
-export function mainCandidates(services: Services, tasks: readonly TaskSummary[], now: Date): Candidate[] {
+export function mainCandidates(
+  services: Services,
+  tasks: readonly TaskSummary[],
+  now: Date,
+  wakeAt?: (at: number) => void,
+): Candidate[] {
   const all = flagged(tasks).filter((t) => intoMainOn(services, t));
   if (all.length === 0) return [];
   const active = services.sail
@@ -125,7 +137,11 @@ export function mainCandidates(services: Services, tasks: readonly TaskSummary[]
   const out: Candidate[] = [];
   for (const task of ordered) {
     const verdict = autoMergeVerdict(services, task, now.getTime());
-    if (verdict.kind === "wait") continue;
+    if (verdict.kind === "wait") {
+      const until = verdict.link && checksWaitEnds(services, task, verdict.link, now.getTime());
+      if (until) wakeAt?.(until);
+      continue;
+    }
     if (verdict.kind === "yours") {
       const head = verdict.link?.snapshot?.headOid ?? "none";
       const data: MainHoldData = { kind: "main_hold", reason: verdict.reason };

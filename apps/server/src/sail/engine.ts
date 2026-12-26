@@ -34,6 +34,8 @@ export const SAIL_BACKGROUND_MAX = 4;
 export const RATE_LIMIT_FALLBACK_MS = 10 * 60_000;
 /** A pass this long after a rate limit's reset, so the host's clock and ours needn't agree to the second. */
 const RESET_SLACK_MS = 5_000;
+/** No timer is set for longer: a pass nearer the time sets it (and Node fires one of over 24 days at once). */
+const WAKE_WITHIN_MS = 24 * 60 * 60_000;
 
 const IGNORED_EVENTS: ReadonlySet<string> = new Set([
   "task.detail_changed",
@@ -47,6 +49,8 @@ export interface SailEngine {
   pass(): Promise<void>;
   /** Resolves when no pass and no action is in flight. */
   idle(): Promise<void>;
+  /** Asks for a pass soon, for something the board knows now that no board event tells (a PR read that changed nothing). */
+  wake(): void;
   start(): void;
   /** Stops new passes; actions already going finish. */
   stop(): void;
@@ -104,8 +108,8 @@ export function createSailEngine(deps: {
     !task.hold || !deps.freshness || deps.freshness.settled(task.hold.machineId);
   let debounce: NodeJS.Timeout | null = null;
   let unsubscribe: (() => void) | null = null;
-  /** A pass at the next rate limit reset, so held work starts then rather than at the next tick. */
-  let resetTimer: { at: number; timer: NodeJS.Timeout } | null = null;
+  /** A pass at the next time a wait is known to end (`wakeAt`), so what it holds goes on then, not at the next tick. */
+  let wakeTimer: { at: number; timer: NodeJS.Timeout } | null = null;
 
   /**
    * Runs one of the engine's own writes. Events published meanwhile are its own and start no pass: dedupe keys
@@ -212,7 +216,7 @@ export function createSailEngine(deps: {
           const deferred = self(() => s.sail.finish(run.id, rateLimitDeferral(run, limit, now(), gitHosts)));
           logEnded(s, deferred, startedAt);
           ended(deferred);
-          wakeAt(Date.parse(String(deferred.output?.retryAt)));
+          wakeAt(Date.parse(String(deferred.output?.retryAt)) + RESET_SLACK_MS);
           return;
         } catch (finishError) {
           log.warn(`[sail] couldn't record ${automation.key} deferring: ${messageOf(finishError)}`);
@@ -282,20 +286,21 @@ export function createSailEngine(deps: {
     return done;
   };
 
-  /** Starts a pass just after `at` (a rate limit's reset), unless one is already set for no later. */
+  /**
+   * Starts a pass at `at`, unless it has passed or one is already set for no later. One timer is enough: every pass asks
+   * again for each wait that still stands, so the pass the earliest starts sets the next.
+   */
   const wakeAt = (at: number) => {
-    if (!unsubscribe || !Number.isFinite(at)) return;
-    if (resetTimer && resetTimer.at <= at && resetTimer.at > now().getTime()) return;
-    if (resetTimer) clearTimeout(resetTimer.timer);
-    const handle = setTimeout(
-      () => {
-        resetTimer = null;
-        void pass();
-      },
-      Math.max(0, at - now().getTime()) + RESET_SLACK_MS,
-    );
+    const time = now().getTime();
+    if (!unsubscribe || !(at > time) || at - time > WAKE_WITHIN_MS) return;
+    if (wakeTimer && wakeTimer.at <= at && wakeTimer.at > time) return;
+    if (wakeTimer) clearTimeout(wakeTimer.timer);
+    const handle = setTimeout(() => {
+      wakeTimer = null;
+      void pass();
+    }, at - time);
     handle.unref?.();
-    resetTimer = { at, timer: handle };
+    wakeTimer = { at, timer: handle };
   };
 
   const runAutomation = async (
@@ -354,6 +359,7 @@ export function createSailEngine(deps: {
       board: boardConfig,
       clock: now,
       wake: schedule,
+      wakeAt,
       gitHosts,
       repoOf: deps.repoOf ?? (() => Promise.resolve(null)),
       ...(deps.placement?.reviewsOthersIn
@@ -478,7 +484,7 @@ export function createSailEngine(deps: {
     } catch (error) {
       log.warn(`[sail] couldn't release rate-limited runs: ${messageOf(error)}`);
     }
-    for (const until of held.values()) wakeAt(Date.parse(until));
+    for (const until of held.values()) wakeAt(Date.parse(until) + RESET_SLACK_MS);
     for (const automation of s.sail.automations()) {
       if (deps.placement && !deps.placement.runsHere(automation)) continue;
       await runAutomation(s, automation, engine, at, held).catch((error: unknown) => {
@@ -513,6 +519,7 @@ export function createSailEngine(deps: {
         await Promise.all(pending);
       }
     },
+    wake: schedule,
     start() {
       if (unsubscribe) return;
       unsubscribe = deps.bus.subscribe((event) => {
@@ -528,10 +535,10 @@ export function createSailEngine(deps: {
       unsubscribe = null;
       if (timer) clearInterval(timer);
       if (debounce) clearTimeout(debounce);
-      if (resetTimer) clearTimeout(resetTimer.timer);
+      if (wakeTimer) clearTimeout(wakeTimer.timer);
       timer = null;
       debounce = null;
-      resetTimer = null;
+      wakeTimer = null;
     },
   };
 }

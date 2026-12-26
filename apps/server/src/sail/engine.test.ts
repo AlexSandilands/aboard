@@ -1015,6 +1015,74 @@ describe("events", () => {
 });
 
 describe("waking", () => {
+  /** A check that holds each of `waits` back until its time, asking for a pass then; `passes` are when it ran. */
+  function setupWaits() {
+    vi.useFakeTimers({ now: Date.UTC(2026, 0, 5, 10) });
+    const start = Date.now();
+    const waits = new Set<number>();
+    const passes: number[] = [];
+    const waiting = defineAutomation({
+      key: "waiting",
+      title: "Waiting",
+      description: "Waits.",
+      needsAgent: false,
+      schema: z.object({}),
+      fields: [],
+      defaults: {},
+      check: ({ now, wakeAt }) => {
+        passes.push(now.getTime() - start);
+        for (const at of waits) wakeAt?.(start + at);
+        return [];
+      },
+      act: () => ({}),
+    });
+    const h = createTestHarness({ integrations: { automations: [waiting] } });
+    const engine = createSailEngine({
+      services: () => h.services,
+      bus: h.bus,
+      debounceMs: 5,
+      tickMs: 60_000,
+      log: { warn: () => {} },
+    });
+    engines.push(engine);
+    h.services.projects.create({ title: "Alpha", repository: "github.com/acme/alpha" });
+    h.services.sail.setScope("board", null, "waiting", { mode: "on" });
+    return { engine, waits, passes };
+  }
+  afterEach(() => void vi.useRealTimers());
+
+  it("passes when each wait a check knows the end of is over, the earliest first, and still every minute", async () => {
+    const { engine, waits, passes } = setupWaits();
+    waits.add(42_000).add(10_000).add(75_000);
+    engine.start();
+    await vi.advanceTimersByTimeAsync(130_000);
+    // The start's own pass, each wait's end, and the ticks.
+    expect(passes).toEqual([expect.any(Number), 10_000, 42_000, 60_000, 75_000, 120_000]);
+    expect(passes[0]).toBeLessThanOrEqual(5);
+  });
+
+  it("asks for nothing at a time that has passed, or once the engine stopped", async () => {
+    const { engine, waits, passes } = setupWaits();
+    waits.add(-1_000).add(20_000);
+    engine.start();
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(passes).toHaveLength(1);
+    engine.stop();
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(passes).toHaveLength(1);
+  });
+
+  it("passes soon when woken, once for a run of wakes", async () => {
+    const { engine, passes } = setupWaits();
+    engine.start();
+    await vi.advanceTimersByTimeAsync(10_000);
+    engine.wake();
+    engine.wake();
+    await vi.advanceTimersByTimeAsync(10);
+    expect(passes).toHaveLength(2);
+    expect(passes[1]).toBe(10_005);
+  });
+
   it("tells the held tasks' freshness the board woke when its passes stop for longer than two ticks", async () => {
     let at = Date.UTC(2026, 0, 5, 10);
     const woke: Date[] = [];

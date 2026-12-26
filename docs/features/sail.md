@@ -644,7 +644,7 @@ approves, asks for changes or hands them to the user.
   isn't waited on, and tasks with auto-review off are never held back by the loop.
 - **While the task's agent works.** A round that ends with only minors open counts as a finished loop, but the agent is
   told to fix them, so its push is on the way. So, with auto-review on or off, a PR also waits while the task's agent
-  is at work (`prWaitsForAgent` in `runThreads.ts`): a T3 thread of the task's `working` (or linked under two minutes ago
+  is at work (`prAgentWait` in `runThreads.ts`): a T3 thread of the task's `working` (or linked under two minutes ago
   with no status read yet; not a follow-up, settled or archived thread, nor one whose snapshot the live poll stopped
   refreshing ten minutes ago), an agent session the board reads as `busy`, or a Start planned, Fix PRs, Task sessions
   or custom automation run on the task that is queued, running, or whose T3 thread is still `working`

@@ -22,6 +22,7 @@ import type { Services } from "../../services/types.ts";
 import {
   approvalRefusal,
   awaitsApproval,
+  checksWaitEnds,
   headSeenSince,
   isPrLink,
   NEEDS_APPROVAL,
@@ -284,10 +285,10 @@ export const mergeEpicPrs = defineAutomation({
   ],
   defaults: { intoMain: false } satisfies MergeReadyConfig,
   // Into main is read per task (intoMainOn), so an epic's own setting counts as well as the project's.
-  check: ({ services, projects, now }) =>
+  check: ({ services, projects, now, wakeAt }) =>
     projects.flatMap(({ project }): Candidate[] => {
       const tasks = services.tasks.summaries({ projectId: project.id });
-      return [...mainCandidates(services, tasks, now), ...intoEpicBranches(services, tasks, now)];
+      return [...mainCandidates(services, tasks, now, wakeAt), ...intoEpicBranches(services, tasks, now, wakeAt)];
     }),
   act: async (candidate, { services, gitHosts, actor }): Promise<ActionResult> => {
     const data = candidate.data as MergeData | EpicPrData | MainMergeData | MainHoldData;
@@ -302,7 +303,12 @@ export const mergeEpicPrs = defineAutomation({
  * tasks whose epic is only a reference to the board's, which no list has: it merges them, and the epic's PR stays with
  * the board, which has all of the epic's tasks.
  */
-function intoEpicBranches(services: Services, tasks: readonly TaskSummary[], now: Date): Candidate[] {
+function intoEpicBranches(
+  services: Services,
+  tasks: readonly TaskSummary[],
+  now: Date,
+  wakeAt?: (at: number) => void,
+): Candidate[] {
   const listed = tasks.filter((t) => t.kind === "epic");
   const listedIds = new Set(listed.map((e) => e.id));
   const elsewhere = new Set(
@@ -319,7 +325,11 @@ function intoEpicBranches(services: Services, tasks: readonly TaskSummary[], now
     const merges = children.flatMap((task) =>
       prsInto(task, branch).flatMap((link): Candidate[] => {
         const timing = { now: now.getTime(), headSince: headSeenSince(link, changes.get(link.id)) };
-        if (notMergeable(services, task, link, branch, runsOf(task.id), timing) !== null) return [];
+        if (notMergeable(services, task, link, branch, runsOf(task.id), timing) !== null) {
+          const until = checksWaitEnds(services, task, link, timing.now, timing.headSince);
+          if (until !== null) wakeAt?.(until);
+          return [];
+        }
         const earlier = mergeRuns(runsOf(task.id), link.id, link.snapshot!.headOid!);
         if (awaitsApproval(link, runsOf(task.id), SAIL_MERGE_EPIC_PRS, earlier.key)) return [];
         if (earlier.settled || earlier.count >= MERGE_ATTEMPTS) return [];
