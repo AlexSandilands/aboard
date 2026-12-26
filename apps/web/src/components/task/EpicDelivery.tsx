@@ -91,12 +91,42 @@ export function EpicDeliveryControl({ epic }: { epic: EpicLike }) {
       ) : null}
       {locked ? (
         <p className="text-2xs text-muted-foreground">
-          {started.map((t) => taskLabel(t)).join(", ")} already started from the branch, so the epic finishes through
-          it.
+          <StartedTasks tasks={started} /> already started from the branch, so the epic finishes through it.
         </p>
       ) : null}
       <EpicMergeStatus epic={epic} />
     </div>
+  );
+}
+
+/** "9 tasks", with their numbers in a popover that opens on hover, and on a tap, click or Enter. */
+function StartedTasks({ tasks }: { tasks: ReadonlyArray<Pick<TaskSummary, "number">> }) {
+  return (
+    <Popover>
+      <PopoverTrigger
+        openOnHover
+        delay={200}
+        className="cursor-help rounded-sm underline decoration-dotted underline-offset-2 outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        {tasks.length} {tasks.length === 1 ? "task" : "tasks"}
+      </PopoverTrigger>
+      <PopoverPopup side="top" tooltipStyle className="max-w-64">
+        {/* A tooltip-style popup clips what is taller than the window, so the list scrolls itself. Opened with Enter it
+            takes the focus, which the arrow keys scroll it from. */}
+        <div
+          role="group"
+          aria-label="Tasks already started"
+          // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- keyboard users scroll a long list from here
+          tabIndex={0}
+          className="max-h-[min(10rem,calc(var(--available-height)-0.75rem))] overflow-y-auto rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          {tasks
+            .toSorted((a, b) => a.number - b.number)
+            .map((t) => taskLabel(t))
+            .join(", ")}
+        </div>
+      </PopoverPopup>
+    </Popover>
   );
 }
 
@@ -172,8 +202,8 @@ function EpicMergeStatus({ epic }: { epic: EpicLike }) {
 }
 
 /**
- * The board's mark on an epic that delivers through an integration branch (nothing for one delivering to main). The
- * tooltip names the branch; a click opens the same delivery popover as the panel's button.
+ * The board's mark on an epic that delivers through an integration branch: nothing for one delivering to main, or once
+ * the branch has merged there (the panel's button still says so). The tooltip names the branch; a click opens the same delivery popover as the panel's button.
  */
 export function EpicBranchBadge({
   epic,
@@ -186,6 +216,7 @@ export function EpicBranchBadge({
   compact?: boolean;
 }) {
   if (epic.kind !== "epic" || epic.archivedAt !== null || !epic.integrationBranch) return null;
+  if (epic.integrationMerge?.merged) return null;
   const waiting = isWaitingForMerge(epic);
   const label = waiting
     ? `Waiting for ${epic.integrationBranch} to merge into main`
@@ -201,14 +232,21 @@ export function EpicBranchBadge({
                   variant={waiting ? "warning" : "info"}
                   size="sm"
                   render={<button type="button" aria-label={label} />}
-                  className={cn("shrink-0", className)}
+                  className={cn(
+                    "min-w-8 shrink justify-start",
+                    // Phones draw badges larger, which the narrow header has no room for.
+                    compact && "text-[.625rem] [&_svg:not([class*='size-'])]:size-3",
+                    className,
+                  )}
                 />
               }
             />
           }
         >
           <GitBranchIcon aria-hidden />
-          {waiting ? (compact ? "awaiting merge" : "waiting for merge into main") : "integration"}
+          <span className="min-w-0 truncate leading-4">
+            {waiting ? (compact ? "awaiting merge" : "waiting for merge into main") : "integration"}
+          </span>
         </TooltipTrigger>
         <TooltipPopup>{waiting ? label : epic.integrationBranch}</TooltipPopup>
       </Tooltip>
