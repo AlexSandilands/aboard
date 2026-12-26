@@ -576,9 +576,18 @@ chain. The overlay and its rules are in [relations.md](relations.md#on-the-board
 
 ### Links on cards
 
-The card's link row shows PRs and **active** T3 threads, in the panel's order (`cardLinks`). A thread
-with no snapshot yet counts as active, since it may be. The first ticket key shows as a badge in the card's
-top row. Settled and archived threads, other ticket keys and plain URLs appear in the panel only, where
+The card's link row shows every PR and **one** thread or session (`cardLinks`), so a task that was restarted a few times
+doesn't fill its card. The one shown is the first of `activityLinks`:
+
+1. One waiting for the user (input or approval), even when another was active since: it is what needs a click.
+2. Else the most recently active, whatever machine it runs on. A failed thread isn't "waiting", so the thread that
+   replaced it shows. Until its activity is known, a link goes by when it was made.
+3. A CLI session that has stopped comes after any live one, and shows when there is no other, since it can be resumed.
+
+A thread with no snapshot yet counts as active, since it may be. CLI sessions are left off a task with a T3 thread, which
+runs one underneath. The row wraps when several PRs and their buttons need
+it. An epic's header shows more of them ([epics](epics.md#on-the-board)). The first ticket key shows as a badge in the card's
+top row. The other sessions, settled and archived threads, other ticket keys and plain URLs appear in the panel only, where
 inactive threads are dimmed.
 
 A PR chip's tooltip (`PrStatusChip`) gives the PR's title, its state and checks, and for an open or draft PR its review

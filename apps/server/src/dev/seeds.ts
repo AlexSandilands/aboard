@@ -2112,6 +2112,84 @@ const personal: Scenario = (s) => {
   addTask(s, site.id, { title: "Import recipes from a photo", status: "backlog" });
 };
 
+/** Crowded links: cards with several sessions and PRs, and epic headers of each width, link count and delivery state. */
+const epics: Scenario = (s) => {
+  const project = s.projects.create({ title: "Storefront", repository: acme("storefront") });
+  const at = (minutesAgo: number) => new Date(Date.now() - minutesAgo * 60_000).toISOString();
+  const statuses: T3ThreadSnapshot["status"][] = ["working", "done", "failed", "waiting", "idle"];
+  let threadCount = 0;
+  /** Links `count` threads, the newest first, with the oldest waiting for the user when `asks`. */
+  const addThreads = (taskId: string, count: number, asks = false) => {
+    for (let i = 0; i < count; i++) {
+      threadCount += 1;
+      const link = s.links.add(taskId, { value: `t3code://threads/sandbox-env/epics-${threadCount}` }, AGENT);
+      s.links.setSnapshot(link.id, {
+        title: `${i === 0 ? "Orchestrating" : "Restarted"} the work, session ${count - i}`,
+        status: asks && i === count - 1 ? "input" : statuses[i % statuses.length]!,
+        lastActivityAt: at(i * 90),
+        model: "claude-opus",
+        branch: null,
+      });
+    }
+  };
+  const addPr = (taskId: string, number: number, snapshot: Pick<PrSnapshot, "state" | "headRef">) => {
+    const link = s.links.add(taskId, { value: `https://github.com/acme/storefront/pull/${number}` }, AGENT);
+    s.links.setSnapshot(link.id, {
+      ...snapshot,
+      title: `Pull request ${number}`,
+      checks: "passing",
+      reviewDecision: "approved",
+      mergeable: "unknown",
+      updatedAt: at(0),
+    });
+  };
+
+  const one = addTask(s, project.id, { title: "One session", status: "in_progress" });
+  addThreads(one, 1);
+  const five = addTask(s, project.id, { title: "Five sessions and three PRs", status: "in_progress" });
+  addThreads(five, 5);
+  for (const n of [1, 2, 3]) addPr(five, n, { state: n === 1 ? "merged" : "open", headRef: `feat/part-${n}` });
+  const asking = addTask(s, project.id, { title: "Five sessions, the oldest one asking", status: "in_progress" });
+  addThreads(asking, 5, true);
+  const cli = addTask(s, project.id, { title: "Three CLI sessions", status: "in_progress" });
+  for (const n of [1, 2, 3]) {
+    const sessionId = `00000000-0000-4000-8000-${String(500 + n).padStart(12, "0")}`;
+    const agentSession = { harness: "claude-code" as const, sessionId, cwd: "/home/you/work/storefront" };
+    const link = s.links.add(cli, { agentSession, label: `Attempt ${n}` }, AGENT);
+    s.links.setSnapshot(link.id, { status: n === 2 ? "busy" : "not_running", inApp: false });
+  }
+
+  const long = "that keeps every saved cart, address and voucher in step across devices";
+  const all: TaskStatus[] = ["backlog", "planned", "in_progress", "review", "done"];
+  const epic = (
+    title: string,
+    columns: TaskStatus[],
+    links: number,
+    delivery: "main" | "integration" | "merged",
+    tasksEach = 1,
+  ) => {
+    const created = s.tasks.create({ projectId: project.id, title, kind: "epic", actor: AGENT });
+    if (delivery !== "main") s.tasks.setDelivery(created.id, "integration", epicBranchName(created), "user");
+    for (const status of columns) {
+      for (let i = 1; i <= tasksEach; i++) {
+        addTask(s, project.id, { title: `Part ${i}, ${status.replace("_", " ")}`, status, epicId: created.id });
+      }
+    }
+    addThreads(created.id, links);
+    if (delivery === "merged") {
+      addPr(created.id, 100 + created.number, { state: "merged", headRef: epicBranchName(created) });
+    }
+  };
+  epic(`Five columns ${long}`, all, 8, "integration", 3);
+  epic(`Two columns ${long}`, ["in_progress", "review"], 8, "integration");
+  epic("Two columns, two links", ["planned", "in_progress"], 2, "main");
+  epic(`One column ${long}`, ["review"], 8, "integration");
+  epic("One column, no links", ["planned"], 0, "integration");
+  epic(`Waiting for its merge ${long}`, ["done"], 8, "integration");
+  epic("Merged, with a task added since", ["in_progress", "done"], 2, "merged");
+  epic(`Merged and finished ${long}`, ["done"], 8, "merged");
+};
+
 export const SCENARIOS = {
   personal,
   handback,
@@ -2129,6 +2207,7 @@ export const SCENARIOS = {
   huge,
   sail,
   crowded,
+  epics,
 } satisfies Record<string, Scenario>;
 export type ScenarioName = keyof typeof SCENARIOS;
 

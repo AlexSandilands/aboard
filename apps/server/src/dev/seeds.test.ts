@@ -87,6 +87,21 @@ describe("seed scenarios", () => {
     ]);
   });
 
+  it("epics has an epic for each delivery state, and tasks with many links", () => {
+    const { tasks } = seeded("epics");
+    const epics = tasks.filter((t) => t.kind === "epic");
+    expect(epics.map((t) => [t.status, t.integrationMerge?.merged ?? null])).toEqual(
+      expect.arrayContaining([
+        ["review", false],
+        ["done", true],
+        ["in_progress", true],
+        ["planned", null],
+      ]),
+    );
+    expect(Math.max(...epics.map((t) => t.links.length))).toBeGreaterThanOrEqual(8);
+    expect(tasks.find((t) => t.title === "Five sessions and three PRs")?.links).toHaveLength(8);
+  });
+
   it("puts a project with a folder on this computer's runner, and every other one by repository", () => {
     const { dir, runnerId, projects, machines } = seeded("basic");
     // The machine the runner becomes when it joins, by the id the seed gave its data dir.

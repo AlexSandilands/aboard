@@ -123,12 +123,16 @@ Each lane stacks its epic bands above the loose cards, oldest epic first (`build
   except on its own controls (`opensFromHeader` in `EpicBand.tsx`; the title is the button keyboards and screen
   readers use). An epic with an
   integration branch then gets an info **integration** badge (`EpicBranchBadge`, also on the Done card; the tooltip names
-  the branch, a click opens the delivery popover; epics delivering to main show nothing). Its threads and
-  sessions and the start button (`EpicActions.tsx`, the links line of a task card: the same `CardLinks` and
-  `HandoffMenu`) come next, then the Sail button, which sets what Sail does for the epic's tasks. It
+  the branch, a click opens the delivery popover; epics delivering to main show nothing, nor do those whose branch has
+  merged: the panel's branch button still says so). Its threads and
+  sessions and the start button (`EpicActions.tsx`, the chips and `HandoffMenu` of a task card) come next, then the Sail button, which sets what Sail does for the epic's tasks. It
   folds to the header alone (`collapsedEpics` in the board view store, per browser). One column wide, the header
-  takes two rows: the chevron and title, then the roll-up and `done/total` (without "done") with the badge and buttons
-  on its right; there the badge is compact (**awaiting merge**, the full sentence in its tooltip).
+  takes two rows: the chevron and title, then the roll-up and `done/total` with the badge and buttons
+  on its right. One or two columns wide, the count drops "done" and the badge is compact (**awaiting merge**, the full sentence in its tooltip).
+- When the header is short of room, the threads and sessions give way: those that don't fit go behind a **+N** that lists
+  them with their titles and statuses, in the order of [a card's links](board-layout.md#links-on-cards), so one waiting
+  for the user is the last to be hidden. The row measures itself (`EpicLinks`, `fittingChips`) and always keeps room for the +N. The
+  title keeps a least width and ends in "…", and the number and `done/total` are never cut or covered.
 - Drag and drop is per **row**: a project's loose cards, or one band (`Row` in `board.logic.ts`; the drag
   data carries `rowId`). Cards change status by dragging within their band, but not across a band's edge;
   that is refused like a drag into another project. While a band's card is dragged, the band covers every
@@ -139,9 +143,9 @@ Each lane stacks its epic bands above the loose cards, oldest epic first (`build
 - **A finished epic is a card, not a band.** Once an epic is Done, its band would sit above everything in Done and
   several of them would push the column down. So it drops into the lane's Done cell as one card (`EpicCard.tsx`),
   ordered with the other Done cards by when it finished (its `statusChangedAt`, which `syncEpic` sets). The card is
-  the band's header in card form: icon, `#N`, title, roll-up bar, `done/total`, its threads, sessions and start button
-  (`EpicActions`) and the quick Archive button.
-  Clicking it opens the epic's panel. The chevron unfolds its tasks inside the card (folded by default; opening
+  the one-column band's header in card form: the chevron, icon, `#N`, title and quick Archive button, then the roll-up
+  bar, `done/total` and its threads, sessions and start button (`EpicActions`).
+  Clicking its header opens the epic's panel. The chevron unfolds its tasks inside the card (folded by default; opening
   one of them from elsewhere unfolds it). Those tasks are in `Lane.epicChildren`, not in the lane's cells, so
   they don't also show loose. The card has no Sail button (nothing is left to run; the panel keeps it) and
   can't be dragged. When a task leaves Done, the epic's status changes and the band comes back.
@@ -172,8 +176,8 @@ Each lane stacks its epic bands above the loose cards, oldest epic first (`build
 - The hand-off menu offers the epic's one prompt, the orchestrating prompt: **Copy prompt to start its tasks**,
   **New T3 Code thread…** and **New Claude Code / Copilot CLI session…**, the last two without **Plan with me** (see
   [Orchestrating](#orchestrating-an-epic)). The same menu is on the band header and the Done card, and it stays on a
-  finished epic. The epic's **Sessions** section lists what was started, and the band and card show the same chips
-  as a task card, so a click goes back to the orchestrating session. `get_task` asks an agent running on an epic
+  finished epic. The epic's **Sessions** section lists what was started, and the band and card show those that
+  fit as chips, so a click goes back to the orchestrating session. `get_task` asks an agent running on an epic
   to link its own session, labelled "Orchestrating #N".
 
 ### Over MCP
@@ -225,7 +229,7 @@ reads it from the task.
   snapshot (`epicBranchMerge` in `packages/contracts/src/delivery.ts`): Sail's draft PR, or one the user links by
   hand. No git is run for it. `TaskSummary.integrationMerge` carries `{ merged, by: "pr" | "manual" | null, pr }` for
   such an epic (null for any other). While all its tasks are Done and it hasn't merged, the band's integration badge
-  reads **waiting for merge into main** (warning colour), and the delivery popover names the PR (a link) or says to link
+  reads **waiting for merge into main** (warning colour) until it goes with the merge, and the delivery popover names the PR (a link) or says to link
   one.
 - **Its tasks stay in Done.** A task whose PR merged into the branch is finished, so it is Done while the epic waits in
   Review. Until the branch merges, its card and panel show an info **on epic branch** chip (`OnEpicBranchChip`; the

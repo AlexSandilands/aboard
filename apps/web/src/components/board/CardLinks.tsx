@@ -64,6 +64,23 @@ export const THREAD_STATUS: Record<T3ThreadStatus, { label: string; dot: string 
 export const chipClassName =
   "inline-flex h-5 min-w-0 shrink-0 items-center gap-1 rounded-md px-1 text-xs font-medium text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring";
 
+const rowClassName =
+  "flex min-h-8 w-full min-w-0 cursor-pointer items-center gap-2 rounded-sm px-2 py-1 text-start text-sm text-foreground outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring";
+
+function RowText({ title, status, dotClass }: { title: string; status: string | null; dotClass: string | null }) {
+  return (
+    <>
+      <span className="min-w-0 flex-1 truncate">{title}</span>
+      {status ? (
+        <span className="flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
+          {dotClass ? <span aria-hidden className={cn("size-1.5 shrink-0 rounded-full", dotClass)} /> : null}
+          {status}
+        </span>
+      ) : null}
+    </>
+  );
+}
+
 /** Links inside a card must not open the panel or start a drag. */
 const stop = (event: SyntheticEvent) => event.stopPropagation();
 export const linkHandlers = { onClick: stop, onPointerDown: stop, onKeyDown: stop };
@@ -74,12 +91,13 @@ export function hasCardLinks(links: ReadonlyArray<TaskLink>): boolean {
 
 /**
  * Card line 4: PR chips (with the one action the PR offers: merge, fix in a session, or Sail's state), "Open in T3
- * Code" buttons for active threads and agent sessions, whose menu opens them in a terminal.
+ * Code" for its thread, or its agent session, whose menu opens it in a terminal (one of them: see `cardLinks`).
  */
 export function CardLinks({ task }: { task: TaskSummary }) {
   const { t3, settings } = useBoardContext();
   return (
-    <div className="flex min-w-0 items-center gap-1">
+    // Several PRs, each with its action, can be wider than the card: they wrap rather than run under the start button.
+    <div className="flex min-w-0 flex-wrap items-center gap-1">
       {cardLinks(task.links).map((link) =>
         link.kind === "pr" ? (
           <PrChip key={link.id} task={task} link={link} />
@@ -243,24 +261,40 @@ export function ThreadButton({
   link,
   t3,
   settings,
+  className,
+  row = false,
 }: {
   link: Extract<TaskLink, { kind: "t3_thread" }>;
   t3: T3IntegrationStatus;
   settings: AppSettings | undefined;
+  className?: string;
+  /** A full row with its title and status, for a list, instead of a chip with a tooltip. */
+  row?: boolean;
 }) {
   const target = t3LinkTargets(link.ref, t3, settings).primary;
   const status = link.snapshot ? THREAD_STATUS[link.snapshot.status] : null;
+  const title = link.snapshot?.title ?? link.label ?? "T3 Code thread";
+  if (row) {
+    return (
+      <a href={target.href} title={target.label} className={cn(rowClassName, className)}>
+        <T3Icon />
+        <RowText title={title} status={status?.label ?? null} dotClass={status?.dot ?? null} />
+      </a>
+    );
+  }
   return (
     <Tooltip>
       <TooltipTrigger
-        render={<a href={target.href} aria-label={target.label} className={chipClassName} {...linkHandlers} />}
+        render={
+          <a href={target.href} aria-label={target.label} className={cn(chipClassName, className)} {...linkHandlers} />
+        }
       >
         <T3Icon />
         {status ? <span aria-hidden className={cn("size-1.5 shrink-0 rounded-full", status.dot)} /> : null}
       </TooltipTrigger>
       <TooltipPopup>
         <span className="flex flex-col gap-0.5">
-          <span>{link.snapshot?.title ?? link.label ?? "T3 Code thread"}</span>
+          <span>{title}</span>
           <span className="text-muted-foreground">{status ? `${status.label} · ${target.label}` : target.label}</span>
         </span>
       </TooltipPopup>
@@ -268,9 +302,44 @@ export function ThreadButton({
   );
 }
 
-export function SessionChip({ taskId, link }: { taskId: string; link: SessionLink }) {
+export function SessionChip({
+  taskId,
+  link,
+  className,
+  row = false,
+}: {
+  taskId: string;
+  link: SessionLink;
+  className?: string;
+  /** A full row with its title and status, for a list, instead of a chip with a tooltip. */
+  row?: boolean;
+}) {
   const { open } = useSessionActions(taskId);
   const status = sessionStatusPresentation(link.snapshot);
+  const menu = (
+    <MenuPopup align="start" {...linkHandlers}>
+      <SessionMenuItems link={link} onOpen={(mode) => open(link, mode)} />
+    </MenuPopup>
+  );
+  if (row) {
+    return (
+      <Menu>
+        <MenuTrigger
+          render={
+            <button
+              type="button"
+              aria-label={`${sessionTitle(link)}: ${status.label}`}
+              className={cn(rowClassName, "data-popup-open:bg-accent", className)}
+            />
+          }
+        >
+          <HarnessIcon harness={link.ref.harness} />
+          <RowText title={sessionTitle(link)} status={status.label} dotClass={status.dotClass} />
+        </MenuTrigger>
+        {menu}
+      </Menu>
+    );
+  }
   return (
     <Menu>
       <Tooltip>
@@ -281,7 +350,7 @@ export function SessionChip({ taskId, link }: { taskId: string; link: SessionLin
                 <button
                   type="button"
                   aria-label={`${sessionTitle(link)}: ${status.label}`}
-                  className={chipClassName}
+                  className={cn(chipClassName, className)}
                   {...linkHandlers}
                 />
               }
@@ -298,9 +367,7 @@ export function SessionChip({ taskId, link }: { taskId: string; link: SessionLin
           </span>
         </TooltipPopup>
       </Tooltip>
-      <MenuPopup align="start" {...linkHandlers}>
-        <SessionMenuItems link={link} onOpen={(mode) => open(link, mode)} />
-      </MenuPopup>
+      {menu}
     </Menu>
   );
 }

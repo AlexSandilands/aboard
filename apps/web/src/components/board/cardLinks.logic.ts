@@ -1,19 +1,58 @@
-import type { TaskLink } from "@repo/contracts";
-import { isActiveThread, orderLinks } from "~/components/task/links.logic";
+import { isWaitingSession, type TaskLink } from "@repo/contracts";
+import { isActiveThread, isSessionLink } from "~/components/task/links.logic";
+import { isSettledSession } from "~/components/sessions/sessions.logic";
+
+type ActivityLink = Extract<TaskLink, { kind: "t3_thread" | "agent_session" }>;
+
+/** Asking the user something. A failed thread isn't: once the task was restarted, the new thread is the one to open. */
+const isWaiting = (link: ActivityLink): boolean =>
+  link.kind === "t3_thread"
+    ? link.snapshot?.status === "input" || link.snapshot?.status === "approval"
+    : isWaitingSession(link.snapshot?.status);
+
+/** When something last happened in it, or when it was linked while its snapshot doesn't say. */
+function activityMs(link: ActivityLink): number {
+  const ended = link.kind === "agent_session" ? link.snapshot?.endedAt : null;
+  const ms = Date.parse(ended ?? link.snapshot?.lastActivityAt ?? link.createdAt);
+  return Number.isFinite(ms) ? ms : 0;
+}
+
+/** Waiting for the user, then live, then sessions that have stopped (still worth a click: they can be resumed). */
+function rank(link: ActivityLink): number {
+  if (isWaiting(link)) return 0;
+  return link.kind === "agent_session" && isSettledSession(link.snapshot) ? 2 : 1;
+}
 
 /**
- * Links shown on a card: PRs, active T3 threads and agent sessions, in the panel's order. Settled and archived
- * threads stay in the panel only, so they don't take up card space. Agent sessions are left off a task with a T3
- * thread, since a thread runs a Claude session underneath and would show twice.
+ * A task's threads and sessions worth jumping to, the first being the one to show when there is room for one: those
+ * waiting for the user, then the most recently active. Settled and archived threads stay in the panel only. Agent
+ * sessions are left off a task with a T3 thread, since a thread runs a Claude session underneath and would show twice.
  */
-export function cardLinks(links: ReadonlyArray<TaskLink>): TaskLink[] {
+export function activityLinks(links: ReadonlyArray<TaskLink>): ActivityLink[] {
   const hasThread = links.some((link) => link.kind === "t3_thread");
-  return orderLinks(
-    links.filter(
-      (link) =>
-        link.kind === "pr" ||
-        (link.kind === "t3_thread" && isActiveThread(link.snapshot)) ||
-        (link.kind === "agent_session" && !hasThread),
-    ),
-  );
+  return links
+    .filter(isSessionLink)
+    .filter((link) => (link.kind === "t3_thread" ? isActiveThread(link.snapshot) : !hasThread))
+    .toSorted((a, b) => rank(a) - rank(b) || activityMs(b) - activityMs(a));
+}
+
+/** Links shown on a card: every PR, and one thread or session. The panel lists them all. */
+export function cardLinks(links: ReadonlyArray<TaskLink>): TaskLink[] {
+  return [...links.filter((link) => link.kind === "pr"), ...activityLinks(links).slice(0, 1)];
+}
+
+/** Rem taken by a thread's or session's chip, and by the "+N" button, in an epic's header; both have fixed widths. */
+export const EPIC_CHIP_REM = 2.125;
+/** Rem between them. */
+export const EPIC_CHIP_GAP_REM = 0.25;
+
+/** The width (rem) that `count` chips, or chips and the "+N", take side by side. */
+export const chipsWidthRem = (count: number): number =>
+  count === 0 ? 0 : count * EPIC_CHIP_REM + (count - 1) * EPIC_CHIP_GAP_REM;
+
+/** How many of `total` chips fit in `widthRem`, leaving a place for the "+N" when some don't. */
+export function fittingChips(total: number, widthRem: number): number {
+  // Sub-pixel layout can report a hair less than the width asked for.
+  const places = Math.floor((widthRem + EPIC_CHIP_GAP_REM + 0.01) / (EPIC_CHIP_REM + EPIC_CHIP_GAP_REM));
+  return total <= places ? total : Math.max(0, places - 1);
 }

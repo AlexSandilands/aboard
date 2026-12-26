@@ -24,7 +24,7 @@ import {
 } from "./epicStyle.logic";
 
 const TITLE_BUTTON_CLASS =
-  "flex h-6 min-w-0 items-center gap-1.5 rounded-md text-start outline-none focus-visible:ring-2 focus-visible:ring-ring";
+  "flex h-6 items-center gap-1.5 rounded-md text-start outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
 /**
  * An epic's row in its lane: a header, then a cell for each column its children are in, laid on the lane's
@@ -70,6 +70,8 @@ export const EpicBand = memo(function EpicBand({
   const selected = selectedTaskId === epic.id;
   // One column is too narrow for the title and the roll-up side by side: the header takes two rows.
   const narrow = columns.length === 1;
+  // Two columns fit one row, but only with the short badge, count and bar.
+  const compact = columns.length <= 2;
   const chevron = (
     <Button
       variant="ghost-muted"
@@ -92,14 +94,14 @@ export const EpicBand = memo(function EpicBand({
       <span className="min-w-0 truncate text-sm font-medium text-foreground/90">{epic.title}</span>
     </>
   );
-  // The narrow header drops "done" to leave room for the badge; the roll-up's tooltip says it in full.
+  // A compact header drops "done" to leave room for the badge and links; the roll-up's tooltip says it in full.
   const count = (
     <span className="shrink-0 whitespace-nowrap text-xs tabular-nums text-muted-foreground">
       {rollup.total === 0
         ? narrow
           ? "No tasks"
           : "No tasks yet"
-        : `${rollup.done}/${rollup.total}${narrow ? "" : " done"}`}
+        : `${rollup.done}/${rollup.total}${compact ? "" : " done"}`}
     </span>
   );
 
@@ -143,11 +145,11 @@ export const EpicBand = memo(function EpicBand({
             <>
               <div data-vt-move className="flex h-6 min-w-0 items-center gap-1.5">
                 {chevron}
-                <button type="button" className={cn(TITLE_BUTTON_CLASS, "flex-1")} {...titleProps}>
+                <button type="button" className={cn(TITLE_BUTTON_CLASS, "min-w-0 flex-1")} {...titleProps}>
                   {title}
                 </button>
               </div>
-              <div data-vt-move className="flex h-6 min-w-0 items-center gap-1.5 ps-7.5">
+              <div data-vt-move className="flex h-6 min-w-0 items-center gap-1 ps-1.5">
                 {/* No min-w-0: the count always shows, and the bar gives way first when the badge needs the room. */}
                 <span className="flex flex-1 items-center gap-1.5" title={describeEpicRollup(rollup)}>
                   <EpicRollupBar rollup={rollup} className="min-w-0 max-w-16 flex-1" />
@@ -167,15 +169,17 @@ export const EpicBand = memo(function EpicBand({
                 title={describeEpicRollup(rollup)}
                 {...titleProps}
               >
-                <span data-vt-move className="flex min-w-0 flex-1 items-center gap-1.5">
+                {/* No min-w-0 on the button: this width and the count's are the least it takes, so neither runs under
+                    the badge. The links give way instead. */}
+                <span data-vt-move className="flex w-0 min-w-36 flex-1 items-center gap-1.5">
                   {title}
                 </span>
                 <span data-vt-move className="flex shrink-0 items-center gap-1.5">
-                  <EpicRollupBar rollup={rollup} className="w-16 shrink-0" />
+                  <EpicRollupBar rollup={rollup} className={cn("shrink-0", compact ? "w-10" : "w-16")} />
                   {count}
                 </span>
               </button>
-              <EpicBranchBadge epic={epic} />
+              <EpicBranchBadge epic={epic} compact={compact} />
               <EpicActions epic={epic} />
               <SailEpicButton epic={epic} />
             </>
