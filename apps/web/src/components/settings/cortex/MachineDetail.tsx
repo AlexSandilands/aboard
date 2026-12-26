@@ -57,7 +57,7 @@ export function MachineDetail({
   back?: ReactNode;
 }) {
   const here = useIsThisComputer(machine);
-  const running = machine.connection === "connected" ? (machine.runsInFlight ?? 0) : 0;
+  const running = machine.connection === "connected" ? (machine.agentsAtWork ?? 0) : 0;
   const facts = [osName(machine), machine.version, running > 0 ? `${plural(running, "agent")} running` : null];
   return (
     <div id={machineAnchor(machine.id)} className="scroll-mt-4">

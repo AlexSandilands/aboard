@@ -30,6 +30,7 @@ const machine = (over: Partial<Machine> = {}): Machine => ({
     { name: "gh", state: "ok", detail: null },
   ],
   runsInFlight: 0,
+  agentsAtWork: 0,
   selfUpdate: true,
   t3: { state: "connected", detail: null },
   pushes: null,

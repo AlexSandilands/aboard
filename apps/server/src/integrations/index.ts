@@ -716,6 +716,8 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
           boards: {
             replace: <T>(oldId: string, freshId: string, actor: string, run: () => T): T =>
               shared.replace(deps.server!.boardId, oldId, freshId, actor, run),
+            agentsOn: (machineId) => shared.agentsOn(deps.server!.boardId, machineId),
+            agentsChanged: () => shared.agentsChanged(deps.server!.boardId),
           },
         }
       : {}),

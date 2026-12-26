@@ -709,7 +709,8 @@ a target on it opens the window (`isRunsTarget`), and so does its old address, `
 48rem the detail has an **All automations** link back. What it and **Agent controls** (`sail.limits`) hold is in
 [sail.md](sail.md#the-ui). A section that starts closed (`FoldedSettingsSection`) opens for a link to it or to a row it `holds`.
 
-**Cortex** is one page for Cortex and its machines, as a map or a list ([Fleet](fleet.md#the-cortex-page)), with the time
+**Cortex** is one page for Cortex and its machines, as a map or a list ([Fleet](fleet.md#the-cortex-page)), the map also over
+the whole window ([the large map](fleet.md#the-large-map)), with the time
 zone and Move server among Cortex's own settings. Move server, Sign-in &
 devices and Boards are the server's, so they work on an archived board; the machines don't, so no join code is made from
 one. Every other page of an archived board is read-only (`EditingControls`). A page that is a list with a detail holds back

@@ -205,6 +205,73 @@ describe("a machine of a server with several boards", { timeout: 30_000 }, () =>
     await until(() => expect(inbox(other)).toEqual(["Side board's run failed"]));
   });
 
+  it("has the agents at work for all of them, however they run, told to every board as they start and stop", async () => {
+    const server = await start({});
+    const side = (await server.boards!.create({ name: "Side", color: 3 })).id;
+    const runner = await start({ role: "runner" });
+    createConnectionFile((runner.ctx.config as Config).homeDir).write({
+      url: server.url,
+      token: (await credential(server)).token,
+      board: { instanceId: server.ctx.instanceId, name: "board" },
+    });
+    const boards = [server.ctx, boardCtx(server, side)] as const;
+    const [main, other] = boards;
+    // What the pollers would start, which a test server has none of.
+    for (const ctx of boards) ctx.integrations.fleet.start();
+    for (const ctx of boards) await until(() => expect(machinesOn(ctx)[0]?.agentsAtWork).toBe(0));
+    const machine = machinesOn(main)[0]!;
+    const ref = { id: machine.instanceId, name: machine.name };
+    const held = (ctx: AppContext, title: string) => {
+      const project = ctx.services.projects.create({ title });
+      const task = asOwner(() => ctx.services.tasks.create({ projectId: project.id, title, plan }));
+      ctx.services.holds.place(task.id, machine.id, "user");
+      return task.id;
+    };
+    const mine = held(main, "Mine");
+    const theirs = held(other, "Theirs");
+    const say = (ctx: AppContext, link: { id: string }, status: "working" | "busy" | "idle", inApp = false) =>
+      ctx.services.links.setSnapshot(link.id, status === "working" ? { title: "T", status } : { status, inApp }, {
+        readAt: ctx.services.links.readStamp(),
+      });
+    const counts = () => boards.map((ctx) => machinesOn(ctx)[0]?.agentsAtWork);
+    const heard = boards.map((ctx) => {
+      const events: string[] = [];
+      cleanups.push(ctx.bus.subscribe((event) => events.push(event.type)));
+      return () => events.splice(0).filter((type) => type === "fleet.changed").length;
+    });
+
+    // The user's own thread, with the session its agent linked beside it: one agent, on both boards' maps.
+    const thread = main.services.links.add(
+      mine,
+      { t3Thread: { environmentId: "e", threadId: "t", machine: ref } },
+      "user",
+    );
+    const own = main.services.links.add(
+      mine,
+      { agentSession: { harness: "claude-code", sessionId: randomUUID(), cwd: "/w", machine: ref } },
+      "claude-code",
+    );
+    say(main, thread, "working");
+    say(main, own, "busy", true);
+    expect(counts()).toEqual([1, 1]);
+    for (const told of heard) await until(() => expect(told()).toBeGreaterThan(0));
+
+    const session = other.services.links.add(
+      theirs,
+      { agentSession: { harness: "codex", sessionId: randomUUID(), cwd: "/w", machine: ref } },
+      "user",
+    );
+    say(other, session, "busy");
+    expect(counts()).toEqual([2, 2]);
+    // What its update waits for is still its runs alone.
+    expect(machinesOn(main)[0]?.runsInFlight).toBe(0);
+
+    say(other, session, "idle");
+    expect(counts()).toEqual([1, 1]);
+    main.services.tasks.update(mine, { archived: true }, "user");
+    expect(counts()).toEqual([0, 0]);
+  });
+
   it("is followed to its new connection by a board that had tried the old one", async () => {
     // Without the pollers, as a sandbox runs: each board's link starts the first time it is asked for.
     const server = await start({ pollers: false });

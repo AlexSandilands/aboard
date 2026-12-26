@@ -6,14 +6,17 @@ import {
   PR_SETTLE_MS,
   agentAtWorkOn,
   busyLinks,
+  countAgents,
   linkedAgents,
   leftBehind,
   liveAgentLinks,
   implementingThread,
   prWaitsForAgent,
   type PrAgentWaitInput,
+  type RunAgent,
 } from "./runThreads.ts";
 import type { T3ThreadSnapshot, TaskLink } from "../schemas.ts";
+import { AGENT_HARNESSES, type AgentHarness, type AgentSessionSnapshot } from "../providers/agentSessions.ts";
 
 const NOW = Date.parse("2026-11-03T12:00:00Z");
 
@@ -223,6 +226,76 @@ describe("linkedAgents", () => {
       session("c", "running"),
     ];
     expect(linkedAgents({ links }, NOW).map((l) => l.id)).toEqual(["link-ask", "session-a", "session-c"]);
+  });
+});
+
+describe("countAgents", () => {
+  const ENGINE = "engine";
+  const on = (link: TaskLink, machine = ENGINE): TaskLink =>
+    ({ ...link, ref: { ...(link as { ref: object }).ref, machine: { id: machine, name: machine } } }) as TaskLink;
+  const t3 = (id: string, status: T3ThreadSnapshot["status"] = "working", extra: Partial<T3ThreadSnapshot> = {}) =>
+    on(thread(id, { snapshot: { status, ...extra } }));
+  const cli = (
+    id: string,
+    over: { harness?: AgentHarness; status?: AgentSessionSnapshot["status"]; inApp?: boolean } = {},
+  ): TaskLink => {
+    const base = session(id, "busy") as Extract<TaskLink, { kind: "agent_session" }>;
+    return on({
+      ...base,
+      ref: { ...base.ref, harness: over.harness ?? "claude-code", sessionId: `S-${id}` },
+      snapshot: { status: over.status ?? "busy", inApp: over.inApp ?? false },
+    });
+  };
+  const count = (
+    tasks: TaskLink[][],
+    { runs = [], runsInFlight = 0 }: { runs?: RunAgent[]; runsInFlight?: number } = {},
+  ) => countAgents({ tasks: tasks.map((links) => ({ links })), runs, runsInFlight, machine: ENGINE }, NOW);
+
+  it("counts headless runs, which the machine reports whatever their provider", () => {
+    expect(count([])).toBe(0);
+    expect(count([], { runsInFlight: 3 })).toBe(3);
+  });
+
+  it.each(Object.keys(AGENT_HARNESSES) as AgentHarness[])(
+    "counts a %s session at work in a terminal, and with a thread once",
+    (harness) => {
+      expect(count([[cli("a", { harness })]])).toBe(1);
+      expect(count([[cli("a", { harness, status: "running" })]])).toBe(1);
+      expect(count([[t3("t"), cli("a", { harness, inApp: true })]])).toBe(1);
+      expect(count([[t3("t"), cli("a", { harness })]])).toBe(2);
+    },
+  );
+
+  it("counts threads that work or wait, the user's follow-ups too, and none that is done", () => {
+    expect(count([[t3("a"), t3("b", "waiting")], [t3("c", "approval")]])).toBe(3);
+    expect(count([[on(thread("ask", { role: "followup", snapshot: { status: "working" } }))]])).toBe(1);
+    expect(
+      count([[t3("a", "idle"), t3("b", "working", { archived: true }), t3("c", "working", { settled: true })]]),
+    ).toBe(0);
+    expect(
+      count([[cli("a", { status: "idle" }), cli("b", { status: "finished" }), cli("c", { status: "not_running" })]]),
+    ).toBe(0);
+  });
+
+  it("counts an app's session whose thread isn't at work, and each one beyond the threads", () => {
+    expect(count([[t3("t", "idle"), cli("a", { inApp: true })]])).toBe(1);
+    expect(count([[t3("t"), cli("a", { inApp: true }), cli("b", { inApp: true })]])).toBe(2);
+  });
+
+  it("counts one linked to several tasks or boards once", () => {
+    expect(count([[t3("t"), cli("a", { inApp: true })], [t3("t")], [cli("a", { inApp: true })]])).toBe(1);
+  });
+
+  it("counts a run with its session or thread once, before and after the machine has said it has it", () => {
+    const runs = [{ sessionId: "s-a", threadUrl: null }];
+    expect(count([[cli("a")]], { runs, runsInFlight: 1 })).toBe(1);
+    expect(count([[cli("a")]], { runs, runsInFlight: 0 })).toBe(1);
+    const starting = [{ sessionId: null, threadUrl: "t3code://threads/env/t" }];
+    expect(count([[t3("t"), cli("b", { inApp: true })]], { runs: starting, runsInFlight: 1 })).toBe(1);
+  });
+
+  it("leaves out what is linked on another machine", () => {
+    expect(count([[on(thread("t", { snapshot: { status: "working" } }), "bridge"), session("a", "busy")]])).toBe(0);
   });
 });
 

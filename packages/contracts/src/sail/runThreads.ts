@@ -162,6 +162,53 @@ export const linkedAgents = (task: Pick<TaskSummary, "links">, now = Date.now())
     return Boolean(l.ref.machine) || (l.syncedAt !== null && now - Date.parse(l.syncedAt) < UNSEEN_MS);
   });
 
+/** What names the agent of a run that is still going: its headless session, or the thread it is starting. */
+export type RunAgent = Pick<SailRun, "sessionId" | "threadUrl">;
+
+export interface MachineAgents {
+  /** The tasks on the machine, on every board. */
+  tasks: ReadonlyArray<Pick<TaskSummary, "links">>;
+  /** The runs going there that the server knows the agent of. */
+  runs: readonly RunAgent[];
+  /** The runs the machine last said it has going, those of `runs` among them. */
+  runsInFlight: number;
+  /** The machine's instance id: a link on another one isn't an agent there. */
+  machine: string;
+}
+
+/**
+ * How many agents are at work on a machine, however they run: its headless runs, and the T3 threads and CLI sessions
+ * linked to its tasks (`linkedAgents`), whoever started them. Each counts once: a run's own session or thread is that
+ * run, one linked to several tasks is one, and a session inside an app is the agent of a thread at work on the same
+ * task, as an agent in T3 Code links its own session beside the thread.
+ */
+export function countAgents({ tasks, runs, runsInFlight, machine }: MachineAgents, now = Date.now()): number {
+  const known = runs.filter((r) => r.sessionId !== null || r.threadUrl !== null);
+  const sessionKey = (id: string) => `session:${id.toLowerCase()}`;
+  const keyOf = (l: BusyLink) => (l.kind === "t3_thread" ? l.url : sessionKey(l.ref.sessionId));
+  /** Those counted already: a run's, or a session that is a thread's agent. */
+  const counted = new Set(
+    known.flatMap((r) => [...(r.sessionId ? [sessionKey(r.sessionId)] : []), ...(r.threadUrl ? [r.threadUrl] : [])]),
+  );
+  const ofRuns = new Set(counted);
+  const seen = new Set<string>();
+  for (const task of tasks) {
+    const links = linkedAgents(task, now).filter((l) => linkMachineOf(l) === machine);
+    let threads = links.filter((l) => l.kind === "t3_thread").length;
+    for (const link of links) {
+      const key = keyOf(link);
+      seen.add(key);
+      // One just linked hasn't said yet whether it is in an app.
+      if (threads > 0 && link.kind === "agent_session" && !ofRuns.has(key) && link.snapshot?.inApp !== false) {
+        counted.add(key);
+        threads -= 1;
+      }
+    }
+  }
+  // A run that has just started isn't in what the machine last said yet.
+  return Math.max(runsInFlight, known.length) + [...seen].filter((key) => !counted.has(key)).length;
+}
+
 /**
  * The links that say the task's agent is about to change its code: a `busyLinks` entry whose T3 thread is `working`
  * (or just linked, unread) on a snapshot the live poll still refreshes. An agent waiting on subagents, a monitor (CI,

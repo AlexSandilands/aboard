@@ -596,7 +596,13 @@ export const Machine = z.object({
   protocolVersion: z.number().int().nullable(),
   platform: z.string().nullable(),
   logins: z.array(MachineLogin).nullable(),
+  /** Its runs going, as it last said: what its update waits for. A run ends once its thread or terminal has started. */
   runsInFlight: z.number().int().nullable(),
+  /**
+   * The agents at work there however they run, for every board (`countAgents`): what its page and the map say. Null
+   * while `runsInFlight` is.
+   */
+  agentsAtWork: z.number().int().nullable(),
   selfUpdate: z.boolean().nullable(),
   /** Its own T3 Code, as it last reported it; null when not known (not reached yet, or a runner before `t3Connect`). */
   t3: MachineT3Status.nullable(),
