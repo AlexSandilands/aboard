@@ -195,6 +195,7 @@ export const FIX_AGENT_BUDGET_USD = 1;
  */
 export const FIX_WITH_AGENT_OPERATION = defineMachineOperation({
   id: "fix-with-agent",
+  agent: true,
   scopes: ["machine"],
   args: z.object({
     fix: MachineFixId,

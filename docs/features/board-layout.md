@@ -552,6 +552,7 @@ the tooltips and screen-reader labels of the pill, the epic button and the card 
 | Orchestrate                       | Looking over tasks                 |                       |
 | A PR only looked at               | Checking #341's PR                 | Checking 2 PRs        |
 | Auto-archive Done                 | Archiving #300                     | Archiving 4 tasks     |
+| Dream                             | Dreaming                           |                       |
 | Any other                         | Running and the automation's title |                       |
 
 - The order is fixed and puts short work first, so a headless run that lasts hours doesn't hide a merge and the text
@@ -576,9 +577,22 @@ chain. The overlay and its rules are in [relations.md](relations.md#on-the-board
 
 ### Links on cards
 
-The card's link row shows PRs and **active** T3 threads, in the panel's order (`cardLinks`). A thread
-with no snapshot yet counts as active, since it may be. The first ticket key shows as a badge in the card's
-top row. Settled and archived threads, other ticket keys and plain URLs appear in the panel only, where
+The card's link row shows every PR and **one** thread or session (`cardLinks`), so a task that was restarted a few times
+doesn't fill its card. The one shown is the first of `activityLinks`:
+
+1. One waiting for the user (input or approval), even when another was active since: it is what needs a click.
+2. Else the most recently active, whatever machine it runs on. A failed thread isn't "waiting", so the thread that
+   replaced it shows. Until its activity is known, a link goes by when it was made.
+3. A CLI session's last activity isn't known, so one at work (`busy`, or the `running` that is all
+   Codex and Copilot say) goes by when it was linked, and comes before an idle or unknown one. One that has stopped comes after any live one, and shows when there is no other, since it can be resumed.
+
+A thread with no snapshot yet counts as active, since it may be. On a task
+with a T3 thread, a CLI session shows only when it is known to be open outside T3 Code, and is then ranked with the
+threads. Left off are the Claude sessions [folded into a thread](#the-sessions-section) and a Codex one T3 Code holds
+(`inApp`), which the thread runs underneath; one whose status is unknown, which may be the same (a Codex session off
+Linux always is); and those that have stopped. The row wraps when several PRs need
+it, each PR staying beside its button. An epic's header shows more of them ([epics](epics.md#on-the-board)). The first ticket key shows as a badge in the card's
+top row. The other sessions, settled and archived threads, other ticket keys and plain URLs appear in the panel only, where
 inactive threads are dimmed.
 
 A PR chip's tooltip (`PrStatusChip`) gives the PR's title, its state and checks, and for an open or draft PR its review
@@ -709,7 +723,8 @@ a target on it opens the window (`isRunsTarget`), and so does its old address, `
 48rem the detail has an **All automations** link back. What it and **Agent controls** (`sail.limits`) hold is in
 [sail.md](sail.md#the-ui). A section that starts closed (`FoldedSettingsSection`) opens for a link to it or to a row it `holds`.
 
-**Cortex** is one page for Cortex and its machines, as a map or a list ([Fleet](fleet.md#the-cortex-page)), with the time
+**Cortex** is one page for Cortex and its machines, as a map or a list ([Fleet](fleet.md#the-cortex-page)), the map also over
+the whole window ([the large map](fleet.md#the-large-map)), with the time
 zone and Move server among Cortex's own settings. Move server, Sign-in &
 devices and Boards are the server's, so they work on an archived board; the machines don't, so no join code is made from
 one. Every other page of an archived board is read-only (`EditingControls`). A page that is a list with a detail holds back

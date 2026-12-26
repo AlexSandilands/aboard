@@ -33,14 +33,14 @@ import {
   MenuSubTrigger,
   MenuTrigger,
 } from "~/components/ui/menu";
-import { openHref, t3LinkTargets } from "~/lib/t3Links";
+import { linkProps, openHref, t3LinkTargets } from "~/lib/t3Links";
 import { formatRelativeTimeLabel } from "~/lib/timestampFormat";
 import { cn } from "~/lib/utils";
 import { useFleet } from "~/state/fleet";
 import { CLOUD_RESUME_HINT, cloudOpenTitle } from "~/components/handoff/cloudRunner.logic";
 import { useBoard, useSettings } from "~/state/queries";
 import { copyToClipboard } from "./InlineInput";
-import { linkProps, RemoveItem, T3_UNDETECTED, useRemoveTaskLink } from "./LinksSection";
+import { RemoveItem, T3_UNDETECTED, useRemoveTaskLink } from "./LinksSection";
 import {
   groupLinks,
   isActiveThread,

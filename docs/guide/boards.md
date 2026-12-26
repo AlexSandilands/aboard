@@ -82,7 +82,7 @@ the same server:
    owner sees it, and General can't move.
 2. Pick a board, or **New board…** with a name and a colour.
 3. Check what it says will happen:
-   - Tasks whose number is taken there get a new one, and show **was #12 on Main**.
+   - Tasks whose number is taken there get a new one, and show **was #12 on Main** when you open them.
    - Links to tasks of other projects (blocks, blocked by, closed by) are dropped. A task that loses a blocker that
      isn't done has its Sail flag turned off.
    - Its recurring tasks and the project's own Sail switches are turned off there, and its own switches for custom

@@ -389,13 +389,33 @@ Settings › Cortex (`components/settings/cortex/`) is `GET /api/fleet` as one p
 to it. The top half, a **map** or a **list**, only picks what the settings below are for: Cortex itself, or one machine.
 Only machines are on it, never browsers or phones, which are [devices](cortex.md#devices). The data is refetched on
 `fleet.changed`, which the server publishes on every change to a machine or its connection, so nothing on the page
-polls. Map or List is remembered per device (`useCortexPage`). Below 560 px the map's cards are too small to read, so a
-phone always gets the list.
+polls. Map or List is remembered per device (`useCortexPage`). Below 560 px the map's cards are too small to read, so the
+page has the list only, with a **Map** button in its top bar that opens the [large map](#the-large-map).
 
 **What a machine shows** (`machineView` in `machines.logic.ts`) is its name, an icon for its [kind](#status-and-logins)
 and one line: Offline, Connecting…, Needs an update, Access revoked, what needs fixing (its one problem in a few words, or
 "3 things to fix"), "2 agents running", Ready, or No new work. The view holds only that, so a report that changes none of
 it redraws nothing.
+
+**The agents running** (`agentsAtWork`, by contracts' `countAgents`) are those at work on the machine for every board,
+however they run and whoever started them:
+
+- its headless agents, as it reports them (`agentsInFlight`): its runs, and the operations that run an agent (`agent` in
+  `MachineOperationSpec`: a review, a ticket import, a checklist's draft, a fix with agent). A clone, a check, a command or a script is none. A
+  runner from before `agentsInFlight` is taken at its `runsInFlight`;
+- the T3 Code threads and terminal sessions linked to the tasks it holds, on any provider (`linkedAgents`).
+
+Each agent counts once. A run's own session or thread is that run. A session inside T3 Code is paired with a thread at work
+on the same task and of the same CLI (the thread snapshot's `harness`, from T3's provider instance; one not known may be
+any), one session to a thread. A session that only says it is open, as Codex's does, counts until it is closed in a
+terminal. T3 Code keeps it open long after the conversation is over, so there it may be paired with a thread that isn't at
+work too, and that pair is no agent; one left without a thread counts.
+
+`runsInFlight` is what an [update](#updates) waits for, and no count of agents: it has every job, and a T3 Code run ends
+once its thread has started. Each board keeps its part between reads (`fleet/cortex/agentsAtWork.ts`), reads it again
+after a task or a run changed, and publishes `fleet.changed` on every board only when an agent there did. When a run, or an
+operation that runs an agent, starts or ends, every board also asks the machine for its status at once, as each keeps its own copy of it. A list of the machines
+takes the boards' parts once, however many machines there are.
 
 **The map** (`CortexMap.tsx`) has Cortex in the middle, saying where it runs: on this computer, on another one, or in the
 cloud (`cortexHome`, from `cortexOn` in the response and whether the browser is on that computer).
@@ -405,8 +425,9 @@ cloud (`cortexHome`, from `cortexOn` in the response and whether the browser is 
   their name. Close in the lights are boxes, from where the closest two have room for theirs (`boxesAt`), and a line shows
   only from the last box in its way to its own (`clearStretches`), so none runs behind another.
 - **Drawing.** Each machine is a DOM button, so it takes the pointer, the keyboard and a screen reader. The sky, the lines,
-  the light on them and Cortex itself are one canvas (`useMapSky.ts`, `drawCore.ts`). The canvas stops while the map is
-  out of sight and stands still with reduced motion.
+  the light on them and Cortex itself are one canvas (`useMapSky.ts`, and `drawCore.ts` in contracts, which the
+  [sign-in pages and the desktop app's own](appearance.md#the-cortex-look) share). The canvas stops while the map is
+  out of sight or wholly behind the large map's settings, and stands still with reduced motion.
 - **Pointing.** Lights are easier to hit than they are big, so far out the places to click them overlap: the closest light
   to the pointer is the one meant (`nearestSpot`). A name means its own machine, except right on another's light. Cortex's own name
   takes no clicks there, as lights can sit under it.
@@ -449,6 +470,23 @@ match dim. The funnel, off at first, takes them off it instead.
 
 The server's sentences are shown as they are (`error`, a login's `detail`), so what the user is told to do is written
 once, where the cause is known.
+
+#### The large map
+
+The expand button on the map opens it over the whole window (`LargeMapWindow.tsx`), a dialog inside Settings and not the browser's
+full screen, so it is the same in the desktop app and on a phone.
+
+- **It is the same map, moved.** `CortexPage.tsx` draws it into an element of its own, which `MapSlot` puts in the page or
+  in the window. The picked machine, search, filter, zoom and place come along both ways: the layout is seen through
+  a view the size of what holds it, and a zoom is relative to all of it fitting there (`homeFor`, `cameraFor`).
+- **Picking** a machine or Cortex opens its settings in a panel over the map, and a machine that would be under the panel is moved
+  clear of it. Closing the panel goes back to what was in view before, all of the map or a place in it, unless the user moved it since
+  (`cameraBeside`). Below 720 px the panel covers the map (`settingsCoverAll`).
+- **Escape** takes one layer a press (`nextLargeMap` in `largeMap.logic.ts`): the panel, then the large map, and only then
+  Settings. In the search it clears that first.
+- **Focus** stays inside, and goes back to the button that opened it.
+- **A [move of the server](server-moves.md)** has its line there too, as one can be started from Cortex's settings in the
+  panel.
 
 ### Routes
 
@@ -697,6 +735,7 @@ While a machine is connected Cortex reads `GET /fleet/status` on every check and
   "version": "1.4.2",
   "platform": "linux-x64",
   "runsInFlight": 0,
+  "agentsInFlight": 0,
   "logins": [
     { "name": "claude", "state": "ok", "detail": null },
     {
@@ -1214,7 +1253,7 @@ app with `resolveRunOn` too (`components/task/runOn.logic.ts`).
   `movedAway`).
 - **What the board shows.** The task panel's chip beside Status picks the machine before the task starts: a menu of
   the project's (or epic's) default, **No machine** ("Stays on the board until you choose one"), **Any machine**, then
-  the machines under **Ready** with the project's folder there, **Needs setting up** ("Set up…", with a reason only when there is one more specific) and
+  the machines under **Ready** with the project's folder there, **Needs setting up** (a **Set up…** button, with a reason only when there is one more specific) and
   **Can't be reached**, each with its note. Once held it is the hold ("On devbox", "devbox · offline") with Pull back
   and [Reassign](#reassigning-a-task) in its popover; the popover says whether a held task has started there
   (`heldSinceText`). On a started task no machine has, the menu lists the machines alone under "Goes there as soon as you
@@ -1229,7 +1268,10 @@ app with `resolveRunOn` too (`components/task/runOn.logic.ts`).
   `runOnOptions` / `runOnGroups` in `runOn.logic.ts`.
 - **Setting up from the menu.** Picking a machine under Needs setting up opens the Set up dialog
   (`components/task/RunOnSetUp.tsx`) with a line saying what happens next; the choice is saved only once the folder is
-  set, and Cancel keeps the old one. A clone takes a while, so the choice waits in memory (`PendingRunOn`, in the app
+  set, and Cancel keeps the old one. Until the machine's projects are read the dialog says it is asking; when they can't
+  be, or don't have this project, it says why with **Try again** (`setUpProblem`, `SetUpWaiting`). The form itself, here and
+  from a project's Folder row, does the same while the machine is away or its list can't be read again (`setUpBlocked`): what was typed stays, and nothing can
+  be saved or cloned. Picking the current machine again drops a choice still waiting for a clone (`pickOutcome`). A clone takes a while, so the choice waits in memory (`PendingRunOn`, in the app
   shell) and is saved once the machine reports the folder ready; a clone that fails or is cancelled drops it with a
   toast. Closing the tab before then drops it too.
 - **A machine that can't be reached** greys the chip and the card's prefix, and the panel says since when, with Try
@@ -2323,7 +2365,7 @@ on. Cortex refuses before asking while that last status says off. A status is re
 after the owner turns it on again Cortex still refuses; the machine refuses on its own as soon as the owner turns it
 off.
 
-The switches keep transcripts from being read from elsewhere (`POST /fleet/transcript`), and an Improve run sent to the
+The switches keep transcripts from being read from elsewhere (`POST /fleet/transcript`), and a Dream run sent to the
 machine reads its sessions that way too (`get_session_transcript`), so it is refused like anyone else. What they don't
 stop is what the board shows about each session on its card: the hourly activity report (`activity.read`) sends their
 token counts, and `POST /fleet/links/status` each linked session's status and title (Claude Code's name for it, which
@@ -2880,6 +2922,7 @@ switch on. For an agent without a real one, set a stand-in script as the provide
 | `packages/contracts/src/fleet/runOn.ts`                                                           | `RUN_HERE`, `ANY_MACHINE`, `resolveRunOn`, `runOnLocked`, `goesAtPick`, `handsOverAtLaunch`, `needsMachine`                                        |
 | `packages/contracts/src/fleet/machineWait.ts`                                                     | Why a machine can't take a project's task now                                                                                                      |
 | `apps/server/src/services/machines/runOn.ts`                                                         | `taskRunsOn`: where a task runs, read on the server                                                                                                |
+| `apps/server/src/fleet/cortex/agentsAtWork.ts` | A board's part of the agents at work on each machine |
 | `apps/server/src/fleet/cortex/startOn.ts`                                             | Handing a task to its machine when Start planned starts it                                                                                         |
 | `apps/server/src/fleet/cortex/launchOn.ts`                                            | Handing a task to its machine when a session starts on it, and a session on another machine (ADR 0020)                                             |
 | `apps/server/src/fleet/cortex/workWait.ts`                                            | Where each run of work without a task goes                                                                                                         |
@@ -2890,7 +2933,7 @@ switch on. For an agent without a real one, set a stand-in script as the provide
 | `apps/server/src/db/repos/machineUptime.ts`                                                 | How long each machine was online each day, for always on                                                                                           |
 | `apps/web/src/components/task/RunOn.tsx`, `runOn.logic.ts`                                  | The panel's chip, the hand-off window's control, the card's number, the offline callout, the waiting marks                                         |
 | `apps/web/src/components/settings/projects/ProjectRunOnRow.tsx`                                      | Project settings › Runs on                                                                                                                         |
-| `apps/web/src/components/settings/cortex/` | [The Cortex page](#the-cortex-page): the map (`CortexMap.tsx`, `mapLayout.logic.ts`, `useMapCamera.ts`, `useMapSky.ts`), the list, search and filters, Cortex's settings and a machine's, and what each machine says (`machines.logic.ts`) |
+| `apps/web/src/components/settings/cortex/` | [The Cortex page](#the-cortex-page): the map (`CortexMap.tsx`, `mapLayout.logic.ts`, `useMapCamera.ts`, `useMapSky.ts`) and the large one (`LargeMapWindow.tsx`, `largeMap.logic.ts`), the list, search and filters, Cortex's settings and a machine's, and what each machine says (`machines.logic.ts`) |
 | `apps/web/src/components/settings/fleet/` | The join-code window, replacing and removing a machine, the Set up dialog, this computer's line, and their logic |
 | `apps/web/src/state/fleet.ts`, `joinCodes.ts`                                               | The machines query and its mutations, connecting a machine's T3 Code, the machine to bring into view; the join code                                |
 | `apps/web/src/components/sessions/t3Offer.logic.ts`, `useT3OfferToast.ts`                   | A session error's offer: a T3 Code thread on the machine, or connecting its T3 Code                                                                |

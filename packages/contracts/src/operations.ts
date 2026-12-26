@@ -26,6 +26,7 @@ import {
   type SuggestedModel,
 } from "./providers/modelTiers.ts";
 import { BRAND } from "./brand.ts";
+import { SAIL_IMPROVE_TITLE } from "./improveSkill.ts";
 import { OFFERED_HARNESSES, type ProviderId, providersOn, type ProviderSetting } from "./providers/providers.ts";
 import { userMcpServers } from "./toolRules.ts";
 import { T3ModelBinding } from "./providers/t3Launch.ts";
@@ -362,7 +363,7 @@ export const OPERATIONS: Record<OperationId, OperationInfo> = {
     default: { tier: "standard" },
   },
   improve: {
-    label: "Improve automations",
+    label: SAIL_IMPROVE_TITLE,
     // Like Orchestrate: it reads text agents and people wrote, served only the board tools it uses, and answers in a
     // schema.
     needs: ["outputSchema", "untrusted", "runTools"],

@@ -82,8 +82,10 @@ below. Browsers and phones aren't here: they are under **Sign-in & devices**.
 
 - **Map** has Cortex in the middle, saying where it runs, with its machines around it. Drag to move around, and scroll over
   the map to zoom. With many machines each is a light, which becomes a box as you zoom in.
-- **List** has the same machines in a column. The page remembers which you chose on each device; a phone always gets the
-  list.
+- **The expand button** on the map opens it over the whole window. Pick a machine there and its settings open beside the
+  map. **Escape** closes the settings first, then the large map.
+- **List** has the same machines in a column. The page remembers which you chose on each device; a phone gets the
+  list, and its **Map** button opens the large map.
 - **From nine machines** there is a search (name, note or system) and filters: **Working**, **Needs attention** and
   **Offline**. On the map the others dim; the funnel takes them off it instead.
 
@@ -92,7 +94,7 @@ Under each machine's name is how it is:
 | It says                                   | What it means                                                                                                                                                           |
 | ----------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Ready                                     | Connected, with everything it needs                                                                                                                                     |
-| 2 agents running                          | At work                                                                                                                                                                 |
+| 2 agents running                          | At work: every agent there, whether Sail or you started it, in T3 Code, in a terminal or in the background |
 | What is wrong, or "3 things to fix"       | It needs something from you: pick it to see [what](#what-needs-fixing)                                                                                                  |
 | No new work                               | You switched off [Takes new work](#its-settings)                                                                                                                        |
 | Offline                                   | It isn't connected right now. It connects again by itself, and **Try now** tries at once. After five minutes its tasks [need you](#when-a-machine-disconnects)            |
@@ -250,7 +252,7 @@ says more about both, and about what the waiting marks mean.
 
 - **In the task's panel**, the chip beside its status picks the machine. The menu sorts the machines under **Ready**
   (the project's folder there is shown), **Needs setting up** and **Can't be reached**. Picking one under Needs setting
-  up opens **Set up** for that machine first ([Projects](#projects)): once the folder is chosen, or the clone finishes,
+  up (it has a **Set up…** button) opens **Set up** for that machine first ([Projects](#projects)): once the folder is chosen, or the clone finishes,
   the task is set to run there. Cancel leaves the choice as it was.
 - **In the hand-off window** (Start in T3 Code, New Claude Code session), the same choice is the first chip in the strip
   under the message box. It saves onto the task.
@@ -296,7 +298,7 @@ its panel says where it is: **On devbox**.
   owns the machine can also keep them there whatever the board says: `aboard-server share-sessions off` on the machine
   (`on` shares them again, and with no argument it says how both switches are). Nothing on the board can turn that
   one back on, and its settings then say it is off on the machine. Either switch stops its transcripts being read from
-  elsewhere, Improve runs included; the board still gets each session's status, title and token counts.
+  elsewhere, Dream runs included; the board still gets each session's status, title and token counts.
 - **New Claude Code, Codex or Antigravity sessions** from the hand-off menu start on the machine, in `tmux`, so they
   keep going with no terminal open; attach to them on the machine. They need `tmux` and the CLI installed there. The
   hand-off menu shows a session that can't open there greyed, with what's missing and a link to the machine's settings.

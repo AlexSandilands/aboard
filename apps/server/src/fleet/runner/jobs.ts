@@ -42,6 +42,8 @@ export interface JobOptions {
   timeoutMs?: number;
   /** Whether a `cancel` stops it. Task jobs can't be: a board's DELETE of one only forgets it once it has ended. */
   cancellable?: boolean;
+  /** It runs an agent, so it counts as one at work here (`agents`). */
+  agent?: boolean;
 }
 
 /** A job stopped by its timeout. */
@@ -62,6 +64,8 @@ export interface MachineJobs {
   forget(id: string): void;
   /** Jobs still going, of the kinds `counts` says (all of them by default). */
   inFlight(counts?: (kind: string) => boolean): number;
+  /** The jobs still going that run an agent; a run's isn't one, as its run here is what counts (`workInFlight`). */
+  agents(): number;
   /** Whether a job for the task is still going here. */
   runningFor(taskId: string): boolean;
   /**
@@ -91,6 +95,7 @@ interface Job {
   waiters: Set<() => void>;
   controller: AbortController;
   cancellable: boolean;
+  agent: boolean;
   /** Settles once its handler has ended, or been given up on after a stop. */
   ended: Promise<void>;
 }
@@ -147,6 +152,7 @@ export function createMachineJobs(deps: { now?: () => number } = {}): MachineJob
         waiters: new Set(),
         controller: new AbortController(),
         cancellable: options.cancellable ?? false,
+        agent: options.agent ?? false,
         ended: Promise.resolve(),
       };
       const { signal } = job.controller;
@@ -237,6 +243,8 @@ export function createMachineJobs(deps: { now?: () => number } = {}): MachineJob
 
     inFlight: (counts = () => true) =>
       [...jobs.values()].filter((job) => job.state === "running" && counts(job.kind)).length,
+
+    agents: () => [...jobs.values()].filter((job) => job.state === "running" && job.agent).length,
 
     runningFor: (taskId) => [...jobs.values()].some((job) => job.state === "running" && job.taskId === taskId),
 

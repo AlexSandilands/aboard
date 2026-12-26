@@ -205,8 +205,8 @@ machine the user named, and never picks one.
   ([Placing it](fleet.md#held-tasks)). The result says "engine has it now", or in one line why engine can't take it, with
   the task moved all the same. A task the user set to run on another machine isn't moved: the refusal names that machine
   and says to start it there or ask the user, never to change the machine.
-- `list_machines` lists each machine with online or offline, ready or why not, how many runs it last said it has going
-  (agents, Sail runs, reviews; unknown while it is offline), the board's tasks it holds, the user's note, and, given a
+- `list_machines` lists each machine with online or offline, ready or why not, how many agents are at work there
+  ([however they run](fleet.md#the-cortex-page); unknown while it is offline), the board's tasks it holds, the user's note, and, given a
   project, its default machine. Ready is the board's own check ([Waiting for a machine](fleet.md#waiting-for-a-machine))
   and says nothing of free slots.
 - `add_to_backlog`, `create_task`, `update_task`, `set_plan` and `get_task` say when a task that hasn't
@@ -458,7 +458,7 @@ bound to its target, with a run token as its credential (`mcp/runTools.ts`, [ADR
 and `pr_comments`, read-only and paged (from a reviewer's second round `pr_files` and `pr_diff` can show only what
 changed since its last, with `sinceLastRound`), and for another person's PR the same plus `pr_threads` and `repo_issue`. A
 board slice is some of the board's own tools, registered as `/mcp` registers them and filtered by name, with the
-run's writes pinned to its actor: Orchestrate's, Improve's and an untrusted check item's sets. A host slice is
+run's writes pinned to its actor: Orchestrate's, Dream's and an untrusted check item's sets. A host slice is
 Orchestrate's pull request and CI reads (`pr_status`, `pr_checks`, `ci_run`, `ci_log`, `ci_rerun` and the PR reads with
 a `pr` argument). An Orchestrate run's board slice also has `start_task_session(task, note)`, which asks the board for a new agent
 session on a stalled task In Progress or in Review and is refused, with the reason, for manual, Planned, blocked or

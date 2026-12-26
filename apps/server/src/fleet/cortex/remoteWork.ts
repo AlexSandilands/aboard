@@ -71,6 +71,7 @@ import { InterpreterMissingError, type ScriptRequest, type ScriptResult } from "
 import type { TranscriptRead, TranscriptRef } from "../../integrations/agents/sessionTranscript.ts";
 import type { CarriedThreadLaunch, TaskThreadLaunch } from "../../integrations/t3/t3.ts";
 import type { SentWork, ShellRequest, ShellResult } from "../../integrations/shellCommand.ts";
+import { usedModel } from "../../integrations/usage/runUsage.ts";
 import { elapsed, logInfo, messageOf, type Logger } from "../../integrations/util.ts";
 import type { FleetIntegration } from "./index.ts";
 import { providersInUse } from "./providersInUse.ts";
@@ -303,7 +304,9 @@ export type JobEnding =
 export function createRemoteWork(deps: {
   services: () => Services;
   fleet: Pick<FleetIntegration, "request" | "can"> &
-    Partial<Pick<FleetIntegration, "check" | "comingUp" | "checkouts" | "machineSharesSessions" | "waitFor">>;
+    Partial<
+      Pick<FleetIntegration, "agentsChanged" | "check" | "comingUp" | "checkouts" | "machineSharesSessions" | "waitFor">
+    >;
   /** Puts an image's file on disk where it is only in the bucket (a cloud server). */
   bringImage?: (id: string) => Promise<void>;
   runGit: RunGit;
@@ -572,6 +575,8 @@ export function createRemoteWork(deps: {
     onUpdate: (patch: Record<string, unknown>) => void = () => {},
     /** Asked on each try of the POST that starts the job (the dispatch fence). */
     gate?: SendGate,
+    /** The machine has it going. */
+    onStarted: () => void = () => {},
   ): Promise<unknown> {
     // Said before anything is sent: a runner from before work on a machine would only answer 404.
     if (deps.fleet.can(machine.id, "runs") === false) {
@@ -584,6 +589,7 @@ export function createRemoteWork(deps: {
     try {
       const first = await ask(FLEET_JOBS_PATH, () => json("POST", job), JOB_MARGIN_MS, gate);
       logInfo(log, "fleet", `${label} started on ${machine.name}`);
+      onStarted();
       state = await follow(job.id, first, ask, onUpdate);
     } catch (error) {
       logInfo(
@@ -621,7 +627,7 @@ export function createRemoteWork(deps: {
   /**
    * Stores the tokens a run's job brought back as the run's usage here: its session's files are on the machine, which
    * reads them in its activity reports, and these give way to that (sessionUsage.replaceFromMachine). Answers the
-   * result without them, as a run records nothing of them itself. Never throws.
+   * result without them, as a run records nothing of them itself, but with the model they name. Never throws.
    */
   const keepUsage = async (
     runId: string,
@@ -630,11 +636,13 @@ export function createRemoteWork(deps: {
   ): Promise<RunnerResult> => {
     const { usage: _sent, ...rest } = result;
     const usage = MachineRunUsage.safeParse(result).data?.usage ?? [];
+    let ranOn: string | null = null;
     try {
       const s = services();
       const run = s.sail.run(runId);
       // What the machine said it ran on, as it went; the run's record has it too once that was applied.
       const model = said ?? run.model;
+      ranOn = usedModel(model?.model, usage);
       const harness = AgentHarness.safeParse(model?.provider);
       if (harness.success) {
         await s.usage.recordRun({
@@ -654,7 +662,7 @@ export function createRemoteWork(deps: {
     } catch (error) {
       log.warn(`[fleet] couldn't record the usage of run ${runId}: ${messageOf(error)}`);
     }
-    return rest;
+    return ranOn ? { ...rest, usedModel: ranOn } : rest;
   };
 
   const reattach: RemoteWork["reattach"] = async (machineId, runId, onUpdate) => {
@@ -751,6 +759,13 @@ export function createRemoteWork(deps: {
         }
       : undefined;
     const call = { settled: false };
+    /** An agent there that no board knows by a task or a run: only the machine's own word counts it. */
+    let agentThere = false;
+    const onStarted = () => {
+      if (!spec.agent) return;
+      agentThere = true;
+      deps.fleet.agentsChanged?.([machineId]);
+    };
     /**
      * Asks the machine to stop it until the job has ended: one DELETE can be lost, or reach the machine before the
      * POST does (it then cancels nothing). The read that follows it sees it cancelled.
@@ -764,7 +779,7 @@ export function createRemoteWork(deps: {
     const onAbort = () => void cancel();
     opts.signal?.addEventListener("abort", onAbort, { once: true });
     try {
-      const result = await runJob(machine, job, COMMAND_GRACE_MS, opts.onUpdate, gate);
+      const result = await runJob(machine, job, COMMAND_GRACE_MS, opts.onUpdate, gate, onStarted);
       // Ended before the cancel reached it: the caller asked to stop, so it isn't handed a result it gave up on.
       if (opts.signal?.aborted) throw new AppError("CONFLICT", `It was cancelled on ${machine.name}`);
       return result;
@@ -775,6 +790,7 @@ export function createRemoteWork(deps: {
       throw error;
     } finally {
       call.settled = true;
+      if (agentThere) deps.fleet.agentsChanged?.([machineId]);
       opts.signal?.removeEventListener("abort", onAbort);
     }
   };

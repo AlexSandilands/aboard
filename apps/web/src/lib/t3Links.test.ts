@@ -1,6 +1,6 @@
 import type { T3IntegrationStatus, T3ThreadRef } from "@repo/contracts";
-import { describe, expect, it } from "vitest";
-import { t3LinkTargets } from "./t3Links";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { linkProps, openHref, t3LinkTargets } from "./t3Links";
 
 const t3 = { origin: "http://127.0.0.1:3773" } as T3IntegrationStatus;
 const board: T3ThreadRef = { environmentId: "env-1", threadId: "thread-1" };
@@ -29,5 +29,36 @@ describe("t3LinkTargets", () => {
     const targets = t3LinkTargets(onMachine, t3, { t3LinkTarget: "browser" });
     expect(targets.primary.label).toBe("Open in T3 Code desktop");
     expect(targets.secondary).toBeNull();
+  });
+});
+
+describe("opening a link", () => {
+  const THREAD = "t3code://threads/env-1/thread-1";
+  const WEB = "https://github.com/acme/api/pull/1";
+  const page = (desktop: boolean) => {
+    const open = vi.fn<(url: string, target?: string, features?: string) => void>();
+    const assign = vi.fn<(url: string) => void>();
+    vi.stubGlobal("window", { open, location: { assign }, ...(desktop ? { desktopBridge: {} } : {}) });
+    return { open, assign };
+  };
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("opens an app link in place in a browser, and a web link in a new tab", () => {
+    const { open, assign } = page(false);
+    expect(linkProps(THREAD)).toEqual({ href: THREAD });
+    expect(linkProps(WEB)).toEqual({ href: WEB, target: "_blank", rel: "noreferrer" });
+    openHref(THREAD);
+    expect(assign).toHaveBeenCalledExactlyOnceWith(THREAD);
+    openHref(WEB);
+    expect(open).toHaveBeenCalledExactlyOnceWith(WEB, "_blank", "noreferrer");
+  });
+
+  it("never navigates the desktop app's page", () => {
+    const { open, assign } = page(true);
+    expect(linkProps(THREAD)).toEqual({ href: THREAD, target: "_blank", rel: "noreferrer" });
+    openHref(THREAD);
+    openHref(WEB);
+    expect(open.mock.calls.map(([href]) => href)).toEqual([THREAD, WEB]);
+    expect(assign).not.toHaveBeenCalled();
   });
 });

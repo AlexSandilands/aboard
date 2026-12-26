@@ -574,6 +574,13 @@ export function createSailRunsRepo(sql: Sql) {
         )
         .map(toRun);
     },
+    /** How many there are, without reading them. */
+    countWithStatus(statuses: readonly SailRunStatus[]): number {
+      return sql.all<{ n: number }>(
+        "SELECT count(*) AS n FROM sail_runs WHERE status IN (SELECT value FROM json_each(?))",
+        jsonList(statuses),
+      )[0]!.n;
+    },
     /** Finished headless runs that made a worktree, oldest first: what worktree cleanup looks at. */
     finishedWithWorktree(): SailRun[] {
       return sql
@@ -728,7 +735,7 @@ export function createSailRunsRepo(sql: Sql) {
      * no real run of the same automation on the task has succeeded since (for a Review PRs run, one that answers it:
      * `reviewRunAnswers`), and the task hasn't changed status since.
      * A flagged Unstick run also clears when anyone but Sail has logged activity on the task since.
-     * With `machineId`, only the runs that worked on that machine count (an Improve run reads only its own machine's).
+     * With `machineId`, only the runs that worked on that machine count (a Dream run reads only its own machine's).
      */
     attentionFor(taskIds: readonly string[], machineId: string | null = null): Map<string, string> {
       const rows = sql.all<

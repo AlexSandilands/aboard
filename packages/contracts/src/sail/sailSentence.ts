@@ -63,7 +63,7 @@ function customSentence(custom: CustomDefinition): string {
 /**
  * What an automation does, given its effective config (defaults and every scope's keys). A custom automation is described from its trigger and action; anything unknown falls back to
  * its description.
- * `zone` is the board's, for a reader in another one: it is named behind Improve automations' time, which the board
+ * `zone` is the board's, for a reader in another one: it is named behind Dream's time, which the board
  * itself keeps.
  * A cloud board's schedules go by its own clock too, wherever they run (ADR 0044).
  */
@@ -79,7 +79,7 @@ export function automationSentence(
     case SAIL_ORCHESTRATE:
       return `Every ${plural(num(config, "everyMinutes", 30), "minute")}, if a project has work in flight, an agent looks it over: nudges or restarts stalled threads, retries failed runs, lists what's ready to merge and flags what needs you.`;
     case SAIL_IMPROVE:
-      return `Every ${WEEKDAY_NAMES[Number(str(config, "weekday", "1"))] ?? "Monday"} at ${str(config, "time", "07:00")}${options.zone ? ` (${options.zone})` : ""}, an agent reads the last ${plural(num(config, "lookBackDays", 7), "day")} of runs, failures and review rounds and suggests up to ${plural(num(config, "maxSuggestions", 3), "change")} to the prompts and skills agents run with. Nothing changes until you accept it in Settings → Skills → Suggested changes.`;
+      return `Every ${WEEKDAY_NAMES[Number(str(config, "weekday", "1"))] ?? "Monday"} at ${str(config, "time", "07:00")}${options.zone ? ` (${options.zone})` : ""}, an agent reads the last ${plural(num(config, "lookBackDays", 7), "day")} of runs, failures and review rounds, looks for repeated mistakes and for instructions that repeat, contradict or are out of date, and suggests up to ${plural(num(config, "maxSuggestions", 3), "change")} to the prompts and skills agents run with. Nothing changes until you accept it in Settings → Skills → Suggested changes.`;
     case SAIL_REVIEW_PRS: {
       const rounds = `, up to ${plural(num(config, "rounds", 3), "round")} per PR`;
       const drafts = config.reviewDrafts === true ? " (drafts too)" : "";

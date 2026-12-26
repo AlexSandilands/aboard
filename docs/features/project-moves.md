@@ -26,12 +26,15 @@ settings index.
    - links to tasks of other projects that are dropped, and the Sail flags that go off with them;
    - tasks machines hold, which are taken back first;
    - what the other board is given (label colours) and what is switched off there.
+
+   Each list is a line with its count, folded, and opens into a box that scrolls by itself (`FoldedList`), as do the tasks or
+   machines of a refusal, so the buttons stay in view.
 3. **A project there that may be this one** (the same id or the same repository) is asked as a switch:
    **Put its tasks into "…"**. When the tasks can only go into it (the same id, or the same repository on
    Cortex, where a folder project's [noticed remote](cortex.md#projects-by-machine-and-folder) counts as its
    repository), the switch is on and can't be turned off, and the preview is asked again with it.
 4. **Move project** runs `POST /api/project-moves`. The dialog then says how many tasks moved and how many were
-   renumbered, and how each machine's folder for the project went, with **Open <board>** and **Stay here**.
+   renumbered, and on how many machines the project's folder has to be chosen again or needs a look (each machine's line behind it), with **Open <board>** and **Stay here**.
 
 The dialog is held by the settings page, not by the project's section, so it still shows the result once the project
 has left the board.
@@ -62,7 +65,7 @@ the board's counter (`counters.task_number`, and a machine's own counter for `#E
 task's number may still be named in a commit or a note there. A task whose number is taken gets the board's next one and
 keeps the old one in `tasks.moved_from_json` (`TaskSummary.movedFrom`):
 
-- its card shows a **was #12 on Main** badge, and the task panel shows the same beside its number;
+- the task panel shows **was #12 on Main** beside its number (the card doesn't: on every card of a moved project it is noise);
 - `get_task` says "Was #12 on the board "Main" until it moved here with its project on …";
 - the command palette finds it by the old number.
 

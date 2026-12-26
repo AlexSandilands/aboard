@@ -70,7 +70,7 @@ describe("usedByTier", () => {
       { key: "projectChecklist", name: "Project checklists", to: "projects" },
     ]);
     expect(names(usedByTier("standard", from()))).toEqual(["Backup reviewer", "PR reviews", "Orchestrate"]);
-    expect(names(usedByTier("deep", from()))).toEqual(["Improve automations"]);
+    expect(names(usedByTier("deep", from()))).toEqual(["Dream"]);
   });
 
   it("goes by what is picked, hand-offs included", () => {
@@ -78,7 +78,7 @@ describe("usedByTier", () => {
       operationModels: { improve: { tier: "light" }, taskRun: { tier: "deep" }, orchestrate: { profile: "fast" } },
       customHandoffs: [handoff("deep-one", { tier: "deep" }), handoff("own", "inherit")],
     });
-    expect(names(usedByTier("light", settings))).toContain("Improve automations");
+    expect(names(usedByTier("light", settings))).toContain("Dream");
     expect(names(usedByTier("standard", settings))).not.toContain("Orchestrate");
     expect(usedByTier("deep", settings)).toEqual([
       { key: "taskRun", name: "Task runs", to: "agents.operations.taskRun" },
@@ -130,7 +130,7 @@ describe("usedByTier", () => {
 
   it("moves a built-in to the tier its own Model setting picks, and says where only a project does", () => {
     const start = runs("start_planned", "Start planned tasks", "taskRun");
-    const improve = runs("improve", "Improve automations", "improve");
+    const improve = runs("improve", "Dream", "improve");
     const inherit = set("start_planned", { modelChoice: "inherit" });
     const sources = from(
       { operationModels: { taskRun: { tier: "standard" } } },
@@ -159,7 +159,7 @@ describe("usedByTier", () => {
       { key: "reviewer|p2", name: "Reviewers in Beta", to: "project.overrides.reviewer", project: "p2" },
     ]);
     expect(names(usedByTier("standard", sources))).toContain("Task runs");
-    expect(names(usedByTier("light", sources))).toContain("Improve automations");
+    expect(names(usedByTier("light", sources))).toContain("Dream");
   });
 
   it("goes by Review PRs' reviewers, each with its own model", () => {

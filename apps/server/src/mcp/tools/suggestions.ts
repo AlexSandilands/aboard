@@ -93,8 +93,8 @@ export const registerSuggestionTools: ToolRegistrar = (server, { services, actor
         "it in the board's Settings; never ask them to accept it unseen. Read it first with get_editable_prompt and pass " +
         "its hash as baseHash. proposed is the whole new text, not a diff: keep everything that still holds and change " +
         "only what the evidence supports, and prefer removing or tightening text to adding it. rationale says what " +
-        'goes wrong today and how the change fixes it; evidence lists what shows it (task refs like "#42", URLs). A ' +
-        "newer suggestion for the same target replaces your open one.",
+        'goes wrong today and how the change fixes it; evidence lists what shows it (task refs like "#42", URLs, quoted ' +
+        "lines of the text), and a Dream run must give some. A newer suggestion for the same target replaces your open one.",
       inputSchema: {
         target: targetField,
         baseHash: z.string().min(1).describe("The hash get_editable_prompt gave for the text you rewrote."),
@@ -108,7 +108,9 @@ export const registerSuggestionTools: ToolRegistrar = (server, { services, actor
           .array(z.string().min(1).max(500))
           .max(SUGGESTION_EVIDENCE_MAX)
           .optional()
-          .describe('What shows the problem: task refs ("#42"), PR or other URLs, short notes.'),
+          .describe(
+            'What shows the problem: task refs ("#42"), PR or other URLs, quoted lines of the text, short notes.',
+          ),
         actor: actorField,
       },
     },

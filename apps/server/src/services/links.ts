@@ -515,6 +515,9 @@ export function createLinksService(
 
     readStamp: () => core.stamp(),
 
+    agentsOnMachines: () =>
+      repos.links.agentsOnMachines().map((row) => ({ machineId: row.machine_id, link: toLink(row) })),
+
     unreadAgents: () => repos.links.unreadAgents().map(toLink),
 
     foundOn(linkId, { was, machine, snapshot, readAt }) {

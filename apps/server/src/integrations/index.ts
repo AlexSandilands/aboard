@@ -84,6 +84,7 @@ import { pickFor } from "../fleet/cortex/picking.ts";
 import { canTakeNow, handOverFirst, waitAfterFailure } from "../fleet/cortex/startOn.ts";
 import { namedWorkMachine, sailPlace, sailPlaces, taskWorkMachine, workMachine } from "../fleet/cortex/workWait.ts";
 import { createLaunchHandOver, noLaunchHandOver, type LaunchHandOver } from "../fleet/cortex/launchOn.ts";
+import type { InFlight } from "../fleet/runner/types.ts";
 import { createMachineJobs } from "../fleet/runner/jobs.ts";
 import { createReattacher } from "../fleet/cortex/reattach.ts";
 import { createMachineFixes } from "../fleet/cortex/fixes.ts";
@@ -723,6 +724,8 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
           boards: {
             replace: <T>(oldId: string, freshId: string, actor: string, run: () => T): T =>
               shared.replace(deps.server!.boardId, oldId, freshId, actor, run),
+            agents: () => shared.agents(deps.server!.boardId),
+            agentsChanged: (machineIds) => shared.agentsChanged(deps.server!.boardId, machineIds),
           },
         }
       : {}),
@@ -894,8 +897,14 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     ...(overrides.log ? { log: overrides.log } : {}),
   });
   // A run's job is counted once, by its run here (adopted), not again as a job.
-  const workInFlight = () =>
-    deps.services().sail.status().active.length + jobs.inFlight((kind) => kind !== "run" && kind !== "project-run");
+  const inFlight = (): InFlight => {
+    const runs = deps.services().sail.activeCount();
+    return {
+      work: runs + jobs.inFlight((kind) => kind !== "run" && kind !== "project-run"),
+      agents: runs + jobs.agents(),
+    };
+  };
+  const workInFlight = () => inFlight().work;
   const folders: FolderRules = {
     // The user's home as configured (a sandbox's runner has its own), which `~` means in what they type.
     home: overrides.runnerHost?.home?.() ?? deps.config.userHome,
@@ -966,6 +975,8 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     stopper,
     workInFlight,
     machineWorkInFlight,
+    inFlight,
+    machineInFlight: () => deps.runner?.inFlight() ?? inFlight(),
     work: createRunnerWork({
       services: deps.services,
       jobs,

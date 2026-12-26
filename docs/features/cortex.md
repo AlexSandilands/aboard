@@ -55,7 +55,7 @@ in [ADR 0026](../decisions/0026-cortex-sign-in-and-devices.md) and, for the choi
 `stand-in` is a fifth redirect provider for tests and the sandbox: a page with a button signs anyone in.
 
 1. Opening any page sends a browser that isn't signed in to `/auth`, the sign-in screen. The server writes it itself, as
-   everything of the web app needs a session. Its button goes to `/auth/sign-in`, which starts the provider's way:
+   everything of the web app needs a session (`http/pages.ts`, [how these pages look](#the-servers-own-pages)). Its button goes to `/auth/sign-in`, which starts the provider's way:
    a redirect provider gets a fresh state, a PKCE challenge and (OpenID Connect) a nonce, kept for ten minutes in a
    signed cookie that says when it was set, so a copy is no good after them either; the passkey page gets its challenge in the same cookie; Tailscale is asked who this is.
 2. The browser comes back: to `/auth/callback` from a redirect provider, whose code is traded for the account, or from
@@ -69,6 +69,17 @@ in after it was signed out. A browser stays signed in for 90 days. `POST /auth/s
 copy of the cookie is worth nothing either. Ten failed sign-ins in a minute from one address, on whichever boards, refuse
 that address for the rest of it; one still waiting for the provider's answer counts as failed until it succeeds, and so
 does a passkey or setup link that doesn't check out.
+
+#### The server's own pages
+
+Sign-in and its refusals, the passkey pages, letting the app sign in, connecting an app, a server move's question and
+Connect GitHub are pages the server writes itself, all through `page()` in `http/pages.ts`. Each has the logo and the
+product's name, and the black hole and stars of the map ([the Cortex look](appearance.md#the-cortex-look)).
+
+People sign in here, so the look asks nothing of the policy: `PAGE_CSP` allows no script, no image or font, and
+nothing from another site, only inline styles. The picture is therefore a still, in SVG and CSS, inside the page.
+It is hidden from screen readers and no button depends on it. `http/pages.test.ts` asks a server for each kind of
+page and compares the whole header; only the passkey pages may run a script, [their own](#passkeys).
 
 #### Local sign-in
 
@@ -362,7 +373,7 @@ The app is the owner's assistant, not a coding agent, so `/mcp` answers it diffe
 - **`stop_task`**, for the app alone (`mcp/tools/stop.ts`): turns Sail off for the task, then stops what works on it on the
   machine that holds it, or that Sail sent an agent to for it ([Stopping a running task](fleet.md#stopping-a-running-task)), and says what it stopped, what it
   left and where the work is. A machine that can't be reached stops nothing, and the answer says so.
-- **`list_machines`** also says what each machine has running and which tasks it holds.
+- **`list_machines`** also says how many agents each machine has at work and which tasks it holds.
 
 It is a connector of its own, separate from Kaylee: neither reaches the other.
 
@@ -630,6 +641,12 @@ The app is the server's own ([ADR 0034](../decisions/0034-cortex-reaches-github-
   `?github=installed`; a failure lands there with `expired` or `failed`, which Settings shows once. A forged, reused or
   late state is refused. The manifest names no webhook: GitHub refuses one whose address it can't reach, such as this
   computer's, even with webhooks off.
+- **Its logo** is added by hand: the manifest has no field for one, and GitHub's API can't set it, so without it the app's
+  comments show a blank picture. Once an app is connected, **Add the logo** in Settings downloads `logo.png`
+  (`apps/web/public/`, made with `rsvg-convert -w 200 -h 200 favicons/a-card.svg -o logo.png`) and links to the app's page
+  on GitHub. That address differs for an app an organization owns, so its owner is read from GitHub's `/app` each time
+  (`ownerNow` in `githubApp.ts`); when that can't be read, it is the personal one. GitHub doesn't say whether an app has a
+  logo, so the row stays.
 - **What it may do**: read and write pull requests, contents, actions and issues, and read checks and commit statuses.
   No webhooks: the board polls.
 - **One app for the server.** It is sealed in `server.sqlite`'s `secrets` as [secrets](#secrets) are, so every board has
@@ -1000,8 +1017,8 @@ The server starts no agent and runs no command itself. `sail/placement.ts` sorts
 - Merge ready PRs merges here, through the [app](#merging-on-the-server), a task that runs on a machine too. A task taken
   back by force from a machine that was away doesn't wait for that machine to let go: it holds no copy, and only a new Any
   machine pick keeps off it until it answers ([Fleet](fleet.md#taking-a-task-back)).
-- Improve automations sends a run to each machine that ran an automation the user opted in, which reads only that
-  machine's runs and sessions ([Suggestions](suggestions.md#the-improve-automation)).
+- Dream sends a run to each machine that ran an automation the user opted in, which reads only that
+  machine's runs and sessions ([Suggestions](suggestions.md#dream)).
 
 ### Work without a task
 
@@ -1397,6 +1414,7 @@ notice says what happens (`remoteNotice` in `folderRemote.logic.ts`):
 | `apps/web/src/components/settings/GithubConnection.tsx`, `githubApp.logic.ts`           | GitHub in Settings (`GithubConnection`)                                                   |
 | `apps/web/src/components/settings/backup/BackupsPage.tsx`                                          | Both backups in Settings; the wording is in `backups.logic.ts`                         |
 | `apps/server/src/http/proxy.ts`                                                             | Which forwarding headers are believed                                                  |
+| `apps/server/src/http/pages.ts`                                                             | The layout and policy of the server's own pages                                        |
 | `apps/server/src/http/routes/auth.ts`, `http/authCookies.ts`                                | Signing in and out, its pages and the two cookies                                      |
 | `apps/server/src/http/routes/devices.ts`                                                    | `/api/session` and `/api/devices`                                                      |
 | `apps/server/src/http/routes/connect.ts`, `http/connectPaths.ts`                            | Connecting an app: metadata, authorize, confirm, token, register                       |

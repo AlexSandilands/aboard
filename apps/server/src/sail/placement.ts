@@ -81,7 +81,7 @@ export const runsWithoutComputer = (automation: Pick<Automation, "key" | "needsA
 
 /**
  * The automations Cortex has switches for though it starts no agent itself: it sends each run to a machine, a task's
- * to the task's, Orchestrate's look over a project to the one the project runs on, and Improve automations' review of
+ * to the task's, Orchestrate's look over a project to the one the project runs on, and Dream's review of
  * a machine's own runs to that machine.
  */
 const CLOUD_MACHINE_AUTOMATIONS: ReadonlySet<string> = new Set([
@@ -136,7 +136,7 @@ export function cloudPlacement(
     workMachine: (work: { automation: string; projectId: string }, needsAgent: boolean) => WorkMachine;
     /** Where a run of an automation set off by a task no machine holds goes now. */
     taskWorkMachine: (taskId: string, needsAgent: boolean, automation: string) => WorkMachine;
-    /** Whether a run of work in a project can go to this machine now: Improve automations' run for its own runs. */
+    /** Whether a run of work in a project can go to this machine now: Dream's run for its own runs. */
     onMachine?: (machineId: string, projectId: string, needsAgent: boolean) => WorkMachine;
     /** The machine for a task on Any machine now (fleet/cortex/picking.ts). */
     pick?: (taskId: string, roomOf?: (machineId: string) => number) => MachinePick;
