@@ -75,12 +75,10 @@ export const headSeenSince = (link: PrLink, changes: PrChanges | undefined): num
  */
 export function checksWaitEnds(
   services: Services,
-  task: TaskSummary,
   link: PrLink,
   now: number,
   headSince = headSeenSince(link, services.links.prChanges([link.id]).get(link.id)),
 ): number | null {
-  if (task.status !== "review") return null;
   const until = checksWait(link, now, headSince);
   return until !== null && until > now ? until : null;
 }

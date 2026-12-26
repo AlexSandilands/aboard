@@ -288,12 +288,17 @@ export function createSailEngine(deps: {
 
   /**
    * Starts a pass at `at`, unless it has passed or one is already set for no later. One timer is enough: every pass asks
-   * again for each wait that still stands, so the pass the earliest starts sets the next.
+   * again for each wait that still stands, so the pass the earliest starts sets the next. A pass judges every wait by when
+   * it started, so one that ended while it ran gets a pass soon.
    */
   const wakeAt = (at: number) => {
     const time = now().getTime();
-    if (!unsubscribe || !(at > time) || at - time > WAKE_WITHIN_MS) return;
-    if (wakeTimer && wakeTimer.at <= at && wakeTimer.at > time) return;
+    if (!unsubscribe || !Number.isFinite(at) || at - time > WAKE_WITHIN_MS) return;
+    if (at <= time) {
+      if (lastPassAt !== null && at > lastPassAt) schedule();
+      return;
+    }
+    if (wakeTimer && wakeTimer.at <= at) return;
     if (wakeTimer) clearTimeout(wakeTimer.timer);
     const handle = setTimeout(() => {
       wakeTimer = null;

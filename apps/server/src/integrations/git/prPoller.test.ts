@@ -146,6 +146,23 @@ describe("the other PRs into a base one merged into", () => {
     t.poller.stop();
   });
 
+  it("include the ones stacked on each of a run of merges", async () => {
+    const t = setup({
+      1: { headRef: "feat/a" },
+      2: { headRef: "feat/b" },
+      3: { baseRef: "feat/a" },
+      4: { baseRef: "feat/b" },
+      5: { baseRef: "feat/c" },
+    });
+    t.poller.start();
+    await vi.advanceTimersByTimeAsync(0);
+    await t.merge(1);
+    await t.merge(2);
+    await vi.advanceTimersByTimeAsync(10 * SECOND);
+    expect(t.reads).toEqual([{ at: 2, numbers: [3, 4] }]);
+    t.poller.stop();
+  });
+
   it("aren't read for a PR that was merged when it was linked, or once the poller stopped", async () => {
     const t = setup({ 1: { state: "merged" }, 2: {}, 3: {} });
     t.poller.start();

@@ -66,13 +66,16 @@ export function prIsDue(link: PrLink, now: number, viewed: boolean): boolean {
   return now - syncedAt >= INTERVALS[prTier(link, now, viewed)] - DUE_SLACK_MS;
 }
 
-/** Whether an open PR's mergeability may have changed with `merged`: it goes into the same base, or was stacked on it. */
-export function sharesBase(link: PrLink, merged: PrLink): boolean {
+/**
+ * Whether an open PR's mergeability may have changed with `merged`: it goes into the same base, or was stacked on it or
+ * on one of the other merged `heads`.
+ */
+export function sharesBase(link: PrLink, merged: PrLink, heads: ReadonlySet<string>): boolean {
   const { snapshot, ref } = link;
   if (!snapshot || (snapshot.state !== "open" && snapshot.state !== "draft")) return false;
   if (!ref || ref.host !== merged.ref?.host || ref.repo.toLowerCase() !== merged.ref.repo.toLowerCase()) return false;
   const base = snapshot.baseRef;
-  return base === merged.snapshot?.baseRef || (base !== undefined && base === merged.snapshot?.headRef);
+  return base === merged.snapshot?.baseRef || (typeof base === "string" && heads.has(base));
 }
 
 /** Whether the link's last read is older than `maxAgeMs`, or it has none. */

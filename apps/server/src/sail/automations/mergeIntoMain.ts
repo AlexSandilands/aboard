@@ -138,7 +138,7 @@ export function mainCandidates(
   for (const task of ordered) {
     const verdict = autoMergeVerdict(services, task, now.getTime());
     if (verdict.kind === "wait") {
-      const until = verdict.link && checksWaitEnds(services, task, verdict.link, now.getTime());
+      const until = verdict.link && checksWaitEnds(services, verdict.link, now.getTime());
       if (until) wakeAt?.(until);
       continue;
     }

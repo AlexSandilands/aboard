@@ -1037,7 +1037,7 @@ describe("events", () => {
 
 describe("waking", () => {
   /** A check that holds each of `waits` back until its time, asking for a pass then; `passes` are when it ran. */
-  function setupWaits() {
+  function setupWaits(slowCheckMs = 0) {
     vi.useFakeTimers({ now: Date.UTC(2026, 0, 5, 10) });
     const start = Date.now();
     const waits = new Set<number>();
@@ -1057,7 +1057,22 @@ describe("waking", () => {
       },
       act: () => ({}),
     });
-    const h = createTestHarness({ integrations: { automations: [waiting] } });
+    const slow = defineAutomation({
+      key: "slow",
+      title: "Slow",
+      description: "Takes its time to check.",
+      needsAgent: false,
+      schema: z.object({}),
+      fields: [],
+      defaults: {},
+      check: async () => {
+        await new Promise((resolve) => setTimeout(resolve, slowCheckMs));
+        return [];
+      },
+      act: () => ({}),
+    });
+    const automations = slowCheckMs > 0 ? [slow, waiting] : [waiting];
+    const h = createTestHarness({ integrations: { automations } });
     const engine = createSailEngine({
       services: () => h.services,
       bus: h.bus,
@@ -1067,7 +1082,7 @@ describe("waking", () => {
     });
     engines.push(engine);
     h.services.projects.create({ title: "Alpha", repository: "github.com/acme/alpha" });
-    h.services.sail.setScope("board", null, "waiting", { mode: "on" });
+    for (const { key } of automations) h.services.sail.setScope("board", null, key, { mode: "on" });
     return { engine, waits, passes };
   }
   afterEach(() => void vi.useRealTimers());
@@ -1080,6 +1095,17 @@ describe("waking", () => {
     // The start's own pass, each wait's end, and the ticks.
     expect(passes).toEqual([expect.any(Number), 10_000, 42_000, 60_000, 75_000, 120_000]);
     expect(passes[0]).toBeLessThanOrEqual(5);
+  });
+
+  it("passes again soon for a wait that ended while the pass judging it still ran", async () => {
+    const { engine, waits, passes } = setupWaits(300);
+    waits.add(150);
+    engine.start();
+    await vi.advanceTimersByTimeAsync(10_000);
+    // The first started before the wait's end, so it held it back; the second is the last.
+    expect(passes).toHaveLength(2);
+    expect(passes[0]).toBeLessThan(150);
+    expect(passes[1]).toBeGreaterThanOrEqual(300);
   });
 
   it("asks for nothing at a time that has passed, or once the engine stopped", async () => {

@@ -326,7 +326,7 @@ function intoEpicBranches(
       prsInto(task, branch).flatMap((link): Candidate[] => {
         const timing = { now: now.getTime(), headSince: headSeenSince(link, changes.get(link.id)) };
         if (notMergeable(services, task, link, branch, runsOf(task.id), timing) !== null) {
-          const until = checksWaitEnds(services, task, link, timing.now, timing.headSince);
+          const until = checksWaitEnds(services, link, timing.now, timing.headSince);
           if (until !== null) wakeAt?.(until);
           return [];
         }

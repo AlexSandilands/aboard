@@ -94,35 +94,38 @@ export function createPrPoller(deps: {
     log.warn(`${tag(host)} ${label}: ${message}`);
   };
 
-  /** The reads still to come after a merge, by the repository and base it went into. */
-  const afterMerge = new Map<string, NodeJS.Timeout>();
+  /** The next read after a merge, by the repository and base it went into, and the branches merged there since. */
+  const afterMerge = new Map<string, { timer: NodeJS.Timeout; heads: ReadonlySet<string> }>();
 
   /**
    * Reads the other open PRs into the base `merged` went into soon, and again while the host doesn't know whether they
-   * merge cleanly (AFTER_MERGE_READS_MS). A merge into the same base meanwhile starts it over, so a run of merges costs
-   * no more than the last one's reads.
+   * merge cleanly (AFTER_MERGE_READS_MS), with the ones stacked on it. A merge into the same base meanwhile starts it
+   * over for both, so a run of merges costs no more than the last one's reads.
    */
   const readAfterMerge = (merged: RefPrLink) => {
     if (!started) return;
     const key = `${merged.ref.host}\n${merged.ref.repo.toLowerCase()}\n${merged.snapshot?.baseRef ?? ""}`;
+    const heads = new Set(afterMerge.get(key)?.heads);
+    if (merged.snapshot?.headRef) heads.add(merged.snapshot.headRef);
     const readIn = (step: number) => {
-      clearTimeout(afterMerge.get(key));
+      clearTimeout(afterMerge.get(key)?.timer);
       afterMerge.delete(key);
       if (step >= AFTER_MERGE_READS_MS.length) return;
       const timer = setTimeout(() => void read(step), AFTER_MERGE_READS_MS[step]);
       timer.unref();
-      afterMerge.set(key, timer);
+      afterMerge.set(key, { timer, heads });
     };
     const read = async (step: number) => {
-      const timer = afterMerge.get(key);
+      const mine = afterMerge.get(key);
       // Another merge may start it over while this one reads, and the poller may stop.
-      const current = () => afterMerge.get(key) === timer;
+      const current = () => afterMerge.get(key) === mine;
       const done = () => {
         if (current()) afterMerge.delete(key);
       };
       const unknown = (l: { link: RefPrLink }) => l.link.snapshot?.mergeable === "unknown";
       try {
-        const others = async () => ((await pollableLinks(Date.now())) ?? []).filter((l) => sharesBase(l.link, merged));
+        const others = async () =>
+          ((await pollableLinks(Date.now())) ?? []).filter((l) => sharesBase(l.link, merged, heads));
         const due = (await others()).filter((l) => step === 0 || unknown(l));
         // A host whose allowance runs low keeps it for its hot PRs, as in pollAll.
         if (due.length === 0 || due[0]!.host.pollBudgetLow(merged.ref.host)) return done();
@@ -342,7 +345,7 @@ export function createPrPoller(deps: {
     stop() {
       started = false;
       for (const timer of timers.splice(0)) clearInterval(timer);
-      for (const timer of afterMerge.values()) clearTimeout(timer);
+      for (const { timer } of afterMerge.values()) clearTimeout(timer);
       afterMerge.clear();
     },
   };

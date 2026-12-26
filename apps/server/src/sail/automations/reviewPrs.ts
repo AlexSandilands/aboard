@@ -779,7 +779,7 @@ function taskPrCandidates({ services, projects, now, wakeAt }: CheckContext<Revi
             const ci = ciAtHead(link, at, headSince);
             // A base merge whose other gates passed waits for CI to report before the verdict is kept or not.
             if (tries[0]?.output?.[WAITING_ON_CI] === true && ci === "pending") {
-              const until = checksWaitEnds(services, task, link, at, headSince);
+              const until = checksWaitEnds(services, link, at, headSince);
               if (until !== null) wakeAt?.(until);
               return [];
             }
