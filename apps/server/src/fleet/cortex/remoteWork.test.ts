@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { SAIL_START_PLANNED, START_GRANT_MS, START_GRANT_SLACK_MS, type SailRun } from "@repo/contracts";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Runner, RunPatch } from "../../sail/types.ts";
 import { WorktreeHeadError } from "../../sail/types.ts";
 import type { AgentJob } from "../../integrations/agents/headlessAgent.ts";
@@ -339,6 +339,84 @@ describe("a run whose start lease runs out while it readies (ADR 0048)", () => {
       const checkout = there().workspaceRoot!;
       expect(git(checkout, "worktree", "list", "--porcelain").match(/^worktree /gm)).toHaveLength(1);
       expect(git(checkout, "branch", "--list", "sail/*")).toBe("");
+      await link(true);
+      await going;
+    },
+    PROCESS_TEST_TIMEOUT,
+  );
+});
+
+describe("a run that ends while its epic's branch waits its turn in the repository", () => {
+  const BRANCH = "epic/9-checkout";
+  /** A start of the task, whose epic's branch isn't on origin, held up behind another one's use of the repository. */
+  async function held() {
+    const gitRan: string[] = [];
+    const h = await setup({ beforeGit: async (args) => void gitRan.push(args[0]!) });
+    const { board, runner, project, task, there } = h;
+    asOwner(() => {
+      const epic = board.services.tasks.createEpic({ projectId: project.id, title: "Checkout" }, [task.id], "user");
+      board.services.tasks.setDelivery(epic.id, "integration", BRANCH, "user");
+    });
+    const gate = runner.integrations.runnerHost.repoGate;
+    const checkout = there().workspaceRoot!;
+    let release!: () => void;
+    const holding = gate.run(checkout, () => new Promise<void>((resolve) => (release = resolve)));
+    const queued = vi.spyOn(gate, "run");
+    const going = h.start().catch((error: unknown) => error);
+    await expect.poll(() => queued.mock.calls.length, { timeout: 10_000 }).toBe(1);
+    gitRan.length = 0;
+    /** Lets the queue go on, and resolves once the start's turn in it is over. */
+    const goOn = async () => {
+      release();
+      await holding;
+      await gate.run(checkout, () => Promise.resolve());
+    };
+    return { ...h, gitRan, going, goOn };
+  }
+
+  it(
+    "makes the branch once its turn comes, when nothing happened to it",
+    async () => {
+      const { repo, goOn, going, jobs } = await held();
+      await goOn();
+      expect(git(repo.origin, "rev-parse", BRANCH)).toBe(git(repo.origin, "rev-parse", "main"));
+      expect(await going).toMatchObject({ result: "Done" });
+      expect(jobs).toHaveLength(1);
+    },
+    PROCESS_TEST_TIMEOUT,
+  );
+
+  it(
+    "makes none once it was stopped",
+    async () => {
+      const { board, repo, task, goOn, going, gitRan, jobs } = await held();
+      await board.integrations.stopTask(task.id, "the user stopped it");
+      await going;
+      await goOn();
+      expect(gitRan).not.toContain("fetch");
+      expect(gitRan).not.toContain("push");
+      expect(git(repo.origin, "branch", "--list", "epic/*")).toBe("");
+      expect(jobs).toHaveLength(0);
+    },
+    PROCESS_TEST_TIMEOUT,
+  );
+
+  it(
+    "makes none once its grant ran out on a machine that dropped off, whose task was taken back",
+    async () => {
+      const { board, runner, repo, machine, task, goOn, going, gitRan, jobs, link, clock } = await held();
+      await link(false);
+      clock.now = new Date(clock.now.getTime() + START_GRANT_MS + START_GRANT_SLACK_MS);
+      board.services.disconnects.disconnected(machine.id);
+      await asOwner(() => board.integrations.fleetSync.release(task.id, { force: true }, "user"));
+      await goOn();
+      expect(gitRan).not.toContain("fetch");
+      expect(gitRan).not.toContain("push");
+      expect(git(repo.origin, "branch", "--list", "epic/*")).toBe("");
+      await expect
+        .poll(() => runner.services.sail.adoptedForTask(task.id)[0]?.error, { timeout: 10_000 })
+        .toContain("isn't connected to the board");
+      expect(jobs).toHaveLength(0);
       await link(true);
       await going;
     },

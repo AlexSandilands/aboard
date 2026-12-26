@@ -1954,7 +1954,8 @@ below) doesn't end it:
   awaited between that check and the call. What the runner does after that (picking T3 Code or headless, readying
   the worktree, starting the process or thread) is checked by [the start lease](#the-start-lease): a stop once it
   started stops the run that started. It registers a run's preparation with
-  its stopper (`guard`), so a stop or give-up while it fetches the integration branch ends it, and at that last check
+  its stopper (`guard`), so a stop or give-up while it fetches the integration branch, or waits its turn to, ends it and
+  makes no branch, and at that last check
   compares the task's stop count with what it was when the job arrived (a job with a count goes by its count instead).
 - **Only older work.** A stop or give-up at a count ends only what was sent below it, and work with no count (the
   machine's own): a run, command or script sent at that count or later is a newer placement's (the task handed back
@@ -2036,7 +2037,7 @@ earlier.
   doesn't see; the monotonic one never goes back, which the wall clock can. A backward jump refuses, never extends. An
   answer that comes late counts from the ask, so it never stretches the grant. A new connection needs a new grant.
 - **Where it is checked.** Before each step that starts something: before a run readies anything (its integration
-  branch's fetch and push, its skills), before the worktree is made, after it and its fetch, after waiting for T3 Code,
+  branch's fetch and push, each asked for again once its turn in the repository comes, and its skills), before the worktree is made, after it and its fetch, after waiting for T3 Code,
   on every try of a launch until T3 Code has answered with a thread, right before the agent's process is created
   (after its tools, MCP setup and provider discovery: the executor's `beforeStart`, kept by a no-tools run's fallback
   too, and an ACP driver's `beforeSpawn`), right before T3 Code's `launchThread` call, before a nudge goes into a thread

@@ -504,18 +504,19 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
    * with this machine's own login when it isn't there yet: the board made it when the epic was set up, but it may
    * since have been deleted, and the board may be off.
    */
-  const ensureEpicBranchHere = async (taskId: string | null): Promise<void> => {
-    if (taskId) await ensureEpicBranchOf(deps.services().tasks.summary(taskId));
+  const ensureEpicBranchHere = async (taskId: string | null, stillAllowed?: () => Promise<void>): Promise<void> => {
+    if (taskId) await ensureEpicBranchOf(deps.services().tasks.summary(taskId), stillAllowed);
   };
   /** The same for a task read from what came with its run: a Cortex's, which this machine keeps no copy of. */
-  const ensureEpicBranchOf = async (task: TaskSummary): Promise<void> => {
+  const ensureEpicBranchOf = async (task: TaskSummary, stillAllowed?: () => Promise<void>): Promise<void> => {
     const s = deps.services();
     const root = s.projects.get(task.projectId).workspaceRoot;
     const branch = task.integrationBranch;
     if (task.kind === "epic" || !branch || !root) return;
     // The whole of it in the queue: pushing a new branch moves origin's copy here too, and of two starts that find it
-    // missing the second should find it made.
-    await repoGate.run(root, () => ensureEpicBranch(fetchingGit, root, branch));
+    // missing the second should find it made. The wait can outlast the start's grant (ADR 0048), or the start itself:
+    // `stillAllowed` is asked once its turn comes.
+    await repoGate.run(root, () => ensureEpicBranch(fetchingGit, root, branch, stillAllowed));
   };
   // Built with the runner host below; only called once a run starts.
   const t3Blocker = createT3Blocker({
@@ -572,7 +573,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
   const runner: Runner = isRunner
     ? {
         async start(request, update) {
-          await ensureEpicBranchHere(request.run.taskId);
+          await ensureEpicBranchHere(request.run.taskId, request.stillAllowed);
           return machineStarts.start(request, update);
         },
       }
