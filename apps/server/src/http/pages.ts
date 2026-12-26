@@ -1,10 +1,10 @@
-import { BRAND, STANDALONE_PAGE_TOKENS_CSS } from "@repo/contracts";
+import { BRAND, brandLine, escapeHtml, STANDALONE_PAGE_TOKENS_CSS } from "@repo/contracts";
+import { CORTEX_LOOK_CSS, cortexAbove, cortexSky } from "@repo/contracts/cortex-look";
 import type { Context } from "hono";
 
 // The server's own small pages: sign-in, connecting an app, passkeys and a server move's confirmations, all shown where
-// the web app isn't (docs/features/cortex.md#sign-in-and-devices).
-
-export const escapeHtml = (text: string) => text.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
+// the web app isn't (docs/features/cortex.md#sign-in-and-devices). Their look, the Cortex map's, is SVG and CSS alone, so
+// it needs nothing of their policy.
 
 // `connect-src` is for the owner at the browser's console, where a device can be added without a web app. The
 // pages run no script of their own.
@@ -36,8 +36,9 @@ export function page(
 <meta name="viewport" content="width=device-width, initial-scale=1"><title>${escapeHtml(`${title} · ${BRAND.name}`)}</title>${script ? `<script src="${escapeHtml(script)}" defer></script>` : ""}
 <style>
 ${STANDALONE_PAGE_TOKENS_CSS}
-body{margin:0;min-height:100vh;display:grid;place-items:center;font:15px/1.5 system-ui,sans-serif;background:var(--canvas);color:var(--text)}
-main{box-sizing:border-box;width:min(24rem,calc(100vw - 2rem));padding:1.75rem;border-radius:.75rem;background:var(--surface);border:1px solid var(--border)}
+${CORTEX_LOOK_CSS}
+body{margin:0;min-height:100vh;display:grid;place-items:center;font:15px/1.5 system-ui,sans-serif;color:var(--text)}
+main{box-sizing:border-box;width:min(24rem,calc(100vw - 2rem));margin-block:1.5rem;padding:1.75rem;border-radius:.75rem;background:var(--surface);border:1px solid var(--border)}
 h1{margin:0 0 .5rem;font-size:1.15rem}p{margin:0 0 1.25rem;color:var(--text-muted)}
 form,a.button{display:block;margin:0 0 .5rem}
 button,a.button{box-sizing:border-box;width:100%;padding:.55rem 1rem;border-radius:.5rem;border:1px solid var(--input);background:transparent;color:inherit;font:inherit;text-align:center;text-decoration:none;cursor:pointer}
@@ -50,7 +51,7 @@ input{box-sizing:border-box;width:100%;margin:0 0 .75rem;padding:.5rem .6rem;bor
 button:disabled{opacity:.5;cursor:default}.status{margin:.75rem 0 0}.status:empty{display:none}
 .tag{display:inline-block;margin-left:.35rem;padding:0 .4rem;border-radius:.3rem;font-size:12px;background:var(--muted);color:var(--text-muted)}
 main>:last-child{margin-bottom:0}
-</style></head><body><main><h1>${escapeHtml(title)}</h1><p>${escapeHtml(text)}</p>${actions}</main></body></html>`,
+</style></head><body>${cortexSky()}<main>${cortexAbove()}${brandLine(BRAND.name)}<h1>${escapeHtml(title)}</h1><p>${escapeHtml(text)}</p>${actions}</main></body></html>`,
     status,
   );
 }

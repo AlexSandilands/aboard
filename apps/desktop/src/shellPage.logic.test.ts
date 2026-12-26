@@ -1,8 +1,7 @@
 import { readFileSync } from "node:fs";
-import { FIRST_RUN_FROM, OLD_BOARDS_FIRST_RUN_PATH } from "@repo/contracts";
+import { FIRST_RUN_FROM, LOGO_SVG, OLD_BOARDS_FIRST_RUN_PATH } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
 import {
-  LOGO_SVG,
   SHELL_ACTION_ORIGIN,
   shellActionOf,
   shellFormAddress,
@@ -37,7 +36,6 @@ describe("the app's own pages", () => {
 
   it("run no script, and keep what a server said from being markup", () => {
     const page = html({ kind: "unreachable", cortexUrl, error: "<script>alert(1)</script>", canChoose: true });
-    expect(page).toContain("default-src 'none'");
     expect(page).not.toContain("<script>");
     expect(page).toContain("&#60;script&#62;");
   });
@@ -60,6 +58,19 @@ describe("every page", () => {
       canChoose: true,
     })),
   ];
+
+  it("has the mark, the product's name and a policy that lets it run and load nothing", () => {
+    const firstRun: ShellPage = { kind: "first-run", oldBoard: "/home/u/.board", platform: "linux" };
+    for (const page of [...pages, firstRun]) {
+      const text = html(page);
+      expect(text).toContain(
+        `content="default-src 'none'; style-src 'unsafe-inline'; form-action ${SHELL_ACTION_ORIGIN}"`,
+      );
+      expect(text).toContain(`<div class="brand"><span aria-hidden="true">${LOGO_SVG}</span><span>Aboard</span></div>`);
+      expect(text).toContain('<svg class="sky" aria-hidden="true">');
+      expect(text).not.toMatch(/<(script|img|link|iframe|object|image|use)\b|@import|\son\w+=|url\((?!#)/);
+    }
+  });
 
   it("says server, not Cortex", () => {
     for (const page of pages) {
@@ -114,16 +125,50 @@ describe("the first run", () => {
     expect(page).not.toContain("<script");
   });
 
-  it("shows the mark and the product's name at the top, and a diagram screen readers skip", () => {
+  it("shows one picture for the three places, which screen readers skip", () => {
     const page = html(firstRun());
-    expect(page).toContain(`<div class="brand">${LOGO_SVG}<span>Aboard</span></div>`);
     expect(page).toContain('<figure class="illustration" aria-hidden="true">');
     expect(page).toContain('<legend class="sr-only">Where the server runs</legend>');
-    // One diagram for each choice; the one for bringing the boards in only with boards to bring.
-    expect(page.match(/class="diagram d-/g)).toHaveLength(3);
-    expect(html(firstRun({ oldBoard: "/home/u/.board" })).match(/class="diagram d-/g)).toHaveLength(4);
-    // Only the first run is wide: the other pages keep their one card.
-    expect(html({ kind: "cortex-starting" })).not.toContain("brand");
+    expect(page.match(/class="picture"/g)).toHaveLength(1);
+    expect(page.match(/<g class="server">/g)).toHaveLength(1);
+    // The boards from before are in it only when there are any.
+    expect(page).not.toContain("Your old boards");
+    expect(html(firstRun({ oldBoard: "/home/u/.board" }))).toContain("Your old boards");
+    // Only the first run is wide: the other pages keep their one card, with Cortex over it.
+    expect(page).not.toContain('<svg class="cortex"');
+    expect(html({ kind: "cortex-starting" })).toContain('<main><svg class="cortex"');
+  });
+
+  it("moves the picture to the place chosen, then the one focused, then the one pointed at", () => {
+    for (const oldBoard of [null, "/home/u/.board"]) {
+      const page = html(firstRun({ oldBoard }));
+      const rules = [...page.matchAll(/^main:has\((#[^)]+)\) \.picture\{(.*)\}$/gm)].map(
+        (m) => [m[1]!, m[2]!] as const,
+      );
+      // As specific as each other, so their order decides.
+      expect(rules.map(([when]) => when)).toEqual([
+        ...["this-computer", "cloud", "elsewhere"].map((place) => `#place-${place}:checked`),
+        ...["this-computer", "cloud", "elsewhere"].map((place) => `#choice-${place}:focus-within`),
+        ...["this-computer", "cloud", "elsewhere"].map((place) => `#choice-${place}:hover`),
+      ]);
+      // Every place sets the same things, or a part would stay where the last one left it.
+      const sets = rules.map(([, vars]) => [...vars.matchAll(/--[\w-]+(?=:)/g)].map((m) => m[0]).join());
+      expect(new Set(sets).size).toBe(1);
+      const used = new Set(
+        [...page.matchAll(/var\((--(?:server|box|box-height|line|socket|here|cloud|elsewhere))\)/g)].map((m) => m[1]!),
+      );
+      expect([...used].sort()).toEqual(sets[0]!.split(",").sort());
+      expect(new Set(rules.slice(0, 3).map(([, vars]) => vars)).size).toBe(3);
+    }
+  });
+
+  it("moves nothing for someone who asked for less motion", () => {
+    const css = html(firstRun()).split(".picture .here{")[1]!.split("</style>")[0]!;
+    const [still, moving] = css.split("@media (prefers-reduced-motion:no-preference){");
+    expect(still).not.toMatch(/transition|animation/);
+    expect(moving).toContain("transition:transform");
+    // The light on the line is only there while it moves.
+    expect(still).toMatch(/\.light\{[^}]*opacity:0/);
   });
 
   it("has the web favicon as its mark", () => {

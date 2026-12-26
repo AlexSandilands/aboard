@@ -1,4 +1,12 @@
-import { BOARDS_SETTINGS_PLACE, STANDALONE_PAGE_TOKENS_CSS, type DesktopSignInStatus } from "@repo/contracts";
+import {
+  BOARDS_SETTINGS_PLACE,
+  brandLine,
+  escapeHtml,
+  STANDALONE_PAGE_TOKENS_CSS,
+  type DesktopSignInStatus,
+} from "@repo/contracts";
+import { CORTEX_LOOK_CSS, cortexAbove, cortexSky } from "@repo/contracts/cortex-look";
+import { firstRunPicture, firstRunPictureCss } from "./firstRunPicture.logic.ts";
 
 // The app's own pages, shown in the window in place of a board it can't show (docs/features/desktop.md#the-apps-own-pages).
 // They run no script: each button is a link to `SHELL_ACTION_ORIGIN`, which the window never loads. main.ts catches the
@@ -102,8 +110,6 @@ export type ShellPage =
   | { kind: "cortex-starting" }
   /** This computer's Cortex didn't start, or stopped. */
   | { kind: "cortex-stopped"; error: string | null; canRestart: boolean; canChoose: boolean };
-
-const escapeHtml = (text: string) => text.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
 
 interface Button {
   action: ShellAction;
@@ -344,80 +350,6 @@ function signInContent(page: Extract<ShellPage, { kind: "sign-in" }>, choose: Bu
 
 const link = (action: ShellAction) => `${SHELL_ACTION_ORIGIN}/${action}`;
 
-/**
- * The app's mark: the web favicon (`apps/web/public/favicons/a-card.svg`, which the build also rasterises for the window
- * and tray), inline as the page may load nothing. A test keeps it the same as the file.
- */
-export const LOGO_SVG =
-  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="7" fill="#16161b"/><path d="M8.5 25.5L16 6.5L23.5 25.5" fill="none" stroke="#a5b4fc" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/><rect x="10" y="16.5" width="12" height="4.6" rx="1.6" fill="#6366f1"/></svg>';
-
-/** Lucide's 24px outlines (ISC licence), for the diagram. */
-const DIAGRAM_ICONS = {
-  laptop:
-    '<path d="M18 5a2 2 0 0 1 2 2v8.526a2 2 0 0 0 .212.897l1.068 2.127a1 1 0 0 1-.9 1.45H3.62a1 1 0 0 1-.9-1.45l1.068-2.127A2 2 0 0 0 4 15.526V7a2 2 0 0 1 2-2z"/><path d="M20.054 15.987H3.946"/>',
-  folder:
-    '<path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>',
-  cloud: '<path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/>',
-  server:
-    '<rect width="20" height="8" x="2" y="2" rx="2" ry="2"/><rect width="20" height="8" x="2" y="14" rx="2" ry="2"/><line x1="6" x2="6.01" y1="6" y2="6"/><line x1="6" x2="6.01" y1="18" y2="18"/>',
-} as const;
-
-/** A box of the diagram: an icon, a name and what it does there. `faint` is what is left as it is. */
-function diagramNode(
-  y: number,
-  icon: keyof typeof DIAGRAM_ICONS,
-  name: string,
-  role: string,
-  { faint = false, main = false } = {},
-): string {
-  return `<g class="node${faint ? " faint" : ""}${main ? " main" : ""}" transform="translate(12 ${y})"><rect width="216" height="58" rx="10"/><g class="icon" transform="translate(16 17)">${DIAGRAM_ICONS[icon]}</g><text x="54" y="25" class="name">${escapeHtml(name)}</text><text x="54" y="43" class="role">${escapeHtml(role)}</text></g>`;
-}
-
-/** An arrow from the box above to the one below, with what goes along it; both ways for a server and its machine. */
-const diagramArrow = (label: string, { both = false } = {}): string =>
-  `<g class="arrow"><path d="M120 82v44"/><path d="M113 119l7 7 7-7"/>${both ? '<path d="M113 89l7-7 7 7"/>' : ""}<text x="134" y="108">${escapeHtml(label)}</text></g>`;
-
-/**
- * The first run's diagram, one for each choice: which the page shows follows the radio and the box by CSS, as the page
- * runs no script. Hidden from screen readers: each card's text says the same.
- */
-function firstRunDiagrams(oldBoard: boolean): string {
-  // `box` crops to the boxes drawn: with no boards from before, This computer alone.
-  const svg = (variant: string, body: string, box = "0 0 240 208") =>
-    `<svg class="diagram d-${variant}" viewBox="${box}" role="presentation">${body}</svg>`;
-  const here = (role: string) => diagramNode(138, "laptop", "This computer", role, { main: true });
-  return [
-    oldBoard
-      ? svg(
-          "bring",
-          diagramNode(12, "folder", "Your old boards", "Read, never changed") +
-            diagramArrow("brought in") +
-            here("Runs the server"),
-        )
-      : "",
-    svg(
-      "fresh",
-      (oldBoard
-        ? diagramNode(12, "folder", "Your old boards", "Left as it is", { faint: true }) +
-          '<g class="arrow faint"><path d="M120 82v44" stroke-dasharray="3 5"/><text x="134" y="108">not brought in</text></g>'
-        : "") + here("Runs the server, new board"),
-      oldBoard ? undefined : "0 126 240 82",
-    ),
-    svg(
-      "cloud",
-      diagramNode(12, "cloud", "Your cloud server", "Keeps the boards") +
-        diagramArrow("tasks", { both: true }) +
-        here("Runs tasks for it"),
-    ),
-    svg(
-      "elsewhere",
-      diagramNode(12, "server", "A server elsewhere", "On another machine") +
-        diagramArrow("tasks", { both: true }) +
-        here("Runs tasks for it"),
-    ),
-  ].join("");
-}
-
 /** The first run's form: a radio card for each place, This computer's box, and Continue, submitted to `choose`. */
 function firstRunForm(choices: readonly Choice[], buttons: readonly Button[]): string {
   const cards = choices
@@ -443,12 +375,10 @@ function firstRunForm(choices: readonly Choice[], buttons: readonly Button[]): s
   return `<form class="first-run" action="${link("choose")}" method="get"><fieldset><legend class="sr-only">Where the server runs</legend>${cards}</fieldset><div class="actions"><button class="button primary" type="submit">Continue</button>${back}</div></form>`;
 }
 
-/** The first run's CSS: two columns, the diagram for what is chosen, and the cards. */
+/** The first run's CSS: two columns, the cards and the picture (firstRunPicture.logic.ts). */
 const FIRST_RUN_CSS = `
 main.wide{width:min(50rem,calc(100vw - 2rem));padding:2rem}
-.brand{display:flex;align-items:center;gap:.6rem;margin:0 0 1.5rem;font-weight:650;font-size:1rem;letter-spacing:-.01em}
-.brand svg{width:1.9rem;height:1.9rem;flex:none;border-radius:.45rem;box-shadow:0 0 0 1px var(--border),0 1px 2px rgb(0 0 0 / .15)}
-.first-run-grid{display:grid;grid-template-columns:minmax(0,1fr) 15.5rem;gap:2rem;align-items:start}
+.first-run-grid{display:grid;grid-template-columns:minmax(0,1fr) 15.5rem;gap:2rem}
 .first-run-grid h1{font-size:1.35rem;margin:0 0 .35rem}
 fieldset{border:0;margin:0 0 1.25rem;padding:0;display:grid;gap:.6rem}
 .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
@@ -471,27 +401,8 @@ fieldset{border:0;margin:0 0 1.25rem;padding:0;display:grid;gap:.6rem}
 .choice:not(:has(.pick input:checked)) .bring{display:none}
 .actions{display:flex;gap:.5rem}
 .actions .button{width:auto;margin:0;padding-inline:1.4rem}
-.illustration{margin:0;padding:1rem .5rem;border-radius:.75rem;background:var(--canvas);border:1px solid var(--border)}
-.diagram{display:none;width:100%;height:auto}
-main:has(#place-this-computer:checked):has(#bring:checked) .d-bring,
-main:has(#place-this-computer:checked):not(:has(#bring:checked)) .d-fresh,
-main:has(#place-cloud:checked) .d-cloud,
-main:has(#place-elsewhere:checked) .d-elsewhere{display:block;animation:appear .2s ease-out}
-.diagram .node rect{fill:var(--surface);stroke:var(--input)}
-.diagram .node.main rect{stroke:var(--accent);stroke-width:1.5}
-.diagram .node.faint{opacity:.45}
-.diagram .node.faint rect{stroke-dasharray:4 3}
-.diagram .icon{fill:none;stroke:var(--text-muted);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
-.diagram .node.main .icon{stroke:var(--accent)}
-.diagram text{font:12px system-ui,sans-serif;fill:var(--text-muted)}
-.diagram .name{font-weight:600;font-size:13px;fill:var(--text)}
-.diagram .arrow path{fill:none;stroke:var(--accent);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
-.diagram .arrow text{font-size:11.5px}
-.diagram .arrow.faint{opacity:.55}
-.diagram .arrow.faint path{stroke:var(--text-muted)}
-@keyframes appear{from{opacity:0;transform:translateY(4px)}}
-@media (max-width:44rem){.first-run-grid{grid-template-columns:1fr}.illustration{width:100%;max-width:17rem;justify-self:center;box-sizing:border-box}}
-@media (prefers-reduced-motion:reduce){.choice{transition:none}.diagram{animation:none!important}}`;
+@media (max-width:44rem){.first-run-grid{grid-template-columns:1fr}}
+@media (prefers-reduced-motion:reduce){.choice{transition:none}}`;
 
 /** A whole page, as a `data:` URL the window loads. Its look follows the shell's light or dark theme. */
 export function shellPageUrl(page: ShellPage, productName: string): string {
@@ -510,21 +421,23 @@ export function shellPageUrl(page: ShellPage, productName: string): string {
 ${text ? `<p>${escapeHtml(text)}</p>` : ""}${notice ? `<div class="notice" role="status">${escapeHtml(notice)}</div>` : ""}`;
   const body =
     choices && page.kind === "first-run"
-      ? `<main class="wide"><div class="brand">${LOGO_SVG}<span>${escapeHtml(productName)}</span></div><div class="first-run-grid"><div>${heading}${firstRunForm(choices, buttons)}</div><figure class="illustration" aria-hidden="true">${firstRunDiagrams(page.oldBoard !== null)}</figure></div></main>`
-      : `<main>${heading}${addressForm}${detail ? `<pre>${escapeHtml(detail)}</pre>` : ""}${actions}</main>`;
+      ? `<main class="wide">${brandLine(productName)}<div class="first-run-grid"><div>${heading}${firstRunForm(choices, buttons)}</div><figure class="illustration" aria-hidden="true">${firstRunPicture(page.oldBoard !== null)}</figure></div></main>`
+      : `<main>${cortexAbove()}${brandLine(productName)}${heading}${addressForm}${detail ? `<pre>${escapeHtml(detail)}</pre>` : ""}${actions}</main>`;
   const html = `<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; form-action ${SHELL_ACTION_ORIGIN}">
 <meta name="viewport" content="width=device-width, initial-scale=1"><title>${escapeHtml(`${title} · ${productName}`)}</title>
 <style>
 ${STANDALONE_PAGE_TOKENS_CSS}
-body{margin:0;min-height:100vh;display:grid;place-items:center;font:15px/1.5 system-ui,sans-serif;background:var(--canvas);color:var(--text)}
+${CORTEX_LOOK_CSS}
+body{margin:0;min-height:100vh;display:grid;place-items:center;font:15px/1.5 system-ui,sans-serif;color:var(--text)}
 header{position:fixed;inset:0 0 auto 0;height:40px;-webkit-app-region:drag}
-main{box-sizing:border-box;width:min(26rem,calc(100vw - 2rem));margin:3.5rem 0 1.5rem;padding:1.75rem;border-radius:.75rem;background:var(--surface);border:1px solid var(--border)}
+main{box-sizing:border-box;width:min(26rem,calc(100vw - 2rem));margin-block:3.5rem 1.5rem;padding:1.75rem;border-radius:.75rem;background:var(--surface);border:1px solid var(--border)}
 h1{margin:0 0 .5rem;font-size:1.15rem;display:flex;align-items:center;gap:.6rem}
 p{margin:0 0 1.25rem;color:var(--text-muted)}
 pre{margin:0 0 1.25rem;padding:.6rem .75rem;border-radius:.5rem;background:var(--muted);font:12px/1.45 ui-monospace,monospace;white-space:pre-wrap;word-break:break-word;max-height:10rem;overflow:auto}
 .notice{margin:0 0 1.25rem;padding:.7rem .85rem;border-radius:.5rem;background:light-dark(#fff8e6,#2b2414);border:1px solid light-dark(#f1dca4,#4a3d1c);color:inherit;font-size:.9rem}
 a.button,button.button{display:block;box-sizing:border-box;width:100%;margin:0 0 .5rem;padding:.55rem 1rem;border-radius:.5rem;border:1px solid var(--input);background:none;color:inherit;font:inherit;text-align:center;text-decoration:none;cursor:pointer}
+h1+a.button{margin-top:1.25rem}
 a.button:hover,button.button:hover{background:var(--muted)}
 a.primary,a.primary:hover,button.primary,button.primary:hover{background:var(--message-action);color:var(--message-action-foreground);border-color:transparent}
 button:disabled{opacity:.6;cursor:default}
@@ -537,7 +450,7 @@ input[type=text]{box-sizing:border-box;width:100%;margin:0 0 .75rem;padding:.55r
 :focus-visible{outline:2px solid var(--focus);outline-offset:2px}
 .spinner{width:1rem;height:1rem;border-radius:50%;border:2px solid var(--input);border-top-color:var(--text);animation:spin 1s linear infinite}
 @keyframes spin{to{transform:rotate(1turn)}}
-@media (prefers-reduced-motion:reduce){.spinner{animation:none}}${page.kind === "first-run" ? FIRST_RUN_CSS : ""}
-</style></head><body><header></header>${body}</body></html>`;
+@media (prefers-reduced-motion:reduce){.spinner{animation:none}}${page.kind === "first-run" ? FIRST_RUN_CSS + firstRunPictureCss(page.oldBoard !== null) : ""}
+</style></head><body>${cortexSky()}<header></header>${body}</body></html>`;
   return `data:text/html;charset=utf-8,${encodeURIComponent(html)}`;
 }
