@@ -452,6 +452,11 @@ export interface RunnerResult extends RunPatch {
    * board stores them as the run's usage (token-usage.md#on-a-connected-machine). Never part of the run's record.
    */
   usage?: readonly RunModelUsage[];
+  /**
+   * The full name of the model the agent said it ran on (`claude-opus-5-5` where `opus` was asked for); null or absent
+   * when it didn't say. Read from `usage` before that is dropped.
+   */
+  usedModel?: string | null;
 }
 
 /**

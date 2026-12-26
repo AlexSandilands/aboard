@@ -37,6 +37,8 @@ import {
   runOnOptions,
   runOnPick,
   runsOnMachines,
+  setUpProblem,
+  setUpReason,
   OTHER_MACHINES_FOLDER,
   withFolder,
   withoutPlace,
@@ -625,6 +627,24 @@ describe("stripShowsMachine", () => {
       offline: false,
     } as const;
     expect(stripShowsMachine(held, false)).toBe(true);
+  });
+});
+
+describe("Set up from the menu", () => {
+  it("keeps only a reason of its own beside the button", () => {
+    expect(setUpReason("Set up…")).toBeNull();
+    expect(setUpReason("~/old/app isn't there any more · Set up…")).toBe("~/old/app isn't there any more");
+  });
+
+  it("tells still asking, couldn't ask and nothing there apart", () => {
+    expect(setUpProblem({ data: undefined, error: null }, "engine", "Shop")).toEqual({ error: null, missing: null });
+    expect(setUpProblem({ data: undefined, error: new Error("Timed out") }, "engine", "Shop")).toEqual({
+      error: "Timed out",
+      missing: null,
+    });
+    const blocked = { data: { blocked: "Update it first" }, error: null };
+    expect(setUpProblem(blocked, "engine", "Shop").missing).toBe("Update it first");
+    expect(setUpProblem({ data: { blocked: null }, error: null }, "engine", "Shop").missing).toContain("Shop");
   });
 });
 

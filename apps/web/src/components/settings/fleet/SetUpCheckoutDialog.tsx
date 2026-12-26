@@ -1,6 +1,6 @@
 import type { Machine, MachineProjectView } from "@repo/contracts";
 import { CheckIcon, XIcon } from "lucide-react";
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useState, type ReactNode } from "react";
 import { Button } from "~/components/ui/button";
 import {
   Dialog,
@@ -63,17 +63,7 @@ function CheckLine({ ok, text, pending }: { ok: boolean | null; text: string; pe
   );
 }
 
-/**
- * Set up a project on a machine (ADR 0019): use a folder that is already a clone of its repository there, checked on
- * the machine as it is typed, or have the machine clone it into a folder the user names.
- */
-export function SetUpCheckoutDialog({
-  machine,
-  view,
-  then,
-  onSetUp,
-  onClose,
-}: {
+interface SetUpCheckoutProps {
   machine: Machine;
   view: MachineProjectView;
   /** What happens once it is set up, for a dialog opened to choose the machine (Run on). */
@@ -81,7 +71,92 @@ export function SetUpCheckoutDialog({
   /** Called once the folder is set (`used`), or the clone has started (`cloning`); before `onClose`. */
   onSetUp?: (how: "used" | "cloning") => void;
   onClose: () => void;
+}
+
+/** The window Set up is in, for whichever of its contents is shown. */
+export function SetUpDialog({ onClose, children }: { onClose: () => void; children: ReactNode }) {
+  return (
+    <Dialog open onOpenChange={(next) => !next && onClose()}>
+      <DialogPopup className="max-w-lg">{children}</DialogPopup>
+    </Dialog>
+  );
+}
+
+export function SetUpCheckoutDialog(props: SetUpCheckoutProps) {
+  return (
+    <SetUpDialog onClose={props.onClose}>
+      <SetUpCheckout {...props} />
+    </SetUpDialog>
+  );
+}
+
+/**
+ * Set up before the machine's word on the project is there: still asking, couldn't ask (`error`), or asked and the
+ * machine doesn't have the project to set up (`missing` says why).
+ */
+export function SetUpWaiting({
+  machine,
+  projectTitle,
+  error,
+  missing,
+  retrying,
+  onRetry,
+  onClose,
+}: {
+  machine: Machine;
+  projectTitle: string;
+  error: string | null;
+  missing: string | null;
+  retrying: boolean;
+  onRetry: () => void;
+  onClose: () => void;
 }) {
+  const problem = error ?? missing;
+  return (
+    <>
+      <DialogHeader>
+        <DialogTitle>
+          Set up {projectTitle} on {machine.name}
+        </DialogTitle>
+        <DialogDescription>Agents on {machine.name} need a folder there to work in.</DialogDescription>
+      </DialogHeader>
+      <DialogPanel className="text-sm">
+        {problem === null ? (
+          <p role="status" className="flex items-center gap-2 text-muted-foreground">
+            <Spinner className="size-4 shrink-0" />
+            Asking {machine.name} about its projects…
+          </p>
+        ) : error !== null ? (
+          <Callout tone="error">
+            <p role="alert" className="break-words">
+              Couldn't read {machine.name}'s projects. {asSentence(error)}
+            </p>
+          </Callout>
+        ) : (
+          <p role="status" className="break-words text-muted-foreground">
+            {asSentence(problem)}
+          </p>
+        )}
+      </DialogPanel>
+      <DialogFooter>
+        <Button variant="ghost" onClick={onClose}>
+          {problem === null ? "Cancel" : "Close"}
+        </Button>
+        {problem === null ? null : (
+          <Button disabled={retrying} onClick={onRetry}>
+            {retrying ? "Trying…" : "Try again"}
+          </Button>
+        )}
+      </DialogFooter>
+    </>
+  );
+}
+
+/**
+ * Set up a project on a machine (ADR 0019): use a folder that is already a clone of its repository there, checked on
+ * the machine as it is typed, or have the machine clone it into a folder the user names.
+ */
+export function SetUpCheckout({ machine, view, then, onSetUp, onClose }: SetUpCheckoutProps) {
   const [mode, setMode] = useState<Mode>("use");
   // The machine's own folders, listed by it: Cortex has none of the user's to show.
   const [browsing, setBrowsing] = useState(false);
@@ -131,179 +206,171 @@ export function SetUpCheckoutDialog({
   };
 
   return (
-    <Dialog open onOpenChange={(next) => !next && onClose()}>
-      <DialogPopup className="max-w-lg">
-        <DialogHeader>
-          <DialogTitle>
-            Set up {view.title} on {machine.name}
-          </DialogTitle>
-          <DialogDescription>
-            Agents on {machine.name} work in this folder's worktrees, and in the folder itself for scripts and current
-            checkout sessions. It must be a clone of {view.remote}.
-          </DialogDescription>
-          {then ? <p className="rounded-md bg-accent/60 px-2.5 py-1.5 text-xs text-foreground/85">{then}</p> : null}
-        </DialogHeader>
-        <DialogPanel className="flex flex-col gap-4 text-sm">
-          <ToggleGroup
-            aria-label="How to set it up"
-            value={[mode]}
-            onValueChange={(next) => {
-              if (next[0] === "use" || next[0] === "clone") setMode(next[0]);
-            }}
-          >
-            <Toggle value="use">Use a folder</Toggle>
-            <Toggle value="clone">Clone into a folder</Toggle>
-          </ToggleGroup>
+    <>
+      <DialogHeader>
+        <DialogTitle>
+          Set up {view.title} on {machine.name}
+        </DialogTitle>
+        <DialogDescription>
+          Agents on {machine.name} work in this folder's worktrees, and in the folder itself for scripts and current
+          checkout sessions. It must be a clone of {view.remote}.
+        </DialogDescription>
+        {then ? <p className="rounded-md bg-accent/60 px-2.5 py-1.5 text-xs text-foreground/85">{then}</p> : null}
+      </DialogHeader>
+      <DialogPanel className="flex flex-col gap-4 text-sm">
+        <ToggleGroup
+          aria-label="How to set it up"
+          value={[mode]}
+          onValueChange={(next) => {
+            if (next[0] === "use" || next[0] === "clone") setMode(next[0]);
+          }}
+        >
+          <Toggle value="use">Use a folder</Toggle>
+          <Toggle value="clone">Clone into a folder</Toggle>
+        </ToggleGroup>
 
-          {mode === "use" ? (
-            <div className="flex flex-col gap-2">
-              <div className="flex min-w-0 flex-col gap-1">
-                <label htmlFor={pathId} className="text-xs font-medium text-foreground/80">
-                  Folder on {machine.name}
-                </label>
-                <div className="flex min-w-0 gap-2">
-                  <Input
-                    id={pathId}
-                    size="sm"
-                    className="min-w-0 flex-1 font-mono"
-                    placeholder="~/code/app"
-                    spellCheck={false}
-                    autoComplete="off"
-                    autoFocus
-                    value={path}
-                    onChange={(e) => setPath(e.target.value)}
-                    onKeyDown={(e) => e.key === "Enter" && submit()}
-                  />
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    disabled={machine.connection !== "connected"}
-                    onClick={() => setBrowsing((open) => !open)}
-                  >
-                    Browse…
-                  </Button>
-                </div>
-              </div>
-              {browsing ? (
-                <FolderBrowser
-                  machineId={machine.id}
-                  machineName={machine.name}
-                  start={path}
-                  onPick={(picked) => {
-                    setPath(picked);
-                    setBrowsing(false);
-                  }}
-                  onCancel={() => setBrowsing(false)}
-                />
-              ) : null}
-              <div className="flex flex-wrap items-center gap-1.5">
-                <span className="text-xs text-muted-foreground">
-                  {suggestions.isPending
-                    ? `Looking for clones on ${machine.name}…`
-                    : found.length > 0
-                      ? `Found on ${machine.name}:`
-                      : `No clone of ${view.remote} found in ${machine.name}'s home folder.`}
-                </span>
-                {found.map((folder) => (
-                  <button
-                    key={folder}
-                    type="button"
-                    onClick={() => setPath(folder)}
-                    className={cn(
-                      "rounded-full bg-muted px-2 py-0.5 font-mono text-[11px] text-foreground/80 outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring",
-                      folder === path.trim() && "bg-accent text-foreground",
-                    )}
-                  >
-                    {folder}
-                  </button>
-                ))}
-              </div>
-              {path.trim() === "" ? null : checked ? (
-                <CheckLine
-                  ok={checked.ok}
-                  text={
-                    checked.ok
-                      ? `A clone of ${view.remote}${checked.branch ? `, on ${checked.branch}` : ""}.`
-                      : asSentence(checked.error ?? "That folder can't be used")
-                  }
-                />
-              ) : check.error ? (
-                <CheckLine ok={false} text={asSentence(check.error.message)} />
-              ) : (
-                <CheckLine ok={null} pending text={`Checking on ${machine.name}…`} />
-              )}
-            </div>
-          ) : (
-            <div className="flex flex-col gap-3">
-              <div className="flex min-w-0 flex-col gap-1">
-                <label htmlFor={destId} className="text-xs font-medium text-foreground/80">
-                  Clone into
-                </label>
+        {mode === "use" ? (
+          <div className="flex flex-col gap-2">
+            <div className="flex min-w-0 flex-col gap-1">
+              <label htmlFor={pathId} className="text-xs font-medium text-foreground/80">
+                Folder on {machine.name}
+              </label>
+              <div className="flex min-w-0 gap-2">
                 <Input
-                  id={destId}
+                  id={pathId}
                   size="sm"
-                  className="font-mono"
+                  className="min-w-0 flex-1 font-mono"
+                  placeholder="~/code/app"
                   spellCheck={false}
                   autoComplete="off"
-                  value={dest}
-                  onChange={(e) => setDest(e.target.value)}
+                  autoFocus
+                  value={path}
+                  onChange={(e) => setPath(e.target.value)}
+                  onKeyDown={(e) => e.key === "Enter" && submit()}
                 />
-                <p className="text-xs text-muted-foreground">
-                  A new or empty folder. {machine.name} makes it and clones there with its own git login.
-                </p>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={machine.connection !== "connected"}
+                  onClick={() => setBrowsing((open) => !open)}
+                >
+                  Browse…
+                </Button>
               </div>
-              <fieldset className="flex min-w-0 flex-col gap-1.5">
-                <legend className="mb-1 text-xs font-medium text-foreground/80">Clone over</legend>
-                {view.cloneUrls.map((option) => {
-                  const note = cloneUrlNote(option, machine.name);
-                  return (
-                    <label key={option.url} className="flex min-w-0 items-center gap-2 text-xs">
-                      <input
-                        type="radio"
-                        name={`clone-url-${view.projectId}`}
-                        value={option.url}
-                        checked={url === option.url}
-                        onChange={() => setUrl(option.url)}
-                        className="accent-primary"
-                      />
-                      <span className="min-w-0 font-mono break-all">{option.url}</span>
-                      {note ? (
-                        <span
-                          className={cn(
-                            "shrink-0 text-[11px]",
-                            option.pushes ? "text-success-foreground" : "text-warning-foreground",
-                          )}
-                        >
-                          {note}
-                        </span>
-                      ) : null}
-                    </label>
-                  );
-                })}
-              </fieldset>
             </div>
-          )}
-          {error ? (
-            <Callout tone="error">
-              <p className="break-words">{asSentence(error)}</p>
-            </Callout>
-          ) : null}
-        </DialogPanel>
-        <DialogFooter>
-          <Button variant="ghost" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button disabled={busy || (mode === "use" ? !checked?.ok : !dest.trim() || !url)} onClick={submit}>
-            {mode === "use"
-              ? save.isPending
-                ? "Saving…"
-                : "Use this folder"
-              : clone.isPending
-                ? "Starting…"
-                : "Clone"}
-          </Button>
-        </DialogFooter>
-      </DialogPopup>
-    </Dialog>
+            {browsing ? (
+              <FolderBrowser
+                machineId={machine.id}
+                machineName={machine.name}
+                start={path}
+                onPick={(picked) => {
+                  setPath(picked);
+                  setBrowsing(false);
+                }}
+                onCancel={() => setBrowsing(false)}
+              />
+            ) : null}
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-xs text-muted-foreground">
+                {suggestions.isPending
+                  ? `Looking for clones on ${machine.name}…`
+                  : found.length > 0
+                    ? `Found on ${machine.name}:`
+                    : `No clone of ${view.remote} found in ${machine.name}'s home folder.`}
+              </span>
+              {found.map((folder) => (
+                <button
+                  key={folder}
+                  type="button"
+                  onClick={() => setPath(folder)}
+                  className={cn(
+                    "rounded-full bg-muted px-2 py-0.5 font-mono text-[11px] text-foreground/80 outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring",
+                    folder === path.trim() && "bg-accent text-foreground",
+                  )}
+                >
+                  {folder}
+                </button>
+              ))}
+            </div>
+            {path.trim() === "" ? null : checked ? (
+              <CheckLine
+                ok={checked.ok}
+                text={
+                  checked.ok
+                    ? `A clone of ${view.remote}${checked.branch ? `, on ${checked.branch}` : ""}.`
+                    : asSentence(checked.error ?? "That folder can't be used")
+                }
+              />
+            ) : check.error ? (
+              <CheckLine ok={false} text={asSentence(check.error.message)} />
+            ) : (
+              <CheckLine ok={null} pending text={`Checking on ${machine.name}…`} />
+            )}
+          </div>
+        ) : (
+          <div className="flex flex-col gap-3">
+            <div className="flex min-w-0 flex-col gap-1">
+              <label htmlFor={destId} className="text-xs font-medium text-foreground/80">
+                Clone into
+              </label>
+              <Input
+                id={destId}
+                size="sm"
+                className="font-mono"
+                spellCheck={false}
+                autoComplete="off"
+                value={dest}
+                onChange={(e) => setDest(e.target.value)}
+              />
+              <p className="text-xs text-muted-foreground">
+                A new or empty folder. {machine.name} makes it and clones there with its own git login.
+              </p>
+            </div>
+            <fieldset className="flex min-w-0 flex-col gap-1.5">
+              <legend className="mb-1 text-xs font-medium text-foreground/80">Clone over</legend>
+              {view.cloneUrls.map((option) => {
+                const note = cloneUrlNote(option, machine.name);
+                return (
+                  <label key={option.url} className="flex min-w-0 items-center gap-2 text-xs">
+                    <input
+                      type="radio"
+                      name={`clone-url-${view.projectId}`}
+                      value={option.url}
+                      checked={url === option.url}
+                      onChange={() => setUrl(option.url)}
+                      className="accent-primary"
+                    />
+                    <span className="min-w-0 font-mono break-all">{option.url}</span>
+                    {note ? (
+                      <span
+                        className={cn(
+                          "shrink-0 text-[11px]",
+                          option.pushes ? "text-success-foreground" : "text-warning-foreground",
+                        )}
+                      >
+                        {note}
+                      </span>
+                    ) : null}
+                  </label>
+                );
+              })}
+            </fieldset>
+          </div>
+        )}
+        {error ? (
+          <Callout tone="error">
+            <p className="break-words">{asSentence(error)}</p>
+          </Callout>
+        ) : null}
+      </DialogPanel>
+      <DialogFooter>
+        <Button variant="ghost" onClick={onClose}>
+          Cancel
+        </Button>
+        <Button disabled={busy || (mode === "use" ? !checked?.ok : !dest.trim() || !url)} onClick={submit}>
+          {mode === "use" ? (save.isPending ? "Saving…" : "Use this folder") : clone.isPending ? "Starting…" : "Clone"}
+        </Button>
+      </DialogFooter>
+    </>
   );
 }

@@ -12,6 +12,22 @@ export interface RunModelUsage {
 }
 
 /**
+ * The full name of the model a run was asked to use, from the ones its output lists: `claude-opus-5-5` for `opus`. A run
+ * lists the small models it used on the side too, so only one that carries the asked name counts. Null when none does,
+ * or several do: a full name is never guessed.
+ */
+export function usedModel(asked: string | null | undefined, usage: readonly { model: string | null }[]): string | null {
+  // `opus[1m]` is opus with a longer context.
+  const bare = (name: string) => name.toLowerCase().replace(/\[[^\]]*\]$/, "");
+  if (!asked) return null;
+  const names = [...new Set(usage.flatMap((u) => (u.model ? [u.model] : [])))];
+  const exact = names.find((name) => bare(name) === bare(asked));
+  if (exact) return exact;
+  const matching = names.filter((name) => `-${bare(name)}-`.includes(`-${bare(asked)}-`));
+  return matching.length === 1 ? matching[0]! : null;
+}
+
+/**
  * Claude Code's `--output-format json` result: `modelUsage` per model (a run can use a second model for subagents
  * or tools). Its cache writes aren't split by lifetime there; the top-level `usage` has the split, so a one-model run
  * takes it from there.

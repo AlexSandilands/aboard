@@ -158,7 +158,10 @@ export function githubOutcomeNote(outcome: GithubAppOutcome): { tone: "success" 
   switch (outcome) {
     case "connected":
     case "installed":
-      return { tone: "success", text: "GitHub is connected. Which repositories the app reaches is listed below." };
+      return {
+        tone: "success",
+        text: "GitHub is connected. The repositories the app reaches are listed below. GitHub leaves its logo for you to add, below too.",
+      };
     case "expired":
       return {
         tone: "error",

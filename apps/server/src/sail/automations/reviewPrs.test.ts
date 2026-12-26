@@ -96,6 +96,7 @@ function setup(opts: { baseMergeCheck?: BaseMergeCheck } = {}) {
   let issues: PrReviewIssue[] = [];
   let answer: ((request: RunnerRequest) => unknown) | null = null;
   let hold: Promise<void> | null = null;
+  let usedModel: string | null = null;
   let postError: string | Error | null = null;
   let runnerError: Error | null = null;
   /** The PR's head on GitHub right now: what the snapshot says, as in the real integration. */
@@ -127,7 +128,7 @@ function setup(opts: { baseMergeCheck?: BaseMergeCheck } = {}) {
       if (runnerError) throw runnerError;
       if (hold) await hold;
       const output = answer ? answer(request) : { summary: "Looks reasonable.", issues };
-      return { runner: "headless", result: null, output };
+      return { runner: "headless", result: null, output, ...(usedModel ? { usedModel } : {}) };
     },
   };
   const resolved: string[] = [];
@@ -229,6 +230,7 @@ function setup(opts: { baseMergeCheck?: BaseMergeCheck } = {}) {
     holdRunner: (promise: Promise<void> | null) => {
       hold = promise;
     },
+    setUsedModel: (model: string | null) => (usedModel = model),
     failPost: (message: string | Error | null) => (postError = message),
     failRunner: (error: Error | null) => (runnerError = error),
     setLive: (sha: string | null) => {
@@ -1868,6 +1870,19 @@ describe("review PRs: several reviewers", () => {
   };
   const isCodex = (request: RunnerRequest) =>
     (request.options.modelChoice as { provider?: string } | undefined)?.provider === "codex";
+
+  it("names the model the agent said it ran on in full, and the asked one when it didn't say", async () => {
+    const { posts, setPr, pass, turnOn, runs, answerWith, setUsedModel } = setup();
+    turnOn({ reviewers: [{ id: "claude", model: CLAUDE, rounds: null }] });
+    answerWith(() => ({ summary: "ok", issues: [issue("major")] }));
+    setUsedModel("claude-opus-5-5");
+    setPr();
+    await pass();
+    const { body, comments } = posts[0]!.input;
+    expect(body.split("\n")[0]).toBe(`${prReviewHeader()} · Claude Code · claude-opus-5-5`);
+    expect(comments[0]!.body.startsWith(`${prReviewMarker()} · Claude Code · claude-opus-5-5 · major`)).toBe(true);
+    expect(reviewOf(runs()[0]!)?.reviewer).toMatchObject({ provider: "claude-code", model: "claude-opus-5-5" });
+  });
 
   it("runs each reviewer on its own model, posts a review named after it, and hands over once both are done", async () => {
     const { requests, posts, setPr, pass, turnOn, runs, notes, answerWith, engineSettings } = setup();

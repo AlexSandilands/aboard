@@ -25,7 +25,7 @@ import {
 import { useState, type ReactNode } from "react";
 import { ComposerControl } from "~/components/handoff/T3LaunchPickers";
 import { MACHINE_FILL, MACHINE_INK } from "~/components/sessions/machineTone";
-import { Button } from "~/components/ui/button";
+import { Button, buttonVariants } from "~/components/ui/button";
 import { Menu, MenuGroup, MenuGroupLabel, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "~/components/ui/menu";
 import { Popover, PopoverPopup, PopoverTrigger } from "~/components/ui/popover";
 import { Spinner } from "~/components/ui/spinner";
@@ -60,6 +60,7 @@ import {
   runOnGroups,
   runOnOptions,
   runOnPick,
+  setUpReason,
   sinceText,
   stripShowsMachine,
   machineNumberParts,
@@ -156,47 +157,57 @@ export function RunOnItems({
         <MenuGroup key={group.label ?? "run-on"}>
           {i > 0 ? <MenuSeparator /> : null}
           {(group.label ?? label) ? <MenuGroupLabel>{group.label ?? label}</MenuGroupLabel> : null}
-          {group.options.map((option) => (
-            <MenuItem
-              key={option.value ?? "default"}
-              disabled={option.disabled && option.value !== value}
-              onClick={() => onPick(option)}
-              className="items-start"
-            >
-              <OptionIcon option={option} selected={option.value === value} />
-              <span className="flex min-w-0 flex-col">
-                <span className="flex items-center gap-1.5">
-                  {option.label}
-                  {option.machine ? (
+          {group.options.map((option) => {
+            const detail = option.needsSetUp ? setUpReason(option.detail) : option.detail;
+            return (
+              <MenuItem
+                key={option.value ?? "default"}
+                disabled={option.disabled && option.value !== value}
+                onClick={() => onPick(option)}
+                className="items-start"
+              >
+                <OptionIcon option={option} selected={option.value === value} />
+                <span className="flex min-w-0 flex-col">
+                  <span className="flex items-center gap-1.5">
+                    {option.label}
+                    {option.machine ? (
+                      <span
+                        aria-hidden
+                        className={cn(
+                          "size-1.5 rounded-full",
+                          option.disabled || option.group === "offline"
+                            ? "bg-muted-foreground/50"
+                            : option.group === "ready"
+                              ? "bg-success"
+                              : "bg-warning",
+                        )}
+                      />
+                    ) : null}
+                  </span>
+                  {detail ? (
                     <span
-                      aria-hidden
                       className={cn(
-                        "size-1.5 rounded-full",
-                        option.disabled || option.group === "offline"
-                          ? "bg-muted-foreground/50"
-                          : option.group === "ready"
-                            ? "bg-success"
-                            : "bg-warning",
+                        "text-xs text-muted-foreground",
+                        // A folder may break anywhere; words don't.
+                        option.group === "ready" && option.state?.state === "ready" && option.state.folder
+                          ? "font-mono text-[11px] break-all"
+                          : "wrap-break-word",
                       )}
-                    />
+                    >
+                      {detail}
+                    </span>
                   ) : null}
+                  {option.note ? <span className="text-xs text-foreground/75">{option.note}</span> : null}
                 </span>
-                <span
-                  className={cn(
-                    "text-xs",
-                    option.needsSetUp ? "text-warning-foreground" : "text-muted-foreground",
-                    // A folder may break anywhere; words don't.
-                    option.group === "ready" && option.state?.state === "ready" && option.state.folder
-                      ? "font-mono text-[11px] break-all"
-                      : "wrap-break-word",
-                  )}
-                >
-                  {option.detail}
-                </span>
-                {option.note ? <span className="text-xs text-foreground/75">{option.note}</span> : null}
-              </span>
-            </MenuItem>
-          ))}
+                {option.needsSetUp ? (
+                  // Looks like the button it acts as; the whole row is what is clicked, so it isn't one itself.
+                  <span className={buttonVariants({ variant: "warning-outline", size: "micro", className: "ms-auto" })}>
+                    Set up…
+                  </span>
+                ) : null}
+              </MenuItem>
+            );
+          })}
         </MenuGroup>
       ))}
     </>
