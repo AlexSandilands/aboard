@@ -38,7 +38,9 @@ export async function connectForm(res: Response): Promise<GithubAppStart> {
  * `api`: what answers the API itself once the token checks out (createFakeGithub's fetch, say); `onGraphql` answers
  * GraphQL without it.
  */
-export function createFakeGithubApp(opts: { slug?: string; owner?: string; now?: () => number; api?: FetchFn } = {}) {
+export function createFakeGithubApp(
+  opts: { slug?: string; owner?: string; ownerType?: "User" | "Organization"; now?: () => number; api?: FetchFn } = {},
+) {
   const api = opts.api ?? null;
   const now = opts.now ?? Date.now;
   const pem = newAppKey();
@@ -94,6 +96,10 @@ export function createFakeGithubApp(opts: { slug?: string; owner?: string; now?:
         },
         201,
       );
+    }
+    if (path === "/app" && method === "GET") {
+      if (!validJwt(auth)) return json({ message: "Bad credentials" }, 401);
+      return json({ id: app.id, slug: app.slug, owner: { login: app.owner, type: opts.ownerType ?? "User" } });
     }
     if (path === "/app/installations" && method === "GET") {
       if (!validJwt(auth)) return json({ message: "Bad credentials" }, 401);

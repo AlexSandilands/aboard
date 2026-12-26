@@ -228,20 +228,21 @@ export function useDismissMachineFix() {
 }
 
 /** Clones of the project found on the machine. Apart from the machines key: the machine walks its home folder for it. */
-export function useMachineFolderSuggestions(machineId: string, projectId: string) {
+export function useMachineFolderSuggestions(machineId: string, projectId: string, enabled: boolean) {
   return useQuery({
     queryKey: ["machineFolderSuggestions", machineId, projectId],
     queryFn: ({ signal }) =>
       api<MachineFolderSuggestions>(`/api/fleet/${enc(machineId)}/projects/${enc(projectId)}/suggestions`, {
         signal,
       }),
+    enabled,
     staleTime: 60_000,
     retry: false,
   });
 }
 
 /** What the machine makes of a folder typed for the project, as the user types (the caller debounces `path`). */
-export function useMachineFolderCheck(machineId: string, projectId: string, path: string) {
+export function useMachineFolderCheck(machineId: string, projectId: string, path: string, enabled: boolean) {
   return useQuery({
     queryKey: ["machineFolderCheck", machineId, projectId, path],
     queryFn: ({ signal }) =>
@@ -250,7 +251,7 @@ export function useMachineFolderCheck(machineId: string, projectId: string, path
         body: { path },
         signal,
       }),
-    enabled: path.trim() !== "",
+    enabled: enabled && path.trim() !== "",
     staleTime: 5_000,
     retry: false,
     placeholderData: keepPreviousData,
