@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { openDatabase } from "../db/database.ts";
 import { openServerStore } from "./store.ts";
 import { addBoardTask, addUnsentChange, projectOnlyBoard, releasedRunner } from "../test/releasedRunner.ts";
+import { DISK_TEST_TIMEOUT } from "../test/timeouts.ts";
 import {
   FAILED,
   folderKind,
@@ -67,7 +68,7 @@ function database(
   db.close();
 }
 
-describe("what a folder holds", () => {
+describe("what a folder holds", { timeout: DISK_TEST_TIMEOUT }, () => {
   it("is empty when there is nothing, or no folder", () => {
     expect(folderKind(join(temp(), "none"))).toBe("empty");
     expect(folderKind(temp())).toBe("empty");

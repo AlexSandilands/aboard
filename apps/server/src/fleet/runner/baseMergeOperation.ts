@@ -12,7 +12,7 @@ import {
   type VerifyRun,
   verifyFilePath,
 } from "@repo/contracts";
-import { defaultRunGit, type RunGit } from "../../integrations/backup/backup.ts";
+import { defaultRunGit, stoppableGit, type RunGit } from "../../integrations/backup/backup.ts";
 import { classifyHeadMove, fetchForHeadMove } from "../../sail/headMove.ts";
 import { gateFetches, type RepoGate } from "../../sail/repoGate.ts";
 import { messageOf, type Logger } from "../../integrations/util.ts";
@@ -258,7 +258,7 @@ export function baseMergeCheckOperation(deps: {
       if (headMove.kind !== "base_merge_clean") return { headMove, ...none };
       // Trees, the verify file and the PR's changed files are read with the machine's git, not the operation's exec,
       // whose output is redacted and capped: a command line or a path must reach the check as git has it.
-      const read = defaultRunGit;
+      const read = stoppableGit(defaultRunGit, signal);
       const changed = (file: string) => ({ ...none, headMove, verifyChanged: true, verifyChangedFile: file });
       const baseRef = `refs/remotes/origin/${args.base}`;
       const [onBase, atHead] = await Promise.all(

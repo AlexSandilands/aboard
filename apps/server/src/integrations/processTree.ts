@@ -46,6 +46,15 @@ export function endProcess(pid: number, force: boolean): void {
 }
 
 /**
+ * Ends a program started without a group of its own (git). On Windows with its tree: the git on PATH there is often a
+ * small program that starts the real one, which would go on without it.
+ */
+export function endChild(child: ChildProcess): void {
+  if (process.platform === "win32") killTree(child);
+  else child.kill();
+}
+
+/**
  * Ends the process and everything it started: an agent's shells and test runs must not outlive a timeout. `force`
  * sends SIGKILL off Windows, for a tree that ignored the first attempt (taskkill /F is forced already).
  */

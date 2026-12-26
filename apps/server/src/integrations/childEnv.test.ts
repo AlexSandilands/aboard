@@ -1,10 +1,11 @@
-import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BRAND, brandEnv } from "@repo/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { folderGuardEnv } from "../sail/pushGuard.ts";
 import { RUN_TOKEN_ENV } from "../mcp/runTokens.ts";
+import { removeFolder } from "../test/removeFolder.ts";
 import { PROCESS_TEST_TIMEOUT } from "../test/timeouts.ts";
 import { childEnvironment } from "./childEnv.ts";
 import { runClaude } from "./agents/claudeCli.ts";
@@ -65,9 +66,9 @@ describe("processes started under a runner service", () => {
     vi.stubEnv(brandEnv("TOKEN"), "board-secret");
     vi.stubEnv("GIT_CONFIG_PARAMETERS", "'core.hooksPath=/parent/hooks'");
   });
-  afterEach(() => {
+  afterEach(async () => {
     vi.unstubAllEnvs();
-    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    await removeFolder(dir);
   });
 
   /** A stand-in CLI that prints its environment. */

@@ -65,7 +65,6 @@ import { AccessPicker, ComposerControl, WorkspaceMenu } from "./T3LaunchPickers"
 import { T3ModelPicker } from "~/components/models/T3ModelPicker";
 import { useMovePick, useRunOn, type MovePick } from "~/components/task/RunOn";
 import {
-  launchElsewhere,
   moveBlocker,
   moveStartBranch,
   moveStatus,
@@ -94,7 +93,7 @@ interface LaunchSubject {
   handoffName?: string;
   /** The task whose machine the strip offers to choose (fleet.md#choosing-the-machine). */
   runOnTask?: TaskSummary;
-  /** Where the task runs, for whether the thread can start here (launchElsewhere); absent for an epic. */
+  /** Where the task runs, for whether that machine can start the thread (sessionMachine); absent for an epic. */
   placement?: Placement;
   /** The task's number for the line that says a started task moves ("#7"); a fix PR has no runOnTask but still names its task. */
   taskNumber?: string;
@@ -377,8 +376,6 @@ function Composer({
     [subject, moveBranch],
   );
   const [planWithMe, setPlanWithMe] = useState(subject.initialPlan);
-  // Where the thread starts (fleet.md#choosing-the-machine): a Backlog task set to run on another machine is
-  // handed to it first; a Planned one is only planned here.
   const moveLine =
     move?.moveTo && subject.taskNumber
       ? moveStatus(
@@ -388,12 +385,7 @@ function Composer({
           move.fromName,
         )
       : null;
-  const placed = move?.offered
-    ? { blocker: moveBlocker(moveLine), status: moveLine }
-    : subject.placement
-      ? launchElsewhere(subject.placement, planWithMe)
-      : { blocker: null, status: null };
-  // A thread for a held task, or a Backlog task handed over at launch, starts in that machine's T3 Code, which must have
+  // A thread for a held task, or one handed over at launch, starts in that machine's T3 Code, which must have
   // the project's checkout there. When loading the options already failed with the machine's own refusal (and its
   // Retry), that says it: the strip doesn't repeat it. A move's thread starts on the machine picked.
   const sessionOn =
@@ -415,7 +407,7 @@ function Composer({
             detail: `${heldEntry.reason}.`,
           },
         }
-      : placed;
+      : { blocker: moveBlocker(moveLine), status: moveLine };
   const [prompt, setPrompt] = useState(() => promptFor(planWithMe));
   // The choices start from the options. The dialog may open on cached ones that a refresh then changes (the task's
   // model, say), so until the user picks something they follow the newest; after that a refresh never moves them.

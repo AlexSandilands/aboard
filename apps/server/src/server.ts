@@ -49,7 +49,7 @@ export interface RunningServer {
   url: string;
   /** Its app, for a call this process makes to it (a server move's, relayed by the runner it runs in). */
   fetch: BoardFetch;
-  /** Stops pollers, closes the HTTP server (dropping open SSE streams) and the databases. */
+  /** Stops pollers and a runner's operations, closes the HTTP server (dropping open SSE streams) and the databases. */
   close(): Promise<void>;
   /**
    * Registers what to do when a runner has updated itself and must be started again: the caller closes the server
@@ -204,9 +204,12 @@ export async function startServer(
     close() {
       const stop = () =>
         new Promise<void>((resolve) => {
+          // Taken now: what they started is waited for below, before the databases they read are closed.
+          const operations: Promise<void>[] = [];
           for (const { outward, integrations } of served.contexts()) {
             outward?.close();
             integrations.stop();
+            operations.push(integrations.runnerHost.jobs.close());
           }
           served.endConnections?.();
           removeServerFile(runtime.homeDir);
@@ -218,7 +221,7 @@ export async function startServer(
               listener.closeAllConnections();
             });
           void (async () => {
-            await Promise.all([closed(server), ...(forServe ? [closed(forServe)] : [])]);
+            await Promise.all([closed(server), ...(forServe ? [closed(forServe)] : []), ...operations]);
             served.close();
             resolve();
           })();

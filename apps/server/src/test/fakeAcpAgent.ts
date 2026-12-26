@@ -1,4 +1,4 @@
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { serve } from "@hono/node-server";
@@ -8,6 +8,7 @@ import type { AppContext } from "../app.ts";
 import type { RunToolsMinter } from "../integrations/agents/headlessExecutor.ts";
 import { registerRunMcp, RUN_TOOLS_PATH } from "../mcp/runTools.ts";
 import { createRunTokens, type RunTokens } from "../mcp/runTokens.ts";
+import { removeFolder } from "./removeFolder.ts";
 
 // A fake Agent Client Protocol agent for tests (noRealClis forbids the real `agy`): a Node script that speaks ACP on
 // stdio the way agy 1.5.21 does in integrations/fixtures/antigravity/acp-*.jsonl, driven by a plan in its environment
@@ -158,7 +159,7 @@ process.stdin.on("data", async (d) => {
 `;
 
 /** Writes the fake agent to a temp folder; returns its path (a shim on Windows) and a cleanup. */
-export function writeFakeAcpAgent(): { cli: string; dir: string; cleanup: () => void } {
+export function writeFakeAcpAgent(): { cli: string; dir: string; cleanup: () => Promise<void> } {
   const dir = mkdtempSync(join(tmpdir(), `${BRAND.id}-fake-acp-`));
   const script = join(dir, "fake-agy.mjs");
   writeFileSync(script, SCRIPT);
@@ -167,7 +168,7 @@ export function writeFakeAcpAgent(): { cli: string; dir: string; cleanup: () => 
     cli = join(dir, "fake-agy.cmd");
     writeFileSync(cli, `@"${process.execPath}" "%~dp0fake-agy.mjs" %*\r\n`);
   } else chmodSync(script, 0o755);
-  return { cli, dir, cleanup: () => rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }) };
+  return { cli, dir, cleanup: () => removeFolder(dir) };
 }
 
 /** The environment that gives the fake agent its plan and log file. */

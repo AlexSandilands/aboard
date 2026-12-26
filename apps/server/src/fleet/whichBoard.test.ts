@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DEVICES_PATH, normalizeWorkspaceKey, type AddDeviceResult } from "@repo/contracts";
@@ -8,6 +8,7 @@ import type { Config } from "../config.ts";
 import { git } from "../test/gitRepo.ts";
 import { boardsServer, stopServers, type BoardsServer } from "../test/boards.ts";
 import { freePort } from "../test/moves.ts";
+import { removeFolder } from "../test/removeFolder.ts";
 import { LOCAL_SIGN_IN } from "../test/serverConfig.ts";
 import { asOwner } from "../test/signIn.ts";
 import { PROCESS_TEST_TIMEOUT, SERVER_WAIT } from "../test/timeouts.ts";
@@ -16,21 +17,19 @@ import { createConnectionFile } from "./runner/connectionFile.ts";
 // Which board a call of an agent on a machine is for (docs/features/fleet.md#a-machine-for-several-boards), above all
 // once the board the machine first joined is gone: a real Cortex and a real runner, and an agent at its one address.
 
-const cleanups: Array<() => void> = [];
+const cleanups: Array<() => Promise<void> | void> = [];
 beforeEach(() => {
   for (const level of ["info", "warn", "log"] as const) vi.spyOn(console, level).mockImplementation(() => {});
 });
 afterEach(async () => {
   await stopServers();
-  for (const cleanup of cleanups.splice(0).toReversed()) cleanup();
+  for (const cleanup of cleanups.splice(0).toReversed()) await cleanup();
   vi.restoreAllMocks();
 });
 
 const temp = (name: string): string => {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), `${name}-`)));
-  // The runner looks at a checkout with git by itself, up to the end of a test: on Windows its folder can't be removed
-  // until that process is gone (EPERM, #349).
-  cleanups.push(() => rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
+  cleanups.push(() => removeFolder(dir));
   return dir;
 };
 

@@ -1355,7 +1355,7 @@ describe("Sail runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
         expect(entries.some((e) => e.method === "session/set_config_option")).toBe(false);
       } finally {
         vi.unstubAllEnvs();
-        agent.cleanup();
+        await agent.cleanup();
         await server.close();
         rmSync(home, { recursive: true, force: true });
       }

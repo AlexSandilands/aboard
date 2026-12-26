@@ -93,7 +93,7 @@ describe("a task filed from a git worktree on a machine", { timeout: PROCESS_TES
     } finally {
       await agent.close();
       pair.stop();
-      fx.cleanup();
+      await fx.cleanup();
     }
   });
 });

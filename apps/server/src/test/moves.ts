@@ -5,6 +5,7 @@ import { expect } from "vitest";
 import { STAND_IN_PATH } from "../integrations/signIn/standIn.ts";
 import type { IntegrationOverrides } from "../integrations/deps.ts";
 import { boardsServer, type BoardsServer } from "./boards.ts";
+import { ownFetch } from "./ownFetch.ts";
 
 // Real Cortex servers on free ports, and the owner's browser on one: for tests of bringing the old board server's boards
 // into Cortex and of board files.
@@ -82,10 +83,9 @@ export async function ownerBrowserAt(url: string, cookies = new Map<string, stri
     if (rest.method && rest.method !== "GET") headers.set("origin", url);
     headers.set("accept", json === undefined ? "text/html" : "application/json");
     if (json !== undefined) headers.set("content-type", "application/json");
-    const res = await fetch(new URL(path, url), {
+    const res = await ownFetch(new URL(path, url), {
       ...rest,
       headers,
-      redirect: "manual",
       ...(json === undefined ? {} : { body: JSON.stringify(json) }),
     });
     for (const line of res.headers.getSetCookie()) {

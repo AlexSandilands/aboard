@@ -33,6 +33,7 @@ import { TEST_SIGN_IN, withoutProcesses } from "../test/harness.ts";
 import { createGithubSsh } from "../test/fakeGithubSsh.ts";
 import { testEnv } from "../test/gitEnv.ts";
 import { freePort, onFreePort, ownerBrowser, ownerBrowserAt } from "../test/moves.ts";
+import { ownFetch } from "../test/ownFetch.ts";
 import { softAuthenticator } from "../test/softAuthenticator.ts";
 import { createPasskeysService } from "../services/access/passkeys.ts";
 import { localCortexConfig, serverConfig } from "../test/serverConfig.ts";
@@ -653,7 +654,7 @@ describe("moving the whole server to another Cortex", () => {
     ).issueSetupCode();
     const atA = await ownerBrowser(a.now());
     const read = async (url: string, token: string, board = "") =>
-      (await fetch(`${url}${board}/api/projects`, { headers: { authorization: `Bearer ${token}` } })).status;
+      (await ownFetch(`${url}${board}/api/projects`, { headers: { authorization: `Bearer ${token}` } })).status;
     const machines = [a.now().server.ctx.services.devices.add({ kind: "runner", name: "laptop" }).device.id];
 
     const outOf = (id: string) => join(a.now().config.homeDir, "server-moves", id, "out");
@@ -762,7 +763,7 @@ describe("moving the whole server to another Cortex", () => {
     let there = fresh.now();
     const url = there.server.url;
     const read = async () =>
-      (await fetch(`${url}/api/projects`, { headers: { authorization: `Bearer ${app.token}` } })).status;
+      (await ownFetch(`${url}/api/projects`, { headers: { authorization: `Bearer ${app.token}` } })).status;
     expect(await read()).toBe(200);
     const passkeySetup = there.host.store.passkeys.setupCodeWaiting(new Date().toISOString());
 
@@ -831,7 +832,7 @@ describe("moving the whole server to another Cortex", () => {
       const headers = new Headers(init.headers);
       headers.set("origin", origin);
       if (cookies.size > 0) headers.set("cookie", [...cookies].map(([n, v]) => `${n}=${v}`).join("; "));
-      const res = await fetch(`${origin}${path}`, { ...init, headers, redirect: "manual" });
+      const res = await ownFetch(`${origin}${path}`, { ...init, headers });
       for (const line of res.headers.getSetCookie()) {
         const [, name, value] = /^([^=]+)=([^;]*)/.exec(line)!;
         cookies.set(name!, value!);
@@ -881,14 +882,17 @@ describe("moving the whole server to another Cortex", () => {
     await until(atOld, "cancelled");
     const before = fresh.now().host.store.devices.list();
 
-    const rolledBack = await fetch(`${fresh.now().server.url}${SERVER_MOVES_PATH}/${remoteId ?? started.id}/rollback`, {
-      method: "POST",
-      headers: { authorization: `Bearer ${key}`, "content-type": "application/json" },
-      body: JSON.stringify({ revoked: [{ kind: "device", id: mine.device.id }] }),
-    });
+    const rolledBack = await ownFetch(
+      `${fresh.now().server.url}${SERVER_MOVES_PATH}/${remoteId ?? started.id}/rollback`,
+      {
+        method: "POST",
+        headers: { authorization: `Bearer ${key}`, "content-type": "application/json" },
+        body: JSON.stringify({ revoked: [{ kind: "device", id: mine.device.id }] }),
+      },
+    );
     expect(rolledBack.status).toBe(409);
     expect(fresh.now().host.store.devices.list()).toEqual(before);
-    const reads = await fetch(`${fresh.now().server.url}/api/projects`, {
+    const reads = await ownFetch(`${fresh.now().server.url}/api/projects`, {
       headers: { authorization: `Bearer ${mine.token}` },
     });
     expect(reads.status).toBe(200);
@@ -1491,9 +1495,8 @@ describe("moving back", () => {
     const atMachine = {
       request: (path: string, init: RequestInit & { json?: unknown } = {}) => {
         const { json, ...rest } = init;
-        return fetch(new URL(path, machineCortex!.url), {
+        return ownFetch(new URL(path, machineCortex!.url), {
           ...rest,
-          redirect: "manual",
           headers: { origin: machineCortex!.url, "content-type": "application/json", accept: "application/json" },
           ...(json === undefined ? {} : { body: JSON.stringify(json) }),
         });
