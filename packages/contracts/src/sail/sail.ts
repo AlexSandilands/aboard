@@ -427,8 +427,12 @@ export const SailEngineSettings = z.object({
 });
 export type SailEngineSettings = z.infer<typeof SailEngineSettings>;
 
+/**
+ * What a server has until its user changes a setting here. Changing any stores them all, so one whose user never did
+ * follows a new default, and one whose user did keeps its number, chosen or stored along with another.
+ */
 export const DEFAULT_SAIL_ENGINE: SailEngineSettings = {
-  maxConcurrent: 1,
+  maxConcurrent: 5,
   agentDefaults: DEFAULT_AGENT_DEFAULTS,
 };
 

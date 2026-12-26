@@ -600,6 +600,7 @@ describe("Orchestrate's Run now and state", () => {
 
   it("waits for a free slot at the concurrency cap rather than refusing", async () => {
     const { s, project, other, busyTask, pass, on, agentRuns } = setup({ agent: () => new Promise(() => {}) });
+    s.sail.updateEngine({ maxConcurrent: 1 });
     on();
     busyTask(other.id);
     await pass(0, { wait: false });

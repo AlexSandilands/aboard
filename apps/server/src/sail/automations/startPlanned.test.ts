@@ -69,6 +69,8 @@ function setup(
   const behaviour: Behaviour = opts.behaviour ?? {};
   const h = createTestHarness({ integrations: { automations: [startPlanned, ...(opts.alsoBuiltIn ?? [])] } });
   const s = h.services;
+  // One at a time, so what holds the next start back shows with two tasks.
+  s.sail.updateEngine({ maxConcurrent: 1 });
   const runner: Runner = {
     start: (request, update = () => {}) => {
       requests.push(request);
@@ -492,6 +494,25 @@ describe("start planned tasks: limits", () => {
       s.tasks.move(a.id, { status }, "agent");
       expect(machineWorkingAgents(s, machine.id, new Date())).toBe(1);
     }
+  });
+
+  it("starts as many as the machine's own limit allows, under or over the one for every machine", async () => {
+    const { machineCap, machine, s, task, pass, requests, turnOn, thread } = setup();
+    s.sail.updateEngine({ maxConcurrent: 5 });
+    const tasks = Array.from({ length: 8 }, (_, n) => task(`Task ${n}`));
+    turnOn();
+    machineCap(2);
+    await pass();
+    await pass();
+    expect(requests).toHaveLength(2);
+    // Without its own number it goes by the one for every machine.
+    s.sail.setMachineLimits(machine.id, { reset: true });
+    await pass();
+    await pass();
+    expect(requests).toHaveLength(5);
+    thread(tasks[0]!.id, "idle");
+    await pass();
+    expect(requests).toHaveLength(6);
   });
 
   it("keeps counting a working thread whose task was turned manual", async () => {

@@ -8,7 +8,9 @@ import {
 } from "@repo/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
+import { createRepos } from "../db/repos/index.ts";
 import { AppError } from "../errors.ts";
+import { SAIL_ENGINE_KEY } from "../services/sailKeys.ts";
 import { createTestHarness } from "../test/harness.ts";
 import { createSailEngine, RATE_LIMIT_FALLBACK_MS, type SailEngine } from "./engine.ts";
 import {
@@ -469,8 +471,27 @@ describe("preview", () => {
 });
 
 describe("limits", () => {
-  it("runs one agent at a time by default and picks the next up once it finishes", async () => {
+  it("runs five agents at once until the user chooses another number", async () => {
+    const { s, engine, task, runs } = setup();
+    for (let n = 2; n <= 6; n++) s.tasks.create({ projectId: task.projectId, title: `Task ${n}`, plan });
+    s.sail.setScope("board", null, AGENT, { mode: "on" });
+    await engine.pass();
+    expect(runs(AGENT)).toHaveLength(5);
+  });
+
+  it("keeps a stored number, one stored along with another setting too", () => {
+    const { s, db } = setup();
+    expect(s.sail.engine().maxConcurrent).toBe(5);
+    // As a server from before five stored them all when its user changed only the time limit.
+    createRepos(db).settings.set(SAIL_ENGINE_KEY, { maxConcurrent: 1, agentDefaults: { timeoutMinutes: 30 } });
+    expect(s.sail.engine().maxConcurrent).toBe(1);
+    s.sail.updateEngine({ agentDefaults: { timeoutMinutes: 45 } });
+    expect(s.sail.engine().maxConcurrent).toBe(1);
+  });
+
+  it("holds the next agent at the limit and picks it up once one finishes", async () => {
     const { s, engine, task, runs, started } = setup();
+    s.sail.updateEngine({ maxConcurrent: 1 });
     s.tasks.create({ projectId: task.projectId, title: "Two", plan });
     s.sail.setScope("board", null, AGENT, { mode: "on" });
     await engine.pass();
