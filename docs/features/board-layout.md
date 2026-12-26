@@ -1,10 +1,11 @@
 # Board and panel layout
 
-Board tasks: #54 (columns), #56 (panel sections), #58 (thread links on cards), #118 (Sessions section), #22 (priority lane), #207 (pinning it), #153 (sorting columns), #149 (the task window), #160 (choosing a section's window column).
+Board tasks: #54 (columns), #56 (panel sections), #58 (thread links on cards), #118 (Sessions section), #22 (priority lane), #207 (pinning it), #153 (sorting columns), #149 (the task window), #160 (choosing a section's window column), #525 (narrow strips).
 The filters and saved views are in [saved-views.md](saved-views.md).
 
 A board with many projects and a long Done column gets tall, and the task panel gets crowded. This doc
-covers how the board and the panel decide what to show: collapsible columns, collapsible and reorderable
+covers how the board and the panel decide what to show: collapsible columns, the strips columns shrink to when space
+is tight, collapsible and reorderable
 panel sections, column sorts, and which links a card shows. These are browser-only preferences: nothing here is stored
 on the server (saved views, which are, are in [saved-views.md](saved-views.md)). It also covers Settings, a floating window over the board.
 
@@ -54,7 +55,8 @@ stand-in `PRIORITY_PROJECT` and whose row id is `PRIORITY_ROW_ID`, "priority"). 
   the Priority switch in the panel's Details section, and `priority` on `create_task`, `add_to_backlog` and `update_task` (and REST). Agents set it only when asked.
 - **Dragging** (`computeDrop`, `canDropIn` in `dnd.logic.ts`). A card in the lane moves between its columns, which
   changes its status. It takes no place in the column: positions only mean something inside one project's lane, and
-  the server refuses a neighbour from another project. Dropped on its own project's lane (or its epic's band) it is
+  the server refuses a neighbour from another project. Only on a [strip](#narrow-strips) does it get one, before the
+  first card of its own project (`onTop`). Dropped on its own project's lane (or its epic's band) it is
   placed there like any card and **stops being priority** (`PATCH priority: false`, sent once the move has landed so a
   refused move leaves the card in the lane, and applied to the cache at once). While the card is dragged its project's
   row, or its epic's band when the lane has one (`homeRowId`), is drawn in full so there is a place to drop it, unless its lane is collapsed, filtered out or not the scoped project, when
@@ -118,6 +120,56 @@ collapsed.
 State is `collapsedColumns` (per status) plus `cellOverrides` (keyed by `cellKey(projectId, status)`).
 An override equal to its column's setting is pruned, so any override present means the project differs.
 
+### Narrow strips
+
+A column needs 240 px, so all five need 1288 px, more than a laptop has beside an open task. Rather than sliding the
+last columns out of view, the board shrinks the quieter ones to 48 px **strips** showing their name and count: Done
+first, then Backlog, then Planned, and only as many as the rest need. In Progress and Review never shrink. This is apart
+from collapsing, which shows fewer cards and is saved; strips aren't saved.
+
+| Board width (usual font size) | Strips                                                                      |
+| ----------------------------- | --------------------------------------------------------------------------- |
+| 1288 px and up                | none                                                                        |
+| 1096 to 1287 px               | Done                                                                        |
+| 904 to 1095 px                | Done, Backlog                                                               |
+| 440 to 903 px                 | Done, Backlog, Planned; under 712 px the board also scrolls sideways a little |
+| under 440 px (phones)         | none: the board scrolls sideways                                            |
+
+- **Opening.** Pressing a strip opens its column, and the next in the order shrinks if there is no room for both. The
+  last one opened never shrinks; when only opened columns are left to shrink, the oldest goes first. An opened column's
+  header has **Shrink … to a strip**, which puts it back. Closing the panel, or room for every column, forgets what was
+  opened (`withOpenTask`, `withStripCount`).
+- **Nothing jumps.** Every change of columns changes the height of the rows, so the board scrolls to keep one where it
+  was (`keepInPlace`): the row of the strip that was pressed, the open task's, or else the first on screen. When a row taller
+  than the window becomes too short for that, its end stays in sight instead (`rowShift`). The row is held for half a
+  second, or until something else scrolls the board (`holdInPlace`): cards count at an estimated height until they have
+  been on screen, so a column that was a strip until now changes the rows' height once more as it is drawn.
+- **Focus.** When a focused card's column shrinks, or a card is dropped on a strip by keyboard, the focus goes to that
+  strip's button in the header.
+- **The open task's column opens too**, so clicking a Done card doesn't put that card away. Where the open columns still
+  don't fit, the board scrolls sideways just far enough to show it (`keepInView`), and follows the panel as it slides or
+  is resized, until something else scrolls the board sideways. A task opened from anywhere but its card does this only
+  while `scrollToTask` is on (`keepsColumnInView`).
+- **A mark.** A strip shows the most severe attention icon of its tasks, in the header and in each row.
+- **Buttons.** The header's strip is the tab stop, named like "Done, 66 tasks". The piece in each row opens the column
+  too but is out of the tab order, since a board has many rows.
+- **Dragging.** Dropping on a strip puts the card on top of that column, in its own row; in a sorted column it
+  goes where the sort puts it, and in the priority lane on top of its own project's cards. Holding it there for 600 ms
+  opens the column (`STRIP_HOLD_MS`), the card's own too when it shrank meanwhile; only for a pointer, as arrow keys
+  step through the strips. The row stays under the pointer: when there isn't enough to scroll, space is added at the board's ends until the drag is over.
+
+**One width for the board.** `useColumnStrips` works out the strips once, and `Board` sets the grid's columns as
+`--board-columns` on the content; the header, every lane, the priority lane and the bands' subgrid all read it. It uses
+the width the board _will_ have: `AppLayout` and the sidebar call `roomChanged()` in the commit that opens or closes
+them, and `pendingRoom()` adds what a running slide has left, so the columns change once, inside that commit. That is
+also what lets a View Transition capture the final board. The scrollbar is always taken off once one has been seen: its
+coming and going depends on the strips, and the two could chase each other.
+
+**Cheap on a full board.** Cards in a strip stay mounted and hidden. That is why code that measures cards and drop
+targets skips the ones with no size (`drawnRects`). Cells and bands read the strips from a store in
+`ColumnStripsContext`, whose value never changes: React walks everything below a context that does. On 606 tasks opening
+the panel takes as long as it did without strips.
+
 ### Sorting columns
 
 Every column header has a sort menu beside its collapse toggle (`ColumnSortMenu` in `Board.tsx`). The orders are in
@@ -175,8 +227,9 @@ silent. The action is `jump` in `PINNABLE_ACTIONS`: first in the More menu and p
 archived tasks too: with Show archived on their card is on the board, and the reveal decides.
 
 `BoardContent` acts on the request as the board changes, one step at a time (`revealStep` in `reveal.logic.ts`):
-expand the project lane or folded epic band hiding the card (each once per request), wait for the task to be the open
-one (which keeps its card in a collapsed column), then `revealCard` scrolls the board's scroll box to it. A card in no
+expand the project lane or folded epic band hiding the card (each once per request), open its column
+if it is a [strip](#narrow-strips), wait for the task to be the open one (which keeps its card in a collapsed column), then, once the panel has slid in (`afterSlides`; a narrower
+board may push out a card that was in view), `revealCard` scrolls the board's scroll box to it. A card in no
 lane (filtered out, archived) ends the request (`drop` with reason `hidden`): the panel opens, nothing scrolls, the
 filters stay. A request nobody fulfils expires after `REVEAL_EXPIRY_MS` (`drop` with reason `expired`, always
 silent). The decisions are `advanceReveal` (pure, tested). A request that ends is
@@ -213,6 +266,9 @@ card with no previous place fades in. It is a board-level FLIP:
   already put the neighbours in their final places. It is also off in a hidden tab and when `data-panel-animations`
   isn't `true` (Panel animations at 0, or `prefers-reduced-motion`). Otherwise the duration is the Panel animations
   setting times 1.75 (150 ms gives 263 ms) with the same ease-out as the drop.
+- Opening or shrinking a [strip](#narrow-strips) by hand slides the cards the same way. The board's own scroll to keep a
+  row in place isn't compensated (`discountBoardScroll`): the row didn't move on screen, so it doesn't slide. A card dropped on one shrinks
+  into it (`stripDropAnimation`).
 - A rejected move calls `snapshotCardRects(taskId)`: that card's rect is the drop overlay's (it may still be
   landing), and the overlay hides so the card isn't shown twice.
 
@@ -988,6 +1044,9 @@ Both live in zustand stores in `apps/web/src/state/ui.ts`, persisted in localSto
 
 ## Decisions
 
+- **Strips rather than narrower columns or a sideways scroll.** Below 240 px a card's title and links stop being
+  readable, and what is scrolled away can't be seen or dropped on. In Progress and Review keep their width because they
+  are what the user is following.
 - **Column default plus project overrides.** One click handles the common case (collapse Done
   everywhere), and a busy project can still be opened on its own. Pruning overrides keeps "mixed"
   meaningful.
@@ -1003,6 +1062,7 @@ Both live in zustand stores in `apps/web/src/state/ui.ts`, persisted in localSto
 | File                                                                                                                                                                 | What it does                                                                                                                                                                                         |
 | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `apps/web/src/components/board/columnCollapse.logic.ts`                                                                                                              | Column and cell collapse state, mixed state (tested)                                                                                                                                                 |
+| `apps/web/src/components/board/columnStrips.logic.ts`, `useColumnStrips.ts`, `ColumnStrip.tsx` | Which columns are strips and the grid's columns (tested), measuring and opening them, the buttons |
 | `apps/web/src/components/board/board.logic.ts`                                                                                                                       | `COLUMN_PREVIEW_COUNT`, `visibleCellTasks` (tested)                                                                                                                                                  |
 | `apps/web/src/components/board/columnSort.logic.ts`                                                                                                                  | Column sorts: the orders, their labels, defaults and comparators (tested)                                                                                                                            |
 | `apps/web/src/components/board/Board.tsx`, `BoardCell.tsx`                                                                                                           | Column toggles in the sticky header, cell toggle rows                                                                                                                                                |

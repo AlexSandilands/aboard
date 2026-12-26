@@ -15,6 +15,7 @@ import {
   PRIORITY_ROW_ID,
   reuseUnchangedLanes,
   rowIndex,
+  cellIndex,
   visibleCellTasks,
 } from "./board.logic";
 import type { TaskOwnFilters } from "./boardFilters.logic";
@@ -510,6 +511,9 @@ describe("epic bands", () => {
       expect(ids(lane!.cells.done)).toEqual(["e"]);
       expect(columnCounts([lane!]).done).toBe(1);
       expect(rowIndex([lane!]).has("a")).toBe(false);
+      // Its lines still end in the epic card's cell.
+      expect(cellIndex([lane!]).get("a")).toEqual({ rowId: "p", status: "done" });
+      expect(cellIndex([lane!]).get("e")).toEqual({ rowId: "p", status: "done" });
     });
 
     it("brings the band back when a task leaves Done", () => {

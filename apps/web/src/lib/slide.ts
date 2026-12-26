@@ -94,3 +94,56 @@ export function startSlide(input: {
 export function finishSlides() {
   for (const animation of document.getAnimations()) if (animation.id === SLIDE_ID) animation.finish();
 }
+
+/**
+ * Calls `done` once no slide is running and the frame it ended in has been laid out: at once when there is none.
+ * Returns what calls it off.
+ */
+export function afterSlides(done: () => void): () => void {
+  let stopped = false;
+  const check = () => {
+    if (stopped) return;
+    // A closing panel's slide stays on it, finished, until the panel is removed.
+    const slides = document.getAnimations().filter(({ id, playState }) => id === SLIDE_ID && playState !== "finished");
+    if (slides.length === 0) return done();
+    // One that is turned around is cancelled for the slide back, so look again.
+    void Promise.allSettled(slides.map((slide) => slide.finished)).then(() =>
+      requestAnimationFrame(() => requestAnimationFrame(check)),
+    );
+  };
+  check();
+  return () => {
+    stopped = true;
+  };
+}
+
+const roomListeners = new Set<() => void>();
+
+/**
+ * Calls `listener` in the commit that opens or closes the sidebar or the task panel, once its slide (if it has one)
+ * has been set up. A ResizeObserver hears of it only as the next frame is laid out: after a View Transition may have
+ * captured the board's new state, and with a slide once for every width on the way. Returns a function that stops it.
+ */
+export function onRoomChange(listener: () => void): () => void {
+  roomListeners.add(listener);
+  return () => {
+    roomListeners.delete(listener);
+  };
+}
+
+export function roomChanged() {
+  for (const listener of roomListeners) listener();
+}
+
+/** How much wider (or, negative, narrower) the main area will be once the slides now on the page have ended. */
+export function pendingRoom(): number {
+  let pending = 0;
+  for (const animation of document.getAnimations()) {
+    const effect = animation.effect;
+    if (animation.id !== SLIDE_ID || !(effect instanceof KeyframeEffect) || !effect.target) continue;
+    // Of a slide's two animations, only the room's has a width.
+    const end = Number.parseFloat(String(effect.getKeyframes().at(-1)?.width));
+    if (Number.isFinite(end)) pending += effect.target.getBoundingClientRect().width - end;
+  }
+  return pending;
+}
