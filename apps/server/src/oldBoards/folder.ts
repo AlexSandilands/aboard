@@ -222,7 +222,7 @@ function heldTasks(db: Db): HeldTask[] {
   if (!tables(db).has("task_holds")) return [];
   const rows = db
     .prepare(
-      `SELECT t.number, t.number_prefix, t.title, h.held_at, f.name, f.last_seen_at
+      `SELECT t.number, t.number_prefix, t.title, h.held_at, f.name, f.prefix, f.last_seen_at
          FROM task_holds h JOIN tasks t ON t.id = h.task_id LEFT JOIN fleet f ON f.id = h.machine_id
         ORDER BY h.held_at`,
     )
@@ -232,12 +232,14 @@ function heldTasks(db: Db): HeldTask[] {
     title: string;
     held_at: string;
     name: string | null;
+    prefix: string | null;
     last_seen_at: string | null;
   }>;
   return rows.map((row) => ({
     task: taskLabel({ number: row.number, numberPrefix: row.number_prefix ?? "" }),
     title: row.title,
     machine: row.name,
+    prefix: row.prefix,
     since: (row.last_seen_at && row.last_seen_at > row.held_at ? row.last_seen_at : row.held_at).slice(0, 10),
   }));
 }

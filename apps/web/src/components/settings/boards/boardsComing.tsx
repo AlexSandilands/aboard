@@ -12,12 +12,10 @@ import { Callout } from "../fleet/parts";
 import { CommandSnippet, SettingsLink } from "../shell/settingsLayout";
 import { FoldedList } from "../shell/FoldedList";
 import { rowOf } from "../shell/foldedList.logic";
-import { heldLists, holdsLine } from "./boardFiles.logic";
+import { boardLines, heldLists, holdsLine } from "./boardFiles.logic";
 
 // What the windows that bring boards in have in common: the old folder's and a board file's.
 
-/** More lines of a kind than this on a board fold away behind their count. */
-const NOTES_SHOWN = 3;
 const NONE: readonly never[] = [];
 
 /** A board that comes, or came, with what to know of it. */
@@ -29,6 +27,7 @@ export function ComingBoard({
   notes = NONE,
   folders = NONE,
   held = NONE,
+  dismissing = false,
   action,
 }: {
   name: string;
@@ -40,13 +39,11 @@ export function ComingBoard({
   folders?: readonly string[];
   /** Tasks machines held. */
   held?: readonly HeldNote[];
+  /** Dismiss is on offer, so its folders' lines don't fold (`boardLines`). */
+  dismissing?: boolean;
   action?: ReactNode;
 }) {
-  const lists = [
-    { lines: notes, label: `${notes.length} notes on its projects and tasks` },
-    { lines: folders, label: `${folders.length} project folders to check` },
-  ];
-  const shown = lists.flatMap(({ lines }) => (lines.length > NOTES_SHOWN ? [] : lines));
+  const { shown, folded } = boardLines({ notes, folders }, { dismissing });
   return (
     <li className="flex flex-col gap-1.5 px-3 py-2.5">
       <div className="flex items-start gap-3">
@@ -68,11 +65,9 @@ export function ComingBoard({
         {action}
       </div>
       {/* The window's whole width: beside the dot and the link, a row has no room for its title. */}
-      {lists.map(({ lines, label }) =>
-        lines.length > NOTES_SHOWN ? (
-          <FoldedList key={label} label={label} groups={[{ rows: lines.map(rowOf) }]} />
-        ) : null,
-      )}
+      {folded.map(({ label, lines }) => (
+        <FoldedList key={label} label={label} groups={[{ rows: lines.map(rowOf) }]} />
+      ))}
       {heldLists(held).map((list) => (
         <FoldedList key={list.label} {...list} />
       ))}
@@ -102,11 +97,14 @@ export function BroughtList({
   brought: { boards, machines, worktrees, backups },
   colors,
   opens = true,
+  dismissing = false,
 }: {
   brought: BroughtBoards;
   colors: ReadonlyMap<string, number>;
   /** Whether each links to its board, which loads another page: not where this list would be lost by it. */
   opens?: boolean;
+  /** Dismiss is on offer, which counts every folder's line as read. */
+  dismissing?: boolean;
 }) {
   const paused = useSailStatus()?.paused === true;
   return (
@@ -122,6 +120,7 @@ export function BroughtList({
             notes={combinedLines(board.projects)}
             folders={board.folders}
             held={board.held}
+            dismissing={dismissing}
             action={
               // Deleted here since, it has no page to open.
               opens && colors.has(board.id) ? (

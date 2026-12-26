@@ -40,6 +40,8 @@ export const HeldTask = z.object({
   title: z.string(),
   /** Null: one that was removed. */
   machine: z.string().nullable(),
+  /** The prefix of the tasks that machine numbers (the `E` of `#E7`), which tells it from another of its name. */
+  prefix: z.string().nullable(),
   /** The day the board last heard of it, `2026-12-25`. */
   since: z.string(),
 });
@@ -289,6 +291,7 @@ export const BoardFileBoard = z.object({
           task: z.string().max(50),
           title: z.string().max(500),
           machine: z.string().max(200).nullable(),
+          prefix: z.string().max(50).nullable(),
           since: z.string().max(40),
         }),
         z.string().max(500),

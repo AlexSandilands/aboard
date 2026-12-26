@@ -11,6 +11,7 @@ import {
   bringBody,
   fileBoardLine,
   fileProblem,
+  boardLines,
   heldLists,
   leftOutLine,
   oldBoardsLeft,
@@ -157,11 +158,36 @@ describe("readBoardFileHeader", () => {
   });
 });
 
+describe("boardLines", () => {
+  const lines = (n: number, of: string) => Array.from({ length: n }, (_, i) => `${of} ${i + 1}`);
+
+  it("folds more than three lines of a kind", () => {
+    const few = { notes: lines(3, "note"), folders: lines(3, "folder") };
+    expect(boardLines(few, { dismissing: false })).toEqual({ shown: [...few.notes, ...few.folders], folded: [] });
+    const many = { notes: lines(4, "note"), folders: lines(5, "folder") };
+    expect(boardLines(many, { dismissing: false })).toEqual({
+      shown: [],
+      folded: [
+        { label: "4 notes on its projects and tasks", lines: many.notes },
+        { label: "5 project folders to check", lines: many.folders },
+      ],
+    });
+  });
+
+  it("never folds a folder's line where dismissing says it was read", () => {
+    const many = { notes: lines(4, "note"), folders: lines(20, "folder") };
+    const { shown, folded } = boardLines(many, { dismissing: true });
+    expect(shown).toEqual(many.folders);
+    expect(folded.map(({ label }) => label)).toEqual(["4 notes on its projects and tasks"]);
+  });
+});
+
 describe("the tasks machines held", () => {
-  const task = (n: number, machine: string | null) => ({
+  const task = (n: number, machine: string | null, prefix = machine && machine[0]!.toUpperCase()) => ({
     task: `#${n}`,
     title: `Task ${n}`,
     machine,
+    prefix,
     since: "2026-12-25",
   });
 
@@ -187,6 +213,16 @@ describe("the tasks machines held", () => {
     expect(list!.groups.map(({ heading, rows }) => [heading, rows.map((r) => r.number)])).toEqual([
       ["2 tasks on engine", ["#1", "#3"]],
       ["1 task on a machine that was removed", ["#2"]],
+    ]);
+  });
+
+  it("tells two machines of one name apart", () => {
+    const [list] = heldLists([task(1, "engine", "E"), task(2, "engine", "EN"), task(3, "nuc"), task(4, "engine", "E")]);
+    expect(list!.label).toBe("4 tasks were held by 3 machines");
+    expect(list!.groups.map(({ heading, rows }) => [heading, rows.map((r) => r.number)])).toEqual([
+      ["2 tasks on engine (E)", ["#1", "#4"]],
+      ["1 task on engine (EN)", ["#2"]],
+      ["1 task on nuc", ["#3"]],
     ]);
   });
 

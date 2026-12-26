@@ -139,7 +139,7 @@ describe("what a board file added", () => {
     const saved = result("work", 0);
     const held = [
       "#12 Old work: held by engine. It comes as the board last knew it.",
-      { task: "#13", title: "Other work", machine: null, since: "2026-12-25" },
+      { task: "#13", title: "Other work", machine: null, prefix: null, since: "2026-12-25" },
     ];
     const brought = { ...saved, boards: saved.boards.map((b) => ({ ...b, held })) };
     data.set(storageKey("added-boards:work"), JSON.stringify({ fileName: "old.boards", brought }));

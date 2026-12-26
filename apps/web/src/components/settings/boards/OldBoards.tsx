@@ -296,7 +296,11 @@ function LeftWindow({
         </DialogHeader>
         <DialogPanel className="flex flex-col gap-3 text-sm">
           {/* Its worktrees went with the folder: there is nothing left to commit or copy. */}
-          <BroughtList brought={removed ? { ...brought, worktrees: [] } : brought} colors={colors} />
+          <BroughtList
+            brought={removed ? { ...brought, worktrees: [] } : brought}
+            colors={colors}
+            dismissing={removed}
+          />
           <UnreadableBoards lines={report.unreadable} />
           {refusal ? (
             <Callout tone="warning">

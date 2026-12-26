@@ -129,6 +129,31 @@ function sinceLine(day: string, now: Date, locale?: string): string {
   return `since ${date.toLocaleDateString(locale, { day: "numeric", month: "short", ...(date.getUTCFullYear() === now.getFullYear() ? {} : { year: "numeric" }), timeZone: "UTC" })}`;
 }
 
+/** More lines of a kind than this on a board fold away behind their count. */
+const NOTES_SHOWN = 3;
+
+/**
+ * A board's lines: those shown as they are, and the lists that fold. `dismissing`: Dismiss is on offer, which tells the
+ * server every folder's line was read (`DismissOldBoardsInput.shown`), so none of them folds.
+ */
+export function boardLines(
+  { notes, folders }: { notes: readonly string[]; folders: readonly string[] },
+  { dismissing }: { dismissing: boolean },
+): { shown: string[]; folded: { label: string; lines: readonly string[] }[] } {
+  const lists = [
+    { label: `${notes.length} notes on its projects and tasks`, lines: notes, folds: notes.length > NOTES_SHOWN },
+    {
+      label: `${folders.length} project folders to check`,
+      lines: folders,
+      folds: !dismissing && folders.length > NOTES_SHOWN,
+    },
+  ];
+  return {
+    shown: lists.flatMap(({ lines, folds }) => (folds ? [] : lines)),
+    folded: lists.filter(({ folds }) => folds).map(({ label, lines }) => ({ label, lines })),
+  };
+}
+
 export interface HeldList {
   label: string;
   explanation?: string;
@@ -142,20 +167,28 @@ export interface HeldList {
 export function heldLists(held: readonly HeldNote[], now = new Date(), locale?: string): HeldList[] {
   const tasks = held.filter((note): note is HeldTask => typeof note !== "string");
   const lines = held.filter((note) => typeof note === "string");
-  const machines = new Map<string, HeldTask[]>();
+  // By prefix, as two machines can have one name.
+  const byMachine = new Map<string | null, { name: string; prefix: string | null; theirs: HeldTask[] }>();
   for (const task of tasks) {
-    const machine = task.machine ?? "a machine that was removed";
-    machines.set(machine, [...(machines.get(machine) ?? []), task]);
+    const group = byMachine.get(task.prefix);
+    if (group) group.theirs.push(task);
+    else {
+      const name = task.machine ?? "a machine that was removed";
+      byMachine.set(task.prefix, { name, prefix: task.prefix, theirs: [task] });
+    }
   }
+  const machines = [...byMachine.values()];
+  const named = ({ name, prefix }: { name: string; prefix: string | null }) =>
+    prefix !== null && machines.filter((other) => other.name === name).length > 1 ? `${name} (${prefix})` : name;
   const lists: HeldList[] = [];
   if (tasks.length > 0) {
-    const [only] = machines.size === 1 ? machines.keys() : [];
+    const only = machines.length === 1 ? machines[0]!.name : undefined;
     const one = tasks.length === 1;
     lists.push({
-      label: `${plural(tasks.length, "task")} ${one ? "was" : "were"} held by ${only ?? `${machines.size} machines`}`,
+      label: `${plural(tasks.length, "task")} ${one ? "was" : "were"} held by ${only ?? `${machines.length} machines`}`,
       explanation: `${one ? "It comes" : "They come"} as the board last knew ${one ? "it" : "them"}: changes made on ${only ?? "their machine"} after that aren't brought.`,
-      groups: [...machines].map(([machine, theirs]) => ({
-        ...(only === undefined ? { heading: `${plural(theirs.length, "task")} on ${machine}` } : {}),
+      groups: machines.map(({ theirs, ...machine }) => ({
+        ...(only === undefined ? { heading: `${plural(theirs.length, "task")} on ${named(machine)}` } : {}),
         rows: theirs.map(({ task, title, since }) => ({ number: task, title, detail: sinceLine(since, now, locale) })),
       })),
     });

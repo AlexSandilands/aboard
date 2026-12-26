@@ -28,9 +28,11 @@ here, each start logs where it is and where to bring them in (`BoardBringing.not
   (`POST /api/old-boards/bring`). A folder that can't be read, or is refused, has the reason on the line, with **Try
   again**.
 - **Long lists fold.** The windows that bring boards in, a file's too, say how many first: held tasks are one line
-  (`heldLists`), "12 tasks were held by engine", with what holds for all of them said once, and the tasks, by machine,
+  (`heldLists`), "12 tasks were held by engine", with what holds for all of them said once, and the tasks, by machine
+  (its prefix tells two of one name apart),
   behind it in a box that scrolls (`FoldedList` in `settings/shell/`). A board's project folders to check
-  and its other notes each fold past three, and the worktrees always do. What the owner asked of a held task, and every
+  and its other notes each fold past three, and the worktrees always do. Where **Dismiss** is on offer the folders don't fold
+  (`boardLines`), as it tells the server that each of their lines was shown. What the owner asked of a held task, and every
   held task of a result kept from before they came as data, is a sentence, listed as notes that may need doing again.
 - **What is left.** Once they are here the line says what is left to do (`oldBoardsLeft`), and **What's left…** opens the
   window again: each board with **Open** and what became of its folders, the machines to join again with their command,

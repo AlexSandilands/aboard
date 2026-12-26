@@ -80,6 +80,7 @@ const heldByEngine = {
   task: expect.stringMatching(/^#\d+$/) as string,
   title: "On the engine",
   machine: "engine",
+  prefix: "E",
   since: "2026-11-01",
 };
 // No maintenance in the background: it would write in the old folder while a test hashes it.
