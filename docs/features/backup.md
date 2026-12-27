@@ -200,7 +200,10 @@ board. A run:
    a branch of the clone, `unpushed-backups-<sha>`, and the clone starts from GitHub's again: the run writes every board whole
    anyway. A backup that was pushed and has since been taken off GitHub isn't pushed again.
 3. **Moves a flat backup** into a folder, in a commit of its own ([The repository](#the-repository)).
-4. **Writes every board** into its folder, one after the other, with the server answering in between. When a project
+4. **Writes every board** into its folder, one after the other and each in pieces, so the server goes on answering: a board is
+   read on connections of its own that all see it at one moment (`dumpBoardInPieces`), and its files are made and compared
+   one at a time. Every board is read each time, as that is what finds one that can't be; when neither it nor its folder
+   in the clone changed since the last run, nothing of it is compared or written. When a project
    [moved to another board](project-moves.md) meanwhile, both boards are written again in one go, or the commit could have the
    project twice, or not at all.
 5. **Commits once**, only if something changed (`Back up: 2 tasks changed, 1 added`), and pushes. It adds files that a

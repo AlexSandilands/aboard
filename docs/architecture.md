@@ -37,7 +37,8 @@ data dir and the REST actor header (`ACTOR_HEADER`) are all derived from it.
   edits but not on a file merely being read, unlike `node --watch` on NTFS. Its data is in `~/.<id>-cortex` and
   `~/.<id>-runner`, the user's real ones, so it is for the main checkout only. Vite proxies `/api`, `/mcp` and `/events`
   to the Cortex.
-- `pnpm start`: builds the web app and runs `main.ts --cortex`, which serves `apps/web/dist` on 4319 after its API, SSE
+- `pnpm start`: builds the web app and the server's bundle, and runs that with `--cortex`, as the releases do
+  ([why](#memory)). It serves `apps/web/dist` on 4319 after its API, SSE
   and MCP routes, with an `index.html` fallback for client routes. Vite's hashed `/assets/*` are sent with
   `Cache-Control: public, max-age=31536000, immutable`; everything else it serves from there (`index.html`, the
   fallback, favicons) with `no-cache`, so a browser asks again on each load and an update's new page is never
@@ -380,12 +381,18 @@ how long it took:
 ```
 
 Jobs name themselves with `track(label, fn)`: everything on a timer (the usage sweep, the agent-session, T3 and PR polls,
-the watchdogs, clean-ups, copies and backups), each of Sail's automations in a pass, the work on a machine's log and on
-what a machine asks, and every `/api`, `/mcp` and `/machine` request (with ids folded, by a middleware in `app.ts`). Name
-a new one too. Track the work, not a long wait for an answer: a job that waits is "running" in every stall meanwhile. A
+the watchdogs, clean-ups, copies and backups), each of Sail's automations in a pass and what comes before them, the work on
+a machine's log, its connection, its status and what it asks, skills and settings sent to a machine, and every `/api`,
+`/mcp`, `/machine` and `/fleet` request (with ids folded, by a middleware in `app.ts`), but for the long poll a machine
+keeps open. What listens to the board's events is named too, once it took 10 ms (`trackSlow`). Name a new one too. Track the work, not a long wait for an answer: a job that waits is "running" in every stall meanwhile. A
 job that has already finished by the timer's next tick is still named; one that goes on past it has only the time up to
 its first wait. Work on a big input (files, folders, many rows) should yield: read with `fs/promises` and give the loop a
-turn between slices, as the usage sweep does ([token-usage.md](features/token-usage.md#the-sweep)).
+turn between slices, as the usage sweep does ([token-usage.md](features/token-usage.md#the-sweep)). For work that is all
+computing, `pieces.ts` has the turns: write it as a generator that yields between small pieces, and `inPieces` gives the
+thread back every 10 ms while `allAtOnce` runs it straight through; `takingTurns` does it for a loop that awaits anyway.
+Whatever such work read before a turn may have changed after it. The backup of a board
+([backup.md](features/backup.md#the-backup-to-github)) and a pass Sail starts itself
+([sail.md](features/sail.md#a-pass)) are done this way.
 
 A runner has a store for each board, and what they read of the computer is read once for them all: the timers, reads and
 checks are shared ([fleet.md](features/fleet.md#one-machine-many-boards)), and `fleet/runner/idle.test.ts` holds an idle
@@ -399,13 +406,55 @@ not regular expressions or `String.raw`, so write a character there as `\u…`; 
 What the server does by itself must not grow faster than the board. On a board of 420 tasks each pass of Sail once took
 1.7 s, because every automation, and Auto-archive for every Done epic, assembled every task's summary again:
 
-- `assembleSummaries` (`services/summaries.ts`) keeps what it assembled until the database changes. `repos.changes()`
-  (`db/repos/changes.ts`) is a stamp that every write moves, of this connection or another, and of the server's own
-  database too where a board has one; inside a transaction there is none and nothing is kept. So a summary may depend only
-  on the database, never on the time or on something in memory, and nobody may change one they were given.
+- `assembleSummaries` and `listTasks` (`services/summaries.ts`) keep what they read until something it shows is written, so
+  a summary may depend only on the database, never on the time or on something in memory, and nobody may change one they
+  were given. Inside a transaction nothing is kept.
+- What was written comes from `db/repos/changes.ts`. `repos.changes()` is a stamp that every write moves, of this
+  connection or another, and of the server's own database too where a board has one. `repos.changes.mark()` also knows
+  _whose_ rows were written: temporary triggers on every table with a `task_id`, and on `tasks` and `task_relations`,
+  report the task. They belong to the connection and are never in the file. A task's write drops its own summary and
+  those that show it (its epic, its epic's tasks, what it blocks or was resolved by); a write to any other table, or by
+  another connection, drops them all. So a new table is safe without doing anything, and one written often that no summary
+  shows can go in `NOT_IN_SUMMARIES`.
+- **A check that found nothing new writes nothing**, or writes it quietly: `changes.quietly` for a write nothing kept
+  under the stamp shows (when a machine, a board or a device was last heard of), `changes.quietlyFor(taskId)` for one only
+  that task's summary does (when its link was last checked). Quiet writes are left out of the backup's stamp too, so never
+  use them for something a backup has.
+- **An event says when it is only for the pages.** `fleet.changed` with `onlyShown` starts no pass of Sail
+  ([live-sync.md](features/live-sync.md)).
 - A check reads its project once and filters, rather than asking again per task or epic.
-- `sail/idlePass.test.ts` counts the queries and rows of a pass on two sizes of board. To measure by hand, seed the
-  `large` board (`dev/largeSeed.ts`, `pnpm sandbox --seed large`).
+- `sail/idlePass.test.ts` counts the queries and rows of a pass on two sizes of board, `services/summaries.test.ts` holds
+  the kept summaries against a fresh read after random changes, and `cortexBackup/noStall.test.ts` fails when a backup
+  holds the thread for 200 ms.
+
+### Measuring
+
+Never on a live server. `pnpm sandbox:measure` prints a running sandbox's memory, heap, processor time, file reads and
+longest waits over two minutes as a table, and can write a CPU profile or a heap snapshot:
+
+```sh
+pnpm sandbox --prod --pollers --boards --runner --inspect --seed large --bundle
+pnpm sandbox:measure --seconds 180          # at rest
+pnpm sandbox:measure --busy                 # with five agents working
+pnpm sandbox:measure --profile idle.cpuprofile --heap idle.heapsnapshot
+```
+
+`--seed large` with `--boards` makes two boards the size of ones in use for months (`dev/largeSeed.ts`), and `--bundle`
+runs what the releases run. Processor time and waits depend on what else the computer does: compare two checkouts at the
+same time, never with a number from another day.
+
+## Memory
+
+Node with the server's code loaded takes about 130 MB before it has any data, so what can be saved is what comes on top:
+
+- **Run the bundle.** From source, `tsx` keeps every module's TypeScript, JavaScript and source map, which is half the heap.
+  `pnpm start` therefore builds the bundle first; `pnpm dev` runs from source.
+- **`SERVER_NODE_FLAGS`** (`packages/contracts/src/fleet/machineService.ts`) holds V8's space for new objects to 12 MB
+  instead of 48, which a server at rest never fills but keeps: about 45 MB less for a tenth more processor time. The release's
+  launcher, the image's entrypoint and `pnpm start` pass it on the command line. In `NODE_OPTIONS`, the agents the server
+  starts would inherit it.
+- **SQLite's cache** is 4 MB a connection (`configure` in `db/database.ts`). Twice SQLite's own, it reads a third as much
+  from the files at rest.
 
 ## Testing
 

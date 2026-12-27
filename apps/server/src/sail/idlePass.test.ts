@@ -4,6 +4,7 @@ import { seedLarge } from "../dev/largeSeed.ts";
 import { LOCAL_OWNER } from "../http/caller.ts";
 import { asRequester, requesterOf } from "../services/requester.ts";
 import { createTestHarness } from "../test/harness.ts";
+import { PROCESS_TEST_TIMEOUT } from "../test/timeouts.ts";
 import { createSailEngine } from "./engine.ts";
 
 // What the server does by itself must not grow with the board faster than the board does: with 420 tasks a pass that
@@ -46,7 +47,7 @@ function boardOf(tasks: number) {
   return { ...h, pass };
 }
 
-describe("a pass of Sail that finds nothing to do", () => {
+describe("a pass of Sail that finds nothing to do", { timeout: PROCESS_TEST_TIMEOUT }, () => {
   const settled = async (tasks: number) => {
     const board = boardOf(tasks);
     // The first ones record what the seed left to do.
@@ -58,14 +59,15 @@ describe("a pass of Sail that finds nothing to do", () => {
     const [small, large] = [await settled(90), await settled(270)];
     const [few, many] = [await counted(small.pass), await counted(large.pass)];
     expect(many.queries).toBeLessThan(few.queries * 1.5);
-    expect(many.rows).toBeLessThan(270 * 15);
+    // Under two rows for each task more: 1,130 in all when this was written, and 2,440 before the list of tasks was kept.
+    expect(many.rows - few.rows).toBeLessThan(180 * 2);
 
-    // Once something changed the tasks are read again, plans, links and all: still only once in the whole pass.
+    // Once an agent changed a task, that one is read again, and not the board.
     const [task] = large.services.tasks.summaries({ status: "backlog" });
     large.services.tasks.addNote(task!.id, "Read again", "user");
     const again = await counted(large.pass);
-    expect(again.queries).toBeLessThan(few.queries * 1.5);
-    expect(again.rows).toBeLessThan(270 * 40);
+    expect(again.queries).toBeLessThan(many.queries + 50);
+    expect(again.rows).toBeLessThan(many.rows + 100);
   });
 
   it("finds a task's last note and last clean review by an index, not by reading its whole history", async () => {
