@@ -48,6 +48,7 @@ import { AppError } from "../../errors.ts";
 import type { Services } from "../../services/types.ts";
 import type { FleetClient, MachineTarget } from "./fleetClient.ts";
 import { FleetClientError } from "../shared/addresses.ts";
+import { track } from "../../integrations/loopMonitor.ts";
 import { logInfo, messageOf, type Logger } from "../../integrations/util.ts";
 import type { MachineConnections } from "./connections.ts";
 import { createBoardAgents, type BoardAgents } from "./agentsAtWork.ts";
@@ -585,7 +586,7 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
         open: deps.open,
         probe: (url) => probe(machine, url),
         onChange: () => changed(),
-        onReached: (found, url) => reached(machine.id, found, url),
+        onReached: (found, url) => track("a machine's status", () => reached(machine.id, found, url)),
         name: machine.name,
         log,
       }),

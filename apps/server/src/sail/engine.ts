@@ -481,7 +481,20 @@ export function createSailEngine(deps: {
     } catch (error) {
       log.warn(`[sail] reminders failed: ${messageOf(error)}`);
     }
-    if (s.sail.status().paused) return;
+    const due = track("Sail: what is on", () => whatIsOn(s, at));
+    if (!due) return;
+    for (const automation of due.automations) {
+      if (deps.placement && !deps.placement.runsHere(automation)) continue;
+      const look = () => runAutomation(s, automation, due.engine, at, due.held);
+      await track(`Sail: ${automation.key}`, look).catch((error: unknown) => {
+        log.warn(`[sail] ${automation.key} failed: ${messageOf(error)}`);
+      });
+    }
+  };
+
+  /** What a pass goes by, and the automations there are; null while Sail is paused. */
+  const whatIsOn = (s: Services, at: Date) => {
+    if (s.sail.status().paused) return null;
     const engine = s.sail.engine();
     // Work deferred for a rate limit is taken up again once it reset; until then its host holds new work.
     let held = new Map<string, string>();
@@ -491,13 +504,7 @@ export function createSailEngine(deps: {
       log.warn(`[sail] couldn't release rate-limited runs: ${messageOf(error)}`);
     }
     for (const until of held.values()) wakeAt(Date.parse(until) + RESET_SLACK_MS);
-    for (const automation of s.sail.automations()) {
-      if (deps.placement && !deps.placement.runsHere(automation)) continue;
-      const look = () => runAutomation(s, automation, engine, at, held);
-      await track(`Sail: ${automation.key}`, look).catch((error: unknown) => {
-        log.warn(`[sail] ${automation.key} failed: ${messageOf(error)}`);
-      });
-    }
+    return { engine, held, automations: s.sail.automations() };
   };
 
   const pass = (): Promise<void> => {

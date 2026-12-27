@@ -156,7 +156,7 @@ export function createSkillSyncs(deps: {
       return entry.running;
     }
     entry.triedAt = now();
-    entry.running = (async () => {
+    entry.running = track("skills to a machine", async () => {
       // Read inside: a machine removed while a sync waited to run again is no reason to throw where nobody catches.
       let machineName = machineId;
       const overwrite = [...entry.overwrite];
@@ -186,7 +186,7 @@ export function createSkillSyncs(deps: {
         entry.again = false;
         await run(machineId);
       }
-    })();
+    });
     changed();
     return entry.running;
   };
@@ -234,7 +234,7 @@ export function createSkillSyncs(deps: {
       if (settle) clearTimeout(settle);
       settle = setTimeout(() => {
         settle = null;
-        for (const id of connectedIds()) if (syncable(id)) void track("skills to a machine", () => run(id));
+        for (const id of connectedIds()) if (syncable(id)) void run(id);
       }, CHANGES_SETTLE_MS);
       settle.unref?.();
     },

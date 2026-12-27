@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { activeJobs, createLoopMonitor, type LoopMonitor, requestLabel, track } from "./loopMonitor.ts";
+import { EventBus } from "../bus.ts";
+import { activeJobs, createLoopMonitor, type LoopMonitor, requestLabel, track, trackSlow } from "./loopMonitor.ts";
 
 describe("loop monitor", () => {
   let clock = 0;
@@ -119,13 +120,42 @@ describe("loop monitor", () => {
   });
 });
 
+describe("work there is far too much of to list each time", () => {
+  it("is named only when it kept the thread, as what follows a change on the board is", () => {
+    const bus = new EventBus();
+    let pass = (_ms: number): unknown => undefined;
+    bus.subscribe((event) => {
+      if (event.type === "sail.changed") pass(300);
+    });
+    let clock = 0;
+    const warn = vi.fn<(line: string) => void>();
+    vi.useFakeTimers();
+    pass = (ms) => (clock += ms);
+    const m = createLoopMonitor({ log: { warn }, now: () => clock });
+    m.start();
+    trackSlow("nothing much", () => pass(1));
+    bus.publish({ type: "fleet.changed" });
+    bus.publish({ type: "sail.changed", sail: { paused: false, active: [] } });
+    clock += 100;
+    vi.advanceTimersByTime(100);
+    m.stop();
+    vi.useRealTimers();
+    const [line] = warn.mock.calls[0]!;
+    expect(line).toContain("while running: what follows sail.changed (300 ms)");
+    expect(line).not.toMatch(/nothing much|fleet\.changed/);
+  });
+});
+
 describe("requestLabel", () => {
   it("names the route with its ids folded, and leaves out the event stream and the web app", () => {
     expect(requestLabel("GET", "/api/tasks/abe7fa97-ab4d-423c-b62d-ac6c8fc5d446/plan")).toBe("GET /api/tasks/:id/plan");
     expect(requestLabel("PATCH", "/api/tasks/42")).toBe("PATCH /api/tasks/:id");
     expect(requestLabel("GET", "/api/tasks/E7")).toBe("GET /api/tasks/:id");
     expect(requestLabel("POST", "/mcp")).toBe("POST /mcp");
+    expect(requestLabel("POST", "/fleet/jobs/abe7fa97-ab4d-423c-b62d-ac6c8fc5d446")).toBe("POST /fleet/jobs/:id");
     expect(requestLabel("GET", "/events")).toBeNull();
+    // The board waits there for a machine's news, all the time.
+    expect(requestLabel("GET", "/fleet/changes")).toBeNull();
     expect(requestLabel("GET", "/assets/index.js")).toBeNull();
   });
 });

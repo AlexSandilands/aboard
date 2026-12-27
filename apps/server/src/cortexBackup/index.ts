@@ -155,11 +155,12 @@ export function createCortexBackup(
 
   /**
    * Writes a board into its folder: the one that is its own by the manifest, else a new one with its name. Leaves it alone
-   * when it has the board as it is, by what git has in it (`trees`). Says whether all of the board is there now.
+   * when it has the board as it is, by what git has in it: `trees`, null once this run may have written there. Says
+   * whether all of the board is there now.
    */
   const writeBoard = async (
     { board, ctx, dump, stamp }: ReadBoard,
-    trees: ReadonlyMap<string, string>,
+    trees: ReadonlyMap<string, string> | null,
     claimed: Set<string>,
     using: (folder: string) => void,
   ): Promise<boolean> => {
@@ -172,7 +173,7 @@ export function createCortexBackup(
     claimed.add(folder);
     using(folder);
     const last = lastWritten.get(ctx);
-    if (last && last.stamp === stamp && last.folder === folder && trees.get(folder) === last.tree) return true;
+    if (last && last.stamp === stamp && last.folder === folder && trees?.get(folder) === last.tree) return true;
     const path = join(clone.dir, folder);
     const { missing } = await writeDumpDirInPieces(path, dump, host.moving.attachmentsDirOf(board.id));
     // What tasks moved between machines by, until that went.
@@ -231,7 +232,7 @@ export function createCortexBackup(
         whole.delete(id);
         try {
           const board = await read;
-          const all = await writeBoard(board, trees, claimed, (folder) => (used = folder));
+          const all = await writeBoard(board, earlier ? null : trees, claimed, (folder) => (used = folder));
           written[id] = used!;
           if (all && board.stamp) whole.set(id, { ctx: board.ctx, stamp: board.stamp });
           failed.delete(id);
