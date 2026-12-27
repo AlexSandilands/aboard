@@ -204,8 +204,8 @@ board. A run:
    read on connections of its own that all see it at one moment (`dumpBoardInPieces`), and its files are made and compared
    one at a time. Every board is read each time, as that is what finds one that can't be; when neither it nor its folder
    in the clone changed since the last run, nothing of it is compared or written. When a project
-   [moved to another board](project-moves.md) meanwhile, both boards are written again in one go, or the commit could have the
-   project twice, or not at all.
+   [moved to another board](project-moves.md) meanwhile, both boards are read again together, as they are at one moment, and
+   written, or the commit could have the project twice, or not at all.
 5. **Commits once**, only if something changed (`Back up: 2 tasks changed, 1 added`), and pushes. It adds files that a
    `.gitignore` names too (`git add --force`), the repository's or the computer's own, or a rule such as `build/` or `*.png`
    would leave out a board's folder or its images while the run says all is well.

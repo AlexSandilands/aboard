@@ -71,7 +71,8 @@ tar -xzf <id>-server-1.4.2-linux-x64.tar.gz
 ```
 
 The launcher follows symlinks to itself to find `lib/`, so it can be linked from `~/.local/bin`. It runs
-`lib/node lib/server.mjs` with the arguments it was given, sets `NODE_NO_WARNINGS=1` unless set (node:sqlite warns
+`lib/node lib/server.mjs` with the arguments it was given and the flags that keep its memory small
+([Memory](../architecture.md#memory)), sets `NODE_NO_WARNINGS=1` unless set (node:sqlite warns
 on every start), and passes the path it was started by as `brandEnv("LAUNCHER")`, which `service install` writes
 into the service.
 
@@ -1195,7 +1196,7 @@ more than two ticks between the Sail engine's passes. A machine's held tasks are
 that began since the wake read its log through, or once every round has failed for two minutes (`OFFLINE_AFTER_MS`)
 since the wake, or since the last round that reached the machine: an offline machine leaves nothing newer to wait for.
 A round that began before the wake doesn't count. An entry Cortex can't read counts as read through, because replay
-stays stuck there until a fix. The wait is usually one poll, a few seconds.
+stays stuck there until a fix. The wait is usually one poll, a few seconds, and its end starts a pass of Sail.
 
 ### Choosing the machine
 

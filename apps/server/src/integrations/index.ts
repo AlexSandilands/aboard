@@ -615,7 +615,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
           ).start(request, update),
       };
   // Whether the board's copy of each machine's held tasks is current after a wake: a runner holds no one else's.
-  const heldFreshness = isRunner ? ALWAYS_SETTLED : createHeldFreshness(overrides.now);
+  const heldFreshness = isRunner ? ALWAYS_SETTLED : createHeldFreshness(overrides.now, () => sail.wake());
   // Each project folder's `origin`, cached: Review PRs reads it on every pass for other people's PRs.
   const repoUrls = createRepoUrls(overrides.sailGit ?? defaultRunGit);
   const cortexPlacement = () =>

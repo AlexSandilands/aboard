@@ -154,8 +154,9 @@ describe("requestLabel", () => {
     expect(requestLabel("POST", "/mcp")).toBe("POST /mcp");
     expect(requestLabel("POST", "/fleet/jobs/abe7fa97-ab4d-423c-b62d-ac6c8fc5d446")).toBe("POST /fleet/jobs/:id");
     expect(requestLabel("GET", "/events")).toBeNull();
-    // The board waits there for a machine's news, all the time.
+    // The board waits there for a machine's news, all the time, and for a job's as long as it runs.
     expect(requestLabel("GET", "/fleet/changes")).toBeNull();
+    expect(requestLabel("GET", "/fleet/jobs/abe7fa97-ab4d-423c-b62d-ac6c8fc5d446")).toBeNull();
     expect(requestLabel("GET", "/assets/index.js")).toBeNull();
   });
 });

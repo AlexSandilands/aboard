@@ -105,6 +105,19 @@ describe("the summaries the board keeps", () => {
     expect(Object.keys(changes).filter((name) => !done.has(name))).toEqual([]);
   });
 
+  it("are read again after a write that is no task's, also when one that failed came before it", () => {
+    const { services: s, db } = createTestHarness();
+    const project = s.projects.create({ title: "Shop", repository: "github.com/acme/shop" });
+    const { id } = s.tasks.create({ projectId: project.id, title: "Shelves", actor: "user" });
+    expect(s.tasks.summary(id).projectTargetBranch).toBeNull();
+    // Its trigger ran before SQLite refused it, so it was heard of but isn't among the rows written.
+    expect(() => db.prepare("INSERT INTO task_labels (task_id, label) VALUES ('none', 'a')").run()).toThrow(
+      "FOREIGN KEY",
+    );
+    db.prepare("UPDATE projects SET target_branch = 'develop' WHERE id = ?").run(project.id);
+    expect(s.tasks.summary(id).projectTargetBranch).toBe("develop");
+  });
+
   it("read again only what a change touched", () => {
     const h = board(60);
     const { services: s } = h;

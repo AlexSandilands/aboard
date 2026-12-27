@@ -1,8 +1,8 @@
 /**
  * `pnpm sandbox:measure`: what the running sandbox's Cortex uses by itself, sampled over a while and printed as one
- * table (docs/architecture.md#event-loop-stalls). Only ever a sandbox's, never the Cortex the user runs. Start one with:
+ * table (docs/architecture.md#measuring). Only ever a sandbox's, never the Cortex the user runs. Start one with:
  *
- *   pnpm sandbox --prod --pollers --boards --runner --inspect --seed large
+ *   pnpm sandbox --prod --pollers --boards --runner --inspect --seed large --bundle
  *
  *   pnpm sandbox:measure [--seconds 120]    memory, processor, heap, file reads and stalls over that long
  *   pnpm sandbox:measure --busy             the same while five agents work: a step, a note or a look at their task every 2 s

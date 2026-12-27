@@ -67,8 +67,9 @@ export function changesIn(db: Db): Changes {
   const mark = (): Mark | null => {
     if (db.isTransaction) return null;
     writes.start();
-    // Each row the triggers told of is one of `rows`: what is left over was written to a table they don't follow.
-    return { rest: `${rows() - quiet - writes.told()}.${version()}`, writes: writes.last() };
+    // Each row the triggers told of is one of `rows`: what is left over was written where they don't reach. A statement
+    // that failed was told of and isn't one, so that alone could come back to what it was: `others` only ever grows.
+    return { rest: `${writes.others()}.${rows() - quiet - writes.told()}.${version()}`, writes: writes.last() };
   };
   const changes: Changes = Object.assign(() => (db.isTransaction ? null : `${rows() - quiet}.${version()}`), {
     quietly,
@@ -94,6 +95,7 @@ function followTasks(db: Db) {
   const lastWrite = new Map<string, number>();
   let last = 0;
   let told = 0;
+  let others = 0;
   let quiet = 0;
   let started = false;
   const touch = (taskId: string) => lastWrite.set(taskId, (last += 1));
@@ -101,6 +103,8 @@ function followTasks(db: Db) {
     touch,
     last: () => last,
     told: () => told,
+    /** How many rows were written that are no task's, but for those of `NOT_IN_SUMMARIES`. */
+    others: () => others,
     since: (from: number) => new Set([...lastWrite].flatMap(([id, at]) => (at > from ? [id] : []))),
     /** Runs writes nobody is to hear of. */
     unseen<T>(write: () => T): T {
@@ -124,10 +128,18 @@ function followTasks(db: Db) {
         for (const id of ids) if (typeof id === "string") touch(id);
         return null;
       });
+      db.function("other_row_written", () => {
+        if (quiet > 0) return null;
+        told += 1;
+        others += 1;
+        return null;
+      });
       const tables = (
-        db.prepare("SELECT name FROM sqlite_schema WHERE type = 'table'").all() as Array<{ name: string }>
+        db
+          .prepare("SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\'")
+          .all() as Array<{ name: string }>
       ).map((t) => t.name);
-      const follow = (table: string, columns: readonly string[]) => {
+      const follow = (table: string, columns: readonly string[], tell = "task_row_written") => {
         const ids = (row: "OLD" | "NEW") => columns.map((column) => `${row}.${column}`);
         for (const [event, args] of [
           ["INSERT", ids("NEW")],
@@ -136,7 +148,7 @@ function followTasks(db: Db) {
         ] as const)
           db.exec(
             `CREATE TEMP TRIGGER "${table}_${event.toLowerCase()}_told" AFTER ${event} ON main."${table}"
-             BEGIN SELECT task_row_written(${args.join(", ")}); END`,
+             BEGIN SELECT ${tell}(${args.join(", ")}); END`,
           );
       };
       for (const table of tables) {
@@ -147,6 +159,7 @@ function followTasks(db: Db) {
         else if (table === "task_relations") follow(table, ["blocker_id", "blocked_id"]);
         else if (columns.includes("task_id")) follow(table, ["task_id"]);
         else if ((NOT_IN_SUMMARIES as readonly string[]).includes(table)) follow(table, []);
+        else follow(table, [], "other_row_written");
       }
     },
   };

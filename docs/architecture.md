@@ -382,9 +382,9 @@ how long it took:
 
 Jobs name themselves with `track(label, fn)`: everything on a timer (the usage sweep, the agent-session, T3 and PR polls,
 the watchdogs, clean-ups, copies and backups), each of Sail's automations in a pass and what comes before them, the work on
-a machine's log, its connection, its status and what it asks, skills and settings sent to a machine, and every `/api`,
-`/mcp`, `/machine` and `/fleet` request (with ids folded, by a middleware in `app.ts`), but for the long poll a machine
-keeps open. What listens to the board's events is named too, once it took 10 ms (`trackSlow`). Name a new one too. Track the work, not a long wait for an answer: a job that waits is "running" in every stall meanwhile. A
+a machine's log, its connection, its status and what it asks, settings sent to a machine, and every `/api`,
+`/mcp`, `/machine` and `/fleet` request (with ids folded, by a middleware in `app.ts`), but for the long polls of a machine's
+log and of a job there. What listens to the board's events and the sending of skills to a machine are named too, once they took 10 ms (`trackSlow`). Name a new one too. Track the work, not a long wait for an answer: a job that waits is "running" in every stall meanwhile. A
 job that has already finished by the timer's next tick is still named; one that goes on past it has only the time up to
 its first wait. Work on a big input (files, folders, many rows) should yield: read with `fs/promises` and give the loop a
 turn between slices, as the usage sweep does ([token-usage.md](features/token-usage.md#the-sweep)). For work that is all
@@ -411,10 +411,10 @@ What the server does by itself must not grow faster than the board. On a board o
   were given. Inside a transaction nothing is kept.
 - What was written comes from `db/repos/changes.ts`. `repos.changes()` is a stamp that every write moves, of this
   connection or another, and of the server's own database too where a board has one. `repos.changes.mark()` also knows
-  _whose_ rows were written: temporary triggers on every table with a `task_id`, and on `tasks` and `task_relations`,
-  report the task. They belong to the connection and are never in the file. A task's write drops its own summary and
-  those that show it (its epic, its epic's tasks, what it blocks or was resolved by); a write to any other table, or by
-  another connection, drops them all. So a new table is safe without doing anything, and one written often that no summary
+  _whose_ rows were written: every table has temporary triggers, which name the task on tables with a `task_id` and on
+  `tasks` and `task_relations`, and only count the row on the others. They belong to the connection and are never in the
+  file. A task's write drops its own summary and those that show it (its epic, its epic's tasks, what it blocks or was
+  resolved by); a write to any other table, or by another connection, drops them all. So a new table is safe without doing anything, and one written often that no summary
   shows can go in `NOT_IN_SUMMARIES`.
 - **A check that found nothing new writes nothing**, or writes it quietly: `changes.quietly` for a write nothing kept
   under the stamp shows (when a machine, a board or a device was last heard of), `changes.quietlyFor(taskId)` for one only

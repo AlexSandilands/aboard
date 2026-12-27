@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createHeldFreshness, OFFLINE_AFTER_MS } from "./freshness.ts";
 
 const at = (minutes: number) => new Date(Date.UTC(2026, 0, 5, 10, minutes));
@@ -54,5 +54,23 @@ describe("held freshness", () => {
     f.round("m", at(3), "behind");
     f.round("m", at(2), "caught_up");
     expect(f.settled("m")).toBe(false);
+  });
+
+  it("tells once when a machine's tasks can be judged, and again after each wake", () => {
+    let clock = at(0);
+    const settled = vi.fn<() => void>();
+    const f = createHeldFreshness(() => clock, settled);
+    f.round("m", at(1), "behind");
+    expect(settled).not.toHaveBeenCalled();
+    f.round("m", at(2), "caught_up");
+    f.round("m", at(3), "caught_up");
+    expect(settled).toHaveBeenCalledTimes(1);
+    f.woke(at(10));
+    f.round("m", at(10), "unreachable");
+    expect(settled).toHaveBeenCalledTimes(1);
+    // Offline by now, so what is known of it is all there is.
+    clock = new Date(at(10).getTime() + OFFLINE_AFTER_MS);
+    f.round("m", clock, "unreachable");
+    expect(settled).toHaveBeenCalledTimes(2);
   });
 });
