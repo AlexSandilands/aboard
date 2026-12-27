@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isKeyboardNavigation, type KeyPress } from "./lastInput.logic";
+import { isKeyboardNavigation, LastInputState, type KeyPress } from "./lastInput.logic";
 
 const press = (key: string, more: Partial<KeyPress> = {}): KeyPress => ({
   key,
@@ -48,5 +48,68 @@ describe("isKeyboardNavigation", () => {
     expect(isKeyboardNavigation(press("ArrowDown"), "line")).toBe(true);
     expect(isKeyboardNavigation(press("Enter"), "line")).toBe(true);
     expect(isKeyboardNavigation(press("Tab"), "multiline")).toBe(true);
+  });
+
+  it("counts Option+Tab on a Mac only, where Safari uses it to reach every control", () => {
+    expect(isKeyboardNavigation(press("Tab", { altKey: true }), "other", true)).toBe(true);
+    expect(isKeyboardNavigation(press("Tab", { altKey: true }), "other")).toBe(false);
+    expect(isKeyboardNavigation(press("Tab", { altKey: true, metaKey: true }), "other", true)).toBe(false);
+    expect(isKeyboardNavigation(press("ArrowUp", { altKey: true }), "other", true)).toBe(false);
+  });
+});
+
+describe("LastInputState", () => {
+  /** Clicked `button`, then went to the address bar or another window. */
+  const away = () => {
+    const state = new LastInputState();
+    state.pointerDown();
+    state.focus("button");
+    state.leave("button");
+    return state;
+  };
+
+  it("keeps the pointer when Esc closes a menu and focus goes back to its button", () => {
+    const state = new LastInputState();
+    state.pointerDown();
+    state.focus("menu");
+    state.keyDown(press("Escape"), "other");
+    state.keyUp(press("Escape"));
+    state.focus("button");
+    expect(state.last).toBe("pointer");
+  });
+
+  it("takes focus arriving on something else as the keyboard's", () => {
+    const state = away();
+    state.focus("first link");
+    expect(state.last).toBe("keyboard");
+  });
+
+  it("takes a Tab pressed outside as the keyboard's, though it lands on what had the focus", () => {
+    const state = away();
+    state.focus("button");
+    expect(state.last).toBe("pointer");
+    state.keyUp(press("Tab"));
+    expect(state.last).toBe("keyboard");
+  });
+
+  it("keeps the pointer when the window is only switched away from and back", () => {
+    const state = away();
+    state.focus("button");
+    state.keyUp(press("Alt"));
+    state.focus("dialog");
+    expect(state.last).toBe("pointer");
+    const tabs = away();
+    tabs.focus("button");
+    // Ctrl+Tab between browser tabs, Ctrl let go of first.
+    tabs.keyUp(press("Control"));
+    tabs.keyUp(press("Tab"));
+    expect(tabs.last).toBe("pointer");
+  });
+
+  it("keeps the pointer when a click brings the focus back", () => {
+    const state = away();
+    state.pointerDown();
+    state.focus("other button");
+    expect(state.last).toBe("pointer");
   });
 });

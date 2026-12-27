@@ -1,7 +1,7 @@
-import { isKeyboardNavigation, type KeyTarget, type LastInput } from "./lastInput.logic";
+import { IS_MAC } from "~/components/layout/keyboard";
+import { LastInputState, type KeyTarget } from "./lastInput.logic";
 
-// The keyboard until a pointer is used, so focus is never hidden from someone who hasn't touched one.
-let lastInput: LastInput = "keyboard";
+const input = new LastInputState(IS_MAC);
 
 /** Inputs that are pressed or dragged, not written in. */
 const CONTROL_TYPES = new Set(["button", "checkbox", "color", "file", "radio", "range", "reset", "submit"]);
@@ -19,13 +19,14 @@ function keyTarget(target: EventTarget | null): KeyTarget {
  */
 function mark(element: Element | null) {
   if (!(element instanceof HTMLElement) || element === document.body) return;
-  element.toggleAttribute("data-pointer-focus", lastInput === "pointer" && keyTarget(element) === "other");
+  element.toggleAttribute("data-pointer-focus", input.last === "pointer" && keyTarget(element) === "other");
 }
 
-function set(next: LastInput) {
-  if (lastInput === next) return;
-  lastInput = next;
-  mark(document.activeElement);
+/** Passes an input on, and marks what has the focus anew when that changes the answer. */
+function take(change: () => void) {
+  const before = input.last;
+  change();
+  if (input.last !== before) mark(document.activeElement);
 }
 
 /**
@@ -34,15 +35,20 @@ function set(next: LastInput) {
  */
 export function trackLastInput(): void {
   // Capturing on the window, to know before any handler moves the focus.
-  window.addEventListener("pointerdown", () => set("pointer"), { capture: true, passive: true });
+  const capture = { capture: true, passive: true };
+  window.addEventListener("pointerdown", () => take(() => input.pointerDown()), capture);
+  window.addEventListener("keydown", (event) => take(() => input.keyDown(event, keyTarget(event.target))), capture);
+  window.addEventListener("keyup", (event) => take(() => input.keyUp(event)), capture);
+  // Not capturing, so only the window's own: the focus went to the browser, another window or a frame.
+  window.addEventListener("blur", () => input.leave(document.activeElement));
   window.addEventListener(
-    "keydown",
+    "focusin",
     (event) => {
-      if (isKeyboardNavigation(event, keyTarget(event.target))) set("keyboard");
+      input.focus(event.target);
+      mark(event.target as Element | null);
     },
-    { capture: true, passive: true },
+    true,
   );
-  window.addEventListener("focusin", (event) => mark(event.target as Element | null), true);
   window.addEventListener(
     "focusout",
     (event) => {
@@ -54,10 +60,10 @@ export function trackLastInput(): void {
 
 /** Whether focus is the keyboard's, for what opens on focus. In styles, `focus-visible:` asks the same. */
 export function isKeyboardFocus(element: Element): boolean {
-  return lastInput === "keyboard" && element.matches(":focus-visible");
+  return input.last === "keyboard" && element.matches(":focus-visible");
 }
 
 /** Whether the keyboard was used last, for focus events that don't say which element. */
 export function usedKeyboardLast(): boolean {
-  return lastInput === "keyboard";
+  return input.last === "keyboard";
 }
