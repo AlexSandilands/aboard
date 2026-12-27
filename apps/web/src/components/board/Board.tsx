@@ -29,14 +29,7 @@ import {
   type TaskSummary,
 } from "@repo/contracts";
 import { useQueryClient } from "@tanstack/react-query";
-import {
-  ArrowDownUpIcon,
-  ChevronsDownUpIcon,
-  ChevronsRightLeftIcon,
-  ChevronsUpDownIcon,
-  LayoutGridIcon,
-  RefreshCwIcon,
-} from "lucide-react";
+import { ArrowDownUpIcon, ChevronsDownUpIcon, ChevronsUpDownIcon, LayoutGridIcon, RefreshCwIcon } from "lucide-react";
 import {
   type RefObject,
   useCallback,
@@ -61,7 +54,7 @@ import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTi
 import { Skeleton } from "~/components/ui/skeleton";
 import { toastManager } from "~/components/ui/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
-import { afterSlides, finishSlides } from "~/lib/slide";
+import { finishSlides } from "~/lib/slide";
 import { cn } from "~/lib/utils";
 import { taskPanelOpen } from "~/lib/windowZoom";
 import { isReadOnly, useReadOnly } from "~/state/connection";
@@ -77,22 +70,18 @@ import {
   PRIORITY_ROW_ID,
   reuseUnchangedLanes,
   rowIndex,
-  cellIndex,
   STATUS_ORDER,
   visibleCellTasks,
   type Lane,
 } from "./board.logic";
 import { isCellCollapsed, isColumnMixed } from "./columnCollapse.logic";
-import { byKeyboard, MeasureOnStripChange, StripHeader } from "./ColumnStrip";
-import { columnOf, stripAttention } from "./columnStrips.logic";
-import { boardColumnsStyle, ColumnStripsContext, useColumnStrips } from "./useColumnStrips";
 import { BoardContext, type BoardContextValue } from "./BoardContext";
 import { BoardHeader } from "./BoardHeader";
 import { BOARD_GRID_CLASS_NAME, BoardLane } from "./BoardLane";
 import { PriorityLane } from "./PriorityLane";
 import { useBoardFilters, useOpenTask, useProjectFilter, useSelectedTaskId } from "./boardNavigation";
 import { cardClickOpens } from "./boardSelection.logic";
-import { dropAnimation, snapshotCardRects, stripDropAnimation, useBoardFlip } from "./cardMotion";
+import { dropAnimation, snapshotCardRects, useBoardFlip } from "./cardMotion";
 import {
   byPosition,
   COLUMN_SORT_LABELS,
@@ -108,15 +97,11 @@ import {
 import {
   canDropIn,
   cellDroppableId,
-  cellKey,
   homeRowId,
   containersAroundStuckLane,
   hitsAroundStuckLane,
   computeDrop,
-  drawnRects,
-  isStripWidth,
   landsPastPreview,
-  onTop,
   parseCellKey,
   placementAfterDrop,
   previewMove,
@@ -125,7 +110,6 @@ import {
   samePlacement,
   sortedDrop,
   sortedLandingIndex,
-  stripUnderCard,
   type DragPlacement,
   type OverCell,
 } from "./dnd.logic";
@@ -139,18 +123,13 @@ import { moveUpdate } from "~/components/task/automation.logic";
 const STATUS_LABEL = Object.fromEntries(TASK_STATUSES.map((s) => [s.value, s.label])) as Record<TaskStatus, string>;
 
 /** Pointer hits prefer cards over the cell beneath them; keyboard drags fall back to corners. */
-const collisionDetection: CollisionDetection = (all) => {
-  const args = { ...all, droppableRects: drawnRects(all.droppableRects) };
+const collisionDetection: CollisionDetection = (args) => {
   const stuckLane = document.querySelector("[data-stuck]")?.getBoundingClientRect() ?? null;
   const pointer = args.pointerCoordinates;
   const hits = hitsAroundStuckLane(pointerWithin(args), pointer, stuckLane);
   if (hits.length > 0) {
     const cards = hits.filter((hit) => !String(hit.id).startsWith("cell:"));
     return cards.length > 0 ? cards : hits;
-  }
-  if (!pointer) {
-    const strip = stripUnderCard(args.droppableContainers, args.droppableRects, args.collisionRect);
-    if (strip) return [{ id: strip.id, data: { droppableContainer: strip, value: 0 } }];
   }
   // The lane's header, the gaps between its columns and its padding hit nothing, but still belong to the lane.
   return closestCorners({
@@ -161,20 +140,16 @@ const collisionDetection: CollisionDetection = (all) => {
 
 /**
  * Space-drag: Left/Right step to the neighbouring column of the card's lane, centred just above its
- * first card so the card lands on top, or on a strip's top left corner; Up/Down keep sortable's stepping through the
- * cards.
+ * first card so the card lands on top; Up/Down keep sortable's stepping through the cards.
  */
 const keyboardCoordinates: KeyboardCoordinateGetter = (event, args) => {
   const code: string = event.code;
   const step = code === (KeyboardCode.Left as string) ? -1 : code === (KeyboardCode.Right as string) ? 1 : 0;
-  const droppableRects = drawnRects(args.context.droppableRects);
-  if (step === 0) return sortableKeyboardCoordinates(event, { ...args, context: { ...args.context, droppableRects } });
+  if (step === 0) return sortableKeyboardCoordinates(event, args);
   event.preventDefault();
-  const { active, collisionRect, droppableContainers, over } = args.context;
-  // The cell the card shows in now: its sortable container moves with the drag preview. A strip shows no preview, so
-  // on one it is the strip.
-  const onStrip = over && isStripWidth(over.rect.width) ? readDragData(over.data.current) : null;
-  const at = onStrip ?? parseCellKey(active?.data.current?.sortable?.containerId);
+  const { active, collisionRect, droppableContainers, droppableRects } = args.context;
+  // The cell the card shows in now: its sortable container moves with the drag preview.
+  const at = parseCellKey(active?.data.current?.sortable?.containerId);
   if (!active || !collisionRect || !at) return undefined;
   const status = STATUS_ORDER[STATUS_ORDER.indexOf(at.status) + step];
   if (!status) return undefined;
@@ -202,9 +177,6 @@ const KEYBOARD_OPTIONS = {
   // Enter opens the focused card, so only Space picks it up and drops it.
   keyboardCodes: { start: ["Space"], cancel: ["Escape"], end: ["Space"] },
 };
-
-/** How long a dragged card rests on a strip before the strip opens. */
-const STRIP_HOLD_MS = 600;
 
 /** The main board: header, sticky column headers and one swimlane per project. */
 /** The task a plain click on a card opened, and whether the docked panel was already open then. */
@@ -279,9 +251,7 @@ export function Board() {
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       <BoardHeader scopedProjects={scopedProjects} />
-      {boardQuery.data?.projects.length === 0 ? (
-        <NoProjects />
-      ) : boardQuery.data ? (
+      {boardQuery.data ? (
         <BoardContent board={boardQuery.data} projectFilter={scopedIds} />
       ) : boardQuery.isError ? (
         <Empty>
@@ -308,7 +278,7 @@ export function Board() {
 
 function BoardSkeleton() {
   return (
-    <div aria-busy className="min-h-0 flex-1 overflow-hidden" style={boardColumnsStyle([])}>
+    <div aria-busy className="min-h-0 flex-1 overflow-hidden">
       <div className={cn(BOARD_GRID_CLASS_NAME, "h-9 items-center border-b border-border/65")}>
         {STATUS_ORDER.map((status) => (
           <Skeleton key={status} className="h-3 w-20" />
@@ -347,8 +317,6 @@ function describeOver(
   over: Over | null,
   tasksById: ReadonlyMap<string, TaskSummary>,
   rowOf: (taskId: string) => string | undefined,
-  strips: ReadonlyArray<TaskStatus>,
-  sorts: ColumnSorts,
 ): string | undefined {
   const task = tasksById.get(String(activeId));
   const data = over?.data.current as
@@ -364,12 +332,7 @@ function describeOver(
   if (target.rowId !== row)
     return `Over ${STATUS_LABEL[target.status]} in its own project; dropping it there ends its priority.`;
   const column = STATUS_LABEL[target.status];
-  const strip = strips.includes(target.status);
-  // In a sorted column a card goes where the sort puts it, which a strip doesn't show; in its own it stays.
-  if (strip && (isSortedColumn(sorts, target.status) || target.status === task.status)) return `Over ${column}.`;
-  if (strip && row === PRIORITY_ROW_ID && target.status !== "done")
-    return `Over ${column}; it goes on top of its project's cards.`;
-  if (strip || target.status === "done") return `Over ${column}; it goes on top.`;
+  if (target.status === "done") return `Over ${column}; it goes on top.`;
   const sortable = data?.sortable;
   return sortable ? `Over ${column}, position ${sortable.index + 1} of ${sortable.items.length}.` : `Over ${column}.`;
 }
@@ -440,18 +403,8 @@ function BoardContent({ board, projectFilter }: { board: BoardSnapshot; projectF
   useBoardFlip(columnSorts);
   // Deferred: opening or closing a task re-renders the whole board for the highlight alone, and an urgent render
   // would block the task panel's slide for its length; deferred, React renders it in slices between frames.
-  const openTaskId = useSelectedTaskId();
-  const selectedTaskId = useDeferredValue(openTaskId);
+  const selectedTaskId = useDeferredValue(useSelectedTaskId());
   const openTask = useOpenTask();
-  const clickedRef = useRef<string | null>(null);
-  /** Opens a task from its own card, which is on screen already. */
-  const openFromCard = useCallback(
-    (taskId: string, options?: { expanded?: boolean; from?: "card" }) => {
-      clickedRef.current = taskId;
-      return openTask(taskId, { ...options, reveal: false });
-    },
-    [openTask],
-  );
   // The task the last plain click opened, which the second click of a double-click expands.
   const lastClickedRef = useRef<LastClicked | null>(null);
   useDoubleClickOutsideCards(
@@ -490,28 +443,9 @@ function BoardContent({ board, projectFilter }: { board: BoardSnapshot; projectF
     lanes = reuseUnchangedLanes(stableLanes.lanes, builtLanes);
     setStableLanes({ built: builtLanes, lanes });
   }
-  const scrollRef = useRef<HTMLDivElement>(null);
-  const columnHeaderRef = useRef<HTMLDivElement>(null);
-  const {
-    value: columnStrips,
-    strips,
-    openColumn,
-    foldColumn,
-    focusStrip,
-    foldable,
-    letGoOfRow,
-    release: releaseHeldRow,
-  } = useColumnStrips({
-    scrollRef,
-    headerRef: columnHeaderRef,
-    taskId: openTaskId,
-    columnOf: (taskId) => columnOf(lanes, taskId),
-    clickedRef,
-  });
   // Every row's cells can be collapsed on their own: a lane's loose cells and each epic band.
   const rowIds = useMemo(() => lanes.flatMap((lane) => laneRows(lane).map((row) => row.id)), [lanes]);
   const rows = useMemo(() => rowIndex(lanes), [lanes]);
-  const cells = useMemo(() => cellIndex(lanes), [lanes]);
   const tasksById = useMemo(() => new Map(board.tasks.map((task) => [task.id, task])), [board.tasks]);
   // Archived cards shown by Show archived take part in the dependency lines too.
   const lineTasks = useMemo(
@@ -532,13 +466,14 @@ function BoardContent({ board, projectFilter }: { board: BoardSnapshot; projectF
         switch (cardClickOpens(click)) {
           case "open":
             lastClickedRef.current = { id, at: performance.now(), panelWasOpen: taskPanelOpen() };
-            return void openFromCard(id, { expanded: false });
+            return void openTask(id, { reveal: false, expanded: false });
           case "window":
-            return void openFromCard(id, { expanded: true });
+            return void openTask(id, { reveal: false, expanded: true });
           case "expand":
             // The task the first click opened, by id: its navigation may not have landed yet, and the card under
             // this click may be another one, moved there as the board narrowed.
-            return void openFromCard(lastClickedRef.current?.id ?? id, {
+            return void openTask(lastClickedRef.current?.id ?? id, {
+              reveal: false,
               expanded: true,
               from: doubleClickSource(lastClickedRef.current),
             });
@@ -547,22 +482,20 @@ function BoardContent({ board, projectFilter }: { board: BoardSnapshot; projectF
         }
       },
       revealTask: (id) => void openTask(id),
-      openPlanEditor: (id) => void openFromCard(id).then(() => usePanel.getState().requestPlanEditor()),
+      openPlanEditor: (id) => void openTask(id, { reveal: false }).then(() => usePanel.getState().requestPlanEditor()),
       suppressClickRef,
       t3: board.integrations.t3,
       settings,
       projects: board.projects,
       labelColors: board.labelColors,
     }),
-    [openTask, openFromCard, board.integrations.t3, settings, board.projects, board.labelColors],
+    [openTask, board.integrations.t3, settings, board.projects, board.labelColors],
   );
 
   const sensors = useSensors(useSensor(PointerSensor, POINTER_OPTIONS), useSensor(KeyboardSensor, KEYBOARD_OPTIONS));
   const [activeId, setActiveId] = useState<string | null>(null);
   const [activeCompact, setActiveCompact] = useState(false);
   const [overCell, setOverCell] = useState<OverCell | null>(null);
-  const [byPointer, setByPointer] = useState(false);
-  const [droppedOnStrip, setDroppedOnStrip] = useState(false);
   // Where the dragged card shows while over another column; the lanes render this preview.
   const [placement, setPlacement] = useState<DragPlacement | null>(null);
   // After a drop the placement holds the card's final slot until the optimistic move reaches the
@@ -610,7 +543,6 @@ function BoardContent({ board, projectFilter }: { board: BoardSnapshot; projectF
   const endDrag = () => {
     heldCellRef.current?.style.removeProperty("min-height");
     heldCellRef.current = null;
-    releaseHeldRow();
     setActiveId(null);
     setActiveCompact(false);
     setOverCell(null);
@@ -626,8 +558,6 @@ function BoardContent({ board, projectFilter }: { board: BoardSnapshot; projectF
   const handleDragStart = (event: DragStartEvent) => {
     // dnd-kit measures the columns now; a slide still resizing the board would leave those rects stale.
     finishSlides();
-    setByPointer(event.activatorEvent instanceof PointerEvent);
-    setDroppedOnStrip(false);
     setActiveId(String(event.active.id));
     // A card lifted out of the stuck lane is one line, so the lifted copy is too.
     const node = document.querySelector(`[data-task-card="${CSS.escape(String(event.active.id))}"]`);
@@ -652,8 +582,8 @@ function BoardContent({ board, projectFilter }: { board: BoardSnapshot; projectF
     const target = readDragData(over.data.current);
     if (!target) return;
     setOverCell((current) => {
-      // The card's own cell needs no highlight, unless it is a strip now: held over, it opens again.
-      if (target.rowId === task.rowId && target.status === task.status && !strips.includes(target.status)) return null;
+      // The card's own cell needs no highlight.
+      if (target.rowId === task.rowId && target.status === task.status) return null;
       const invalid = !canDropIn(task, target.rowId);
       if (current && current.rowId === target.rowId && current.status === target.status && current.invalid === invalid)
         return current;
@@ -662,8 +592,6 @@ function BoardContent({ board, projectFilter }: { board: BoardSnapshot; projectF
     setPlacement((current) => {
       // Inside the cell the card already shows in, sortable moves the cards; the preview stays.
       const shownIn = current ?? task;
-      // A strip has no slots to open a gap in: it lights up, and the card waits where it came from.
-      if (strips.includes(target.status)) return null;
       if (target.rowId === shownIn.rowId && target.status === shownIn.status) return current;
       const cell = renderedCell(lanes, target, task.id).visible;
       const overTaskId = target.type === "task" ? String(over.id) : null;
@@ -685,48 +613,8 @@ function BoardContent({ board, projectFilter }: { board: BoardSnapshot; projectF
     });
   };
 
-  // Held over a strip for a moment, the card opens it, and shows on top as if it had been dropped there. For the
-  // pointer only: a keyboard drag rests on every column it steps through.
-  const heldStrip =
-    byPointer && activeId && overCell && !overCell.invalid && strips.includes(overCell.status) ? overCell : null;
-  const openHeldStrip = useEffectEvent(() => {
-    if (!heldStrip || !activeTask) return;
-    const cell = document.querySelector<HTMLElement>(
-      `[data-strip-face="${CSS.escape(cellKey(heldStrip.rowId, heldStrip.status))}"]`,
-    );
-    openColumn(heldStrip.status, {
-      at: cell?.closest<HTMLElement>("[data-board-cell]") ?? undefined,
-      pointerY: pointerYRef.current ?? undefined,
-    });
-    if (heldStrip.rowId !== activeRowId) return;
-    // Its own column again: the card is back in its place, as before it was carried off.
-    if (heldStrip.status === activeTask.status) {
-      setOverCell(null);
-      setPlacement(null);
-      return;
-    }
-    const cards = renderedCell(lanes, heldStrip, activeTask.id).visible;
-    const index = sortedIndex(heldStrip, cards, activeTask) ?? 0;
-    setPlacement({ taskId: activeTask.id, rowId: heldStrip.rowId, status: heldStrip.status, index });
-  });
-  const pointerYRef = useRef<number | null>(null);
-  useEffect(() => {
-    if (!activeId || !byPointer) return;
-    const follow = (event: PointerEvent) => {
-      pointerYRef.current = event.clientY;
-    };
-    window.addEventListener("pointermove", follow, { passive: true });
-    return () => window.removeEventListener("pointermove", follow);
-  }, [activeId, byPointer]);
-  const heldKey = heldStrip ? cellKey(heldStrip.rowId, heldStrip.status) : null;
-  useEffect(() => {
-    if (!heldKey) return;
-    const timer = window.setTimeout(() => openHeldStrip(), STRIP_HOLD_MS);
-    return () => window.clearTimeout(timer);
-  }, [heldKey]);
-
   const openPlanEditor = (taskId: string) => {
-    void openFromCard(taskId).then(() => usePanel.getState().requestPlanEditor());
+    void openTask(taskId, { reveal: false }).then(() => usePanel.getState().requestPlanEditor());
   };
 
   const handleDragEnd = (event: DragEndEvent) => {
@@ -738,28 +626,13 @@ function BoardContent({ board, projectFilter }: { board: BoardSnapshot; projectF
     // Dropped on its own placeholder: it lands where the preview shows it.
     const target = over.id === active.id ? (placement ?? task) : readDragData(over.data.current);
     if (!target) return;
-    const ontoStrip = strips.includes(target.status);
-    // A refused drop flies back to where it came from instead.
-    setDroppedOnStrip(ontoStrip && canDropIn(task, target.rowId));
     const shown = renderedCell(shownLanes, target, task.id);
     // Archived cards (Show archived) aren't siblings on the server, so they never anchor a drop.
     const cellTasks = shown.visible.filter((t) => !t.archivedAt);
     const overTaskId = cellTasks.some((t) => t.id === over.id) ? String(over.id) : null;
     const sameCell = target.rowId === task.rowId && target.status === task.status;
     const { result, resetToManual } = sortedDrop(
-      computeDrop({
-        task,
-        target,
-        // A strip hides the whole cell, the cards past a collapsed one's preview too.
-        cellTaskIds: ontoStrip
-          ? onTop(
-              task,
-              shown.cell.filter((t) => !t.archivedAt),
-            )
-          : cellTasks.map((t) => t.id),
-        overTaskId,
-        ontoStrip,
-      }),
+      computeDrop({ task, target, cellTaskIds: cellTasks.map((t) => t.id), overTaskId }),
       isSortedColumn(columnSorts, target.status),
       sameCell,
     );
@@ -773,7 +646,6 @@ function BoardContent({ board, projectFilter }: { board: BoardSnapshot; projectF
       return;
     }
     if (result.kind !== "move") return;
-    if (ontoStrip && !byPointer) focusStrip(target.status);
     if (resetToManual) {
       // The column shows positions again, the dropped card among them where it was let go.
       useBoardView.getState().setColumnSort(target.status, "manual");
@@ -798,8 +670,7 @@ function BoardContent({ board, projectFilter }: { board: BoardSnapshot; projectF
             before.map((t) => t.id),
             COLUMN_PREVIEW_COUNT,
           );
-    // In a strip the whole cell is out of sight, and how it is collapsed is the user's own choice.
-    if (shown.collapsed && pastPreview && !ontoStrip) {
+    if (shown.collapsed && pastPreview) {
       useBoardView.getState().toggleCellCollapsed(target.rowId, target.status);
     }
     // Leaving the priority lane, the card shows where it lands once the cache has it, which isn't this row.
@@ -853,9 +724,9 @@ function BoardContent({ board, projectFilter }: { board: BoardSnapshot; projectF
       const task = tasksById.get(String(active.id));
       return task ? `Picked up ${taskLabel(task)} in ${STATUS_LABEL[task.status]}.` : undefined;
     },
-    onDragOver: ({ active, over }) => describeOver(active.id, over, tasksById, rowOf, strips, columnSorts),
+    onDragOver: ({ active, over }) => describeOver(active.id, over, tasksById, rowOf),
     onDragEnd: ({ active, over }) => {
-      const where = describeOver(active.id, over, tasksById, rowOf, strips, columnSorts);
+      const where = describeOver(active.id, over, tasksById, rowOf);
       return where ? `Dropped. ${where}` : "Dropped.";
     },
     onDragCancel: () => "Cancelled. The card is back where it was.",
@@ -878,6 +749,8 @@ function BoardContent({ board, projectFilter }: { board: BoardSnapshot; projectF
   // A task opened from outside the board (search, a link, a notification): bring its card into view. The steps run
   // as the board changes (advanceReveal): expand what hides the card, then scroll once it is on screen. A card a
   // filter leaves out is skipped, and the filters stay as they are.
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const columnHeaderRef = useRef<HTMLDivElement>(null);
   const reveal = useReveal((s) => s.request);
   const collapsedEpics = useBoardView((s) => s.collapsedEpics);
   const revealExpanded = useRef<RevealProgress | null>(null);
@@ -892,10 +765,8 @@ function BoardContent({ board, projectFilter }: { board: BoardSnapshot; projectF
       lanes,
       collapsedEpics,
       expanded: ids,
-      strips,
       selectedTaskId,
-      // A card in a strip is on the page and not drawn.
-      cardDrawn: () => (scrollRef.current?.querySelector(cardSelector)?.getClientRects().length ?? 0) > 0,
+      cardDrawn: () => !!scrollRef.current?.querySelector(cardSelector),
     });
     switch (action.kind) {
       case "wait":
@@ -918,199 +789,151 @@ function BoardContent({ board, projectFilter }: { board: BoardSnapshot; projectF
         ids.add(action.epicId);
         useBoardView.getState().toggleEpicCollapsed(action.epicId);
         return;
-      case "open-column":
-        ids.add(action.status);
-        openColumn(action.status);
-        return;
-      case "scroll":
-        // Once the panel is in place: until then the board gets narrower, and may push a card that is in view out of
-        // it. The board follows the card's column meanwhile (useColumnStrips), which a scroll of ours would end.
-        return afterSlides(() => {
-          // Consumed first, so a board that remounts within the window doesn't scroll again.
-          useReveal.getState().consumeReveal(reveal.nonce);
-          const card = scrollRef.current?.querySelector(cardSelector);
-          if (!card) return;
-          letGoOfRow();
-          revealCard(scrollRef.current!, columnHeaderRef.current, card);
-        });
+      case "scroll": {
+        // Consumed first, so a board that remounts within the window doesn't scroll again.
+        useReveal.getState().consumeReveal(reveal.nonce);
+        const card = scrollRef.current?.querySelector(cardSelector);
+        if (card) revealCard(scrollRef.current!, columnHeaderRef.current, card);
+      }
     }
-  }, [reveal, lanes, collapsedEpics, strips, openColumn, letGoOfRow, selectedTaskId, handleToggleCollapsed, tasksById]);
+  }, [reveal, lanes, collapsedEpics, selectedTaskId, handleToggleCollapsed, tasksById]);
+
+  if (board.projects.length === 0) return <NoProjects />;
 
   return (
     <BoardContext value={context}>
-      <ColumnStripsContext value={columnStrips}>
-        {/* Opaque, with the grain scrolling along (bg-local), so Chromium scrolls it on the compositor. Over the main
+      {/* Opaque, with the grain scrolling along (bg-local), so Chromium scrolls it on the compositor. Over the main
           area's background instead it kept subpixel text by repainting the whole screen every scroll frame. */}
-        <div
-          ref={scrollRef}
-          data-board-scroll
-          className="min-h-0 flex-1 overflow-auto bg-background surface-grain bg-local"
-        >
-          <div ref={setContent} className="relative w-full min-w-min pb-10" style={boardColumnsStyle(strips)}>
-            {/* Its height (h-9 and the border) is also the pinned priority lane's sticky `top` in PriorityLane. */}
-            <div
-              ref={columnHeaderRef}
-              className="sticky top-0 z-10 border-b border-border/65 bg-background surface-grain"
-            >
-              <div className={cn(BOARD_GRID_CLASS_NAME, "h-9 items-center")} role="row">
-                {TASK_STATUSES.map(({ value, label }) => {
-                  const mixed = isColumnMixed({ collapsedColumns, cellOverrides }, value, rowIds);
-                  const collapsed = !mixed && !!collapsedColumns[value];
-                  if (strips.includes(value)) {
-                    return (
-                      <div key={value} role="columnheader" data-vt-move data-column={value}>
-                        <StripHeader
-                          status={value}
-                          label={label}
-                          count={counts[value]}
-                          attention={stripAttention(
-                            shownLanes.flatMap((lane) => laneRows(lane).flatMap((row) => row.cells[value])),
-                          )}
-                        />
-                      </div>
-                    );
-                  }
-                  const action = `${collapsed ? "Expand" : "Collapse"} ${label} for every project`;
-                  return (
-                    <div
-                      key={value}
-                      role="columnheader"
-                      data-vt-move
-                      data-column={value}
-                      className="flex items-center gap-2 px-1 text-xs font-medium text-muted-foreground"
-                    >
-                      {label}
-                      <span className="tabular-nums text-muted-foreground/60">{counts[value]}</span>
-                      <span className="ms-auto flex items-center gap-0.5">
-                        {foldable(value) ? (
-                          <Tooltip>
-                            <TooltipTrigger
-                              render={
-                                <Button
-                                  data-strip-toggle
-                                  variant="ghost-muted"
-                                  size="icon-xs"
-                                  aria-label={`Shrink ${label} to a strip`}
-                                  onClick={(event) => foldColumn(value, { focus: byKeyboard(event) })}
-                                />
-                              }
-                            >
-                              <ChevronsRightLeftIcon />
-                            </TooltipTrigger>
-                            <TooltipPopup>Shrink {label} to a strip</TooltipPopup>
-                          </Tooltip>
-                        ) : null}
-                        <ColumnSortMenu status={value} label={label} sorts={columnSorts} />
-                        <Tooltip>
-                          <TooltipTrigger
-                            render={
-                              <Button
-                                data-vt-move
-                                variant="ghost-muted"
-                                size="icon-xs"
-                                className="relative"
-                                aria-expanded={mixed ? undefined : !collapsed}
-                                aria-label={action}
-                                onClick={() => toggleColumnCollapsed(value, mixed)}
-                              />
-                            }
-                          >
-                            {collapsed ? <ChevronsUpDownIcon /> : <ChevronsDownUpIcon />}
-                            {mixed ? (
-                              <span
-                                aria-hidden
-                                className="absolute top-0.5 right-0.5 size-1.5 rounded-full bg-primary"
-                              />
-                            ) : null}
-                          </TooltipTrigger>
-                          <TooltipPopup>{mixed ? `Some projects differ. ${action}` : action}</TooltipPopup>
-                        </Tooltip>
-                      </span>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-            <DndContext
-              sensors={sensors}
-              collisionDetection={collisionDetection}
-              onDragStart={handleDragStart}
-              onDragOver={handleDragOver}
-              onDragEnd={handleDragEnd}
-              onDragCancel={endDrag}
-              measuring={measuring}
-              // Dragged from the stuck lane, the board's top scroll zone would reach the lane's first rows and scroll the
-              // board up until the lane unsticks; the wheel still scrolls.
-              autoScroll={activeCompact ? false : autoScroll}
-              accessibility={{ announcements }}
-            >
-              <MeasureOnStripChange />
-              {shownLanes.map((lane) => {
-                const overHere = overCell && laneRows(lane).some((row) => row.id === overCell.rowId) ? overCell : null;
-                if (lane.priority) {
-                  return (
-                    <PriorityLane
-                      key={lane.project.id}
-                      cells={lane.cells}
-                      selectedTaskId={selectedTaskId}
-                      draggingTaskId={activeRowId === PRIORITY_ROW_ID ? (activeTask?.id ?? null) : null}
-                      overCell={overHere}
-                      columnHeaderRef={columnHeaderRef}
-                    />
-                  );
-                }
+      <div
+        ref={scrollRef}
+        data-board-scroll
+        className="min-h-0 flex-1 overflow-auto bg-background surface-grain bg-local"
+      >
+        <div ref={setContent} className="relative w-full min-w-min pb-10">
+          {/* Its height (h-9 and the border) is also the pinned priority lane's sticky `top` in PriorityLane. */}
+          <div
+            ref={columnHeaderRef}
+            className="sticky top-0 z-10 border-b border-border/65 bg-background surface-grain"
+          >
+            <div className={cn(BOARD_GRID_CLASS_NAME, "h-9 items-center")} role="row">
+              {TASK_STATUSES.map(({ value, label }) => {
+                const mixed = isColumnMixed({ collapsedColumns, cellOverrides }, value, rowIds);
+                const collapsed = !mixed && !!collapsedColumns[value];
+                const action = `${collapsed ? "Expand" : "Collapse"} ${label} for every project`;
                 return (
-                  <BoardLane
-                    key={lane.project.id}
-                    project={lane.project}
-                    cells={lane.cells}
-                    epicChildren={lane.epicChildren}
-                    selectedTaskId={selectedProjectId === lane.project.id ? selectedTaskId : null}
-                    bands={lane.bands}
-                    draggingTaskId={activeTask?.projectId === lane.project.id ? activeTask.id : null}
-                    draggingRowId={activeTask?.projectId === lane.project.id ? activeRowId : null}
-                    homeRowId={
-                      activeTask?.projectId === lane.project.id && activeRowId === PRIORITY_ROW_ID
-                        ? homeRowId(
-                            dropTask(activeTask, PRIORITY_ROW_ID),
-                            lane.bands.map((band) => band.id),
-                          )
-                        : null
-                    }
-                    overCell={overHere}
-                    onToggleCollapsed={handleToggleCollapsed}
-                  />
+                  <div
+                    key={value}
+                    role="columnheader"
+                    data-vt-move
+                    className="flex items-center gap-2 px-1 text-xs font-medium text-muted-foreground"
+                  >
+                    {label}
+                    <span className="tabular-nums text-muted-foreground/60">{counts[value]}</span>
+                    <span className="ms-auto flex items-center gap-0.5">
+                      <ColumnSortMenu status={value} label={label} sorts={columnSorts} />
+                      <Tooltip>
+                        <TooltipTrigger
+                          render={
+                            <Button
+                              data-vt-move
+                              variant="ghost-muted"
+                              size="icon-xs"
+                              className="relative"
+                              aria-expanded={mixed ? undefined : !collapsed}
+                              aria-label={action}
+                              onClick={() => toggleColumnCollapsed(value, mixed)}
+                            />
+                          }
+                        >
+                          {collapsed ? <ChevronsUpDownIcon /> : <ChevronsDownUpIcon />}
+                          {mixed ? (
+                            <span aria-hidden className="absolute top-0.5 right-0.5 size-1.5 rounded-full bg-primary" />
+                          ) : null}
+                        </TooltipTrigger>
+                        <TooltipPopup>{mixed ? `Some projects differ. ${action}` : action}</TooltipPopup>
+                      </Tooltip>
+                    </span>
+                  </div>
                 );
               })}
-              <DragOverlay dropAnimation={droppedOnStrip ? stripDropAnimation() : dropAnimation()}>
-                {activeTask ? (
-                  <TaskCardOverlay
-                    task={activeTask}
-                    showProject={activeRowId === PRIORITY_ROW_ID}
-                    compact={activeCompact}
-                  />
-                ) : null}
-              </DragOverlay>
-            </DndContext>
-            {lanes.length === 0 ? (
-              <p className="ps-(--workspace-gutter-start) pt-6 text-sm text-muted-foreground">
-                No tasks match the current filters.
-              </p>
-            ) : null}
-            <DependencyLines
-              container={content}
-              tasks={lineTasks}
-              projects={board.projects}
-              cells={cells}
-              strips={strips}
-              priorityLane={lanes.some((lane) => lane.priority)}
-              pinnedLane={pinPriorityLane && lanes.some((lane) => lane.priority)}
-              selectedTaskId={selectedTaskId}
-              suspended={activeId !== null}
-            />
+            </div>
           </div>
+          <DndContext
+            sensors={sensors}
+            collisionDetection={collisionDetection}
+            onDragStart={handleDragStart}
+            onDragOver={handleDragOver}
+            onDragEnd={handleDragEnd}
+            onDragCancel={endDrag}
+            measuring={measuring}
+            // Dragged from the stuck lane, the board's top scroll zone would reach the lane's first rows and scroll the
+            // board up until the lane unsticks; the wheel still scrolls.
+            autoScroll={activeCompact ? false : autoScroll}
+            accessibility={{ announcements }}
+          >
+            {shownLanes.map((lane) => {
+              const overHere = overCell && laneRows(lane).some((row) => row.id === overCell.rowId) ? overCell : null;
+              if (lane.priority) {
+                return (
+                  <PriorityLane
+                    key={lane.project.id}
+                    cells={lane.cells}
+                    selectedTaskId={selectedTaskId}
+                    draggingTaskId={activeRowId === PRIORITY_ROW_ID ? (activeTask?.id ?? null) : null}
+                    overCell={overHere}
+                    columnHeaderRef={columnHeaderRef}
+                  />
+                );
+              }
+              return (
+                <BoardLane
+                  key={lane.project.id}
+                  project={lane.project}
+                  cells={lane.cells}
+                  epicChildren={lane.epicChildren}
+                  selectedTaskId={selectedProjectId === lane.project.id ? selectedTaskId : null}
+                  bands={lane.bands}
+                  draggingTaskId={activeTask?.projectId === lane.project.id ? activeTask.id : null}
+                  draggingRowId={activeTask?.projectId === lane.project.id ? activeRowId : null}
+                  homeRowId={
+                    activeTask?.projectId === lane.project.id && activeRowId === PRIORITY_ROW_ID
+                      ? homeRowId(
+                          dropTask(activeTask, PRIORITY_ROW_ID),
+                          lane.bands.map((band) => band.id),
+                        )
+                      : null
+                  }
+                  overCell={overHere}
+                  onToggleCollapsed={handleToggleCollapsed}
+                />
+              );
+            })}
+            <DragOverlay dropAnimation={dropAnimation()}>
+              {activeTask ? (
+                <TaskCardOverlay
+                  task={activeTask}
+                  showProject={activeRowId === PRIORITY_ROW_ID}
+                  compact={activeCompact}
+                />
+              ) : null}
+            </DragOverlay>
+          </DndContext>
+          {lanes.length === 0 ? (
+            <p className="ps-(--workspace-gutter-start) pt-6 text-sm text-muted-foreground">
+              No tasks match the current filters.
+            </p>
+          ) : null}
+          <DependencyLines
+            container={content}
+            tasks={lineTasks}
+            projects={board.projects}
+            priorityLane={lanes.some((lane) => lane.priority)}
+            pinnedLane={pinPriorityLane && lanes.some((lane) => lane.priority)}
+            selectedTaskId={selectedTaskId}
+            suspended={activeId !== null}
+          />
         </div>
-      </ColumnStripsContext>
+      </div>
     </BoardContext>
   );
 }

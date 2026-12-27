@@ -1,6 +1,5 @@
-import type { Project, TaskStatus } from "@repo/contracts";
+import type { Project } from "@repo/contracts";
 import { STATUS_ORDER, type Lane } from "./board.logic";
-import { columnOf } from "./columnStrips.logic";
 
 /** How long a reveal request waits for the board to show its card before it is dropped. */
 export const REVEAL_EXPIRY_MS = 5000;
@@ -105,11 +104,9 @@ export type RevealAction =
   | { kind: "drop"; reason: "expired" | "hidden" }
   | { kind: "expand-lane"; project: Project }
   | { kind: "expand-band"; epicId: string }
-  /** The card is in a column shrunk to a strip. */
-  | { kind: "open-column"; status: TaskStatus }
   | { kind: "scroll" };
 
-/** What the board has done for the open reveal request: the lanes, bands and columns it already opened. */
+/** What the board has done for the open reveal request: the lanes and bands it already expanded. */
 export interface RevealProgress {
   nonce: number;
   expanded: Set<string>;
@@ -121,9 +118,8 @@ export function revealProgressFor(previous: RevealProgress | null, nonce: number
 }
 
 /**
- * The next action for a reveal request. `expanded` holds the lanes, bands and columns already opened for it, so a
- * refused update can't loop; the caller adds to it when it acts. `cardDrawn` is whether the card is on the page and
- * shown.
+ * The next action for a reveal request. `expanded` holds the lanes and bands already expanded for it, so a refused
+ * update can't loop; the caller adds to it when it acts. `cardDrawn` is whether the card is in the DOM.
  */
 export function advanceReveal(input: {
   taskId: string;
@@ -132,8 +128,6 @@ export function advanceReveal(input: {
   lanes: ReadonlyArray<Lane>;
   collapsedEpics: Readonly<Record<string, true>>;
   expanded: ReadonlySet<string>;
-  /** The columns shrunk to strips. */
-  strips: ReadonlyArray<TaskStatus>;
   selectedTaskId: string | null;
   cardDrawn: () => boolean;
 }): RevealAction {
@@ -144,10 +138,6 @@ export function advanceReveal(input: {
     return input.expanded.has(step.project.id) ? { kind: "wait" } : step;
   }
   if (step.kind === "expand-band") return input.expanded.has(step.epicId) ? { kind: "wait" } : step;
-  const column = columnOf(input.lanes, input.taskId);
-  if (column && input.strips.includes(column)) {
-    return input.expanded.has(column) ? { kind: "wait" } : { kind: "open-column", status: column };
-  }
   // The open task keeps its card in a collapsed column, so wait until it is the open one.
   if (input.selectedTaskId !== input.taskId || !input.cardDrawn()) return { kind: "wait" };
   return { kind: "scroll" };

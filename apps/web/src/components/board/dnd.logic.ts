@@ -1,6 +1,4 @@
-import type { UniqueIdentifier } from "@dnd-kit/core";
 import type { TaskStatus, TaskSummary } from "@repo/contracts";
-import { STRIP_WIDTH } from "./columnStrips.logic";
 import { findRow, PRIORITY_ROW_ID, replaceRowCells, STATUS_ORDER, type Lane } from "./board.logic";
 
 /** The card as the drop rules see it: where it shows, and where it belongs. */
@@ -160,8 +158,6 @@ export interface DropInput {
   cellTaskIds: ReadonlyArray<string>;
   /** The card under the pointer, or null when dropped on the cell itself. */
   overTaskId: string | null;
-  /** Dropped on a column shrunk to a strip, with `cellTaskIds` from `onTop`. */
-  ontoStrip?: boolean;
 }
 
 /**
@@ -171,17 +167,14 @@ export interface DropInput {
  * no neighbours and reordering inside Done does nothing.
  *
  * The priority lane mixes projects, and positions only mean something inside one, so a card there changes column
- * without a place in it, except on a strip: on top there means before its own project's cards. Dropped on its own
- * project it is placed there like any card, and stops being priority.
+ * without a place in it. Dropped on its own project it is placed there like any card, and stops being priority.
  */
 export function computeDrop(input: DropInput): DropResult {
-  const { task, target, cellTaskIds, overTaskId, ontoStrip } = input;
+  const { task, target, cellTaskIds, overTaskId } = input;
   if (!canDropIn(task, target.rowId)) return { kind: "invalid" };
   if (task.rowId === PRIORITY_ROW_ID) {
     if (target.rowId === PRIORITY_ROW_ID) {
-      if (target.status === task.status) return { kind: "noop" };
-      const onTop = ontoStrip && target.status !== "done" ? neighbours(target.status, cellTaskIds, 0) : null;
-      return onTop ?? { kind: "move", status: target.status };
+      return target.status === task.status ? { kind: "noop" } : { kind: "move", status: target.status };
     }
     const placed = computeDrop({ task: { ...task, rowId: target.rowId }, target, cellTaskIds, overTaskId });
     return placed.kind === "invalid" ? placed : { ...placed, clearPriority: true };
@@ -316,47 +309,3 @@ export function sortedLandingIndex(
   const index = others.findIndex((other) => compare(moved, other) < 0);
   return index < 0 ? others.length : index;
 }
-
-/**
- * The measured droppables a drag can reach. The cards of a column shrunk to a strip stay mounted but aren't drawn, so
- * they measure as nothing at the window's corner, where the nearest-corner fallback would find them.
- */
-export function drawnRects<R extends { width: number; height: number }>(
-  rects: ReadonlyMap<UniqueIdentifier, R>,
-): Map<UniqueIdentifier, R> {
-  return new Map([...rects].filter(([, rect]) => rect.width > 0 && rect.height > 0));
-}
-
-/** Whether a cell of this width is drawn as a strip. A pixel over, for rounding under browser zoom. */
-export const isStripWidth = (width: number) => width > 0 && width <= STRIP_WIDTH + 1;
-
-/**
- * The strip a keyboard drag was just stepped onto: the card's top left corner is put on the strip's. A strip is so much
- * narrower than the card that its corners are no nearer than the next column's, so nearest corners can't tell.
- */
-export function stripUnderCard<T extends { id: UniqueIdentifier }>(
-  containers: ReadonlyArray<T>,
-  rects: ReadonlyMap<UniqueIdentifier, Rect & { width: number }>,
-  card: { left: number; top: number },
-): T | null {
-  const near = (container: T) => {
-    const rect = rects.get(container.id);
-    return (
-      rect !== undefined &&
-      isStripWidth(rect.width) &&
-      Math.abs(rect.left - card.left) <= 2 &&
-      card.top >= rect.top - 2 &&
-      card.top < rect.bottom
-    );
-  };
-  return containers.find(near) ?? null;
-}
-
-/**
- * A cell's cards with the dropped one first: a drop on a strip shows no slots to choose from, so it goes on top. In the
- * priority lane that is on top of its own project's cards, the only ones it has an order with.
- */
-export const onTop = (
-  task: Pick<DropTask, "id" | "projectId">,
-  cell: ReadonlyArray<{ id: string; projectId: string }>,
-): string[] => [task.id, ...cell.filter((t) => t.id !== task.id && t.projectId === task.projectId).map((t) => t.id)];
