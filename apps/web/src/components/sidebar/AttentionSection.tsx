@@ -131,7 +131,7 @@ const AttentionRow = memo(function AttentionRow({
           <div className="mt-1 flex min-w-0">
             <span
               className={cn(
-                "truncate text-sm group-focus-within/sidebar-row:text-foreground group-hover/sidebar-row:text-foreground",
+                "truncate text-sm group-focus-visible/sidebar-row:text-foreground group-has-focus-visible/sidebar-row:text-foreground group-hover/sidebar-row:text-foreground",
                 selected ? "text-foreground" : "text-secondary-label/90",
               )}
             >
@@ -206,7 +206,7 @@ const ThreadAttentionRow = memo(function ThreadAttentionRow({
           <div className="mt-1 flex min-w-0">
             <span
               className={cn(
-                "truncate text-sm group-focus-within/sidebar-row:text-foreground group-hover/sidebar-row:text-foreground",
+                "truncate text-sm group-focus-visible/sidebar-row:text-foreground group-has-focus-visible/sidebar-row:text-foreground group-hover/sidebar-row:text-foreground",
                 selected ? "text-foreground" : "text-secondary-label/90",
               )}
             >

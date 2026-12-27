@@ -1,4 +1,4 @@
-// Cortex's own settings, behind the orb: where it is, its clock, and moving it.
+// Cortex's own settings, behind the orb: where it is, its clock, its version, and moving it.
 import { type AppSettings, BRAND, localTimeZone } from "@repo/contracts";
 import type { ReactNode } from "react";
 import { EditingControls } from "~/components/layout/OfflineBanner";
@@ -12,6 +12,7 @@ import { MoveServerSection } from "../serverMove/MoveServerSection";
 import { CommandSnippet, SettingsRow } from "../shell/settingsLayout";
 import { ZonePicker } from "../ZonePicker";
 import { Orb } from "./look";
+import { CortexUpdateSection } from "./CortexUpdateSection";
 import type { CortexHome } from "./machines.logic";
 import type { CortexServer } from "./useCortex";
 
@@ -84,6 +85,7 @@ export function CortexDetail({
           </div>
         </EditingControls>
       </DetailSection>
+      <CortexUpdateSection here={home.icon === "laptop"} />
       {/* The server's, so it works on an archived board too, as Devices and Boards do. */}
       <EditingControls ofServer>
         <MoveServerSection onStarted={onMoving} />

@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import {
   type BoardRef,
   BRAND,
+  CortexStarter,
   DEFAULT_CORTEX_PORT,
   DEFAULT_RUNNER_PORT,
   ServerRole,
@@ -14,6 +15,7 @@ import {
 import { folderKind, runnerRefusal } from "./boards/legacyFolder.ts";
 import { loadBucket, type BucketConfig } from "./bucketConfig.ts";
 import type { SessionDirs } from "./integrations/agents/agentSessions.ts";
+import { keptEnv } from "./osService/keptEnv.ts";
 import { signInFileEnv } from "./serverMoves/signInFile.ts";
 import { harnessHomesFrom, type HarnessHomes } from "./services/skillSync.ts";
 import {
@@ -77,6 +79,10 @@ export interface Config {
   releaseUrl?: string | null;
   /** The last LiteLLM price list fetched, with its fetch time (integrations/usage/modelPrices.ts). Not backed up. */
   modelPricesPath: string;
+  /** A Cortex's: what started it, which decides how it is updated (`brandEnv("RUN_BY")`); `other` when nothing said. */
+  startedBy?: CortexStarter;
+  /** With the background service: the variables it was installed with, which installing a new version has to keep. */
+  serviceEnv?: Record<string, string>;
   /** A board's in a server's list: what is in front of everything it serves, such as `/b/k3f9x2ab` (ADR 0033). */
   basePath?: string;
   /** With `basePath`: what is in front of its pages, which is nothing for the first board. Asked each time: it is told apart once archived. */
@@ -259,9 +265,17 @@ export function loadConfig(
     modelPricesPath: join(homeDir, "model-prices.json"),
     releaseUrl: env[brandEnv("RELEASE_URL")] || null,
     ...cloud,
+    ...(role === "cortex" ? { startedBy: loadStarter(env) } : {}),
     ...(localRunner === undefined ? {} : { localRunner }),
     ...(role === "cortex" ? { oldBoardHome: oldBoardHomeOf(env) } : {}),
   };
+}
+
+function loadStarter(env: NodeJS.ProcessEnv): CortexStarter {
+  const value = env[brandEnv("RUN_BY")]?.trim() || "other";
+  const parsed = CortexStarter.safeParse(value);
+  if (parsed.success) return parsed.data;
+  throw new Error(`${brandEnv("RUN_BY")} must be ${CortexStarter.options.join(", ")}, not "${value}"`);
 }
 
 /**
@@ -409,11 +423,14 @@ export function serviceConfigs(env: NodeJS.ProcessEnv = process.env): {
   return {
     runner,
     // A Cortex a server move brought here signs in as the move's wizard said (serverMoves/signInFile.ts).
-    cortex: () =>
-      loadConfig({
+    cortex: () => ({
+      ...loadConfig({
         ...localCortexEnv(shared, { home: runner.homeDir, port: runner.port }),
         ...signInFileEnv(runner.homeDir),
+        [brandEnv("RUN_BY")]: "service",
       }),
+      serviceEnv: keptEnv(env),
+    }),
   };
 }
 

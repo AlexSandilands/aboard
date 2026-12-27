@@ -50,7 +50,7 @@ function CopyCode({ text }: { text: string }) {
   return (
     <span
       className={cn(
-        "absolute top-2 right-2 flex rounded-[var(--control-radius)] bg-popover opacity-0 group-hover/code:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100",
+        "absolute top-2 right-2 flex rounded-[var(--control-radius)] bg-popover opacity-0 group-hover/code:opacity-100 has-focus-visible:opacity-100 pointer-coarse:opacity-100",
         copied && "opacity-100",
       )}
     >

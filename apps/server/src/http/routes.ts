@@ -4,6 +4,7 @@ import { registerAttachmentRoutes } from "./routes/attachments.ts";
 import { registerSailRoutes } from "./routes/sail.ts";
 import { registerGithubAppRoutes } from "./routes/githubApp.ts";
 import { registerBackupRoutes } from "./routes/backup.ts";
+import { registerCortexUpdateRoutes } from "./routes/cortexUpdate.ts";
 import { registerDemoRoutes } from "./routes/demo.ts";
 import { registerLabelRoutes } from "./routes/labels.ts";
 import { registerFleetRoutes } from "./routes/fleet.ts";
@@ -29,6 +30,7 @@ export function registerApiRoutes(app: Hono, ctx: AppContext): void {
   registerReviewRoutes(app, ctx);
   registerLabelRoutes(app, ctx);
   registerBackupRoutes(app, ctx);
+  registerCortexUpdateRoutes(app, ctx);
   registerGithubAppRoutes(app, ctx);
   registerSailRoutes(app, ctx);
   registerRecurringRoutes(app, ctx);

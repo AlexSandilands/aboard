@@ -531,6 +531,19 @@ const WRITTEN: ReadonlyArray<Draft> = [
     "Signs out every other browser and desktop app at once. Connected apps and machines stay connected.",
     ["log out", "sign out others", "sessions", "signed in"],
   ),
+  // Cortex › Updates
+  draft(
+    "server.updates.version",
+    "Version",
+    "Cortex's version, whether a newer one is out, its release notes and how to update.",
+    ["update", "upgrade", "new version", "release notes", "docker", "railway", "pre-release"],
+  ),
+  draft(
+    "server.updates.check",
+    "Check for new versions",
+    "Cortex asks GitHub once a day whether a newer version is out. It installs nothing by itself.",
+    ["update", "upgrade", "automatic", "privacy", "network", "github"],
+  ),
   // Cortex › Move server
   {
     ...draft(

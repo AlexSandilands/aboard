@@ -4,6 +4,7 @@ import { useMemo } from "react";
 import { useBackups } from "~/state/backups";
 import { useOldBoards } from "~/state/boardFiles";
 import { useBoards } from "~/state/boards";
+import { useCortexUpdate } from "~/state/cortexUpdate";
 import { useDevices } from "~/state/devices";
 import { useBoardAccess, useFleet } from "~/state/fleet";
 import { useGithubStatus } from "~/state/githubApp";
@@ -21,6 +22,7 @@ export function useAbsentSettings(enabled: boolean): ReadonlySet<string> {
   const asks = useCanManage() === true && enabled;
   const signIn = useSessionInfo().data?.signIn;
   const backups = useBackups(asks).data;
+  const cortexUpdate = useCortexUpdate(asks).data;
   const { data: old, error } = useOldBoards(asks);
   const move = useCurrentServerMove(asks).data;
   const devices = useDevices(asks).data;
@@ -38,6 +40,7 @@ export function useAbsentSettings(enabled: boolean): ReadonlySet<string> {
       absentSettings({
         signIn,
         backups,
+        cortexUpdate,
         oldBoards: { data: old, error },
         move,
         github: githubError ? undefined : github,
@@ -52,6 +55,7 @@ export function useAbsentSettings(enabled: boolean): ReadonlySet<string> {
     [
       signIn,
       backups,
+      cortexUpdate,
       old,
       error,
       move,
