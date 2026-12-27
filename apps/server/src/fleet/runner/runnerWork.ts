@@ -265,10 +265,11 @@ export function createRunnerWork(deps: {
   /** Links what a run of a carried task started on Cortex too, in case the update that carries it is lost. */
   linker?: CarriedLinker;
   /**
-   * Makes a carried task's epic integration branch on origin when it isn't there yet, before its run starts. It may wait
-   * its turn for minutes, past the end of the run: `stillAllowed` throws then, and is asked before each git step.
+   * Readies the branch a carried task goes into before its run starts: an epic's branch the board made is made again
+   * when origin has lost it, and with `starts` (the run starts from it) any other has to be there still. It may wait its
+   * turn for minutes, past the end of the run: `stillAllowed` throws then, and is asked before each git step.
    */
-  ensureEpicBranch?: (task: TaskSummary, stillAllowed: () => Promise<void>) => Promise<void>;
+  readyTarget?: (task: TaskSummary, starts: boolean, stillAllowed?: () => Promise<void>) => Promise<void>;
   /** Stops a task's work here: a run's job registers what it does before its agent starts, and asks it after. */
   stopper?: Pick<TaskStopper, "guard" | "stops">;
   /**
@@ -470,7 +471,7 @@ export function createRunnerWork(deps: {
           await lease?.check();
           const ready = async (stopped?: AbortSignal) => {
             if (task) {
-              await deps.ensureEpicBranch?.(task, async () => {
+              await deps.readyTarget?.(task, Boolean(sent.workspace?.prBase), async () => {
                 stoppedSince();
                 await lease?.check();
                 // Ended while it waited: nobody listens to this any more, so it has to end itself.

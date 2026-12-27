@@ -5,6 +5,8 @@ import {
   RUN_HERE,
   type Project,
   type TaskSummary,
+  taskTarget,
+  type TaskTarget,
 } from "@repo/contracts";
 import { z } from "zod";
 import type { AppContext } from "../app.ts";
@@ -78,8 +80,12 @@ export function setNewTaskMachine(ctx: AppContext, taskId: string, runOn: string
 }
 
 /** Why the machine can't take a task of the project now, from the fleet's last word of it; null when it can. */
-export const waitOf = (ctx: AppContext, machineId: string, project: Project | null): string | null =>
-  ctx.integrations.fleet.waitFor(machineId, project)?.detail ?? null;
+export const waitOf = (
+  ctx: AppContext,
+  machineId: string,
+  project: Project | null,
+  target?: TaskTarget,
+): string | null => ctx.integrations.fleet.waitFor(machineId, project, undefined, target)?.detail ?? null;
 
 /** `bridge (online, ready; "strong GPU")`: a machine as a choice to put to the user. */
 function choiceText(ctx: AppContext, machine: { id: string; name: string; note: string | null }, project: Project) {
@@ -99,7 +105,7 @@ export function machineHint(ctx: AppContext, task: TaskSummary): string | null {
   // On Any machine the board picks one as the task starts; Sail waits, and says why, while none can take it.
   if (where.any) return null;
   if (where.machineId) {
-    const wait = waitOf(ctx, where.machineId, project);
+    const wait = waitOf(ctx, where.machineId, project, taskTarget(task));
     return wait
       ? `Waiting for ${where.machineName}: ${wait}. The task runs there and nowhere else, ` +
           (needsApproval(task) ? "once the user approves it and the machine can take it." : "and starts once it can.")

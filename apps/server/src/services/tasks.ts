@@ -4,7 +4,6 @@ import {
   taskLabel,
   deriveEpicRollup,
   deriveEpicStatus,
-  epicBranchMerge,
   findTicketKeys,
   normalizeLabel,
   parseImportSource,
@@ -16,6 +15,8 @@ import {
   applyTaskOperationModels,
   resolutionNeedsTask,
   startedEpicTasks,
+  taskTarget,
+  type TaskTarget,
   type PlanInput,
   type NotMerging,
   type TaskDetail,
@@ -23,6 +24,7 @@ import {
   RUN_HERE,
   ANY_MACHINE,
   goesAtPick,
+  notStartedYet,
   runOnLocked,
   movedAwayMessage,
   type MovedAwayNow,
@@ -36,13 +38,14 @@ import { AppError, deletedError, notFound, planRequired } from "../errors.ts";
 import { pointerOf } from "../projectMoves/pointers.ts";
 import { positionAmong, type Core, type Effects } from "./core.ts";
 import { withSuggestedModel, type PlansModule } from "./plans.ts";
-import { assembleSummaries, taskRef, type AssembledTask } from "./summaries.ts";
+import { assembleSummaries, epicMergeOf, taskRef, type AssembledTask } from "./summaries.ts";
 import { approveEpicMachine, type ApprovalsService } from "./approvals.ts";
 import { actsAsOwner, isOwner } from "./requester.ts";
 import type { AttachmentsService } from "./attachments.ts";
 import type { ImportsModule } from "./imports.ts";
 import type { LabelsModule } from "./labels.ts";
 import { classifyLinkInput, type LinksModule } from "./links.ts";
+import { assertTargetBranch, assertTargetName, projectsOfRepository, targetFieldsOf, taskOnBranch } from "./targets.ts";
 import { endQuietNotice } from "./notifications.ts";
 import type { RelationsModule } from "./relations.ts";
 import type { CloseInput, ProjectsService, ReviewsService, SettingsService, TaskQuery, TasksService } from "./types.ts";
@@ -56,6 +59,9 @@ const EPIC_DUE_DATE_MESSAGE = "An epic has no due date; set it on its tasks inst
 const EPIC_PRIORITY_MESSAGE = "An epic has no card to put in the priority lane; mark its tasks instead";
 const EPIC_AUTO_MERGE_MESSAGE = "An epic has no pull request of its own to merge; flag its tasks instead";
 const EPIC_MANUAL_MESSAGE = "An epic can't be a manual task; mark its tasks instead";
+const EPIC_TARGET_MESSAGE =
+  "An epic has no target branch of its own; choose the branch it is delivered through, or set one on its tasks";
+const MANUAL_TARGET_MESSAGE = "A manual task has no work to go into a branch; make it a code task first";
 const MANUAL_SAIL_MESSAGE = "A manual task is for people, so Sail never starts it; make it a code task first";
 const MANUAL_AUTO_MERGE_MESSAGE = "A manual task has no pull request to merge; make it a code task first";
 
@@ -124,7 +130,7 @@ export function syncEpicStatus(
     epic = { ...epic, integrationMergedAt: null };
     repos.tasks.update(epic);
   }
-  const merge = epicBranchMerge(epic, repos.links.forTasks([epicId]).map(toLink));
+  const merge = epicMergeOf(repos, epic, repos.links.forTasks([epicId]).map(toLink));
   const status = deriveEpicStatus(rollup, merge !== null && !merge.merged);
   // Reopened, by hand or by its tasks: the log says so even when the tasks still add up to Done.
   const reopened =
@@ -174,7 +180,7 @@ export function createTasksService(
     relations: () => RelationsModule;
     approvals: () => Pick<ApprovalsService, "forNew" | "ownerFlagged" | "trustedCaller">;
     attachments: AttachmentsService;
-    /** Why a task flagged for auto-merge isn't merging, for its detail; optional as `usage` is. */
+    /** Why Merge ready PRs isn't merging the task, for its detail; optional as `usage` is. */
     whyNotMerging?: (task: TaskSummary) => NotMerging | null;
     /** Tokens of the task's sessions for its detail; optional so tests that build tasks alone needn't. */
     usage?: Pick<UsageService, "taskUsage">;
@@ -394,6 +400,82 @@ export function createTasksService(
     return epic;
   };
 
+  /** Whether two projects are of one repository, so that a branch of the one is the same branch in the other. */
+  const sameRepository = (a: string, b: string): boolean => {
+    const [one, other] = [a, b].map((id) => repos.projects.get(id)?.repository ?? null);
+    return a === b || (one !== null && one === other);
+  };
+
+  const isMove = (e: { type: string }): boolean => e.type === "status_changed" || e.type === "closed";
+
+  /**
+   * Whether work on the task may ever have begun, on a machine that hasn't said so yet too. Not only its status now:
+   * an agent can move a task back to Planned, and that doesn't undo the work.
+   */
+  const isStarted = (task: TaskRecord): boolean => {
+    if (task.kind === "epic") return false;
+    // One closed instead of finished may never have been worked on: its log says.
+    if (!notStartedYet(task.status) && !(task.status === "done" && task.resolution !== null)) return true;
+    const log = repos.logbook.ofTypes([task.id], ["status_changed", "closed", "handed_over", "reassigned"]);
+    const [moves, placed] = [log.filter(isMove), log.filter((e) => !isMove(e))];
+    const atWork = (status: unknown) => status === "in_progress" || status === "review";
+    if (moves.some((e) => atWork(e.payload.from) || atWork(e.payload.to))) return true;
+    if (repos.holds.get(task.id) === null) return false;
+    if (task.status !== "backlog") return true;
+    // Held in Backlog, it is being planned there, which decides where it goes: unless it went there to be worked on and
+    // was moved back since. The log says where it was as it went: what the move before says, else the one after.
+    return placed.some((event) => {
+      const before = moves.findLast((m) => m.id < event.id);
+      const at = before ? before.payload.to : (moves.find((m) => m.id > event.id)?.payload.from ?? task.status);
+      return at !== "backlog";
+    });
+  };
+
+  const hasUnfinishedPr = (id: string): boolean =>
+    repos.links
+      .forTasks([id])
+      .map(toLink)
+      .some((l) => l.kind === "pr" && l.snapshot?.state !== "merged" && l.snapshot?.state !== "closed");
+
+  /**
+   * Refuses an agent's change of where a started task goes, however it comes about (its own target, its epic or its
+   * project), into or out of a branch the board makes for an epic too: Sail merges into that one unasked. Another
+   * repository's branches aren't the same ones, so a move there between projects' defaults is judged by the task's own
+   * target alone, and refused once there is a pull request, which stays where it is.
+   */
+  const assertMayRetarget = (current: TaskRecord, next: TaskRecord): void => {
+    if (!sameRepository(current.projectId, next.projectId) && isStarted(current) && hasUnfinishedPr(current.id)) {
+      throw new AppError(
+        "VALIDATION",
+        `${taskLabel(current)} has started and has a pull request, so only the user can move it to a project of ` +
+          "another repository, on the board",
+      );
+    }
+    const [from, to] = [current, next].map((task) => taskTarget(targetFieldsOf(repos, task))) as [
+      TaskTarget,
+      TaskTarget,
+    ];
+    if (current.targetBranch === next.targetBranch) {
+      const throughEpic = from.source === "epic" || to.source === "epic";
+      if (from.branch === to.branch && (from.source === "epic") === (to.source === "epic")) return;
+      if (!throughEpic && !sameRepository(current.projectId, next.projectId)) return;
+    }
+    if (!isStarted(current)) return;
+    const epic = to.source === "epic" ? next.parentId : from.source === "epic" ? current.parentId : null;
+    const named = epic ? record(epic) : null;
+    throw afterStart(
+      current,
+      named ? `epic ${taskLabel(named)} is delivered through ${named.integrationBranch}` : undefined,
+    );
+  };
+
+  const afterStart = (task: TaskRecord, why?: string): AppError =>
+    new AppError(
+      "VALIDATION",
+      `${taskLabel(task)} has started, so only the user can change the branch it goes into, on the board` +
+        (why ? ` (${why})` : ""),
+    );
+
   const syncEpic = (epicId: string, actor: string, fx: Effects): void => syncEpicStatus(repos, epicId, actor, fx);
 
   /**
@@ -486,6 +568,8 @@ export function createTasksService(
       };
     },
 
+    taskOnBranch: (branch, projectId) => taskRef(taskOnBranch(repos, branch, projectId) ?? undefined),
+
     resolveId(ref) {
       const task = lookUp(ref);
       if (!task || task.deletedAt !== null) throw missing(ref);
@@ -508,6 +592,9 @@ export function createTasksService(
         const manual = input.manual ?? false;
         if (manual && input.sail) throw new AppError("VALIDATION", MANUAL_SAIL_MESSAGE);
         if (manual && input.autoMerge) throw new AppError("VALIDATION", MANUAL_AUTO_MERGE_MESSAGE);
+        if (kind === "epic" && input.targetBranch) throw new AppError("VALIDATION", EPIC_TARGET_MESSAGE);
+        if (manual && input.targetBranch) throw new AppError("VALIDATION", MANUAL_TARGET_MESSAGE);
+        if (input.targetBranch) assertTargetBranch(repos, input.targetBranch, project.id, null);
         if (kind === "epic" && input.sourceUrl) {
           throw new AppError("VALIDATION", "An epic can't be imported from an issue; give it a title");
         }
@@ -574,6 +661,8 @@ export function createTasksService(
           suggestedModel: null,
           delivery: null,
           integrationBranch: null,
+          integrationBranchAdopted: false,
+          targetBranch: input.targetBranch ?? null,
           integrationMergedAt: null,
           movedTo: null,
           movedFrom: null,
@@ -588,6 +677,7 @@ export function createTasksService(
           status,
           ...(kind === "epic" ? { kind } : {}),
           ...(manual ? { manual } : {}),
+          ...(task.targetBranch ? { target: task.targetBranch } : {}),
           ...(epic ? { epic: epic.number } : {}),
         });
         if (epic) {
@@ -651,7 +741,9 @@ export function createTasksService(
                         ? "it has an auto-merge flag"
                         : task.manual
                           ? "it is a manual task"
-                          : null;
+                          : task.targetBranch
+                            ? "it has a target branch"
+                            : null;
         if (reason) return reason;
         // The task's own machine isn't a choice for the tasks it will have: an epic's is set as one (ADR 0039).
         repos.tasks.update({ ...task, kind: "epic", runOn: null, updatedAt: nowIso() });
@@ -663,7 +755,7 @@ export function createTasksService(
       });
     },
 
-    update(id, input, actor) {
+    update(id, input, actor, opts = {}) {
       core.write((fx) => {
         const current = record(id);
         const now = nowIso();
@@ -744,6 +836,7 @@ export function createTasksService(
             next.autoMerge = null;
             changed.push("autoMerge");
           }
+          if (manual) next.targetBranch = null;
         }
         if (current.kind === "epic" && input.sail != null) throw new AppError("VALIDATION", EPIC_SAIL_MESSAGE);
         if (input.sail !== undefined && !manual && input.sail !== current.sail) {
@@ -773,6 +866,25 @@ export function createTasksService(
           next.projectId = project.id;
           next.position = endOfLane(next);
           fx.log(id, actor, "moved_project", { from: current.projectId, to: project.id });
+          if (!sameRepository(current.projectId, project.id)) {
+            // A branch of the old repository, which the new one may have too by chance, as something else.
+            next.targetBranch = null;
+            // One the board made too: over there a branch of that name would be somebody else's.
+            if (current.kind === "epic" && current.delivery === "integration") {
+              throw new AppError(
+                "VALIDATION",
+                `Epic ${taskLabel(current)} is delivered through ${current.integrationBranch}, a branch of its project's ` +
+                  "repository. Change its delivery to pull requests to main first, or move its tasks without it.",
+              );
+            }
+          }
+        }
+        if (input.targetBranch && current.kind === "epic") throw new AppError("VALIDATION", EPIC_TARGET_MESSAGE);
+        if (input.targetBranch && manual) throw new AppError("VALIDATION", MANUAL_TARGET_MESSAGE);
+        // Compared with what a move to another repository leaves: the same name passed with it is chosen there anew.
+        if (input.targetBranch !== undefined && input.targetBranch !== next.targetBranch) {
+          if (input.targetBranch) assertTargetBranch(repos, input.targetBranch, next.projectId, id);
+          next.targetBranch = input.targetBranch;
         }
         if (input.epicId && current.kind === "epic") {
           throw new AppError("VALIDATION", "Epics don't nest; an epic has no epic");
@@ -787,7 +899,12 @@ export function createTasksService(
         if (parentId !== current.parentId) {
           next.parentId = parentId;
           const from = current.parentId ? record(current.parentId) : null;
-          logEpicChange(next, from, parentId ? record(parentId) : null, actor, fx);
+          const to = parentId ? record(parentId) : null;
+          logEpicChange(next, from, to, actor, fx);
+        }
+        if (current.kind !== "epic" && !opts.byUser) assertMayRetarget(current, next);
+        if (next.targetBranch !== current.targetBranch) {
+          fx.log(id, actor, "target_changed", { from: current.targetBranch, to: next.targetBranch });
         }
         if (input.archived !== undefined && input.archived !== (current.archivedAt !== null)) {
           // An archived epic leaves the board, so its open tasks would show loose while still claiming it.
@@ -811,12 +928,18 @@ export function createTasksService(
         // An epic takes its children along, since they must share its project.
         if (movedProject && current.kind === "epic") {
           for (const child of repos.tasks.childrenOf([id])) {
-            repos.tasks.update({
+            const moved = {
               ...child,
               projectId: next.projectId,
               position: endOfLane({ ...child, projectId: next.projectId }),
+              ...(sameRepository(current.projectId, next.projectId) ? {} : { targetBranch: null }),
               updatedAt: now,
-            });
+            };
+            if (!opts.byUser) assertMayRetarget(child, moved);
+            repos.tasks.update(moved);
+            if (child.targetBranch && !moved.targetBranch) {
+              fx.log(child.id, actor, "target_changed", { from: child.targetBranch, to: null });
+            }
             fx.log(child.id, actor, "moved_project", {
               from: current.projectId,
               to: next.projectId,
@@ -926,7 +1049,7 @@ export function createTasksService(
       return service.detail(id);
     },
 
-    setDelivery(id, delivery, branch, actor) {
+    setDelivery(id, delivery, branch, actor, opts = {}) {
       core.write((fx) => {
         const current = record(id);
         if (current.kind !== "epic")
@@ -935,28 +1058,83 @@ export function createTasksService(
           throw new AppError("VALIDATION", "Integration delivery needs its branch");
         }
         const nextBranch = delivery === "integration" ? branch : null;
-        if (current.delivery === delivery && current.integrationBranch === nextBranch) return;
-        if (current.delivery === "integration" && delivery === "main") {
-          const children = assembleSummaries(repos, repos.tasks.childrenOf([id])).values();
-          const started = startedEpicTasks([...children].map((c) => c.summary));
-          if (started.length > 0) {
+        const adopted = nextBranch !== null && opts.adopted === true;
+        const sameBranch = current.integrationBranch === nextBranch && current.integrationBranchAdopted === adopted;
+        if (current.delivery === delivery && sameBranch) return;
+        const children = assembleSummaries(repos, repos.tasks.childrenOf([id])).values();
+        const started = startedEpicTasks([...children].map((c) => c.summary));
+        const startedLabels = started.map((c) => taskLabel(c)).join(", ");
+        // Work an agent would send elsewhere. Moved back to Planned, archived or closed first makes no difference: it can
+        // be brought back afterwards. A manual one counts, as an agent can switch that too.
+        const begun = repos.tasks.childrenOf([id]).filter((c) => c.targetBranch === null && isStarted(c));
+        if (current.delivery === "integration" && nextBranch !== current.integrationBranch && started.length > 0) {
+          const where = delivery === "main" ? "go back to pull requests to main" : `move to ${nextBranch}`;
+          throw new AppError(
+            "VALIDATION",
+            `Epic ${taskLabel(current)} can't ${where}: ${startedLabels} already started from ` +
+              `${current.integrationBranch}, and their branches and pull requests target it. Finish the epic through its ` +
+              "integration branch.",
+          );
+        }
+        if (!opts.byUser && begun.length > 0 && !sameBranch) {
+          throw new AppError(
+            "VALIDATION",
+            `${begun.map((c) => taskLabel(c)).join(", ")} already started, so only the user can deliver epic ` +
+              `${taskLabel(current)} through ${nextBranch ?? "pull requests to main"}, on the board`,
+          );
+        }
+        // In this repository: the epic, or its project's address, may have been another's then.
+        const repository = repos.projects.get(current.projectId)?.repository ?? null;
+        const made = () =>
+          repos.logbook
+            .ofTypes([id], ["delivery_changed"])
+            .some(
+              (e) =>
+                e.payload.branch === nextBranch && e.payload.adopted !== true && e.payload.repository === repository,
+            );
+        if (nextBranch !== null && !adopted && opts.found && !made()) {
+          throw new AppError(
+            "VALIDATION",
+            `The repository already has a branch ${nextBranch}, the name of epic ${taskLabel(current)}'s own, and the ` +
+              "board didn't make it. To deliver the epic through it as it is, name it as an existing branch; otherwise " +
+              "rename or delete it, or change the epic's title",
+          );
+        }
+        if (adopted) {
+          assertTargetName(nextBranch);
+          const task = taskOnBranch(repos, nextBranch, current.projectId);
+          if (task) {
             throw new AppError(
               "VALIDATION",
-              `Epic ${taskLabel(current)} can't go back to pull requests to main: ` +
-                `${started.map((c) => taskLabel(c)).join(", ")} already started from ${current.integrationBranch}, ` +
-                "and their branches and pull requests target it. Finish the epic through its integration branch.",
+              `${nextBranch} is the branch ${taskLabel(task)}'s own work is on, and that task is still open`,
             );
           }
+          const epic = projectsOfRepository(repos, current.projectId)
+            .flatMap((projectId) => repos.tasks.list({ projectId }))
+            .find(
+              (t) =>
+                t.id !== id &&
+                t.status !== "done" &&
+                t.delivery === "integration" &&
+                t.integrationBranch === nextBranch,
+            );
+          if (epic) throw new AppError("VALIDATION", `${nextBranch} is epic ${taskLabel(epic)}'s branch`);
         }
         // A merge marked by hand was for the branch it was marked on.
         repos.tasks.update({
           ...current,
           delivery,
           integrationBranch: nextBranch,
+          integrationBranchAdopted: adopted,
           integrationMergedAt: null,
           updatedAt: nowIso(),
         });
-        fx.log(id, actor, "delivery_changed", { delivery, branch: nextBranch });
+        fx.log(id, actor, "delivery_changed", {
+          delivery,
+          branch: nextBranch,
+          ...(nextBranch === null ? {} : { repository }),
+          ...(adopted ? { adopted } : {}),
+        });
         // Integration holds a finished epic in Review until its branch merges; main lets it finish on its tasks.
         syncEpic(id, actor, fx);
         // Its tasks' summaries carry the branch they start from.
@@ -1094,7 +1272,7 @@ export function createTasksService(
           for (const task of open) {
             service.close(task.id, { resolution: "wont_do" }, actor, { withEpic: taskNumberValue(current) });
           }
-          const merge = epicBranchMerge(current, repos.links.forTasks([id]).map(toLink));
+          const merge = epicMergeOf(repos, current, repos.links.forTasks([id]).map(toLink));
           if (merge && !merge.merged && current.integrationBranch) {
             abandoned = { abandonedBranch: current.integrationBranch };
           }

@@ -20,6 +20,7 @@ import { useUpdateTask } from "~/state/mutations";
 import { useSettings } from "~/state/queries";
 import { dueDateLabel, dueStateClassName, dueStateOf, dueStateText } from "./dueDate.logic";
 import { Row } from "./SailFlags";
+import { TargetBranchField } from "./TargetBranchPicker";
 import { MarkdownEditor } from "./MarkdownEditor";
 import { TaskSection } from "./TaskSection";
 import { useReadsLarge } from "./taskLayout";
@@ -36,6 +37,7 @@ export function DetailsSection({ task }: { task: TaskDetail }) {
           <SuggestedModelField task={task} />
           {task.kind === "epic" ? null : <DueDateField task={task} />}
           {task.kind === "epic" ? null : <TaskSwitches task={task} />}
+          <TargetBranchField task={task} />
         </EditingControls>
         <MarkdownField
           taskId={task.id}

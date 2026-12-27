@@ -1,7 +1,8 @@
+import { asOwner } from "../../test/signIn.ts";
 import { NO_CHECKS_WAIT_MS, NO_CI_WAIT_MS, SAIL_MERGE_EPIC_PRS, type PrSnapshot, type TaskLink } from "@repo/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AppError } from "../../errors.ts";
-import type { DefaultBranchMergeInput } from "../../integrations/git/gitHost.ts";
+import type { TargetMergeInput } from "../../integrations/git/gitHost.ts";
 import { NO_GIT_HOSTS, type GitHostActions } from "../../integrations/git/gitHosts.ts";
 import { mergeTaskPr } from "../../integrations/git/mergeTaskPr.ts";
 import { MergeTargetError } from "../../integrations/git/prMerge.ts";
@@ -27,6 +28,7 @@ const snapshot = (over: Partial<PrSnapshot> = {}): PrSnapshot => ({
   mergeState: "clean",
   headRef: "fix/thing",
   baseRef: "main",
+  defaultBranch: "main",
   updatedAt: null,
   headOid: SHA_A,
   canMerge: true,
@@ -48,25 +50,27 @@ afterEach(() => {
 });
 
 function setup() {
-  const merged: Array<{ linkId: string; input: DefaultBranchMergeInput }> = [];
+  const merged: Array<{ linkId: string; input: TargetMergeInput }> = [];
   const reread: string[] = [];
   let mergeError: Error | null = null;
+  /** The repository's default branch on the host now, which the stored snapshots may not know yet. */
+  let hostDefault = "main";
   /** Runs on a failed merge before it throws, as the real one's refresh of the link does. */
   let onFail: ((link: TaskLink) => void) | null = null;
   const h = createTestHarness({ integrations: { automations: [mergeEpicPrs] } });
   const s = h.services;
   // The real mergeTaskPr, over a fake host merge: what Into main calls in the app.
   const merges = {
-    mergeIntoDefaultBranch: async (link: TaskLink, { stillAllowed, ...input }: DefaultBranchMergeInput) => {
-      // As the host does, after its last read.
-      stillAllowed?.();
+    mergeIntoTarget: async (link: TaskLink, { stillAllowed, ...input }: TargetMergeInput) => {
+      // As the host does, after its last read, with the default branch as it has it then.
+      stillAllowed?.(input.base === hostDefault);
       merged.push({ linkId: link.id, input });
       if (mergeError) {
         onFail?.(link);
         throw mergeError;
       }
       tick();
-      s.links.setSnapshot(link.id, snapshot({ state: "merged", headOid: input.headOid }));
+      s.links.setSnapshot(link.id, snapshot({ state: "merged", headOid: input.headOid, baseRef: input.base }));
     },
   };
   const gitHosts: GitHostActions = {
@@ -97,7 +101,7 @@ function setup() {
   });
   engines.push(engine);
   const project = s.projects.create({ title: "Alpha", repository: "github.com/acme/app" });
-  const flaggedTask = (n: number, over: { autoMerge?: boolean; epicId?: string } = {}) => {
+  const flaggedTask = (n: number, over: { autoMerge?: boolean; epicId?: string; targetBranch?: string } = {}) => {
     const task = ownersTask(s, {
       projectId: project.id,
       title: `Task ${n}`,
@@ -106,6 +110,7 @@ function setup() {
       links: [{ value: `https://github.com/acme/app/pull/${n}` }],
     });
     s.tasks.update(task.id, { autoReview: false, autoMerge: over.autoMerge ?? true }, "user");
+    if (over.targetBranch) asOwner(() => s.tasks.update(task.id, { targetBranch: over.targetBranch! }, "user"));
     s.tasks.move(task.id, { status: "review" }, "agent");
     return task;
   };
@@ -132,6 +137,7 @@ function setup() {
     runs,
     merged,
     reread,
+    renameDefault: (name: string) => (hostDefault = name),
     failMerge: (e: Error | null, refresh: ((link: TaskLink) => void) | null = null) => {
       mergeError = e;
       onFail = refresh;
@@ -408,6 +414,17 @@ describe("Merge ready PRs: Into main", () => {
     const twoPrs = flaggedTask(6);
     s.links.add(twoPrs.id, { value: "https://github.com/acme/app/pull/66" }, "agent");
     for (const link of s.tasks.summary(twoPrs.id).links) s.links.setSnapshot(link.id, snapshot());
+    // Of a repository whose branches and Into main switch this project says nothing about.
+    const moved = flaggedTask(8);
+    setPr(moved.id);
+    const elsewhere = s.projects.create({ title: "Other", repository: "github.com/acme/other" });
+    s.sail.setScope("project", elsewhere.id, SAIL_MERGE_EPIC_PRS, { mode: "on", config: { intoMain: true } });
+    asOwner(() => s.tasks.update(moved.id, { projectId: elsewhere.id }, "user", { byUser: true }));
+    // General names no repository, so it goes by the board's Into main, which this one's project may have off.
+    const toGeneral = flaggedTask(9);
+    setPr(toGeneral.id);
+    s.sail.setScope("board", null, SAIL_MERGE_EPIC_PRS, { mode: "on", config: { intoMain: true } });
+    asOwner(() => s.tasks.update(toGeneral.id, { projectId: s.projects.general().id }, "user", { byUser: true }));
     turnOn();
     await pass();
     await pass();
@@ -416,6 +433,8 @@ describe("Merge ready PRs: Into main", () => {
       [cantMerge.id, "the signed-in account can't merge it"],
       [fork.id, "comes from a fork"],
       [twoPrs.id, "it has 2 open pull requests linked"],
+      [moved.id, "is in github.com/acme/app, but the task's project is github.com/acme/other"],
+      [toGeneral.id, "is in github.com/acme/app, but the task's project, General, has no repository"],
     ];
     for (const [id, reason] of reasons) {
       expect(runs(id)).toEqual([
@@ -467,5 +486,293 @@ describe("Merge ready PRs: Into main", () => {
     await pass();
     expect(runs(other.id)[0]).toMatchObject({ status: "failed", needsAttention: true });
     expect(s.tasks.summary(other.id).status).toBe("review");
+  });
+});
+
+describe("Merge ready PRs: into a target branch", () => {
+  it("merges a flagged task into its own target with Into main off, and the task goes Done", async () => {
+    const { s, flaggedTask, linkOf, setPr, pass, turnOn, runs, merged } = setup();
+    const task = flaggedTask(4, { targetBranch: "develop" });
+    setPr(task.id, { baseRef: "develop" });
+    turnOn(false);
+    await pass();
+    expect(merged).toEqual([{ linkId: linkOf(task.id), input: { base: "develop", headOid: SHA_A, method: "squash" } }]);
+    expect(runs(task.id)[0]).toMatchObject({ status: "succeeded", summary: "Merged PR #4 into develop (squash)" });
+    expect(s.tasks.summary(task.id).status).toBe("done");
+  });
+
+  it("merges into the project's default target the same way, and never without the task's own flag", async () => {
+    const { s, project, flaggedTask, linkOf, setPr, pass, turnOn, merged } = setup();
+    asOwner(() => s.projects.update(project.id, { targetBranch: "develop" }));
+    const off = flaggedTask(4, { autoMerge: false });
+    const on = flaggedTask(5);
+    setPr(off.id, { baseRef: "develop" });
+    setPr(on.id, { baseRef: "develop" });
+    turnOn(false);
+    await pass();
+    await pass();
+    expect(merged.map((m) => m.linkId)).toEqual([linkOf(on.id)]);
+  });
+
+  it("needs the automation on, and does nothing in Preview", async () => {
+    const { s, project, flaggedTask, setPr, pass, merged } = setup();
+    const task = flaggedTask(4, { targetBranch: "develop" });
+    setPr(task.id, { baseRef: "develop" });
+    await pass();
+    s.sail.setScope("project", project.id, SAIL_MERGE_EPIC_PRS, { mode: "preview", config: { intoMain: true } });
+    await pass();
+    expect(merged).toEqual([]);
+  });
+
+  it("needs Into main for the default branch, by name or by the project, and while its name isn't known", async () => {
+    const { s, project, flaggedTask, setPr, pass, turnOn, runs, merged } = setup();
+    const byName = flaggedTask(4, { targetBranch: "main" });
+    setPr(byName.id);
+    const unread = flaggedTask(5, { targetBranch: "develop" });
+    setPr(unread.id, { baseRef: "develop", defaultBranch: undefined });
+    turnOn(false);
+    await pass();
+    asOwner(() => s.projects.update(project.id, { targetBranch: "main" }));
+    const byProject = flaggedTask(6);
+    setPr(byProject.id);
+    await pass();
+    expect(merged).toEqual([]);
+    expect([byName, unread, byProject].flatMap((t) => runs(t.id))).toEqual([]);
+    turnOn(true);
+    await pass();
+    await pass();
+    await pass();
+    expect(merged.map((m) => m.input.base).sort((a, b) => a.localeCompare(b))).toEqual(["develop", "main", "main"]);
+  });
+
+  it("asks for Into main when the target became the default branch since the PR was read", async () => {
+    const { s, flaggedTask, linkOf, setPr, pass, turnOn, runs, merged, renameDefault } = setup();
+    const task = flaggedTask(4, { targetBranch: "develop" });
+    setPr(task.id, { baseRef: "develop" });
+    turnOn(false);
+    renameDefault("develop");
+    await pass();
+    expect(merged).toEqual([]);
+    expect(runs(task.id)[0]).toMatchObject({
+      status: "skipped",
+      summary: expect.stringContaining("Into main is off for"),
+      output: { recheck: true },
+    });
+    expect(s.tasks.summary(task.id).status).toBe("review");
+    // Nothing is used up: with Into main on it merges at the same commit.
+    turnOn(true);
+    await pass();
+    expect(merged.map((m) => m.linkId)).toEqual([linkOf(task.id)]);
+  });
+
+  it("doesn't merge a PR into another branch than the target, and says so once", async () => {
+    const { s, flaggedTask, setPr, pass, turnOn, runs, merged } = setup();
+    const task = flaggedTask(4, { targetBranch: "develop" });
+    turnOn(true);
+    for (const base of ["main", "feat/other"]) {
+      setPr(task.id, { baseRef: base });
+      await pass();
+      await pass();
+      expect(runs(task.id)[0]!.summary).toContain(
+        `Ready to merge into develop, but Sail won't merge #${task.number} by itself: PR #4 goes into ${base}, but its target branch is develop. Change its base to that.`,
+      );
+    }
+    expect(runs(task.id)).toHaveLength(2);
+    expect(merged).toEqual([]);
+    expect(s.tasks.summary(task.id).status).toBe("review");
+  });
+
+  it("stops when the target is changed after the PR was opened, until the PR goes there", async () => {
+    const { s, flaggedTask, setPr, pass, turnOn, merged } = setup();
+    const task = flaggedTask(4, { targetBranch: "develop" });
+    setPr(task.id, { baseRef: "develop" });
+    asOwner(() => s.tasks.update(task.id, { targetBranch: "release/4" }, "user", { byUser: true }));
+    turnOn(true);
+    await pass();
+    expect(merged).toEqual([]);
+    setPr(task.id, { baseRef: "release/4" });
+    await pass();
+    expect(merged.map((m) => m.input.base)).toEqual(["release/4"]);
+  });
+
+  it("doesn't merge into a branch another open task's own work is on, or one that was deleted", async () => {
+    const { s, flaggedTask, linkOf, setPr, pass, turnOn, merged } = setup();
+    const other = flaggedTask(5, { autoMerge: false });
+    const task = flaggedTask(4, { targetBranch: "develop" });
+    turnOn(true);
+    setPr(task.id, { baseRef: "develop", baseRefGone: true });
+    await pass();
+    // The branch was nobody's when it was chosen, and is another task's now.
+    setPr(other.id, { headRef: "develop" });
+    setPr(task.id, { baseRef: "develop" });
+    await pass();
+    expect(merged).toEqual([]);
+    setPr(other.id, { state: "merged", headRef: "develop" });
+    expect(s.tasks.summary(other.id).status).toBe("done");
+    tick();
+    setPr(task.id, { baseRef: "develop", title: "read again" });
+    await pass();
+    expect(merged.map((m) => m.linkId)).toEqual([linkOf(task.id)]);
+  });
+
+  it("takes a task out of its epic's branch when it has a target of its own, by its own flag", async () => {
+    const { s, project, flaggedTask, linkOf, setPr, pass, turnOn, merged } = setup();
+    const epic = s.tasks.createEpic({ projectId: project.id, title: "Billing" }, [], "user");
+    s.tasks.setDelivery(epic.id, "integration", "epic/1-billing", "user");
+    const unflagged = flaggedTask(4, { epicId: epic.id, targetBranch: "develop", autoMerge: false });
+    const flagged = flaggedTask(5, { epicId: epic.id, targetBranch: "develop" });
+    setPr(unflagged.id, { baseRef: "develop" });
+    setPr(flagged.id, { baseRef: "develop" });
+    turnOn(false);
+    await pass();
+    await pass();
+    expect(merged.map((m) => m.linkId)).toEqual([linkOf(flagged.id)]);
+  });
+
+  it("never merges a head pushed after the check", async () => {
+    const { s, flaggedTask, setPr, pass, turnOn, merged, failMerge, runs } = setup();
+    const task = flaggedTask(4, { targetBranch: "develop" });
+    setPr(task.id, { baseRef: "develop" });
+    turnOn(false);
+    // The host's read just before the merge finds the new head, and its refresh stores it, with its checks running.
+    failMerge(new AppError("CONFLICT", "The PR moved on to b2c3d4e since it was checked"), (link) =>
+      s.links.setSnapshot(link.id, snapshot({ baseRef: "develop", headOid: SHA_B, checks: "pending" })),
+    );
+    await pass();
+    await pass();
+    expect(merged.map((m) => m.input.headOid)).toEqual([SHA_A]);
+    expect(runs(task.id)[0]).toMatchObject({ status: "skipped" });
+    expect(s.tasks.summary(task.id).status).toBe("review");
+  });
+
+  describe("with local review on and Review PRs off", () => {
+    /** A flagged task whose local review of `headSha` came back clean, its PR at SHA_A. */
+    const locallyReviewed = (headSha: string | undefined, targetBranch: string | null = "develop") => {
+      const t = setup();
+      const task = t.flaggedTask(4, targetBranch ? { targetBranch } : {});
+      const machine = t.s.fleet.add({
+        instanceId: "engine-1",
+        name: "engine",
+        routes: [{ kind: "socket", deviceId: "d-1" }],
+      });
+      createRepos(t.db).holds.insert({ taskId: task.id, machineId: machine.id, heldAt: new Date().toISOString() });
+      t.s.tasks.update(task.id, { autoReview: true }, "user");
+      const review = (sha: string | undefined) => {
+        const { round } = t.s.reviews.openRound(task.id, { trigger: "manual", actor: "agent" });
+        t.s.reviews.submit(task.id, { round, ...(sha ? { headSha: sha } : {}), findings: [] }, "reviewer");
+      };
+      review(headSha);
+      t.setPr(task.id, { baseRef: targetBranch ?? "main" });
+      t.turnOn(true);
+      return { ...t, task, review };
+    };
+
+    it("merges the commit the local review read", async () => {
+      const { pass, merged } = locallyReviewed(SHA_A.slice(0, 10));
+      await pass();
+      expect(merged.map((m) => m.input)).toMatchObject([{ base: "develop", headOid: SHA_A }]);
+    });
+
+    it("waits after a push, until the new commit is reviewed", async () => {
+      const { task, setPr, pass, merged, review } = locallyReviewed(SHA_A);
+      setPr(task.id, { baseRef: "develop", headOid: SHA_B });
+      await pass();
+      await pass();
+      expect(merged).toEqual([]);
+      review(SHA_B);
+      tick();
+      setPr(task.id, { baseRef: "develop", headOid: SHA_B, title: "read again" });
+      await pass();
+      expect(merged.map((m) => m.input.headOid)).toEqual([SHA_B]);
+    });
+
+    it("waits when the review was of the change against another branch", async () => {
+      const { s, task, setPr, pass, merged, review } = locallyReviewed(SHA_A);
+      asOwner(() => s.tasks.update(task.id, { targetBranch: "release/4" }, "user", { byUser: true }));
+      setPr(task.id, { baseRef: "release/4" });
+      await pass();
+      expect(merged).toEqual([]);
+      review(SHA_A);
+      tick();
+      setPr(task.id, { baseRef: "release/4", title: "read again" });
+      await pass();
+      expect(merged.map((m) => m.input.base)).toEqual(["release/4"]);
+    });
+
+    it("waits when the review didn't say what it read", async () => {
+      const { pass, merged } = locallyReviewed(undefined);
+      await pass();
+      expect(merged).toEqual([]);
+    });
+
+    it("counts no review of the old branch submitted after a new one was asked for", async () => {
+      const { s, task, setPr, pass, merged } = locallyReviewed(SHA_A);
+      const { round } = s.reviews.openRound(task.id, { trigger: "manual", actor: "agent" });
+      asOwner(() => s.tasks.update(task.id, { targetBranch: "release/4" }, "user", { byUser: true }));
+      setPr(task.id, { baseRef: "release/4" });
+      const next = s.reviews.openRound(task.id, { trigger: "manual", actor: "agent" });
+      expect(next.round).toBe(round + 1);
+      expect(() => s.reviews.submit(task.id, { round, headSha: SHA_A, findings: [] }, "first")).toThrow(/was replaced/);
+      await pass();
+      expect(merged).toEqual([]);
+      s.reviews.submit(task.id, { round: next.round, headSha: SHA_A, findings: [] }, "second");
+      tick();
+      setPr(task.id, { baseRef: "release/4", title: "read again" });
+      await pass();
+      expect(merged.map((m) => m.input.base)).toEqual(["release/4"]);
+    });
+
+    it("doesn't count a late review that names no round as one of the change against the new branch", async () => {
+      const { s, task, setPr, pass, merged, review } = locallyReviewed(SHA_A);
+      asOwner(() => s.tasks.update(task.id, { targetBranch: "release/4" }, "user", { byUser: true }));
+      setPr(task.id, { baseRef: "release/4" });
+      s.settings.update({ reviewMaxRounds: 5 });
+      // The round for the new branch came back without its commit, then the first reviewer's review comes in.
+      review(undefined);
+      const late = s.reviews.submit(task.id, { headSha: SHA_A, findings: [] }, "first");
+      expect(late).toMatchObject({ status: "submitted", headSha: SHA_A, roundNamed: false });
+      await pass();
+      expect(merged).toEqual([]);
+      review(SHA_A);
+      // Nor does another late one take back what a review that named its round said.
+      s.reviews.submit(task.id, { findings: [] }, "first");
+      tick();
+      setPr(task.id, { baseRef: "release/4", title: "read again" });
+      await pass();
+      expect(merged.map((m) => m.input.base)).toEqual(["release/4"]);
+    });
+
+    it("waits for a first review also while the task is on no machine to have one", async () => {
+      for (const takenBack of [false, true]) {
+        const { s, db, flaggedTask, setPr, pass, turnOn, merged } = setup();
+        const task = flaggedTask(4, { targetBranch: "develop" });
+        if (takenBack) {
+          const machine = s.fleet.add({
+            instanceId: "engine-1",
+            name: "engine",
+            routes: [{ kind: "socket", deviceId: "d-1" }],
+          });
+          const { holds } = createRepos(db);
+          holds.insert({ taskId: task.id, machineId: machine.id, heldAt: new Date().toISOString() });
+          holds.delete(task.id);
+        }
+        s.tasks.update(task.id, { autoReview: true }, "user");
+        expect(s.reviews.effectiveAutoReview(task.id)).toBe(false);
+        setPr(task.id, { baseRef: "develop" });
+        turnOn(true);
+        await pass();
+        expect(merged).toEqual([]);
+        // Switched off for the task, nothing waits for one.
+        s.tasks.update(task.id, { autoReview: false }, "user");
+        await pass();
+        expect(merged).toHaveLength(1);
+      }
+    });
+
+    it("asks nothing new of a task with no target", async () => {
+      const { pass, merged } = locallyReviewed(undefined, null);
+      await pass();
+      expect(merged.map((m) => m.input.base)).toEqual(["main"]);
+    });
   });
 });

@@ -23,6 +23,7 @@ export const queryKeys = {
   stats: (weeks: StatsPeriod, projectIds: ReadonlyArray<string>) => ["stats", weeks, projectIds.join(",")] as const,
   /** Keyed by the providers read, so switching one on or off reads again. */
   iconCandidates: (projectId: string, machineId: string) => ["iconCandidates", projectId, machineId] as const,
+  projectBranches: (projectId: string, search: string) => ["projectBranches", projectId, search] as const,
   fsBrowse: (machineId: string, path: string) => ["fsBrowse", machineId, path] as const,
   t3LaunchOptions: (taskId: string) => ["t3LaunchOptions", taskId] as const,
   t3Models: ["t3Models"] as const,

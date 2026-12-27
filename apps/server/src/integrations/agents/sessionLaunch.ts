@@ -23,6 +23,8 @@ import {
   linkBranches,
   type T3LaunchOptions,
   tmuxAttachCommand,
+  basesOf,
+  type TargetFields,
 } from "@repo/contracts";
 import { AppError } from "../../errors.ts";
 import type { Services } from "../../services/types.ts";
@@ -195,7 +197,7 @@ export function createSessionLaunch(deps: {
       // Moved, the session starts from what is pushed: the branches the task's links name, from origin (which a move
       // fetches there), never a worktree or local branch the machine may still have from before.
       const movedBranches = moved
-        ? linkBranches(task.links, { exclude: [task.integrationBranch], working: task.workingBranch })
+        ? linkBranches(task.links, { exclude: basesOf(task), working: task.workingBranch })
         : null;
       const there = await optionsThere(holder, task.projectId);
       return {
@@ -224,18 +226,15 @@ export function createSessionLaunch(deps: {
         machine: { name: holder.name },
       };
     },
-
     // Cortex has no checkout to read worktrees from: the branches are the ones the task's links name.
     async taskBranches(taskId) {
       const task = deps.services().tasks.summary(taskId);
-      return linkBranches(task.links, { exclude: [task.integrationBranch], working: task.workingBranch });
+      return linkBranches(task.links, { exclude: basesOf(task), working: task.workingBranch });
     },
-
     checkOnMachine(taskId, rawInput, machine) {
       const { input, task } = checkInput(taskId, rawInput);
       machineWorkspace(task, input, machine);
     },
-
     async start(taskId, rawInput, actor) {
       const { input, task } = checkInput(taskId, rawInput);
       const holder = deps.remote?.().holder(task.id);
@@ -260,10 +259,10 @@ export function withOriginBranches(branches: readonly string[], task: readonly T
  * worktree starts from what was pushed (the machine fetches first), and no worktree a machine kept from before.
  */
 export function withMovedT3Branches(
-  task: Pick<TaskSummary, "links" | "integrationBranch" | "workingBranch">,
+  task: Pick<TaskSummary, "links" | "workingBranch"> & TargetFields,
   options: T3LaunchOptions,
 ): T3LaunchOptions {
-  const branches = linkBranches(task.links, { exclude: [task.integrationBranch], working: task.workingBranch });
+  const branches = linkBranches(task.links, { exclude: basesOf(task), working: task.workingBranch });
   const missing = branches
     .filter((b) => !options.refs.some((r) => r.isRemote && r.name === `origin/${b.name}`))
     .map((b) => ({ name: `origin/${b.name}`, isRemote: true, current: false, isDefault: false, worktreePath: null }));

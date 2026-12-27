@@ -1,6 +1,7 @@
 import {
   AGENT_HARNESSES,
   agentSessionUrl,
+  isOfRepository,
   isWaitingSession,
   linkMachineOf,
   classifyLink,
@@ -8,6 +9,7 @@ import {
   nextPrChanges,
   t3DesktopThreadUrl,
   taskLabel,
+  taskTarget,
   type AgentSessionRef,
   type AgentSessionSnapshot,
   type ClassifiedLink,
@@ -26,6 +28,7 @@ import type { TaskRecord } from "../db/repos/tasks.ts";
 import { AppError, notFound } from "../errors.ts";
 import type { Core, Effects } from "./core.ts";
 import type { NotificationsService } from "./notifications.ts";
+import { targetFrom } from "./targets.ts";
 import type { LinkSnapshot, LinksService, SettingsService, TasksService } from "./types.ts";
 
 /** Resolves link input to a kind, canonical url and ref. */
@@ -157,7 +160,7 @@ export function createLinksService(
   core: Core,
   deps: {
     task: (id: string) => TaskRecord;
-    tasks: Pick<TasksService, "move">;
+    tasks: Pick<TasksService, "move" | "addNote" | "summary">;
     /** Re-derives an epic's status, which depends on whether its PR from the integration branch has merged. */
     syncEpic: (epicId: string, actor: string, fx: Effects) => void;
     settings: SettingsService;
@@ -167,6 +170,43 @@ export function createLinksService(
 ): LinksModule {
   const { repos } = core;
 
+  /**
+   * Whether a merged PR took the task's work where it goes: into its target branch (its own, its epic's or its
+   * project's), or already into the default branch, in the project's own repository: another one has a `develop` or
+   * `main` too, so a project that has none (any more) says of no merge that it is the one. Only a branch the board made
+   * tells by its name alone. With no target any merge completes the task, as does one into a base the board didn't read.
+   */
+  const reachedTarget = (taskId: string, ref: PolledPr["ref"] | null, snapshot: PrSnapshot | null): boolean => {
+    const task = deps.tasks.summary(taskId);
+    const { branch, boardMade } = taskTarget(task);
+    if (branch === null) return true;
+    const repository = repos.projects.get(task.projectId)?.repository;
+    if (repository ? ref && !isOfRepository(ref, repository) : !boardMade) return false;
+    if (!snapshot?.baseRef) return true;
+    return snapshot.baseRef === branch || snapshot.baseRef === snapshot.defaultBranch;
+  };
+
+  /** Says once why the task stays in Review though its pull requests are done with: none went into its target. */
+  const noteOtherBase = (taskId: string, merged: readonly PolledPr[]): void => {
+    const task = deps.tasks.summary(taskId);
+    const target = taskTarget(task);
+    const { branch } = target;
+    const repository = repos.projects.get(task.projectId)?.repository;
+    const elsewhere = (l: PolledPr) => Boolean(repository) && !isOfRepository(l.ref, repository!);
+    // The project's own says more than one of another repository, which never was to go into the target.
+    const pr = merged.find((l) => !elsewhere(l)) ?? merged[0];
+    const into = `${pr!.snapshot?.baseRef ?? "a branch the board doesn't know"}${elsewhere(pr!) ? ` of ${pr!.ref.repo}` : ""}`;
+    const text =
+      repository || target.boardMade
+        ? `PR #${pr!.ref.number} merged into ${into}, not into ${branch}, ${targetFrom(target)}, so the ` +
+          `task stays in Review. Move it to Done if that is where its work belongs, or open a pull request into ${branch}.`
+        : `PR #${pr!.ref.number} merged into ${into} of ${pr!.ref.repo}, but the task's project has no repository, so the ` +
+          `board can't tell whether that is where its work goes (${branch}, ${targetFrom(target)}). The task stays in ` +
+          "Review: move it to Done if it is.";
+    if (repos.logbook.ofTypes([taskId], ["note"]).some((note) => note.payload.text === text)) return;
+    deps.tasks.addNote(taskId, text, GITHUB_ACTOR);
+  };
+
   /** `creditLinkId` names the PR recorded as the merge, when it is one of the merged ones. */
   const completeIfPrsDone = (taskId: string, creditLinkId?: string): void => {
     const task = deps.task(taskId);
@@ -174,7 +214,9 @@ export function createLinksService(
     if (task.status !== "review" || task.archivedAt !== null || task.kind === "epic") return;
     const links = repos.links.forTasks([task.id]).map(toLink);
     if (!prsCompleteTask(links, deps.polls)) return;
-    const merged = polledPrs(links, deps.polls).filter((l) => l.snapshot?.state === "merged");
+    const allMerged = polledPrs(links, deps.polls).filter((l) => l.snapshot?.state === "merged");
+    const merged = allMerged.filter((l) => reachedTarget(task.id, l.ref, l.snapshot));
+    if (merged.length === 0) return noteOtherBase(task.id, allMerged);
     const pr = merged.find((l) => l.id === creditLinkId) ?? merged[0]!;
     try {
       deps.tasks.move(task.id, { status: "done" }, GITHUB_ACTOR, { mergedPr: `${pr.ref.repo}#${pr.ref.number}` });
@@ -183,6 +225,16 @@ export function createLinksService(
       if (error instanceof AppError && error.code === "PLAN_REQUIRED") return;
       throw error;
     }
+  };
+
+  /**
+   * After a change to a task's PRs: the epic it is, or the one it is in when that delivers through a branch that existed
+   * already, whose merge counts only from when the last of its tasks' PRs went in (summaries.ts epicMergeOf).
+   */
+  const syncEpicsOf = (taskId: string, actor: string, fx: Effects): void => {
+    deps.syncEpic(taskId, actor, fx);
+    const { parentId } = deps.task(taskId);
+    if (parentId && deps.task(parentId).integrationBranchAdopted) deps.syncEpic(parentId, actor, fx);
   };
 
   /**
@@ -207,6 +259,22 @@ export function createLinksService(
     // A snapshot stored before this was: the head's recorded move, else the link's creation.
     const before = () => repos.links.prChanges([row.id]).get(row.id)?.newHead ?? row.created_at;
     return { ...next, headSeenAt: next.headSeenAt ?? prev.headSeenAt ?? before() };
+  };
+
+  /**
+   * The PR's snapshot with whether it took the task's work where that went (`tookWork`), decided as it is first seen
+   * merged: the target can change afterwards, and the work stays where it is. Nothing is said for a task with no target,
+   * nor for a merge stored before this was.
+   */
+  const withTookWork = (row: LinkRow, next: PrSnapshot): PrSnapshot => {
+    const prev = parseJson<PrSnapshot>(row.snapshot_json);
+    if (next.state !== "merged") return next;
+    if (prev?.state === "merged") return prev.tookWork ? { ...next, tookWork: true } : next;
+    const task = deps.task(row.task_id);
+    const had = task.kind !== "epic" && next.baseRef && taskTarget(deps.tasks.summary(task.id)).branch !== null;
+    return had && reachedTarget(task.id, parseJson<PolledPr["ref"]>(row.ref_json), next)
+      ? { ...next, tookWork: true }
+      : next;
   };
 
   /**
@@ -458,7 +526,7 @@ export function createLinksService(
         const row = rowOrThrow(linkId);
         repos.links.delete(linkId);
         fx.log(row.task_id, actor, "link_removed", { kind: row.kind, url: row.url });
-        if (row.kind === "pr") deps.syncEpic(row.task_id, actor, fx);
+        if (row.kind === "pr") syncEpicsOf(row.task_id, actor, fx);
       });
     },
 
@@ -475,7 +543,7 @@ export function createLinksService(
         repos.links.delete(row.id);
         fx.log(task.id, actor, "link_removed", { kind: row.kind, url: row.url });
         fx.task(task.id);
-        if (row.kind === "pr") deps.syncEpic(task.id, actor, fx);
+        if (row.kind === "pr") syncEpicsOf(task.id, actor, fx);
         return link;
       });
     },
@@ -541,7 +609,10 @@ export function createLinksService(
         // What a PR's read found counts as seen now, not as it was asked: the waits after a push run from it (the settle
         // before a review, `checksWait`), and would lose the time the read took. `readAt` only orders the reads.
         const seenAt = core.stamp();
-        const stored = row.kind === "pr" && snapshot ? withHeadSeenAt(row, snapshot as PrSnapshot, seenAt) : snapshot;
+        const stored =
+          row.kind === "pr" && snapshot
+            ? withTookWork(row, withHeadSeenAt(row, snapshot as PrSnapshot, seenAt))
+            : snapshot;
         const json = stored ? JSON.stringify(stored) : null;
         repos.links.setSnapshot(linkId, json, opts.readAt ?? seenAt);
         // One cleared before its title was ever kept (stored by a version that didn't) leaves it behind.
@@ -567,8 +638,9 @@ export function createLinksService(
         if (row.kind === "pr") {
           // An epic's status follows its tasks and, for an integration epic, whether its PR from the branch merged.
           // Derived from the links as they are, so unlike a task it needs no "just became merged" guard.
-          if (deps.task(row.task_id).kind === "epic") deps.syncEpic(row.task_id, GITHUB_ACTOR, fx);
-          else completeOnMerge({ ...row, snapshot_json: json }, row.snapshot_json);
+          if (deps.task(row.task_id).kind !== "epic")
+            completeOnMerge({ ...row, snapshot_json: json }, row.snapshot_json);
+          syncEpicsOf(row.task_id, GITHUB_ACTOR, fx);
         }
       });
     },

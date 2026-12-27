@@ -136,7 +136,7 @@ export const SETTINGS_GROUPS: ReadonlyArray<SettingsGroupDef> = [
         label: "Projects",
         sections: [
           // The project picked in the list: itself, and the few settings it sets over the board's.
-          section("project.general", "Project", ["name", "icon", "folder", "workspace", "runs on"]),
+          section("project.general", "Project", ["name", "icon", "folder", "workspace", "runs on", "target branch"]),
           section("project.checks", "Checks", [
             "machine",
             "checklist",

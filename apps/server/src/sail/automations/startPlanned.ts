@@ -8,6 +8,7 @@ import {
   taskHandoffPrompt,
   type SailField,
   type TaskSummary,
+  taskTarget,
 } from "@repo/contracts";
 import { z } from "zod";
 import { messageOf } from "../../integrations/util.ts";
@@ -328,6 +329,7 @@ export const startPlanned = defineAutomation({
       unattendedNote(config.skill, heldSkillText(services, config.skill)),
     ].join("\n");
     const working = activeWorkingBranch(task);
+    const target = taskTarget(task).branch;
     /** Why the start was last found unwanted here: an abandonment from that check gives its entry back by it. */
     const lastRefusal: { at: StartRefusal | null } = { at: null };
     let started: RunnerResult;
@@ -355,12 +357,12 @@ export const startPlanned = defineAutomation({
         operation: "taskRun",
         shape: "taskRun",
         options: config,
-        // A task reassigned before it left Planned may have work already (fleet.md#handover-branches). An integration
-        // epic's task starts from its branch whatever the setting says: its PR goes there.
+        // A task reassigned before it left Planned may have work already (fleet.md#handover-branches). One with a
+        // target branch starts from it whatever the setting says: its PR goes there.
         ...(working
           ? { workspace: { branch: working } }
-          : task.integrationBranch
-            ? { workspace: { prBase: task.integrationBranch } }
+          : target
+            ? { workspace: { prBase: target } }
             : config.baseRef.trim()
               ? { workspace: { baseRef: config.baseRef.trim() } }
               : {}),

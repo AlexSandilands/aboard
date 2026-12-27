@@ -1,3 +1,4 @@
+import { asOwner } from "../../test/signIn.ts";
 import {
   GITHUB_HOST,
   NO_CHECKS_WAIT_MS,
@@ -34,7 +35,7 @@ const snapshot = (over: Partial<PrSnapshot> = {}): PrSnapshot => ({
 });
 
 /** A task in Review with "merge it" on and a ready PR, with Merge ready PRs and Into main on: one that merges. */
-function setup(opts: { epic?: boolean; pr?: Partial<PrSnapshot> } = {}) {
+function setup(opts: { epic?: boolean; target?: string; pr?: Partial<PrSnapshot> } = {}) {
   const h = createTestHarness();
   const s = h.services;
   const project = s.projects.create({ title: "Alpha", repository: "github.com/acme/app" });
@@ -48,6 +49,7 @@ function setup(opts: { epic?: boolean; pr?: Partial<PrSnapshot> } = {}) {
     links: [{ value: "https://github.com/acme/app/pull/7" }],
   });
   s.tasks.update(task.id, { autoReview: false, autoMerge: true }, "user");
+  if (opts.target) asOwner(() => s.tasks.update(task.id, { targetBranch: opts.target! }, "user"));
   s.tasks.move(task.id, { status: "review" }, "agent");
   const link = () => s.tasks.summary(task.id).links.find((l) => l.kind === "pr")!.id;
   const setPr = (over: Partial<PrSnapshot> = {}) =>
@@ -70,6 +72,40 @@ describe("why merge it isn't merging", () => {
     s.tasks.update(task.id, { autoMerge: true }, "user");
     setPr({ state: "closed" });
     expect(why()).toBeUndefined();
+  });
+
+  it("says a pull request is another repository's, of an epic's task with no flag too", () => {
+    const { s, task, project, why } = setup({ epic: true });
+    s.tasks.update(task.id, { autoMerge: null }, "user");
+    expect(why()).toBeUndefined();
+    // The repository was renamed on GitHub, or the project given another address.
+    s.projects.update(project.id, { repository: "github.com/acme/store" });
+    expect(why()?.reason).toBe(
+      "PR #7 is in github.com/acme/app, but the task's project is github.com/acme/store. Move the task to the project of " +
+        "the PR's repository. If the repository was renamed, change the project's address in Settings, or link the PR " +
+        "again by its new address",
+    );
+    expect(renderTaskDetail(s.tasks.detail(task.id), s.projects.get(project.id))).toContain(
+      "Not merging yet: PR #7 is in github.com/acme/app",
+    );
+    // Outside an epic's branch nothing merges without the flag, so there is nothing to say.
+    asOwner(() => s.tasks.update(task.id, { targetBranch: "develop" }, "user", { byUser: true }));
+    expect(why()).toBeUndefined();
+  });
+
+  it("says how a project that is a folder on a machine gets to merge", () => {
+    const { s, task, why } = setup();
+    const machineId = s.fleet.add({
+      instanceId: crypto.randomUUID(),
+      name: "engine",
+      routes: [{ kind: "socket", deviceId: "device-engine" }],
+    }).id;
+    const folder = s.projects.create({ title: "Notes", onMachine: { machineId, folder: "/home/me/notes" } });
+    asOwner(() => s.tasks.update(task.id, { projectId: folder.id }, "user", { byUser: true }));
+    expect(why()?.reason).toBe(
+      "PR #7 is in github.com/acme/app, but the task's project, Notes, has no repository. Move the task to the project " +
+        "of the PR's repository, or give this one that address in Settings",
+    );
   });
 
   it("names the switch that stops it", () => {
@@ -208,6 +244,66 @@ describe("why merge it isn't merging", () => {
     setPr();
     merging("off");
     expect(why()).toEqual({ reason: "Merge ready PRs is off for this project", setting: "merge_ready_prs" });
+  });
+
+  describe("for a task with a target branch", () => {
+    const develop = { target: "develop", pr: { baseRef: "develop" } };
+
+    it("doesn't need Into main, only the automation", () => {
+      const { merging, why } = setup(develop);
+      merging("on", false);
+      expect(why()).toBeUndefined();
+      merging("off");
+      expect(why()).toEqual({ reason: "Merge ready PRs is off for this project", setting: "merge_ready_prs" });
+    });
+
+    it("says a PR into another branch, before a switch, which wouldn't help", () => {
+      const { merging, why } = setup({ target: "develop", pr: { baseRef: "main" } });
+      merging("off");
+      expect(why()).toEqual({
+        reason: "PR #7 goes into main, but its target branch is develop. Change its base to that",
+        setting: null,
+      });
+    });
+
+    it("says it waits for Into main when the target is the default branch, or may be", () => {
+      const { merging, setPr, why } = setup({ target: "main" });
+      merging("on", false);
+      expect(why()).toEqual({
+        reason: "Into main is off for this project in Merge ready PRs, and main is the default branch",
+        setting: "merge_ready_prs",
+      });
+      setPr({ defaultBranch: undefined });
+      expect(why()?.reason).toMatch(/, and the board hasn't read yet whether main is the default branch$/);
+      merging("on");
+      expect(why()).toBeUndefined();
+    });
+
+    it("says when the branch was deleted, which closed the PR", () => {
+      const { s, task, setPr, why } = setup(develop);
+      setPr({ baseRef: "develop", state: "closed" });
+      expect(why()).toBeUndefined();
+      setPr({ baseRef: "develop", state: "closed", baseRefGone: true });
+      expect(why()?.reason).toMatch(/^PR #7 was closed, as develop, which it went into, was deleted\. Choose another/);
+      // Chosen another: what became of the old one is no longer the reason.
+      asOwner(() => s.tasks.update(task.id, { targetBranch: "release/4" }, "user", { byUser: true }));
+      expect(why()).toBeUndefined();
+    });
+
+    it("says the branch became another open task's own", () => {
+      const { s, project, why } = setup(develop);
+      const other = ownersTask(s, {
+        projectId: project.id,
+        title: "Other",
+        plan,
+        links: [{ value: "https://github.com/acme/app/pull/8" }],
+      });
+      const link = s.tasks.summary(other.id).links.find((l) => l.kind === "pr")!;
+      s.links.setSnapshot(link.id, snapshot({ headRef: "develop" }));
+      expect(why()?.reason).toBe(
+        `develop is the branch #${other.number}'s own work is on, and that task is still open`,
+      );
+    });
   });
 
   it("says whose setting stops it when it isn't the one for all projects", () => {

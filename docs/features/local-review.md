@@ -49,7 +49,10 @@ checks the earlier fixes without inheriting the previous reviewer's blind spots.
 trail on the task.
 
 `start_review` on a task whose round is still waiting for its reviewer returns that round's brief rather than
-opening another, so an agent that didn't open the round can still run it.
+opening another, so an agent that didn't open the round can still run it. Only when the task has got another
+[target branch](github-prs.md#target-branches) since, a new round takes its place: the old one keeps its branch, is marked failed with the
+reason and refuses a late review, as that is of a diff with the old branch, and it uses up none of the limit. The watchdog
+does the same before it nudges anyone or runs the board's reviewer.
 
 #### When an epic's orchestrator runs the loop
 
@@ -89,7 +92,11 @@ for documents keep their severity.
 Round 1 is the only full review: the skill asks for everything at once, with every place a problem occurs in one finding.
 A later round checks the fixes and judges what changed since. `get_task` names the commit
 the last submitted round reviewed and when (`reviewLines` in `mcp/format.ts`), so its reviewer can diff from there; the
-board's own reviewer records no commit, so after one of its rounds only the time is given. A new problem in code an earlier round covered is minor
+board's own reviewer's commit is read by the machine it runs on, which gives none when the worktree held anything
+uncommitted or moved on while it was read; then only the time is given. A round also notes the branch it was handed out to be compared with (`targetBranch`). A
+merge into a [named target branch](github-prs.md#target-branches) goes by both when Review PRs is off: after a push or a new target, the
+task needs another round. Only a review that names its round counts for that (`TaskReview.roundNamed`): one that doesn't may be a late one of a
+round for the old branch, so the board keeps its findings and nothing else. With local review on, the task needs a first one also while it is on no machine to have it. A new problem in code an earlier round covered is minor
 there, unless it is serious and could happen in normal use. When fixes to the same code keep bringing rare cases, the
 reviewer suggests a simpler approach or raises a "Needs a person" finding. Sail's PR review uses the same skill, with FYI
 in place of minor ([Sail](sail.md)).

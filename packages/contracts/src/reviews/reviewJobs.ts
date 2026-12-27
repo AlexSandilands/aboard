@@ -64,5 +64,10 @@ export const MachineReview = z.object({
   findings: z.array(ReviewFindingInput),
   costUsd: z.number().nullable(),
   usage: z.array(ModelTokenUsage).default([]),
+  /**
+   * The commit it read: only when the worktree had nothing uncommitted and stayed at that commit until the reviewer
+   * finished. Absent from a machine of before this was asked.
+   */
+  headSha: z.string().nullable().default(null),
 });
 export type MachineReview = z.infer<typeof MachineReview>;

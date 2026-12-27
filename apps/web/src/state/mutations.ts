@@ -15,7 +15,6 @@ import type {
   OrchestrateState,
   CloseTaskInput,
   CreateTaskInput,
-  EpicDelivery,
   LinkInput,
   MergePrInput,
   InboxNotification,
@@ -30,6 +29,7 @@ import type {
   ResumeResult,
   ReviewFinding,
   TaskReview,
+  SetDeliveryInput,
   SetRunOnInput,
   StartSessionInput,
   StartSessionResult,
@@ -119,15 +119,19 @@ const THE_USER = "user";
 
 // ── Projects ─────────────────────────────────────────────────────────────
 
-/** Changes a project. Its own settings show at once; its repository, its folder and archiving it once they are done. */
+/**
+ * Changes a project. Its own settings show at once; its repository, its folder, its target branch and archiving it once
+ * they are done.
+ */
 export const useUpdateProject = (opts?: MutationOpts) =>
   useAtOnce<UpdateProjectInput & { id: string }, UpdatedProject>(titleOf(opts, "Couldn't save the project"), () => ({
     save: ({ id, ...input }) => api(`/api/projects/${enc(id)}`, { method: "PATCH", body: input }),
     shows: shownProjectEdit,
     order: ({ id }) => `project:${id}`,
-    // Keyed by its repository, but its folder isn't the checkout: nothing else says so until a task has nowhere to run.
+    // Its folder isn't the checkout, or the repository lacks a branch its work goes into: nothing else says so until a
+    // task has nowhere to run or start from.
     saved: ({ title, note }) => {
-      if (note) toastManager.add({ type: "info", title: `${title} is known by its repository now`, description: note });
+      if (note) toastManager.add({ type: "info", title: `${title} has another repository now`, description: note });
     },
   }));
 /** The General project, unarchived or made again when needed. */
@@ -228,11 +232,13 @@ const taskEditWrite = (client: QueryClient, opts?: MutationOpts) => ({
 export const useUpdateTask = (opts?: MutationOpts) =>
   useAtOnce(titleOf(opts, "Couldn't save the task"), (client) => taskEditWrite(client, opts));
 
-/** Sets an epic's delivery; switching to integration makes its branch on origin first, so it can take a moment. */
+/**
+ * Sets an epic's delivery. Switching to integration makes its branch on GitHub first, or checks that the one named is
+ * there, so it can take a moment.
+ */
 export const useSetEpicDelivery = (epicId: string, opts?: MutationOpts) =>
   useApiMutation(
-    (delivery: EpicDelivery) =>
-      api<TaskDetail>(`/api/tasks/${enc(epicId)}/delivery`, { method: "PUT", body: { delivery } }),
+    (body: SetDeliveryInput) => api<TaskDetail>(`/api/tasks/${enc(epicId)}/delivery`, { method: "PUT", body }),
     opts,
   );
 /**

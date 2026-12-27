@@ -85,6 +85,8 @@ Once the user agrees to a task's plan:
 1. \`set_plan(task, phases, context, suggestedModel: {tier, reason})\`.
 2. If the task has no labels, apply the agreed ones with \`update_task(task, labels)\`.
 3. Record dependencies on other tasks with \`update_task(task, addBlockedBy)\`.
+   When the work belongs on a branch that exists already, such as \`develop\` or a release branch, set it with
+   \`update_task(task, targetBranch)\`, not in the plan's text. Leave it alone where \`get_task\` already names that branch.
 4. If it is in Backlog, \`move_task(task, "planned")\`. A task already in progress without a plan stays where it is.
 5. If the result says the Sail flag isn't set, ask the user whether to flag the task (one question can
    cover a whole set), and set it with \`update_task(task, sail: "on" | "off")\` only once they answer.

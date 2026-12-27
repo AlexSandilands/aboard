@@ -14,7 +14,7 @@ import { Spinner } from "~/components/ui/spinner";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { useSetTaskExpanded } from "~/components/board/boardNavigation";
 import { useUpdateTask } from "~/state/mutations";
-import { EpicDeliveryButton, OnEpicBranchChip } from "./EpicDelivery";
+import { EpicDeliveryButton, OnBranchChip } from "./EpicDelivery";
 import { EpicRunOnChip, RunOnChip } from "./RunOn";
 import { importPendingLabel } from "./import.logic";
 import { resolutionLabel } from "./resolution.logic";
@@ -174,7 +174,7 @@ export function TaskPanelHeader({
           {resolution}
         </Badge>
       ) : null}
-      <OnEpicBranchChip task={task} />
+      <OnBranchChip task={task} />
       <EditingControls>
         {task.kind === "epic" ? <EpicRunOnChip task={task} /> : <RunOnChip task={task} />}
       </EditingControls>

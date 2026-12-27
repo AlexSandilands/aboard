@@ -135,7 +135,12 @@ describe("review fallbacks", () => {
       headless: true,
       thread: "done",
       review: () =>
-        Promise.resolve({ summary: "One bug", findings: [{ severity: "blocking", title: "Crash" }], costUsd: 0.25 }),
+        Promise.resolve({
+          summary: "One bug",
+          findings: [{ severity: "blocking", title: "Crash" }],
+          costUsd: 0.25,
+          headSha: "a1b2c3d4e5f6",
+        }),
     });
     s.tasks.move(task.id, { status: "review" }, "user");
     await fallbacks.tick();
@@ -158,6 +163,7 @@ describe("review fallbacks", () => {
       status: "submitted",
       reviewer: BOARD_REVIEWER,
       summary: "One bug (board review, $0.25)",
+      headSha: "a1b2c3d4e5f6",
     });
     // Findings nobody is looping on go to the thread's agent.
     expect(sent.at(-1)?.text).toContain("found blocking or major issues");
@@ -416,6 +422,26 @@ describe("review fallbacks", () => {
     await again.tick();
     await again.idle();
     expect(jobs).toHaveLength(2);
+  });
+
+  it("starts a new round, not the machine's old review, when the target changed before a restart", async () => {
+    const { s, task, fallbacks, advance, round, jobs } = setup({ headless: true });
+    s.tasks.move(task.id, { status: "review" }, "user");
+    const old = round()!;
+    s.reviews.setRoundStatus(old.id, "running", { actor: BOARD_REVIEWER });
+    asOwner(() => s.tasks.update(task.id, { targetBranch: "develop" }, "user", { byUser: true }));
+    fallbacks.start();
+    fallbacks.stop();
+    await fallbacks.tick();
+    expect(round()).toMatchObject({ round: old.round + 1, status: "pending", targetBranch: "develop" });
+    expect(jobs).toEqual([]);
+    advance(60 * 60_000);
+    await fallbacks.tick();
+    await fallbacks.idle();
+    expect(jobs.map((j) => j.round.id)).toEqual([round()!.id]);
+    expect(round()!.id).not.toBe(old.id);
+    expect(jobs[0]!.prompt).toContain("origin/develop");
+    expect(round()).toMatchObject({ status: "submitted", targetBranch: "develop" });
   });
 
   it("sends an agent's round a restart cut short at once, while the machine may still be reviewing it", async () => {

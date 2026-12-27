@@ -70,10 +70,15 @@ exit 0
 /**
  * The pre-push hook. git feeds it one line per ref: `<local ref> <local sha> <remote ref> <remote sha>`. A local sha of
  * zeros deletes the remote ref; a remote sha that isn't an ancestor of the local one is a force-push (one git doesn't
- * know can't be told apart, so it is refused too: fetch first). With `original` (the folder guard, which takes the
+ * know can't be told apart, so it is refused too: fetch first). `prBase` is the branch the agent's pull request goes into,
+ * when that isn't the default one: a push there would go round the review. With `original` (the folder guard, which takes the
  * hooks folder's place) it then runs the repository's own pre-push; the config guard doesn't, as git runs that itself.
  */
-export function prePushScript(defaultBranch: string | null, original: string | null): string {
+export function prePushScript(
+  defaultBranch: string | null,
+  original: string | null,
+  prBase: string | null = null,
+): string {
   const refuse = (why: string) => `echo "Sail refused this push: ${why}" >&2; exit 1`;
   return `#!/bin/sh
 # Installed by Sail: refuses force, delete and default-branch pushes from this worktree.
@@ -87,7 +92,11 @@ ${
   defaultBranch
     ? `  if [ "$remote_ref" = ${shQuote(`refs/heads/${defaultBranch}`)} ]; then ${refuse(`it pushes to the default branch (${defaultBranch.replace(/["$`\\]/g, "")})`)}; fi\n`
     : ""
-}  case "$remote_sha" in *[!0]*)
+}${
+    prBase && prBase !== defaultBranch
+      ? `  if [ "$remote_ref" = ${shQuote(`refs/heads/${prBase}`)} ]; then ${refuse(`it pushes to the branch the pull request goes into (${prBase.replace(/["$`\\]/g, "")})`)}; fi\n`
+      : ""
+  }  case "$remote_sha" in *[!0]*)
     if ! git cat-file -e "$remote_sha^{commit}" 2>/dev/null; then ${refuse("$remote_ref has commits this worktree hasn't fetched, so it may be a force-push")}; fi
     if ! git merge-base --is-ancestor "$remote_sha" "$local_sha"; then ${refuse("it rewrites $remote_ref (a force-push)")}; fi
     ;;
@@ -239,6 +248,7 @@ export async function installPushGuard(
   runGit: RunGit,
   worktree: string,
   defaultBranch: string | null,
+  prBase: string | null = null,
 ): Promise<PushGuard> {
   const run = async (args: string[]) => {
     const result = await runGit(args, worktree);
@@ -261,8 +271,12 @@ export async function installPushGuard(
     content: `#!/bin/sh\n${passOn(original, name)}`,
   }));
   const files: GuardFile[] = [
-    { kind: "folder" as const, path: join(folder, "pre-push"), content: prePushScript(defaultBranch, original) },
-    { kind: "config" as const, path: join(guardDir, "pre-push"), content: prePushScript(defaultBranch, null) },
+    {
+      kind: "folder" as const,
+      path: join(folder, "pre-push"),
+      content: prePushScript(defaultBranch, original, prBase),
+    },
+    { kind: "config" as const, path: join(guardDir, "pre-push"), content: prePushScript(defaultBranch, null, prBase) },
   ].map((f) => ({ ...f, sha256: sha256(f.content) }));
   for (const file of [...shims, ...files]) writeHook(file.path, file.content);
   const slashes = (path: string) => path.replace(/\\/g, "/");

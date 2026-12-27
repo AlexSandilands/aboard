@@ -33,6 +33,8 @@ export interface WorktreeRequest {
   baseFromOrigin?: boolean | undefined;
   /** Give the worktree a pre-push hook that refuses force, delete and default-branch pushes (installPushGuard). */
   pushGuard?: boolean | undefined;
+  /** The branch the pull request goes into, which the guard refuses pushes to as well. */
+  prBase?: string | null | undefined;
 }
 
 export interface Worktree {
@@ -185,7 +187,7 @@ export async function createWorktree(runGit: RunGit, req: WorktreeRequest): Prom
   let pushGuard: PushGuard | null = null;
   if (req.pushGuard) {
     try {
-      pushGuard = await installPushGuard(runGit, path, defaultBranch);
+      pushGuard = await installPushGuard(runGit, path, defaultBranch, req.prBase ?? null);
     } catch (error) {
       // An agent must not work where its pushes aren't guarded; nothing has happened in the worktree yet.
       await runGit(["worktree", "remove", "--force", path], checkout).catch(() => null);

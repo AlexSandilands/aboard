@@ -1,3 +1,4 @@
+import { basesOf, type TargetFields } from "./delivery.ts";
 import { taskLabel } from "./taskNumbers.ts";
 import { z } from "zod";
 import { ApprovingVersion } from "./access/approvals.ts";
@@ -40,7 +41,8 @@ const TASK_PLACEHOLDER = /\{\{\s*task\s*\}\}/;
 export const NO_TASK_BRANCH = "(no branch yet)";
 
 type HandoffTask = Pick<TaskSummary, "id" | "number" | "title"> &
-  Partial<Pick<TaskSummary, "links" | "integrationBranch" | "workingBranch">>;
+  TargetFields &
+  Partial<Pick<TaskSummary, "links" | "workingBranch">>;
 
 /** The CLI a target starts; null for a T3 Code thread. */
 export const handoffTargetHarness = (target: HandoffTarget): AgentHarness | null =>
@@ -78,11 +80,11 @@ export function customHandoffReference(task: HandoffTask, boardUrl: string, mcpN
 }
 
 /**
- * The task's branch for `{{task.branch}}`: the first of its links' branches (an open PR's first), without the epic's
- * integration branch. Null when its links name none. A session's branch needs git, so it isn't counted here.
+ * The task's branch for `{{task.branch}}`: the first of its links' branches (an open PR's first), without the
+ * branch it goes into. Null when its links name none. A session's branch needs git, so it isn't counted here.
  */
 export const customHandoffBranch = (task: HandoffTask): string | null =>
-  linkBranches(task.links ?? [], { exclude: [task.integrationBranch], working: task.workingBranch })[0]?.name ?? null;
+  linkBranches(task.links ?? [], { exclude: basesOf(task), working: task.workingBranch })[0]?.name ?? null;
 
 /**
  * A custom hand-off's first message for a task: the placeholders filled in, the task's reference line on top when the

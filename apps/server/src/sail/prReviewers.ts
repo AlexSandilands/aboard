@@ -7,6 +7,11 @@ import {
   type PrReviewsAtHead,
   type ResolvedReviewer,
   type ReviewerAtHead,
+  isNamedTarget,
+  taskTarget,
+  type ReviewedBase,
+  type TargetFields,
+  type TaskLink,
   type TaskSummary,
 } from "@repo/contracts";
 import type { Services } from "../services/types.ts";
@@ -29,15 +34,28 @@ export function taskPrReviewers(
   return resolvePrReviewers(task, reviewConfig(services, task) ?? {});
 }
 
-/** The task's reviewers' verdicts on one PR link at its head. `runs` are the task's, newest first. */
+type PrTaskLink = Extract<TaskLink, { kind: "pr" }>;
+
+/** Where the PR goes now, for judging whether a review of it still holds. */
+export const reviewedBase = (task: TargetFields, link: PrTaskLink): ReviewedBase => ({
+  ref: link.snapshot?.baseRef,
+  mustSay: isNamedTarget(taskTarget(task)),
+});
+
+/** The task's reviewers' verdicts on one PR link at its head, into its base. `runs` are the task's, newest first. */
 export function taskPrReviewsAtHead(
   services: Services,
-  task: Pick<TaskSummary, "projectId" | "parent" | "prReviewers">,
+  task: Pick<TaskSummary, "projectId" | "parent" | "prReviewers"> & TargetFields,
   runs: readonly SailRun[],
-  linkId: string,
-  headOid: string | null | undefined,
+  link: PrTaskLink,
 ): PrReviewsAtHead {
-  return prReviewsAtHead(runs, linkId, headOid, taskPrReviewers(services, task));
+  return prReviewsAtHead(
+    runs,
+    link.id,
+    link.snapshot?.headOid,
+    taskPrReviewers(services, task),
+    reviewedBase(task, link),
+  );
 }
 
 /**

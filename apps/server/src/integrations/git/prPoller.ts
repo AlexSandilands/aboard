@@ -1,5 +1,5 @@
 import { checksWait, type PrSnapshot, type TaskLink } from "@repo/contracts";
-import type { LinksService, SettingsService } from "../../services/types.ts";
+import type { LinksService, SettingsService, TasksService } from "../../services/types.ts";
 import { isHostWideError, toAppError, type GitHost } from "./gitHost.ts";
 import type { GitHosts } from "./gitHosts.ts";
 import {
@@ -30,6 +30,7 @@ export type PollLogger = Logger & Partial<Pick<Console, "debug">>;
 export interface PrPollerServices {
   links: Pick<LinksService, "listByKind" | "get" | "setSnapshot" | "readStamp">;
   settings: Pick<SettingsService, "get">;
+  tasks: Pick<TasksService, "summary">;
 }
 
 type PrLink = Extract<TaskLink, { kind: "pr" }>;
@@ -65,6 +66,8 @@ export function createPrPoller(deps: {
    * one after a merge, or the one that shows a repository with no CI still has no checks.
    */
   wakeSail?: () => void;
+  /** Run with each poll over all the links it covers, due or not (releasePrs.ts). */
+  findReleases?: (links: readonly { link: RefPrLink; host: GitHost }[], now: number) => Promise<void>;
   log?: PollLogger;
 }): PrPoller {
   const { hosts } = deps;
@@ -92,6 +95,51 @@ export function createPrPoller(deps: {
     if (loggedErrors.get(key) === message) return;
     loggedErrors.set(key, message);
     log.warn(`${tag(host)} ${label}: ${message}`);
+  };
+
+  /**
+   * The snapshots with when the branch each PR merged into has itself merged into the default branch, which ends its
+   * task's "on <branch>" mark (contracts' `codeBranch`). Asked once per branch, and not again for a PR it is known of.
+   * A branch the board made for the task's own epic is left out: the epic's pull request says when that merged. A failed
+   * read is the next one's.
+   */
+  const withReachedDefault = async (
+    host: GitHost,
+    at: { host: string; repo: string },
+    read: readonly { link: RefPrLink; snapshot: PrSnapshot }[],
+  ): Promise<{ link: RefPrLink; snapshot: PrSnapshot }[]> => {
+    const epicBranchOf = (taskId: string): string | null => {
+      try {
+        const { integrationBranch, integrationBranchAdopted } = deps.services().tasks.summary(taskId);
+        return integrationBranchAdopted ? null : integrationBranch;
+      } catch {
+        // Deleted while its pull request was read: there is no mark to end.
+        return null;
+      }
+    };
+    const asked = new Map<string, ReturnType<GitHost["mergesOf"]>>();
+    const mergesOf = (branch: string): ReturnType<GitHost["mergesOf"]> => {
+      const merges =
+        asked.get(branch) ??
+        host.mergesOf(at, branch).catch((error: unknown) => {
+          log.debug?.(`${tag(host)} couldn't read what ${branch} merged into: ${messageOf(error)}`);
+          return [];
+        });
+      asked.set(branch, merges);
+      return merges;
+    };
+    return Promise.all(
+      read.map(async ({ link, snapshot }) => {
+        const { state, baseRef, defaultBranch, mergedAt } = snapshot;
+        if (state !== "merged" || !baseRef || !defaultBranch || !mergedAt) return { link, snapshot };
+        if (baseRef === defaultBranch || baseRef === epicBranchOf(link.taskId)) return { link, snapshot };
+        const known = link.snapshot?.reachedDefaultAt;
+        const times = known ? [] : (await mergesOf(baseRef)).map((m) => m.mergedAt);
+        const later = times.filter((m) => Date.parse(m) >= Date.parse(mergedAt));
+        const reached = known ?? later.sort((a, b) => Date.parse(a) - Date.parse(b))[0];
+        return { link, snapshot: reached ? { ...snapshot, reachedDefaultAt: reached } : snapshot };
+      }),
+    );
   };
 
   /** The next read after a merge, by the repository and base it went into, and the branches merged there since. */
@@ -183,17 +231,21 @@ export function createPrPoller(deps: {
       repo,
       links.map((l) => l.ref.number),
     );
+    const read: { link: RefPrLink; snapshot: PrSnapshot }[] = [];
     links.forEach((link, i) => {
       const result = results[i];
       if (result && !("error" in result)) {
-        store(link, result, readAt);
-        loggedErrors.delete(link.id);
-        failedAt.delete(link.id);
+        read.push({ link, snapshot: result });
         return;
       }
       failedAt.set(link.id, Date.now());
       logOnce(host, link.id, link.url, result?.error ?? "PR not found");
     });
+    for (const { link, snapshot } of await withReachedDefault(host, { host: name, repo }, read)) {
+      store(link, snapshot, readAt);
+      loggedErrors.delete(link.id);
+      failedAt.delete(link.id);
+    }
   };
 
   /**
@@ -298,6 +350,7 @@ export function createPrPoller(deps: {
         if (low.has(l.link.ref.host) && prTier(l.link, now, viewed) !== "hot") return false;
         return prIsDue(l.link, now, viewed);
       });
+      await deps.findReleases?.(links, now);
       if (due.length === 0) return;
       const reads = await pollLinks(due);
       // Only when the number of PRs it polls changes: a line every 20 s was most of an idle runner's log, and how many
@@ -315,7 +368,9 @@ export function createPrPoller(deps: {
   /** Reads one link now and stores it, ending any back-off. Throws on failure. */
   const readOne = async (host: GitHost, link: RefPrLink): Promise<void> => {
     const readAt = deps.services().links.readStamp();
-    store(link, await host.readSnapshot(link.ref), readAt);
+    const read = [{ link, snapshot: await host.readSnapshot(link.ref) }];
+    const [{ snapshot }] = (await withReachedDefault(host, link.ref, read)) as [(typeof read)[number]];
+    store(link, snapshot, readAt);
     loggedErrors.delete(link.id);
     // A read that worked ends any back-off, so an open panel polls the PR again.
     failedAt.delete(link.id);

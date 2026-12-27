@@ -2,23 +2,40 @@ import { approvalText, awaitsGo, originText, type TaskGate, type TaskStatus, typ
 
 /**
  * Where a task stands at the approval gate (docs/features/cortex.md#approval), for its Sail
- * section. `at` is when it was approved.
+ * section. `at` is when it was approved, and `go` what an approved task still waits for.
  */
-export type GateNotice = { needed: true; text: string } | { needed: false; text: string; at: string };
+export type GateNotice =
+  | { needed: true; text: string }
+  | { needed: false; text: string; at: string; go: string | null };
+
+const pastPlanned = (status: TaskStatus | undefined): boolean => status === "in_progress" || status === "review";
 
 /**
  * How the owner approves it. There is no Approve button: turning Sail on, moving it to Planned and starting it approve
  * the task as it is then. One already flagged or in Planned was flagged or moved by someone else, or changed since.
  */
 function howToApprove(task: { sail?: boolean | null; status?: TaskStatus }): string {
-  const wait = "Nothing starts on it until you approve it";
+  const past = pastPlanned(task.status);
+  const wait = past
+    ? "Nothing starts on it, and Sail doesn't merge it, until you approve it"
+    : "Nothing starts on it until you approve it";
   if (task.sail === true) {
     return `${wait}. Sail is on for it, but that didn't approve it: someone else turned it on, or it changed since you did. Turn Sail off and on again, or start a thread from the hand-off menu.`;
   }
   if (task.status === "planned") {
     return `${wait}. It is in Planned, but that didn't approve it: someone else moved it there, or it changed since you did. Turn Sail on for it, or start a thread from the hand-off menu.`;
   }
+  if (past) return `${wait}: turn on “start it” below, or start a thread from the hand-off menu.`;
   return `${wait}: turn Sail on for it, move it to Planned, or start a thread from the hand-off menu.`;
+}
+
+/** How the owner gives a Trusted machine's task its go: past Planned, where an agent took it, there is a merge to allow. */
+function howToGo(task: { sail?: boolean | null; status?: TaskStatus }): string {
+  if (!pastPlanned(task.status)) {
+    return "Nothing starts on it until you move it to Planned or start a thread from the hand-off menu.";
+  }
+  const how = task.sail === true ? "turn “start it” off and on again" : "turn on “start it” below";
+  return `Nothing starts on it, and Sail doesn't merge it, until you ${how} or start a thread from the hand-off menu.`;
 }
 
 /** Who added the task. The owner's own task is approved as it is made, so one that waits was changed since. */
@@ -42,9 +59,7 @@ export function gateNotice(
   if (!gate.approval) return null;
   // A task approved as the owner made it says where it came from in the approval itself.
   const added = gate.origin && gate.approval.how !== "own" ? `Added by ${originText(gate.origin)}. ` : "";
-  // A Trusted machine's task is approved, but the owner's move into Planned is its go.
-  const go = awaitsGo(gate.approval)
-    ? ". Nothing starts on it until you move it to Planned or start a thread from the hand-off menu."
-    : "";
-  return { needed: false, text: `${added}Approved ${approvalText(gate.approval)}${go}`, at: gate.approval.at };
+  // A Trusted machine's task is approved, but waits for the owner's go.
+  const go = awaitsGo(gate.approval) && task.status !== "done" ? howToGo(task) : null;
+  return { needed: false, text: `${added}Approved ${approvalText(gate.approval)}`, at: gate.approval.at, go };
 }

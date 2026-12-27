@@ -96,6 +96,16 @@ export const TaskReview = z.object({
   /** Name of the skill the reviewer was asked to follow. */
   skill: z.string().nullable(),
   headSha: z.string().nullable(),
+  /**
+   * The branch the change was to be compared with, as the round was handed out: the task's target then, null for the
+   * repository's default branch. Unset for a round from before the board noted it.
+   */
+  targetBranch: z.string().nullable().optional(),
+  /**
+   * The submitted review named this round. One that didn't may be a late review of an earlier round, for another branch:
+   * its findings count, but not as a review against `targetBranch`.
+   */
+  roundNamed: z.boolean().optional(),
   summary: z.string().nullable(),
   /** Why the round failed or stalled. */
   error: z.string().nullable(),
@@ -171,6 +181,10 @@ interface FindingLike {
   resolvedAt?: string | null;
 }
 
+/** A round replaced before anyone submitted it, as the task got another target branch, uses up none of the limit. */
+const countsAsRound = (round: RoundLike, latest: RoundLike): boolean =>
+  round.status === "submitted" || round.round === latest.round;
+
 /**
  * `cleanPrReviewAt` is when Sail's newest clean PR review started (`cleanPrReviewTimes` in the runs repo). Fixes the
  * latest round raised are re-reviewed by it when it came after the last of them was resolved: that's what a
@@ -187,7 +201,7 @@ export function deriveReviewSummary(
   if (!latest) return null;
   const open: SeverityCounts = { blocking: 0, major: 0, minor: 0, nit: 0 };
   for (const f of findings) if (f.status === "open") open[f.severity] += 1;
-  const cycleRounds = rounds.filter((r) => r.cycle === latest.cycle).length;
+  const cycleRounds = rounds.filter((r) => r.cycle === latest.cycle && countsAsRound(r, latest)).length;
   const base = {
     round: cycleRounds,
     maxRounds,
@@ -316,7 +330,7 @@ export const ReviewFindingInput = z.object({
 export type ReviewFindingInput = z.infer<typeof ReviewFindingInput>;
 
 export const SubmitReviewInput = z.object({
-  /** Defaults to the latest pending or running round. */
+  /** Defaults to the latest pending or running round, or a new one; then it allows no merge into a named target. */
   round: z.number().int().positive().optional(),
   summary: z.string().optional(),
   headSha: z.string().trim().min(1).optional(),

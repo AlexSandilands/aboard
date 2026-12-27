@@ -656,6 +656,12 @@ const WRITTEN: ReadonlyArray<Draft> = [
     "url",
   ]),
   draft(
+    "project.general.target-branch",
+    "Target branch",
+    "The branch this project's tasks start from and open their pull requests into, unless a task or its epic has one of its own.",
+    ["base branch", "default branch", "develop", "release", "start from", "merge into", "pull request"],
+  ),
+  draft(
     "project.general.run-on",
     "Runs on",
     "With more than one machine connected: where this project's tasks run unless a task picks another. Tasks that have started stay where they are.",

@@ -167,13 +167,14 @@ describe("Sail worktrees", { timeout: PROCESS_TEST_TIMEOUT }, () => {
       );
     });
 
-    const guarded = (repoPath = repo.checkout) =>
+    const guarded = (repoPath = repo.checkout, prBase?: string) =>
       createWorktree(defaultRunGit, {
         repo: repoPath,
         root: repo.worktrees,
         taskNumber: 7,
         runId: RUN_ID,
         pushGuard: true,
+        prBase,
       });
 
     describe("picking how the agent's git runs it", () => {
@@ -340,6 +341,15 @@ describe("Sail worktrees", { timeout: PROCESS_TEST_TIMEOUT }, () => {
           agentGit(wt, "commit", "--quiet", "--amend", "-m", "rewritten");
           expect(push(wt, "--force", wt.branch)).toContain("force-push");
           expect(push(wt, `+HEAD:${wt.branch}`)).toContain("force-push");
+        });
+
+        it("refuses pushes to the branch the pull request goes into", async () => {
+          git(repo.checkout, "push", "--quiet", "origin", "main:develop");
+          const wt = await guarded(repo.checkout, "develop");
+          commit(wt, "one.txt");
+          expect(push(wt, "HEAD:develop")).toContain("the branch the pull request goes into (develop)");
+          expect(push(wt, "HEAD:main")).toContain("default branch (main)");
+          expect(push(wt, wt.branch)).toBe("pushed");
         });
 
         it("changes no config: the repository's and the worktree's stay as they were", async () => {

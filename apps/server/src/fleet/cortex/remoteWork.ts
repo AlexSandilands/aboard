@@ -54,10 +54,14 @@ import {
   FenceFloors,
   FLEET_FENCES_PATH,
   userMcpServers,
+  isNamedTarget,
+  needsUpdateForTarget,
+  taskTarget,
 } from "@repo/contracts";
 import type { z } from "zod";
 import { effectiveRunner, readRunnerOptions } from "../../sail/runnerOptions.ts";
 import {
+  MachineWaitError,
   RunAbandonedError,
   type Runner,
   type RunnerRequest,
@@ -537,6 +541,26 @@ export function createRemoteWork(deps: {
   const carriedOf = async (machine: { id: string }, taskId: string): Promise<CarriedTask> => {
     const task = services().tasks.summary(taskId);
     return carriedTask(task, services().projects.get(task.projectId), machine.id, deps.runGit);
+  };
+
+  /**
+   * Why the machine can't be sent work that begins on the task: it has a target branch, and the machine is from before
+   * them or hasn't said yet (docs/features/github-prs.md#target-branches). Read at each send, as the target can change
+   * and a machine can come back older than it was.
+   */
+  const targetRefusal = (machine: { id: string; name: string }, taskId: string): string | null => {
+    const target = taskTarget(services().tasks.summary(taskId));
+    if (!isNamedTarget(target)) return null;
+    const knows = deps.fleet.can(machine.id, "targetBranch");
+    if (knows === null) return `${machine.name} hasn't said yet what it can do`;
+    return knows ? null : needsUpdateForTarget(machine.name, target.branch);
+  };
+
+  /** A task as it goes with work that begins there: refused for a machine that would start it from the wrong branch. */
+  const carriedToStart = (machine: { id: string; name: string }, taskId: string): Promise<CarriedTask> => {
+    const refused = targetRefusal(machine, taskId);
+    if (refused) throw new AppError("CONFLICT", refused);
+    return carriedOf(machine, taskId);
   };
 
   /** Links the thread a machine started for a task it carried, as a launch here links its own. */
@@ -1138,6 +1162,10 @@ export function createRemoteWork(deps: {
     const count = fenced.fence;
     const { stillWanted: _stillWanted, signal: _signal, onSession: _onSession, ...sent } = request;
     if (!run.projectId) throw new Error("A run sent to a machine needs a project");
+    if (run.taskId && deps.fleet.can(machine.id, "targetBranch") === false) {
+      const refused = targetRefusal(machine, run.taskId);
+      if (refused) throw new MachineWaitError(refused);
+    }
     const task = run.taskId ? s.tasks.summary(run.taskId) : null;
     // Its agent runs there, so the run counts toward that machine's limit, wherever the task goes later.
     if (task && !run.sentTo) s.sail.ranOn(run.id, machine.id);
@@ -1174,6 +1202,12 @@ export function createRemoteWork(deps: {
         fence();
         if (task && fenced.fence !== null) job.fence = fenced.fence;
         await syncSettings(machine.id);
+        const refused = task && targetRefusal(machine, task.id);
+        if (refused) {
+          // Came back as an older version: nothing it could be sent is right. Not heard from yet: asked again.
+          if (deps.fleet.can(machine.id, "targetBranch") === false) throw new RunAbandonedError(refused);
+          throw new Error(refused);
+        }
       },
       check: fence,
       ...(request.signal ? { signal: request.signal } : {}),
@@ -1299,7 +1333,6 @@ export function createRemoteWork(deps: {
   return {
     holder: holderOf,
     can: (machineId, capability) => deps.fleet.can(machineId, capability),
-
     t3(taskId, request) {
       const machine = holderOf(taskId);
       if (!machine) return null;
@@ -1310,7 +1343,8 @@ export function createRemoteWork(deps: {
         // A machine keeps no copy (ADR 0042): the task goes with the request, and a thread started is linked here.
         const images = request.op === "start" ? (request.input.attachmentIds ?? []) : [];
         await sendLaunchImages(machine, taskId, images);
-        const carried = await carriedOf(machine, taskId);
+        const begins = request.op === "start" || request.op === "launch";
+        const carried = await (begins ? carriedToStart : carriedOf)(machine, taskId);
         const fence = bound ? await bound.fence() : null;
         const answer = await askNow(machine, "t3", "start T3 Code threads", FLEET_T3_PATH, {
           ...request,
@@ -1339,7 +1373,6 @@ export function createRemoteWork(deps: {
         return answer;
       })();
     },
-
     t3Before: (machine, request) =>
       askNow(
         machine,
@@ -1349,7 +1382,6 @@ export function createRemoteWork(deps: {
         { ...request, ...folderTarget(services().projects.get(request.projectId), machine.id) },
         `${machine.name} can't be reached`,
       ),
-
     t3Catalog: async (machine) =>
       T3ModelCatalog.parse(
         await askNow(
@@ -1361,14 +1393,13 @@ export function createRemoteWork(deps: {
           `${machine.name} can't be reached`,
         ),
       ),
-
     prepareSession(taskId, request) {
       const machine = holderOf(taskId);
       if (!machine) return null;
       return (async () => {
         notMoving(taskId, machine);
         const bound = userStart(machine, taskId);
-        const carried = await carriedOf(machine, taskId);
+        const carried = await carriedToStart(machine, taskId);
         const fence = await bound.fence();
         const answer = await askNow(
           machine,
@@ -1388,7 +1419,6 @@ export function createRemoteWork(deps: {
         return { ...result, linkId: link.id, machine };
       })();
     },
-
     async sessionOptions(machine, projectId) {
       const request: MachineDetachedSessionRequest = {
         op: "options",
@@ -1405,7 +1435,6 @@ export function createRemoteWork(deps: {
       );
       return MachineSessionOptions.parse(answer);
     },
-
     async openSession(taskId, linkId) {
       const machine = holderOf(taskId);
       if (!machine) {
@@ -1434,7 +1463,6 @@ export function createRemoteWork(deps: {
       );
       return { ...MachineSessionOpened.parse(answer), machine };
     },
-
     runner: (local) => ({
       start(request, update = () => {}) {
         if (request.run.sentTo) return sendRun(request.run.sentTo, request, update, false);
@@ -1446,13 +1474,11 @@ export function createRemoteWork(deps: {
         return sendRun(machine, request, update, true);
       },
     }),
-
     shell: (request) => command<ShellResult>("shell", request),
     script: (request) => command<ScriptResult>("script", request),
-
     taskless,
-    carried: (taskId, machineId) => carriedOf({ id: machineId }, taskId),
-
+    carried: (taskId, machineId) =>
+      carriedToStart({ id: machineId, name: services().fleet.get(machineId).name }, taskId),
     async codeState(taskId) {
       const machine = holderOf(taskId);
       if (!machine) return { kind: "no-machine" };
@@ -1478,7 +1504,6 @@ export function createRemoteWork(deps: {
         return { kind: "unanswered", machine, error: messageOf(error) };
       }
     },
-
     async providerReport(machineId, request) {
       const known = services().fleet.get(machineId);
       // Counted as disconnected: not asked, so the page isn't held up for a timeout it would get anyway.
@@ -1502,7 +1527,6 @@ export function createRemoteWork(deps: {
         return { kind: "unanswered", error: `${known.name} didn't answer: ${messageOf(error)}` };
       }
     },
-
     transcript(ref, offset) {
       if (!ref.machine) return null;
       const machine = services().fleet.byInstance(ref.machine.id);
@@ -1560,15 +1584,11 @@ export function createRemoteWork(deps: {
         return (await res.json()) as TranscriptRead;
       })();
     },
-
     reattach,
-
     forgetJob,
-
     syncSettings,
     clisCurrent,
     bindTask,
-
     observeSettings,
   };
 }

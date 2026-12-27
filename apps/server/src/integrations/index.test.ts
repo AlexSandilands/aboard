@@ -183,7 +183,7 @@ describe("createIntegrations with real services", () => {
       const gh = createFakeGithub();
       gh.prs.set("o/r#5", fakePr());
       const { services, integrations } = setup({ runGh: gh.runGh, githubFetch: wrap(gh) });
-      const project = services.projects.create({ title: "P", workspaceRoot: "C:/p" });
+      const project = services.projects.create({ title: "P", workspaceRoot: "C:/p", repository: "github.com/o/r" });
       const task = services.tasks.create({ projectId: project.id, title: "T", autoMerge: true });
       services.tasks.update(task.id, { autoReview: false }, "user");
       services.plans.setPlan(task.id, { phases: [{ title: "Do", steps: [{ title: "It", status: "done" }] }] }, "agent");
