@@ -49,7 +49,13 @@ async function machine(boards: string[]) {
   const count = (what: string) => (did[what] = (did[what] ?? 0) + 1);
   /** T3 Code's threads, with the status of each. */
   const threads: Record<string, string> = {};
-  const full = serverConfig({ role: "runner", homeDir: join(home, "runner"), t3Home, pollers: true });
+  const claudeDir = join(home, "claude");
+  mkdirSync(join(claudeDir, "sessions"), { recursive: true });
+  /** Claude Code's own file of a session it runs, with its status. */
+  const runSession = (pid: number, sessionId: string, status: "busy" | "idle") =>
+    writeFileSync(join(claudeDir, "sessions", `${pid}.json`), JSON.stringify({ pid, sessionId, status }));
+  const base = serverConfig({ role: "runner", homeDir: join(home, "runner"), t3Home, pollers: true });
+  const full = { ...base, sessionDirs: { ...base.sessionDirs, claudeDir } };
   mkdirSync(full.homeDir);
   const stores = createRunnerStores({
     config: full,
@@ -83,7 +89,7 @@ async function machine(boards: string[]) {
         return Promise.reject(new Error("no network"));
       },
       processProbe: {
-        isAlive: () => false,
+        isAlive: () => true,
         startTimes: async () => null,
         descendsFrom: () => false,
         cwd: () => null,
@@ -170,6 +176,7 @@ async function machine(boards: string[]) {
     stores,
     did,
     threads,
+    runSession,
     pass,
     call,
     storeOf: (id: string) => stores.contexts().find((c) => c.runner!.boardId === id)!,
@@ -294,18 +301,32 @@ describe("an idle runner", () => {
   }, 60_000);
 
   it("reads the linked sessions of every board at once, and gives each board its own", async () => {
-    const { did, pass, storeOf } = await machine(["work1234", "play5678"]);
+    const { did, runSession, pass, storeOf } = await machine(["work1234", "play5678"]);
     const ids = ["11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222"];
     const links = ["work1234", "play5678"].map((board, i) => {
       const ctx = storeOf(board);
-      const agentSession = { harness: "antigravity" as const, sessionId: ids[i]!, cwd: "/work" };
-      return { ctx, id: ctx.services.links.add(taskIn(ctx, board).id, { agentSession }, "test").id };
+      const link = (harness: "claude-code" | "antigravity") => {
+        const agentSession = { harness, sessionId: ids[i]!, cwd: "/work" };
+        return ctx.services.links.add(taskIn(ctx, board).id, { agentSession }, "test").id;
+      };
+      // The one tells the boards apart, the other's locks are what a read is counted by.
+      return { ctx, claude: link("claude-code"), id: link("antigravity") };
     });
+    const statuses = () =>
+      links.map(({ ctx, claude }) => {
+        const link = ctx.services.links.get(claude);
+        return link.kind === "agent_session" ? link.snapshot?.status : undefined;
+      });
+    runSession(100, ids[0]!, "busy");
+    runSession(200, ids[1]!, "idle");
     await pass(MINUTE);
     const before = did["session read"]!;
     await pass(MINUTE);
     const alone = did["session read"]! - before;
-    expect(links.map(({ ctx, id }) => ctx.services.links.get(id).kind)).toEqual(["agent_session", "agent_session"]);
+    expect(statuses()).toEqual(["busy", "idle"]);
+    runSession(200, ids[1]!, "busy");
+    await pass(20_000);
+    expect(statuses()).toEqual(["busy", "busy"]);
 
     links[1]!.ctx.services.links.remove(links[1]!.id, "test");
     const again = did["session read"]!;

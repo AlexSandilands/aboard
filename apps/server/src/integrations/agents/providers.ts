@@ -379,7 +379,8 @@ export function createProviders(deps: {
     const hit = onceVersions.get(key);
     if (hit && !refresh) return hit;
     const asked = probes.version(path, label);
-    onceVersions.clear();
+    // Its older builds only: the machine's other boards may have another agy.
+    for (const other of onceVersions.keys()) if (other.startsWith(`${path}\0`)) onceVersions.delete(other);
     onceVersions.set(key, asked);
     asked.catch(() => onceVersions.delete(key));
     return asked;

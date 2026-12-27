@@ -202,20 +202,21 @@ export function createSessionStatusReader(deps: {
   /** Drops session files whose pid now belongs to another process. */
   const sameProcess = async (sessions: ClaudeSessionFile[]): Promise<ClaudeSessionFile[]> => {
     const key = (s: ClaudeSessionFile) => `${s.pid}:${s.procStart}`;
-    const stale = sessions.filter((s) => {
-      const hit = s.procStart ? verified.get(key(s)) : undefined;
-      return s.procStart && (!hit || now() - hit.at > START_TIME_TTL_MS);
-    });
+    // By age, not by who asked: another board's sessions, read by another call, are still good.
+    for (const [k, { at }] of verified) if (now() - at > START_TIME_TTL_MS) verified.delete(k);
+    // Kept apart from `verified`, which another call may clear while this one waits for the start times.
+    const reused = new Set(sessions.map(key).filter((k) => verified.get(k)?.same === false));
+    const stale = sessions.filter((s) => s.procStart && !verified.has(key(s)));
     if (stale.length) {
       const starts = await deps.probe.startTimes([...new Set(stale.map((s) => s.pid))]).catch(() => null);
       for (const s of stale) {
         const start = starts?.get(s.pid);
-        verified.set(key(s), { same: start === undefined || start === s.procStart, at: now() });
+        const same = start === undefined || start === s.procStart;
+        verified.set(key(s), { same, at: now() });
+        if (!same) reused.add(key(s));
       }
     }
-    // By age, not by who asked: another board's sessions, read by another call, are still good.
-    for (const [k, { at }] of verified) if (now() - at > START_TIME_TTL_MS) verified.delete(k);
-    return sessions.filter((s) => !s.procStart || verified.get(key(s))?.same !== false);
+    return sessions.filter((s) => !reused.has(key(s)));
   };
 
   /** A live session's own name, unless Claude only derived it from the folder, then the transcript's title. */

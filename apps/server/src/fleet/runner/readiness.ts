@@ -16,7 +16,7 @@ import type { ProbeResult } from "./logins.ts";
 
 // What a CLI session on this runner's machine would find (docs/features/fleet.md#ready-for): tmux and each
 // CLI in use, on the PATH of the user's shell started the way sshd starts it, and the OS for the fix commands. Checked at
-// most once a minute, like the logins; the board adds whether it can log in over ssh, which only it can tell.
+// most once a minute while something is missing and every five minutes while nothing is, like the logins; the board adds whether it can log in over ssh, which only it can tell.
 
 const CHECK_TIMEOUT_MS = 15_000;
 const CACHE_MS = 60_000;
