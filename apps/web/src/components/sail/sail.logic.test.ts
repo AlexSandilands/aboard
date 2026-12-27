@@ -347,7 +347,14 @@ describe("flagRetryRun", () => {
     updatedAt: "2026-11-28T10:00:00.000Z",
   };
   const flagged = [{ kind: "sail" }];
-  const pause = { automation: "review_prs", projectId: "p1", projectTitle: "P", reason: "", pausedAt: "" };
+  const pause = {
+    automation: "review_prs",
+    projectId: "p1",
+    projectTitle: "P",
+    reason: "",
+    pausedAt: "",
+    resumeAt: null,
+  };
 
   it("offers the flagged run when its row would offer Retry", () => {
     expect(flagRetryRun([base], flagged, [])?.id).toBe("r1");

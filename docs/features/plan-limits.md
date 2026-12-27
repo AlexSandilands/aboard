@@ -117,7 +117,8 @@ Rescan.
 `fleet.cli_paths_json`, sends it to that machine with the board's settings (`cliPaths` beside them; the settings'
 `providers` go as `{id, enabled}` only) and reads its `providers` part again. The map holds only what was set from
 here: a path, or null for one cleared (its name on PATH), so a CLI never set from here keeps the machine's own path,
-and setting one CLI's path leaves the others alone. A machine that is offline or needs an update can't be given a path
+and setting one CLI's path leaves the others alone. A provider the board's list leaves out stays on the machine
+switched off while it has a path, its own or one set from here, so it is read and later run by that CLI. A machine that is offline or needs an update can't be given a path
 (its card's field is off) until it can take it.
 
 ### The section

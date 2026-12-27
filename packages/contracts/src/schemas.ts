@@ -800,6 +800,8 @@ export const TaskSummary = z.object({
   /** Per-step statuses in plan order, for segmented progress bars. */
   stepStatuses: z.array(StepStatus),
   currentStep: CurrentStep.nullable(),
+  /** How many screenshots its plan steps carry (planScreenshots). Optional: a copy from before it existed has none. */
+  screenshots: z.number().int().optional(),
   links: z.array(TaskLink),
   /** What needs the user now. Reasons they dismissed are left out and listed in `dismissedAttention`. */
   attention: z.array(AttentionReason),

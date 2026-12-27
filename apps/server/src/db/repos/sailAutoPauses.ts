@@ -11,6 +11,8 @@ export interface AutoPauseRow {
   countedFrom: string | null;
   /** The run whose failure paused it; null when not paused, or paused before this was kept. */
   runId: string | null;
+  /** When it lifts itself, for a pause made only by passing errors; null when only the user can lift it. */
+  resumeAt: string | null;
 }
 
 interface Row {
@@ -20,6 +22,7 @@ interface Row {
   reason: string | null;
   counted_from: string | null;
   run_id: string | null;
+  resume_at: string | null;
 }
 
 const toPause = (r: Row): AutoPauseRow => ({
@@ -29,6 +32,7 @@ const toPause = (r: Row): AutoPauseRow => ({
   reason: r.reason,
   countedFrom: r.counted_from,
   runId: r.run_id,
+  resumeAt: r.resume_at,
 });
 
 /** Typed access to sail_auto_pauses: automations that paused themselves in a project. */
@@ -48,17 +52,22 @@ export function createSailAutoPausesRepo(sql: Sql) {
         .all<Row>("SELECT * FROM sail_auto_pauses WHERE paused_at IS NOT NULL ORDER BY paused_at DESC")
         .map(toPause);
     },
-    pause(automation: string, projectId: string, at: string, reason: string, runId: string | null = null): void {
+    pause(
+      automation: string,
+      projectId: string,
+      pause: { at: string; reason: string; runId: string | null; resumeAt: string | null },
+    ): void {
       sql.run(
-        `INSERT INTO sail_auto_pauses (automation, project_id, paused_at, reason, counted_from, run_id)
-         VALUES (?, ?, ?, ?, NULL, ?)
+        `INSERT INTO sail_auto_pauses (automation, project_id, paused_at, reason, counted_from, run_id, resume_at)
+         VALUES (?, ?, ?, ?, NULL, ?, ?)
          ON CONFLICT (automation, project_id) DO UPDATE SET paused_at = excluded.paused_at, reason = excluded.reason,
-           run_id = excluded.run_id`,
+           run_id = excluded.run_id, resume_at = excluded.resume_at`,
         automation,
         projectId,
-        at,
-        reason,
-        runId,
+        pause.at,
+        pause.reason,
+        pause.runId,
+        pause.resumeAt,
       );
     },
     /**
@@ -67,7 +76,8 @@ export function createSailAutoPausesRepo(sql: Sql) {
      */
     unpause(automation: string, projectId: string): void {
       sql.run(
-        "UPDATE sail_auto_pauses SET paused_at = NULL, reason = NULL, run_id = NULL WHERE automation = ? AND project_id = ?",
+        `UPDATE sail_auto_pauses SET paused_at = NULL, reason = NULL, run_id = NULL, resume_at = NULL
+         WHERE automation = ? AND project_id = ?`,
         automation,
         projectId,
       );
@@ -77,7 +87,7 @@ export function createSailAutoPausesRepo(sql: Sql) {
       sql.run(
         `INSERT INTO sail_auto_pauses (automation, project_id, paused_at, reason, counted_from) VALUES (?, ?, NULL, NULL, ?)
          ON CONFLICT (automation, project_id) DO UPDATE SET paused_at = NULL, reason = NULL, run_id = NULL,
-           counted_from = excluded.counted_from`,
+           resume_at = NULL, counted_from = excluded.counted_from`,
         automation,
         projectId,
         at,

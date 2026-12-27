@@ -1,9 +1,12 @@
-import { revealScrollTarget, visibleFrom } from "./reveal.logic";
+import { revealScrollTarget, settleReveal, type SettleProgress, visibleFrom } from "./reveal.logic";
 
 /** Longest a smooth scroll is waited on before the card flashes anyway (browsers without `scrollend`). */
 const SCROLL_SETTLE_MS = 1200;
-/** How long a pinned priority lane is given to notice it has stuck after an instant scroll. */
-const STICK_SETTLE_MS = 150;
+/** What counts as the user taking over from an instant reveal: a scroll (by wheel, touch or scrollbar), a click, a key. */
+const USER_INPUT = ["wheel", "touchstart", "pointerdown", "keydown"] as const;
+
+/** Ends the instant reveal still aiming, if any, so a newer reveal never fights it over the scroll. */
+let endInstantReveal: (() => void) | null = null;
 
 /**
  * Scrolls the board's scroll box to a card (smoothly, or at once under reduced motion), then flashes a ring round it.
@@ -11,6 +14,7 @@ const STICK_SETTLE_MS = 150;
  * box by its `data-stuck`) for a card that isn't in it.
  */
 export function revealCard(scroller: HTMLElement, header: HTMLElement | null, card: Element): void {
+  endInstantReveal?.();
   const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   const align = (behavior: ScrollBehavior, el: Element): boolean => {
     const box = scroller.getBoundingClientRect();
@@ -40,30 +44,26 @@ export function revealCard(scroller: HTMLElement, header: HTMLElement | null, ca
   };
 
   // A card in the stuck lane is reached by scrolling the lane, which keeps its own cards inside its height cap.
+  const scrollStuckLane = (behavior: ScrollBehavior, el: Element): boolean => {
+    if (!el.closest("[data-stuck]")) return false;
+    el.scrollIntoView({ block: "nearest", inline: "nearest", behavior });
+    return true;
+  };
+
+  if (reduceMotion) {
+    revealInstantly(scroller, card, (el) => {
+      if (!scrollStuckLane("instant", el)) align("instant", el);
+    });
+    return;
+  }
+
   // Checked again after each aim, since scrolling the board can be what sticks the lane.
   const revealInStuckLane = (el: Element): boolean => {
-    if (!el.closest("[data-stuck]")) return false;
-    el.scrollIntoView({ block: "nearest", inline: "nearest", behavior: reduceMotion ? "instant" : "smooth" });
-    flash(el, reduceMotion);
+    if (!scrollStuckLane("smooth", el)) return false;
+    flash(el, false);
     return true;
   };
   if (revealInStuckLane(card)) return;
-
-  if (reduceMotion) {
-    align("instant", card);
-    if (!scroller.querySelector("[data-pinned]")) {
-      flash(card, true);
-      return;
-    }
-    // A pinned lane shrinks and starts covering the board once the scroll has stuck it: aim once more after that.
-    window.setTimeout(() => {
-      const current = liveCard(scroller, card);
-      if (!current || revealInStuckLane(current)) return;
-      align("instant", current);
-      flash(current, true);
-    }, STICK_SETTLE_MS);
-    return;
-  }
   if (!align("smooth", card)) {
     flash(card, false);
     return;
@@ -84,6 +84,50 @@ export function revealCard(scroller: HTMLElement, header: HTMLElement | null, ca
       if (arrived && !revealInStuckLane(arrived)) flash(arrived, false);
     });
   });
+}
+
+/**
+ * Jumps to the card with `aim` and aims again each frame until it stays put (`settleReveal`), then flashes it once.
+ * One aim can miss: cards near the target take their real height only once the jump has brought them on screen, and a
+ * pinned lane shrinks and starts covering the board once the scroll has stuck it. The user's own input ends it at once.
+ */
+function revealInstantly(scroller: HTMLElement, card: Element, aim: (card: Element) => void): void {
+  const start = performance.now();
+  let current = card;
+  let progress: SettleProgress = { at: null, still: 0 };
+  let frame = 0;
+  const end = () => {
+    cancelAnimationFrame(frame);
+    for (const type of USER_INPUT) window.removeEventListener(type, end, true);
+    endInstantReveal = null;
+    if (current.isConnected) flash(current, true);
+  };
+  const step = () => {
+    // The node can be swapped meanwhile (the card moved row); with none left, `end` has nothing to flash.
+    const live = liveCard(scroller, current);
+    if (!live) {
+      end();
+      return;
+    }
+    current = live;
+    aim(current);
+    const { top, left } = current.getBoundingClientRect();
+    const next = settleReveal(
+      progress,
+      { card: { top, left }, scroll: { top: scroller.scrollTop, left: scroller.scrollLeft } },
+      { elapsed: performance.now() - start, pinned: !!scroller.querySelector("[data-pinned]") },
+    );
+    if (next.done) {
+      end();
+      return;
+    }
+    progress = next;
+    frame = requestAnimationFrame(step);
+  };
+  // In the capture phase, so a handler that stops the event can't hide it.
+  for (const type of USER_INPUT) window.addEventListener(type, end, { capture: true, passive: true });
+  endInstantReveal = end;
+  step();
 }
 
 /** The card if it is still on the page, else the node now drawn for the same task, else null. */

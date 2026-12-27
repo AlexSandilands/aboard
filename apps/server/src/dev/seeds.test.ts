@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { BRAND, codeBranch, prMergeAction, taskTarget } from "@repo/contracts";
+import { BRAND, codeBranch, planScreenshots, prMergeAction, taskTarget } from "@repo/contracts";
 import { afterEach, describe, expect, it } from "vitest";
 import { createContext } from "../context.ts";
 import { readInstanceId } from "../instance.ts";
@@ -216,6 +216,18 @@ describe("seed scenarios", () => {
       expect(cards.filter((t) => t.status === status)).toHaveLength(120);
     }
     expect(tasks.filter((t) => t.kind === "epic")).toHaveLength(6);
+  });
+
+  it("screenshots has a task with three captions, a ui one with none and one with a file gone", () => {
+    const { details } = seeded("screenshots");
+    const inReview = details.filter((t) => t.status === "review");
+    expect(inReview.map((t) => planScreenshots(t.phases).map((s) => s.caption))).toEqual([
+      ["Cart with three items, light", "The same cart, dark", "Phone width: the pay button stays in view"],
+      [],
+      ["Pay button before", "Pay button after"],
+    ]);
+    expect(inReview.map((t) => t.screenshots)).toEqual([3, 0, 2]);
+    expect(inReview.every((t) => t.labels.includes("ui"))).toBe(true);
   });
 
   it("review covers every round status and finding severity", () => {

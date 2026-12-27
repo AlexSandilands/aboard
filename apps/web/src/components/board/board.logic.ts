@@ -531,3 +531,9 @@ export function openTaskCounts(tasks: ReadonlyArray<TaskSummary>): Map<string, n
       counts.set(task.projectId, (counts.get(task.projectId) ?? 0) + 1);
   return counts;
 }
+
+/** What the card's screenshots mark says: only in Review, where the change waits to be looked at; null without any. */
+export function screenshotsLabel(task: Pick<TaskSummary, "status" | "screenshots">): string | null {
+  if (task.status !== "review" || !task.screenshots) return null;
+  return `${task.screenshots} ${task.screenshots === 1 ? "screenshot" : "screenshots"}`;
+}

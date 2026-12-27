@@ -108,7 +108,7 @@ export interface HandoffPromptInput {
  * task). A UI bug that lint, types and tests can't see shows up in one screenshot, but only if someone looks at it.
  */
 const SCREEN_CAPTURE_LINE =
-  "If the plan has a Screen capture step (UI tasks do), it is required, not optional: open the changed surface in a real browser, in each state you introduced (menus open, warnings showing, a narrow phone width where the layout can change), save the screenshots as JPEG or WebP at a sensible width (each must be under 5 MB), and look at every one. Fix anything that looks wrong and capture again before you move to Review. Then attach them with update_step(step, status: \"done\", images: [absolute paths]). A capture you didn't look at doesn't count.";
+  "If the plan has a Screen capture step (UI tasks do), it is required, not optional: open the changed surface in a real browser, in each state you introduced (menus open, warnings showing, a narrow phone width where the layout can change), save the screenshots as JPEG or WebP at a sensible width (each must be under 5 MB), and look at every one. Fix anything that looks wrong and capture again before you move to Review. Then attach them with update_step(step, status: \"done\", images: [absolute paths], captions: [what each shows]). A capture you didn't look at doesn't count.";
 
 /**
  * Epics are orchestrated. A Done task's work is finished, so a session on it is a follow-up. Backlog and plan-less

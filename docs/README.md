@@ -161,3 +161,4 @@ files under each app.
 ### Research
 
 - [Rewriting in Rust with GPUI](research/rust-gpui-rewrite.md) (2026-11): feasibility, performance, look and feel, installing, effort
+- [Running tasks on Claude's cloud agents](research/claude-cloud-agents.md) (2026-12): ways to start one, a machine's duties, provider or place, cost, terms

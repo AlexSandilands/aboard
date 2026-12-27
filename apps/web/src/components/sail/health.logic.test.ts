@@ -28,7 +28,14 @@ describe("text", () => {
   });
 
   it("says where an automation paused itself", () => {
-    const pause = { automation: "a", projectId: "p", projectTitle: "storefront", reason: "", pausedAt: "" };
+    const pause = {
+      automation: "a",
+      projectId: "p",
+      projectTitle: "storefront",
+      reason: "",
+      pausedAt: "",
+      resumeAt: null,
+    };
     expect(pausedText([])).toBeNull();
     expect(pausedText([pause])).toBe("Paused in storefront");
     expect(pausedText([pause, { ...pause, projectId: "q" }])).toBe("Paused in 2 projects");
@@ -49,7 +56,9 @@ describe("text", () => {
 
 describe("pausedForRun", () => {
   it("matches the run's automation and project", () => {
-    const pauses = [{ automation: "fix_prs", projectId: "p1", projectTitle: "", reason: "", pausedAt: "" }];
+    const pauses = [
+      { automation: "fix_prs", projectId: "p1", projectTitle: "", reason: "", pausedAt: "", resumeAt: null },
+    ];
     expect(pausedForRun(pauses, { automation: "fix_prs", projectId: "p1" })).toBe(true);
     expect(pausedForRun(pauses, { automation: "fix_prs", projectId: "p2" })).toBe(false);
     expect(pausedForRun(pauses, { automation: "review_prs", projectId: "p1" })).toBe(false);
