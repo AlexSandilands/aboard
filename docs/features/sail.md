@@ -468,13 +468,15 @@ How each automation is doing, on its detail in Settings → Automations and in N
 holding a lock or having moved a ref (`isLockedError`), and the network failing as git, ssh, Node and the git host's
 client word it. The list is short and strict on purpose, since a loose match could hide a real fault: anything not
 listed is lasting, and so is a listed one said beside a cause that stays (a branch in the way of another, permissions, a
-full disk). Three things go by it:
+full disk). A machine that can't be reached isn't on it either: its agent may still be working there, and how the run
+really ended is read once it can be ([Fleet](fleet.md#a-machine-that-couldnt-be-reached)). Three things go by it:
 
 - A `git fetch` or `git worktree add` that meets a lock is tried again within seconds (`retryLockedGit`,
   [Runners](#runners)).
 - A review, a task's or another person's pull request's, that meets a passing error before its agent has started is
   tried again a minute later, up to its three tries, without using a round or settling the head
-  (`sail/reviewRetry.ts`).
+  (`sail/reviewRetry.ts`). The fetch before its worktree is best effort, so when the pull request's branch or head then
+  isn't there, the error says why the fetch failed (`Worktree.fetchError`) and is judged by that.
 - A pause that only passing errors made lifts itself, above.
 
 ### Needs attention

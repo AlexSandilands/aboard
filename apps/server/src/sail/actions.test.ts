@@ -23,6 +23,7 @@ import {
   type ProviderSetting,
   type T3IntegrationStatus,
   type TaskOperationModels,
+  isPassingError,
 } from "@repo/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { childEnvironment } from "../integrations/childEnv.ts";
@@ -1076,6 +1077,44 @@ describe("Sail runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
       expect(failure).toMatchObject({ moved: false });
       expect((failure as Error).message).toContain("not the PR's head");
       expect(jobs).toEqual([]);
+    });
+  });
+
+  describe("with origin out of reach", () => {
+    // Nothing listens there, so git fails as it does when the network is down, without needing one.
+    const cutOff = () => git(repo.checkout, "remote", "set-url", "origin", "http://127.0.0.1:1/app.git");
+    const review = (start: ReturnType<typeof setup>["start"], branch: string, expectHead: string) =>
+      start({ options: { runner: "headless" }, access: "read-only", workspace: { branch }, expectHead }).then(
+        () => null,
+        (error: unknown) => error as Error,
+      );
+
+    it("fails for the network, not for the branch the clone hasn't fetched yet", async () => {
+      const { jobs, start } = setup();
+      cutOff();
+      const failure = await review(start, "brand-new", "a".repeat(40));
+      expect(failure?.message).toMatch(/^Couldn't fetch origin: .*\n?.*No branch brand-new to work on$/s);
+      expect(isPassingError(failure?.message)).toBe(true);
+      expect(jobs).toEqual([]);
+    });
+
+    it("fails for the network, not for the old commit the clone has of a branch pushed to since", async () => {
+      const { jobs, start } = setup();
+      cutOff();
+      const failure = await review(start, "feature", "a".repeat(40));
+      // Still the head's error, so a pull request that moved on meanwhile is told apart.
+      expect(failure).toBeInstanceOf(WorktreeHeadError);
+      expect(failure).toMatchObject({ moved: false });
+      expect(isPassingError(failure?.message)).toBe(true);
+      expect(jobs).toEqual([]);
+    });
+
+    it("starts all the same when the clone has the commit", async () => {
+      const { jobs, start } = setup();
+      const head = git(repo.checkout, "rev-parse", "feature");
+      cutOff();
+      expect(await review(start, "feature", head)).toBeNull();
+      expect(jobs).toHaveLength(1);
     });
   });
 

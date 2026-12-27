@@ -1,4 +1,4 @@
-import { automationTitleOf, clockTime, type SailAutoPause } from "@repo/contracts";
+import { automationTitleOf, type SailAutoPause } from "@repo/contracts";
 import type { Services } from "../services/types.ts";
 
 // What agents and the merge reasons say of an automation that paused itself in a project (docs/features/sail.md#health-and-hints).
@@ -35,7 +35,7 @@ export function pausedItself(services: Services, automation: string, projectId: 
   const pause = services.sail.autoPausesIn(projectId).find((p) => p.automation === automation);
   if (!pause) return null;
   const until = pause.resumeAt
-    ? `goes on by itself at ${clockTime(pause.resumeAt)}, or once the user resumes it`
+    ? `goes on by itself at ${utcTime(pause.resumeAt)}, or once the user resumes it`
     : "waits for the user to resume it";
   return `${titleOf(services, automation)} paused itself in this project after failing several times, and ${until}`;
 }

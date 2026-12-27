@@ -3,6 +3,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   SAIL_ALL_RUNS,
+  prReviewDedupeKey,
+  SAIL_REVIEW_PRS,
   type AutomationWeek,
   type SailOverview,
   type SailRun,
@@ -555,6 +557,57 @@ describe("auto-pause", () => {
     fail(h, alpha.id, 4, "The board restarted while this run was going");
     fail(h, alpha.id, 5);
     expect(h.services.sail.isAutoPaused("orchestrate", alpha.id)).toBe(false);
+  });
+
+  describe("of a pull request's reviewers", () => {
+    const failReview = (h: Awaited<ReturnType<typeof setup>>["h"], projectId: string, pr: string, reviewer: string) => {
+      const candidate = {
+        dedupeKey: prReviewDedupeKey(pr, "a".repeat(40), reviewer),
+        summary: `review ${pr}`,
+        projectId,
+      };
+      const run = h.services.sail.record({ automation: SAIL_REVIEW_PRS, candidate, dryRun: false })!;
+      h.services.sail.start(run.id);
+      h.services.sail.finish(run.id, { status: "failed", error: "No reviewer is set up" });
+    };
+    const reviewers = ["one", "two", "three"];
+
+    it("counts those that fail together once", async () => {
+      const { h, alpha } = await setup();
+      const paused = () => h.services.sail.isAutoPaused(SAIL_REVIEW_PRS, alpha.id);
+      for (const pr of ["pr1", "pr2"]) for (const r of reviewers) failReview(h, alpha.id, pr, r);
+      expect(paused()).toBe(false);
+      failReview(h, alpha.id, "pr3", "one");
+      expect(paused()).toBe(true);
+    });
+
+    it("counts three pull requests, however many other runs came between their failures", async () => {
+      const { h, alpha, insert } = await setup();
+      const old = (pr: string, reviewer: string, status: SailRun["status"], hours: number) =>
+        insert({
+          automation: SAIL_REVIEW_PRS,
+          dedupeKey: prReviewDedupeKey(pr, "a".repeat(40), reviewer),
+          status,
+          error: status === "failed" ? "No reviewer is set up" : null,
+          createdAt: ago(hours * 60 * 60_000),
+        });
+      old("pr1", "one", "failed", 50);
+      for (let n = 0; n < 30; n += 1) old(`moved${n}`, "one", "skipped", 40);
+      for (let n = 0; n < 30; n += 1) old("pr2", `r${n}`, "failed", 30);
+      failReview(h, alpha.id, "pr3", "one");
+      expect(h.services.sail.isAutoPaused(SAIL_REVIEW_PRS, alpha.id)).toBe(true);
+    });
+
+    it.each([
+      { order: ["failed", "failed", "succeeded"] as const, pauses: false },
+      { order: ["succeeded", "failed", "failed"] as const, pauses: true },
+    ])("starts again after a success, by when each was recorded in one millisecond: $order", async (c) => {
+      const { h, alpha, insert } = await setup();
+      const createdAt = ago(DAY);
+      for (const status of c.order) insert({ automation: SAIL_REVIEW_PRS, status, createdAt });
+      failReview(h, alpha.id, "pr3", "one");
+      expect(h.services.sail.isAutoPaused(SAIL_REVIEW_PRS, alpha.id)).toBe(c.pauses);
+    });
   });
 
   it("resumes, counting failures again from then", async () => {

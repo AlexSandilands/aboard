@@ -1798,10 +1798,6 @@ export function createSailService(
       });
       // As for a resume: what keeps its own schedule doesn't catch up on what passed while paused.
       if (lifted) deps.onEnabled?.(run.automation, [lifted]);
-      // Its real error may be a lasting one, where the lost connection it was failed for was passing.
-      if (corrected.status === "failed" && run.projectId) {
-        if (repos.sailAutoPauses.get(run.automation, run.projectId)?.resumeAt) autoPauseAfter(corrected);
-      }
       return runOf(runId);
     },
     machineLimits: (machineId) => machineLimitsOf(machineId),
