@@ -53,6 +53,7 @@ import {
   machineUsable,
   movingText,
   stuckPrHandOver,
+  boardPicksBy,
   placementOf,
   placeNowTitle,
   placeOptions,
@@ -244,8 +245,10 @@ export function useMachineNeed(task: RunOnTask) {
   const fleet = useFleet().data;
   const project = useBoard().data?.projects.find((p) => p.id === task.projectId);
   const placement = fleet ? placementOf(task, project, fleet.machines) : null;
-  const onAny = task.status === "planned" && placement?.state === "any";
-  const preview = useMachinePickPreview(task.id, onAny);
+  const preview = useMachinePickPreview(
+    task.id,
+    task.status === "planned" && placement ? boardPicksBy(placement) : null,
+  );
   if (!fleet) return null;
   return (
     machineNeed(task, project, fleet.machines, fleet.providersInUse) ??
@@ -708,7 +711,7 @@ export function RunOnStripControl({ task, tone }: { task: RunOnTask; tone?: "war
   const { machines, project, placement, choosable } = useRunOn(task);
   const menu = useTaskRunOnMenu(task, project, machines, choosable);
   // On Any machine, the machine a session started now would go to: the launch picks again as it starts.
-  const preview = useMachinePickPreview(task.id, placement.state === "any").data;
+  const preview = useMachinePickPreview(task.id, boardPicksBy(placement)).data;
   const chip = cn(
     "border-border bg-background/60 text-foreground/85",
     tone === "warning" && "border-warning/45 text-warning-foreground hover:text-warning-foreground",
@@ -776,7 +779,14 @@ export function EpicRunOnChip({ task }: { task: RunOnTask }) {
   const waitOf = useMachineWaits(task.projectId);
   const setRunOn = useSetRunOn(task.id, { errorTitle: `${taskLabel(task)}'s machine wasn't changed` });
   const value = task.runOn ?? null;
-  const options = runOnOptions(project, machines, undefined, undefined, waitOf, { epic: true, value });
+  // Read as the menu is reached for, like a task's: the chooser refuses machines known not to have the project.
+  const [warm, setWarm] = useState(false);
+  const { checkoutOf, loading } = useProjectCheckouts(
+    task.projectId,
+    machines.filter(machineUsable).map((m) => m.id),
+    warm,
+  );
+  const options = runOnOptions(project, machines, checkoutOf, loading, waitOf, { epic: true, value });
   const several = useSeveralMachines({
     options,
     value,
@@ -788,8 +798,10 @@ export function EpicRunOnChip({ task }: { task: RunOnTask }) {
   const chip = epicRunOnChipText(value, project, machines);
   const Icon = isPickedByBoard(value) ? ServerCogIcon : value ? ServerIcon : SparklesIcon;
   const menu = (
-    <Menu>
+    <Menu onOpenChange={(open) => open && setWarm(true)}>
       <MenuTrigger
+        onPointerEnter={() => setWarm(true)}
+        onFocus={() => setWarm(true)}
         render={
           <button
             type="button"

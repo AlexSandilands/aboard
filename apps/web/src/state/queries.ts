@@ -40,7 +40,14 @@ import {
   type TrashedTask,
   type Project,
 } from "@repo/contracts";
-import { keepPreviousData, useQueries, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import {
+  queryOptions,
+  keepPreviousData,
+  useQueries,
+  useQuery,
+  useQueryClient,
+  type QueryClient,
+} from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo } from "react";
 import { taskActiveRun, taskActiveRuns } from "~/components/sail/sail.logic";
 import { projectHasOrchestrateWork } from "~/components/sail/orchestrate.logic";
@@ -578,21 +585,24 @@ const sessionLaunchOptionsQuery = (taskId: string, handoffId?: string | null, on
 /**
  * Where a task on Any machine would go if it started now, or why no machine can take it
  * (fleet.md#any-machine). Machines' readings come with their heartbeat, not as events, so it is read again each minute
- * while shown.
+ * while shown. `runOn` is the choice it follows (`placementOf`), null while the board picks nothing for it. Each choice
+ * has a pick of its own, so one made for another list is never shown for this one.
  */
-export function useMachinePickPreview(taskId: string, enabled: boolean) {
-  return useQuery({
-    queryKey: queryKeys.machinePick(taskId),
+export const useMachinePickPreview = (taskId: string, runOn: string | null) =>
+  useQuery(machinePickQuery(taskId, runOn));
+
+export const machinePickQuery = (taskId: string, runOn: string | null) =>
+  queryOptions({
+    queryKey: queryKeys.machinePick(taskId, runOn ?? ""),
     queryFn: ({ signal }) =>
       api<{ pick: MachinePick | null }>(`/api/tasks/${encodeURIComponent(taskId)}/machine-pick`, { signal }).then(
         (r) => r.pick,
       ),
-    enabled,
+    enabled: runOn !== null,
     staleTime: 15_000,
-    refetchInterval: enabled ? 60_000 : false,
+    refetchInterval: runOn !== null ? 60_000 : false,
     retry: false,
   });
-}
 
 /**
  * CLIs, branches and the tier's models for the new-session dialog. Cached briefly like T3's (see

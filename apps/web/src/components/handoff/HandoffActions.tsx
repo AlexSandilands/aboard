@@ -30,7 +30,7 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { T3Icon, useTaskHandoffClis } from "~/components/sessions/SessionParts";
 import { copyPrompt } from "~/components/task/InlineInput";
 import { useRunOn } from "~/components/task/RunOn";
-import { sessionMachine } from "~/components/task/runOn.logic";
+import { boardPicksBy, sessionMachine } from "~/components/task/runOn.logic";
 import { CustomHandoffItems } from "./CustomHandoffMenu";
 import { cloudThreadHint, customHandoffStarts } from "./cloudRunner.logic";
 import { t3InMenus } from "./machineT3.logic";
@@ -234,7 +234,7 @@ export function HandoffMenu({
   // its T3 Code and its CLIs (ADR 0020).
   const runOn = useRunOn(task);
   // On Any machine a session goes to the machine the board would pick now; the launch picks again (ADR 0039).
-  const anyPick = useMachinePickPreview(task.id, runOn.placement.state === "any").data;
+  const anyPick = useMachinePickPreview(task.id, boardPicksBy(runOn.placement)).data;
   const sessionOn = sessionMachine(runOn.placement, anyPick);
   // A session starts only on that machine, which starts it by itself in tmux there.
   const { clis: taskClis, machine } = useTaskHandoffClis({ hold: sessionOn });

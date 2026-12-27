@@ -40,6 +40,7 @@ import {
   reassignOptions,
   reassignText,
   runOnChipText,
+  type CheckoutOf,
   runOnGroups,
   runOnOptions,
   runOnPick,
@@ -49,7 +50,6 @@ import {
   OTHER_MACHINES_FOLDER,
   withFolder,
   withoutPlace,
-  type CheckoutOf,
   type Placement,
 } from "./runOn.logic";
 
@@ -157,6 +157,7 @@ describe("Any machine (ADR 0039)", () => {
     expect(placementOf(task({ runOn: "any" }), project, machines)).toEqual({
       state: "any",
       source: "task",
+      runOn: "any",
     });
     expect(placementOf(task({ epicRunOn: "any" }), { ...project, runOn: "engine" }, machines)).toMatchObject({
       state: "any",
@@ -424,6 +425,55 @@ describe("several machines (ADR 0053)", () => {
     expect(choice("only")).toMatchObject({ blocked: true, line: "Tick the machines to use." });
     expect(choice("only", "bridge", "shuttle").blocked).toBe(true);
     expect(choice("except", "engine", "bridge", "shuttle").blocked).toBe(true);
+  });
+
+  it("can't save an epic's list of machines known not to have the project, though its menu sets nothing up", () => {
+    const notSetUp = { reason: "not-set-up", detail: "App isn't set up on it" } as const;
+    const rowsOf = (...args: [checkoutOf?: CheckoutOf, loading?: (id: string) => boolean, lacks?: string[]]) =>
+      severalRows(
+        runOnOptions(project, all, args[0], args[1], (id) => (args[2]?.includes(id) ? notSetUp : null), { epic: true }),
+        "only",
+      );
+    const choice = (rows: ReturnType<typeof rowsOf>, ...ids: string[]) => severalChoice("only", new Set(ids), rows);
+    // From the fleet's last word alone, before any machine's projects were read.
+    const waits = rowsOf(undefined, undefined, ["bridge", "shuttle"]);
+    expect(waits.map((r) => r.detail)).toEqual([null, "Not set up", "Not set up"]);
+    expect(choice(waits, "bridge", "shuttle").blocked).toBe(true);
+    expect(choice(waits, "engine", "bridge").blocked).toBe(false);
+    // From the machines' projects, of one that is offline too: the board goes by its last word.
+    const offline = [engine, { ...bridge, connection: "unreachable" as const }];
+    const options = runOnOptions(project, offline, () => ({ state: "missing", path: null }), undefined, undefined, {
+      epic: true,
+    });
+    expect(options.some((o) => o.needsSetUp)).toBe(false);
+    expect(choice(severalRows(options, "only"), "engine", "bridge").blocked).toBe(true);
+  });
+
+  it("waits to save until a machine's projects are read, unless another it ticks has the project", () => {
+    for (const epic of [true, false]) {
+      const rows = severalRows(
+        runOnOptions(
+          project,
+          all,
+          (id) =>
+            id === "engine"
+              ? { state: "ready", path: "~/app" }
+              : id === "bridge"
+                ? { state: "not-set-up", path: null }
+                : undefined,
+          (id) => id === "shuttle",
+          undefined,
+          { epic },
+        ),
+        "only",
+      );
+      const choice = (...ids: string[]) => severalChoice("only", new Set(ids), rows);
+      expect(rows.map((r) => r.detail)).toEqual([null, "Not set up", "Checking…"]);
+      for (const ids of [["shuttle"], ["bridge", "shuttle"]]) {
+        expect(choice(...ids)).toMatchObject({ blocked: true, line: expect.stringContaining("Checking") });
+      }
+      expect(choice("engine", "shuttle").blocked).toBe(false);
+    }
   });
 });
 
@@ -739,7 +789,7 @@ describe("sessionMachine", () => {
   });
 
   it("is the machine the board would pick now for a task on Any machine, and none when it finds none", () => {
-    const any = { state: "any", source: "project" } as const;
+    const any = { state: "any", source: "project", runOn: "any" } as const;
     const pick = { machineId: "engine", name: "engine", reason: "the most free slots", runnersUp: [] };
     expect(sessionMachine(any, pick)).toEqual({ machineId: "engine", machineName: "engine" });
     expect(sessionMachine(any, { machineId: null, reason: "engine is offline", skipped: [] })).toBeNull();

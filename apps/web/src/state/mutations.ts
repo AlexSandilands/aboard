@@ -124,16 +124,21 @@ const THE_USER = "user";
  * they are done.
  */
 export const useUpdateProject = (opts?: MutationOpts) =>
-  useAtOnce<UpdateProjectInput & { id: string }, UpdatedProject>(titleOf(opts, "Couldn't save the project"), () => ({
-    save: ({ id, ...input }) => api(`/api/projects/${enc(id)}`, { method: "PATCH", body: input }),
-    shows: shownProjectEdit,
-    order: ({ id }) => `project:${id}`,
-    // Its folder isn't the checkout, or the repository lacks a branch its work goes into: nothing else says so until a
-    // task has nowhere to run or start from.
-    saved: ({ title, note }) => {
-      if (note) toastManager.add({ type: "info", title: `${title} has another repository now`, description: note });
-    },
-  }));
+  useAtOnce<UpdateProjectInput & { id: string }, UpdatedProject>(
+    titleOf(opts, "Couldn't save the project"),
+    (client) => ({
+      save: ({ id, ...input }) => api(`/api/projects/${enc(id)}`, { method: "PATCH", body: input }),
+      shows: shownProjectEdit,
+      order: ({ id }) => `project:${id}`,
+      // Its folder isn't the checkout, or the repository lacks a branch its work goes into: nothing else says so until a
+      // task has nowhere to run or start from.
+      saved: ({ title, note }, { runOn }) => {
+        // As in useSetRunOn, for each of its tasks that follows it.
+        if (runOn !== undefined) void client.resetQueries({ queryKey: queryKeys.machinePickAll });
+        if (note) toastManager.add({ type: "info", title: `${title} has another repository now`, description: note });
+      },
+    }),
+  );
 /** The General project, unarchived or made again when needed. */
 export const useGeneralProject = (opts?: MutationOpts) =>
   useApiMutation(() => api<Project>("/api/projects/general", { method: "POST", body: {} }), opts);
@@ -257,6 +262,8 @@ export const useSetRunOn = (taskId: string, opts?: MutationOpts) =>
     saved: () => {
       void client.invalidateQueries({ queryKey: queryKeys.t3LaunchOptions(taskId) });
       void client.invalidateQueries({ queryKey: queryKeys.sessionLaunchOptions(taskId) });
+      // Shown at once, the new choice may have asked for its pick before the server had it.
+      void client.resetQueries({ queryKey: queryKeys.machinePick(taskId) });
     },
   }));
 /** Moves a held task to another machine, which goes on from what the old one pushed (fleet.md#reassigning-a-task). */

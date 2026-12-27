@@ -7,6 +7,7 @@ import {
   needsApproval,
   needsMachine,
   ANY_MACHINE,
+  chosenRunOn,
   RUN_HERE,
   cliSessionsBlocked,
   handsOverAtLaunch,
@@ -86,9 +87,9 @@ export type Placement =
   /**
    * A task on Any machine that hasn't gone yet: the board picks the machine when Sail or a session starts
    * it (ADR 0039). `source` says whose choice it follows, `list` the machines it picks among when they aren't all
-   * (ADR 0053).
+   * (ADR 0053), `runOn` the choice as it is stored.
    */
-  | { state: "any"; source: RunOnSource; list?: ListWords }
+  | { state: "any"; source: RunOnSource; runOn: string; list?: ListWords }
   /** A machine holds it. `machine` is undefined when the board no longer lists it. */
   | {
       state: "held";
@@ -155,7 +156,8 @@ export function placementOf(
   if (!handsOverAtLaunch(task)) return ran;
   const known = (id: string) => machines.some((m) => m.id === id);
   const resolved = resolveRunOn(task.runOn, project?.runOn, known, task.epicRunOn);
-  if (resolved.any) {
+  const chosen = chosenRunOn(task.runOn, project?.runOn, known, task.epicRunOn);
+  if (chosen && resolved.any) {
     // Picked as it went, and on its way there: the machine it goes to, until the hold comes.
     const pick = task.machinePick;
     const picked = pick?.machineId ? machines.find((m) => m.id === pick.machineId) : undefined;
@@ -164,6 +166,7 @@ export function placementOf(
       : {
           state: "any",
           source: resolved.source,
+          runOn: chosen.runOn,
           ...(resolved.list ? { list: listWords(resolved.list, machines) } : {}),
         };
   }
@@ -176,6 +179,10 @@ export function placementOf(
     ...(project?.onMachine ? { folder: true as const } : {}),
   };
 }
+
+/** The choice the board picks a machine by, for a task that hasn't gone yet; null when it picks none for it. */
+export const boardPicksBy = (placement: Placement): string | null =>
+  placement.state === "any" ? placement.runOn : null;
 
 /**
  * The list a card names (fleet.md#several-machines): the task's own or its epic's, until it goes. A project's isn't
@@ -365,6 +372,10 @@ export interface RunOnOption {
   group?: RunOnGroup;
   /** Picking it opens Set up first: the project isn't set up there, so the board would refuse it as it is. */
   needsSetUp: boolean;
+  /** Known not to be set up there, whatever else is in the way and whether or not the menu offers Set up. */
+  notSetUp?: true;
+  /** Whether it is set up there is still being read. */
+  checking?: true;
   /** The user's note on the machine, such as "strong GPU", or the machines Any machine leaves out. */
   note?: string;
   /** Opens the chooser of several machines (fleet.md#several-machines) instead of being a choice itself. */
@@ -478,8 +489,17 @@ export function runOnOptions(
         ]
       : []),
     ...machines.map((machine): RunOnOption => {
-      const state = machineOptionOf(machineOffline(machine), checkoutOf(machine.id));
-      if (state.state === "unknown" && loading(machine.id)) {
+      const checkout = checkoutOf(machine.id);
+      const wait = waitOf(machine.id);
+      const notSetUp =
+        checkout?.state === "not-set-up" || checkout?.state === "missing" || wait?.reason === "not-set-up";
+      const known = {
+        ...(notSetUp ? { notSetUp: true as const } : {}),
+        ...(!notSetUp && !checkout && loading(machine.id) ? { checking: true as const } : {}),
+      };
+      // An epic's menu sets nothing up, so it says only what `waitOf` does.
+      const state = machineOptionOf(machineOffline(machine), scope.epic ? undefined : checkout);
+      if (!scope.epic && state.state === "unknown" && loading(machine.id)) {
         return {
           value: machine.id,
           label: machine.name,
@@ -489,10 +509,10 @@ export function runOnOptions(
           state,
           group: "ready",
           needsSetUp: false,
+          ...known,
           ...noteOf(machine),
         };
       }
-      const wait = waitOf(machine.id);
       const detail = machineDetail(machine, state);
       return {
         value: machine.id,
@@ -513,6 +533,7 @@ export function runOnOptions(
                 ? "waiting"
                 : "ready",
         needsSetUp: state.state === "not-set-up",
+        ...known,
       };
     }),
   ];
@@ -536,6 +557,8 @@ export interface SeveralRow {
   note?: string;
   /** Known not to be set up for the project: a list of such machines only is refused. */
   notSetUp: boolean;
+  /** Whether it is set up there is still being read. */
+  checking: boolean;
   tone: "ready" | "warning" | "off";
 }
 
@@ -544,15 +567,22 @@ export function severalRows(options: readonly RunOnOption[], mode: MachineList["
   return options.flatMap((o): SeveralRow[] => {
     if (!o.machine) return [];
     const leftOut = mode === "except" && o.machine.takesWork === "picked";
-    const why = o.needsSetUp ? withoutSetUp(o.detail) : o.group === "ready" ? null : o.detail.replace(TASKS_WAIT, "");
+    const reason = o.needsSetUp
+      ? withoutSetUp(o.detail)
+      : o.group === "ready"
+        ? null
+        : o.detail.replace(TASKS_WAIT, "");
+    // Said also of a machine whose menu line says something else, or nothing: a list of such machines is refused.
+    const why = o.checking ? "Checking…" : (reason ?? (o.notSetUp ? WAIT_DETAIL["not-set-up"] : null));
     return [
       {
         id: o.machine.id,
         name: o.machine.name,
         detail: leftOut ? "Left out already: only takes tasks you pick it for" : why,
         ...(o.note ? { note: o.note } : {}),
-        notSetUp: o.needsSetUp,
-        tone: o.group === "offline" ? "off" : o.group === "ready" ? "ready" : "warning",
+        notSetUp: !!o.notSetUp,
+        checking: !!o.checking,
+        tone: o.group === "offline" || o.checking ? "off" : o.group === "ready" && !o.notSetUp ? "ready" : "warning",
       },
     ];
   });
@@ -595,6 +625,10 @@ export function severalChoice(
         ? `The project isn't set up on ${picked[0]!.name}. Tick one where it is, too.`
         : "The project isn't set up on any of these. Tick one where it is, too.",
     );
+  }
+  // One of them may turn out to have it, or none.
+  if (mode === "only" && picked.every((row) => row.notSetUp || row.checking)) {
+    return blocked("Checking whether the project is set up there…");
   }
   const phrase = machineListPhrase({ mode, ids }, rows);
   if (mode === "except") return { value, line: `Runs on ${phrase}. Ones you add later count too.`, blocked: false };
