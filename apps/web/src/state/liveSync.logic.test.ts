@@ -284,7 +284,8 @@ describe("refetchAfterStreamClosed", () => {
 });
 
 describe("refetchesOf a Sail event", () => {
-  const run = (id: string) => ({ id, automation: "review-prs", taskId: "t", status: "running" }) as SailActiveRun;
+  const run = (id: string, rest: Partial<SailActiveRun> = {}) =>
+    ({ id, automation: "review-prs", taskId: "t", status: "running", epicId: null, ...rest }) as SailActiveRun;
   const sail = (...active: SailActiveRun[]): SailStatus => ({ paused: false, active });
   const keys = (before: SailStatus | null, after: SailStatus) =>
     refetchesOf({ type: "sail.changed", sail: after }, before).map((key) => key[0]);
@@ -293,6 +294,7 @@ describe("refetchesOf a Sail event", () => {
     const started = keys(sail(), sail(run("a")));
     expect(started).toEqual(["sailRuns", "sailOrchestrate", "sail", "recurring", "task"]);
     expect(keys(sail(run("a"), run("b")), sail(run("b")))).toEqual(started);
+    expect(keys(sail(run("a", { status: "queued" })), sail(run("a")))).toEqual(started);
   });
 
   it("reads everything of Sail for a changed switch, a pause, and events that were held back", () => {
@@ -300,5 +302,7 @@ describe("refetchesOf a Sail event", () => {
     expect(keys(sail(run("a")), sail(run("a")))).toEqual(all);
     expect(keys(sail(run("a")), { paused: true, active: [] })).toEqual(all);
     expect(keys(null, sail(run("a")))).toEqual(all);
+    // The run's task joined an epic, which sent no Sail event: this one is about something else.
+    expect(keys(sail(run("a")), sail(run("a", { epicId: "e" })))).toEqual(all);
   });
 });

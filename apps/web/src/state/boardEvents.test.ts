@@ -256,4 +256,18 @@ describe("a hidden page", () => {
     expect(fleet()).toBe(true);
     stop();
   });
+
+  it("reads what something waits for again when the stream was lost, as its event may have been missed", async () => {
+    const { source } = await openPage("/b/k3f9x2ab/");
+    const { followWhileHidden } = await import("./hiddenPage");
+    source().emit("ready");
+    const fleet = cached(["fleet"]);
+    setHidden(true);
+    source().emit("ready");
+    expect(fleet()).toBe(false);
+    const stop = followWhileHidden("fleet.changed");
+    source().emit("ready");
+    expect(fleet()).toBe(true);
+    stop();
+  });
 });

@@ -66,6 +66,7 @@ import { clockOf, type BoardClock } from "~/lib/boardClock.logic";
 import { snapshotCardRects } from "~/components/board/cardMotion";
 import { applyBoardEvent, eventMovesCards, shareBoardData } from "./boardReducer";
 import {
+  EVENT_REFETCHES,
   RECONNECT_REFETCHES,
   SHOWN_WHILE_HIDDEN,
   coveringKeys,
@@ -75,7 +76,7 @@ import {
   refetchesOf,
   refetchesWhileHidden,
 } from "./liveSync.logic";
-import { isFollowedWhileHidden, onPageVisibility, pageHidden } from "./hiddenPage";
+import { followedWhileHidden, isFollowedWhileHidden, onPageVisibility, pageHidden } from "./hiddenPage";
 import { type Gap, MissedEvents } from "./missedEvents.logic";
 import { isOffline, useConnection } from "./connection";
 import { type ManageState, OFFLINE_GRACE_MS, SILENCE_MS, manageState, reconnectDelay } from "./connection.logic";
@@ -801,7 +802,7 @@ export function useBoardEvents() {
         if (pageHidden()) {
           missed.lost(gap);
           deviceReads.missed();
-          refetch(SHOWN_WHILE_HIDDEN);
+          refetch([...SHOWN_WHILE_HIDDEN, ...followedWhileHidden().flatMap((type) => EVENT_REFETCHES[type] ?? [])]);
         } else readMissed(gap);
       } else {
         deviceReads.connected();

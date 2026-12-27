@@ -159,6 +159,8 @@ export function useMapSky(
     };
 
     const draw = (ms: number) => {
+      // Not in the page yet, so without colours. The observer below says when it is.
+      if (!canvas.isConnected) return;
       const { layout: l, frame: room, machines: all, lit: on, cards: few, focus: at } = now.current;
       const { k, x: px, y: py } = camRef.current;
       const t = ms / 1000;

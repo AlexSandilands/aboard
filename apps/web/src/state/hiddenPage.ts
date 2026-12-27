@@ -27,3 +27,6 @@ export function followWhileHidden(type: BoardEvent["type"]): () => void {
 }
 
 export const isFollowedWhileHidden = (type: BoardEvent["type"]): boolean => (followed.get(type) ?? 0) > 0;
+
+/** Every event something follows now: a lost stream may have missed one. */
+export const followedWhileHidden = (): BoardEvent["type"][] => [...followed.keys()].filter(isFollowedWhileHidden);

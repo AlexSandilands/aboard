@@ -1,5 +1,5 @@
 import type { BoardEvent, SailStatus } from "@repo/contracts";
-import { hashKey, type QueryClient, type QueryKey } from "@tanstack/react-query";
+import type { QueryClient, QueryKey } from "@tanstack/react-query";
 import { eventChangesBoard } from "./boardReducer";
 import { queryKeys } from "./queryKeys";
 
@@ -80,10 +80,17 @@ const SAIL_RUN_REFETCHES: ReadonlyArray<QueryKey> = [
   ["task"],
 ];
 
+/** The runs in flight and how far they are. The rest of a run also changes without a Sail event: its task joins an epic. */
+const runsOf = (sail: SailStatus): string =>
+  sail.active
+    .map((run) => `${run.id}:${run.status}`)
+    .toSorted()
+    .join();
+
 /** The queries to refetch for an event. `sailBefore` is Sail's status until then, null when others may have come between. */
 export function refetchesOf(event: BoardEvent, sailBefore: SailStatus | null): ReadonlyArray<QueryKey> {
   if (event.type === "sail.changed" && sailBefore && sailBefore.paused === event.sail.paused) {
-    if (hashKey(sailBefore.active) !== hashKey(event.sail.active)) return SAIL_RUN_REFETCHES;
+    if (runsOf(sailBefore) !== runsOf(event.sail)) return SAIL_RUN_REFETCHES;
   }
   return EVENT_REFETCHES[event.type] ?? [];
 }

@@ -56,7 +56,7 @@ const IDLE_CHUNKS = [
 /**
  * The most the page may load before it shows, in KB before compression: its script with all it imports, and its styles.
  * The build fails over it, in CI too. Before raising it, see whether what grew can load when it is first used
- * (`lazyRouteComponent`, `React.lazy`, and `IDLE_CHUNKS` if it has to open while the board is offline).
+ * (`lazyRouteComponent`, `import()`, and `IDLE_CHUNKS` if it has to open while the board is offline).
  */
 const FIRST_DOWNLOAD_KB = 2_800;
 
