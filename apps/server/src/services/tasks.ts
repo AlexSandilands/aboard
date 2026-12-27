@@ -38,7 +38,7 @@ import { AppError, deletedError, notFound, planRequired } from "../errors.ts";
 import { pointerOf } from "../projectMoves/pointers.ts";
 import { positionAmong, type Core, type Effects } from "./core.ts";
 import { withSuggestedModel, type PlansModule } from "./plans.ts";
-import { assembleSummaries, epicMergeOf, listTasks, taskRef, type AssembledTask } from "./summaries.ts";
+import { assembleSummaries, epicMergeOf, listTasks, readSummaries, taskRef, type AssembledTask } from "./summaries.ts";
 import { approveEpicMachine, type ApprovalsService } from "./approvals.ts";
 import { actsAsOwner, isOwner } from "./requester.ts";
 import type { AttachmentsService } from "./attachments.ts";
@@ -47,6 +47,7 @@ import type { LabelsModule } from "./labels.ts";
 import { classifyLinkInput, type LinksModule } from "./links.ts";
 import { assertTargetBranch, assertTargetName, projectsOfRepository, targetFieldsOf, taskOnBranch } from "./targets.ts";
 import { endQuietNotice } from "./notifications.ts";
+import { inPieces } from "../pieces.ts";
 import type { RelationsModule } from "./relations.ts";
 import type { CloseInput, ProjectsService, ReviewsService, SettingsService, TaskQuery, TasksService } from "./types.ts";
 
@@ -541,6 +542,8 @@ export function createTasksService(
         .filter((t) => !query.epicId || t.record.parentId === query.epicId)
         .map((t) => t.summary);
     },
+
+    readAhead: () => inPieces(readSummaries(repos)),
 
     summary: (id) => assembleOne(id).summary,
 

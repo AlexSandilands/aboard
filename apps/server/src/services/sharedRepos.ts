@@ -201,7 +201,15 @@ export function withShared(own: Repos, server: SharedRepos, changing: () => Shar
         const [board, shared] = [own.changes(), server.changes()];
         return board === null || shared === null ? null : `${board}/${shared}`;
       },
-      { quietly: own.changes.quietly, quietlyFor: own.changes.quietlyFor, ofTask: own.changes.ofTask },
+      {
+        quietly: own.changes.quietly,
+        quietlyFor: own.changes.quietlyFor,
+        mark: () => {
+          const [board, shared] = [own.changes.mark(), server.changes()];
+          return board === null || shared === null ? null : { ...board, rest: `${board.rest}/${shared}` };
+        },
+        tasksSince: own.changes.tasksSince,
+      },
     ),
     settings,
     sailSettings,

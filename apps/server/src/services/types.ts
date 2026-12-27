@@ -302,6 +302,8 @@ export interface TaskQuery {
 
 export interface TasksService {
   summaries(query?: TaskQuery): TaskSummary[];
+  /** Reads the board's tasks ahead, a few at a time, so that what asks for all of them next has them at once. */
+  readAhead(): Promise<void>;
   summary(id: string): TaskSummary;
   detail(id: string): TaskDetail;
   /** When the latest Logbook entry written by none of `exceptActors` happened, or null when there is none. */

@@ -1044,6 +1044,61 @@ describe("events", () => {
   });
 });
 
+describe("a pass over a board that takes long", () => {
+  /** Two automations, the first of which keeps the thread for a while; `meanwhile` is who waits for an answer. */
+  function setupLong(meanwhile: (h: ReturnType<typeof createTestHarness>) => void) {
+    const checked: string[] = [];
+    const at = (key: string, check: () => void) =>
+      defineAutomation({
+        key,
+        title: key,
+        description: "Looks.",
+        needsAgent: false,
+        schema: z.object({}),
+        fields: [],
+        defaults: {},
+        check: () => {
+          checked.push(key);
+          check();
+          return [];
+        },
+        act: () => ({}),
+      });
+    const long = at("long", () => {
+      setImmediate(() => meanwhile(h));
+      const until = performance.now() + 25;
+      while (performance.now() < until);
+    });
+    const automations = [long, at("next", () => {})];
+    const h = createTestHarness({ integrations: { automations } });
+    const engine = createSailEngine({ services: () => h.services, bus: h.bus, debounceMs: 5, log: { warn: () => {} } });
+    engines.push(engine);
+    h.services.projects.create({ title: "Alpha", repository: "github.com/acme/alpha" });
+    for (const { key } of automations) h.services.sail.setScope("board", null, key, { mode: "on" });
+    return { engine, checked };
+  }
+
+  it("answers others between two automations, and looks at no more of them once Sail was paused there", async () => {
+    let answered = 0;
+    const { engine, checked } = setupLong((h) => {
+      answered += 1;
+      h.services.sail.setPaused(true);
+    });
+    engine.start();
+    await vi.waitFor(() => expect(answered).toBe(1));
+    await engine.idle();
+    expect(checked).toEqual(["long"]);
+  });
+
+  it("ends where it is when the engine is stopped meanwhile", async () => {
+    const { engine, checked } = setupLong(() => engine.stop());
+    engine.start();
+    await vi.waitFor(() => expect(checked).toEqual(["long"]));
+    await engine.idle();
+    expect(checked).toEqual(["long"]);
+  });
+});
+
 describe("waking", () => {
   /** A check that holds each of `waits` back until its time, asking for a pass then; `passes` are when it ran. */
   function setupWaits(slowCheckMs = 0) {

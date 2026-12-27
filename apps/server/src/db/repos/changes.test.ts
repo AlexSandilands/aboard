@@ -68,10 +68,19 @@ describe("the stamp that says whether the database changed", () => {
     ).toThrow("undone");
     expect(settings.get("x")).toBe(4);
     expect(changes()).toBe(first);
-    // Only the task that was named has another number.
-    expect([changes.ofTask("t-1"), changes.ofTask("t-2")]).toEqual([1, 0]);
     settings.set("x", 6);
     expect(changes()).not.toBe(first);
+  });
+
+  it("can be asked for what was written since on a connection that may only read, and on one that may write again", () => {
+    const db = openDatabase(":memory:");
+    const { changes, settings } = createRepos(db);
+    db.exec("PRAGMA query_only = ON");
+    const before = changes.mark()!;
+    expect(changes.mark()).toEqual(before);
+    db.exec("PRAGMA query_only = OFF");
+    settings.set("x", 1);
+    expect(changes.mark()!.rest).not.toBe(before.rest);
   });
 
   it("is new when another connection wrote", () => {

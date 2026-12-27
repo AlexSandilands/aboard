@@ -6,6 +6,7 @@ import type { HeldFreshness } from "../fleet/cortex/freshness.ts";
 import { elapsed, logInfo, messageOf } from "../integrations/util.ts";
 import type { Logger } from "../integrations/util.ts";
 import { track } from "../integrations/loopMonitor.ts";
+import { takingTurns } from "../pieces.ts";
 import { asRequester } from "../services/requester.ts";
 import type { Services } from "../services/types.ts";
 import { agentsFull, machineAgentsFull } from "./limits.ts";
@@ -130,7 +131,7 @@ export function createSailEngine(deps: {
     if (debounce) clearTimeout(debounce);
     debounce = setTimeout(() => {
       debounce = null;
-      void pass();
+      void passByItself();
     }, deps.debounceMs ?? SAIL_DEBOUNCE_MS);
   };
 
@@ -303,7 +304,7 @@ export function createSailEngine(deps: {
     if (wakeTimer) clearTimeout(wakeTimer.timer);
     const handle = setTimeout(() => {
       wakeTimer = null;
-      void pass();
+      void passByItself();
     }, at - time);
     handle.unref?.();
     wakeTimer = { at, timer: handle };
@@ -481,14 +482,22 @@ export function createSailEngine(deps: {
     } catch (error) {
       log.warn(`[sail] reminders failed: ${messageOf(error)}`);
     }
-    const due = track("Sail: what is on", () => whatIsOn(s, at));
-    if (!due) return;
-    for (const automation of due.automations) {
-      if (deps.placement && !deps.placement.runsHere(automation)) continue;
-      const look = () => runAutomation(s, automation, due.engine, at, due.held);
+    const turn = takingTurns();
+    let due = track("Sail: what is on", () => whatIsOn(s, at));
+    for (const { key } of due?.automations ?? []) {
+      const automation = due?.automations.find((a) => a.key === key);
+      if (!due || !automation || (deps.placement && !deps.placement.runsHere(automation))) continue;
+      const { engine, held } = due;
+      const look = () => runAutomation(s, automation, engine, at, held);
       await track(`Sail: ${automation.key}`, look).catch((error: unknown) => {
         log.warn(`[sail] ${automation.key} failed: ${messageOf(error)}`);
       });
+      // A pass over a large board takes a while: once it runs by itself, others get their turn between its parts.
+      if (!unsubscribe || !(await turn())) continue;
+      // Stopped meanwhile, or paused, a limit changed or an automation deleted.
+      if (!unsubscribe) return;
+      due = track("Sail: what is on", () => whatIsOn(s, at));
+      if (!due) return;
     }
   };
 
@@ -524,6 +533,17 @@ export function createSailEngine(deps: {
     return passing;
   };
 
+  /** The passes the engine starts itself: with the board read first, a few tasks at a time. */
+  const passByItself = async (): Promise<void> => {
+    try {
+      await track("Sail: reading the board", () => deps.services().tasks.readAhead());
+    } catch (error) {
+      // Its board was closed meanwhile; anything else each automation meets, and says, by itself.
+      if (unsubscribe) log.warn(`[sail] couldn't read the board ahead: ${messageOf(error)}`);
+    }
+    if (unsubscribe) await pass();
+  };
+
   return {
     pass,
     async idle() {
@@ -542,7 +562,7 @@ export function createSailEngine(deps: {
         if (event.type === "fleet.changed" && event.onlyShown) return;
         schedule();
       });
-      timer = setInterval(() => void pass(), tickMs);
+      timer = setInterval(() => void passByItself(), tickMs);
       schedule();
     },
     stop() {
