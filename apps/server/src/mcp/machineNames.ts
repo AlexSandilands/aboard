@@ -104,17 +104,26 @@ export function machineRef(ctx: AppContext, value: string, opts: { any?: boolean
 }
 
 /**
- * Saves the machine on a task just created, and says where that left it. The task exists either way, so a refusal (the
- * project isn't set up there) is told instead of failing the call.
+ * The machine a new task of the project is made with, asked before it is made. One that is refused (the project isn't
+ * set up there) doesn't fail the call: the task is made on no machine, and `note` says so. It never follows its epic or
+ * project instead, which could start it on a machine the user didn't name.
  */
-export function setNewTaskMachine(ctx: AppContext, taskId: string, runOn: string | null, actor: string): string {
-  if (runOn === null) return "";
+export function newTaskRunOn(
+  ctx: AppContext,
+  projectId: string,
+  runOn: string | null,
+): { runOn: string | null; note: string } {
+  if (runOn === null) return { runOn, note: "" };
   try {
-    ctx.services.tasks.setRunOn(taskId, runOn, actor);
-    return "";
+    ctx.services.projects.machineChoice(projectId, runOn);
+    return { runOn, note: "" };
   } catch (error) {
     if (!(error instanceof AppError)) throw error;
-    return ` Its machine wasn't set: ${error.message.replace(/[.\s]+$/, "")}.`;
+    const why = error.message.replace(/[.\s]+$/, "");
+    return {
+      runOn: RUN_HERE,
+      note: ` Its machine wasn't set: ${why}. So it is on no machine, and starts nowhere until one is chosen.`,
+    };
   }
 }
 
@@ -160,7 +169,8 @@ export function machineHint(ctx: AppContext, task: TaskSummary): string | null {
     );
   }
   return (
-    "No machine: the task has none to run on and its project has no default, so it can't start. Ask the user which " +
+    `No machine: the task has none to run on${where.source === "task" ? "" : " and its project has no default"}, so it ` +
+    "can't start. Ask the user which " +
     "machine it should run on, or whether the board should pick a ready one each time (Any machine, or only some), " +
     'then call update_task(machine: "<name>" or "any"), or with machines or exceptMachines for several; never pick ' +
     "one yourself. Connected: " +

@@ -957,6 +957,9 @@ again (`review` in `services/approvals.ts`), so no service has to remember to:
 - [Any machine](fleet.md#any-machine) is approved as a machine is: the machine the board then picks, or picks again after
   one dropped out, changes nothing that was approved. So is a [list of machines](fleet.md#several-machines), and another list is
   another place, which needs approving again.
+- The place is the choice the task follows when it starts (`chosenRunOn`), so a machine that was removed doesn't count:
+  a change of the epic's or project's choice the task then follows needs approving again. Removing the machine takes no
+  approval back by itself (`approveThroughMachines`).
 
 **On a machine.** A machine keeps no copy of a task ([ADR 0042](../decisions/0042-runners-pass-every-call-through-to-cortex.md)):
 the task comes with the work Cortex sends, its approval with it, and a machine told the board has a gate checks it too

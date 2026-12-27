@@ -310,8 +310,20 @@ export function createSharedMachines(deps: SharedMachinesDeps): SharedMachines {
       log.warn(`[fleet] board ${board.id} couldn't take up ${machine.name}: ${messageOf(error)}`);
     }
   };
-  const dropFrom = (board: MachineBoard, id: string): void => {
+  /**
+   * A board lets go of a machine. `machines` are the list's as they are now: one with the same install has taken its
+   * place (`replace`), so what names it on the board, a list of machines say, first names that one.
+   */
+  const dropFrom = (
+    board: MachineBoard,
+    id: string,
+    machines: ReadonlyArray<Pick<MachineRecord, "id" | "instanceId">>,
+  ): void => {
     try {
+      const { fleet, replacements } = board.ctx.services;
+      const instanceId = fleet.list().find((m) => m.id === id)?.instanceId;
+      const inItsPlace = machines.find((m) => m.instanceId === instanceId && m.id !== id);
+      if (inItsPlace) replacements.tookPlace(inItsPlace.id, id);
       board.ctx.integrations.fleet.dropHere(id);
     } catch (error) {
       log.warn(`[fleet] board ${board.id} couldn't let go of machine ${id}: ${messageOf(error)}`);
@@ -381,7 +393,8 @@ export function createSharedMachines(deps: SharedMachinesDeps): SharedMachines {
           for (const board of deps.running()) if (board.id !== boardId) mirrorInto(board, next);
         } else if (repo.get(id)) {
           store.write(() => repo.delete(id));
-          for (const board of deps.running()) if (board.id !== boardId) dropFrom(board, id);
+          const now = machines.flatMap((m) => m.record ?? []);
+          for (const board of deps.running()) if (board.id !== boardId) dropFrom(board, id, now);
         }
       }
       if (repo.all().length !== before) deps.running().forEach(placeProjects);
@@ -393,7 +406,8 @@ export function createSharedMachines(deps: SharedMachinesDeps): SharedMachines {
       const ids = new Set(listed.map((m) => m.id));
       // Removed while the board was archived or couldn't be opened. First, as one may have the install that a machine
       // on the list has now (one replaced meanwhile), which a board has only one row for.
-      for (const machine of board.ctx.services.fleet.list()) if (!ids.has(machine.id)) dropFrom(board, machine.id);
+      for (const machine of board.ctx.services.fleet.list())
+        if (!ids.has(machine.id)) dropFrom(board, machine.id, listed);
       for (const machine of listed) mirrorInto(board, machine);
       placeProjects(board);
     },

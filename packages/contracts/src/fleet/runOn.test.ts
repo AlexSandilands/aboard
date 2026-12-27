@@ -13,6 +13,7 @@ import {
   machineListText,
   machineListValue,
   movesForCode,
+  chosenRunOn,
   resolveRunOn,
   runOnLocked,
   RunOn,
@@ -28,6 +29,16 @@ describe("SetRunOnInput", () => {
     expect(SetRunOnInput.parse({ runOn: "engine", handOver: true, approving: "a.b" }).approving).toBe("a.b");
     expect(SetRunOnInput.safeParse({ runOn: "engine", handOver: "yes" }).success).toBe(false);
     expect(SetRunOnInput.safeParse({ handOver: true }).success).toBe(false);
+  });
+});
+
+describe("chosenRunOn", () => {
+  it("is the first choice that counts, as it is stored, past a machine that was removed", () => {
+    const onBoard = (id: string) => id === "engine";
+    expect(chosenRunOn("gone", "engine", onBoard, "only:gone")).toEqual({ runOn: "only:gone", source: "epic" });
+    expect(chosenRunOn("gone", "engine", onBoard, "gone")).toEqual({ runOn: "engine", source: "project" });
+    expect(chosenRunOn(RUN_HERE, "engine", onBoard)).toEqual({ runOn: RUN_HERE, source: "task" });
+    expect(chosenRunOn(null, "gone", onBoard, RUN_HERE)).toBeNull();
   });
 });
 

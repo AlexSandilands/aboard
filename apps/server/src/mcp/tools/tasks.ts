@@ -21,7 +21,7 @@ import {
   machineField,
   machineHint,
   machinesField,
-  setNewTaskMachine,
+  newTaskRunOn,
   type MachineArgs,
 } from "../machineNames.ts";
 import { openRoundInstructions } from "./reviews.ts";
@@ -201,31 +201,34 @@ export const registerTaskTools: ToolRegistrar = (server, tc) => {
     (args) =>
       run(async () => {
         requireWritingProject(args);
-        const runOn = newTaskMachine(ctx, args);
+        const named = newTaskMachine(ctx, args);
         const { project, created } = writingProject(services, args, passedOn);
         if (args.targetBranch) await ctx.integrations.checkTargetBranch(project.id, args.targetBranch);
         const { links, note } = await linkInputs({ services, ctx, passedOn }, args);
-        const task = services.tasks.create({
-          projectId: project.id,
-          title: args.title,
-          ...(args.description ? { description: args.description } : {}),
-          ...(args.epic ? { epicId: args.epic } : {}),
-          ...(args.blockedBy?.length ? { blockedBy: args.blockedBy } : {}),
-          ...(links.length ? { links } : {}),
-          ...(args.labels?.length ? { labels: args.labels } : {}),
-          ...(args.sail ? { sail: sailValue(args.sail) } : {}),
-          ...(args.autoMerge ? { autoMerge: sailValue(args.autoMerge) } : {}),
-          ...(args.priority ? { priority: true } : {}),
-          ...(args.targetBranch ? { targetBranch: args.targetBranch } : {}),
-          ...(args.manual ? { manual: true } : {}),
-          ...(args.cameFrom ? { cameFrom: args.cameFrom } : {}),
-          actor: actor(args.actor),
-        });
-        const refused = setNewTaskMachine(ctx, task.id, runOn, actor(args.actor));
+        const place = newTaskRunOn(ctx, project.id, named);
+        const task = services.tasks.create(
+          {
+            projectId: project.id,
+            title: args.title,
+            ...(args.description ? { description: args.description } : {}),
+            ...(args.epic ? { epicId: args.epic } : {}),
+            ...(args.blockedBy?.length ? { blockedBy: args.blockedBy } : {}),
+            ...(links.length ? { links } : {}),
+            ...(args.labels?.length ? { labels: args.labels } : {}),
+            ...(args.sail ? { sail: sailValue(args.sail) } : {}),
+            ...(args.autoMerge ? { autoMerge: sailValue(args.autoMerge) } : {}),
+            ...(args.priority ? { priority: true } : {}),
+            ...(args.targetBranch ? { targetBranch: args.targetBranch } : {}),
+            ...(args.manual ? { manual: true } : {}),
+            ...(args.cameFrom ? { cameFrom: args.cameFrom } : {}),
+            actor: actor(args.actor),
+          },
+          { runOn: place.runOn },
+        );
         const hint = machineHint(ctx, services.tasks.summary(task.id));
         const where = task.parent ? ` in epic ${taskLabel(task.parent)}` : "";
         return textResult(
-          `${newProjectNotice(project, created, "this task")}Added ${taskLabel(task)} "${task.title}" to Backlog in ${project.title}${where}.${needsApprovalNote(task)}${note}${refused}${hint ? `\n\n${hint}` : ""}`,
+          `${newProjectNotice(project, created, "this task")}Added ${taskLabel(task)} "${task.title}" to Backlog in ${project.title}${where}.${needsApprovalNote(task)}${note}${place.note}${hint ? `\n\n${hint}` : ""}`,
         );
       }),
   );
@@ -284,33 +287,36 @@ export const registerTaskTools: ToolRegistrar = (server, tc) => {
             "create_task needs a plan (phases or markdown). Use add_to_backlog for unplanned work.",
           );
         }
-        const runOn = newTaskMachine(ctx, args);
+        const named = newTaskMachine(ctx, args);
         const { project, created } = writingProject(services, args, passedOn);
         if (args.targetBranch) await ctx.integrations.checkTargetBranch(project.id, args.targetBranch);
         const { links, note } = await linkInputs({ services, ctx, passedOn }, args);
-        const task = services.tasks.create({
-          projectId: project.id,
-          title: args.title,
-          ...(args.description ? { description: args.description } : {}),
-          ...(args.epic ? { epicId: args.epic } : {}),
-          ...(args.manual ? { status: "planned" as const } : {}),
-          ...(args.blockedBy?.length ? { blockedBy: args.blockedBy } : {}),
-          ...(plan ? { plan } : {}),
-          ...(links.length ? { links } : {}),
-          ...(args.labels?.length ? { labels: args.labels } : {}),
-          ...(args.sail ? { sail: sailValue(args.sail) } : {}),
-          ...(args.autoMerge ? { autoMerge: sailValue(args.autoMerge) } : {}),
-          ...(args.priority ? { priority: true } : {}),
-          ...(args.targetBranch ? { targetBranch: args.targetBranch } : {}),
-          ...(args.manual ? { manual: true } : {}),
-          ...(args.cameFrom ? { cameFrom: args.cameFrom } : {}),
-          actor: actor(args.actor),
-        });
-        const refused = setNewTaskMachine(ctx, task.id, runOn, actor(args.actor));
+        const place = newTaskRunOn(ctx, project.id, named);
+        const task = services.tasks.create(
+          {
+            projectId: project.id,
+            title: args.title,
+            ...(args.description ? { description: args.description } : {}),
+            ...(args.epic ? { epicId: args.epic } : {}),
+            ...(args.manual ? { status: "planned" as const } : {}),
+            ...(args.blockedBy?.length ? { blockedBy: args.blockedBy } : {}),
+            ...(plan ? { plan } : {}),
+            ...(links.length ? { links } : {}),
+            ...(args.labels?.length ? { labels: args.labels } : {}),
+            ...(args.sail ? { sail: sailValue(args.sail) } : {}),
+            ...(args.autoMerge ? { autoMerge: sailValue(args.autoMerge) } : {}),
+            ...(args.priority ? { priority: true } : {}),
+            ...(args.targetBranch ? { targetBranch: args.targetBranch } : {}),
+            ...(args.manual ? { manual: true } : {}),
+            ...(args.cameFrom ? { cameFrom: args.cameFrom } : {}),
+            actor: actor(args.actor),
+          },
+          { runOn: place.runOn },
+        );
         return taskResult(
           ctx,
           task.id,
-          `${newProjectNotice(project, created, "this task")}Created task ${taskLabel(task)} in ${project.title}.${note}${refused}`,
+          `${newProjectNotice(project, created, "this task")}Created task ${taskLabel(task)} in ${project.title}.${note}${place.note}`,
           { planningHints: true, passedOn },
         );
       }),

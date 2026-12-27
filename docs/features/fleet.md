@@ -720,7 +720,7 @@ holds tasks or has a run going: its own, one Cortex sent it, or a held task's wh
 
 **The old record stays** and takes over the new install's id and connection, in one write. So everything that names it
 stands: name, prefix, note, limits, the projects and tasks set to run there, by name or in a [list](#several-machines)
-(`withMachineReplaced`), and approvals, unless the choice has changed since (`approveMachineReplaced`). The old install's credentials are
+(`withMachineReplaced`), and approvals, unless the choice has changed since (`approveMachineReplaced`). Open pages hear of each project and task whose choice was rewritten. The old install's credentials are
 revoked, and its runs end as Cortex last knew them, those of tasks whose agents went there included. Asked twice, the second does nothing.
 
 **Its tasks stay with it** (`holds.comeBackReplaced`): no copy was lost, as there was none. A task that had started gets
@@ -1392,7 +1392,7 @@ task goes, instead of the user naming one
   machine can take it now: …"; the hand-off window's strip says "Any machine: none free". A start from the board is
   refused (CONFLICT) with "No machine can take #N now: <reason>" (`noMachine` in `integrations/cortex.ts`).
 - **What the user sees.** Before it goes, the chip says Any machine, and the hand-off window's strip previews the pick
-  ("Any machine: devbox", `GET /api/tasks/:id/machine-pick`, `useMachinePickPreview`, refreshed on `fleet.changed`).
+  ("Any machine: devbox", `GET /api/tasks/:id/machine-pick`, `useMachinePickPreview`, refreshed on `fleet.changed`, and read anew for each choice).
   The hand-off menu offers that machine's T3 Code and CLIs (`sessionMachine(placement, preview)`), or says why no
   machine can take it. Once picked, the chip says "Going to devbox", then the held chip, whose title says why Cortex
   picked it and whose choice Any machine was.
@@ -1429,7 +1429,7 @@ Between one machine and Any machine is a list ([ADR 0053](../decisions/0053-a-ta
 - **[Approval](cortex.md#approval)** covers the list, and the pick changes nothing of it. An agent's change of the list takes it back.
 - **What the user sees.** **Several machines…** in the Runs on menu of a task, an epic, a project and the hand-off window opens
   `SeveralMachinesDialog.tsx`, from two machines on or with a list saved before, with a row for each and what stands in its way (`severalRows`). Save is
-  off, with why, while the ticks leave nothing to run on (`severalChoice`). The chip, a project's row and the card say the list
+  off, with why, while the ticks leave nothing to run on, or it is still being read whether the project is set up on any of them (`severalChoice`). The chip, a project's row and the card say the list
   in a few words (`machineListText`: "engine, bridge or 2 more"), with every name in the title. A card names its task's own list or
   its epic's, not its project's (`cardListWords`). While none can take the task they say "Waiting for engine or bridge", with
   each machine's reason in the panel. The Logbook and agents get every name (`machineListPhrase`).
@@ -2760,7 +2760,8 @@ a call there that names another board is refused, and so is a batch of tool call
 
 **Replacing** a machine on one board replaces it on every board (`SharedMachines.replace`): refused while the new install
 holds tasks or has a run going for any board, and each other board then settles what the old install held for it as
-the first did (`replacements.followed`). The place answers to the server's id the new install joined with (`known_as`).
+the first did (`replacements.followed`). As it lets go of the new install's record, what names that one on the board, lists
+and approvals too, first names the old one (`replacements.tookPlace`); an archived board does so when it is opened. The place answers to the server's id the new install joined with (`known_as`).
 
 **A project that moves to another board** ([Moving a project](project-moves.md)) has its folder on each machine set up
 for the other board's store by the server after the move (`carryFolders`), with the same check as choosing it in

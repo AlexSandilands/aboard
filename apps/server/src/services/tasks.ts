@@ -706,6 +706,7 @@ export function createTasksService(
         if (!source || input.title !== undefined) linkTitleKeys(task.id, task.title, actor);
         // Images pasted into the new-task box were uploaded before the task existed.
         deps.attachments.claim(task.id, description);
+        if (opts.runOn) service.setRunOn(task.id, opts.runOn, actor);
         return task.id;
       });
       return service.detail(id);

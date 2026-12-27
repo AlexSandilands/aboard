@@ -286,6 +286,31 @@ describe("MCP on a cloud server", () => {
       expect((await call("update_task", { task: "#1", machine: "bridge" })).text).toContain("CONFLICT");
     });
 
+    it("makes a task on no machine when the ones named can't have its project, never where the project runs", async () => {
+      const [bridge, engine, shuttle] = [addMachine("bridge"), addMachine("engine"), addMachine("shuttle")];
+      await call("add_to_backlog", { repository, title: "First" });
+      h.services.projects.update(h.services.projects.list()[0]!.id, { runOn: shuttle.id });
+      vi.spyOn(h.integrations.machineProjects, "state").mockImplementation((id) =>
+        id === bridge.id || id === engine.id ? "not-set-up" : "ready",
+      );
+      const named = { repository, title: "Named", machines: ["engine", "bridge"] };
+      for (const [tool, extra, ref] of [
+        ["create_task", { phases }, "#2"],
+        ["add_to_backlog", {}, "#3"],
+      ] as const) {
+        h.events.length = 0;
+        const { text, isError } = await call(tool, { ...named, ...extra });
+        expect(isError).toBe(false);
+        expect(text).toContain("Its machine wasn't set: ");
+        expect(text).toContain("isn't set up on bridge or engine: set it up on one of them first.");
+        expect(text).toContain("No machine: the task has none to run on, so it can't start.");
+        expect(runOnOf(ref)).toBe("here");
+        // Made in one write: nothing ever saw it follow the project to shuttle.
+        const seen = h.events.flatMap((e) => (e.type === "task.upserted" ? [e.task.runOn] : []));
+        expect(new Set(seen)).toEqual(new Set(["here"]));
+      }
+    });
+
     it("sets several machines, or any but some, when the user named them", async () => {
       const [bridge, engine, shuttle] = [addMachine("bridge"), addMachine("engine"), addMachine("shuttle")];
       const only = `only:${[bridge.id, engine.id].sort().join(",")}`;

@@ -198,7 +198,9 @@ machine the user named, and never picks one.
 - `add_to_backlog`, `create_task` and `update_task` take `machine`: a machine's name (any case) or id, or `"any"`
   ([Any machine](fleet.md#any-machine)). `"here"` is refused: the board runs nothing itself. `update_task` takes `null` to follow the epic's choice, then the project's default; on an epic it
   sets where the epic's tasks run. It
-  is checked before anything is saved, so a name the board doesn't know creates no task. It only saves the choice:
+  is checked before anything is saved, so a name the board doesn't know creates no task. A new task whose machines are
+  refused, as its project isn't set up on them, is made on no machine, and the result says why (`newTaskRunOn`): it never
+  follows its epic or project to a machine the user didn't name. It only saves the choice:
   unlike a pick in the task panel, it never hands the task over, and a started task refuses it. An agent on a machine
   can't set it.
 - They also take `machines` (["engine", "bridge"]: only these) and `exceptMachines` (["shuttle"]: any but these), for

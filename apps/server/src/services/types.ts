@@ -483,6 +483,8 @@ export interface CreateTaskOptions {
   ticketSystem?: string;
   /** The number the task takes, in place of the next one of this board's counter: one a runner was given or made. */
   number?: { prefix: string; number: number };
+  /** Where it runs, as `setRunOn` takes it, in the same write: nothing sees the task without it. A refusal makes no task. */
+  runOn?: string | null;
 }
 
 /** When a snapshot was read, for one that came back later than it was asked for (a machine's answer, T3's poll, a PR's read). */

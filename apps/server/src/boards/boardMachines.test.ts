@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import {
+  machineListValue,
   DEVICES_PATH,
   FLEET_CHANGES_PATH,
   SAIL_REVIEW_PRS,
@@ -490,11 +491,49 @@ describe("a machine of a server with several boards", { timeout: 30_000 }, () =>
     const fresh = await connect("engine 2", other, `/b/${side}`);
     main.services.disconnects.disconnected(old.machine.id);
     const { instanceId } = main.services.fleet.get(fresh.machine.id);
+    // The other board has lists that name the new install, which only the first board is asked to replace.
+    const spare = main.services.fleet.add({
+      instanceId: randomUUID(),
+      name: "spare",
+      routes: [{ kind: "socket", deviceId: "spare" }],
+    });
+    const errands = other.services.projects.create({ title: "Lists", repository: "github.com/acme/lists" });
+    const only = (id: string) => machineListValue("only", [id, spare.id]);
+    const listed = asOwner(() => {
+      other.services.projects.update(errands.id, { runOn: machineListValue("except", [fresh.machine.id]) });
+      const made = other.services.tasks.create({ projectId: errands.id, title: "Listed", plan });
+      return other.services.tasks.setRunOn(made.id, only(fresh.machine.id), "user");
+    });
+
+    // An archived board hears of it once it is opened again.
+    const shelf = (await server.boards!.create({ name: "Shelf", color: 4 })).id;
+    const shelved = boardCtx(server, shelf).services.projects.create({
+      title: "Old",
+      repository: "github.com/acme/old",
+    });
+    asOwner(() =>
+      boardCtx(server, shelf).services.projects.update(shelved.id, {
+        runOn: machineListValue("except", [fresh.machine.id]),
+      }),
+    );
+    await server.boards!.archive(shelf);
 
     main.integrations.fleet.replace(old.machine.id, { id: fresh.machine.id, instanceId }, "user");
     // The side board has the old record, now of the new install, and what the old install held for it still runs there:
     // the new install has the machine's id, and nothing of the task was kept on the old one (ADR 0042).
-    expect(other.services.fleet.list().map((m) => [m.id, m.instanceId])).toEqual([[old.machine.id, instanceId]]);
+    expect(other.services.fleet.list().map((m) => [m.id, m.instanceId])).toEqual([
+      [old.machine.id, instanceId],
+      [spare.id, spare.instanceId],
+    ]);
+    expect(other.services.projects.get(errands.id).runOn).toBe(machineListValue("except", [old.machine.id]));
+    expect(other.services.tasks.summary(listed.id)).toMatchObject({
+      runOn: only(old.machine.id),
+      gate: { needed: false },
+    });
+    await server.boards!.restore(shelf);
+    expect(boardCtx(server, shelf).services.projects.get(shelved.id).runOn).toBe(
+      machineListValue("except", [old.machine.id]),
+    );
     expect(other.services.holds.forMachine(old.machine.id)).toMatchObject([{ taskId: task.id }]);
     expect(other.services.tasks.detail(task.id).events.map((e) => e.type)).toContain("machine_replaced");
     // It is called as the side board's, as it joined: the home board's calls name the home board's store.

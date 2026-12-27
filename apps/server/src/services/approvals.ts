@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import {
   isPickedByBoard,
   awaitsGo,
+  chosenRunOn,
   isGated,
   notStartedYet,
   RUN_HERE,
@@ -65,11 +66,16 @@ const epicMachine = (repos: Repos, task: Pick<TaskRecord, "parentId">): string |
 };
 
 /**
- * The machine chosen for the task, or for its epic, or for its project; empty for none. Any machine is a choice (`any`),
- * and so is a list: the machine the board picks when the task goes is no change of it (ADRs 0039, 0053).
+ * The choice of machine the task follows, by the same rule as its start (chosenRunOn); empty for none. Any machine is a
+ * choice (`any`), and so is a list: the machine the board picks when the task goes is no change of it (ADRs 0039, 0053).
+ * A machine that was removed is none, so a change of what the task follows instead is a change.
  */
 const machineFor = (repos: Repos, task: TaskRecord): string =>
-  task.runOn ?? epicMachine(repos, task) ?? repos.projects.get(task.projectId)?.runOn ?? "";
+  followed(repos, task.runOn, epicMachine(repos, task), repos.projects.get(task.projectId)?.runOn);
+
+/** The first of a task's, its epic's and its project's choices that counts; empty for none. */
+const followed = (repos: Repos, own: string | null, epic: string | null, project: string | null | undefined): string =>
+  chosenRunOn(own, project, (id) => repos.fleet.get(id) !== null, epic)?.runOn ?? "";
 
 const placeText = (projectId: string, machine: string): string => `${projectId}\n${machine}`;
 
@@ -82,9 +88,9 @@ const placeOn = (repos: Repos, task: TaskRecord): string => placeText(task.proje
  * next thing an agent does to one would pass for a change of machine.
  */
 export function approveDefaultMachine(repos: Repos, projectId: string, before: string | null): void {
-  const old = placeText(projectId, before ?? "");
+  const old = placeText(projectId, followed(repos, null, null, before));
   for (const task of repos.tasks.list({ projectId, includeArchived: true })) {
-    if (task.runOn !== null || epicMachine(repos, task) !== null || task.approval?.place !== old) continue;
+    if (followed(repos, task.runOn, epicMachine(repos, task), null) !== "" || task.approval?.place !== old) continue;
     repos.tasks.setApproval(task.id, { ...task.approval, place: placeOn(repos, task) });
   }
 }
@@ -95,8 +101,8 @@ export function approveDefaultMachine(repos: Repos, projectId: string, before: s
  */
 export function approveEpicMachine(repos: Repos, epicId: string, before: string | null): void {
   for (const task of repos.tasks.childrenOf([epicId])) {
-    if (task.runOn !== null || !task.approval) continue;
-    const old = placeText(task.projectId, before ?? repos.projects.get(task.projectId)?.runOn ?? "");
+    if (followed(repos, task.runOn, null, null) !== "" || !task.approval) continue;
+    const old = placeText(task.projectId, followed(repos, null, before, repos.projects.get(task.projectId)?.runOn));
     if (task.approval.place !== old) continue;
     repos.tasks.setApproval(task.id, { ...task.approval, place: placeOn(repos, task) });
   }
@@ -115,6 +121,24 @@ export function approveMachineReplaced(repos: Repos, gone: string, kept: string)
     if (place === task.approval.place || place !== placeOn(repos, task)) continue;
     repos.tasks.setApproval(task.id, { ...task.approval, place });
   }
+}
+
+/**
+ * Runs `change`, which removes a machine or takes one up, inside its write. A task set to that machine follows another
+ * choice from then on, which nobody made for it: what was approved for where it went is approved for where it goes now.
+ */
+export function approveThroughMachines<T>(repos: Repos, change: () => T): T {
+  if (!repos.inCloud) return change();
+  // The Trash too, for a task put back.
+  const before = [...repos.tasks.list({ includeArchived: true }), ...repos.tasks.trashed()].filter(
+    (task) => task.approval?.place && task.approval.place === placeOn(repos, task),
+  );
+  const result = change();
+  for (const task of before) {
+    const place = placeOn(repos, task);
+    if (place !== task.approval!.place) repos.tasks.setApproval(task.id, { ...task.approval!, place });
+  }
+  return result;
 }
 
 /**
@@ -537,8 +561,18 @@ export function createApprovalsService(
         task.approval.content === contentWith(repos, task, []);
       // A machine's too: the tasks it held when it was updated.
       const tasks = [...repos.tasks.unsealed(), ...repos.tasks.approvedInEpics().filter(branchless)];
-      if (tasks.length === 0) return;
+      // Approved for a machine removed since, by a version that went on comparing its id.
+      const onRemoved = inCloud
+        ? repos.tasks.list({ includeArchived: true }).filter((task) => {
+            const stored = task.runOn ?? epicMachine(repos, task) ?? repos.projects.get(task.projectId)?.runOn ?? "";
+            return task.approval?.place === placeText(task.projectId, stored) && stored !== machineFor(repos, task);
+          })
+        : [];
+      if (tasks.length === 0 && onRemoved.length === 0) return;
       core.write(() => {
+        for (const task of onRemoved) {
+          repos.tasks.setApproval(task.id, { ...task.approval!, place: placeOn(repos, task) });
+        }
         for (const task of tasks) repos.tasks.setApproval(task.id, sealed(task, task.approval!));
       });
     },

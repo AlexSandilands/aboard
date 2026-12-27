@@ -21,6 +21,7 @@ import { z } from "zod";
 import type { MachineRecord } from "../../db/repos/fleet.ts";
 import { sharedFieldsOf, type MachineSettings, type ServerMachineRecord } from "../../db/repos/serverMachines.ts";
 import { AppError, notFound } from "../../errors.ts";
+import { approveThroughMachines } from "../approvals.ts";
 import type { Core } from "../core.ts";
 import { assembleSummaries } from "../summaries.ts";
 
@@ -291,7 +292,7 @@ export function createFleetService(
       core.write((fx) => {
         // Tasks taken back from it while it was away stop waiting for it to let go: it never will now.
         const lost = core.repos.holds.lostBy(id);
-        if (repo.delete(id) === 0) throw notFound("Machine", id);
+        if (approveThroughMachines(core.repos, () => repo.delete(id)) === 0) throw notFound("Machine", id);
         for (const taskId of lost) fx.task(taskId);
         // Those set to run on it have no machine now, which their cards say.
         if (core.repos.inCloud) for (const task of core.repos.tasks.list({ status: "planned" })) fx.task(task.id);
@@ -424,7 +425,7 @@ export function createFleetService(
           timeZone: null,
           kind: null,
         };
-        repo.insert(machine);
+        approveThroughMachines(core.repos, () => repo.insert(machine));
         added = true;
         return machine;
       });

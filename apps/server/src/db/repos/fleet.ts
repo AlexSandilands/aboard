@@ -187,9 +187,15 @@ export function createFleetRepo(sql: Sql) {
     },
     /**
      * Gives everything that names the machine `from` to `to`, whose own place in a log goes: `from` is what `to` is from
-     * now on. `from` itself is left for the caller to delete.
+     * now on. `from` itself is left for the caller to delete. Returns the projects and tasks set to run on it, alone or
+     * in a list, which now say `to`.
      */
-    give(from: string, to: string): void {
+    give(from: string, to: string): { projects: string[]; tasks: string[] } {
+      const changed = { projects: [] as string[], tasks: [] as string[] };
+      for (const table of ["projects", "tasks"] as const) {
+        const own = sql.all<{ id: string }>(`SELECT id FROM ${table} WHERE run_on = ?`, from);
+        changed[table].push(...own.map((row) => row.id));
+      }
       for (const [table, column] of NAMES_A_MACHINE) {
         // A folder `to` already has a project for keeps the one it has: the old machine's stays, saying so.
         const or = (table === "projects" && column === "machine_id") || table === "project_folders" ? "OR IGNORE " : "";
@@ -209,11 +215,14 @@ export function createFleetRepo(sql: Sql) {
         );
         for (const { id, run_on } of lists) {
           const now = withMachineReplaced(run_on, from, to);
-          if (now !== run_on) sql.run(`UPDATE ${table} SET run_on = ? WHERE id = ?`, now, id);
+          if (now === run_on) continue;
+          sql.run(`UPDATE ${table} SET run_on = ? WHERE id = ?`, now, id);
+          changed[table].push(id);
         }
       }
       sql.run("DELETE FROM fleet_sync WHERE machine_id = ?", to);
       sql.run("UPDATE fleet_sync SET machine_id = ? WHERE machine_id = ?", to, from);
+      return changed;
     },
     /** How many rows went. */
     delete(id: string): number {

@@ -126,10 +126,28 @@ export interface ResolvedRunOn {
 }
 
 /**
- * Where a task runs: its own choice, else its epic's, else its project's default, else this machine. A machine that is
- * no longer connected to the board (`known` says which are) counts as no choice, so the next one down decides. Any
- * machine is a choice: `any` says so, and `machineId` is null until the board picks one. So is a list, even once every
- * machine on it was removed: the task waits then, rather than go where the next one down says.
+ * The choice a task follows, as it is stored, and whose it is: its own, else its epic's, else its project's; null for
+ * none. A machine that is no longer connected to the board (`known` says which are) counts as no choice, so the next one
+ * down decides. Any machine is a choice, and so is a list, even once every machine on it was removed: the task waits
+ * then, rather than go where the next one down says.
+ */
+export function chosenRunOn(
+  taskRunOn: string | null | undefined,
+  projectRunOn: string | null | undefined,
+  known: (machineId: string) => boolean,
+  epicRunOn?: string | null,
+): { runOn: string; source: Exclude<RunOnSource, "board"> } | null {
+  const chosen = (value: string | null | undefined): value is string =>
+    !!value && (value === RUN_HERE || isPickedByBoard(value) || known(value));
+  if (chosen(taskRunOn)) return { runOn: taskRunOn, source: "task" };
+  // An epic says nothing of this machine: `here` is a task's alone.
+  if (epicRunOn !== RUN_HERE && chosen(epicRunOn)) return { runOn: epicRunOn, source: "epic" };
+  return chosen(projectRunOn) ? { runOn: projectRunOn, source: "project" } : null;
+}
+
+/**
+ * Where a task runs, by the choice it follows (`chosenRunOn`), else this machine. For Any machine and a list, `any` says
+ * so, and `machineId` is null until the board picks one.
  */
 export function resolveRunOn(
   taskRunOn: string | null | undefined,
@@ -137,22 +155,13 @@ export function resolveRunOn(
   known: (machineId: string) => boolean,
   epicRunOn?: string | null,
 ): ResolvedRunOn {
-  const pick = (value: string | null | undefined): Omit<ResolvedRunOn, "source"> | undefined => {
-    if (!value) return undefined;
-    const list = machineListOf(value);
-    if (list) return { machineId: null, any: true, list };
-    if (value === RUN_HERE) return { machineId: null, any: false };
-    if (value === ANY_MACHINE) return { machineId: null, any: true };
-    return known(value) ? { machineId: value, any: false } : undefined;
-  };
-  const own = pick(taskRunOn);
-  if (own) return { ...own, source: "task" };
-  // An epic says nothing of this machine: `here` is a task's alone.
-  const fromEpic = epicRunOn === RUN_HERE ? undefined : pick(epicRunOn);
-  if (fromEpic) return { ...fromEpic, source: "epic" };
-  const fromProject = pick(projectRunOn);
-  if (fromProject) return { ...fromProject, source: "project" };
-  return { machineId: null, source: "board", any: false };
+  const chosen = chosenRunOn(taskRunOn, projectRunOn, known, epicRunOn);
+  if (!chosen) return { machineId: null, source: "board", any: false };
+  const { runOn, source } = chosen;
+  const list = machineListOf(runOn);
+  if (list) return { machineId: null, source, any: true, list };
+  if (runOn === ANY_MACHINE) return { machineId: null, source, any: true };
+  return { machineId: runOn === RUN_HERE ? null : runOn, source, any: false };
 }
 
 /**

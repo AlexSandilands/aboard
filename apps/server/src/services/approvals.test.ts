@@ -419,6 +419,64 @@ describe("Any machine (ADR 0039)", () => {
     expect(gate(task.id).needed).toBe(true);
   });
 
+  it("goes by what a task follows once its machine, or its epic's, was removed", async () => {
+    const { services, ownerMakes, gate, asAgent, project } = await cloud();
+    const [gone, one, two] = [addMachine(services), addMachine(services), addMachine(services)];
+    const [only, except] = [machineListValue("only", [one, two]), machineListValue("except", [one])];
+    const own = await ownerMakes();
+    const epics = await ownerMakes({ title: "Follows its epic" });
+    let [epic, pinned] = ["", ""];
+    asOwner(() => {
+      services.projects.update(project.id, { runOn: only });
+      epic = epicOf(services, own);
+      services.tasks.setRunOn(epic, only, "user");
+      services.tasks.setRunOn(own.id, gone, "user");
+      pinned = epicOf(services, epics);
+      services.tasks.setRunOn(pinned, gone, "user");
+    });
+    const needed = () => [gate(own.id).needed, gate(epics.id).needed];
+    // Nobody chose another place for them, so removing the machine takes no yes back.
+    services.fleet.remove(gone);
+    expect(needed()).toEqual([false, false]);
+    asAgent(() => services.tasks.update(own.id, { labels: ["ui"] }, "agent"));
+    expect(needed()).toEqual([false, false]);
+    asAgent(() => services.tasks.setRunOn(epic, except, "agent"));
+    expect(needed()).toEqual([true, false]);
+    // The version somebody reads goes by it too.
+    const version = gate(own.id).version;
+    asAgent(() => services.tasks.setRunOn(epic, machineListValue("except", [two]), "agent"));
+    expect(gate(own.id).version).not.toBe(version);
+    asAgent(() => services.projects.update(project.id, { runOn: except }));
+    expect(needed()).toEqual([true, true]);
+  });
+
+  it("carries over the owner's new choice for a task whose own machine was removed", async () => {
+    const { services, ownerMakes, gate, project } = await cloud();
+    const [gone, one, two] = [addMachine(services), addMachine(services), addMachine(services)];
+    const task = await ownerMakes();
+    asOwner(() => services.tasks.setRunOn(task.id, gone, "user"));
+    services.fleet.remove(gone);
+    asOwner(() => services.projects.update(project.id, { runOn: machineListValue("only", [one, two]) }));
+    expect(gate(task.id).needed).toBe(false);
+  });
+
+  it("keeps a yes given for a machine removed under an earlier version", async () => {
+    const { h, services, ownerMakes, gate, asAgent, project } = await cloud();
+    const [gone, one, two] = [addMachine(services), addMachine(services), addMachine(services)];
+    const task = await ownerMakes();
+    asOwner(() => {
+      services.projects.update(project.id, { runOn: machineListValue("only", [one, two]) });
+      services.tasks.setRunOn(task.id, gone, "user");
+    });
+    // As that version left it: the approval still names the machine.
+    h.db.prepare("DELETE FROM fleet WHERE id = ?").run(gone);
+    services.approvals.seal();
+    asAgent(() => services.tasks.update(task.id, { labels: ["ui"] }, "agent"));
+    expect(gate(task.id).needed).toBe(false);
+    asAgent(() => services.projects.update(project.id, { runOn: "any" }));
+    expect(gate(task.id).needed).toBe(true);
+  });
+
   it("lets nobody but the owner name the machine for a task on Any machine", async () => {
     const { services, ownerMakes, asAgent } = await cloud();
     const task = await ownerMakes();

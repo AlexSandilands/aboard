@@ -207,9 +207,10 @@ export function withShared(own: Repos, server: SharedRepos, changing: () => Shar
     fleet: {
       ...own.fleet,
       give(from, to) {
-        own.fleet.give(from, to);
+        const changed = own.fleet.give(from, to);
         // Every board gives what is its own; the first of them, what they share.
         sailCustom.giveMachine(from, to);
+        return changed;
       },
     },
   };
