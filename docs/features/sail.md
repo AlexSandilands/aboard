@@ -3168,7 +3168,8 @@ machine (found, version, sign-in, path) or T3 Code's pairing, its [board access]
 the machines' last reports ([Plan limits](plan-limits.md#each-machines-report) says how they are read and kept). A CLI's path is set per machine: `PUT /api/fleet/:id/cli-path` keeps it in `fleet.cli_paths_json`, and
 each machine is sent its own `cliPaths` beside the board's other settings (`MACHINE_SETTING_KEYS`), whose `providers`
 go as `{id, enabled}` only, so one machine's path never lands on another. A CLI the board never set a path for on a
-machine keeps the machine's own.
+machine keeps the machine's own, also while the board's list leaves its provider out: the machine holds it, switched
+off, so adding the provider later runs the same CLI.
 
 **Which provider runs it** (`resolveOperationModel`, pure, so the web can show it too). Only offered providers the
 user added and switched on (Settings → Providers) that can do what the operation needs (`HEADLESS_CAPABILITIES`, and what the run

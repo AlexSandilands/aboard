@@ -656,6 +656,57 @@ describe("the board's settings on a machine", async () => {
       { id: "antigravity", enabled: true, cliPath: null },
     ]);
   });
+
+  it("keeps the path of a CLI the board's list leaves out, so adding it again runs the same one", async () => {
+    const { runner } = await setup();
+    const { work } = runner.integrations.runnerHost;
+    runner.services.settings.update({
+      providers: [
+        { id: "claude-code", enabled: true, cliPath: "/opt/claude" },
+        { id: "codex", enabled: true },
+      ],
+    });
+    // A new board's list is empty. A provider with no path of its own here has nothing to keep.
+    work.applySettings({ providers: [] });
+    expect(runner.services.settings.get().providers).toEqual([
+      { id: "claude-code", enabled: false, cliPath: "/opt/claude" },
+    ]);
+    work.applySettings({ providers: [{ id: "claude-code", enabled: true }] });
+    expect(runner.services.settings.get().providers).toEqual([
+      { id: "claude-code", enabled: true, cliPath: "/opt/claude" },
+    ]);
+  });
+
+  it("takes the board's path for a CLI its list leaves out, also when it cleared one", async () => {
+    const { runner } = await setup();
+    const { work } = runner.integrations.runnerHost;
+    runner.services.settings.update({
+      providers: [
+        { id: "claude-code", enabled: true, cliPath: "/opt/claude" },
+        { id: "antigravity", enabled: true, cliPath: "/opt/agy" },
+      ],
+    });
+    // Codex was never added here, and Copilot CLI isn't offered, so the settings take no new entry of it.
+    work.applySettings(
+      { providers: [] },
+      { "claude-code": "/usr/local/bin/claude", codex: "/usr/local/bin/codex", antigravity: null, "copilot-cli": "/c" },
+    );
+    expect(runner.services.settings.get().providers).toEqual([
+      { id: "claude-code", enabled: false, cliPath: "/usr/local/bin/claude" },
+      { id: "codex", enabled: false, cliPath: "/usr/local/bin/codex" },
+    ]);
+  });
+
+  it("change nothing when sent again", async () => {
+    const { runner } = await setup();
+    const { work } = runner.integrations.runnerHost;
+    runner.services.settings.update({ providers: [{ id: "claude-code", enabled: true, cliPath: "/opt/claude" }] });
+    const send = () => work.applySettings({ providers: [{ id: "codex", enabled: true }] }, { "copilot-cli": "/c" });
+    send();
+    const update = vi.spyOn(runner.services.settings, "update");
+    send();
+    expect(update).not.toHaveBeenCalled();
+  });
 });
 
 describe("the board's settings after a machine's are reset", async () => {
